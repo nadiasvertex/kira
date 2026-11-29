@@ -787,19 +787,11 @@ auto checker::project_node(const ast::node &node) -> void {
       project_subtree(*found->second);
     }
   }
-  if (const auto found = session_.static_const_values_.find(&node);
-      found != session_.static_const_values_.end()) {
-    lowered.static_const_values.insert_or_assign(&node, found->second);
-    if (found->second != nullptr) {
-      project_subtree(*found->second);
-    }
-  }
-  if (const auto found = session_.static_struct_values_.find(&node);
-      found != session_.static_struct_values_.end()) {
-    lowered.static_struct_values.insert_or_assign(&node, found->second);
-    if (found->second != nullptr) {
-      project_subtree(*found->second);
-    }
+  if (const auto found = session_.static_values_.find(&node);
+      found != session_.static_values_.end()) {
+    auto value = found->second;
+    settle_reified(value);
+    lowered.static_values.insert_or_assign(&node, std::move(value));
   }
 
   switch (node.kind) {
@@ -845,10 +837,9 @@ auto checker::project_node(const ast::node &node) -> void {
     }
     if (const auto found = session_.folded_comptime_calls_.find(call);
         found != session_.folded_comptime_calls_.end()) {
-      lowered.folded_comptime_calls.insert_or_assign(call, found->second);
-      if (found->second != nullptr) {
-        project_subtree(*found->second);
-      }
+      auto value = found->second;
+      settle_reified(value);
+      lowered.folded_comptime_calls.insert_or_assign(call, std::move(value));
     }
     break;
   }
@@ -1003,36 +994,33 @@ auto checker::project_node(const ast::node &node) -> void {
                decl, fix_dispatch);
     if (const auto found = cache_.static_for_elements_.find(decl);
         found != cache_.static_for_elements_.end()) {
-      lowered.static_for_elements.insert_or_assign(decl, found->second);
-      for (const auto *element : found->second) {
-        if (element != nullptr) {
-          project_subtree(*element);
-        }
+      auto elements = found->second;
+      for (auto &element : elements) {
+        settle_reified(element);
       }
+      lowered.static_for_elements.insert_or_assign(decl, std::move(elements));
     }
     if (const auto found = cache_.static_for_iterations_.find(decl);
         found != cache_.static_for_iterations_.end()) {
-      lowered.static_for_iterations.insert_or_assign(decl, found->second);
+      auto iterations = found->second;
       const auto project_iterations =
           [&](this const auto &self,
-              const std::vector<static_for_iteration> &iterations) -> void {
-        for (const auto &iteration : iterations) {
-          for (const auto &[name, value] : iteration.bindings) {
-            if (value != nullptr) {
-              project_subtree(*value);
-            }
+              std::vector<static_for_iteration> &unrolled) -> void {
+        for (auto &iteration : unrolled) {
+          for (auto &[name, value] : iteration.bindings) {
+            settle_reified(value);
           }
-          for (const auto &[read, folded] : iteration.folded) {
-            if (folded != nullptr) {
-              project_subtree(*folded);
-            }
+          for (auto &[read, folded] : iteration.folded) {
+            settle_reified(folded);
           }
-          for (const auto &[nested, nested_iterations] : iteration.nested) {
+          for (auto &[nested, nested_iterations] : iteration.nested) {
             self(nested_iterations);
           }
         }
       };
-      project_iterations(found->second);
+      project_iterations(iterations);
+      lowered.static_for_iterations.insert_or_assign(decl,
+                                                     std::move(iterations));
     }
     break;
   }

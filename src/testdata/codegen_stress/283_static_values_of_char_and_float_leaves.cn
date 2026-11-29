@@ -1,0 +1,40 @@
+module codegen_stress.static_values_of_char_and_float_leaves
+
+# expect: 0
+
+# A `char` in a static value is written into the program as a character,
+# and an integer literal leaf the program solves as a float after the value
+# was computed is written as that float. A `char` written as an integer
+# literal broke the core's literal rule, and a negative integer of a float
+# type, written as its two's-complement bits, read back as about 1.8e19.
+
+type tagged = { c: char, n: int32 }
+
+static let c: char = 'z'
+static let t: tagged = tagged { c: '\n', n: 1 }
+static let cs: list[char] = ['a', 'b', '\u{1F600}']
+static let pair: (char, int32) = ('x', 2)
+
+def main() -> int32:
+    var bad: int32 = 0
+    if c != 'z':
+        bad = bad + 1
+    if t.c != '\n':
+        bad = bad + 2
+    var k: int32 = 0
+    static for ch in cs:
+        if ch == 'b' or ch == '\u{1F600}':
+            k = k + 1
+    if k != 2:
+        bad = bad + 4
+    if pair.0 != 'x':
+        bad = bad + 8
+    let u = t
+    if u.c != '\n':
+        bad = bad + 16
+    var total: float64 = 0.0
+    static for x in [-1, 2]:
+        total = total + x
+    if total != 1.0:
+        bad = bad + 32
+    return bad

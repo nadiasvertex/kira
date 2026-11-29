@@ -1,0 +1,41 @@
+module codegen_stress.static_part_reads_at_run_time
+
+# expect: 16249
+
+# Run-time code reads parts of statics: a sum field of a struct, a nested
+# struct, a whole sum, a tuple's sum element, a negative integer and a
+# float. Each read builds the part from its compile-time value. `# expect:`
+# pins the value, since both tiers share struct and sum layout rules.
+#
+# b = area(h.form) = 9; x = 9; sum(seg.a) = 5 - 6 = -1; sum(seg.b) = 15;
+# area(lone) = 21; area(pair.1) = 3; neg = -5; f * 1e9 = 1234.
+# 9 + 90 - 100 + 15000 + 21 + 3 - 5 + 1234 = 16252, less pair.0 = 3.
+
+type shape = @circle(int32) | @square(int32)
+type holder = { form: shape, n: int32 }
+type point = { x: int32, y: int32 }
+type segment = { a: point, b: point }
+
+def area(s: shape) -> int32:
+    return match s:
+        @circle(r) => r * 3
+        @square(w) => w * w
+
+def sum(p: point) -> int32:
+    return p.x + p.y
+
+static let h: holder = holder { form: @square(3), n: 1 }
+static let b = area(h.form)
+static let seg: segment = segment { a: point { x: 5, y: -6 }, b: point { x: 7, y: 8 } }
+static let pair: (int32, shape) = (3, @circle(1))
+static let lone: shape = @circle(7)
+static let neg: int64 = -5
+static let f: float64 = 0.000001234
+
+def main() -> int32:
+    let x = area(h.form)
+    let p = seg.a
+    let q = sum(seg.b)
+    let w = lone
+    let scaled = (f * 1000000000.0) as int32
+    return b + x * 10 + sum(p) * 100 + q * 1000 + area(w) + area(pair.1) + neg as int32 + scaled - pair.0

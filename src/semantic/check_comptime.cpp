@@ -241,31 +241,8 @@ auto checker::static_for_node_type(const static_for_unrolling &unrolling,
   return k_unknown_type;
 }
 
-/// A compile-time value written into the program as a literal of `type`
-/// (a struct literal of literals for a struct); `nullptr` when it has no
-/// such form.
-auto checker::materialize_static_value(const comptime::value &value,
-                                       source_span span, type_id type)
-    -> const ast::expr * {
-  if (type == k_unknown_type || type == k_error_type) {
-    return nullptr;
-  }
-  if (value.kind == comptime::value_kind::string) {
-    return materialize_string_literal(value.string, span, type);
-  }
-  if (value.kind == comptime::value_kind::struct_instance) {
-    auto built = build_static_struct_expr(value, span, type);
-    const auto *raw = built.get();
-    if (built != nullptr) {
-      session_.synthesized_static_structs_.push_back(std::move(built));
-    }
-    return raw;
-  }
-  return materialize_const_literal(value, span, type);
-}
-
 /// Unrolls an inline `static for`. When its yield reads nothing from the
-/// running program and every value it yields has a literal form, the list
+/// running program and every value it yields has a run-time form, the list
 /// is built from those values, computed now (`static_for_elements`).
 /// Otherwise the yield is code that runs: one copy of it per iteration,
 /// with that iteration's loop bindings in place (`static_for_iterations`).
@@ -300,14 +277,13 @@ auto checker::unroll_static_for_inline(
             ? comptime_values_type(values)
             : element;
     if (failed_scope == nullptr && value_element != k_unknown_type) {
-      auto literals = std::vector<const ast::expr *>{};
+      auto literals = std::vector<reified_value>{};
       for (const auto &value : values) {
-        const auto *literal =
-            materialize_static_value(value, span, value_element);
-        if (literal == nullptr) {
+        auto literal = reify_value(value, value_element, span);
+        if (!literal.has_value()) {
           break;
         }
-        literals.push_back(literal);
+        literals.push_back(std::move(*literal));
       }
       if (literals.size() == values.size()) {
         const auto list_type = resolve_list_type(value_element);
@@ -352,16 +328,20 @@ auto checker::unroll_static_for_inline(
     for (std::size_t i = 0; i < bindings.size(); ++i) {
       const auto &binding = bindings[i];
       const auto value = scope.find(binding.name);
-      const auto *literal =
+      // The loop variable's type is settled by now: only the iterable and
+      // the yield, both checked, can say anything of it. A literal leaf
+      // still open (`xs` in `[[1, 2], [3]]`) takes its default.
+      auto literal =
           value == scope.end() || i >= written_bindings.size()
-              ? nullptr
-              : materialize_static_value(
-                    value->second, binding.span,
-                    static_for_node_type(unrolling, written_bindings[i].node));
-      if (literal == nullptr) {
+              ? std::nullopt
+              : reify_value(value->second,
+                            demand(static_for_node_type(
+                                unrolling, written_bindings[i].node)),
+                            binding.span);
+      if (!literal.has_value()) {
         compile_time_only.insert(binding.name);
       } else {
-        iteration.bindings.emplace_back(binding.name, literal);
+        iteration.bindings.emplace_back(binding.name, std::move(*literal));
       }
     }
     if (!compile_time_only.empty() &&
@@ -381,10 +361,10 @@ auto checker::unroll_static_for_inline(
   return list_type;
 }
 
-/// Replaces each read in the yield rooted at a loop binding with no literal
-/// form (`f.name`, for a `field_info` `f`) by the literal it evaluates to
-/// in this iteration. False, with the problem reported, when such a binding
-/// is used whole, or a read of it has no literal form either.
+/// Replaces each read in the yield rooted at a loop binding with no run-time
+/// form by the static value it evaluates to in this iteration. False, with
+/// the problem reported, when such a binding is used whole, or a read of it
+/// has no run-time form either.
 auto checker::fold_static_for_reads(
     const static_for_unrolling &unrolling, const static_for_reads &reads,
     const static_for_scope &scope,
@@ -415,48 +395,34 @@ auto checker::fold_static_for_reads(
                       *root),
           std::format("`{}` is used whole here", *root),
           "Inside an inline `static for`, a loop variable is a constant "
-          "written into each iteration's code, so it must be a number, a "
-          "boolean, a string, or a struct of those. Use a part of it that "
-          "is one, such as `f.name` of a field descriptor `f`.");
+          "written into each iteration's code, so it must be a value the "
+          "program can hold. Use a part of it that is one, such as "
+          "`f.name` of a field descriptor `f`.");
       ok = false;
       break;
     }
     const auto value = comptime_eval_.try_evaluate(*node);
-    const auto *literal =
+    auto literal =
         value.has_value()
-            ? materialize_static_value(*value, node->span,
-                                       static_for_node_type(unrolling, read))
-            : nullptr;
-    if (literal == nullptr) {
+            ? reify_value(*value, static_for_node_type(unrolling, read),
+                          node->span)
+            : std::nullopt;
+    if (!literal.has_value()) {
       error_with_help(
           node->span,
           "this `static for` reads a value that cannot be built into the "
           "program",
           "this is computed while compiling",
           "A read of a compile-time loop variable used in code that runs "
-          "must be a number, a boolean, a string, or a struct of those.");
+          "must be a value the program can hold, such as a number, a "
+          "string, or a struct, sum, tuple, array or list of those.");
       ok = false;
       break;
     }
-    iteration.folded.emplace(node, literal);
+    iteration.folded.emplace(node, std::move(*literal));
   }
   comptime_eval_.pop_locals();
   return ok;
-}
-
-/// A string literal spelling `text`, typed `type`, owned like
-/// `materialize_const_literal`'s.
-auto checker::materialize_string_literal(const std::string &text,
-                                         source_span span, type_id type)
-    -> const ast::literal_expr * {
-  auto lit = ast::make<ast::literal_expr>();
-  lit->span = span;
-  lit->lit_kind = token_kind::string_lit;
-  lit->value = encode_string_literal(text);
-  record_expr_type(*lit, type);
-  const auto *raw = lit.get();
-  session_.synthesized_const_literals_.push_back(std::move(lit));
-  return raw;
 }
 
 /// A `static if` the template could not decide, decided by each instance:
@@ -732,17 +698,18 @@ auto checker::static_for_block_iterations(const ast::static_decl &decl,
     for (const auto &binding : bindings) {
       const auto value = scope.find(binding.name);
       const auto type = session_.node_types_.find(binding.node);
-      const auto *literal =
-          value == scope.end() || type == session_.node_types_.end()
-              ? nullptr
-              : materialize_static_value(value->second, binding.span,
-                                         type->second);
-      // A loop variable with no literal form (a list) cannot be written
-      // into each copy of the body; the loop is not unrolled.
-      if (literal == nullptr) {
+      // Settled as in the inline form: the iterable and the body, both
+      // checked, are all that can say anything of the loop variable.
+      auto literal = value == scope.end() || type == session_.node_types_.end()
+                         ? std::nullopt
+                         : reify_value(value->second, demand(type->second),
+                                       binding.span);
+      // A loop variable with no run-time form cannot be written into each
+      // copy of the body; the loop is not unrolled.
+      if (!literal.has_value()) {
         return std::nullopt;
       }
-      iteration.bindings.emplace_back(binding.name, literal);
+      iteration.bindings.emplace_back(binding.name, std::move(*literal));
     }
     comptime_eval_.push_locals(scope);
     // A condition that reads nothing it can evaluate now keeps the decision
@@ -757,9 +724,9 @@ auto checker::static_for_block_iterations(const ast::static_decl &decl,
     // A `static def` call reading the loop bindings runs in each iteration.
     for (const auto *call : static_calls) {
       const auto &pending = cache_.static_for_calls_.at(call);
-      if (const auto *lit = try_fold_comptime_only_call(
+      if (auto folded = try_fold_comptime_only_call(
               *call, *pending.decl, pending.result_type, pending.type_slots)) {
-        iteration.folded.insert_or_assign(call, lit);
+        iteration.folded.insert_or_assign(call, std::move(*folded));
       } else {
         if (!silent) {
           report_unfoldable_static_call(*call, *pending.decl);

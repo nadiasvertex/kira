@@ -37,6 +37,14 @@ Contracts sit on the seam: a contract *condition* is produced by evaluation, but
 
 Compile-time evaluation may allocate freely, on a heap that exists only during compilation. Nothing on that heap reaches the binary unless it is *reified* into a `static` constant, at which point it becomes frozen, immutable data baked into the program.
 
+A value reaches run-time code in three ways, and all three follow one rule: the value must have a run-time form. A scalar, a `str`, and a struct, sum, tuple, array or `list` built from those have one. A closure, quoted syntax and a type do not.
+
+- **A read of a `static`.** Reading a `static`, or a part of one through a field path (`h.form`, `seg.a.x`, `pair.1`), gives the compile-time value of that part. Compile-time code reads it directly. Run-time code gets a copy built from it at the read; a whole `static` that is not a scalar, a `str` or a struct of those is stored once as a global instead.
+- **A folded call.** A call to a `static def` from run-time code, with every argument known, runs while compiling, and its result is held in place of the call.
+- **A `static for` loop variable.** Each unrolled copy binds the loop variable to that iteration's value, such as one variant of a `list[shape]`.
+
+A value built this way is an ordinary value of its type in the program: a `list` read from a `static` is a fresh list that the reader owns and drops.
+
 There is no persistent, program-global, mutable compile-time state. Compile-time evaluation is **confluent**: its results never depend on the order in which the compiler elaborates the program. This is what keeps compilation deterministic, parallel, and incremental — a module's meaning cannot depend on side effects left behind by another module.
 
 ## Effects at compile time

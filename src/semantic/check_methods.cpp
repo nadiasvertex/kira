@@ -2418,8 +2418,7 @@ auto checker::infer_module_static_field(const ast::field_expr &field)
     return k_error_type;
   }
   const auto type = static_binding_type(*it->second.decl, owner);
-  record_static_const_reference(field, *it->second.decl, type,
-                                owner->module_name);
+  record_static_read(field, *it->second.decl, {}, type, owner);
   return type;
 }
 
@@ -2496,8 +2495,7 @@ auto checker::infer_module_path(const ast::module_path_expr &path) -> type_id {
     if (const auto it = owner->statics.find(path.segments.back());
         it != owner->statics.end()) {
       const auto type = static_binding_type(*it->second.decl, owner);
-      record_static_const_reference(path, *it->second.decl, type,
-                                    owner->module_name);
+      record_static_read(path, *it->second.decl, {}, type, owner);
       return type;
     }
   }
@@ -2547,8 +2545,10 @@ auto checker::infer_module_static_projection(const ast::module_path_expr &path)
   for (auto i = found->first_field; i < path.segments.size(); ++i) {
     type = field_access_type(type, path.segments[i], path.span);
   }
-  fold_static_field_path(path, *found->decl, found->owner, found->first_field,
-                         type);
+  record_static_read(
+      path, *found->decl,
+      std::span(path.segments).subspan(found->first_field), type,
+      found->owner);
   return type;
 }
 
@@ -2629,37 +2629,11 @@ auto checker::infer_value_rooted_path(const ast::module_path_expr &path)
   }
   session_.value_path_types_.insert_or_assign(&path, std::move(segment_types));
   if (module_value.has_value() && module_value->static_binding != nullptr) {
-    fold_static_field_path(path, *module_value->static_binding,
-                           module_value->owner, 1, base);
+    record_static_read(path, *module_value->static_binding,
+                       std::span(path.segments).subspan(1), base,
+                       module_value->owner);
   }
   return base;
-}
-
-/// `origin.x` (or `geo.origin.x`) where `origin` is a `static`: its value
-/// is known at compile time, so a scalar field is embedded as a literal,
-/// exactly as a bare scalar `static` is (`record_static_const_reference`).
-/// `first_field` is the index of the first field segment. A projection
-/// that doesn't end in a scalar is left to lowering, which reports it.
-auto checker::fold_static_field_path(const ast::module_path_expr &path,
-                                     const ast::static_decl &decl,
-                                     const module_members *owner,
-                                     size_t first_field, type_id type) -> void {
-  session_.static_refs_[&path] = decl.name;
-  const auto *value = ensure_static_binding_evaluated(decl, owner);
-  for (size_t i = first_field; value != nullptr && i < path.segments.size();
-       ++i) {
-    if (value->kind != comptime::value_kind::struct_instance) {
-      return;
-    }
-    const auto it = value->fields.find(path.segments[i]);
-    value = it != value->fields.end() ? &it->second : nullptr;
-  }
-  if (value == nullptr) {
-    return;
-  }
-  if (const auto *lit = materialize_const_literal(*value, path.span, type)) {
-    session_.static_const_values_[&path] = lit;
-  }
 }
 
 /// The module whose "Visible Modules" set applies to the code being

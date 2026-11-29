@@ -568,16 +568,19 @@ public:
                                ptr_vec<stmt> &out) -> result<void>;
 
   // ---- static if / static for (adapter_static.cpp) ------------------------
-  /// The literal the checker folded `source` to in the current `static for`
+  /// The value the checker folded `source` to in the current `static for`
   /// iteration, unless a local shadows the binding it reads.
   [[nodiscard]] auto static_fold(const ast::expr &source) const
-      -> const ast::expr *;
+      -> const semantic::reified_value *;
   /// The branch a `static if` takes: the current iteration's decision when
   /// it reads the loop bindings, else `static_if_taken_branch`.
   [[nodiscard]] auto static_if_taken(const ast::static_decl &decl)
       -> result<bool>;
-  /// One unrolled iteration: a block of a `let` per binding with a literal
+  /// One unrolled iteration: a block of a `let` per binding with a run-time
   /// form, then `body` built with the iteration's folds and decisions.
+  /// Gives every drop schedule key in `made`, one unrolled iteration, a key
+  /// of the iteration's own, so the copies of one body do not share keys.
+  auto rekey_iteration(block &made, const void *iteration) -> void;
   [[nodiscard]] auto
   iteration_of(const semantic::static_for_iteration &iteration,
                source_span span,
@@ -719,8 +722,11 @@ public:
   /// The `static for` iterations being built, innermost last, and the
   /// folded reads of the innermost.
   std::vector<const semantic::static_for_iteration *> static_frames_;
-  const std::unordered_map<const ast::expr *, const ast::expr *>
+  const std::unordered_map<const ast::expr *, semantic::reified_value>
       *static_folds_ = nullptr;
+  /// The keys `rekey_iteration` made, moved into the function when it is
+  /// built (`function::unrolled_keys`).
+  std::deque<std::pair<const void *, const void *>> unrolled_keys_;
   /// The run-time postconditions of the function being built; empty
   /// inside a lambda.
   std::vector<const ast::contract_clause *> post_contracts_;

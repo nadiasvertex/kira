@@ -1,0 +1,49 @@
+module codegen_stress.static_for_owned_bindings
+
+# expect: 30
+# max-live-blocks: 0
+
+# A `static for` binding that owns heap storage (a list, a struct holding
+# one, a sum whose payload is one) is built fresh in each iteration and
+# dropped at the end of it, or moved into a call that drops it. The outer
+# loop runs the unrolled code many times, so a binding that is never
+# dropped leaves blocks behind.
+#
+# Per round: (2 + 1) + (1 + 4) + (3 + 2) + (3 + 2) + (3 + 9) = 30.
+
+type shape = @circle(int32) | @square(int32)
+type bag = { xs: list[int32], form: shape }
+type named = @plain(int32) | @many(list[int32])
+
+static let bags: list[bag] = [
+    bag { xs: [1, 2], form: @circle(1) },
+    bag { xs: [3], form: @square(2) },
+]
+static let rows: list[list[int32]] = [[1, 2, 3], [4, 5]]
+static let ns: list[named] = [@plain(3), @many([7, 8])]
+static let one: bag = bag { xs: [9, 9, 9], form: @square(1) }
+
+def count(n: &named) -> int32:
+    return match n:
+        @plain(k) => k
+        @many(ys) => ys.len() as int32
+
+def take(xs: list[int32]) -> int32:
+    return xs.len() as int32
+
+def main() -> int32:
+    var total: int32 = 0
+    var round: int32 = 0
+    while round < 50:
+        static for b in bags:
+            total = total + b.xs.len() as int32
+        static for r in rows:
+            total = total + r[0]
+        static for n in ns:
+            total = total + count(&n)
+        static for r in rows:
+            total = total + take(r)
+        let parts = one.xs
+        total = total + parts.len() as int32 + one.xs[0]
+        round = round + 1
+    return total / 50

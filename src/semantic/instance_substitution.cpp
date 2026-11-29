@@ -230,7 +230,15 @@ auto copy_template_records(const template_record_tables &tables,
   };
   copy_map(tables.comprehension_dispatches, subst, comprehension);
   copy_map(tables.runtime_fill_dispatches, subst, comprehension);
-  copy_map(tables.folded_comptime_calls, subst, same);
+  const auto value = [&](this const auto &self,
+                         reified_value static_value) -> reified_value {
+    static_value.type = type(static_value.type);
+    for (auto &part : static_value.parts) {
+      part = self(std::move(part));
+    }
+    return static_value;
+  };
+  copy_map(tables.folded_comptime_calls, subst, value);
   copy_map(tables.layout_queries, subst,
            [&](layout_query query) -> layout_query {
              query.operand = type(query.operand);
@@ -247,7 +255,7 @@ auto copy_template_records(const template_record_tables &tables,
   copy_map(tables.static_global_refs, subst, same);
   copy_map(tables.static_refs, subst, same);
   copy_map(tables.immutable_pattern_bindings, subst, same);
-  copy_map(tables.static_const_values, subst, same);
+  copy_map(tables.static_values, subst, value);
   copy_map(tables.value_path_types, subst,
            [&](std::vector<type_id> path) -> std::vector<type_id> {
              for (auto &segment : path) {

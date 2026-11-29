@@ -1,8 +1,11 @@
-# todo: 26
-# tier: both
-# currently-error: reading such a part is not implemented yet
-# want: compile-time code reads the `form` part of a struct-valued static; main returns 12.
-module known_gaps.static_reads_struct_part
+module codegen_stress.static_reads_struct_part
+
+# expect: 12
+
+# Compile-time code reads the `form` part of a struct-valued static, a
+# sum, and folds a call on it (spec/todo.md item 26).
+#
+# area(@square(3)) = 9, plus 3.
 
 type shape = @circle(int32) | @square(int32)
 type holder = { form: shape, n: int32 }

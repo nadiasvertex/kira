@@ -177,8 +177,7 @@ struct capture_info {
   if (!made.capture_list) {
     return true;
   }
-  const auto *source =
-      static_cast<const ast::lambda_expr *>(made.closure_origin);
+  const auto *source = made.written;
   if (source == nullptr || !source->captures.has_value()) {
     return false;
   }
@@ -2592,12 +2591,12 @@ private:
   /// The generic lambda `made` is a copy of, and whether it is the first.
   [[nodiscard]] auto generic_copy_of(const lambda &made) const
       -> std::optional<std::pair<const ast::lambda_expr *, bool>> {
-    if (made.closure_origin == nullptr) {
+    if (made.written == nullptr) {
       return std::nullopt;
     }
     for (const auto &[written, copies] :
          checked_.ownership.generic_lambda_instances) {
-      const auto at = std::ranges::find(copies, made.closure_origin);
+      const auto at = std::ranges::find(copies, made.written);
       if (at != copies.end()) {
         return std::pair{written, at == copies.begin()};
       }
@@ -3675,24 +3674,32 @@ private:
 auto move_escaping_captures(const std::set<const void *> &escaping,
                             const graph_context &context,
                             const semantic::checked_types &checked) -> bool {
-  auto closures = escaping;
+  // The other copies of an escaping generic lambda, by the AST lambda each
+  // copy was made from. A copy in an unrolled `static for` iteration has a
+  // key of its own, so the copies are found through `lambda::written`; a
+  // copy in another iteration is changed too.
+  auto copies_of_escaping = std::set<const void *>{};
   for (const auto *closure : escaping) {
-    for (const auto &[written, copies] :
+    const auto found = context.lambdas.find(closure);
+    const void *written = found != context.lambdas.end()
+                              ? found->second->written
+                              : closure;
+    for (const auto &[generic, copies] :
          checked.ownership.generic_lambda_instances) {
-      if (std::ranges::find(copies, closure) != copies.end()) {
-        closures.insert(copies.begin(), copies.end());
+      if (std::ranges::find(copies, written) != copies.end()) {
+        copies_of_escaping.insert(copies.begin(), copies.end());
       }
     }
   }
   auto changed = false;
-  for (const auto *closure : closures) {
-    const auto found = context.lambdas.find(closure);
-    if (found == context.lambdas.end()) {
+  for (const auto &[closure, lambda_node] : context.lambdas) {
+    if (!escaping.contains(closure) &&
+        !copies_of_escaping.contains(lambda_node->written)) {
       continue;
     }
     // The lambda is a node of the program `check_ownership` was given to
     // change; the graphs only read it.
-    auto &made = const_cast<lambda &>(*found->second);
+    auto &made = const_cast<lambda &>(*lambda_node);
     for (auto &c : made.captures) {
       if ((c.how == capture::mode::borrow ||
            c.how == capture::mode::borrow_mut) &&

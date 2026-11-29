@@ -64,7 +64,8 @@ struct record_maps {
   std::unordered_map<const ast::array_expr *,
                      cinder::semantic::comprehension_dispatch>
       fills;
-  std::unordered_map<const ast::call_expr *, const ast::literal_expr *> folded;
+  std::unordered_map<const ast::call_expr *, cinder::semantic::reified_value>
+      folded;
   std::unordered_map<const ast::call_expr *, cinder::semantic::layout_query>
       layouts;
   std::unordered_map<const ast::call_expr *, type_id> ptr_casts;
@@ -76,7 +77,7 @@ struct record_maps {
   std::unordered_map<const ast::node *, std::string> global_refs;
   std::unordered_map<const ast::node *, std::string> static_refs;
   std::unordered_map<const void *, bool> immutable_patterns;
-  std::unordered_map<const ast::node *, const ast::literal_expr *> consts;
+  std::unordered_map<const ast::node *, cinder::semantic::reified_value> consts;
   std::unordered_map<const ast::module_path_expr *, std::vector<type_id>>
       value_paths;
   std::unordered_set<const ast::index_expr *> in_bounds;
@@ -222,6 +223,29 @@ auto test_copy_writes_to_the_clone_with_types_substituted() -> void {
          "a set membership is copied to the clone");
 }
 
+auto test_copy_substitutes_every_part_of_a_static_value() -> void {
+  auto f = fixture{};
+  auto maps = record_maps{};
+  const auto tuple_t = f.types.tuple_of({f.t, f.str});
+  auto value = cinder::semantic::reified_value{
+      .kind = cinder::semantic::reified_value::shape::tuple, .type = tuple_t};
+  value.parts.push_back({.type = f.t});
+  value.parts.push_back({.type = f.str});
+  maps.folded.emplace(&f.template_call, value);
+  maps.consts.emplace(&f.template_node, value);
+  copy_template_records(maps.tables(), f.types, identity, f.subst);
+  const auto &folded = maps.folded.at(&f.clone_call);
+  expect(folded.type == f.types.tuple_of({f.int32, f.str}),
+         "a folded call's value has its type substituted");
+  expect(folded.parts.size() == 2 && folded.parts[0].type == f.int32 &&
+             folded.parts[1].type == f.str,
+         "each part of a folded call's value has its type substituted");
+  expect(maps.consts.at(&f.clone_node).parts[0].type == f.int32,
+         "each part of a static read's value has its type substituted");
+  expect(maps.folded.at(&f.template_call).parts[0].type == f.t,
+         "the template's own value is not rewritten");
+}
+
 auto test_copy_points_a_receiver_at_its_clone() -> void {
   auto f = fixture{};
   auto maps = record_maps{};
@@ -265,6 +289,7 @@ auto main() -> int {
   test_substitution_settles_before_looking_up();
   test_array_length_follows_a_substituted_constant();
   test_copy_writes_to_the_clone_with_types_substituted();
+  test_copy_substitutes_every_part_of_a_static_value();
   test_copy_points_a_receiver_at_its_clone();
   test_dead_branch_records_are_dropped();
   return 0;

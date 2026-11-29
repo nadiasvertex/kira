@@ -752,6 +752,7 @@ auto body_builder::function_of(const ast::func_decl &decl, std::string name,
     return std::unexpected(body.error());
   }
   made->body = std::move(*body);
+  made->unrolled_keys = std::move(unrolled_keys_);
   return made;
 }
 
@@ -816,18 +817,43 @@ auto body_builder::reified(const semantic::reified_value &value,
     auto lit = make_node<literal>(span, type);
     switch (value.leaf.kind) {
     case comptime::value_kind::integer: {
-      const auto is_signed = semantic::is_signed_integer_name(
-          checked_.types.entry(type).name);
+      // An integer literal is spelled without a sign; a negative value is
+      // written as its two's-complement bits, which the backends truncate
+      // to the type's width as for any literal. The pattern is 128 bits
+      // wide for a 128-bit type and 64 bits otherwise, since the 64-bit
+      // paths reject a spelling past `uint64`'s maximum.
+      const auto base = checked_.types.strip_refinement(type);
+      const auto &name = checked_.types.entry(base).name;
+      // An integer of a float type is a literal leaf the program solved as
+      // a float after its value was computed (`static for k in [-1, 2]`
+      // with `k * 0.5`): it is spelled as the float, since a negative one's
+      // bits would read back as a large positive number.
+      if (checked_.types.is_float(base)) {
+        lit->token = token_kind::float_lit;
+        lit->spelling =
+            std::format("{}", static_cast<double>(value.leaf.integer));
+        break;
+      }
+      // A `char` is its scalar value, which a `char_lit` spells as an
+      // escape so any value reads back.
+      if (name == "char") {
+        lit->token = token_kind::char_lit;
+        lit->spelling = std::format(
+            "'\\u{{{:x}}}'", static_cast<std::uint32_t>(value.leaf.integer));
+        break;
+      }
       lit->token = token_kind::int_lit;
       lit->spelling =
-          is_signed ? util::format_wide_signed_decimal(value.leaf.integer)
-                    : util::format_wide_decimal(
-                          static_cast<unsigned __int128>(value.leaf.integer));
+          name == "int128" || name == "uint128"
+              ? util::format_wide_decimal(
+                    static_cast<unsigned __int128>(value.leaf.integer))
+              : std::to_string(static_cast<std::uint64_t>(value.leaf.integer));
       break;
     }
     case comptime::value_kind::floating:
+      // The shortest spelling that reads back as the same `double`.
       lit->token = token_kind::float_lit;
-      lit->spelling = std::to_string(value.leaf.floating);
+      lit->spelling = std::format("{}", value.leaf.floating);
       break;
     case comptime::value_kind::boolean:
       lit->token = value.leaf.boolean ? token_kind::kw_true : token_kind::kw_false;
@@ -962,6 +988,7 @@ auto build_expression_function(semantic::checked_types &checked,
   auto body = make_node<block>(expr.span, type);
   body->result = std::move(*value);
   made->body = std::move(body);
+  made->unrolled_keys = std::move(builder.unrolled_keys_);
   return made;
 }
 

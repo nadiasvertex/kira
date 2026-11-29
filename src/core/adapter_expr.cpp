@@ -686,14 +686,13 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
     }
   }
   if (const auto *folded = static_fold(source)) {
-    CORE_TRY(value, value_of(*folded));
+    CORE_TRY(value, reified(*folded, source.span));
     return temporary(std::move(value));
   }
   // A reified static is a place; the other folded statics are values.
   if (const auto global = checked_.static_global_refs.find(&source);
       global != checked_.static_global_refs.end() &&
-      !checked_.lowering.static_const_values.contains(&source) &&
-      !checked_.lowering.static_struct_values.contains(&source)) {
+      !checked_.lowering.static_values.contains(&source)) {
     const auto owner =
         checked_.lowering.static_global_owners.find(global->second);
     if (owner == checked_.lowering.static_global_owners.end()) {
@@ -730,8 +729,7 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
     const auto &ident = ast::cast<const ast::ident_expr>(source);
     const auto is_value =
         is_variant_ident(ident) ||
-        checked_.lowering.static_const_values.contains(&source) ||
-        checked_.lowering.static_struct_values.contains(&source) ||
+        checked_.lowering.static_values.contains(&source) ||
         checked_.lowering.resolved_fn_values.contains(&source);
     if (const auto copy = checked_.ownership.generic_lambda_refs.find(&source);
         copy != checked_.ownership.generic_lambda_refs.end()) {
@@ -766,8 +764,7 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
   case ast::node_kind::field_expr: {
     const auto &field = ast::cast<const ast::field_expr>(source);
     if (access != place_access::mutate &&
-        (checked_.lowering.static_const_values.contains(&source) ||
-         checked_.lowering.static_struct_values.contains(&source))) {
+        checked_.lowering.static_values.contains(&source)) {
       break;
     }
     if (field.object == nullptr) {
@@ -785,35 +782,27 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
   }
   case ast::node_kind::module_path_expr: {
     const auto &path = ast::cast<const ast::module_path_expr>(source);
-    if (checked_.lowering.static_const_values.contains(&source) ||
-        checked_.lowering.static_struct_values.contains(&source) ||
+    if (checked_.lowering.static_values.contains(&source) ||
         checked_.lowering.resolved_fn_values.contains(&source)) {
       break;
     }
+    if (checked_.lowering.unreadable_static_refs.contains(&source) ||
+        checked_.lowering.static_fragment_refs.contains(&source)) {
+      return unreadable_static(source);
+    }
     const auto value_path = checked_.value_path_types.find(&path);
     if (value_path == checked_.value_path_types.end()) {
-      if (checked_.lowering.unreadable_static_refs.contains(&source) ||
-          checked_.lowering.static_fragment_refs.contains(&source)) {
-        return unreadable_static(source);
-      }
       return fail("missing record: value_path_types",
                   "a module path that names no value", source.span);
     }
     const auto root = lookup(path.segments[0]);
     if (!root.has_value()) {
-      auto written = std::string{};
-      for (const auto &segment : path.segments) {
-        written += written.empty() ? segment : "." + segment;
-      }
-      return fail_feature(
-          "module_path_expr",
-          std::format("`{}` reads a part of the `static` `{}` that is a "
-                      "struct or a sum; reading such a part is not "
-                      "implemented yet. A whole struct-valued `static` and "
-                      "its scalar fields can be read (see spec/todo.md, "
-                      "item 26)",
-                      written, path.segments[0]),
-          source.span);
+      // A path rooted at a `static` is the value of the part it reads
+      // (`static_values`), recorded by the checker for every such read.
+      return fail("missing record: static_values",
+                  std::format("`{}` is not rooted at a local or a `static`",
+                              path.segments[0]),
+                  source.span);
     }
     if (value_path->second.size() != path.segments.size()) {
       return fail("module_path_expr",
@@ -1051,13 +1040,9 @@ auto body_builder::literal_of(const ast::literal_expr &lit)
 
 auto body_builder::static_value(const ast::expr &ref)
     -> std::optional<result<ptr<expr>>> {
-  if (const auto it = checked_.lowering.static_const_values.find(&ref);
-      it != checked_.lowering.static_const_values.end()) {
-    return literal_of(*it->second);
-  }
-  if (const auto it = checked_.lowering.static_struct_values.find(&ref);
-      it != checked_.lowering.static_struct_values.end()) {
-    return value_of(*it->second);
+  if (const auto it = checked_.lowering.static_values.find(&ref);
+      it != checked_.lowering.static_values.end()) {
+    return reified(it->second, ref.span);
   }
   if (const auto global = checked_.static_global_refs.find(&ref);
       global != checked_.static_global_refs.end()) {
@@ -1774,7 +1759,7 @@ auto body_builder::value_of_node(const ast::expr &source)
                 source.span);
   }
   if (const auto *folded = static_fold(source)) {
-    return value_of(*folded);
+    return reified(*folded, source.span);
   }
   switch (source.kind) {
   case ast::node_kind::group_expr: {
@@ -2308,11 +2293,11 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
   }
   if (const auto folded = lowering.folded_comptime_calls.find(&call);
       folded != lowering.folded_comptime_calls.end()) {
-    return literal_of(*folded->second);
+    return reified(folded->second, call.span);
   }
   // A `static def` call in a block `static for`, folded in each iteration.
   if (const auto *folded = static_fold(call)) {
-    return value_of(*folded);
+    return reified(*folded, call.span);
   }
   if (lowering.stack_buffers.contains(&call)) {
     return intrinsic_call("stack_buffer", type, {}, {type}, call.span);

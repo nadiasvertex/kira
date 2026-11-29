@@ -1,3 +1,5 @@
+#include <charconv>
+
 #include "checker.h"
 #include "src/util/integer_literal.h"
 
@@ -758,8 +760,7 @@ auto checker::resolve_ident(const ast::ident_expr &ident, type_id expected)
       return fn_value_type(*value->function, value->owner);
     }
     const auto type = static_binding_type(*value->static_binding, value->owner);
-    record_static_const_reference(ident, *value->static_binding, type,
-                                  value->owner->module_name);
+    record_static_read(ident, *value->static_binding, {}, type, value->owner);
     return type;
   }
   if (find_import(name) != nullptr) {
@@ -983,24 +984,6 @@ auto checker::ensure_static_binding_evaluated(const ast::static_decl &decl,
                .first->second;
 }
 
-/// If `decl` (the `static let` a name just resolved to) evaluates to a
-/// materializable scalar, records `ident -> literal` in
-/// `session_.static_const_values_` so `hir::lower_ident` can embed the value
-/// directly instead of emitting an unresolvable `hir_local_ref` — see
-/// `ensure_static_binding_evaluated`/`materialize_const_literal`'s doc
-/// comments for why evaluation must happen here (not just at `decl`'s
-/// own declaration site) and what "materializable" means. `type` is
-/// `ident`'s already-resolved checked type (`static_binding_type`),
-/// passed in rather than recomputed so the synthesized literal can be
-/// given the exact same type in `session_.node_types_` — lowering requires
-/// every node it visits, including one this pass synthesizes, to already have
-/// a recorded checked type.
-/// `reference` is the node the literal is substituted for: an
-/// `ident_expr` for a bare name, or a `module_path_expr` for a
-/// module-qualified one (`main.inner.limit`) — `static_const_values` is
-/// keyed on `ast::node` precisely so both spellings can be recorded, and
-/// `hir::lower_module_path` looks the path form up the same way
-/// `hir::lower_ident` looks up the bare one.
 /// Records that `reference` names `decl` — a module-level function used as
 /// a plain value rather than called. Lowering reads this back (see
 /// `checked_types::resolved_fn_values`) to build the reference's
@@ -1035,28 +1018,35 @@ auto checker::record_fn_value_reference(const ast::expr &reference,
                       .receiver = nullptr};
 }
 
-auto checker::record_static_const_reference(const ast::expr &reference,
-                                            const ast::static_decl &decl,
-                                            type_id type,
-                                            std::string_view owner_module)
+auto checker::record_static_read(const ast::expr &reference,
+                                 const ast::static_decl &decl,
+                                 std::span<const std::string> path,
+                                 type_id type, const module_members *owner)
     -> void {
   session_.static_refs_[&reference] = decl.name;
-  const auto *value =
-      ensure_static_binding_evaluated(decl, index_.find_module(owner_module));
+  const auto *value = ensure_static_binding_evaluated(decl, owner);
   if (value == nullptr) {
     return;
   }
-  if (const auto *lit =
-          materialize_const_literal(*value, reference.span, type)) {
-    session_.static_const_values_[&reference] = lit;
-    return;
-  }
-  if (value->kind == comptime::value_kind::struct_instance) {
-    if (auto literal = build_static_struct_expr(*value, reference.span, type)) {
-      session_.static_struct_values_[&reference] = literal.get();
-      session_.synthesized_static_structs_.push_back(std::move(literal));
+  const auto &owner_module =
+      owner != nullptr ? owner->module_name : file_.module_name_;
+  if (!path.empty()) {
+    const auto *part = static_part(*value, path);
+    if (part == nullptr) {
+      session_.unreadable_static_refs_[&reference] = decl.name;
       return;
     }
+    if (auto reified = reify_value(*part, type, reference.span)) {
+      session_.static_values_.insert_or_assign(&reference, std::move(*reified));
+      return;
+    }
+    session_.unreadable_static_refs_[&reference] = decl.name;
+    return;
+  }
+  if (auto reified =
+          reify_value(*value, type, reference.span, reify_mode::inline_only)) {
+    session_.static_values_.insert_or_assign(&reference, std::move(*reified));
+    return;
   }
   if (const auto name = reify_static_global(decl, *value, type, owner_module)) {
     session_.static_global_refs_[&reference] = *name;
@@ -1070,10 +1060,36 @@ auto checker::record_static_const_reference(const ast::expr &reference,
   session_.unreadable_static_refs_[&reference] = decl.name;
 }
 
-/// A `static let` whose value has no single-literal materialization (an
-/// array, a list, a tuple, a variant, a struct holding one of those) is
-/// reified as real backing data: a global built once from its compile-time
-/// value. Memoized per declaration in `session_.static_global_defs_` (mirroring
+/// The part of `value` that `path` names, one field name (or, for a tuple,
+/// a position written in digits) per step; `nullptr` when there is none.
+auto checker::static_part(const comptime::value &value,
+                          std::span<const std::string> path)
+    -> const comptime::value * {
+  const auto *part = &value;
+  for (const auto &step : path) {
+    if (part->kind == comptime::value_kind::struct_instance) {
+      const auto found = part->fields.find(step);
+      if (found == part->fields.end()) {
+        return nullptr;
+      }
+      part = &found->second;
+      continue;
+    }
+    auto position = std::size_t{0};
+    const auto *end = step.data() + step.size();
+    if (part->kind != comptime::value_kind::list || step.empty() ||
+        std::from_chars(step.data(), end, position).ptr != end ||
+        position >= part->elements.size()) {
+      return nullptr;
+    }
+    part = &part->elements[position];
+  }
+  return part;
+}
+
+/// A `static let` whose value is not a scalar, a `str` or a struct of those
+/// is stored as a global built once from its compile-time value. Memoized
+/// per declaration in `session_.static_global_defs_` (mirroring
 /// `cache_.static_binding_values_`) so a declaration referenced many times is
 /// reified once; returns the assigned global name on success, `nullopt`
 /// when some part of `value` has no run-time representation at its type
@@ -1107,10 +1123,15 @@ auto checker::reify_static_global(const ast::static_decl &decl,
 /// `from_array` instance for that collection's length — nothing in the
 /// source spells those calls, so this is where they are requested.
 auto checker::reify_value(const comptime::value &value, type_id type,
-                          source_span span) -> std::optional<reified_value> {
+                          source_span span, reify_mode mode)
+    -> std::optional<reified_value> {
   using shape = reified_value::shape;
-  const auto entry =
-      session_.types_.entry(type); // copy: types are interned below
+  if (type == k_unknown_type || type == k_error_type) {
+    return std::nullopt;
+  }
+  // A refinement is its base at run time.
+  const auto entry = session_.types_.entry(session_.types_.strip_refinement(
+      settle(type))); // copy: types are interned below
   auto result = reified_value{.type = type};
   const auto reify_parts = [&](std::span<const comptime::value> items,
                                std::span<const type_id> item_types) -> bool {
@@ -1118,7 +1139,7 @@ auto checker::reify_value(const comptime::value &value, type_id type,
       return false;
     }
     for (size_t i = 0; i < items.size(); ++i) {
-      auto part = reify_value(items[i], item_types[i], span);
+      auto part = reify_value(items[i], item_types[i], span, mode);
       if (!part.has_value()) {
         return false;
       }
@@ -1130,13 +1151,20 @@ auto checker::reify_value(const comptime::value &value, type_id type,
   case comptime::value_kind::integer:
   case comptime::value_kind::floating:
   case comptime::value_kind::boolean:
-  case comptime::value_kind::string:
-    if (entry.kind != type_kind::builtin_kind ||
-        (value.kind == comptime::value_kind::string) != (entry.name == "str")) {
+  case comptime::value_kind::string: {
+    // A number whose literal leaf is still open keeps the leaf, which is
+    // solved or defaulted before checking ends (see `take_checked_types`).
+    const auto open_number = entry.kind == type_kind::type_var_kind &&
+                             value.kind != comptime::value_kind::string;
+    if (!open_number &&
+        (entry.kind != type_kind::builtin_kind ||
+         (value.kind == comptime::value_kind::string) !=
+             (entry.name == "str"))) {
       return std::nullopt;
     }
     result.leaf = value;
     return result;
+  }
   case comptime::value_kind::struct_instance: {
     const auto *decl_fields = struct_fields_of(entry);
     if (decl_fields == nullptr || decl_fields->size() != value.fields.size()) {
@@ -1149,7 +1177,7 @@ auto checker::reify_value(const comptime::value &value, type_id type,
       if (found == value.fields.end() || !field_type.has_value()) {
         return std::nullopt;
       }
-      auto part = reify_value(found->second, *field_type, span);
+      auto part = reify_value(found->second, *field_type, span, mode);
       if (!part.has_value()) {
         return std::nullopt;
       }
@@ -1159,6 +1187,9 @@ auto checker::reify_value(const comptime::value &value, type_id type,
     return result;
   }
   case comptime::value_kind::variant_instance: {
+    if (mode == reify_mode::inline_only) {
+      return std::nullopt;
+    }
     // `option` and `result` have no declaration to read variants from; their
     // payloads are the generic arguments.
     if (entry.kind == type_kind::builtin_generic_kind &&
@@ -1198,6 +1229,9 @@ auto checker::reify_value(const comptime::value &value, type_id type,
   default:
     return std::nullopt;
   }
+  if (mode == reify_mode::inline_only) {
+    return std::nullopt;
+  }
   if (entry.kind == type_kind::tuple_kind) {
     result.kind = shape::tuple;
     if (!reify_parts(value.elements, entry.args)) {
@@ -1229,7 +1263,7 @@ auto checker::reify_value(const comptime::value &value, type_id type,
   instantiate_from_array_for(*literal, target, length);
   result.kind = shape::collection;
   result.conversion = literal.get();
-  session_.synthesized_static_structs_.push_back(std::move(literal));
+  session_.static_conversion_literals_.push_back(std::move(literal));
   const auto element_types =
       std::vector<type_id>(value.elements.size(), *element);
   if (!reify_parts(value.elements, element_types)) {
@@ -1240,11 +1274,9 @@ auto checker::reify_value(const comptime::value &value, type_id type,
 
 /// Records a *value* use of a value parameter (`return n`, `for i in 0..n`)
 /// inside a const-generic instance as the constant that instance was made
-/// for, the same way `record_static_const_reference` records a scalar
-/// `static let`: `hir::lower_ident` finds the literal in
-/// `session_.static_const_values_` and emits it instead of loading a local that
-/// doesn't exist. It can't exist — a value parameter is passed at compile
-/// time, so nothing at runtime holds `n`. In the template (where `n` is
+/// for, as a static value (`session_.static_values_`), which lowering builds
+/// instead of loading a local: a value parameter is passed at compile time,
+/// so nothing at run time holds `n`. In the template (where `n` is
 /// still symbolic) `session_.const_param_values_` is empty and this does
 /// nothing, which is correct: the template is never lowered.
 auto checker::record_const_param_reference(const ast::ident_expr &ident,
@@ -1266,153 +1298,25 @@ auto checker::record_const_param_reference(const ast::ident_expr &ident,
     }
     return;
   }
-  auto lit = ast::make<ast::literal_expr>();
-  lit->span = ident.span;
-  if (session_.types_.is_boolean(type)) {
-    lit->lit_kind = it->second != 0 ? token_kind::kw_true : token_kind::kw_false;
-    lit->value = it->second != 0 ? "true" : "false";
-  } else {
-    lit->lit_kind = token_kind::int_lit;
-    lit->value = std::to_string(it->second);
+  const auto value = session_.types_.is_boolean(type)
+                         ? comptime::value::make_bool(it->second != 0)
+                         : comptime::value::make_int(it->second);
+  if (auto reified = reify_value(value, type, ident.span)) {
+    session_.static_values_.insert_or_assign(&ident, std::move(*reified));
   }
-  const auto *raw = lit.get();
-  session_.synthesized_const_literals_.push_back(std::move(lit));
-  record_expr_type(*raw, type);
-  session_.static_const_values_[&ident] = raw;
 }
 
-/// Synthesizes an `ast::literal_expr` embedding `value`'s exact
-/// compile-time content — with `span` and `type` (recorded into
-/// `session_.node_types_`, exactly like every other checked expression) taken
-/// from the reference site being replaced, since the synthesized node
-/// itself was never independently type-checked. Owned session-wide in
-/// `session_.synthesized_const_literals_` (same stable-address
-/// `vector<unique_ptr<T>>` pattern as `session_.synthesized_decls_`/
-/// `session_.synthesized_types_`) — lets a scalar `static let` reference lower
-/// as a real literal instead of an unresolvable `hir_local_ref` (see
-/// `resolve_ident`). Deliberately narrow, mirroring `comptime::
-/// try_eval_expr_builder_call`'s own `expr.lit` scope exactly: only
-/// integer/floating/boolean values materialize; anything else (a
-/// string, list, struct, ...) returns `nullptr`, leaving that reference
-/// to fall back to the pre-existing (unresolvable-at-runtime) behavior
-/// rather than risk mis-encoding something like a string's escape
-/// sequences into a synthesized literal's raw spelling.
-auto checker::materialize_const_literal(const comptime::value &value,
-                                        source_span span, type_id type)
-    -> const ast::literal_expr * {
-  auto lit = build_const_literal(value, span, type);
-  if (lit == nullptr) {
-    return nullptr;
-  }
-  const auto *raw = lit.get();
-  session_.synthesized_const_literals_.push_back(std::move(lit));
-  return raw;
-}
-
-/// The owned literal `materialize_const_literal` hands out, for callers
-/// (`build_static_struct_expr`) that embed it in a larger synthesized node
-/// instead of keeping it in `session_.synthesized_const_literals_`.
-auto checker::build_const_literal(const comptime::value &value,
-                                  source_span span, type_id type)
-    -> ast::ptr<ast::literal_expr> {
-  auto lit = ast::make<ast::literal_expr>();
-  lit->span = span;
-  switch (value.kind) {
-  case comptime::value_kind::integer:
-    // `int_lit` token text is always an unsigned digit string — negative
-    // values are ordinarily spelled as a `unary_expr(neg, ...)` wrapping
-    // one (see `std.limits.min`'s own doc comment on this). A synthesized
-    // literal has no such wrapper, so a negative `value.integer` is
-    // written out as its two's-complement bit pattern instead of a
-    // signed decimal string — `encode_literal`/`compile_literal_value`
-    // parse it back as raw bits and truncate to the target width exactly
-    // as they would for any other literal, so the resulting value is
-    // identical either way. The pattern is 128 bits wide for a 128-bit
-    // target and 64 bits wide otherwise, since the 64-bit literal paths
-    // reject a spelling past `uint64`'s maximum.
-    lit->lit_kind = token_kind::int_lit;
-    lit->value =
-        (session_.types_.entry(type).kind == type_kind::builtin_kind &&
-         (session_.types_.entry(type).name == "int128" ||
-          session_.types_.entry(type).name == "uint128"))
-            ? util::format_wide_decimal(
-                  static_cast<unsigned __int128>(value.integer))
-            : std::to_string(static_cast<std::uint64_t>(value.integer));
-    break;
-  case comptime::value_kind::floating:
-    lit->lit_kind = token_kind::float_lit;
-    lit->value = std::to_string(value.floating);
-    break;
-  case comptime::value_kind::boolean:
-    lit->lit_kind = value.boolean ? token_kind::kw_true : token_kind::kw_false;
-    lit->value = value.boolean ? "true" : "false";
-    break;
-  case comptime::value_kind::string:
-    // Re-encoded exactly as a parsed string literal would be spelled, so
-    // lowering decodes it with the same `decode_string_literal` path.
-    lit->lit_kind = token_kind::string_lit;
-    lit->value = encode_string_literal(value.string);
-    break;
-  default:
-    return nullptr;
-  }
-  record_expr_type(*lit, type);
-  return lit;
-}
-
-/// Rebuilds a compile-time struct value as a struct literal whose fields
-/// are literals (or nested struct literals), so a reference to a
-/// struct-valued `static let` can be lowered as an ordinary struct
-/// construction at each use. Fields are emitted in declaration order.
-/// Returns `nullptr` when `type` isn't a struct or any field's value is
-/// neither a scalar nor such a struct (a string, a list, ...).
-auto checker::build_static_struct_expr(const comptime::value &value,
-                                       source_span span, type_id type)
-    -> ast::ptr<ast::expr> {
-  if (value.kind != comptime::value_kind::struct_instance) {
-    return build_const_literal(value, span, type);
-  }
-  const auto &entry = session_.types_.entry(type);
-  const auto *decl_fields = struct_fields_of(entry);
-  if (decl_fields == nullptr || decl_fields->size() != value.fields.size()) {
-    return nullptr;
-  }
-  auto literal = ast::make<ast::struct_expr>();
-  literal->span = span;
-  for (const auto &field : *decl_fields) {
-    const auto found = value.fields.find(field.name);
-    const auto field_type = struct_field_type(entry, field.name);
-    if (found == value.fields.end() || !field_type.has_value()) {
-      return nullptr;
-    }
-    auto element = build_static_struct_expr(found->second, span, *field_type);
-    if (element == nullptr) {
-      return nullptr;
-    }
-    literal->fields.push_back(ast::struct_field_init{
-        .span = span, .name = field.name, .value = std::move(element)});
-  }
-  record_expr_type(*literal, type);
-  return literal;
-}
-
-/// Attempts to fold a call to a comptime-only `static def` instance
-/// (`session_.comptime_only_functions_`) reached from ordinary, non-comptime
-/// code — see todo item 8. `hir::lower_module` never lowers a comptime-only
-/// instance to a run-time function, so an ordinary `hir_call` naming it
-/// would fail to resolve at the bytecode-compile stage. This runs the call
-/// at compile time instead, through `decl` (the template) and the call's
-/// type arguments, and turns the result into a literal for lowering to
-/// splice in instead of a call. Returns `nullptr` (leaving the call to fall
-/// back to the pre-existing, unresolvable-function behavior) when the call's
-/// arguments aren't themselves compile-time constant, or the result isn't a
-/// scalar `materialize_const_literal` can represent — a struct/list/variant
-/// result has no route to a literal today.
+/// Runs a call to a comptime-only `static def` instance
+/// (`session_.comptime_only_functions_`) reached from run-time code, which
+/// never lowers such an instance, through `decl` (the template) and the
+/// call's type arguments. This is the one rule for folding a call whose
+/// arguments are known: its result, of any type with a run-time form, is
+/// written into the program as a static value in place of the call.
 auto checker::try_fold_comptime_only_call(const ast::call_expr &call,
                                           const ast::func_decl &decl,
                                           type_id result_type,
                                           const type_scope &type_slots)
-    -> const ast::literal_expr * {
+    -> std::optional<reified_value> {
   // The call runs the instance its type arguments name.
   auto type_args = type_param_comptime_values(decl.type_params, type_slots);
   // A UFCS call's receiver is the first argument (`check_call` records it
@@ -1424,9 +1328,9 @@ auto checker::try_fold_comptime_only_call(const ast::call_expr &call,
   const auto result = comptime_eval_.try_eval_ordinary_call(
       decl, call, std::move(type_args), receiver);
   if (!result.has_value()) {
-    return nullptr;
+    return std::nullopt;
   }
-  return materialize_const_literal(*result, call.span, result_type);
+  return reify_value(*result, result_type, call.span);
 }
 
 auto checker::fold_static_call(const ast::call_expr &call,
@@ -1444,9 +1348,9 @@ auto checker::fold_static_call(const ast::call_expr &call,
       errors_emitted_ > call_error_floors_.back()) {
     return false;
   }
-  if (const auto *lit =
+  if (auto folded =
           try_fold_comptime_only_call(call, decl, result_type, type_slots)) {
-    session_.folded_comptime_calls_[&call] = lit;
+    session_.folded_comptime_calls_.insert_or_assign(&call, std::move(*folded));
     return true;
   }
   // In a block `static for`, an argument may read a loop binding, which has
@@ -1474,7 +1378,8 @@ auto checker::report_unfoldable_static_call(const ast::call_expr &call,
       std::format("A `static def` runs only while the program is compiled, so "
                   "every argument of a call to it must be known then (a "
                   "literal, a `static`, or a `static for` binder), and its "
-                  "result must be a scalar or a `str`. To call `{}` at run "
+                  "result must be a value the program can hold, not a "
+                  "closure, quoted syntax, or a type. To call `{}` at run "
                   "time, drop `static` from its declaration.",
                   decl.name));
 }

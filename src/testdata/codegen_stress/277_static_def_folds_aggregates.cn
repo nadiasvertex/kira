@@ -1,0 +1,45 @@
+module codegen_stress.static_def_folds_aggregates
+
+# expect: 3228325
+# max-live-blocks: 0
+
+# A call to a `static def` whose arguments are known folds to its result,
+# whatever its type: a sum, a list, or (inside a block `static for`) a sum
+# again per iteration. Run-time code also reads a list part and a sum part
+# of a struct static.
+#
+# area(make(3)) = 9; build(4)[3] * 10 = 300; area(make(1)) + area(make(5))
+# = 3 + 25 = 28, times 1000; t.xs[1] * 100000 = 200000; t.xs.len() *
+# 1000000 = 3000000; area(t.form) = 12; pair.0 = 4. The sum is 3228325.
+
+type shape = @circle(int32) | @square(int32)
+type table = { xs: list[int32], form: shape, name: str }
+
+def area(s: shape) -> int32:
+    return match s:
+        @circle(r) => r * 3
+        @square(w) => w * w
+
+static def make(n: int32) -> shape:
+    if n > 2:
+        return @square(n)
+    return @circle(n)
+
+static def build(n: int32) -> list[int32]:
+    var out: list[int32] = []
+    for i in 0..n:
+        out.push(i * 10)
+    return out
+
+static let t: table = table { xs: [1, 2, 3], form: @circle(4), name: "tab" }
+static let pair: (int32, shape) = (4, @circle(1))
+
+def main() -> int32:
+    let s = make(3)
+    let ys = build(4)
+    var total: int32 = 0
+    static for k in [1, 5]:
+        total = total + area(make(k))
+    let a = t.xs[1]
+    let l = t.xs.len() as int32
+    return area(s) + ys[3] * 10 + total * 1000 + a * 100000 + l * 1000000 + area(t.form) + pair.0

@@ -1066,9 +1066,11 @@ private:
     }
     if (op.unary == ast::unary_op::neg &&
         value.kind == operand_kind::constant &&
-        value.literal == token_kind::int_lit) {
+        value.literal == token_kind::int_lit && !bytecode::is_float(*kind)) {
       // `-128` as `int8`: negate the literal's magnitude here, since the
-      // magnitude alone does not fit and would trip the run-time guard.
+      // magnitude alone does not fit and would trip the run-time guard. An
+      // integer literal of a float type (`-3` as `float32`) is encoded as
+      // a float and negated as one below.
       const auto magnitude =
           encode_literal(value.literal, value.text, op.span, *kind);
       if (!magnitude.has_value()) {

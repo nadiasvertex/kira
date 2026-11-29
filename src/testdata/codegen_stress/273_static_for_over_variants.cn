@@ -1,0 +1,27 @@
+module codegen_stress.static_for_over_variants
+
+# expect: 16
+# max-live-blocks: 0
+
+# A block `static for` over a list of a user sum type unrolls: each
+# iteration binds the variant as a static value (spec/todo.md item 25).
+# Reading a sum's payload is layout-dependent, so `# expect:` pins the
+# value; both tiers share the layout rules and would agree on a wrong
+# payload offset.
+#
+# 2 * 3 + 3 * 3 + 1 * 1 = 16.
+
+type shape = @circle(int32) | @square(int32)
+
+def area(s: &shape) -> int32:
+    return match s:
+        @circle(r) => r * 3
+        @square(w) => w * w
+
+static let forms: list[shape] = [@circle(2), @square(3), @square(1)]
+
+def main() -> int32:
+    var total: int32 = 0
+    static for f in forms:
+        total = total + area(&f)
+    return total

@@ -120,7 +120,7 @@ struct template_record_tables {
       &comprehension_dispatches;
   std::unordered_map<const ast::array_expr *, comprehension_dispatch>
       &runtime_fill_dispatches;
-  std::unordered_map<const ast::call_expr *, const ast::literal_expr *>
+  std::unordered_map<const ast::call_expr *, reified_value>
       &folded_comptime_calls;
   std::unordered_map<const ast::call_expr *, layout_query> &layout_queries;
   std::unordered_map<const ast::call_expr *, type_id> &ptr_casts;
@@ -131,8 +131,7 @@ struct template_record_tables {
   std::unordered_map<const ast::node *, std::string> &static_global_refs;
   std::unordered_map<const ast::node *, std::string> &static_refs;
   std::unordered_map<const void *, bool> &immutable_pattern_bindings;
-  std::unordered_map<const ast::node *, const ast::literal_expr *>
-      &static_const_values;
+  std::unordered_map<const ast::node *, reified_value> &static_values;
   std::unordered_map<const ast::module_path_expr *, std::vector<type_id>>
       &value_path_types;
   std::unordered_set<const ast::index_expr *> &proven_in_bounds;

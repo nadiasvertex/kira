@@ -1,0 +1,27 @@
+module codegen_stress.negated_integer_literal_as_float
+
+# expect: 0
+
+# A negated integer literal of a float type is a float: `-3` as `float32`
+# is -3.0. Folding the negation as an integer negates the float's bits
+# (-3.0 read as -1.5, -1.0 as -4.0) on both tiers and in compile-time code,
+# so they agree on the wrong value; `# expect:` pins it.
+
+static let f: float64 = -1
+static let g: float32 = -3
+
+def main() -> int32:
+    let z: float32 = -3
+    let w: float64 = -1
+    var bad: int32 = 0
+    if z != -3.0:
+        bad = bad + 1
+    if w != -1.0:
+        bad = bad + 2
+    if f != -1.0:
+        bad = bad + 4
+    if g != -3.0:
+        bad = bad + 8
+    if z + 3.0 != 0.0:
+        bad = bad + 16
+    return bad

@@ -1474,15 +1474,16 @@ auto test_reports_static_for_field_info_unknown_field() -> void {
 
 auto test_reports_static_for_inline_unbuildable_value() -> void {
   // A yield that runs at run time gets each iteration's loop variable as a
-  // constant, so a loop variable with no literal form (a list) is refused
-  // where it is used whole rather than failing later, at lowering.
+  // constant, so a loop variable with no run-time form (quoted syntax) is
+  // refused where it is used whole rather than failing later, at lowering.
+  // A list loop variable has one, and corpus 279 runs it.
   const auto analyzed =
       analyze_test_data_file("report_static_for_inline_unbuildable_value.cn");
   expect(analyzed.error_count == 1,
-         "expected one error for a list loop variable used in code that "
+         "expected one error for a quoted loop variable used in code that "
          "runs:\n" +
              analyzed.diagnostics);
-  expect_diagnostic(analyzed, "uses `xs` in code that runs",
+  expect_diagnostic(analyzed, "uses `e` in code that runs",
                     "expected the unbuildable-loop-variable diagnostic");
 }
 

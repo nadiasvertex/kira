@@ -2243,7 +2243,7 @@ auto checker::materialize_functor(
     // a standalone `hir_module` named `synth_name` from every clone tagged
     // with it, so a `db.f(...)` call site's cross-module dispatch finds it.
     // Only `def`s lower to runtime code; `type` members are compile-time and
-    // a scalar `static` is inlined at each reference (`static_const_values`).
+    // a `static` is read as its value at each reference (`static_values`).
     functor_.functor_instance_decls_.push_back(
         functor_instance{.decl = fn, .owner_module = synth_name});
   }

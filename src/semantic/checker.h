@@ -688,15 +688,8 @@ private:
     std::unordered_map<const ast::impl_decl *, source_span>
         derived_impl_origin_spans_;
 
-    /// Owns every literal node synthesized by `materialize_const_literal` —
-    /// see `checked_types::synthesized_const_literals`'s doc comment.
-    ast::ptr_vec<ast::literal_expr> synthesized_const_literals_;
-
-    /// See `checked_types::static_struct_values`'s doc comment.
-    std::unordered_map<const ast::node *, const ast::expr *>
-        static_struct_values_;
-
-    ast::ptr_vec<ast::expr> synthesized_static_structs_;
+    /// See `checked_types::static_conversion_literals`.
+    ast::ptr_vec<ast::expr> static_conversion_literals_;
 
     /// See `checked_types::unreadable_static_refs`'s doc comment.
     std::unordered_map<const ast::node *, std::string> unreadable_static_refs_;
@@ -704,10 +697,9 @@ private:
     std::unordered_map<const ast::node *, const ast::static_decl *>
         static_fragment_refs_;
 
-    /// See `checked_types::static_const_values`'s doc comment. Populated by
-    /// `resolve_ident`.
-    std::unordered_map<const ast::node *, const ast::literal_expr *>
-        static_const_values_;
+    /// See `checked_types::static_values`. Populated by `record_static_read`
+    /// and `record_const_param_reference`.
+    std::unordered_map<const ast::node *, reified_value> static_values_;
 
     /// See `lowering_results::static_global_defs`'s doc comment. Populated by
     /// `reify_static_global`.
@@ -720,11 +712,11 @@ private:
     std::unordered_map<const ast::static_decl *, bool> static_if_taken_branch_;
 
     /// See `checked_types::static_global_refs`'s doc comment. Populated by
-    /// `record_static_const_reference`.
+    /// `record_static_read`.
     std::unordered_map<const ast::node *, std::string> static_global_refs_;
 
     /// See `checked_types::static_refs`'s doc comment. Populated by
-    /// `record_static_const_reference` and `fold_static_field_path`.
+    /// `record_static_read`.
     std::unordered_map<const ast::node *, std::string> static_refs_;
 
     /// See `checked_types::immutable_pattern_bindings`'s doc comment.
@@ -783,9 +775,9 @@ private:
     /// Empty outside a functor body.
     std::string functor_owner_module_;
 
-    /// See `checked_types::folded_comptime_calls`'s doc comment. Populated by
-    /// `try_fold_comptime_only_call`, from `name_generic_call`.
-    std::unordered_map<const ast::call_expr *, const ast::literal_expr *>
+    /// See `checked_types::folded_comptime_calls`. Populated by
+    /// `fold_static_call`.
+    std::unordered_map<const ast::call_expr *, reified_value>
         folded_comptime_calls_;
 
     /// The type parameters each call to a comptime-only generic `static def`
@@ -1147,7 +1139,7 @@ private:
 
     /// See `checked_types::static_for_elements`/`static_for_dispatches`/
     /// `static_for_iterations`.
-    std::unordered_map<const ast::static_decl *, std::vector<const ast::expr *>>
+    std::unordered_map<const ast::static_decl *, std::vector<reified_value>>
         static_for_elements_;
 
     std::unordered_map<const ast::static_decl *, comprehension_dispatch>
@@ -3217,35 +3209,49 @@ private:
   auto fn_value_type(const ast::func_decl &decl, const module_members *owner)
       -> type_id;
 
-  auto record_static_const_reference(const ast::expr &reference,
-                                     const ast::static_decl &decl, type_id type,
-                                     std::string_view owner_module) -> void;
+  /// Records `reference`, a read of the part `path` of the `static` `decl`
+  /// (the whole static when `path` is empty), typed `type`. This is the one
+  /// rule for reading a static: the read is the value of that part
+  /// (`static_values`), except that a whole static holding an array or a
+  /// collection is read from its global (`static_global_refs`).
+  auto record_static_read(const ast::expr &reference,
+                          const ast::static_decl &decl,
+                          std::span<const std::string> path, type_id type,
+                          const module_members *owner) -> void;
+
+  static auto static_part(const comptime::value &value,
+                          std::span<const std::string> path)
+      -> const comptime::value *;
 
   auto reify_static_global(const ast::static_decl &decl,
                            const comptime::value &value, type_id type,
                            std::string_view owner_module)
       -> std::optional<std::string>;
 
-  auto reify_value(const comptime::value &value, type_id type, source_span span)
+  /// Which static values may be built. A read of a whole static builds its
+  /// value at the read only when it is a scalar, a `str`, or a struct of
+  /// those (`inline_only`); any other static is stored once as a global
+  /// (`reify_static_global`). A part of a static, a folded call and a
+  /// `static for` binding may be any value with a run-time form (`any`).
+  enum class reify_mode : uint8_t { any, inline_only };
+
+  /// `value` as a static value of `type`; `nullopt` when some part has no
+  /// run-time form at its type (a closure, quoted syntax, a type).
+  auto reify_value(const comptime::value &value, type_id type, source_span span,
+                   reify_mode mode = reify_mode::any)
       -> std::optional<reified_value>;
 
   auto record_const_param_reference(const ast::ident_expr &ident, type_id type)
       -> void;
 
-  auto materialize_const_literal(const comptime::value &value, source_span span,
-                                 type_id type) -> const ast::literal_expr *;
-
-  auto build_const_literal(const comptime::value &value, source_span span,
-                           type_id type) -> ast::ptr<ast::literal_expr>;
-
-  auto build_static_struct_expr(const comptime::value &value, source_span span,
-                                type_id type) -> ast::ptr<ast::expr>;
-
+  /// Runs `call`, a call to the `static def` `decl` whose arguments are
+  /// known, and returns its result as a static value; `nullopt` when an
+  /// argument is not known now or the result has no run-time form.
   auto try_fold_comptime_only_call(const ast::call_expr &call,
                                    const ast::func_decl &decl,
                                    type_id result_type,
                                    const type_scope &type_slots)
-      -> const ast::literal_expr *;
+      -> std::optional<reified_value>;
 
   // ==========================================================================
   //  check_operators.cpp
@@ -3779,7 +3785,7 @@ private:
       -> std::optional<callable_lookup>;
 
   /// Folds `call`, a call to the `static def` `decl` from run-time code, to
-  /// the literal its result is (`folded_comptime_calls_`), and reports an
+  /// the value its result is (`folded_comptime_calls_`), and reports an
   /// error when the call cannot run at compile time. False when the call is
   /// not this (compile-time code, a template) or could not be folded.
   auto fold_static_call(const ast::call_expr &call, const ast::func_decl &decl,
@@ -4157,11 +4163,6 @@ private:
   /// Whether the declarations are all in place and bodies are being checked
   /// (`run_impl`); compile-time code cannot run before then.
   bool bodies_phase_ = false;
-
-  auto fold_static_field_path(const ast::module_path_expr &path,
-                              const ast::static_decl &decl,
-                              const module_members *owner, size_t first_field,
-                              type_id type) -> void;
 
   [[nodiscard]] auto visibility_module() const -> const std::string &;
 
@@ -4736,9 +4737,6 @@ private:
   auto static_for_node_type(const static_for_unrolling &unrolling,
                             const ast::node *node) -> type_id;
 
-  auto materialize_static_value(const comptime::value &value, source_span span,
-                                type_id type) -> const ast::expr *;
-
   auto unroll_static_for_inline(const static_for_unrolling &unrolling,
                                 const std::vector<static_for_scope> &iterations,
                                 type_id yield_type, type_id expected_tail)
@@ -4749,9 +4747,6 @@ private:
       const static_for_scope &scope,
       const std::unordered_set<std::string> &compile_time_only,
       static_for_iteration &iteration) -> bool;
-
-  auto materialize_string_literal(const std::string &text, source_span span,
-                                  type_id type) -> const ast::literal_expr *;
 
   auto defer_static_if(const ast::static_decl &decl) -> void;
 
@@ -4770,13 +4765,14 @@ private:
       -> void;
 
   /// Records the iterations of a block `static for` in a function body —
-  /// each loop variable's value, as a literal — so lowering can unroll it;
+  /// each loop variable's value, as a static value — so lowering can
+  /// unroll it;
   /// in a template, per instance.
   auto record_static_for_block(const ast::static_decl &decl) -> void;
 
   /// `record_static_for_block` for a concrete `decl`: nothing is recorded
   /// when the iterable cannot be computed (reported unless `silent`) or a
-  /// loop variable has no literal form.
+  /// loop variable has no run-time form.
   auto static_for_block_iterations(const ast::static_decl &decl, bool silent)
       -> std::optional<std::vector<static_for_iteration>>;
 

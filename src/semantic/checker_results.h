@@ -194,8 +194,13 @@ struct array_literal_conversion {
   type_id array_type = 0;
 };
 
-/// A reified `static let`'s compile-time value, with the type of every part
-/// resolved so lowering can rebuild it without the checker's type queries.
+/// A static value: a compile-time value written into the program, with the
+/// type of every part resolved so lowering can rebuild it without the
+/// checker's type queries. It is the one form for every such value: a read
+/// of a `static` or of a part of one (`static_values`), a reified global
+/// (`static_global_defs`), a folded call (`folded_comptime_calls`), a
+/// reflection answer, and a `static for` loop binding or element.
+/// `checker::reify_value` builds it from the evaluator's value.
 /// `leaf` holds a `scalar`'s number, boolean or string. `names` holds a
 /// `structure`'s field names (parallel to `parts`) or a `variant`'s tag (its
 /// only entry). A `collection` is built by handing an array of `parts` to
@@ -274,12 +279,13 @@ struct comprehension_dispatch {
 /// One iteration of an inline `static for` whose yield runs at run time
 /// (`checked_types::static_for_iterations`).
 struct static_for_iteration {
-  /// Each loop binding whose value has a literal form, with that literal:
-  /// lowered as a `let` in front of this iteration's copy of the yield.
-  std::vector<std::pair<std::string, const ast::expr *>> bindings;
-  /// Reads in the yield rooted at a loop binding with no literal form (a
-  /// `field_info`'s `f.name`), each replaced by the literal it evaluated to.
-  std::unordered_map<const ast::expr *, const ast::expr *> folded;
+  /// Each loop binding whose value has a run-time form, with that value:
+  /// lowered as a `let` in front of this iteration's copy of the body.
+  std::vector<std::pair<std::string, reified_value>> bindings;
+  /// Reads in the body rooted at a loop binding with no run-time form (a
+  /// `field_info`'s `f.name`), and calls of a `static def` that read the
+  /// bindings, each replaced by the value it evaluated to.
+  std::unordered_map<const ast::expr *, reified_value> folded;
   /// Each block `static for` directly inside this one's body, unrolled with
   /// this iteration's bindings in place.
   std::vector<
@@ -673,19 +679,18 @@ struct lowering_results {
       crew_error_dispatches{};
   std::unordered_map<const ast::call_expr *, type_id> crew_error_task_types;
   /// Every inline `static for pat in xs => e` in a function body, unrolled:
-  /// the values it yields, computed at compile time and embedded as
-  /// literals (or struct literals of literals) in iteration order, plus the
-  /// `list[T]::new`/`list[T]::push` pair that builds the list it evaluates to.
-  /// `hir::lower_stmt` builds that list from them. A generic function's are
-  /// recorded per instance, on the instance's clone of the declaration.
-  std::unordered_map<const ast::static_decl *, std::vector<const ast::expr *>>
+  /// the values it yields, computed at compile time, in iteration order,
+  /// plus the `list[T]::new`/`list[T]::push` pair that builds the list it
+  /// evaluates to. Lowering builds that list from them. A generic function's
+  /// are recorded per instance, on the instance's clone of the declaration.
+  std::unordered_map<const ast::static_decl *, std::vector<reified_value>>
       static_for_elements{};
   std::unordered_map<const ast::static_decl *, comprehension_dispatch>
       static_for_dispatches{};
   /// Every inline `static for` whose yield runs when the program runs (it
-  /// reads a runtime value such as a parameter, or yields something with no
-  /// literal form), unrolled to one copy of the yield per iteration instead
-  /// of a list of values. `hir::lower_stmt` lowers the yield once per entry,
+  /// reads a runtime value such as a parameter, or yields something it
+  /// cannot compute while compiling), unrolled to one copy of the yield per
+  /// iteration instead of a list of values. `hir::lower_stmt` lowers the yield once per entry,
   /// with that iteration's loop bindings and folded reads in place, and
   /// builds the list with the decl's `static_for_dispatches` pair.
   std::unordered_map<const ast::static_decl *,
@@ -764,28 +769,21 @@ struct lowering_results {
   /// Every item-level splice resolved to an injected `impl` block — see
   /// `synthesized_item_splice`'s doc comment.
   std::vector<synthesized_item_splice> synthesized_item_splices;
-  /// Owns every literal node synthesized to embed a scalar (integer/
-  /// float/bool) top-level `static let`'s compile-time-evaluated value
-  /// directly into referencing code — see `checker::materialize_const_
-  /// literal`. Same lifetime rationale as `synthesized_decls`.
-  ast::ptr_vec<ast::literal_expr> synthesized_const_literals;
-  /// Every `ident_expr` that resolved to a scalar-valued top-level
-  /// `static let`, mapped to the literal node embedding its value — see
-  /// `checker::resolve_ident`. `hir::lower_ident` looks a reference up
-  /// here first and, when present, lowers the literal in its place
-  /// instead of emitting an unresolvable `hir_local_ref`: a plain scalar
-  /// `static let` has no other route to a runtime representation — there
-  /// is no HIR/bytecode notion of "load global constant", only locals and
-  /// (indirectly, via splicing) quoted fragments.
-  std::unordered_map<const ast::node *, const ast::literal_expr *>
-      static_const_values{};
+  /// Every read whose value is known while compiling and is written into
+  /// the program where it is read, mapped to that value: a reference to a
+  /// `static` whose value needs no storage of its own (an `ident_expr`,
+  /// `module_path_expr` or `field_expr`), a read of a part of a `static`
+  /// (`h.form`, `geo.origin.y`), and a read of a value parameter in a
+  /// const-generic instance. A `static` that holds an array or a collection
+  /// is a global instead (`static_global_refs`); a part of one is still
+  /// recorded here, as a value built at the read. Lowering builds the value
+  /// in place of the read.
+  std::unordered_map<const ast::node *, reified_value> static_values{};
   /// Every ordinary-code call to a comptime-only `static def` instance
-  /// (`comptime_only_functions`) that `checker::try_fold_comptime_only_call`
-  /// evaluated outright, mapped to the literal node embedding its result —
-  /// see todo item 8. `hir::lower_call` looks a call up here first and, when
-  /// present, lowers the literal in its place instead of emitting a call to
-  /// a function `hir::lower_module` deliberately never lowers.
-  std::unordered_map<const ast::call_expr *, const ast::literal_expr *>
+  /// (`comptime_only_functions`) that `checker::fold_static_call` ran
+  /// while compiling, mapped to its result. Lowering builds that value in
+  /// place of the call, which names a function that is never lowered.
+  std::unordered_map<const ast::call_expr *, reified_value>
       folded_comptime_calls{};
   /// Every `size_of[T]()` / `align_of[T]()` call, mapped to the type it
   /// asks about. The *answer* is deliberately not stored here: a type's
@@ -821,10 +819,10 @@ struct lowering_results {
   /// never disagree with the stride a `*mut T` through it uses.
   std::unordered_map<const ast::call_expr *, stack_buffer_request>
       stack_buffers{};
-  /// One top-level `static let` reified as real backing data — an array,
-  /// list, tuple, variant, or struct holding one of those, which
-  /// `checker::materialize_const_literal` cannot inline the way it does a
-  /// single scalar. `value` is its compile-time value with every part typed
+  /// One top-level `static let` stored as a global because its value is not
+  /// a scalar, a `str` or a struct of those, the values built at each read
+  /// instead (`static_values`). `value` is its compile-time
+  /// value with every part typed
   /// (see `reified_value`). `hir::lower_module_items` looks a module's own
   /// `static_decl` items up here (by declaration pointer) and lowers a
   /// matching entry into an `hir_static_global`; `name` is unique across the
@@ -850,13 +848,9 @@ struct lowering_results {
   /// template body is never lowered directly, only its concrete
   /// instantiations are.
   std::unordered_map<const ast::static_decl *, bool> static_if_taken_branch;
-  /// Every `ident_expr`/`module_path_expr` that resolved to a struct-valued
-  /// `static let`, mapped to a synthesized struct literal rebuilding its
-  /// compile-time value (owned by `synthesized_static_structs`).
-  /// `hir::lower_ident`/`lower_module_path` lower that literal in place, so
-  /// each use constructs the struct from constants.
-  std::unordered_map<const ast::node *, const ast::expr *> static_struct_values;
-  ast::ptr_vec<ast::expr> synthesized_static_structs;
+  /// Owns the array literals that name the `from_array` constructor of each
+  /// collection in a static value (`reified_value::conversion`).
+  ast::ptr_vec<ast::expr> static_conversion_literals;
   /// Every `ident_expr`/`module_path_expr` that resolved to an evaluated
   /// `static let` whose value has none of the run-time routes above (a list
   /// of strings, a variant, ...), mapped to the static's name. Recorded
@@ -1067,8 +1061,8 @@ struct checked_types {
   /// Every `ident_expr`/`module_path_expr` that resolved to a reified static
   /// global (see `static_global_defs`), mapped to that global's `name` —
   /// `hir::lower_ident`/`lower_module_path` look this up before falling back
-  /// to `hir_local_ref`, mirroring `static_const_values` but for the
-  /// aggregate case that can't be inlined at each reference site.
+  /// to `hir_local_ref`, mirroring `static_values` but for a value that
+  /// holds an array or a collection, which is stored once.
   std::unordered_map<const ast::node *, std::string> static_global_refs{};
   /// Every `ident_expr`/`module_path_expr` that names a `static` binding,
   /// however its value is lowered, mapped to the static's name. The

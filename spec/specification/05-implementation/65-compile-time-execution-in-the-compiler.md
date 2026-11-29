@@ -27,6 +27,18 @@ Because values are laid out while checking is under way, the checker records the
 
 A compile-time expression is lowered without a drop schedule: it runs once, and what it owns is not dropped. Each static it reads is rebuilt as a fresh value, which reads the same as the static because a static never changes, so the expression never moves out of a shared global.
 
+## Static values
+
+A value computed at compile time reaches lowering in one form, `semantic::reified_value` (`src/semantic/checker_results.h`): a tree that follows the value's type, with a leaf for each scalar or string and a node for each array, tuple, `list`, struct and variant. `checker::reify_value` (`check_scopes.cpp`) builds it from a `comptime::value` and its checked type, and refuses a value with no run-time form (a closure, quoted syntax, a type). The adapter builds a core value from it with `body_builder::reified` (`src/core/adapter_stmt.cpp`), one constructor per node; a `list` node is built by handing an array to its `from_array` impl.
+
+Three rules produce these values, and each records them in one table:
+
+- **Reading a static** (`checker::record_static_read`). A read of a whole `static`, or of a part through a field path, takes the static's compile-time value and walks the path (`checker::static_part`: a field by name, a tuple element by position). The part is recorded in `checked_types::lowering.static_values`, keyed by the reading node. A whole `static` that is not a scalar, a `str` or a struct of those is stored once as a global (`static_global_defs`) and read from there; a part of one is built at each read.
+- **Folding a call** (`checker::fold_static_call`). A run-time call to a `static def` whose arguments are all known runs on the VM, and its result is recorded in `folded_comptime_calls`. Inside a block `static for`, each iteration's folds are recorded in that iteration's `static_for_iteration::folded`.
+- **Unrolling a `static for`**. Each iteration's loop variables are recorded in `static_for_iteration::bindings` (block form) or `static_for_elements` (inline form computed whole). The adapter declares each binding as a `let` in a block per iteration; the block and the binding carry drop-schedule keys (the iteration and its binding entry), so a binding that owns storage is dropped at the end of its copy of the body. Every copy is built from the same AST body, so after building one the adapter replaces each drop-schedule key in it with a key of that iteration's own (`body_builder::rekey_iteration`, `src/core/adapter_static.cpp`; the keys live in `core::function::unrolled_keys`). Without this the copies' drops, drop flags and closure captures would be joined under one key. A match arm's and a pattern test's keys are kept, since the ownership check reads them back as the AST pattern, and a lambda keeps its AST lambda in `lambda::written`.
+
+A value's parts are typed when the value is computed, which can be before a literal leaf among them is solved (`static for k in [1, 5]`). `checker::take_checked_types` settles every part of every recorded value at the end of checking, as it does node types, and the lowering view settles them again (`checker::settle_reified`) for a run that happens mid-check.
+
 ## Limits on a compile-time run
 
 - **No effects.** A compile-time run uses the VM's hosted mode with effects disallowed. It cannot perform I/O or reach anything outside the VM.

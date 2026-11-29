@@ -61,7 +61,7 @@ auto checker::template_records() -> template_record_tables {
       .static_global_refs = session_.static_global_refs_,
       .static_refs = session_.static_refs_,
       .immutable_pattern_bindings = session_.immutable_pattern_bindings_,
-      .static_const_values = session_.static_const_values_,
+      .static_values = session_.static_values_,
       .value_path_types = session_.value_path_types_,
       .proven_in_bounds = session_.proven_in_bounds_,
       .elided_contracts = session_.elided_contracts_,

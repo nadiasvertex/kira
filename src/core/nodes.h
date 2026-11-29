@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -392,6 +393,11 @@ struct lambda : expr {
   /// drop glue drops (`owned_captures`). The same as `origin`, except for a copy of a
   /// generic lambda, which has no `origin` of its own.
   const void *closure_origin = nullptr;
+  /// The AST lambda this was elaborated from, read for its capture list and
+  /// to find the other copies of a generic lambda. The same as
+  /// `closure_origin`, except in an unrolled `static for` iteration, whose
+  /// copy has a key of its own (`function::unrolled_keys`).
+  const ast::lambda_expr *written = nullptr;
   /// A task block's body only: the drop schedule's key for the check that a
   /// task dropped before its body first runs returns at once.
   const void *task_start = nullptr;
@@ -673,6 +679,12 @@ struct function {
   /// coroutine dropped before its body first runs returns at once.
   const void *start = nullptr;
   ptr<block> body;
+  /// The drop schedule keys of the nodes in each unrolled `static for`
+  /// iteration. Every iteration is a copy of one AST body, so each key an AST
+  /// node gives (`origin` and the other keys above) is replaced by one of
+  /// these per iteration: the pair is the iteration and the key it stands
+  /// for. Held here so the keys live as long as the core.
+  std::deque<std::pair<const void *, const void *>> unrolled_keys;
 };
 
 struct static_global {

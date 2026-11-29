@@ -1,4 +1,6 @@
 module sample
 
-def lens(n: int64) -> list[int64]:
-    static for xs in [[1, 2], [3]] => xs.len() as int64 + n
+static let one: expr = `(1)`
+
+def quoted(n: int64) -> list[expr]:
+    static for e in [one] => e

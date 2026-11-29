@@ -1,0 +1,34 @@
+module codegen_stress.static_for_over_tagged_structs
+
+# expect: 47
+# max-live-blocks: 0
+
+# A block `static for` over structs that hold a sum and a `str`, and the
+# inline form over the same list. Each iteration's binding is the whole
+# struct, so a part read (`it.form`, `it.name`) reads the iteration's value.
+#
+# Block form: area(@circle(5)) * len("a") + area(@square(4)) * len("bb")
+# = 15 * 1 + 16 * 2 = 47. The inline form yields the same products, and
+# main checks their sum agrees.
+
+type shape = @circle(int32) | @square(int32)
+type tagged = { name: str, form: shape }
+
+def area(s: &shape) -> int32:
+    return match s:
+        @circle(r) => r * 3
+        @square(w) => w * w
+
+static let items: list[tagged] = [
+    tagged { name: "a", form: @circle(5) },
+    tagged { name: "bb", form: @square(4) },
+]
+
+def main() -> int32:
+    var total: int32 = 0
+    static for it in items:
+        total = total + area(&it.form) * it.name.len() as int32
+    let products = static for it in items => area(&it.form) * it.name.len() as int32
+    if products[0] + products[1] != total:
+        return 1
+    return total

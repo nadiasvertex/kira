@@ -1,0 +1,34 @@
+module codegen_stress.static_for_copies_capture_apart
+
+# expect: 15
+# max-live-blocks: 0
+
+# A closure in an unrolled `static for` is one closure per copy of the
+# body, each with its own captures and drop glue. When the copies shared
+# the closure's key, a closure that moves a binding in dropped it once per
+# copy, and a capture read storage the copy had not set.
+#
+# Per round: 3 + 2 (moved lists) + 3 + 2 (borrowed lists) + 2 + 3 (ints)
+# = 15.
+
+static let rows: list[list[int32]] = [[1, 2, 3], [4, 5]]
+static let ks: list[int32] = [2, 3]
+
+def call(f: fn() -> int32) -> int32:
+    return f()
+
+def main() -> int32:
+    var total: int32 = 0
+    var round: int32 = 0
+    while round < 10:
+        static for r in rows:
+            let f = move () => r.len() as int32
+            total = total + call(f)
+        static for r in rows:
+            let g = () => r.len() as int32
+            total = total + g()
+        static for k in ks:
+            let h = () => k
+            total = total + h()
+        round = round + 1
+    return total / 10

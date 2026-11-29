@@ -888,9 +888,11 @@ private:
     }
     if (op.unary == ast::unary_op::neg &&
         value.kind == operand_kind::constant &&
-        value.literal == token_kind::int_lit) {
+        value.literal == token_kind::int_lit && !bytecode::is_float(*kind)) {
       // `-128` as `int8`: the literal's magnitude alone does not fit the
       // type, so the negation is folded here instead of trapping at run time.
+      // An integer literal of a float type (`-3` as `float32`) is negated as
+      // a float below.
       return scalars_.negated_literal(value.text, op.span, *kind);
     }
     const auto src = operand_value(value);

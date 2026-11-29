@@ -7,9 +7,49 @@
 #include <utility>
 #include <vector>
 
+#include "src/util/integer_literal.h"
+
 namespace cinder::semantic {
 
 namespace {
+
+/// A static value's parts, written the way the source would spell them.
+auto static_value_text(const reified_value &value) -> std::string {
+  using shape = reified_value::shape;
+  if (value.kind == shape::scalar) {
+    switch (value.leaf.kind) {
+    case comptime::value_kind::integer:
+      return util::format_wide_signed_decimal(value.leaf.integer);
+    case comptime::value_kind::floating:
+      return std::format("{}", value.leaf.floating);
+    case comptime::value_kind::boolean:
+      return value.leaf.boolean ? "true" : "false";
+    default:
+      return std::format("\"{}\"", value.leaf.string);
+    }
+  }
+  auto parts = std::string{};
+  for (std::size_t i = 0; i < value.parts.size(); ++i) {
+    if (i != 0) {
+      parts += ", ";
+    }
+    if (value.kind == shape::structure && i < value.names.size()) {
+      parts += value.names[i] + ": ";
+    }
+    parts += static_value_text(value.parts[i]);
+  }
+  switch (value.kind) {
+  case shape::structure:
+    return "{" + parts + "}";
+  case shape::variant:
+    return "@" + (value.names.empty() ? std::string{} : value.names.front()) +
+           (value.parts.empty() ? std::string{} : "(" + parts + ")");
+  case shape::tuple:
+    return "(" + parts + ")";
+  default:
+    return "[" + parts + "]";
+  }
+}
 
 /// The spelling of every `ast::node_kind`, for the site column.
 ///
@@ -549,15 +589,13 @@ auto renderer::run() -> std::string {
   node_section("proven_in_bounds", checked_.lowering.proven_in_bounds,
                [](const auto &) -> auto { return std::string{}; });
 
-  node_section("static_const_values", checked_.lowering.static_const_values,
+  node_section("static_values", checked_.lowering.static_values,
                [](const auto &item) -> auto {
-                 return item.second == nullptr ? std::string("-")
-                                               : item.second->value;
+                 return static_value_text(item.second);
                });
   node_section("folded_comptime_calls", checked_.lowering.folded_comptime_calls,
                [](const auto &item) -> auto {
-                 return item.second == nullptr ? std::string("-")
-                                               : item.second->value;
+                 return static_value_text(item.second);
                });
   node_section("static_global_refs", checked_.static_global_refs,
                [](const auto &item) -> auto { return item.second; });
@@ -679,12 +717,12 @@ auto renderer::run() -> std::string {
                       "synthesized_functor_nodes {}\n"
                       "synthesized_types {}\n"
                       "synthesized_fragments {}\n"
-                      "synthesized_const_literals {}\n"
+                      "static_conversion_literals {}\n"
                       "elided_contracts {}\n",
                       checked_.lowering.synthesized_functor_nodes.size(),
                       checked_.lowering.synthesized_types.size(),
                       checked_.lowering.synthesized_fragments.size(),
-                      checked_.lowering.synthesized_const_literals.size(),
+                      checked_.lowering.static_conversion_literals.size(),
                       checked_.lowering.elided_contracts.size());
 
   const auto &fmt = checked_.lowering.fmt_types;

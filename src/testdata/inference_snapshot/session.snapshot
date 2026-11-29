@@ -1,7 +1,7 @@
 # inference snapshot
 # 3058 interned types
 
-## node_types (34562)
+## node_types (34484)
 003_collections_lambdas.cn:3:14 [named_type] unit
 003_collections_lambdas.cn:4:9 [binding_pat] list[int32]
 003_collections_lambdas.cn:4:19 [array] list[int32]
@@ -362,7 +362,6 @@
 033_const_generic_monomorphization.cn:18:12 [group] int32
 033_const_generic_monomorphization.cn:18:13 [ident] usize
 033_const_generic_monomorphization.cn:18:13 [ident] usize
-033_const_generic_monomorphization.cn:18:13 [literal] usize
 033_const_generic_monomorphization.cn:18:13 [cast] int32
 033_const_generic_monomorphization.cn:18:13 [cast] int32
 033_const_generic_monomorphization.cn:22:21 [binding_pat] &array[int32, 3]
@@ -383,8 +382,6 @@
 033_const_generic_monomorphization.cn:23:13 [ident] usize
 033_const_generic_monomorphization.cn:23:13 [ident] usize
 033_const_generic_monomorphization.cn:23:13 [ident] usize
-033_const_generic_monomorphization.cn:23:13 [literal] usize
-033_const_generic_monomorphization.cn:23:13 [literal] usize
 033_const_generic_monomorphization.cn:24:16 [literal] int32
 033_const_generic_monomorphization.cn:24:16 [literal] int32
 033_const_generic_monomorphization.cn:24:16 [literal] int32
@@ -477,7 +474,6 @@
 034_generic_monomorphization.cn:17:6 [literal] int32
 034_generic_monomorphization.cn:17:9 [ident] usize
 034_generic_monomorphization.cn:17:9 [ident] usize
-034_generic_monomorphization.cn:17:9 [literal] usize
 034_generic_monomorphization.cn:24:31 [binding_pat] T
 034_generic_monomorphization.cn:24:31 [binding_pat] int32
 034_generic_monomorphization.cn:24:40 [array_type] array[T, n]
@@ -488,7 +484,6 @@
 034_generic_monomorphization.cn:25:6 [ident] int32
 034_generic_monomorphization.cn:25:9 [ident] usize
 034_generic_monomorphization.cn:25:9 [ident] usize
-034_generic_monomorphization.cn:25:9 [literal] usize
 034_generic_monomorphization.cn:27:30 [binding_pat] &array[T, n]
 034_generic_monomorphization.cn:27:30 [binding_pat] &array[int32, 4]
 034_generic_monomorphization.cn:27:47 [binding_pat] usize
@@ -1834,8 +1829,6 @@
 078_impl_const_generic_value_param.cn:27:16 [ident] usize
 078_impl_const_generic_value_param.cn:27:16 [ident] usize
 078_impl_const_generic_value_param.cn:27:16 [ident] usize
-078_impl_const_generic_value_param.cn:27:16 [literal] usize
-078_impl_const_generic_value_param.cn:27:16 [literal] usize
 078_impl_const_generic_value_param.cn:27:16 [cast] int32
 078_impl_const_generic_value_param.cn:27:16 [cast] int32
 078_impl_const_generic_value_param.cn:27:16 [cast] int32
@@ -1865,7 +1858,6 @@
 082_default_parameter_values.cn:19:12 [binding_pat] int32
 082_default_parameter_values.cn:19:22 [binding_pat] int32
 082_default_parameter_values.cn:19:38 [ident] int32
-082_default_parameter_values.cn:19:38 [literal] int32
 082_default_parameter_values.cn:19:44 [binding_pat] int32
 082_default_parameter_values.cn:19:60 [ident] fn() -> int32
 082_default_parameter_values.cn:19:60 [call] int32
@@ -2894,7 +2886,6 @@
 110_instances_by_substitution.cn:106:8 [binary] bool
 110_instances_by_substitution.cn:106:13 [ident] usize
 110_instances_by_substitution.cn:106:13 [ident] usize
-110_instances_by_substitution.cn:106:13 [literal] usize
 110_instances_by_substitution.cn:107:16 [literal] int32
 110_instances_by_substitution.cn:107:16 [literal] int32
 110_instances_by_substitution.cn:108:12 [ident] &array[int32, 3]
@@ -3720,9 +3711,7 @@
 176_or_else.cn:181:16 [binary] int32
 176_or_else.cn:181:16 [binary] int32
 176_or_else.cn:181:33 [ident] int32
-176_or_else.cn:181:33 [literal] int32
 176_or_else.cn:181:48 [ident] int32
-176_or_else.cn:181:48 [literal] int32
 176_or_else.cn:182:12 [ident] int32
 176_or_else.cn:182:12 [binary] int32
 176_or_else.cn:182:12 [binary] int32
@@ -6481,10 +6470,6 @@ std/deriving.cn:31:23 [literal] bool
 std/deriving.cn:31:23 [literal] bool
 std/deriving.cn:32:16 [binding_pat] field_info
 std/deriving.cn:32:16 [binding_pat] field_info
-std/deriving.cn:32:16 [literal] bool
-std/deriving.cn:32:16 [literal] str
-std/deriving.cn:32:16 [literal] str
-std/deriving.cn:32:16 [struct_literal] field_info
 std/deriving.cn:32:21 [call] list[field_info]
 std/deriving.cn:32:21 [call] list[field_info]
 std/deriving.cn:33:12 [ident] bool
@@ -6617,10 +6602,6 @@ std/deriving.cn:83:23 [literal] bool
 std/deriving.cn:83:23 [literal] bool
 std/deriving.cn:84:16 [binding_pat] field_info
 std/deriving.cn:84:16 [binding_pat] field_info
-std/deriving.cn:84:16 [literal] bool
-std/deriving.cn:84:16 [literal] str
-std/deriving.cn:84:16 [literal] str
-std/deriving.cn:84:16 [struct_literal] field_info
 std/deriving.cn:84:21 [call] list[field_info]
 std/deriving.cn:84:21 [call] list[field_info]
 std/deriving.cn:85:13 [binding_pat] expr
@@ -10907,20 +10888,6 @@ std/list.cn:257:21 [ident] usize
 std/list.cn:257:21 [ident] usize
 std/list.cn:257:21 [ident] usize
 std/list.cn:257:21 [ident] usize
-std/list.cn:257:21 [literal] usize
-std/list.cn:257:21 [literal] usize
-std/list.cn:257:21 [literal] usize
-std/list.cn:257:21 [literal] usize
-std/list.cn:257:21 [literal] usize
-std/list.cn:257:21 [literal] usize
-std/list.cn:257:21 [literal] usize
-std/list.cn:257:21 [literal] usize
-std/list.cn:257:21 [literal] usize
-std/list.cn:257:21 [literal] usize
-std/list.cn:257:21 [literal] usize
-std/list.cn:257:21 [literal] usize
-std/list.cn:257:21 [literal] usize
-std/list.cn:257:21 [literal] usize
 std/list.cn:258:9 [var_stmt] usize
 std/list.cn:258:9 [var_stmt] usize
 std/list.cn:258:9 [var_stmt] usize
@@ -11041,20 +11008,6 @@ std/list.cn:262:19 [ident] usize
 std/list.cn:262:19 [ident] usize
 std/list.cn:262:19 [ident] usize
 std/list.cn:262:19 [ident] usize
-std/list.cn:262:19 [literal] usize
-std/list.cn:262:19 [literal] usize
-std/list.cn:262:19 [literal] usize
-std/list.cn:262:19 [literal] usize
-std/list.cn:262:19 [literal] usize
-std/list.cn:262:19 [literal] usize
-std/list.cn:262:19 [literal] usize
-std/list.cn:262:19 [literal] usize
-std/list.cn:262:19 [literal] usize
-std/list.cn:262:19 [literal] usize
-std/list.cn:262:19 [literal] usize
-std/list.cn:262:19 [literal] usize
-std/list.cn:262:19 [literal] usize
-std/list.cn:262:19 [literal] usize
 std/list.cn:263:13 [ident] list[(int64, int32)]
 std/list.cn:263:13 [ident] list[(usize, usize)]
 std/list.cn:263:13 [ident] list[T]
@@ -13115,12 +13068,10 @@ std/sync.cn:211:40 [ident] *mut usize
 std/sync.cn:212:16 [ident] usize
 std/sync.cn:212:16 [binary] bool
 std/sync.cn:212:25 [ident] usize
-std/sync.cn:212:25 [literal] usize
 std/sync.cn:213:17 [ident] fn(*mut usize, usize) -> unit
 std/sync.cn:213:17 [call] unit
 std/sync.cn:213:30 [ident] *mut usize
 std/sync.cn:213:36 [ident] usize
-std/sync.cn:213:36 [literal] usize
 std/sync.cn:214:18 [ident] fn(*mut usize, usize, usize) -> usize
 std/sync.cn:214:18 [call] usize
 std/sync.cn:214:18 [binary] bool
@@ -13152,7 +13103,6 @@ std/sync.cn:223:25 [call] usize
 std/sync.cn:223:52 [ident] *mut usize
 std/sync.cn:223:58 [literal] usize
 std/sync.cn:223:61 [ident] usize
-std/sync.cn:223:61 [literal] usize
 std/sync.cn:224:16 [ident] usize
 std/sync.cn:224:16 [binary] bool
 std/sync.cn:224:25 [literal] usize
@@ -16942,14 +16892,12 @@ std/unicode.cn:133:23 [index] slice[uint32]
 std/unicode.cn:133:32 [literal] usize
 std/unicode.cn:133:32 [binary] range[usize]
 std/unicode.cn:133:35 [ident] usize
-std/unicode.cn:133:35 [literal] usize
 std/unicode.cn:133:47 [unary] &slice[uint32]
 std/unicode.cn:133:48 [ident] array[uint32, 147]
 std/unicode.cn:133:48 [index] slice[uint32]
 std/unicode.cn:133:57 [literal] usize
 std/unicode.cn:133:57 [binary] range[usize]
 std/unicode.cn:133:60 [ident] usize
-std/unicode.cn:133:60 [literal] usize
 std/unicode.cn:133:72 [ident] uint32
 std/unicode.cn:142:23 [binding_pat] uint32
 std/unicode.cn:142:38 [named_type] bool
@@ -16961,14 +16909,12 @@ std/unicode.cn:143:23 [index] slice[uint32]
 std/unicode.cn:143:41 [literal] usize
 std/unicode.cn:143:41 [binary] range[usize]
 std/unicode.cn:143:44 [ident] usize
-std/unicode.cn:143:44 [literal] usize
 std/unicode.cn:144:9 [unary] &slice[uint32]
 std/unicode.cn:144:10 [ident] array[uint32, 376]
 std/unicode.cn:144:10 [index] slice[uint32]
 std/unicode.cn:144:28 [literal] usize
 std/unicode.cn:144:28 [binary] range[usize]
 std/unicode.cn:144:31 [ident] usize
-std/unicode.cn:144:31 [literal] usize
 std/unicode.cn:144:52 [ident] uint32
 std/unicode.cn:155:15 [binding_pat] &slice[uint32]
 std/unicode.cn:155:36 [binding_pat] &slice[uint32]
@@ -17058,42 +17004,36 @@ std/unicode.cn:201:31 [index] slice[uint32]
 std/unicode.cn:201:46 [literal] usize
 std/unicode.cn:201:46 [binary] range[usize]
 std/unicode.cn:201:49 [ident] usize
-std/unicode.cn:201:49 [literal] usize
 std/unicode.cn:201:66 [unary] &slice[uint8]
 std/unicode.cn:201:67 [ident] array[uint8, 102]
 std/unicode.cn:201:67 [index] slice[uint8]
 std/unicode.cn:201:84 [literal] usize
 std/unicode.cn:201:84 [binary] range[usize]
 std/unicode.cn:201:87 [ident] usize
-std/unicode.cn:201:87 [literal] usize
 std/unicode.cn:202:13 [unary] &slice[uint32]
 std/unicode.cn:202:14 [ident] array[uint32, 102]
 std/unicode.cn:202:14 [index] slice[uint32]
 std/unicode.cn:202:29 [literal] usize
 std/unicode.cn:202:29 [binary] range[usize]
 std/unicode.cn:202:32 [ident] usize
-std/unicode.cn:202:32 [literal] usize
 std/unicode.cn:202:49 [unary] &slice[uint32]
 std/unicode.cn:202:50 [ident] array[uint32, 102]
 std/unicode.cn:202:50 [index] slice[uint32]
 std/unicode.cn:202:65 [literal] usize
 std/unicode.cn:202:65 [binary] range[usize]
 std/unicode.cn:202:68 [ident] usize
-std/unicode.cn:202:68 [literal] usize
 std/unicode.cn:203:13 [unary] &slice[uint32]
 std/unicode.cn:203:14 [ident] array[uint32, 102]
 std/unicode.cn:203:14 [index] slice[uint32]
 std/unicode.cn:203:29 [literal] usize
 std/unicode.cn:203:29 [binary] range[usize]
 std/unicode.cn:203:32 [ident] usize
-std/unicode.cn:203:32 [literal] usize
 std/unicode.cn:203:49 [unary] &slice[uint32]
 std/unicode.cn:203:50 [ident] array[uint32, 102]
 std/unicode.cn:203:50 [index] slice[uint32]
 std/unicode.cn:203:65 [literal] usize
 std/unicode.cn:203:65 [binary] range[usize]
 std/unicode.cn:203:68 [ident] usize
-std/unicode.cn:203:68 [literal] usize
 std/unicode.cn:203:85 [ident] uint32
 std/unicode.cn:204:9 [ctor_pat] option[str]
 std/unicode.cn:204:15 [binding_pat] str
@@ -17107,14 +17047,12 @@ std/unicode.cn:206:38 [index] slice[uint32]
 std/unicode.cn:206:55 [literal] usize
 std/unicode.cn:206:55 [binary] range[usize]
 std/unicode.cn:206:58 [ident] usize
-std/unicode.cn:206:58 [literal] usize
 std/unicode.cn:206:77 [unary] &slice[uint32]
 std/unicode.cn:206:78 [ident] array[uint32, 1505]
 std/unicode.cn:206:78 [index] slice[uint32]
 std/unicode.cn:206:95 [literal] usize
 std/unicode.cn:206:95 [binary] range[usize]
 std/unicode.cn:206:98 [ident] usize
-std/unicode.cn:206:98 [literal] usize
 std/unicode.cn:206:117 [ident] uint32
 std/unicode.cn:207:17 [ctor_pat] option[uint32]
 std/unicode.cn:207:23 [binding_pat] uint32
@@ -17135,42 +17073,36 @@ std/unicode.cn:218:31 [index] slice[uint32]
 std/unicode.cn:218:46 [literal] usize
 std/unicode.cn:218:46 [binary] range[usize]
 std/unicode.cn:218:49 [ident] usize
-std/unicode.cn:218:49 [literal] usize
 std/unicode.cn:218:66 [unary] &slice[uint8]
 std/unicode.cn:218:67 [ident] array[uint8, 1]
 std/unicode.cn:218:67 [index] slice[uint8]
 std/unicode.cn:218:84 [literal] usize
 std/unicode.cn:218:84 [binary] range[usize]
 std/unicode.cn:218:87 [ident] usize
-std/unicode.cn:218:87 [literal] usize
 std/unicode.cn:219:13 [unary] &slice[uint32]
 std/unicode.cn:219:14 [ident] array[uint32, 1]
 std/unicode.cn:219:14 [index] slice[uint32]
 std/unicode.cn:219:29 [literal] usize
 std/unicode.cn:219:29 [binary] range[usize]
 std/unicode.cn:219:32 [ident] usize
-std/unicode.cn:219:32 [literal] usize
 std/unicode.cn:219:49 [unary] &slice[uint32]
 std/unicode.cn:219:50 [ident] array[uint32, 1]
 std/unicode.cn:219:50 [index] slice[uint32]
 std/unicode.cn:219:65 [literal] usize
 std/unicode.cn:219:65 [binary] range[usize]
 std/unicode.cn:219:68 [ident] usize
-std/unicode.cn:219:68 [literal] usize
 std/unicode.cn:220:13 [unary] &slice[uint32]
 std/unicode.cn:220:14 [ident] array[uint32, 1]
 std/unicode.cn:220:14 [index] slice[uint32]
 std/unicode.cn:220:29 [literal] usize
 std/unicode.cn:220:29 [binary] range[usize]
 std/unicode.cn:220:32 [ident] usize
-std/unicode.cn:220:32 [literal] usize
 std/unicode.cn:220:49 [unary] &slice[uint32]
 std/unicode.cn:220:50 [ident] array[uint32, 1]
 std/unicode.cn:220:50 [index] slice[uint32]
 std/unicode.cn:220:65 [literal] usize
 std/unicode.cn:220:65 [binary] range[usize]
 std/unicode.cn:220:68 [ident] usize
-std/unicode.cn:220:68 [literal] usize
 std/unicode.cn:220:85 [ident] uint32
 std/unicode.cn:221:9 [ctor_pat] option[str]
 std/unicode.cn:221:15 [binding_pat] str
@@ -17184,14 +17116,12 @@ std/unicode.cn:223:38 [index] slice[uint32]
 std/unicode.cn:223:55 [literal] usize
 std/unicode.cn:223:55 [binary] range[usize]
 std/unicode.cn:223:58 [ident] usize
-std/unicode.cn:223:58 [literal] usize
 std/unicode.cn:223:77 [unary] &slice[uint32]
 std/unicode.cn:223:78 [ident] array[uint32, 1488]
 std/unicode.cn:223:78 [index] slice[uint32]
 std/unicode.cn:223:95 [literal] usize
 std/unicode.cn:223:95 [binary] range[usize]
 std/unicode.cn:223:98 [ident] usize
-std/unicode.cn:223:98 [literal] usize
 std/unicode.cn:223:117 [ident] uint32
 std/unicode.cn:224:17 [ctor_pat] option[uint32]
 std/unicode.cn:224:23 [binding_pat] uint32
@@ -17259,7 +17189,6 @@ std/unicode.cn:261:12 [ident] uint32
 std/unicode.cn:261:12 [binary] bool
 std/unicode.cn:261:12 [binary] bool
 std/unicode.cn:261:18 [ident] uint32
-std/unicode.cn:261:18 [literal] uint32
 std/unicode.cn:261:42 [ident] fn(&slice[uint32], usize) -> bool
 std/unicode.cn:261:42 [call] bool
 std/unicode.cn:261:57 [unary] &slice[uint32]
@@ -17275,7 +17204,6 @@ std/unicode.cn:262:19 [binary] str
 std/unicode.cn:262:25 [ident] fn(uint32) -> str
 std/unicode.cn:262:25 [call] str
 std/unicode.cn:262:35 [ident] uint32
-std/unicode.cn:262:35 [literal] uint32
 std/unicode.cn:264:13 [ident] str
 std/unicode.cn:264:19 [ident] str
 std/unicode.cn:264:19 [binary] str
@@ -17316,42 +17244,36 @@ std/unicode.cn:282:35 [index] slice[uint32]
 std/unicode.cn:282:44 [literal] usize
 std/unicode.cn:282:44 [binary] range[usize]
 std/unicode.cn:282:47 [ident] usize
-std/unicode.cn:282:47 [literal] usize
 std/unicode.cn:282:58 [unary] &slice[uint8]
 std/unicode.cn:282:59 [ident] array[uint8, 1585]
 std/unicode.cn:282:59 [index] slice[uint8]
 std/unicode.cn:282:70 [literal] usize
 std/unicode.cn:282:70 [binary] range[usize]
 std/unicode.cn:282:73 [ident] usize
-std/unicode.cn:282:73 [literal] usize
 std/unicode.cn:283:17 [unary] &slice[uint32]
 std/unicode.cn:283:18 [ident] array[uint32, 1585]
 std/unicode.cn:283:18 [index] slice[uint32]
 std/unicode.cn:283:27 [literal] usize
 std/unicode.cn:283:27 [binary] range[usize]
 std/unicode.cn:283:30 [ident] usize
-std/unicode.cn:283:30 [literal] usize
 std/unicode.cn:283:41 [unary] &slice[uint32]
 std/unicode.cn:283:42 [ident] array[uint32, 1585]
 std/unicode.cn:283:42 [index] slice[uint32]
 std/unicode.cn:283:51 [literal] usize
 std/unicode.cn:283:51 [binary] range[usize]
 std/unicode.cn:283:54 [ident] usize
-std/unicode.cn:283:54 [literal] usize
 std/unicode.cn:284:17 [unary] &slice[uint32]
 std/unicode.cn:284:18 [ident] array[uint32, 1585]
 std/unicode.cn:284:18 [index] slice[uint32]
 std/unicode.cn:284:27 [literal] usize
 std/unicode.cn:284:27 [binary] range[usize]
 std/unicode.cn:284:30 [ident] usize
-std/unicode.cn:284:30 [literal] usize
 std/unicode.cn:284:41 [unary] &slice[uint32]
 std/unicode.cn:284:42 [ident] array[uint32, 1585]
 std/unicode.cn:284:42 [index] slice[uint32]
 std/unicode.cn:284:51 [literal] usize
 std/unicode.cn:284:51 [binary] range[usize]
 std/unicode.cn:284:54 [ident] usize
-std/unicode.cn:284:54 [literal] usize
 std/unicode.cn:284:65 [ident] uint32
 std/unicode.cn:285:13 [ctor_pat] option[str]
 std/unicode.cn:285:19 [binding_pat] str
@@ -37741,7 +37663,7 @@ std/mem.cn:91:16 [call] array[usize, 256] x 1
 074_range_index_general_stride.cn:50:31 [index] 
 074_range_index_general_stride.cn:50:40 [index] 
 
-## static_const_values (70)
+## static_values (70)
 033_const_generic_monomorphization.cn:18:13 [ident] 5
 033_const_generic_monomorphization.cn:23:13 [ident] 3
 033_const_generic_monomorphization.cn:23:13 [ident] 5
@@ -41705,7 +41627,7 @@ zeros$3
 synthesized_functor_nodes 0
 synthesized_types 139
 synthesized_fragments 26
-synthesized_const_literals 70
+static_conversion_literals 2
 elided_contracts 0
 
 ## fmt_runtime_types

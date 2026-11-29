@@ -106,6 +106,39 @@ auto checker::take_checked_types() -> checked_types {
   for (auto &[node, type] : session_.node_types_) {
     type = session_.types_.erase_refinements(settle(type));
   }
+  // A static value's parts are typed when it is computed, which can be
+  // before a literal leaf among them is solved (`static for k in [1, 5]`).
+  const auto settle_value = [this](this const auto &self,
+                                   reified_value &value) -> void {
+    value.type = session_.types_.erase_refinements(settle(value.type));
+    for (auto &part : value.parts) {
+      self(part);
+    }
+  };
+  for (auto &[node, value] : session_.static_values_) {
+    settle_value(value);
+  }
+  for (auto &[call, value] : session_.folded_comptime_calls_) {
+    settle_value(value);
+  }
+  for (auto &[call, value] : session_.reflection_folds_) {
+    settle_value(value);
+  }
+  for (auto &[decl, elements] : cache_.static_for_elements_) {
+    for (auto &element : elements) {
+      settle_value(element);
+    }
+  }
+  for (auto &[decl, iterations] : cache_.static_for_iterations_) {
+    for (auto &iteration : iterations) {
+      for (auto &[name, value] : iteration.bindings) {
+        settle_value(value);
+      }
+      for (auto &[expr, value] : iteration.folded) {
+        settle_value(value);
+      }
+    }
+  }
   auto open_param_templates = std::unordered_set<const ast::func_decl *>{};
   for (const auto &[decl, open] : open_param_decls_) {
     if (open) {
@@ -265,9 +298,7 @@ auto checker::take_checked_types() -> checked_types {
       .synthesized_types = std::move(session_.synthesized_types_),
       .synthesized_fragments = take_synthesized_fragments(),
       .synthesized_item_splices = std::move(session_.synthesized_item_splices_),
-      .synthesized_const_literals =
-          std::move(session_.synthesized_const_literals_),
-      .static_const_values = std::move(session_.static_const_values_),
+      .static_values = std::move(session_.static_values_),
       .folded_comptime_calls = std::move(session_.folded_comptime_calls_),
       .layout_queries = std::move(session_.layout_queries_),
       .ptr_casts = std::move(session_.ptr_casts_),
@@ -276,9 +307,8 @@ auto checker::take_checked_types() -> checked_types {
       .stack_buffers = std::move(session_.stack_buffers_),
       .static_global_defs = std::move(session_.static_global_defs_),
       .static_if_taken_branch = std::move(session_.static_if_taken_branch_),
-      .static_struct_values = std::move(session_.static_struct_values_),
-      .synthesized_static_structs =
-          std::move(session_.synthesized_static_structs_),
+      .static_conversion_literals =
+          std::move(session_.static_conversion_literals_),
       .unreadable_static_refs = std::move(session_.unreadable_static_refs_),
       .static_fragment_refs = std::move(session_.static_fragment_refs_),
       .static_global_owners = std::move(session_.static_global_owners_),
