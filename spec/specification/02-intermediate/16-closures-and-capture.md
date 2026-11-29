@@ -27,10 +27,11 @@ Because a `crew`'s tasks cannot outlive the `crew`, and the `crew` cannot outliv
 ```cinder
 async def totals() -> result[summary, app_error]:
     let rows = load_rows()
-    crew c:
+    let (a, b) = crew c:
         let a = c.spawn(sum_column(&rows, 0))   # borrows rows across the crew
         let b = c.spawn(sum_column(&rows, 1))
-    let total = a.get()? + b.get()?
+        (a, b)
+    let total = (await a)? + (await b)?
     return @ok(total)
 ```
 

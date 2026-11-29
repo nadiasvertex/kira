@@ -51,7 +51,7 @@ async def sum_squares() -> int32:
         let tb = k.spawn(square(4))
         let tc = k.spawn(square(5))
         (ta, tb, tc)
-    return a.get() + b.get() + c.get()
+    return *a.get() + *b.get() + *c.get()
 
 async def main() -> int32:
     let inner = await sum_squares()
@@ -63,4 +63,4 @@ async def main() -> int32:
         let tx = k.spawn(square(6))
         let ty = k.spawn(square(7))
         (tx, ty)
-    return inner + (hits.total() as int32) / 100 + x.get() + y.get()
+    return inner + (hits.total() as int32) / 100 + *x.get() + *y.get()

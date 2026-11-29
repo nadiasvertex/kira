@@ -1,0 +1,33 @@
+module codegen_stress.crew_errors_twice_non_copy
+
+# With `on_error: collect`, `c.errors()` is accepted when the tasks finish
+# with a non-`copy` result, may be read twice, and leaves the `ok` results
+# readable through `get()` (chapter 28, todo 20). Each `errors()` call
+# borrows the errors the crew's tasks keep, so the lists are used inside the
+# crew's body. Tasks 4 and 9: the second fails with `[9, 90]`. Both lists
+# hold a borrow of that one error. `# expect:` is computed by hand and reads
+# the error's elements, so a borrow of the wrong bytes shows.
+
+async def check(n: int32) -> result[list[int32], list[int32]]:
+    if n % 3 == 0:
+        return @err([n, n * 10])
+    return @ok([n])
+
+async def main() -> int32:
+    let (seen, a) = crew c(on_error: collect):
+        let a = c.spawn(check(4))
+        let b = c.spawn(check(9))
+        let e1 = c.errors()
+        let e2 = c.errors()
+        let first = e1[0]
+        let second = e2[0]
+        let n = e1.len() as int32 * 1000 + e2.len() as int32 * 100 + first[0] + second[1]
+        (n, a)
+    let ok_len = match a.get():
+        @ok(v) => v.len() as int32
+        @err(_) => 0
+    return seen + ok_len
+
+# 1000 + 100 + 9 + 90 + 1
+# expect: 1200
+# max-live-blocks: 0

@@ -1,0 +1,12 @@
+module reject_task_get_then_await
+
+# `await` moves the result out of the task, so it cannot run while a borrow
+# from `get()` is still in use.
+async def make() -> list[int32]:
+    return [1, 2, 3]
+
+async def main() -> int32:
+    let t = make()
+    let xs = t.get()
+    let owned = await t
+    return xs.len() as int32 + owned.len() as int32

@@ -1,0 +1,21 @@
+drop closure marker
+closure 3
+closure scope ends
+generator 1
+generator scope ends
+drop generator marker
+task runs
+drop task marker
+task gave 4
+block owns
+drop block marker
+block gave 7
+callee runs
+drop call marker
+call gave 5
+read twice
+drop result marker
+handle dropped
+awaited
+end
+drop result marker

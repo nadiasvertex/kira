@@ -1063,8 +1063,8 @@ private:
       return do_generator_resume(op);
     case op_kind::generator_take:
       return do_generator_take(op);
-    case op_kind::coroutine_has_item:
-      return do_coroutine_has_item(op);
+    case op_kind::coroutine_item:
+      return do_coroutine_item(op);
     case op_kind::coroutine_dispatch:
       return do_coroutine_dispatch(op);
     case op_kind::coroutine_suspend:
@@ -2728,6 +2728,26 @@ private:
                         " does not match the signature");
       }
       if (arg.cls == pass_class::zero_sized) {
+        // No bytes are passed. A value that needs a drop names the slot it
+        // moves out of, into the callee that drops it.
+        if (arg.slot.base != k_invalid_storage) {
+          const auto at = resolve(arg.slot);
+          if (!at.has_value()) {
+            return std::unexpected(at.error());
+          }
+          if (!same_type(arg.slot.type, sig.params[i].type)) {
+            return fail(verify_error_kind::bad_argument,
+                        "argument " + std::to_string(i) +
+                            " moves a value of another type");
+          }
+          if (auto ok = require_init(arg.slot, *at); !ok.has_value()) {
+            return ok;
+          }
+          if (auto ok = invalidate(arg.slot, *at, at->tracked);
+              !ok.has_value()) {
+            return ok;
+          }
+        }
         continue;
       }
       if (is_indirect(arg.cls)) {
@@ -2809,7 +2829,7 @@ private:
                     "`" + op.entry + "` is not a closure body of " +
                         name_of(op.dest.type));
       }
-      if (op.env_size != 0) {
+      if (!op.glue.empty()) {
         const auto *glue = callees_->find(op.glue);
         if (glue == nullptr || !glue->signature.takes_environment ||
             !glue->signature.params.empty() ||
@@ -2820,10 +2840,25 @@ private:
         }
       }
     }
-    if (op.env_size == 0 && (!op.glue.empty() || !op.captures.empty())) {
+    if (op.env_size != 0 && op.glue.empty()) {
       return fail(verify_error_kind::bad_operation,
-                  "a closure with an empty environment has no glue and no "
-                  "captures");
+                  "a closure with an environment block has no drop glue to "
+                  "free it");
+    }
+    // An empty environment holds only zero-sized values: its captures are
+    // the ones it takes ownership of, which its glue drops.
+    if (op.env_size == 0 &&
+        std::ranges::any_of(op.captures, [&](const closure_capture &c) {
+          return c.kind != capture_kind::move;
+        })) {
+      return fail(verify_error_kind::bad_operation,
+                  "a closure with an empty environment captures only the "
+                  "zero-sized values it owns");
+    }
+    if (op.env_size == 0 && !op.captures.empty() && op.glue.empty()) {
+      return fail(verify_error_kind::bad_operation,
+                  "a closure that owns zero-sized values has no drop glue to "
+                  "drop them");
     }
     if (auto ok = check_captures(op); !ok.has_value()) {
       return ok;
@@ -3005,9 +3040,15 @@ private:
                     "`" + op.entry + "` is not a generator step");
       }
     }
-    if (op.env_size == 0 && !op.captures.empty()) {
+    // An empty state block holds only zero-sized values: its captures are
+    // the ones the step takes ownership of.
+    if (op.env_size == 0 &&
+        std::ranges::any_of(op.captures, [&](const closure_capture &c) {
+          return c.kind != capture_kind::move;
+        })) {
       return fail(verify_error_kind::bad_operation,
-                  "a generator with an empty state block captures nothing");
+                  "a generator with an empty state block captures only the "
+                  "zero-sized values it owns");
     }
     if (auto ok = check_captures(op); !ok.has_value()) {
       return ok;
@@ -3199,12 +3240,31 @@ private:
     return invalidate(op.source, *from, from->tracked);
   }
 
-  [[nodiscard]] auto do_coroutine_has_item(const storage_op &op) -> result {
-    if (auto handle = require_handle(op.source, "an item test", true, true);
-        !handle.has_value()) {
+  /// A borrow of the result a task keeps: `dest` is a `&` to what the task
+  /// hands over, and the task is left as it was.
+  [[nodiscard]] auto do_coroutine_item(const storage_op &op) -> result {
+    const auto handle = require_handle(op.source, "a borrow of a result",
+                                       false, true);
+    if (!handle.has_value()) {
       return std::unexpected(handle.error());
     }
-    return write_scalar(op.dest, "an item test", 1);
+    const auto &reference =
+        types().entry(types().strip_refinement(op.dest.type));
+    if (reference.kind != semantic::type_kind::ref_kind ||
+        reference.is_mut || !item_matches(*handle, reference.result)) {
+      return fail(verify_error_kind::type_mismatch,
+                  "a borrow of the result of " + name_of(*handle) +
+                      " is no " + name_of(op.dest.type));
+    }
+    const auto to = resolve(op.dest);
+    if (!to.has_value()) {
+      return std::unexpected(to.error());
+    }
+    if (auto ok = require_writable(op.dest, *to); !ok.has_value()) {
+      return ok;
+    }
+    commit_write(op.dest, *to);
+    return {};
   }
 
   [[nodiscard]] auto do_coroutine_cancelled(const storage_op &op) -> result {

@@ -1,0 +1,22 @@
+module codegen_stress.generator_owns_zero_sized_marker
+
+# A generator that takes a zero-sized value with a drop as a parameter owns
+# it in its frame and drops it when the generator is dropped (todo 29). The
+# marker's drop panics, so the program panics only if the drop runs.
+
+# expect-panic: explicit panic
+
+type marker = {}
+
+impl drop for marker:
+    def drop(mut self):
+        panic("marker dropped")
+
+generator def gen(m: marker) -> some iterator[int32]:
+    yield 1
+    yield 2
+
+def main() -> int32:
+    var g = gen(marker{})
+    let a = g.next() or else 0
+    return a

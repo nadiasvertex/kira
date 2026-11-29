@@ -1284,10 +1284,45 @@ private:
 
   /// A read, write, move, or borrow of a value a live view, closure,
   /// reference, or `for` loop still borrows.
+  [[nodiscard]] auto is_crew(type_id type) const -> bool {
+    if (checked_.types.is_unknown(type)) {
+      return false;
+    }
+    const auto &e = checked_.types.entry(type);
+    return e.kind == type_kind::builtin_generic_kind && e.name == "crew";
+  }
+
+  /// The crew ends, which ends its handle, while the list `c.errors()` gave
+  /// is still used: each error is a borrow of what its task keeps until then.
+  auto report_errors_outlive_crew(const access_event &a, const loan_info &loan,
+                                  const std::string &crew) -> void {
+    auto d = diagnostic(
+        diagnostic_level::error,
+        std::format("the errors `{}.errors()` gives are used after the crew "
+                    "`{}` ends",
+                    crew, crew),
+        file_id_);
+    d.with_label(loan.span,
+                 std::format("these errors borrow from `{}`'s tasks", crew));
+    d.with_secondary_label(a.span, std::format("`{}` ends here", crew));
+    d.with_note("a crew's tasks keep their results until the crew ends; "
+                "`errors()` lends their errors rather than moving them out, "
+                "so the list it gives lives only inside the crew's body");
+    d.with_help("use the errors inside the crew's body, or return what you "
+                "need from them, such as a count or a copy");
+    diag_.emit(d);
+  }
+
   auto report_access_while_held(const access_event &a, const loan_info &loan,
                                 local_id holder, const std::string &root)
       -> void {
     const auto &info = cfg_.locals[holder];
+    // Only the crew's end moves a crew, and only `c.errors()` gives a value
+    // that borrows one beyond a statement.
+    if (a.kind == access_kind::move && is_crew(cfg_.locals[loan.root].type)) {
+      report_errors_outlive_crew(a, loan, root);
+      return;
+    }
     const auto description = describe_holder(holder, loan, root);
     const auto is_loop = info.role == local_role::loop_source;
     const auto is_capture = loan.origin == loan_origin::capture;

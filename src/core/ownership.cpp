@@ -2351,6 +2351,8 @@ private:
       bool stores = false; ///< `v[i] = x`: the activation writes `v`.
     };
     auto pending = std::optional<activation>{};
+    // The task a crew is handed, as its argument evaluated.
+    auto spawned = std::optional<value>{};
     for (std::size_t i = 0; i < c.args.size(); ++i) {
       const auto &arg = *c.args[i];
       const auto index = offset + i;
@@ -2393,6 +2395,7 @@ private:
         if (const auto found = crews_.find(*crew); found != crews_.end()) {
           stash(found->second, passed);
         }
+        spawned = passed;
       }
       hold(index, passed);
     }
@@ -2425,6 +2428,7 @@ private:
         c.target.kind != callee::form::intrinsic) {
       apply_summary(c, summary, operands, raw_result, result);
     }
+    task_result_borrows(c, operands, spawned, result);
     // An intrinsic in `machine` code may write a value it is given through
     // a raw pointer (`ptr_write(p, x)`).
     if (machine_ && c.target.kind == callee::form::intrinsic &&
@@ -2460,11 +2464,54 @@ private:
     }
     if (in_task_ && c.origin != nullptr &&
         (intrinsic_named(c, "task_get") || intrinsic_named(c, "task_yield") ||
-         intrinsic_named(c, "await_par") || intrinsic_named(c, "await_race"))) {
+         intrinsic_named(c, "crew_errors") || intrinsic_named(c, "await_par") ||
+         intrinsic_named(c, "await_race"))) {
       // A task waits here, and may be cancelled while it does.
       cancel_point(c.origin);
     }
     return compound_result(c, result);
+  }
+
+  /// What reading a task's result borrows (ch. 28). `t.get()` gives a `&`
+  /// of the result `t` keeps, so it borrows `t` and what `t` holds.
+  /// `c.errors()` gives borrows of errors the crew's tasks keep until the
+  /// crew ends, so it borrows `c` and what the tasks borrow. A crew's handle
+  /// holds nothing of what its task borrows, which the crew holds instead;
+  /// but a result that can borrow may point at it, and the handle can
+  /// outlive the crew, so then the handle holds it too.
+  template <typename Operands>
+  auto task_result_borrows(const call &c, const Operands &operands,
+                           const std::optional<value> &spawned,
+                           local_id result) -> void {
+    if (operands.empty() || operands.front().top == k_no_local) {
+      return;
+    }
+    const auto &task = operands.front();
+    if (intrinsic_named(c, "task_get")) {
+      stash(result, value{.loans = {}, .sources = {task.top, task.rest}});
+      const auto inner = new_temp(local_role::call_temp);
+      stash(inner, value::from_holder(task.rest));
+      referent_contents_.insert_or_assign(result, inner);
+      return;
+    }
+    if (intrinsic_named(c, "crew_errors")) {
+      auto sources = std::vector<local_id>{task.top};
+      if (const auto crew = crew_symbol(c)) {
+        if (const auto found = crews_.find(*crew); found != crews_.end()) {
+          sources.push_back(found->second);
+        }
+      }
+      stash(result, value{.loans = {}, .sources = std::move(sources)});
+      return;
+    }
+    if (intrinsic_named(c, "crew_spawn") && spawned.has_value()) {
+      const auto &handle = checked_.types.entry(c.type);
+      if (handle.kind == type_kind::builtin_generic_kind &&
+          std::ranges::any_of(handle.args | std::views::take(2),
+                              [&](type_id arg) { return bears(arg); })) {
+        stash(result, *spawned);
+      }
+    }
   }
 
   template <typename Operands>

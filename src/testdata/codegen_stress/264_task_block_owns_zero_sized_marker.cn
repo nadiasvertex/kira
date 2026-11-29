@@ -1,0 +1,27 @@
+module codegen_stress.task_block_owns_zero_sized_marker
+
+# An `async:` block that consumes a zero-sized value with a drop moves it into
+# the task, which drops it (todo 29); a read of the same value through `&` is
+# lent. The marker's drop panics, so the program panics only if the drop runs.
+
+# expect-panic: explicit panic
+
+type marker = {}
+
+impl drop for marker:
+    def drop(mut self):
+        panic("marker dropped")
+
+def weight(m: &marker) -> int32:
+    return 3
+
+async def main() -> int32:
+    let m = marker{}
+    let t = async:
+        weight(&m) + consume(m)
+    return await t
+
+# By value, so the block moves `m` in to pass it on. A method's `self` is a
+# borrow and would leave `m` with `main`, which drops it either way.
+def consume(m: marker) -> int32:
+    return 1

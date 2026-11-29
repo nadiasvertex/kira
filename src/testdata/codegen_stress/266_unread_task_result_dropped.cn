@@ -1,0 +1,21 @@
+module codegen_stress.unread_task_result_dropped
+
+# A task keeps its result until it is freed. A crew task whose result is
+# never read drops that result when the crew frees it, here a zero-sized
+# marker whose drop panics, so the program panics only if the drop runs.
+
+# expect-panic: explicit panic
+
+type marker = {}
+
+impl drop for marker:
+    def drop(mut self):
+        panic("marker dropped")
+
+async def make() -> marker:
+    return marker{}
+
+async def main() -> int32:
+    crew k:
+        let _ = k.spawn(make())
+    return 1

@@ -83,6 +83,16 @@ struct task_record {
   /// The body is at an `await yield` and has been queued again
   /// (`yield_poll`); its next poll there goes on past it.
   bool rescheduled = false;
+  /// The task handed over a result that needs a drop and still owns it: no
+  /// `await` has moved it out (`keep_result`, `take_result`).
+  bool keeps_result = false;
+  /// `c.errors()` has lent the task's error, until its crew ends. While
+  /// `c.errors()` reads a task's result it is lent too, so no `await` moves
+  /// it out meanwhile (`lend_result`, `unlend_result`).
+  bool lent = false;
+  /// An `await` has moved the result out: the task keeps none for
+  /// `c.errors()` to read (`take_result`).
+  bool taken = false;
 };
 
 struct pool_state {
@@ -204,9 +214,39 @@ void free_coroutine(uint64_t *task) {
   cinder_heap_free(task, co::k_slot_count * sizeof(uint64_t));
 }
 
+/// Tasks this thread let go of last that still keep a result. Each is
+/// resumed once to drop it, then freed (`drop_kept_results`), once the
+/// thread has unlocked the scheduler: the drop is compiled code, which may
+/// call back into it.
+thread_local std::vector<uint64_t *> kept_results;
+
 /// Frees `task` if it has finished and nothing names it any more. Lock held.
-void free_if_unused_locked(uint64_t *task, const task_record &rec) {
-  if (rec.state == task_state::finished && rec.released && rec.holds == 0) {
+void free_if_unused_locked(uint64_t *task, task_record &rec) {
+  if (rec.state != task_state::finished || !rec.released || rec.holds != 0) {
+    return;
+  }
+  if (rec.keeps_result) {
+    rec.keeps_result = false;
+    kept_results.push_back(task);
+    return;
+  }
+  free_coroutine(task);
+}
+
+/// Drops the results `free_if_unused_locked` set aside, and frees their
+/// tasks. Lock not held. The step function resumes after its handover,
+/// where it drops the result it kept; a drop that panics propagates.
+void drop_kept_results() {
+  while (!kept_results.empty()) {
+    auto *task = kept_results.back();
+    kept_results.pop_back();
+    const auto how = record_of(task)->how;
+    try {
+      (void)how.run(how.context, task);
+    } catch (...) {
+      free_coroutine(task);
+      throw;
+    }
     free_coroutine(task);
   }
 }
@@ -230,11 +270,13 @@ void add_waiter_locked(uint64_t *awaited, task_record &rec, uint64_t *waiter) {
   }
 }
 
-/// Frees a crew and lets go of its tasks. Lock held.
+/// Frees a crew and lets go of its tasks. Lock held. What `c.errors()`
+/// lent is no longer borrowed once the crew ends.
 void free_crew_locked(crew *group) {
   const auto owned = std::unique_ptr<crew>(group);
   for (auto *member : group->tasks) {
-    if (record_of(member) != nullptr) {
+    if (auto *rec = record_of(member); rec != nullptr) {
+      rec->lent = false;
       unhold_locked(member);
     }
   }
@@ -420,6 +462,17 @@ void worker_loop(pool where) {
       // that returned or unwound after a cancel. Either way it is finished.
       finish_locked(s, task, rec);
     }
+    if (!kept_results.empty()) {
+      // A result dropped here has no task to fail: a panic in its drop ends
+      // the process, as one on the main thread does.
+      lock.unlock();
+      try {
+        drop_kept_results();
+      } catch (...) {
+        exit_after_panic();
+      }
+      lock.lock();
+    }
   }
 }
 
@@ -582,24 +635,30 @@ auto word_waiter(const uint64_t *word, uint64_t expected) -> uint64_t * {
 
 void wake_word(const uint64_t *word) {
   auto &s = state();
-  const auto lock = std::scoped_lock(s.mutex);
-  if (const auto found = s.word_waiters.find(word);
-      found != s.word_waiters.end()) {
-    const auto waiters = std::move(found->second);
-    s.word_waiters.erase(found);
-    for (auto *waiter : waiters) {
-      record_of(waiter)->word = nullptr;
-      wake_locked(s, waiter);
+  {
+    const auto lock = std::scoped_lock(s.mutex);
+    if (const auto found = s.word_waiters.find(word);
+        found != s.word_waiters.end()) {
+      const auto waiters = std::move(found->second);
+      s.word_waiters.erase(found);
+      for (auto *waiter : waiters) {
+        record_of(waiter)->word = nullptr;
+        wake_locked(s, waiter);
+      }
     }
+    // A thread in `wait_word` waits on `finished`.
+    s.finished.notify_all();
   }
-  // A thread in `wait_word` waits on `finished`.
-  s.finished.notify_all();
+  drop_kept_results();
 }
 
 void wake(uint64_t *task) {
   auto &s = state();
-  const auto lock = std::scoped_lock(s.mutex);
-  wake_locked(s, task);
+  {
+    const auto lock = std::scoped_lock(s.mutex);
+    wake_locked(s, task);
+  }
+  drop_kept_results();
 }
 
 void spawn(uint64_t *task, pool where, runner how) {
@@ -796,11 +855,14 @@ void crew_join(crew *group, pool where, runner how) {
 
 void crew_free(crew *group) {
   auto &s = state();
-  const auto lock = std::scoped_lock(s.mutex);
-  if (group->owner != nullptr) {
-    std::erase(record_of(group->owner)->open_crews, group);
+  {
+    const auto lock = std::scoped_lock(s.mutex);
+    if (group->owner != nullptr) {
+      std::erase(record_of(group->owner)->open_crews, group);
+    }
+    free_crew_locked(group);
   }
-  free_crew_locked(group);
+  drop_kept_results();
 }
 
 auto crew_size(const crew *group) -> size_t { return group->tasks.size(); }
@@ -881,10 +943,13 @@ void release(uint64_t *task) {
     return;
   }
   auto &s = state();
-  const auto lock = std::scoped_lock(s.mutex);
-  auto *rec = record_of(task);
-  rec->released = true;
-  free_if_unused_locked(task, *rec);
+  {
+    const auto lock = std::scoped_lock(s.mutex);
+    auto *rec = record_of(task);
+    rec->released = true;
+    free_if_unused_locked(task, *rec);
+  }
+  drop_kept_results();
 }
 
 void hold(uint64_t *task) {
@@ -895,8 +960,62 @@ void hold(uint64_t *task) {
 
 void unhold(uint64_t *task) {
   auto &s = state();
+  {
+    const auto lock = std::scoped_lock(s.mutex);
+    unhold_locked(task);
+  }
+  drop_kept_results();
+}
+
+void keep_result(uint64_t *self) {
+  // A task polled outside the scheduler has no record. It is one that a
+  // drop resumed before it ever started, and nothing reads its result.
+  if (std::atomic_ref(self[co::k_record_slot])
+          .load(std::memory_order_acquire) == 0) {
+    return;
+  }
+  auto &s = state();
   const auto lock = std::scoped_lock(s.mutex);
-  unhold_locked(task);
+  record_of(self)->keeps_result = true;
+}
+
+auto lend_result(uint64_t *task) -> bool {
+  auto &s = state();
+  const auto lock = std::scoped_lock(s.mutex);
+  auto *rec = record_of(task);
+  if (rec == nullptr) {
+    // `crew_spawn` takes over every task it is given, so a crew's task has a
+    // record; without one there is nothing to track.
+    return true;
+  }
+  if (rec->taken) {
+    return false;
+  }
+  rec->lent = true;
+  return true;
+}
+
+void unlend_result(uint64_t *task) {
+  auto &s = state();
+  const auto lock = std::scoped_lock(s.mutex);
+  if (auto *rec = record_of(task); rec != nullptr) {
+    rec->lent = false;
+  }
+}
+
+auto take_result(uint64_t *task) -> bool {
+  auto &s = state();
+  const auto lock = std::scoped_lock(s.mutex);
+  auto *rec = record_of(task);
+  if (rec == nullptr) {
+    return true;
+  }
+  if (rec->lent) {
+    return false;
+  }
+  rec->keeps_result = false;
+  rec->taken = true;
+  return true;
 }
 
 auto is_finished(const uint64_t *task) -> bool {
@@ -1010,6 +1129,28 @@ auto cinder_rt_task_release(uint64_t *task) -> uint64_t * {
 
 auto cinder_rt_task_is_finished(uint64_t *task) -> uint32_t {
   return cinder::runtime::scheduler::is_finished(task) ? 1U : 0U;
+}
+
+auto cinder_rt_task_keep_result(uint64_t *self) -> uint64_t * {
+  cinder::runtime::scheduler::keep_result(self);
+  return nullptr;
+}
+
+auto cinder_rt_task_lend(uint64_t *task) -> uint32_t {
+  return cinder::runtime::scheduler::lend_result(task) ? 1U : 0U;
+}
+
+auto cinder_rt_task_unlend(uint64_t *task) -> uint64_t * {
+  cinder::runtime::scheduler::unlend_result(task);
+  return nullptr;
+}
+
+auto cinder_rt_task_take(uint64_t *task) -> uint64_t * {
+  namespace sched = cinder::runtime::scheduler;
+  if (!sched::take_result(task)) {
+    sched::raise_native_panic(sched::k_lent_result_message);
+  }
+  return nullptr;
 }
 
 auto cinder_rt_crew_new() -> uint64_t * {

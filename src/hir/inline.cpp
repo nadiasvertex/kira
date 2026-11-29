@@ -333,8 +333,8 @@ auto clone_node(const hir_node &node, symbol_renamer &rename) -> ptr<hir_node> {
   }
   case hir_node_kind::hir_generator_next: {
     const auto &n = dynamic_cast<const hir_generator_next &>(node);
-    return hir::make<hir_generator_next>(span, type,
-                                         clone_as(*n.object, rename));
+    return hir::make<hir_generator_next>(
+        span, type, clone_as(*n.object, rename), n.awaiting, n.borrows);
   }
   case hir_node_kind::hir_coroutine_cancel: {
     const auto &n = dynamic_cast<const hir_coroutine_cancel &>(node);

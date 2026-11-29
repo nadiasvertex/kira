@@ -565,8 +565,10 @@ auto op_task_get(const call_shape &c) -> verdict {
   if (auto e = ref_to_task(c, 0)) {
     return e;
   }
-  if (!task_awaits(c.types, c.entry(c.params[0]).result, c.result)) {
-    return c.message(std::format("the result is `{}`, which is not what `{}` awaits",
+  // `get()` borrows the result the task keeps: a `&` of what it awaits.
+  if (!c.is_ref(c.result, false) ||
+      !task_awaits(c.types, c.entry(c.params[0]).result, c.entry(c.result).result)) {
+    return c.message(std::format("the result is `{}`, which is not a `&` of what `{}` awaits",
                                  c.show(c.result), c.show(c.entry(c.params[0]).result)));
   }
   return std::nullopt;
@@ -589,10 +591,10 @@ auto op_crew_spawn(const call_shape &c) -> verdict {
   return c.operand_task(1);
 }
 
-/// `crew_errors[task](&crew, new, push) -> list[E]`: the errors of the
-/// crew's tasks, each of type `task`, collected into a list made by `new`
-/// (`fn() -> list[E]`) and filled by `push` (`fn(&mut list[E], E)`), where
-/// `E` is the task's error type.
+/// `crew_errors[task](&crew, new, push) -> list[&E]`: borrows of the errors
+/// the crew's tasks keep, each task of type `task`, collected into a list
+/// made by `new` (`fn() -> list[&E]`) and filled by `push`
+/// (`fn(&mut list[&E], &E)`), where `E` is the task's error type.
 auto op_crew_errors(const call_shape &c) -> verdict {
   if (auto e = c.arity(3)) {
     return e;
@@ -613,7 +615,7 @@ auto op_crew_errors(const call_shape &c) -> verdict {
   const bool std_list = r.kind == type_kind::struct_kind && r.name == "list" &&
                         r.module_name == "std.list" && r.args.size() == 1;
   if (!c.is_generic(c.result, "list", 1) && !std_list) {
-    return c.message(std::format("the result is `{}`, expected a `list[E]`", c.show(c.result)));
+    return c.message(std::format("the result is `{}`, expected a `list[&E]`", c.show(c.result)));
   }
   const auto &made = c.entry(c.params[1]);
   if (made.kind != type_kind::fn_kind || !made.args.empty() || made.result != c.result) {
@@ -624,8 +626,9 @@ auto op_crew_errors(const call_shape &c) -> verdict {
   const auto &push = c.entry(c.params[2]);
   if (push.kind != type_kind::fn_kind || push.args.size() != 2 ||
       !c.is_ref(push.args[0], true) ||
-      c.entry(push.args[0]).result != c.result || push.args[1] != error) {
-    return c.message(std::format("operand 2 is `{}`, expected `fn(&mut {}, {})`",
+      c.entry(push.args[0]).result != c.result || !c.is_ref(push.args[1], false) ||
+      c.entry(push.args[1]).result != error) {
+    return c.message(std::format("operand 2 is `{}`, expected `fn(&mut {}, &{})`",
                                  c.show(c.params[2]), c.show(c.result), c.show(error)));
   }
   return std::nullopt;

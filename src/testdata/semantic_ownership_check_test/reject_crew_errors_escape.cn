@@ -1,0 +1,12 @@
+module reject_crew_errors_escape
+
+# `c.errors()` borrows the errors the crew's tasks keep until the crew ends,
+# so the list cannot leave the crew's body.
+async def fails(n: int32) -> result[int32, list[int32]]:
+    return @err([n])
+
+async def main() -> int32:
+    let errs = crew c(on_error: collect):
+        let _ = c.spawn(fails(1))
+        c.errors()
+    return errs.len() as int32

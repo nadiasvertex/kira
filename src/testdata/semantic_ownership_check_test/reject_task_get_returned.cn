@@ -1,0 +1,10 @@
+module reject_task_get_returned
+
+# A borrow of a local task's result cannot be returned: the task is dropped,
+# and its result with it, when the function returns.
+async def make() -> list[int32]:
+    return [1, 2, 3]
+
+def first() -> &list[int32]:
+    let t = make()
+    return t.get()

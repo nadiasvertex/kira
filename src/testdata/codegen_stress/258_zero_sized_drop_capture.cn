@@ -1,0 +1,31 @@
+module codegen_stress.zero_sized_drop_capture
+
+# A `move` closure may own a zero-sized value whose type has a drop (todo 29).
+# The capture takes no environment bytes, but the closure still owns the
+# marker and runs its drop when the closure is dropped. A second closure
+# captures a marker and a `list`, so the environment drop must free the list
+# and also run the marker's drop. `# max-live-blocks: 0` checks the list is
+# freed; `# expect:` is computed by hand. The marker's drop here does nothing
+# visible: 261 checks on both tiers that it runs, with a drop that panics,
+# and `std_test/zero_sized_drops` that it runs once.
+
+type marker = {}
+
+impl drop for marker:
+    def drop(mut self):
+        let _ = 0
+
+def weight(m: &marker) -> int64:
+    return 3
+
+def main() -> int64:
+    let m = marker{}
+    let only = move () => weight(&m) * 10
+    let m2 = marker{}
+    let xs: list[int64] = [1, 2, 3, 4]
+    let mixed = move () => weight(&m2) * 100 + int64(xs.len())
+    return only() + mixed() + only()
+
+# 30 + (300 + 4) + 30
+# expect: 364
+# max-live-blocks: 0

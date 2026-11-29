@@ -1774,7 +1774,9 @@ auto checker::infer_crew_errors(const ast::call_expr &call,
                     "returns `result[T, E]`.");
     return k_error_type;
   }
-  const auto list_type = resolve_list_type(task.args[1]);
+  // Each error is borrowed where its task keeps it, until the crew ends.
+  const auto list_type =
+      resolve_list_type(session_.types_.ref_to(task.args[1], false));
   record_new_push_dispatch(call, list_type, session_.crew_error_dispatches_);
   const auto task_type = found->second.task_type;
   session_.crew_error_task_types_[&call] = task_type;

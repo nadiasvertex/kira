@@ -23,4 +23,4 @@ def in_function(n: int64) -> int64:
         let ta = k.spawn(square(n))
         let tb = k.spawn(square(n + 1))
         (ta, tb)
-    return a.get() + b.get()
+    return *a.get() + *b.get()

@@ -3427,6 +3427,80 @@ auto test_build_closure_drops_its_captures() -> void {
                      output));
 }
 
+/// Builds `source` with `--build`, runs the executable with stderr folded
+/// into stdout, and returns its exit status and output.
+auto build_and_run(const std::string &source, std::string_view label)
+    -> std::pair<int, std::string> {
+  auto temp = make_temp_dir();
+  auto source_path = temp.path / "sample.cn";
+  auto output_path = temp.path / "sample_bin";
+  write_file(source_path, source);
+  cinder::driver::cli_config cfg{
+      .program_name = "cinder",
+      .sources = {source_path.string()},
+      .metadata_dir = (temp.path / "meta").string(),
+      .show_help = false,
+      .build = true,
+      .build_function = "main",
+      .build_output = output_path.string(),
+  };
+  cinder::driver::inject_stdlib_prelude(cfg);
+  auto report = cinder::driver::compile_sources(cfg, false);
+  expect(report.has_value() && report->error_count == 0 &&
+             report->build.has_value() && report->build->succeeded,
+         std::format("[{}] expected `--build` to link: {}", label,
+                     report.has_value() ? report->diagnostics : ""));
+  auto *pipe = popen(std::format("{} 2>&1", output_path.string()).c_str(),
+                     "r"); // NOLINT
+  expect(pipe != nullptr, "expected the linked executable to launch");
+  auto output = std::string{};
+  std::array<char, 256> buffer{};
+  size_t read = 0;
+  while ((read = std::fread(buffer.data(), 1, buffer.size(), pipe)) > 0) {
+    output.append(buffer.data(), read);
+  }
+  const auto close_status = pclose(pipe);
+  return {WEXITSTATUS(close_status), output};
+}
+
+/// Task results and zero-sized owners on the LLVM tier (todo 20 and 29).
+/// The corpus does not run a program that panics in the JIT, so 261 to 266
+/// and 269 are checked on the VM only; this runs them as built executables.
+/// `std_test/zero_sized_drops` prints each drop, so a missing or doubled one,
+/// or one by the wrong owner, changes the output.
+auto test_build_task_results_and_zero_sized_drops() -> void {
+  static const auto std_dir = cinder::testing::find_test_data_dir("std_test");
+  const auto [status, output] = build_and_run(
+      cinder::testing::load_test_data_file(std_dir.string(),
+                                           "zero_sized_drops.cn"),
+      "zero_sized_drops");
+  const auto expected = cinder::testing::load_test_data_file(
+      std_dir.string(), "zero_sized_drops.expected");
+  expect(status == 0 && output == expected,
+         std::format("unexpected zero-sized drops (status {}):\n{}", status,
+                     output));
+
+  static const auto corpus_dir =
+      cinder::testing::find_test_data_dir("codegen_stress");
+  const auto panics = [&](std::string_view file, std::string_view message) {
+    const auto [code, text] = build_and_run(
+        cinder::testing::load_test_data_file(corpus_dir.string(), file), file);
+    expect(code == cinder::bytecode::k_panic_exit_code &&
+               text.find(message) != std::string::npos,
+           std::format("[{}] expected the panic `{}`, got status {}: `{}`",
+                       file, message, code, text));
+  };
+  for (const auto *file : {"261_closure_owns_zero_sized_marker.cn",
+                           "262_generator_owns_zero_sized_marker.cn",
+                           "263_task_owns_zero_sized_marker.cn",
+                           "264_task_block_owns_zero_sized_marker.cn",
+                           "265_call_moves_zero_sized_marker.cn",
+                           "266_unread_task_result_dropped.cn"}) {
+    panics(file, "panic: marker dropped");
+  }
+  panics("269_await_lent_error_panics.cn", "has lent out");
+}
+
 /// `--run`'s exit code should mirror whatever the executed function
 /// returned (mirroring any other process's `main` return value), and the
 /// rendered summary should stay silent on a clean run unless
@@ -5470,6 +5544,7 @@ auto main() -> int {
     test_build_at_o2_still_links_and_runs_correctly();
     test_build_links_and_runs_a_string_interpolation_program();
     test_build_closure_drops_its_captures();
+    test_build_task_results_and_zero_sized_drops();
     test_run_reports_exit_code_and_silent_summary();
     test_run_resolves_call_return_type_naming_a_transitively_used_type();
     test_run_generic_bound_solves_t_over_conflicting_argument();

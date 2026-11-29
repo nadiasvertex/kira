@@ -261,9 +261,9 @@ enum class op_kind : uint8_t {
   generator_take,     ///< `dest` <- the item the generator at `source` last
                       ///< yielded, moved out of the producer's state block. The
                       ///< coroutine then holds no item.
-  coroutine_has_item, ///< `dest` (a `bool`) <- whether the coroutine at
-                      ///< `source` holds an item that was handed over and not
-                      ///< yet taken.
+  coroutine_item,     ///< `dest` (a `&T`) <- the address of the result the
+                      ///< finished task at `source` handed over and keeps:
+                      ///< a borrow of it, which leaves it there (`get()`).
   coroutine_dispatch, ///< Step only, first: jumps to the resume point of
                       ///< `source` (a `uint64`); `depth` points exist.
   coroutine_suspend,  ///< Step only: hands the item at `source` (consumed) to

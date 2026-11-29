@@ -3,10 +3,11 @@ module codegen_stress.crew_collects_errors
 # expect: 147
 
 # A `crew` declared with `on_error: collect` lets its body call `c.errors()`,
-# which waits for the tasks spawned so far and gives the list of the errors
-# they finished with, in spawn order. A task that fails with `err` does not
-# stop its siblings: the other tasks still run and their results stay
-# readable through `get()`.
+# which waits for the tasks spawned so far and gives a list of borrows of the
+# errors they finished with, in spawn order. The tasks keep their results
+# until the crew ends, so the list is used inside the crew's body. A task
+# that fails with `err` does not stop its siblings: the other tasks still run
+# and their results stay readable through `get()`.
 
 async def check(n: int32) -> result[int32, int32]:
     if n % 3 == 0:
@@ -14,26 +15,25 @@ async def check(n: int32) -> result[int32, int32]:
     return @ok(n * 10)
 
 async def errors_in_a_task() -> int32:
-    let errs = crew c(on_error: collect):
+    return crew c(on_error: collect):
         for n in 1..8:
             let _ = c.spawn(check(n))
-        c.errors()
-    var total: int32 = 0
-    for e in errs:
-        total = total * 10 + e
-    return total
+        var total: int32 = 0
+        for e in c.errors():
+            total = total * 10 + *e
+        total
 
 async def main() -> int32:
     let in_task = await errors_in_a_task()
-    let (errs, oks) = crew c(on_error: collect):
+    let (sum, oks) = crew c(on_error: collect):
         let a = c.spawn(check(4))
         let b = c.spawn(check(9))
         let d = c.spawn(check(5))
         let e = c.spawn(check(12))
-        (c.errors(), (a, d))
-    var sum: int32 = 0
-    for e in errs:
-        sum = sum + e
+        var sum: int32 = 0
+        for e in c.errors():
+            sum = sum + *e
+        (sum, (a, d))
     let (x, y) = oks
     let first = match x.get():
         @ok(v) => v

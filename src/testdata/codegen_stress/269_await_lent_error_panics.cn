@@ -1,0 +1,19 @@
+module codegen_stress.await_lent_error_panics
+
+# Once `c.errors()` has lent a task's error, `await` of that task before the
+# crew ends would move the error out from under the list, so it panics
+# (chapter 28). `get()` would read it instead.
+
+async def check(n: int32) -> result[list[int32], list[int32]]:
+    if n % 3 == 0:
+        return @err([n])
+    return @ok([n])
+
+async def main() -> int32:
+    return crew c(on_error: collect):
+        let a = c.spawn(check(9))
+        let n = c.errors().len() as int32
+        let r = await a
+        n
+
+# expect-panic: explicit panic

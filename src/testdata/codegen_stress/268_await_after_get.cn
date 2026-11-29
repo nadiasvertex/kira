@@ -1,0 +1,24 @@
+module codegen_stress.await_after_get
+
+# `get()` borrows the result a task keeps, and a later `await` of the same
+# task moves it out (chapter 28). Here the result is read twice by `get()`,
+# then taken by `await` and changed. The task no longer holds it, so the
+# list is freed once, by its new owner. `# max-live-blocks: 0` checks the
+# list is freed; `# expect:` is computed by hand.
+
+async def make() -> list[int32]:
+    return [4, 5, 6]
+
+async def main() -> int32:
+    let t = crew k:
+        let t = k.spawn(make())
+        t
+    let first = t.get()[0]
+    let total = t.get()[1] + t.get()[2]
+    var owned = await t
+    owned.push(7)
+    return first * 1000 + total * 10 + owned.len() as int32
+
+# 4 * 1000 + 11 * 10 + 4
+# expect: 4114
+# max-live-blocks: 0

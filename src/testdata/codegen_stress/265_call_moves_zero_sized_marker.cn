@@ -1,0 +1,20 @@
+module codegen_stress.call_moves_zero_sized_marker
+
+# A zero-sized value with a drop passed by value moves into the callee, which
+# drops it (todo 29). The marker's drop panics, so the program panics only if
+# the drop runs.
+
+# expect-panic: explicit panic
+
+type marker = {}
+
+impl drop for marker:
+    def drop(mut self):
+        panic("marker dropped")
+
+def take(m: marker) -> int32:
+    return 4
+
+def main() -> int32:
+    let m = marker{}
+    return take(m)

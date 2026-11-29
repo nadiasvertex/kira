@@ -99,18 +99,18 @@ async def crewed() -> int32:
         let _ = k.spawn(triple(1))
     return 1
 
-# Collecting a crew's errors builds a list, which is not in the storage form.
+# Collecting a crew's errors builds a list of borrows of the errors the
+# tasks keep.
 async def fails(n: int32) -> result[int32, int32]:
     return @err(n)
 
 async def collecting() -> int32:
-    let errs = crew c(on_error: collect):
+    return crew c(on_error: collect):
         let _ = c.spawn(fails(1))
-        c.errors()
-    var total: int32 = 0
-    for e in errs:
-        total = total + e
-    return total
+        var total: int32 = 0
+        for e in c.errors():
+            total = total + *e
+        total
 
 type failure = {
     code: int32,
@@ -119,13 +119,14 @@ type failure = {
 async def fails_owning(n: int32) -> result[int32, failure]:
     return @err(failure { code: n })
 
-# A struct always moves, so its errors would be owned by the task and the list
-# at once.
+# A struct always moves; the list borrows the errors, and the tasks own them.
 async def collecting_owned() -> int32:
-    let errs = crew c(on_error: collect):
+    return crew c(on_error: collect):
         let _ = c.spawn(fails_owning(1))
-        c.errors()
-    return 0
+        var total: int32 = 0
+        for e in c.errors():
+            total = total + e.code
+        total
 
 # Waiting on a set of tasks is.
 async def racing() -> int32:

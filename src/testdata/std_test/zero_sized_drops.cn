@@ -1,0 +1,120 @@
+module main
+
+# A zero-sized value whose type has a drop is owned like any other value
+# (todo 29): a closure, a generator, a task and a callee that take it drop it
+# once. A task keeps its result until it is freed, and drops it then unless
+# `await` moved it out (todo 20). Each marker type prints its name when it
+# drops, so a missing drop or a second one shows in the output.
+
+type closure_marker = {}
+
+impl drop for closure_marker:
+    def drop(mut self) -> unit:
+        println("drop closure marker")
+
+type generator_marker = {}
+
+impl drop for generator_marker:
+    def drop(mut self) -> unit:
+        println("drop generator marker")
+
+type task_marker = {}
+
+impl drop for task_marker:
+    def drop(mut self) -> unit:
+        println("drop task marker")
+
+type call_marker = {}
+
+impl drop for call_marker:
+    def drop(mut self) -> unit:
+        println("drop call marker")
+
+type block_marker = {}
+
+impl drop for block_marker:
+    def drop(mut self) -> unit:
+        println("drop block marker")
+
+type result_marker = {}
+
+impl drop for result_marker:
+    def drop(mut self) -> unit:
+        println("drop result marker")
+
+def weight(m: &closure_marker) -> int32:
+    return 3
+
+def run_once(f: fn() -> int32) -> int32:
+    return f()
+
+# The closure moves into `run_once`, which drops it, so its marker drops
+# before the scope ends. Were `m` still the owner, it would drop after.
+def closure_owns() -> unit:
+    let m = closure_marker{}
+    let f = move () => weight(&m)
+    println("closure {run_once(f)}")
+    println("closure scope ends")
+
+generator def counted(m: generator_marker) -> some iterator[int32]:
+    yield 1
+    yield 2
+
+def generator_owns() -> unit:
+    var g = counted(generator_marker{})
+    let a = g.next() or else 0
+    println("generator {a}")
+    println("generator scope ends")
+
+async def work(m: task_marker) -> int32:
+    println("task runs")
+    return 4
+
+def block_weight(m: &block_marker) -> int32:
+    return 6
+
+def call_takes(m: call_marker) -> int32:
+    println("callee runs")
+    return 5
+
+async def make_result() -> result_marker:
+    return result_marker{}
+
+async def main() -> unit:
+    closure_owns()
+    generator_owns()
+    let n = await work(task_marker{})
+    println("task gave {n}")
+    # The block moves the marker in and drops it at its end: once, inside
+    # the block, so before `block gave`.
+    let bm = block_marker{}
+    let bt = async:
+        let owned = bm
+        println("block owns")
+        block_weight(&owned) + 1
+    let bn = await bt
+    println("block gave {bn}")
+    println("call gave {call_takes(call_marker{})}")
+    # Read twice by `get()`, then dropped by the task when the crew's handle
+    # goes.
+    let t = crew k:
+        let t = k.spawn(make_result())
+        t
+    let a = t.get()
+    let b = t.get()
+    println("read twice")
+    let _ = a
+    let _ = b
+    drop_handle(t)
+    println("handle dropped")
+    # Moved out by `await`: its new owner drops it.
+    let u = crew k:
+        let u = k.spawn(make_result())
+        u
+    let owned = await u
+    println("awaited")
+    let _ = owned
+    println("end")
+
+def drop_handle(t: task[result_marker, never, io]) -> unit:
+    return

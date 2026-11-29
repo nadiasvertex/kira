@@ -1,0 +1,21 @@
+module codegen_stress.second_get_non_copy
+
+# A task's result is read by `get()` more than once when the result is not
+# `copy` (todo 20). Each `get()` borrows the result the task keeps, and the
+# task frees it once. `# max-live-blocks: 0` checks the list is freed exactly
+# once; `# expect:` is computed by hand.
+
+async def make() -> list[int32]:
+    return [1, 2, 3]
+
+async def main() -> int32:
+    let t = crew k:
+        let t = k.spawn(make())
+        t
+    let a = t.get()
+    let b = t.get()
+    return a.len() as int32 + b.len() as int32
+
+# 3 + 3
+# expect: 6
+# max-live-blocks: 0

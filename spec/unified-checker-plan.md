@@ -1,6 +1,6 @@
 # Unified type checker plan
 
-Status: accepted, 2026-11-15. Phases 1 to 3 are complete; phase 3 finished on 2026-11-19. Phase 4 is done (2026-11-20); its remaining debts moved to phase 12. Phase 5 is done (2026-11-22); its remaining debts moved to phase 12. Phase 6 is done (2026-11-22); its remaining debts moved to phase 12. Phase 7 is done (2026-11-22); its remaining debts moved to phases 8 and 12. Phase 8 is done (2026-11-26); its remaining debts moved to phase 12.
+Status: accepted, 2026-11-15. Phases 1 to 3 are complete; phase 3 finished on 2026-11-19. Phase 4 is done (2026-11-20); its remaining debts moved to phase 12. Phase 5 is done (2026-11-22); its remaining debts moved to phase 12. Phase 6 is done (2026-11-22); its remaining debts moved to phase 12. Phase 7 is done (2026-11-22); its remaining debts moved to phases 8 and 12. Phase 8 is done (2026-11-26); its remaining debts moved to phase 12. Phase 9 is done (2026-11-28); its remaining debts moved to phase 12.
 
 The type-checking bugs in [todo.md](todo.md) share three structural causes. The checker
 hands later stages about 85 side tables keyed by AST node, and each later stage decides
@@ -173,7 +173,7 @@ Each phase leaves the tree green and removes the code it replaces.
 | 6. Equality and predicates (done) | One type equality and one satisfaction query. | Done 2026-11-22: the `bool`-index program is rejected, and `implements[T, copy]` works. See "Phase 6 results". | 14, 32 |
 | 7. Ownership graph on the core (done) | Rebuild the ownership graph from the core with field-level places. Check generated code. Reject moves out of `self` in every body. Record loan origins for diagnostics. | Done 2026-11-22: the ownership tests pass on the graph built from the core, derived and spliced impls are checked, and the item 34 program names the closure. The AST-walking builder is deleted. See "Phase 7 results". | 16, 23, 34, 39 |
 | 8. Summaries and escape | Infer function summaries, apply them at calls, check stores through parameters, carry argument borrows in generator and task values, and decide closure capture by escape. | The `known_gaps` programs for items 30 and 31 are rejected; an escaping closure moves its captures with no `move` keyword. | 19, 30, 31 |
-| 9. Drop glue and task results | One drop-glue rule for every owner. `get()` and `errors()` return borrows. | Corpus programs for a droppable zero-sized capture and a second `get()` of a `list` result pass with `# max-live-blocks: 0` on both tiers. | 20, 29 |
+| 9. Drop glue and task results (done) | One drop-glue rule for every owner. `get()` and `errors()` return borrows. | Done 2026-11-28: corpus 258 to 260 and 266 to 272 pass (the panicking ones on the LLVM tier through `cli_test`), the `list` results with `# max-live-blocks: 0`. See "Phase 9 results". | 20, 29 |
 | 10. Compile-time values | One static value representation covering user sum types and partial reads. | `static for` over a list of variants unrolls. | 25, 26 |
 | 11. Owned strings | Add `string`, with `str` as its view. Change interpolation, `show`, and the allocating `std.string` methods to return it. Update chapters 7 and 14 and the standard library. | A loop that formats a value on every pass runs with `# max-live-blocks: 0` on both tiers; corpus 110 and 167 drop their allowances. | 24 |
 | 12. Remove the adapter | The elaborator emits all core directly. Delete the side tables and the lowering view. Update the specification chapters the phases changed, and implementation chapters 62 and 63. | `checked_types` no longer exists. | 38 (pointer weakening); templates and names left by phase 5 |
@@ -316,7 +316,7 @@ compiler limitation stops and reports it; it does not work around it.
 | 6. Equality and predicates | — | Value-index equality; tests | `implements` over concepts | Review |
 | 7. Ownership graph on the core | — | Port the ownership tests | Rebuild the graph from the core; loan origins in diagnostics | Field-level place model; the `self` rule |
 | 8. Summaries and escape | — | Probe tests; diagnostics text | Metadata format; apply summaries at calls | Summary inference, the fixed point, store checking, escape rule |
-| 9. Drop glue and task results | — | Corpus programs | Drop-glue rule; borrowed `get()` and `errors()` | Review |
+| 9. Drop glue and task results (done) | — | Corpus programs | Drop-glue rule; borrowed `get()` and `errors()` | Review |
 | 10. Compile-time values | — | Tests | The static value representation; call folding | Review |
 | 11. Owned strings | Mechanical `str` to `string` edits in the corpus | Standard library migration; chapters 7 and 14 | Compiler support for `string` and lending | Type and lending rules |
 | 12. Remove the adapter | Delete unused tables and includes | Chapters 62 and 63 | Remaining direct emission | Review |
@@ -461,3 +461,25 @@ Phase 8 leaves these debts.
 |---|---|
 | A summary records no moves of parameters; a by-value argument is moved at the call, which is enough for the caller. | Phase 12 |
 | A function the adapter cannot build has no body to infer from, so calls to it use its signature's summary (moved from phase 7). | Phase 12 |
+
+## Phase 9 results
+
+Phase 9 is done (2026-11-28). Every owner drops what it owns by the same rule, read from the type of what it holds, including a zero-sized value with a drop. A task keeps its result until it is freed, `get()` and `c.errors()` borrow it, and only `await` moves it out. Items 20 and 29 are closed, and their three `known_gaps` programs are deleted. Corpus 258 to 260 pass on both tiers.
+
+- **Zero-sized owners (item 29).** A zero-sized value takes no bytes, but one whose type has a drop is still owned. A `move` closure that captures one has drop glue even when its environment is empty. A generator or task parameter, an `async:` block capture, and a by-value call argument move the value into the callee, which drops it once. Corpus 261 to 265 give the marker a drop that panics, so each shows that the drop ran. The corpus does not run a panicking program in the JIT, so `cli_test` builds and runs them, and 266 and 269, as executables. `std_test/zero_sized_drops` prints each drop, so a missing or doubled drop, or a drop by the wrong owner, shows; `cli_test` checks its output on the LLVM tier too. Corpus 258's own marker drop does nothing visible, so its comment points at these.
+- **Kept results (item 20).** `t.get()` has type `&T`, or `&result[T, E]` for a fallible task, and `c.errors()` has type `list[&E]`. The storage form reads the kept result with a new `item` operation, which gives a `&` of it, so a non-`copy` result can be read any number of times and has one owner. Copy results are read with `*t.get()`, and the corpus and test programs that read them changed accordingly.
+- **Who drops a result.** A task whose result needs a drop drops it itself. Its step asks the runtime to keep the result and, past the handover, takes it back and drops it. The runtime resumes the step there only when it frees a task whose result was never taken. A handle no longer drops an unread result, and the handle-side drop sequence is gone. A sum inside a larger result now moves to a slot of its own and is dropped through its variant, so it is no longer refused.
+- **Borrow rules.** The ownership check makes a `get()` result borrow its task and what the task holds, and the error list borrow the crew and what its tasks borrow. A list returned out of its crew is rejected with a diagnostic that says the errors outlive the crew. A crew's task handle holds what its task borrows when the result can hold a borrow, since the handle outlives the crew. `ownership_check_test` covers each rule, and each new test was seen to fail with its rule disabled.
+- **Lent errors.** Once `errors()` has lent a task's error, `await` of that task before the crew ends panics, because the compiler cannot tell which handle a borrow in the list came from. Corpus 269 checks the panic. `errors()` lends each task before it reads it, through `rt_task_lend`, which reports a task whose result an `await` already moved out; that task is skipped, since reading it would borrow a moved-out value (corpus 271). An `ok` result is lent only while it is read (`rt_task_unlend`), so it can still be awaited (corpus 272).
+- **Cancel exits.** `c.errors()` waits for the crew's tasks, but the ownership graph had no cancel point there, so in a task a local the crew's body owned before the call was not dropped on the cancel exit and the storage form failed to verify. The call is now a cancel point like `t.get()`. Corpus 270 covers it.
+- **Program changes.** Corpus 260 read `errors()` twice and returned both lists out of the crew. That conflicts with chapter 28's rule that the list borrows the crew, so it now uses both lists inside the crew's body. Corpus 158 and 173, two storage tests, and chapter 28's and chapter 16's examples changed the same way, and the examples read results with `await`.
+
+Phase 9 leaves these debts.
+
+| Debt | Removed in |
+|---|---|
+| A task result that is an array of droppable elements is refused by name in the task's step. | Phase 12 |
+| `await` of a task whose error `errors()` lent panics at run time instead of being rejected, because the list does not record which task each borrow came from. | Phase 12 |
+| `?` on a reference to a `result` or `option` (item 52) is undefined in the specification. On a `get()` result with a non-`copy` payload the ownership check rejects the move out, with a message about "an element of `t`" that names the wrong kind of place. | Phase 12 |
+| In a task, `c.errors()` used directly as a method receiver stops storage lowering (todo item 82). Binding the list first works. | Phase 12 |
+| The diagnostic for a `get()` borrow that outlives its task carries the general view notes, which do not mention tasks. | Phase 12 |

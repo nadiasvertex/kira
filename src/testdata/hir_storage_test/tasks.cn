@@ -45,7 +45,7 @@ async def with_generator(n: int64) -> int64:
 # A plain function reads a task's result with `get`, blocking the thread.
 def run_double(x: int64) -> int64:
     let t = double(x)
-    return t.get()
+    return *t.get()
 
 def run_pair(n: int64) -> int64:
     let t = make_pair(n)
@@ -56,7 +56,7 @@ def run_pair(n: int64) -> int64:
 def run_spawned(x: int64) -> int64:
     let t = double(x)
     t.spawn()
-    return t.get()
+    return *t.get()
 
 async def main() -> int64:
     let (a, b) = await par:

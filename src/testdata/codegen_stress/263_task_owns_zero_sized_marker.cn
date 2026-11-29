@@ -1,0 +1,21 @@
+module codegen_stress.task_owns_zero_sized_marker
+
+# A task that takes a zero-sized value with a drop as a parameter owns it and
+# drops it when the task finishes (todo 29). The marker's drop panics, so the
+# program panics only if the drop runs.
+
+# expect-panic: explicit panic
+
+type marker = {}
+
+impl drop for marker:
+    def drop(mut self):
+        panic("marker dropped")
+
+async def work(m: marker) -> int32:
+    return 4
+
+async def main() -> int32:
+    let t = work(marker{})
+    let r = await t
+    return r

@@ -222,7 +222,9 @@ cc_test(
     tags = ["no-sandbox"],
     data = [
         "//src:cli_test_files",
+        ":codegen_stress_corpus",
         ":std_sources",
+        ":std_test_corpus",
         "//src/llvm_codegen:aot_runtime",
         "//src/parser:parser",
         "//src/runtime:runtime",
@@ -376,9 +378,9 @@ cc_test(
     name = "codegen_stress_test",
     env = {"CINDER_CORE_VERIFY": "1"},
     size = "medium",
-    # The corpus takes close to five minutes on both tiers; under a full
-    # `bazelisk test //...` it can pass the medium timeout.
-    timeout = "long",
+    # The corpus runs every program on both tiers, with and without inlining,
+    # and takes 10 to 15 minutes, which is at the edge of the long timeout.
+    timeout = "eternal",
     srcs = ["codegen_stress_test.cpp"],
     data = [
         ":codegen_stress_corpus",

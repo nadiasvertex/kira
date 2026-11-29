@@ -45,6 +45,6 @@ async def main() -> int32:
         let t7 = c.spawn(take_turns(&turn, 7, 25))
         (t0, t1, t2, t3, t4, t5, t6, t7)
     let (t0, t1, t2, t3, t4, t5, t6, t7) = tasks
-    let rounds = (t0.get() + t1.get() + t2.get() + t3.get() + t4.get() +
-                  t5.get() + t6.get() + t7.get())
+    let rounds = (*t0.get() + *t1.get() + *t2.get() + *t3.get() + *t4.get() +
+                  *t5.get() + *t6.get() + *t7.get())
     return turn.load() + rounds

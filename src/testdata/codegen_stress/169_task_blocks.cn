@@ -44,4 +44,4 @@ async def main() -> int32:
         inner + 1
     let sent = await on(pool, square(base + 1))
     # 100 * 10 + 59 + 2 + 22 + 64
-    return a.get() * 10 + b.get() + moved + nested + sent
+    return *a.get() * 10 + *b.get() + moved + nested + sent

@@ -1,0 +1,29 @@
+module codegen_stress.owned_local_before_errors_in_task
+
+# In a task, `c.errors()` waits for the crew's tasks, and the task may be
+# cancelled while it waits. The cancel exit must drop the locals the crew's
+# body owns at that point, here the list `out`, made before the call.
+# Before phase 9 the wait had no cancel point in the ownership graph, so the
+# storage form of `gather$step` failed to verify. `# max-live-blocks: 0`
+# checks `out` is freed on the normal path; `# expect:` is computed by hand.
+
+async def check(n: int32) -> result[int32, int32]:
+    if n % 3 == 0:
+        return @err(n)
+    return @ok(n)
+
+async def gather() -> int32:
+    return crew c(on_error: collect):
+        let _ = c.spawn(check(3))
+        let _ = c.spawn(check(4))
+        var out: list[int32] = [10]
+        let es = c.errors()
+        out.push(*es[0])
+        out[0] + out[1] * 100
+
+async def main() -> int32:
+    return await gather()
+
+# 10 + 3 * 100
+# expect: 310
+# max-live-blocks: 0

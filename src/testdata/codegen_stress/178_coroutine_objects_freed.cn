@@ -39,7 +39,7 @@ async def one_pass(i: int32) -> int32:
         let td = k.spawn(plus_one(i))
         td
     let b = await awaits_twice(i)
-    return (await t) + b + d.get() + make_and_drop(i) - 4 * i - 4
+    return (await t) + b + *d.get() + make_and_drop(i) - 4 * i - 4
 
 async def main() -> int32:
     var bad: int32 = 0

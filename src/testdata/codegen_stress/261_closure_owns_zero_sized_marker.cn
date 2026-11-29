@@ -1,0 +1,22 @@
+module codegen_stress.closure_owns_zero_sized_marker
+
+# A `move` closure that owns a zero-sized value with a drop runs that drop
+# when the closure is dropped (todo 29), though its environment has no bytes.
+# The marker's drop panics, so the program panics only if the drop runs; a
+# missing drop returns 30 instead.
+
+# expect-panic: explicit panic
+
+type marker = {}
+
+impl drop for marker:
+    def drop(mut self):
+        panic("marker dropped")
+
+def weight(m: &marker) -> int32:
+    return 3
+
+def main() -> int32:
+    let m = marker{}
+    let f = move () => weight(&m) * 10
+    return f()

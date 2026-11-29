@@ -92,8 +92,8 @@ auto op_kind_name(op_kind kind) -> const char * {
     return "resume";
   case op_kind::generator_take:
     return "take";
-  case op_kind::coroutine_has_item:
-    return "has_item";
+  case op_kind::coroutine_item:
+    return "item";
   case op_kind::coroutine_dispatch:
     return "dispatch";
   case op_kind::coroutine_suspend:
@@ -354,7 +354,9 @@ namespace {
     }
     first = false;
     if (arg.cls == pass_class::zero_sized) {
-      out += "_";
+      out += arg.slot.base == k_invalid_storage
+                 ? std::string("_")
+                 : "move " + render_place(arg.slot);
     } else if (is_indirect(arg.cls)) {
       out += "move " + render_place(arg.slot);
     } else {
@@ -421,9 +423,8 @@ namespace {
   case op_kind::generator_take:
     return std::string(op.shallow ? "read " : "take ") + render_place(op.dest) +
            " <- " + render_place(op.source);
-  case op_kind::coroutine_has_item:
-    return "has_item " + render_place(op.dest) + " = " +
-           render_place(op.source);
+  case op_kind::coroutine_item:
+    return "item " + render_place(op.dest) + " = &" + render_place(op.source);
   case op_kind::coroutine_dispatch:
     return "dispatch " + render_place(op.source) + " of " +
            std::to_string(op.depth);

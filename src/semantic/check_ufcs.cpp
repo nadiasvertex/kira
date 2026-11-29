@@ -594,8 +594,13 @@ auto checker::infer_method_call(const ast::call_expr &call,
     }
     if (entry.name == "task" && field.field_name == "get" &&
         call.args.empty()) {
-      // `t.get()` is `await t`, for a task a `crew` has already finished.
-      return awaited_type(object, field.span);
+      // `t.get()` waits for `t` as `await t` does, then borrows the result
+      // the task keeps, so it can be read again (ch. 28).
+      const auto awaited = awaited_type(object, field.span);
+      if (awaited == k_error_type || session_.types_.is_unknown(awaited)) {
+        return awaited;
+      }
+      return session_.types_.ref_to(awaited, false);
     }
   }
   auto found = find_method_callee(call, field, object, handle,

@@ -95,47 +95,47 @@ async def on_a_pool(x: int64) -> int64:
 
 def run_on_a_pool(x: int64) -> int64:
     let t = on_a_pool(x)
-    return t.get()
+    return *t.get()
 
 def run_double(x: int64) -> int64:
     let t = double(x)
-    return t.get()
+    return *t.get()
 
 def run_sum(n: int64) -> int64:
     let t = sum_doubles(n)
-    return t.get()
+    return *t.get()
 
 def run_chain(x: int64) -> int64:
     let t = chain(x)
-    return t.get()
+    return *t.get()
 
 def run_together(x: int64) -> int64:
     let t = together(x)
-    return t.get()
+    return *t.get()
 
 def run_wide_group(n: int64) -> int64:
     let t = wide_group(n)
-    return t.get()
+    return *t.get()
 
 def run_first_wins(x: int64) -> int64:
     let t = first_wins(x)
-    return t.get()
+    return *t.get()
 
 def run_groups_in_a_loop(n: int64) -> int64:
     let t = groups_in_a_loop(n)
-    return t.get()
+    return *t.get()
 
 def run_borrows(x: int64) -> int64:
     let t = borrows(x)
-    return t.get()
+    return *t.get()
 
 def run_triple(n: int64) -> int64:
     let t = triple_total(n)
-    return t.get()
+    return *t.get()
 
 def run_unit(x: int64) -> int64:
     let t = waits_for_nothing(x)
-    return t.get()
+    return *t.get()
 
 # A task the scheduler already owns can be read once it has finished.
 def run_spawned(x: int64) -> int64:
@@ -143,7 +143,7 @@ def run_spawned(x: int64) -> int64:
     let b = double(x + 1)
     a.spawn()
     b.spawn()
-    return a.get() * 100 + b.get()
+    return *a.get() * 100 + *b.get()
 
 # A task that never ran is dropped without running its body.
 def run_unstarted() -> int64:
@@ -181,7 +181,7 @@ machine def noisy_read_by_get() -> int64:
 machine def noisy_read_by_await() -> int64:
     var drops: int64 = 0
     let t = await_noisy(5, ptr_cast[int64](&mut drops))
-    let seen = t.get()
+    let seen = *t.get()
     return drops * 100 + seen
 
 # The `io` pool has one worker and runs tasks in the order they were spawned, so
@@ -192,7 +192,7 @@ def finish_unread(id: int64, counter: *mut int64) -> int64:
     let marker = double(1)
     t.spawn()
     marker.spawn()
-    return marker.get()
+    return *marker.get()
 
 type holder = { pub first: noisy, pub second: noisy }
 
@@ -209,14 +209,14 @@ def finish_unread_holder(counter: *mut int64) -> int64:
     let marker = double(1)
     t.spawn()
     marker.spawn()
-    return marker.get()
+    return *marker.get()
 
 def finish_unread_both(counter: *mut int64) -> int64:
     let t = make_both(5, 6, counter)
     let marker = double(1)
     t.spawn()
     marker.spawn()
-    return marker.get()
+    return *marker.get()
 
 machine def noisy_holder_unread() -> int64:
     var drops: int64 = 0
@@ -255,7 +255,7 @@ def finish_unread_maybe(id: int64, counter: *mut int64) -> int64:
     let marker = double(1)
     t.spawn()
     marker.spawn()
-    return marker.get()
+    return *marker.get()
 
 machine def noisy_maybe_unread(id: int64) -> int64:
     var drops: int64 = 0
@@ -286,7 +286,7 @@ def finish_unread_pick(id: int64, counter: *mut int64) -> int64:
     let marker = double(1)
     t.spawn()
     marker.spawn()
-    return marker.get()
+    return *marker.get()
 
 machine def noisy_pick_unread(id: int64) -> int64:
     var drops: int64 = 0
@@ -315,14 +315,14 @@ async def crew_in_task(n: int64) -> int64:
 
 def run_crew_in_task(n: int64) -> int64:
     let t = crew_in_task(n)
-    return t.get()
+    return *t.get()
 
 def crew_in_function(n: int64) -> int64:
     let (a, b) = crew k:
         let ta = k.spawn(double(n))
         let tb = k.spawn(chain(n))
         (ta, tb)
-    return a.get() + b.get() * 100
+    return *a.get() + *b.get() * 100
 
 # A crew that spawns in a loop, discarding each handle.
 async def crew_in_loop(n: int64) -> int64:
@@ -335,7 +335,7 @@ async def crew_in_loop(n: int64) -> int64:
 
 def run_crew_in_loop(n: int64) -> int64:
     let t = crew_in_loop(n)
-    return t.get()
+    return *t.get()
 
 # The block waits for a child that is still running when the body is over. The
 # child stores its value after a pause, so a block that did not wait would
@@ -373,13 +373,13 @@ async def leaves_by_return(out: sink) -> int64:
 machine def crew_waits_in_task() -> int64:
     var cell: int64 = 0
     let t = join_waits(sink { slot: ptr_cast[int64](&mut cell) })
-    let r = t.get()
+    let r = *t.get()
     return cell * 10 + r
 
 machine def crew_waits_on_return() -> int64:
     var cell: int64 = 0
     let t = leaves_by_return(sink { slot: ptr_cast[int64](&mut cell) })
-    let r = t.get()
+    let r = *t.get()
     return cell * 10 + r
 
 machine def crew_waits_in_function() -> int64:
@@ -402,37 +402,38 @@ async def main() -> int64:
     let c = await chain(1)
     return a + c + p + q * 100 + w * 10000
 
-# `c.errors()` on a collecting crew: the errors in spawn order, and the `ok`
-# results left in their tasks for `get()`, which reads them more than once.
+# `c.errors()` on a collecting crew: borrows of the errors in spawn order,
+# used inside the crew's body, and the `ok` results left in their tasks for
+# `get()`, which reads them more than once.
 async def fails_on_threes(n: int64) -> result[int64, int64]:
     if n % 3 == 0:
         return @err(n)
     return @ok(n * 10)
 
 async def errors_in_task(n: int64) -> int64:
-    let errs = crew c(on_error: collect):
+    let total = crew c(on_error: collect):
         var i: int64 = 1
         while i <= n:
             let _ = c.spawn(fails_on_threes(i))
             i = i + 1
-        c.errors()
-    var total: int64 = 0
-    for e in errs:
-        total = total * 100 + e
+        var total: int64 = 0
+        for e in c.errors():
+            total = total * 100 + *e
+        total
     return total
 
 def run_errors_in_task(n: int64) -> int64:
     let t = errors_in_task(n)
-    return t.get()
+    return *t.get()
 
 def errors_then_get() -> int64:
-    let (errs, kept) = crew c(on_error: collect):
+    let (sum, kept) = crew c(on_error: collect):
         let a = c.spawn(fails_on_threes(4))
         let _ = c.spawn(fails_on_threes(9))
-        (c.errors(), a)
-    var sum: int64 = 0
-    for e in errs:
-        sum = sum + e
+        var sum: int64 = 0
+        for e in c.errors():
+            sum = sum + *e
+        (sum, a)
     let first = match kept.get():
         @ok(v) => v
         @err(_) => 0

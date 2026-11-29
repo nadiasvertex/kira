@@ -1,0 +1,15 @@
+module reject_crew_handle_result_borrow
+
+# A task whose result borrows `xs` keeps `xs` borrowed through its handle,
+# which outlives the crew: `xs` cannot change while the handle's result can
+# still be read.
+async def first(xs: &list[int32]) -> &int32:
+    return &xs[0]
+
+def main() -> int32:
+    var xs = [1, 2]
+    let t = crew c:
+        c.spawn(first(&xs))
+    xs.push(3)
+    let r = t.get()
+    return **r

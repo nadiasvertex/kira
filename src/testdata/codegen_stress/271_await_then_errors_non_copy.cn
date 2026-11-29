@@ -1,0 +1,26 @@
+module codegen_stress.await_then_errors_non_copy
+
+# An `await` of a crew's task moves its result out, so a later `c.errors()`
+# finds nothing in that task and leaves it out of the list: the error went to
+# the `await` (chapter 28). Reading it anyway would borrow a moved-out value.
+# Task 7 is awaited and gives `[7, 8]`; task 20 is not and stays in the list
+# as `[20, 21]`. `# expect:` is computed by hand.
+
+async def fails(n: int32) -> result[int32, list[int32]]:
+    return @err([n, n + 1])
+
+async def main() -> int32:
+    return crew c(on_error: collect):
+        let t = c.spawn(fails(7))
+        let _ = c.spawn(fails(20))
+        let r = await t
+        let held = match r:
+            @ok(_) => 0
+            @err(xs) => xs[0] + xs[1]
+        let errs = c.errors()
+        let e = errs[0]
+        held * 1000 + errs.len() as int32 * 100 + e[1]
+
+# 15 * 1000 + 1 * 100 + 21
+# expect: 15121
+# max-live-blocks: 0

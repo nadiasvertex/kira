@@ -1,0 +1,12 @@
+module reject_task_get_outlives_task
+
+# `t.get()` borrows the result `t` keeps, so `t` cannot move while the borrow
+# is in use: the result moves, or is dropped, with it.
+async def make() -> list[int32]:
+    return [1, 2, 3]
+
+def main() -> int32:
+    let t = make()
+    let xs = t.get()
+    let u = t
+    return xs.len() as int32

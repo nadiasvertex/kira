@@ -1,0 +1,14 @@
+module accept_task_get_twice
+
+# Two borrows of a task's result may be live together, and the task may move
+# once they are done.
+async def make() -> list[int32]:
+    return [1, 2, 3]
+
+def main() -> int32:
+    let t = make()
+    let a = t.get()
+    let b = t.get()
+    let n = a.len() as int32 + b.len() as int32
+    let u = t
+    return n + u.get().len() as int32

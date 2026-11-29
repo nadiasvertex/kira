@@ -24,4 +24,4 @@ async def main() -> int32:
     let t = async:
         r.push(5)
         r.len() as int32
-    return a.get() + b.get() + await t
+    return *a.get() + *b.get() + await t

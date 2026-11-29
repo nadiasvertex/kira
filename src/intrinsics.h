@@ -109,7 +109,7 @@ inline constexpr auto f64 = intrinsic_wire_kind::f64;
 /// Every runtime-called intrinsic, in the order `op_call_intrinsic` encodes
 /// as its `intrinsic_id` and the VM's native table (`src/bytecode/vm.cpp`)
 /// follows. Adding one means adding a row here and a function there.
-inline constexpr std::array<intrinsic_signature, 70> known_intrinsics = {{
+inline constexpr std::array<intrinsic_signature, 74> known_intrinsics = {{
     into_intrinsic("rt_stdin", {}),
     into_intrinsic("rt_stdout", {}),
     into_intrinsic("rt_stderr", {}),
@@ -270,6 +270,16 @@ inline constexpr std::array<intrinsic_signature, 70> known_intrinsics = {{
     // `await yield` in a task (`src/runtime/scheduler.h`, `yield_poll`).
     intrinsic("rt_task_yield_poll", wire::i32,
               {wire::ptr}), // rt_task_yield_poll (self),
+    // A task's result, which the task keeps until an `await` moves it out
+    // (`src/runtime/scheduler.h`, `keep_result`).
+    intrinsic("rt_task_keep_result", wire::ptr,
+              {wire::ptr}), // rt_task_keep_result (self),
+    // `c.errors()`: whether the task still keeps its result, which it then
+    // lends; and the end of a lend of an `ok` result.
+    intrinsic("rt_task_lend", wire::i32, {wire::ptr}), // rt_task_lend (task),
+    intrinsic("rt_task_unlend", wire::ptr,
+              {wire::ptr}), // rt_task_unlend (task),
+    intrinsic("rt_task_take", wire::ptr, {wire::ptr}), // rt_task_take (task),
 }};
 
 static_assert(std::ranges::none_of(known_intrinsics,

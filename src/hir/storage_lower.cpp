@@ -1096,7 +1096,14 @@ private:
     op.dest = dest;
     switch (*cls) {
     case pass_class::zero_sized:
-      op.kind = op_kind::init_empty;
+      // No bytes move, but a value that is not `copy` has one owner: the
+      // source ends here, so it is not dropped twice.
+      if (env_.is_copy(dest.type)) {
+        op.kind = op_kind::init_empty;
+      } else {
+        op.kind = op_kind::move_into;
+        op.source = source;
+      }
       break;
     case pass_class::scalar:
     case pass_class::address:
@@ -2150,12 +2157,6 @@ private:
         }
         size = (*layout)->size;
         align = (*layout)->align;
-        // A zero-sized capture takes no bytes, so an environment of nothing
-        // else is empty and has no glue to run a drop.
-        if (size == 0 && owned.contains(capture.symbol)) {
-          return refuse(lambda.span, "a closure that takes ownership of a "
-                                     "zero-sized value that needs a drop");
-        }
         entry.kind = owned.contains(capture.symbol) ? capture_kind::move
                                                     : capture_kind::copy;
       }
@@ -2192,9 +2193,11 @@ private:
     closures_.functions.push_back(std::move(*body));
 
     auto glue_name = std::string{};
-    if (plan->size != 0) {
+    if (plan->size != 0 || lambda.drop_glue != nullptr) {
       // Whatever the environment owns is dropped, and the block is freed. A
-      // closure whose environment is all copies still has the block to free.
+      // closure whose environment is all copies still has the block to free,
+      // and one that owns only zero-sized values has no block but still has
+      // their drops to run.
       static const auto no_params = std::vector<hir_param>{};
       glue_name = name + "$drop";
       auto glue =
@@ -2206,7 +2209,7 @@ private:
                                                   : nullptr,
                                       .span = lambda.span,
                                       .environment = &*plan,
-                                      .releases_environment = true},
+                                      .releases_environment = plan->size != 0},
                            env_, closures_)
               .run();
       if (!glue.has_value()) {
@@ -2229,9 +2232,10 @@ private:
                       "a closure that takes ownership of a value captured by "
                       "an enclosing closure");
       }
-      // A zero-sized capture has no bytes to copy into the environment.
+      // A zero-sized capture has no bytes to copy into the environment. A
+      // copy of one is left out; a move is kept, so the source ends there.
       if (const auto size = env_.layouts.size_of(entry.type);
-          size.has_value() && *size == 0) {
+          size.has_value() && *size == 0 && entry.kind != capture_kind::move) {
         continue;
       }
       op.captures.push_back(closure_capture{
@@ -2355,13 +2359,63 @@ private:
     if (auto ok = lower_returned(*yield.value, whole(item)); !ok.has_value()) {
       return ok;
     }
+    // A task keeps the result it hands over until an `await` moves it out;
+    // `get()` and `c.errors()` borrow it where it is. One that needs a drop
+    // is dropped here, by the task, when the runtime frees it untaken: it
+    // resumes the step once more, past this handover.
+    const auto keeps =
+        is_task_type(fn_.generator) && env_.needs_drop(item_type);
+    if (keeps) {
+      if (auto ok = call_task_runtime("rt_task_keep_result",
+                                      whole(object_slot_), yield.span);
+          !ok.has_value()) {
+        return ok;
+      }
+    }
     auto suspend = storage_op{.kind = op_kind::coroutine_suspend};
     suspend.source = whole(item);
     suspend.dest = whole(object_slot_);
     suspend.depth = ++suspensions_;
     emit(std::move(suspend), yield.span);
     consumed(item);
+    if (keeps) {
+      const auto kept = new_slot(storage_class::frame_local, item_type, "",
+                                 k_invalid_symbol_id, yield.span, false);
+      emit(storage_op{.kind = op_kind::generator_take,
+                      .dest = whole(kept),
+                      .source = whole(object_slot_)},
+           yield.span);
+      if (auto ok = lower_value_drop(whole(kept), yield.span);
+          !ok.has_value()) {
+        return ok;
+      }
+      kill(kept, yield.span);
+    }
     return flush_pending(yield.span);
+  }
+
+  /// A call of the runtime's `name(task)`, which gives `unit` and leaves the
+  /// task where it is.
+  [[nodiscard]] auto call_task_runtime(std::string_view name,
+                                       const place &task,
+                                       const source_span &span) -> result {
+    auto signature = classify_signature(
+        env_.layouts, std::vector<type_id>{task.type}, unit_type());
+    if (!signature.has_value()) {
+      return layout_failure(span, signature.error());
+    }
+    auto call = storage_op{.kind = op_kind::call_into};
+    call.callee.name = std::string(name);
+    call.args.push_back(call_argument{.source_index = 0,
+                                      .cls = signature->params[0].cls,
+                                      .value = read_of(task, false)});
+    call.signature = std::move(*signature);
+    const auto result_slot = new_slot(storage_class::frame_local, unit_type(),
+                                      "", k_invalid_symbol_id, span, false);
+    call.dest = whole(result_slot);
+    emit(std::move(call), span);
+    kill(result_slot, span);
+    return {};
   }
 
   /// The coroutine `object` names, in place when it is a variable and in a
@@ -2482,12 +2536,28 @@ private:
       block.dest = whole(new_temp(unit_type(), next.span));
       emit(std::move(block), next.span);
     }
-    // A finished task keeps a `copy` result, so `get()` reads it as often as
-    // it is called and `c.errors()` leaves the `ok` results for it.
+    // A finished task keeps its result. `get()` and `c.errors()` borrow it
+    // there, so it can be read as often as they are called.
+    if (next.borrows) {
+      emit(storage_op{.kind = op_kind::coroutine_item,
+                      .dest = dest,
+                      .source = std::move(*task)},
+           next.span);
+      return {};
+    }
+    // `await` moves it out, unless `c.errors()` has lent it; a `copy` result
+    // is read in place.
+    const auto shallow = env_.is_copy(dest.type);
+    if (!shallow) {
+      if (auto ok = call_task_runtime("rt_task_take", *task, next.span);
+          !ok.has_value()) {
+        return ok;
+      }
+    }
     emit(storage_op{.kind = op_kind::generator_take,
                     .dest = dest,
                     .source = std::move(*task),
-                    .shallow = env_.is_copy(dest.type)},
+                    .shallow = shallow},
          next.span);
     return {};
   }
@@ -2584,10 +2654,6 @@ private:
       return refuse(cancel.span,
                     "the drop of a generator that is not a variable");
     }
-    if (auto ok = lower_unread_result_drop(**where, cancel.span);
-        !ok.has_value()) {
-      return ok;
-    }
     auto op = storage_op{.kind = op_kind::drop_in_place};
     op.dest = std::move(**where);
     emit(std::move(op), cancel.span);
@@ -2595,75 +2661,6 @@ private:
       emit(storage_op{.kind = op_kind::init_empty, .dest = *dest}, cancel.span);
     }
     return {};
-  }
-
-  /// A task that finished and was never read still owns its result, so
-  /// dropping the handle drops the result first. The handle says whether the
-  /// task has finished (it may still be running on a worker, which owns the
-  /// result until it stops) and whether an unread item is held. A result that
-  /// is read leaves no item, so the common drop after a read does nothing.
-  [[nodiscard]] auto lower_unread_result_drop(const place &task,
-                                              const source_span &span)
-      -> result {
-    const auto &entry = types().entry(types().strip_refinement(task.type));
-    if (entry.kind != semantic::type_kind::builtin_generic_kind ||
-        entry.name != "task" || entry.args.size() < 2) {
-      return {};
-    }
-    const auto value = entry.args[0];
-    const auto fallible = types().entry(entry.args[1]).name != "never";
-    if (!env_.needs_drop(value) &&
-        !(fallible && env_.needs_drop(entry.args[1]))) {
-      return {};
-    }
-    // A fallible task holds `result[value, error]`, as it hands it over.
-    const auto item_type = fallible ? env_.checked.types.builtin_generic(
-                                          "result", {value, entry.args[1]})
-                                    : value;
-    auto finished = classify_signature(
-        env_.layouts, std::vector<type_id>{task.type}, types().bool_type());
-    if (!finished.has_value()) {
-      return layout_failure(span, finished.error());
-    }
-    return branch_on(
-        span,
-        [&](const place &flag) {
-          auto call = storage_op{.kind = op_kind::call_into};
-          call.callee.name = "rt_task_is_finished";
-          call.args.push_back(call_argument{.source_index = 0,
-                                            .cls = finished->params[0].cls,
-                                            .value = read_of(task, false)});
-          call.signature = *finished;
-          call.dest = flag;
-          emit(std::move(call), span);
-        },
-        [&]() -> result {
-          return branch_on(
-              span,
-              [&](const place &flag) {
-                emit(storage_op{.kind = op_kind::coroutine_has_item,
-                                .dest = flag,
-                                .source = task},
-                     span);
-              },
-              [&]() -> result {
-                const auto item =
-                    new_slot(storage_class::frame_local, item_type, "",
-                             k_invalid_symbol_id, span, false);
-                emit(storage_op{.kind = op_kind::generator_take,
-                                .dest = whole(item),
-                                .source = task},
-                     span);
-                if (auto ok = lower_value_drop(whole(item), span);
-                    !ok.has_value()) {
-                  return ok;
-                }
-                kill(item, span);
-                return {};
-              },
-              [&]() -> result { return {}; });
-        },
-        [&]() -> result { return {}; });
   }
 
   /// The drops a value owes, in the order scheduled drops run them: its own
@@ -2693,16 +2690,32 @@ private:
       }
       return {};
     }
-    if (plan->cancels_generator || plan->closure_glue.has_value() ||
-        plan->element.has_value()) {
+    if (plan->cancels_generator || plan->closure_glue.has_value()) {
+      // A coroutine or a `fn` value ends with its own drop operation.
+      auto op = storage_op{.kind = op_kind::drop_in_place};
+      op.dest = where;
+      emit(std::move(op), span);
+      return {};
+    }
+    if (plan->element.has_value()) {
       return refuse(span, "the drop of a `" + types().display(where.type) +
                               "` held by a task");
     }
     // The verifier learns a sum's variant from an `if` on a tag test of a whole
-    // slot, so a sum that is part of a larger value is not dropped here.
+    // slot, so a sum that is part of a larger value moves into a slot of its
+    // own first.
     if (!plan->variant_drops.empty() && !where.steps.empty()) {
-      return refuse(span, "the drop of a `" + types().display(where.type) +
-                              "` inside another value");
+      const auto alone = new_slot(storage_class::frame_local, where.type, "",
+                                  k_invalid_symbol_id, span, false);
+      emit(storage_op{.kind = op_kind::move_into,
+                      .dest = whole(alone),
+                      .source = where},
+           span);
+      if (auto ok = lower_value_drop(whole(alone), span); !ok.has_value()) {
+        return ok;
+      }
+      kill(alone, span);
+      return {};
     }
     if (plan->own_drop.has_value()) {
       const auto &resolved = *plan->own_drop;
@@ -2846,7 +2859,7 @@ private:
 
   /// `rt_crew_task(c, i)`, which `c.errors()` lowers to, names a task the
   /// crew still owns: it goes into a local that owns nothing, and the task's
-  /// result is read in place, which leaves it there only for a `copy` result.
+  /// result is borrowed where it is.
   [[nodiscard]] auto check_crew_task_read(const hir_call &call,
                                           const place &dest) -> result {
     if (dest.base == k_invalid_storage || !dest.steps.empty() ||
@@ -2858,15 +2871,6 @@ private:
     const auto &task = types().entry(types().strip_refinement(dest.type));
     if (!is_task_type(dest.type) || task.args.size() < 2) {
       return malformed(call.span, "a crew's task that is not a `task`");
-    }
-    const auto outcome = env_.checked.types.builtin_generic(
-        "result", {task.args[0], task.args[1]});
-    if (!env_.is_copy(outcome)) {
-      return refuse(call.span,
-                    "`errors()` on a crew whose tasks finish with `" +
-                        types().display(outcome) +
-                        "`, which is not `copy`: reading the errors out would "
-                        "leave the crew's tasks without them");
     }
     return {};
   }
@@ -3000,10 +3004,19 @@ private:
                     projection{.kind = projection_kind::deref}, arg.type);
         copy.shallow = true;
         emit(std::move(copy), arg.span);
+      } else if (param.cls == pass_class::zero_sized &&
+                 std::ranges::contains(call.lent_args, i)) {
+        // A task block only borrows this zero-sized capture: nothing is
+        // passed, and the owner keeps the value.
       } else if (param.cls == pass_class::zero_sized) {
         const auto temp = new_temp(arg.type, arg.span);
         if (auto ok = lower_into(arg, whole(temp)); !ok.has_value()) {
           return ok;
+        }
+        // No bytes are passed, but a value that needs a drop moves into
+        // the callee, which drops it.
+        if (env_.needs_drop(arg.type)) {
+          lowered.slot = whole(temp);
         }
         consumed(temp);
       } else if (is_indirect(param.cls)) {
@@ -3070,6 +3083,9 @@ private:
         const auto temp = new_temp(arg.type, arg.span);
         if (auto ok = lower_into(arg, whole(temp)); !ok.has_value()) {
           return ok;
+        }
+        if (env_.needs_drop(arg.type)) {
+          lowered.slot = whole(temp);
         }
         consumed(temp);
       } else if (is_indirect(param.cls)) {
@@ -4898,8 +4914,11 @@ namespace {
                               .span = function.span,
                               .message = layout.error().message});
     }
-    if ((*layout)->size == 0) {
-      continue; // Nothing to store; the step's slot has no bytes either.
+    // A zero-sized parameter has no bytes to store, and the step's slot has
+    // none either. A copy of one is left out; one that needs a drop is moved
+    // in all the same, so the step owns it and drops it.
+    if ((*layout)->size == 0 && env.is_copy(param.type)) {
+      continue;
     }
     make.captures.push_back(closure_capture{
         .source = place{.base = id, .steps = {}, .type = param.type},

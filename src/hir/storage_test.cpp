@@ -762,6 +762,8 @@ auto test_a_frame_over_the_limit_is_refused_with_its_contributors() -> void {
   for (const auto &plan : f->lowering.frames) {
     expect(plan.function != "buf8", "expected no plan for a refused function");
   }
+  expect(f->lowering.module.find("buf8") == nullptr,
+         "expected a refused function to be absent, not half lowered");
   // The functions that fit are untouched.
   expect(f->refusal("buf4") == nullptr,
          "expected the smaller function to lower");
@@ -1101,24 +1103,15 @@ auto test_unsupported_constructs_are_refused_by_name() -> void {
   expect(f->refusal("shout") == nullptr, "expected a string literal to lower");
   expect_ops(*f, "shout", {"string s0 = \"hello\"", "return"});
   expect(f->refusal("crewed") == nullptr, "expected a crew to lower");
-  // A crew's error list reads `copy` results in place; results that need a
-  // drop are refused by name.
+  // A crew's error list borrows the errors in place, whatever their type.
   expect(f->refusal("collecting") == nullptr,
          "expected a crew's list of `copy` errors to lower");
-  const auto *collecting = f->refusal("collecting_owned");
-  expect(collecting != nullptr &&
-             collecting->message.find("`errors()` on a crew") !=
-                 std::string::npos &&
-             collecting->message.find("not `copy`") != std::string::npos,
-         "expected a crew's list of owned errors to be refused by name, got " +
-             (collecting == nullptr ? std::string("no refusal")
-                                    : collecting->message));
+  expect(f->refusal("collecting_owned") == nullptr,
+         "expected a crew's list of owned errors to lower");
   expect(f->refusal("racing") == nullptr,
          "expected waiting on a set of tasks to lower");
   expect(f->refusal("triple") == nullptr,
          "expected a task that waits on nothing to lower");
-  expect(f->lowering.module.find("collecting_owned") == nullptr,
-         "expected a refused function to be absent, not half lowered");
 }
 
 auto test_every_lowered_function_verifies() -> void {
@@ -3827,28 +3820,21 @@ auto test_await_is_a_resume_point_that_may_return_pending() -> void {
          "expected the awaited task to be held in the state block");
 }
 
-/// A finished task keeps a `copy` result, so `get()` and `c.errors()` read it
-/// in place; a result that needs a drop is taken, and leaving one in place is
-/// refused, since the task would still own it.
-auto test_copy_task_results_are_read_in_place() -> void {
+/// A finished task keeps its result until it is freed, so `get()` and
+/// `c.errors()` borrow it in place (`item`), whatever its type; only `await`
+/// takes it out.
+auto test_task_results_are_borrowed_in_place() -> void {
   auto f =
       build(cinder::testing::read_program("bytecode_storage_test", "tasks.cn"));
-  const auto shallow_takes = [](const hir::storage_function &function) {
-    auto reads = size_t{0};
-    auto takes = size_t{0};
-    for (const auto &op : function.ops) {
-      if (op.kind == hir::op_kind::generator_take) {
-        (op.shallow ? reads : takes) += 1;
-      }
-    }
-    return std::pair{reads, takes};
+  const auto count = [](const hir::storage_function &function,
+                        hir::op_kind kind) {
+    return std::ranges::count_if(
+        function.ops, [&](const auto &op) { return op.kind == kind; });
   };
   const auto &errors = f->function("errors_then_get");
-  const auto [reads, takes] = shallow_takes(errors);
-  expect(reads == 3 && takes == 0,
-         "expected errors() and both get()s to read in place, got " +
-             std::to_string(reads) + " reads and " + std::to_string(takes) +
-             " takes");
+  expect(count(errors, hir::op_kind::coroutine_item) == 3 &&
+             count(errors, hir::op_kind::generator_take) == 0,
+         "expected errors() and both get()s to borrow in place");
   const auto crew_tasks =
       std::ranges::count_if(errors.slots, [](const auto &slot) {
         return slot.name == "<errors task>" && slot.owns_nothing;
@@ -3858,30 +3844,40 @@ auto test_copy_task_results_are_read_in_place() -> void {
   expect_verifies(*f, f->function("errors_in_task$step"),
                   "errors_in_task$step");
 
-  auto noisy = f->function("get_noisy");
-  const auto [noisy_reads, noisy_takes] = shallow_takes(noisy);
-  expect(noisy_reads == 0 && noisy_takes >= 1,
-         "expected a result that needs a drop to be taken, got " +
-             std::to_string(noisy_reads) + " reads and " +
-             std::to_string(noisy_takes) + " takes");
-  noisy.ops[find_op(noisy, hir::op_kind::generator_take, 0)].shallow = true;
-  expect_rejects(*f, noisy, hir::verify_error_kind::bad_operation,
-                 "a result that needs a drop left in its task", {},
-                 "second owner");
+  // A result that needs a drop is borrowed too: the task still owns it.
+  const auto &noisy = f->function("get_noisy");
+  expect(count(noisy, hir::op_kind::coroutine_item) == 1 &&
+             count(noisy, hir::op_kind::generator_take) == 0,
+         "expected `get()` of a result that needs a drop to borrow it");
+  expect_verifies(*f, noisy, "get_noisy");
+  // The borrow is a `&` of the result: written anywhere else, it is refused.
+  auto by_value = f->function("get_noisy");
+  auto &item = by_value.ops[find_op(by_value, hir::op_kind::coroutine_item)];
+  item.dest = place_at(0, by_value.slots[0].type);
+  expect_rejects(*f, by_value, hir::verify_error_kind::type_mismatch,
+                 "a task's result borrowed into something that is not a `&`");
+  auto not_a_task = f->function("get_noisy");
+  auto &from = not_a_task.ops[find_op(not_a_task, hir::op_kind::coroutine_item)];
+  from.source = place_at(0, not_a_task.slots[0].type);
+  expect_rejects(*f, not_a_task, hir::verify_error_kind::type_mismatch,
+                 "a result borrowed from something that is not a task");
 }
 
 auto test_plain_functions_block_on_the_task() -> void {
   auto f = build(read_program("tasks.cn"));
-  // No suspension to make: the thread waits, then the `copy` result is read.
+  // No suspension to make: the thread waits, then `get()` borrows the result
+  // the task keeps, and `*` copies it out.
   expect_ops(*f, "run_double",
-             {"call s1 = double(s0)", "call s3 = rt_task_block_on(s1, #0)",
-              "read s2 <- s1", "dead s3", "drop s1", "return s2"});
+             {"call s1 = double(s0)", "call s4 = rt_task_block_on(s1, #0)",
+              "item s3 = &s1", "compute s2 = copy s3.*", "dead s4", "dead s3",
+              "drop s1", "return s2"});
   expect_verifies(*f, f->function("run_double"), "run_double");
   // Spawning looks at the handle without taking it, so it can be read after.
   expect_ops(*f, "run_spawned",
              {"call s1 = double(s0)", "call s2 = rt_task_spawn(s1, #0)",
-              "dead s2", "call s4 = rt_task_block_on(s1, #0)", "read s3 <- s1",
-              "dead s4", "drop s1", "return s3"});
+              "dead s2", "call s5 = rt_task_block_on(s1, #0)", "item s4 = &s1",
+              "compute s3 = copy s4.*", "dead s5", "dead s4", "drop s1",
+              "return s3"});
   expect_verifies(*f, f->function("run_spawned"), "run_spawned");
   // The entry `async def main` is an ordinary function that awaits this way.
   expect_ops(*f, "main",
@@ -4076,10 +4072,12 @@ auto test_a_crew_waits_for_its_tasks() -> void {
               "move s11 <- s1.0",
               "move s12 <- s1.1",
               "call s15 = rt_task_block_on(s11, #0)",
-              "read s14 <- s11",
-              "call s17 = rt_task_block_on(s12, #0)",
-              "read s16 <- s12",
-              "compute s13 = binary + s14, s16",
+              "item s14 = &s11",
+              "compute s16 = copy s14.*",
+              "call s18 = rt_task_block_on(s12, #0)",
+              "item s17 = &s12",
+              "compute s13 = binary + s16, s17.*",
+              "dead s18",
               "dead s17",
               "dead s16",
               "dead s15",
@@ -4123,181 +4121,79 @@ auto test_a_crew_waits_for_its_tasks() -> void {
                  "a cancelled crew block that leaks the tasks it holds");
 }
 
-auto test_dropping_a_task_drops_its_unread_result() -> void {
+/// A task keeps the result it hands over. One that needs a drop is dropped by
+/// the task itself: the step asks the runtime to keep it, and past the
+/// handover takes it back and drops it, which runs only when the runtime frees
+/// the task with the result still in it. A handle owes nothing for its result.
+auto test_a_task_drops_the_result_it_keeps() -> void {
   auto f = build(read_program("task_results.cn"));
-  expect(f->lowering.refused.size() == 1,
-         "expected only the nested-sum handle to be refused");
-  // A fallible task holds `result[T, E]`; its unread item is dropped through
-  // the variant it holds, as a sum result is.
-  expect_ops(*f, "unread_fallible",
-             {"call s1 = fallible_noisy(s0)",
-              "compute s2 = copy s0",
-              "call s3 = rt_task_is_finished(s1)",
+  expect(f->lowering.refused.empty(),
+         "expected every task result's drop to lower");
+  expect_ops(*f, "unread_noisy", {"call s1 = make_noisy(s0)",
+                                  "compute s2 = copy s0", "drop s1",
+                                  "return s2"});
+  expect_ops(*f, "make_noisy$step",
+             {"dispatch s0 of 1",
+              "cancelled s3 = s1",
               "if s3",
               "dead s3",
-              "has_item s4 = s1",
-              "if s4",
-              "dead s4",
-              "take s5 <- s1",
-              "test s6 = s5 is @ok",
-              "if s6",
-              "dead s6",
-              "call.drop s7 = noisy::drop(&s5.@ok.0)",
+              "finish s1",
+              "return #1",
+              "else",
+              "dead s3",
+              "end_if",
+              "compute s4.id = copy s2",
+              "call s5 = rt_task_keep_result(s1)",
+              "dead s5",
+              "suspend #1 s1 <- s4",
+              "take s6 <- s1",
+              "call.drop s7 = noisy::drop(&s6)",
               "dead s7",
-              "else",
               "dead s6",
-              "end_if",
-              "dead s5",
-              "else",
               "dead s4",
-              "end_if",
-              "else",
-              "dead s3",
-              "end_if",
-              "drop s1",
-              "return s2"});
-  expect_verifies(*f, f->function("unread_fallible"), "unread_fallible");
-  const auto *nested = f->refusal("unread_nested");
-  expect(nested != nullptr &&
-             nested->message.find("inside another value") != std::string::npos,
-         "expected a sum inside another result to be refused by name");
-  // The handle is dropped without a read. If it has finished and still holds
-  // its result, the result is taken out and dropped before the handle goes.
-  expect_ops(*f, "unread_noisy",
-             {"call s1 = make_noisy(s0)",
-              "compute s2 = copy s0",
-              "call s3 = rt_task_is_finished(s1)",
-              "if s3",
-              "dead s3",
-              "has_item s4 = s1",
-              "if s4",
-              "dead s4",
-              "take s5 <- s1",
-              "call.drop s6 = noisy::drop(&s5)",
-              "dead s6",
-              "dead s5",
-              "else",
-              "dead s4",
-              "end_if",
-              "else",
-              "dead s3",
-              "end_if",
-              "drop s1",
-              "return s2"});
-  expect_verifies(*f, f->function("unread_noisy"), "unread_noisy");
-  // A reader moves the result out and drops it itself; the drop of the handle
-  // that follows still carries the check, which finds no item at run time.
-  expect_verifies(*f, f->function("get_noisy"), "get_noisy");
-  expect_verifies(*f, f->function("read_noisy$step"), "read_noisy$step");
-  expect_verifies(*f, f->function("make_noisy$step"), "make_noisy$step");
-
-  // Each droppable field and tuple member is dropped, in order.
-  expect_ops(*f, "unread_holder",
-             {"call s1 = make_holder(s0)",
-              "compute s2 = copy s0",
-              "call s3 = rt_task_is_finished(s1)",
-              "if s3",
-              "dead s3",
-              "has_item s4 = s1",
-              "if s4",
-              "dead s4",
-              "take s5 <- s1",
-              "call.drop s6 = noisy::drop(&s5.first)",
-              "dead s6",
-              "call.drop s7 = noisy::drop(&s5.second)",
-              "dead s7",
-              "dead s5",
-              "else",
-              "dead s4",
-              "end_if",
-              "else",
-              "dead s3",
-              "end_if",
-              "drop s1",
-              "return s2"});
-  expect_ops(*f, "unread_both",
-             {"call s1 = make_both(s0)",
-              "compute s2 = copy s0",
-              "call s3 = rt_task_is_finished(s1)",
-              "if s3",
-              "dead s3",
-              "has_item s4 = s1",
-              "if s4",
-              "dead s4",
-              "take s5 <- s1",
-              "call.drop s6 = noisy::drop(&s5.0)",
-              "dead s6",
-              "call.drop s7 = noisy::drop(&s5.1)",
-              "dead s7",
-              "dead s5",
-              "else",
-              "dead s4",
-              "end_if",
-              "else",
-              "dead s3",
-              "end_if",
-              "drop s1",
-              "return s2"});
-  expect_verifies(*f, f->function("unread_holder"), "unread_holder");
-  expect_verifies(*f, f->function("unread_both"), "unread_both");
-
-  // A sum result is dropped through the variant it holds.
-  expect_ops(*f, "unread_maybe",
-             {"call s1 = make_maybe(s0)",
-              "compute s2 = copy s0",
-              "call s3 = rt_task_is_finished(s1)",
-              "if s3",
-              "dead s3",
-              "has_item s4 = s1",
-              "if s4",
-              "dead s4",
-              "take s5 <- s1",
-              "test s6 = s5 is @some",
-              "if s6",
-              "dead s6",
-              "call.drop s7 = noisy::drop(&s5.@some.0)",
-              "dead s7",
-              "else",
-              "dead s6",
-              "end_if",
-              "dead s5",
-              "else",
-              "dead s4",
-              "end_if",
-              "else",
-              "dead s3",
-              "end_if",
-              "drop s1",
-              "return s2"});
-  expect_verifies(*f, f->function("unread_maybe"), "unread_maybe");
-  expect_verifies(*f, f->function("unread_pick"), "unread_pick");
-  const auto pick = f->function("unread_pick");
-  auto tests = size_t{0};
-  for (const auto &op : pick.ops) {
-    tests += op.kind == hir::op_kind::test_variant ? 1U : 0U;
+              "finish s1",
+              "return #1"});
+  // `get()` borrows; only the task drops.
+  expect_ops(*f, "get_noisy",
+             {"call s1 = make_noisy(s0)", "call s3 = rt_task_block_on(s1, #0)",
+              "item s2 = &s1", "dead s3", "compute s4 = copy s2.*.id",
+              "drop s1", "return s4"});
+  for (const auto *name :
+       {"make_noisy$step", "get_noisy", "read_noisy$step", "make_holder$step",
+        "make_both$step", "fallible_noisy$step", "make_maybe$step",
+        "make_nested$step", "make_pick$step", "unread_noisy"}) {
+    expect_verifies(*f, f->function(name), name);
   }
-  expect(tests == 2, "expected one tag test per variant that owns drops");
+  // Fields drop in declaration order; a sum through the variant it holds.
+  expect_ops(*f, "make_holder$step",
+             {"dispatch s0 of 1", "cancelled s3 = s1", "if s3", "dead s3",
+              "finish s1", "return #1", "else", "dead s3", "end_if",
+              "compute s4.first.id = copy s2",
+              "compute s4.second.id = binary + s2, #1",
+              "call s5 = rt_task_keep_result(s1)", "dead s5",
+              "suspend #1 s1 <- s4", "take s6 <- s1",
+              "call.drop s7 = noisy::drop(&s6.first)", "dead s7",
+              "call.drop s8 = noisy::drop(&s6.second)", "dead s8", "dead s6",
+              "dead s4", "finish s1", "return #1"});
+  const auto tests = [&](std::string_view name) {
+    return std::ranges::count_if(f->function(name).ops, [](const auto &op) {
+      return op.kind == hir::op_kind::test_variant;
+    });
+  };
+  // Each of `make_pick`'s two handovers tests both variants that own drops.
+  expect(tests("make_pick$step") == 4,
+         "expected one tag test per variant that owns drops, per handover");
+  // A sum inside a tuple moves to a slot of its own for its tag test.
+  expect(tests("make_nested$step") == 1,
+         "expected the nested sum to be dropped through its variant");
 
-  // The result is taken out of the task, so it owes its own drop.
-  auto leaked = f->function("unread_noisy");
-  const auto dropped = find_op(leaked, hir::op_kind::call_into, 2);
-  leaked.ops.erase(leaked.ops.begin() + static_cast<std::ptrdiff_t>(dropped));
+  // A kept result the step takes back owes its drop.
+  auto leaked = f->function("make_noisy$step");
+  leaked.ops.erase(leaked.ops.begin() +
+                   static_cast<std::ptrdiff_t>(
+                       find_op(leaked, hir::op_kind::call_into, 1)));
   expect_rejects(*f, leaked, hir::verify_error_kind::leaked_value,
-                 "an unread result that is taken and never dropped");
-
-  // The item test reads a coroutine and writes a flag.
-  auto not_a_handle = f->function("unread_noisy");
-  auto &test =
-      not_a_handle.ops[find_op(not_a_handle, hir::op_kind::coroutine_has_item)];
-  test.source = place_at(0, not_a_handle.slots[0].type);
-  expect_rejects(*f, not_a_handle, hir::verify_error_kind::type_mismatch,
-                 "an item test of something that is not a coroutine");
-  auto not_a_flag = f->function("unread_noisy");
-  auto &flagged =
-      not_a_flag.ops[find_op(not_a_flag, hir::op_kind::coroutine_has_item)];
-  flagged.dest = place_at(0, not_a_flag.slots[0].type);
-  expect_rejects(*f, not_a_flag, hir::verify_error_kind::type_mismatch,
-                 "an item test written to something that is not a flag");
+                 "a kept result that is taken back and never dropped");
 }
 
 auto test_verifier_checks_tasks() -> void {
@@ -4342,7 +4238,7 @@ auto test_verifier_checks_tasks() -> void {
 
   // A task is not resumed by hand: only the scheduler runs its step.
   auto resumed = f->function("run_double");
-  auto &take = resumed.ops[find_op(resumed, hir::op_kind::generator_take)];
+  auto &take = resumed.ops[find_op(resumed, hir::op_kind::coroutine_item)];
   take.kind = hir::op_kind::generator_resume;
   take.dest = place_at(3, resumed.slots[3].type);
   expect_rejects(*f, resumed, hir::verify_error_kind::type_mismatch,
@@ -4363,10 +4259,10 @@ auto test_verifier_checks_tasks() -> void {
 
   // The result read is the type the task returns.
   auto mistyped = f->function("run_pair");
-  mistyped.ops[find_op(mistyped, hir::op_kind::generator_take)].dest =
+  mistyped.ops[find_op(mistyped, hir::op_kind::coroutine_item)].dest =
       place_at(0, mistyped.slots[0].type);
   expect_rejects(*f, mistyped, hir::verify_error_kind::type_mismatch,
-                 "a task result read as another type");
+                 "a task result borrowed as another type");
 
   // A task that yields the wrong type of result.
   auto wrong_result = f->function("make_pair$step");
@@ -4391,9 +4287,9 @@ auto main() -> int {
     test_task_constructor_and_step_hand_over_the_result();
     test_await_is_a_resume_point_that_may_return_pending();
     test_plain_functions_block_on_the_task();
-    test_copy_task_results_are_read_in_place();
+    test_task_results_are_borrowed_in_place();
     test_a_crew_waits_for_its_tasks();
-    test_dropping_a_task_drops_its_unread_result();
+    test_a_task_drops_the_result_it_keeps();
     test_verifier_checks_tasks();
     test_generator_constructor_builds_the_handle();
     test_generator_step_keeps_every_local_in_the_state_block();

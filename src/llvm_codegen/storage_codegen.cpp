@@ -740,8 +740,8 @@ private:
       return emit_generator_resume(op);
     case op_kind::generator_take:
       return emit_generator_take(op);
-    case op_kind::coroutine_has_item:
-      return emit_coroutine_has_item(op);
+    case op_kind::coroutine_item:
+      return emit_coroutine_item(op);
     case op_kind::coroutine_dispatch:
       return emit_coroutine_dispatch(op);
     case op_kind::coroutine_suspend:
@@ -1711,7 +1711,8 @@ private:
   }
 
   /// `has_item dest = source`: whether the value word holds an item address.
-  [[nodiscard]] auto emit_coroutine_has_item(const hir::storage_op &op)
+  /// A borrow of the result a task keeps: the item address it handed over.
+  [[nodiscard]] auto emit_coroutine_item(const hir::storage_op &op)
       -> checked<void> {
     namespace co = runtime::coroutine;
     const auto object = read_place(op.source);
@@ -1722,9 +1723,8 @@ private:
     if (!dest.has_value()) {
       return std::unexpected(dest.error());
     }
-    auto *item = load_word(i64(), *object, co::k_value_slot);
-    auto *held = builder_.CreateICmpNE(item, constant(i64(), 0));
-    return store_scalar(*dest, op.dest.type, held);
+    auto *item = load_word(builder_.getPtrTy(), *object, co::k_value_slot);
+    return store_scalar(*dest, op.dest.type, item);
   }
 
   [[nodiscard]] auto emit_coroutine_cancelled(const hir::storage_op &op)

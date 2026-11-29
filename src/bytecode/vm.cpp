@@ -1307,6 +1307,41 @@ auto intrinsic_rt_task_release(std::span<const slot_value> args) -> slot_value {
   return slot_value{}; // `unit`
 }
 
+auto intrinsic_rt_task_keep_result(std::span<const slot_value> args)
+    -> slot_value {
+  cinder::runtime::scheduler::keep_result(task_of(args[0]));
+  return slot_value{}; // `unit`
+}
+
+auto intrinsic_rt_task_lend(std::span<const slot_value> args) -> slot_value {
+  return store_bool(cinder::runtime::scheduler::lend_result(task_of(args[0])));
+}
+
+auto intrinsic_rt_task_unlend(std::span<const slot_value> args)
+    -> slot_value {
+  cinder::runtime::scheduler::unlend_result(task_of(args[0]));
+  return slot_value{}; // `unit`
+}
+
+auto intrinsic_rt_task_take(std::span<const slot_value> args) -> slot_value {
+  namespace sched = cinder::runtime::scheduler;
+  if (!sched::take_result(task_of(args[0]))) {
+    // As `rt_panic` does: unwind to the host or to the scheduler on a
+    // worker, else end.
+    if (panics_are_hosted()) {
+      throw panic_error(panic_reason::explicit_panic,
+                        std::string(sched::k_lent_result_message));
+    }
+    sched::report_panic(sched::k_lent_result_message);
+    if (sched::on_worker()) {
+      throw panic_error(panic_reason::explicit_panic,
+                        std::string(sched::k_lent_result_message));
+    }
+    sched::exit_after_panic();
+  }
+  return slot_value{}; // `unit`
+}
+
 auto intrinsic_rt_crew_new(std::span<const slot_value> /*args*/) -> slot_value {
   return slot_value{reinterpret_cast<uint64_t>( // NOLINT
       cinder::runtime::scheduler::crew_new())};
@@ -1495,7 +1530,9 @@ namespace platform_query = cinder::runtime::platform_query;
          name == "rt_word_wake" || name == "rt_fd_readable" ||
          name == "rt_fd_writable" || name == "rt_sleep_until" ||
          name == "rt_monotonic_now" || name == "rt_pipe" ||
-         name == "rt_set_nonblocking" || name == "rt_task_yield_poll";
+         name == "rt_set_nonblocking" || name == "rt_task_yield_poll" ||
+         name == "rt_task_keep_result" || name == "rt_task_lend" ||
+         name == "rt_task_unlend" || name == "rt_task_take";
 }
 
 using intrinsic_fn = slot_value (*)(std::span<const slot_value>);
@@ -1576,6 +1613,10 @@ constexpr std::array<intrinsic_fn, cinder::known_intrinsics.size()>
         intrinsic_rt_str_scalar_at,
         intrinsic_rt_str_scalar_width,
         intrinsic_rt_task_yield_poll,
+        intrinsic_rt_task_keep_result,
+        intrinsic_rt_task_lend,
+        intrinsic_rt_task_unlend,
+        intrinsic_rt_task_take,
     }};
 
 static_assert(k_intrinsics.size() == cinder::known_intrinsic_names.size(),

@@ -1555,6 +1555,44 @@ auto test_task_block_borrows_are_accepted() -> void {
              analyzed.diagnostics);
 }
 
+// ==========================================================================
+//  `t.get()` and `c.errors()` borrow the results the tasks keep (ch. 28).
+// ==========================================================================
+
+auto test_task_result_borrows_are_checked() -> void {
+  const auto escaped = analyze_test_data_file("reject_crew_errors_escape.cn");
+  expect(escaped.error_count == 1,
+         "expected one error for errors used after the crew:\n" +
+             escaped.diagnostics);
+  expect_diagnostic(escaped,
+                    "the errors `c.errors()` gives are used after the crew `c` "
+                    "ends",
+                    "expected the list from `errors()` to borrow the crew");
+  const auto moved = analyze_test_data_file("reject_task_get_outlives_task.cn");
+  expect_diagnostic(moved,
+                    "cannot move `t` while the reference `xs` to `t` is still "
+                    "in use",
+                    "expected `get()` to borrow its task");
+  const auto awaited = analyze_test_data_file("reject_task_get_then_await.cn");
+  expect_diagnostic(awaited,
+                    "cannot move `t` while the reference `xs` to `t` is still "
+                    "in use",
+                    "expected `await` to conflict with a live `get()` borrow");
+  const auto returned = analyze_test_data_file("reject_task_get_returned.cn");
+  expect_diagnostic(returned, "cannot return a borrow of the local `t`",
+                    "expected a `get()` borrow of a local task not to escape");
+  const auto handle =
+      analyze_test_data_file("reject_crew_handle_result_borrow.cn");
+  expect_diagnostic(handle,
+                    "cannot borrow `xs` while `t`, which borrows `xs`, is "
+                    "still in use",
+                    "expected a crew's handle to hold what its result borrows");
+  const auto twice = analyze_test_data_file("accept_task_get_twice.cn");
+  expect(twice.error_count == 0,
+         "expected two live `get()` borrows, then a move, to be accepted:\n" +
+             twice.diagnostics);
+}
+
 auto main() -> int {
   try {
     test_stored_borrow_is_accepted();
@@ -1679,6 +1717,7 @@ auto main() -> int {
     test_task_block_moved_capture_use_is_rejected();
     test_crew_task_block_borrow_then_mut_is_rejected();
     test_task_block_borrows_are_accepted();
+    test_task_result_borrows_are_checked();
   } catch (const std::exception &ex) {
     std::cerr << "ownership_check_test failed: unhandled exception: "
               << ex.what() << '\n';

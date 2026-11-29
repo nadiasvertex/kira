@@ -151,6 +151,32 @@ void release(uint64_t *task);
 void hold(uint64_t *task);
 void unhold(uint64_t *task);
 
+/// A task's result: the task keeps it until an `await` moves it out, and
+/// `get()` and `c.errors()` borrow it where it is.
+///
+/// `keep_result` is called by a task, on itself, as it hands over a result
+/// that needs a drop. A task freed while it still keeps one is resumed once
+/// more, after the handover, and drops it: on the thread that let go of it
+/// last, with the scheduler unlocked.
+void keep_result(uint64_t *self);
+
+/// `c.errors()` lends the result of `task` while it reads it, and keeps an
+/// error lent until the crew ends. False, and nothing lent, if an `await`
+/// has already moved the result out (`take_result`): the task keeps none.
+[[nodiscard]] auto lend_result(uint64_t *task) -> bool;
+
+/// `c.errors()` found an `ok` result: it lends nothing past its read.
+void unlend_result(uint64_t *task);
+
+/// An `await` is about to move the result out of `task`. False if
+/// `c.errors()` has lent it and its crew has not ended; the caller panics.
+[[nodiscard]] auto take_result(uint64_t *task) -> bool;
+
+/// The panic message of an `await` that `take_result` refused.
+inline constexpr std::string_view k_lent_result_message =
+    "`await` of a task whose error `errors()` has lent out; read it with "
+    "`get()` until the crew ends";
+
 /// Whether `task` has finished (its body returned or was cancelled).
 [[nodiscard]] auto is_finished(const uint64_t *task) -> bool;
 
@@ -231,6 +257,10 @@ auto cinder_rt_task_cancel(uint64_t *task) -> uint32_t;
 auto cinder_rt_task_drop(uint64_t *task) -> uint32_t;
 auto cinder_rt_task_release(uint64_t *task) -> uint64_t *;
 auto cinder_rt_task_is_finished(uint64_t *task) -> uint32_t;
+auto cinder_rt_task_keep_result(uint64_t *self) -> uint64_t *;
+auto cinder_rt_task_lend(uint64_t *task) -> uint32_t;
+auto cinder_rt_task_unlend(uint64_t *task) -> uint64_t *;
+auto cinder_rt_task_take(uint64_t *task) -> uint64_t *;
 auto cinder_rt_task_await_any_poll(uint64_t *self, uint64_t *const *tasks,
                                    uint64_t count) -> uint32_t;
 auto cinder_rt_task_block_on_any(uint64_t *const *tasks, uint64_t count)

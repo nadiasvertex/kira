@@ -637,11 +637,16 @@ struct hir_host_call : hir_expr {
 struct hir_generator_next : hir_expr {
   ptr<hir_expr> object;
   bool awaiting = false;
+  /// With `awaiting`: the read borrows the result the task keeps, and the
+  /// node's type is `&` of it (`get()`, `c.errors()`). Without, it moves the
+  /// result out (`await`).
+  bool borrows = false;
 
   hir_generator_next(source_span s, type_id t, ptr<hir_expr> obj,
-                     bool await_task = false)
+                     bool await_task = false, bool borrow_result = false)
       : hir_expr(hir_node_kind::hir_generator_next, s, t),
-        object(std::move(obj)), awaiting(await_task) {}
+        object(std::move(obj)), awaiting(await_task),
+        borrows(borrow_result) {}
 };
 
 /// Drops a `generator[T]` value. A generator that has not finished is

@@ -1,0 +1,21 @@
+module codegen_stress.crew_results_freed
+
+# Crew tasks whose `list` results are never read free them when the crew
+# frees the tasks. `# max-live-blocks: 0` checks every list is freed.
+
+async def make(n: int32) -> list[int32]:
+    var i: int32 = 0
+    var s: int32 = 0
+    while i < 1000:
+        s = s + i
+        i = i + 1
+    return [n, s]
+
+async def main() -> int32:
+    crew k:
+        for n in 0..4:
+            let _ = k.spawn(make(n))
+    return 1
+
+# expect: 1
+# max-live-blocks: 0

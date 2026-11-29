@@ -1,0 +1,27 @@
+module codegen_stress.await_ok_after_errors
+
+# `c.errors()` lends each result it reads, so no `await` moves it out while
+# it does, but it keeps only the errors lent. An `ok` result can still be
+# moved out by `await` before the crew ends (chapter 28). Task 4 gives
+# `@ok([4, 4])`, task 9 `@err([9])`. `# expect:` is computed by hand.
+
+async def check(n: int32) -> result[list[int32], list[int32]]:
+    if n % 3 == 0:
+        return @err([n])
+    return @ok([n, n])
+
+async def main() -> int32:
+    return crew c(on_error: collect):
+        let a = c.spawn(check(4))
+        let _ = c.spawn(check(9))
+        let errs = c.errors()
+        let n = errs.len() as int32
+        let r = await a
+        let m = match r:
+            @ok(v) => v[0] + v.len() as int32
+            @err(_) => 100
+        n * 10 + m
+
+# 1 * 10 + (4 + 2)
+# expect: 16
+# max-live-blocks: 0

@@ -400,8 +400,10 @@ auto core_lowerer::task_read(const void *key, source_span span,
     // machine to suspend: it blocks the calling thread until the task is
     // done.
     if (!consumes) {
+      // `get()` borrows the result the task keeps.
       return ptr<hir_expr>(hir::make<hir_generator_next>(
-          span, type, std::move(task), /*await_task=*/true));
+          span, type, std::move(task), /*await_task=*/true,
+          /*borrow_result=*/true));
     }
     const auto held = mint();
     names_.insert_or_assign(held, "<await task>");
@@ -452,7 +454,8 @@ auto core_lowerer::task_read(const void *key, source_span span,
     return std::unexpected(waited.error());
   }
   auto read = ptr<hir_expr>(hir::make<hir_generator_next>(
-      span, type, task_ref(), /*await_task=*/true));
+      span, type, task_ref(), /*await_task=*/true,
+      /*borrow_result=*/!consumes));
   if (!consumes) {
     return read;
   }
@@ -1219,6 +1222,9 @@ auto core_lowerer::crew_errors(const core::call &source)
   const auto error_type = task_entry.args[1];
   const auto result_type =
       types.builtin_generic("result", {task_entry.args[0], error_type});
+  // Each error is borrowed where its task keeps it.
+  const auto outcome_type = types.ref_to(result_type, false);
+  const auto error_ref_type = types.ref_to(error_type, false);
   const auto unit_type = types.builtin("unit");
   const auto usize_type = checked_.types.usize_type();
   const auto bool_type = checked_.types.bool_type();
@@ -1306,21 +1312,41 @@ auto core_lowerer::crew_errors(const core::call &source)
   body_stmts.push_back(hir::make<hir_let>(
       span, task, "<errors task>",
       runtime_call(span, "rt_crew_task", task_type, std::move(task_args))));
-  body_stmts.push_back(hir::make<hir_let>(
+  // `rt_task_lend` lends the task's result while it is read, so no `await`
+  // moves it out meanwhile. It is false when an `await` already has: the
+  // task keeps nothing to read, and its error went to that `await`.
+  auto kept_stmts = ptr_vec<hir_node>{};
+  kept_stmts.push_back(hir::make<hir_let>(
       span, outcome, "<errors outcome>",
-      hir::make<hir_generator_next>(span, result_type,
+      hir::make<hir_generator_next>(span, outcome_type,
                                     local(task, task_type, "<errors task>"),
-                                    /*await_task=*/true)));
+                                    /*await_task=*/true,
+                                    /*borrow_result=*/true)));
+  const auto outcome_place = [&]() -> ptr<hir_expr> {
+    return hir::make<hir_unary>(span, result_type, ast::unary_op::deref,
+                                local(outcome, outcome_type,
+                                      "<errors outcome>"));
+  };
   auto push_args = ptr_vec<hir_expr>{};
   push_args.push_back(local(acc, type, "<errors result>"));
-  push_args.push_back(hir::make<hir_variant_payload>(
-      span, error_type, local(outcome, result_type, "<errors outcome>"), "err",
-      std::size_t{0}));
+  push_args.push_back(hir::make<hir_unary>(
+      span, error_ref_type, ast::unary_op::addr_of,
+      hir::make<hir_variant_payload>(span, error_type, outcome_place(), "err",
+                                     std::size_t{0})));
+  // An error stays lent until the crew ends: an `await` of the task before
+  // then would move it out from under the list.
   auto err_stmts = ptr_vec<hir_node>{};
   err_stmts.push_back(hir::make<hir_expr_stmt>(
       span, call_of(*source.args[2], std::move(push_args))));
   auto err_args = ptr_vec<hir_pattern>{};
   err_args.push_back(hir::make<hir_wildcard_pattern>(span));
+  // An `ok` result is lent only while it is read.
+  auto unlend_args = ptr_vec<hir_expr>{};
+  unlend_args.push_back(local(task, task_type, "<errors task>"));
+  auto ok_stmts = ptr_vec<hir_node>{};
+  ok_stmts.push_back(hir::make<hir_expr_stmt>(
+      span, runtime_call(span, "rt_task_unlend", unit_type,
+                         std::move(unlend_args))));
   auto arms = std::vector<hir_match_arm>{};
   arms.push_back(hir_match_arm{
       .pattern = hir::make<hir_constructor_pattern>(span, "err",
@@ -1330,11 +1356,20 @@ auto core_lowerer::crew_errors(const core::call &source)
   arms.push_back(hir_match_arm{
       .pattern = hir::make<hir_wildcard_pattern>(span),
       .guard = nullptr,
-      .body = hir::make<hir_block>(span, k_unknown_type, ptr_vec<hir_node>{})});
+      .body = hir::make<hir_block>(span, k_unknown_type, std::move(ok_stmts))});
+  kept_stmts.push_back(hir::make<hir_expr_stmt>(
+      span, hir::make<hir_match>(span, k_unknown_type, outcome_place(), mint(),
+                                 std::move(arms))));
+  auto lend_args = ptr_vec<hir_expr>{};
+  lend_args.push_back(local(task, task_type, "<errors task>"));
+  auto kept = std::vector<hir_if_branch>{};
+  kept.push_back(hir_if_branch{
+      .condition = runtime_call(span, "rt_task_lend", bool_type,
+                                std::move(lend_args)),
+      .body = hir::make<hir_block>(span, k_unknown_type, std::move(kept_stmts))});
   body_stmts.push_back(hir::make<hir_expr_stmt>(
-      span, hir::make<hir_match>(span, k_unknown_type,
-                                 local(outcome, result_type, "<errors outcome>"),
-                                 mint(), std::move(arms))));
+      span, hir::make<hir_if>(span, k_unknown_type, std::move(kept),
+                              ptr<hir_block>{})));
   auto step = ptr_vec<hir_node>{};
   step.push_back(hir::make<hir_assign>(span, ast::assign_op::add_assign,
                                        local(index, usize_type, "<errors index>"),

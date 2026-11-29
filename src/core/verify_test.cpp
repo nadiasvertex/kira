@@ -1635,7 +1635,7 @@ auto test_c5_compiler_operations() -> void {
   const auto ref_crew = t.ref_to(crew, false), ref_task = t.ref_to(w.task_i32, false);
   const auto ref_task_err = t.ref_to(w.task_err, false);
   const auto tuple_ok = t.tuple_of({i32, w.result_i32_str}), tuple_bad = t.tuple_of({i32, i32});
-  const auto list_str = t.builtin_generic("list", {str});
+  const auto list_ref_str = t.builtin_generic("list", {ref_str});
 
   // ptr_offset
   ok(op_call(w, "ptr_offset", {raw, usize}, raw, {i32}), "ptr_offset: a pointer and a `usize`");
@@ -1814,10 +1814,16 @@ auto test_c5_compiler_operations() -> void {
   bad(op_call(w, "crew_spawn", {crew, w.task_i32}, unit), "C5", "crew_spawn: a crew by value");
   bad(op_call(w, "crew_spawn", {ref_crew, i32}, unit), "C5", "crew_spawn: a non-task");
   bad(op_call(w, "crew_spawn", {ref_crew}, unit), "C5", "crew_spawn: one operand");
-  ok(op_call(w, "task_get", {ref_task}, i32), "task_get");
-  ok(op_call(w, "task_get", {ref_task_err}, w.result_i32_str), "task_get: a fallible task");
-  bad(op_call(w, "task_get", {ref_task}, boolean), "C5", "task_get: a result the task does not await");
-  bad(op_call(w, "task_get", {ref_task_err}, i32), "C5", "task_get: a fallible task's bare value");
+  ok(op_call(w, "task_get", {ref_task}, t.ref_to(i32, false)), "task_get");
+  ok(op_call(w, "task_get", {ref_task_err}, t.ref_to(w.result_i32_str, false)),
+     "task_get: a fallible task");
+  bad(op_call(w, "task_get", {ref_task}, i32), "C5", "task_get: the result by value");
+  bad(op_call(w, "task_get", {ref_task}, t.ref_to(i32, true)), "C5",
+      "task_get: a `&mut` of the result");
+  bad(op_call(w, "task_get", {ref_task}, t.ref_to(boolean, false)), "C5",
+      "task_get: a result the task does not await");
+  bad(op_call(w, "task_get", {ref_task_err}, t.ref_to(i32, false)), "C5",
+      "task_get: a fallible task's bare value");
   // `crew_errors[task](&crew, new, push)`.
   const auto errors = [&](tid crew_operand, tid result, tid task, tid made, tid push) {
     return op_call(w, "crew_errors", {crew_operand, made, push}, result, {task});
@@ -1826,20 +1832,24 @@ auto test_c5_compiler_operations() -> void {
   const auto push_of = [&](tid result, tid element) {
     return t.fn_of({t.ref_to(result, true), element}, unit);
   };
-  ok(errors(ref_crew, list_str, w.task_err, new_of(list_str), push_of(list_str, str)),
+  // `errors()` borrows each error: the list holds `&E`.
+  ok(errors(ref_crew, list_ref_str, w.task_err, new_of(list_ref_str), push_of(list_ref_str, ref_str)),
      "crew_errors");
-  bad(errors(ref_crew, i32, w.task_err, new_of(i32), push_of(i32, str)), "C5",
+  bad(errors(ref_crew, i32, w.task_err, new_of(i32), push_of(i32, ref_str)), "C5",
       "crew_errors: a non-list result");
-  bad(op_call(w, "crew_errors", {ref_crew}, list_str, {w.task_err}), "C5",
+  bad(op_call(w, "crew_errors", {ref_crew}, list_ref_str, {w.task_err}), "C5",
       "crew_errors: no `new` and `push`");
-  bad(errors(ref_crew, list_str, w.task_i32, new_of(list_str), push_of(list_str, str)), "C5",
+  bad(errors(ref_crew, list_ref_str, w.task_i32, new_of(list_ref_str), push_of(list_ref_str, ref_str)), "C5",
       "crew_errors: an infallible task");
-  bad(op_call(w, "crew_errors", {ref_crew, new_of(list_str), push_of(list_str, str)}, list_str),
+  bad(op_call(w, "crew_errors", {ref_crew, new_of(list_ref_str), push_of(list_ref_str, ref_str)}, list_ref_str),
       "C5", "crew_errors: no task type");
-  bad(errors(ref_crew, list_str, w.task_err, new_of(list), push_of(list_str, str)), "C5",
+  bad(errors(ref_crew, list_ref_str, w.task_err, new_of(list), push_of(list_ref_str, ref_str)), "C5",
       "crew_errors: a `new` making another list");
-  bad(errors(ref_crew, list_str, w.task_err, new_of(list_str), push_of(list_str, i32)), "C5",
-      "crew_errors: a `push` of another element");
+  bad(errors(ref_crew, list_ref_str, w.task_err, new_of(list_ref_str), push_of(list_ref_str, str)), "C5",
+      "crew_errors: a `push` of the error by value");
+  bad(errors(ref_crew, list_ref_str, w.task_err, new_of(list_ref_str),
+             push_of(list_ref_str, t.ref_to(i32, false))),
+      "C5", "crew_errors: a `push` of another element");
   {
     auto list_decl = ast::type_decl{};
     list_decl.name = "list";
@@ -1847,23 +1857,23 @@ auto test_c5_compiler_operations() -> void {
     auto other_decl = ast::type_decl{};
     other_decl.name = "other";
     other_decl.definition = ast::make<ast::struct_type_def>();
-    const auto std_list = t.user_type(list_decl, "std.list", {str});
-    ok(errors(ref_crew, std_list, w.task_err, new_of(std_list), push_of(std_list, str)),
+    const auto std_list = t.user_type(list_decl, "std.list", {ref_str});
+    ok(errors(ref_crew, std_list, w.task_err, new_of(std_list), push_of(std_list, ref_str)),
        "crew_errors: the standard library's `list[E]` struct");
     auto user_list_decl = ast::type_decl{};
     user_list_decl.name = "list";
     user_list_decl.definition = ast::make<ast::struct_type_def>();
-    const auto user_list = t.user_type(user_list_decl, "m", {str});
-    bad(errors(ref_crew, user_list, w.task_err, new_of(user_list), push_of(user_list, str)),
+    const auto user_list = t.user_type(user_list_decl, "m", {ref_str});
+    bad(errors(ref_crew, user_list, w.task_err, new_of(user_list), push_of(user_list, ref_str)),
         "C5", "crew_errors: a `list` struct of another module");
-    const auto other = t.user_type(other_decl, "std.list", {str});
-    bad(errors(ref_crew, other, w.task_err, new_of(other), push_of(other, str)), "C5",
+    const auto other = t.user_type(other_decl, "std.list", {ref_str});
+    bad(errors(ref_crew, other, w.task_err, new_of(other), push_of(other, ref_str)), "C5",
         "crew_errors: a struct of `std.list` that is not `list`");
     const auto bare = t.user_type(list_decl, "std.list", {});
-    bad(errors(ref_crew, bare, w.task_err, new_of(bare), push_of(bare, str)), "C5",
+    bad(errors(ref_crew, bare, w.task_err, new_of(bare), push_of(bare, ref_str)), "C5",
         "crew_errors: a `list` struct with no element type");
   }
-  bad(errors(crew, list_str, w.task_err, new_of(list_str), push_of(list_str, str)), "C5",
+  bad(errors(crew, list_ref_str, w.task_err, new_of(list_ref_str), push_of(list_ref_str, ref_str)), "C5",
       "crew_errors: a crew by value");
   (void)gen_unit;
 }
