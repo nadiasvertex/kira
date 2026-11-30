@@ -1251,9 +1251,14 @@ auto checker::refresh_lowering_view_tables() -> void {
     for (const auto &method : drop_methods) {
       project_callee(method);
     }
+    lowered.fmt_types = resolve_fmt_runtime_types();
+    // Lowering calls `string.as_str` wherever a `string` is lent as a `str`,
+    // with no call record on any node to project it from.
+    if (lowered.fmt_types.string_as_str != nullptr) {
+      project_signature(*lowered.fmt_types.string_as_str);
+    }
     lowering_view_state_.problem = saved_problem;
     lowering_view_state_.derived_type_count = session_.types_.count();
-    lowered.fmt_types = resolve_fmt_runtime_types();
     const auto count = session_.types_.count();
     view.ownership.borrow_bearing_types = compute_borrow_bearing_types(count);
     view.ownership.own_borrow_bearing_types =

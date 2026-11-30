@@ -10,7 +10,7 @@ static def long_names[T]() -> list[str]:
     static for f in T.fields() if f.name.len() > 1 => f.name
 
 static def joined_len() -> int32:
-    var out = ""
+    var out = "".to_string()
     for name in long_names[point]():
         out = out + name + ";"
     return out.len() as int32
@@ -24,7 +24,7 @@ static def flags() -> int32:
         n = n + 2
     if t.contains("o w") and not t.contains("xyz"):
         n = n + 4
-    if t.replace("world", "there").eq("hello there"):
+    if t.replace("world", "there") == "hello there":
         n = n + 8
     if "abc".reversed() == "cba":
         n = n + 16

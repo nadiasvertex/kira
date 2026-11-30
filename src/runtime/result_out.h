@@ -83,6 +83,15 @@ inline auto store_str(void *base, size_t offset, std::string_view text)
                   reinterpret_cast<uint64_t>(bytes)); // NOLINT
 }
 
+/// Writes a `str` descriptor at `base + offset` that views `text` in place,
+/// for a result that is part of an argument (`trim`, `truncate`).
+inline auto store_view(void *base, size_t offset, std::string_view text)
+    -> void {
+  store<uint64_t>(base, offset, text.size());
+  store<uint64_t>(base, offset + k_descriptor_data_offset,
+                  reinterpret_cast<uint64_t>(text.data())); // NOLINT
+}
+
 /// Reads a `str` or `slice[byte]` descriptor the caller owns.
 [[nodiscard]] inline auto view_of(const void *descriptor) -> std::string_view {
   uint64_t length = 0;

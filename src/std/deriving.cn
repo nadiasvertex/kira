@@ -39,7 +39,7 @@ static def derive_show[T]() -> def_expr:
         body = expr.interp_concat(body, expr.field(expr.ident("self"), f.name))
     body = expr.interp_concat(body, expr.lit(" \}"))
     return `(impl show for ~(expr.ident(T.name())):
-        def show(self) -> str:
+        def show(self) -> string:
             return ~body)`
 
 #: Generates an impl of debug for a struct type. Similar to derive_show but
@@ -65,7 +65,7 @@ static def derive_debug[T]() -> def_expr:
             body, expr.debug(expr.field(expr.ident("self"), f.name)))
     body = expr.interp_concat(body, expr.lit(" \}"))
     return `(impl debug for ~(expr.ident(T.name())):
-        def debug(self) -> str:
+        def debug(self) -> string:
             return ~body)`
 
 #: Generates an impl of eq for a struct type, building a chain of field
@@ -152,7 +152,8 @@ static def derive_ord[T]() -> def_expr:
 static def derive_show_sum[T]() -> def_expr:
     var body: expr = expr.match_on(expr.ident("self"))
     static for v in T.variants():
-        var arm_body: expr = expr.lit(v.name)
+        # An interpolation even with no payload: the text is an owned `string`.
+        var arm_body: expr = expr.interp_concat(expr.lit(v.name), expr.lit(""))
         if v.payload_count > 0:
             arm_body = expr.interp_concat(arm_body, expr.lit("("))
             static for i in 0..v.payload_count:
@@ -163,7 +164,7 @@ static def derive_show_sum[T]() -> def_expr:
         body = expr.arm(
             body, expr.ctor_pattern(v.name, v.payload_count, "p"), arm_body)
     return `(impl show for ~(expr.ident(T.name())):
-        def show(self) -> str:
+        def show(self) -> string:
             return ~body)`
 
 #: Generates an impl of debug for a sum type. Identical in shape to
@@ -176,7 +177,8 @@ static def derive_show_sum[T]() -> def_expr:
 static def derive_debug_sum[T]() -> def_expr:
     var body: expr = expr.match_on(expr.ident("self"))
     static for v in T.variants():
-        var arm_body: expr = expr.lit(v.name)
+        # An interpolation even with no payload: the text is an owned `string`.
+        var arm_body: expr = expr.interp_concat(expr.lit(v.name), expr.lit(""))
         if v.payload_count > 0:
             arm_body = expr.interp_concat(arm_body, expr.lit("("))
             static for i in 0..v.payload_count:
@@ -188,7 +190,7 @@ static def derive_debug_sum[T]() -> def_expr:
         body = expr.arm(
             body, expr.ctor_pattern(v.name, v.payload_count, "p"), arm_body)
     return `(impl debug for ~(expr.ident(T.name())):
-        def debug(self) -> str:
+        def debug(self) -> string:
             return ~body)`
 
 #: Generates an impl of eq for a sum type: two values are equal exactly when

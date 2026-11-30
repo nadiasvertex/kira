@@ -62,6 +62,13 @@ using wide_unsigned = unsigned __int128;
          entry.module_name == "std.list" && entry.args.size() == 1;
 }
 
+/// Whether `entry` is the standard library's owned `string`, whose bytes are
+/// a `str`'s: a length and the address of a block of exactly that many.
+[[nodiscard]] auto is_owned_string(const semantic::type_entry &entry) -> bool {
+  return entry.kind == type_kind::struct_kind && entry.name == "string" &&
+         entry.module_name == "std.string" && entry.args.empty();
+}
+
 class converter {
 public:
   /// `added` receives the values a write puts in the handle table; it is
@@ -100,11 +107,16 @@ public:
       store(at, (*layout)->size, *slot);
       return {};
     }
-    if (entry.kind == type_kind::builtin_kind && entry.name == "str") {
+    const auto owned = is_owned_string(entry);
+    if (owned || (entry.kind == type_kind::builtin_kind && entry.name == "str")) {
       if (value.kind != comptime::value_kind::string) {
         return mismatch(type);
       }
-      auto *bytes = allocate(std::max<std::size_t>(value.string.size(), 1));
+      // A `string`'s block is exactly its length, since its drop frees that
+      // many bytes; an empty one has none.
+      auto *bytes =
+          owned ? (value.string.empty() ? nullptr : allocate(value.string.size()))
+                : allocate(std::max<std::size_t>(value.string.size(), 1));
       if (!value.string.empty()) {
         std::memcpy(bytes, value.string.data(), value.string.size());
       }
@@ -219,7 +231,8 @@ public:
         bytecode::numeric_kind_of(types_, type).has_value()) {
       return word_from_slot(type, load(at, (*layout)->size));
     }
-    if (entry.kind == type_kind::builtin_kind && entry.name == "str") {
+    if ((entry.kind == type_kind::builtin_kind && entry.name == "str") ||
+        is_owned_string(entry)) {
       const auto length = load(at + runtime::k_descriptor_len_offset, 8).u;
       const auto *bytes =
           pointer_of(load(at + runtime::k_descriptor_data_offset, 8));

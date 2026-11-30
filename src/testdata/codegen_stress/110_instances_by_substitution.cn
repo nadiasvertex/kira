@@ -108,7 +108,7 @@ def count_down[n: usize](v: &array[int32, n], i: usize) -> int32:
     return v[i] + count_down(v, i + 1)
 
 # How a `T` formats is the instance's choice.
-def framed[T](x: T) -> str where T: show:
+def framed[T](x: T) -> string where T: show:
     return "[{x}]"
 
 def main() -> int32:
@@ -135,7 +135,3 @@ def main() -> int32:
     let text = framed(int64(-3))
     score = score + int32(text.len())                              # 4
     return score
-
-# The bytes of a `str` built at run time (interpolation, `show`) are never
-# freed, because `str` is `copy` and so has no owner (spec/todo.md item 24).
-# max-live-blocks: 18

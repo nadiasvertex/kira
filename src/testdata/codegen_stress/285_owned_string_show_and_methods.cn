@@ -1,0 +1,37 @@
+module codegen_stress.owned_string_show_and_methods
+
+# expect: 1278
+
+# `show`, the allocating `std.string` methods and `+` return owned
+# `string`s, and a `string` lends a `str` to `str` methods, to `==` and to
+# `<`. Each pass makes and drops several strings; the bound is no live
+# blocks at the end.
+
+type point = { x: int32, y: int32 } deriving show
+
+type shade = @red | @green(int32) deriving show
+
+def main() -> int32:
+    var score: int32 = 0
+    for i in 0..10:
+        let p = point { x: i, y: 2 * i }
+        let shown = p.show()
+        if shown == "point \{ x: 3, y: 6 \}":
+            score = score + 1000
+        let n = i.show()
+        let upper = "abc{n}".to_uppercase()
+        if upper.starts_with("ABC"):
+            score = score + 10
+        let joined = upper + "-" + n.as_str()
+        score = score + int32(joined.len())
+        let replaced = joined.replace("-", "--")
+        if replaced.len() == joined.len() + 1:
+            score = score + 1
+        if n < "5":
+            score = score + 1
+    let green: shade = @green(4)
+    if green.show() == "green(4)":
+        score = score + 100
+    let red: shade = @red
+    score = score + int32(red.show().len())
+    return score

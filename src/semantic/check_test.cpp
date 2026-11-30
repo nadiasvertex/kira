@@ -4806,6 +4806,98 @@ auto test_method_on_type_param_needs_its_bound() -> void {
                          "`x.show()` legal");
 }
 
+/// A `string` branch and a `str` branch do not join: neither type can stand
+/// for the other there, so the checker names `.to_string()` (ch. 7).
+auto test_string_and_str_branches_do_not_join() -> void {
+  const auto analyzed = analyze_sources({{
+      .path = "string_branches.cn",
+      .text = "module main\n"
+              "def label(o: option[int32]) -> string:\n"
+              "    let s = match o:\n"
+              "        @some(i) => \"{i}\"\n"
+              "        @none => \"none\"\n"
+              "    return s\n"
+              "def main() -> int32:\n"
+              "    return label(@none).len() as int32\n",
+  }});
+  expect_diagnostic(analyzed,
+                    "branches have mismatched types: `string` vs `str`",
+                    "expected a `string` and a `str` branch to be rejected");
+  expect_diagnostic(analyzed, "`.to_string()`",
+                    "expected the help to name `.to_string()`");
+}
+
+/// Against an expected `str`, branches that all make a `string` join to one
+/// `string`, lent as a `str` after the construct. A `str` branch and a
+/// `string` branch still do not join, and the error points at the branch.
+auto test_string_branches_join_against_expected_str() -> void {
+  const auto accepted = analyze_sources({{
+      .path = "string_branches_str.cn",
+      .text = "module main\n"
+              "def take(s: str) -> usize:\n"
+              "    return s.len()\n"
+              "def pick(i: int32) -> usize:\n"
+              "    let n = take(if i > 0: \"q{i}\" else: \"r{i}\")\n"
+              "    let m: str = match i:\n"
+              "        0 => \"a{i}\"\n"
+              "        _ => \"b{i}\"\n"
+              "    return n\n"
+              "def main() -> int32:\n"
+              "    return pick(1) as int32\n",
+  }});
+  expect_clean(accepted, "expected `string` branches to join against an "
+                         "expected `str`");
+
+  const auto mixed = analyze_sources({{
+      .path = "mixed_branches_str.cn",
+      .text = "module main\n"
+              "def main() -> int32:\n"
+              "    let w: str = \"keep\"\n"
+              "    let v: str = if true: w else: \"y{2}\"\n"
+              "    return v.len() as int32\n",
+  }});
+  expect_diagnostic(mixed, "branches have mismatched types: `str` vs `string`",
+                    "expected a `str` and a `string` branch to be rejected");
+  expect_diagnostic(mixed, "4:35",
+                    "expected the error to point at the `string` branch");
+}
+
+/// A `string` lends a `str` only as a whole value. Inside a `list`, an
+/// `option`, a tuple, a reference or a function type, `string` and `str`
+/// must match: these reached lowering as an internal compiler error, and a
+/// `&mut list[str]` made from a `list[string]` could store a view where the
+/// caller drops an owner.
+auto test_string_does_not_lend_inside_a_type() -> void {
+  const auto analyzed = analyze_sources({{
+      .path = "string_inside_type.cn",
+      .text = "module main\n"
+              "def fill(xs: &mut list[str]) -> unit:\n"
+              "    xs.push(\"static\")\n"
+              "def run(f: fn(str) -> usize) -> usize:\n"
+              "    return f(\"x\")\n"
+              "def main() -> int32:\n"
+              "    var xs: list[string] = []\n"
+              "    fill(&mut xs)\n"
+              "    let ys: list[str] = xs\n"
+              "    let o: option[string] = @none\n"
+              "    let p: option[str] = o\n"
+              "    let g = (s: string) => s.len()\n"
+              "    return run(g) as int32\n",
+  }});
+  for (const auto *needle :
+       {"expected `&mut list[str]`, found `&mut list[string]`",
+        "expected `list[str]`, found `list[string]`",
+        "expected `option[str]`, found `option[string]`",
+        "expected `fn(str) -> usize`, found `fn(string) -> usize`",
+        "lent as a `str` only as a single value"}) {
+    expect_diagnostic(analyzed, needle,
+                      "expected a `string` inside a type not to lend a `str`");
+  }
+  expect(analyzed.error_count == 4,
+         "expected one error per conversion inside a type:\n" +
+             analyzed.diagnostics);
+}
+
 /// A bound brings in everything its trait `requires`: `T: ord` lets a body
 /// call `eq`'s methods, because every `ord` type is an `eq` one.
 auto test_bound_includes_required_traits() -> void {
@@ -6147,6 +6239,9 @@ auto main() -> int {
       {"test_unknown_method_on_generic_receiver_reports_once", test_unknown_method_on_generic_receiver_reports_once},
       {"test_method_on_type_param_needs_its_bound", test_method_on_type_param_needs_its_bound},
       {"test_bound_includes_required_traits", test_bound_includes_required_traits},
+      {"test_string_and_str_branches_do_not_join", test_string_and_str_branches_do_not_join},
+      {"test_string_branches_join_against_expected_str", test_string_branches_join_against_expected_str},
+      {"test_string_does_not_lend_inside_a_type", test_string_does_not_lend_inside_a_type},
       {"test_method_ambiguous_between_bounds", test_method_ambiguous_between_bounds},
       {"test_operator_on_type_param_needs_a_bound", test_operator_on_type_param_needs_a_bound},
       {"test_literal_as_type_param_follows_its_domain", test_literal_as_type_param_follows_its_domain},

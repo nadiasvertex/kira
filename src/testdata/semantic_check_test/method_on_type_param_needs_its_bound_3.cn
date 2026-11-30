@@ -3,13 +3,13 @@ module main
 type point = { x: int32 }
 
 impl show for point:
-    def show(self) -> str:
-        return "point"
+    def show(self) -> string:
+        return "point".to_string()
 
-def describe[T](x: T) -> str where T: show:
+def describe[T](x: T) -> string where T: show:
     return x.show()
 
-def inline_bound[T: show](x: T) -> str:
+def inline_bound[T: show](x: T) -> string:
     return x.show()
 
 def main() -> int32:

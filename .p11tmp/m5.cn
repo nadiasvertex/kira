@@ -1,0 +1,16 @@
+module main
+
+def look(f: &list[int32]) -> bool:
+    return false
+
+def main() -> int32:
+    let xs: list[int32] = [1, 2]
+    var passed: int32 = 0
+    var keep: option[list[int32]] = @none
+    for c in &xs:
+        match &keep:
+            @some(f) =>:
+                if look(f):
+                    passed = passed + 1
+            @none => unit
+    return passed

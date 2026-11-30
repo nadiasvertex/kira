@@ -647,17 +647,31 @@ static auto nested_indirection_conflict(const type_table &types,
   const auto indirect = [](const type_entry &e) -> bool {
     return e.kind == type_kind::ref_kind || e.kind == type_kind::ptr_kind;
   };
-  for (std::size_t i = 0; i < want.args.size(); ++i) {
-    const auto a = want.args[i];
-    const auto b = got.args[i];
+  const auto conflict =
+      [&](type_id a, type_id b) -> std::optional<std::pair<type_id, type_id>> {
     if (a == b) {
-      continue;
+      return std::nullopt;
     }
-    if ((indirect(types.entry(a)) || indirect(types.entry(b))) &&
+    if ((indirect(types.entry(a)) || indirect(types.entry(b)) ||
+         (types.is_str(a) && types.is_owned_string(b))) &&
         types.compatible(a, b)) {
       return std::pair{a, b};
     }
-    if (auto inner = nested_indirection_conflict(types, a, b)) {
+    return nested_indirection_conflict(types, a, b);
+  };
+  // A reference's or a function's result: `&mut list[str]` against
+  // `&mut list[string]`, `fn() -> list[str]` against `fn() -> list[string]`.
+  if ((indirect(want) || want.kind == type_kind::fn_kind) &&
+      want.result != k_unknown_type && got.result != k_unknown_type) {
+    if (auto inner = indirect(want)
+                         ? nested_indirection_conflict(types, want.result,
+                                                       got.result)
+                         : conflict(want.result, got.result)) {
+      return inner;
+    }
+  }
+  for (std::size_t i = 0; i < want.args.size(); ++i) {
+    if (auto inner = conflict(want.args[i], got.args[i])) {
       return inner;
     }
   }
@@ -689,7 +703,15 @@ auto checker::type_mismatch(source_span span, type_id expected, type_id found,
   if (auto conflict = value_slot_conflict(expected, found)) {
     diag.with_help(*conflict);
   } else if (auto nested = nested_indirection_conflict(session_.types_,
-                                                        expected, found)) {
+                                                        expected, found);
+             nested.has_value() && session_.types_.is_str(nested->first) &&
+             session_.types_.is_owned_string(nested->second)) {
+    diag.with_help(std::format(
+        "A `string` is lent as a `str` only as a single value. Inside "
+        "another type the two must match, so a `{1}` is not a `{0}`. Change "
+        "one of the types so that both say `string` or both say `str`.",
+        session_.types_.display(expected), session_.types_.display(found)));
+  } else if (nested.has_value()) {
     diag.with_help(std::format(
         "A `{1}` is accepted where a `{0}` is expected only as a single "
         "value. Inside a type's arguments the two must match exactly, "

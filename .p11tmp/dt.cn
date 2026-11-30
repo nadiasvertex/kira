@@ -1,0 +1,20 @@
+module main
+
+type failure =
+    | @message(str)
+    | @mismatch(string, str)
+
+def make(n: int32) -> result[unit, failure]:
+    if n > 0:
+        return @err(@mismatch("{n}", "m"))
+    return @ok(unit)
+
+def main() -> int32:
+    var keep: option[failure] = @none
+    match make(3):
+        @ok(_) => unit
+        @err(f) =>:
+            keep = @some(f)
+    return match keep:
+        @some(_) => 1
+        @none => 0

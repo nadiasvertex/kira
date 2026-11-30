@@ -63,6 +63,27 @@ inline auto expect_text(const result_bytes &result, std::string_view wanted,
   }
 }
 
+/// A `str` result that views its argument's bytes (`trim`, `truncate`): read
+/// without releasing, and checked to point into `source`, since freeing or
+/// copying it would be wrong.
+inline auto expect_view_text(const result_bytes &result,
+                             const text_view &source, std::string_view wanted,
+                             std::string_view what) -> void {
+  const auto length = result.at<uint64_t>(0);
+  const auto *data = reinterpret_cast<const char *>( // NOLINT
+      result.at<uint64_t>(8));
+  const auto actual = std::string(data == nullptr ? "" : data, length);
+  if (actual != wanted) {
+    std::cerr << what << ": expected \"" << wanted << "\", got \"" << actual
+              << "\"\n";
+    fail("a string view result differs");
+  }
+  const auto *begin = source.data;
+  expect(length == 0 ||
+             (data >= begin && data + length <= begin + source.length),
+         std::string(what) + " views its argument's bytes");
+}
+
 inline auto expect_ok(const result_bytes &result, std::string_view what)
     -> void {
   expect_equal(static_cast<int64_t>(result.at<uint64_t>(0)), 0,
@@ -199,9 +220,10 @@ inline auto string_results_are_written_in_place(case_backend &backend) -> void {
                 "reverse of a multibyte string");
     expect_equal(p->scalar("length", std::vector<int64_t>{as_argument(multi)}),
                  3, "length counts scalars");
-    expect_text(p->into("truncate",
-                        std::vector<int64_t>{as_argument(multi), int64_t{2}}),
-                "a\xC3\xB1", "truncate");
+    expect_view_text(
+        p->into("truncate",
+                std::vector<int64_t>{as_argument(multi), int64_t{2}}),
+        multi, "a\xC3\xB1", "truncate");
   }
   {
     const auto a = text("ab");
@@ -244,12 +266,15 @@ inline auto string_results_are_written_in_place(case_backend &backend) -> void {
   }
   {
     const auto padded = text("  hi  ");
-    expect_text(p->into("trim", std::vector<int64_t>{as_argument(padded), 0}),
-                "hi", "trim both");
-    expect_text(p->into("trim", std::vector<int64_t>{as_argument(padded), 1}),
-                "hi  ", "trim start");
-    expect_text(p->into("trim", std::vector<int64_t>{as_argument(padded), 2}),
-                "  hi", "trim end");
+    expect_view_text(
+        p->into("trim", std::vector<int64_t>{as_argument(padded), 0}),
+        padded, "hi", "trim both");
+    expect_view_text(
+        p->into("trim", std::vector<int64_t>{as_argument(padded), 1}),
+        padded, "hi  ", "trim start");
+    expect_view_text(
+        p->into("trim", std::vector<int64_t>{as_argument(padded), 2}),
+        padded, "  hi", "trim end");
     const auto source = text("a-b-c");
     const auto dash = text("-");
     const auto plus = text("+");

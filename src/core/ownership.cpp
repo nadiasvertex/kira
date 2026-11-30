@@ -161,6 +161,13 @@ struct capture_info {
   /// carries no borrow.
   local_id place = k_no_local;
   local_id contents = k_no_local;
+  /// A capture a lambda owns (`copy` or `move`): the value in the closure's
+  /// environment, as a local of the body whose storage ends when the body
+  /// returns. The closure is not dropped then, but the body cannot tell how
+  /// long it lives after the call, so a borrow of what it owns must not
+  /// reach the result or a place the caller reads, as a borrow of a local
+  /// must not. `k_no_local` for a borrowed capture and in a task body.
+  local_id owned = k_no_local;
   /// The local it captures, in the enclosing graph, when it is one: what a
   /// write is checked against (`let`, read-only indirections).
   std::optional<local_info> outer;
@@ -240,10 +247,22 @@ public:
     report_captures_ = report_captures;
     begin(made.closure_origin);
     for (const auto &c : made.captures) {
+      auto info = capture_of(c, made);
+      if ((c.how == capture::mode::copy || c.how == capture::mode::move) &&
+          owns_storage(c.type, info.name)) {
+        // Not `whole`: the body never drops it, so it is in no exit group,
+        // but its storage ends with the body's outermost scope. A reference
+        // or view only points at storage owned elsewhere, as a parameter
+        // of one does.
+        info.owned = new_local(info.name, local_role::binding, c.type,
+                               made.span, false);
+        cfg_.locals[info.owned].capture = true;
+        scopes_.back().owned.push_back(info.owned);
+      }
       symbols_.insert_or_assign(c.symbol, sym{.kind = sym::form::capture,
                                               .local = k_no_local,
                                               .alias = {},
-                                              .capture = capture_of(c, made)});
+                                              .capture = std::move(info)});
     }
     for (const auto &p : made.params) {
       static_cast<void>(declare_param(p, k_no_param));
@@ -539,7 +558,7 @@ private:
     default:
       break;
     }
-    if (checked_.types.is_view(type)) {
+    if (checked_.types.bears_as_view(type)) {
       return which != bearing::mut || checked_.types.is_mut_view(type);
     }
     if (e.kind == type_kind::builtin_generic_kind &&
@@ -1915,15 +1934,24 @@ private:
           check_write(r, kind, b.span, assigns ? std::string_view{} : method,
                       /*projected_only=*/false);
       storing_ = storing;
-      if (!checked_write) {
-        return r.kind == resolved_place::root::capture
-                   ? captured_value(r, /*borrowed=*/true)
-                   : value{};
+      if (!checked_write && r.kind != resolved_place::root::capture) {
+        return {};
       }
-    } else if (r.kind == resolved_place::root::capture) {
-      return captured_value(r, /*borrowed=*/true);
-    } else if (r.kind != resolved_place::root::local) {
+    } else if (r.kind != resolved_place::root::local &&
+               r.kind != resolved_place::root::capture) {
       return {};
+    }
+    // A capture the closure owns is borrowed as the local that stands for
+    // it, with what the capture holds; any other capture carries only that.
+    auto captured = value{};
+    if (r.kind == resolved_place::root::capture) {
+      captured = captured_value(r, /*borrowed=*/true);
+      const auto owned = symbols_.at(r.capture).capture.owned;
+      if (owned == k_no_local) {
+        return captured;
+      }
+      r.kind = resolved_place::root::local;
+      r.local = owned;
     }
     // `xs[0]` reads `xs`, though the index call borrows it to do so.
     const auto target = access_place(
@@ -1943,7 +1971,10 @@ private:
     result.own = loan;
     // A borrow of a place reached through a reference (`&(*h.deref()).x`)
     // also carries what that reference borrows.
-    if (bears(r.type()) || through > 0) {
+    if (!captured.empty()) {
+      std::ranges::copy(captured.loans, std::back_inserter(result.loans));
+      std::ranges::copy(captured.sources, std::back_inserter(result.sources));
+    } else if (bears(r.type()) || through > 0) {
       result.sources.push_back(r.local);
     }
     if (derefs_root(r)) {
@@ -3810,7 +3841,15 @@ auto check_ownership(adapted_program &program,
   // Each declaration is checked once: as its template when it has one. An
   // instance has the template's body with its parameters substituted.
   auto units = std::vector<unit>{};
-  for (const auto &module : program.modules) {
+  // The `static def`s are checked with the run-time functions: a `str` one
+  // returns must not borrow what its body drops, wherever the body runs.
+  auto checked_modules = std::vector<module *>{};
+  for (const auto *list : {&program.modules, &program.compile_time_modules}) {
+    for (const auto &module : *list) {
+      checked_modules.push_back(module.get());
+    }
+  }
+  for (auto *module : checked_modules) {
     const auto file = module->file_id.value_or(file_id_type{0});
     const auto report =
         module->file_id.has_value() &&

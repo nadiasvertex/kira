@@ -18,7 +18,7 @@ use std.intrinsics.{raw_pipe, rt_pipe, rt_set_nonblocking, rt_errno_would_block}
 use std.intrinsics.{rt_fd_readable, rt_fd_writable}
 
 #: Error types that can occur during I/O operations.
-pub type io_error = @not_found(str) | @permission_denied(str) | @already_exists(str) | @interrupted | @would_block | @broken_pipe | @unexpected_eof | @other(io_errno)
+pub type io_error = @not_found(string) | @permission_denied(string) | @already_exists(string) | @interrupted | @would_block | @broken_pipe | @unexpected_eof | @other(io_errno)
 
 impl from[io_errno] for io_error:
     def from(e: io_errno) -> io_error:
@@ -26,9 +26,9 @@ impl from[io_errno] for io_error:
         if e.code == rt_errno_would_block():
             return @would_block
         match e.code:
-            2 => @not_found("no such file or directory")
-            13 => @permission_denied("permission denied")
-            17 => @already_exists("file already exists")
+            2 => @not_found("no such file or directory".to_string())
+            13 => @permission_denied("permission denied".to_string())
+            17 => @already_exists("file already exists".to_string())
             4 => @interrupted
             32 => @broken_pipe
             _ => @other(e)

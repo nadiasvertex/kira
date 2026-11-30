@@ -486,7 +486,8 @@ auto checker::variant_payload_types(const type_entry &instance,
 /// borrows), or a type parameter other than one a category bounds to
 /// builtin scalars (`T: numeric`), directly or through a
 /// pointer inner type, array/tuple element, generic argument, struct
-/// field, or sum-variant payload. `str` is deliberately not a view here.
+/// field, or sum-variant payload. A `str` is a view: it may borrow the
+/// `string` it was lent from.
 /// `visited` breaks recursive types (`type tree = { kids: list[tree] }`);
 /// a genuine borrow is always reachable on an acyclic path, so cycle
 /// edges may safely report "no borrow". With `params_bear` false, a type
@@ -520,10 +521,11 @@ auto checker::type_carries_borrow(type_id id,
   }
   if (mutable_only &&
       ((e.kind == type_kind::ref_kind && !e.is_mut) ||
-       (session_.types_.is_view(id) && !session_.types_.is_mut_view(id)))) {
+       (session_.types_.bears_as_view(id) &&
+        !session_.types_.is_mut_view(id)))) {
     return false;
   }
-  if (session_.types_.is_view(id) || e.kind == type_kind::ref_kind ||
+  if (session_.types_.bears_as_view(id) || e.kind == type_kind::ref_kind ||
       e.kind == type_kind::fn_kind || e.kind == type_kind::param_app_kind ||
       (e.kind == type_kind::builtin_generic_kind &&
        (e.name == "generator" || e.name == "task"))) {
@@ -616,6 +618,11 @@ auto checker::collect_pointees(type_id id, std::unordered_set<type_id> &visited,
     collect_pointees(e.result, visited, out);
     return;
   }
+  // A `str` views the bytes of a `string` (or static bytes).
+  if (session_.types_.is_str(id)) {
+    out.push_back(session_.types_.builtin("byte"));
+    return;
+  }
   if (session_.types_.is_view(id)) {
     if (e.args.empty()) {
       out.push_back(k_unknown_type);
@@ -674,7 +681,7 @@ auto checker::collect_components(type_id id,
   const auto &e = session_.types_.entry(id);
   // What a callable or coroutine owns is reachable only by running it.
   if (e.kind == type_kind::type_param_kind || e.kind == type_kind::ref_kind ||
-      e.kind == type_kind::fn_kind || session_.types_.is_view(id) ||
+      e.kind == type_kind::fn_kind || session_.types_.bears_as_view(id) ||
       (e.kind == type_kind::builtin_generic_kind &&
        (e.name == "generator" || e.name == "task"))) {
     return;

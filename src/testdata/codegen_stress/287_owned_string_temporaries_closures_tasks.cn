@@ -1,0 +1,45 @@
+module codegen_stress.owned_string_temporaries_closures_tasks
+
+# expect: 155
+
+# A `string` made for one statement is a temporary: passed straight to a
+# `str` parameter it is lent for the call and dropped at the end of the
+# statement. A closure that captures a `string` by move drops it with the
+# closure, a task drops the `string` it was handed, and a generator drops
+# the `string` it holds when it is dropped. Every pass of each loop makes
+# fresh strings; the bound is no live blocks at the end.
+
+def width(s: str) -> usize:
+    return s.len()
+
+def both(a: str, b: str) -> usize:
+    return a.len() + b.len()
+
+async def measure(s: string) -> usize:
+    return s.len()
+
+generator def words(n: int32) -> some iterator[usize]:
+    let prefix = "w{n}-"
+    var i: int32 = 0
+    while i < n:
+        yield prefix.len()
+        i = i + 1
+
+async def main() -> int32:
+    var total: usize = 0
+    for i in 0..10:
+        total = total + width("{i}:{i * i}")
+        total = total + both("{i}", "ab".to_uppercase())
+        let tag = "t{i}"
+        let f = move () => tag.len()
+        total = total + f()
+        total = total + await measure("task {i}")
+    var g = words(3)
+    while true:
+        match g.next():
+            @some(w) =>:
+                total = total + w
+            @none => break
+    var h = words(5)
+    let _ = h.next()
+    return int32(total)

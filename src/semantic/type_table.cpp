@@ -573,6 +573,21 @@ auto type_table::is_view(type_id id) const -> bool {
          (item.name == "slice" || item.name == "slice_mut");
 }
 
+auto type_table::is_str(type_id id) const -> bool {
+  const auto &item = entry(strip_refinement(id));
+  return item.kind == type_kind::builtin_kind && item.name == "str";
+}
+
+auto type_table::is_owned_string(type_id id) const -> bool {
+  const auto &item = entry(strip_refinement(id));
+  return item.kind == type_kind::struct_kind && item.name == "string" &&
+         item.module_name == "std.string" && item.args.empty();
+}
+
+auto type_table::bears_as_view(type_id id) const -> bool {
+  return is_view(id) || is_str(id);
+}
+
 auto type_table::is_mut_view(type_id id) const -> bool {
   const auto &item = entry(strip_refinement(id));
   return item.kind == type_kind::builtin_generic_kind &&
@@ -688,6 +703,10 @@ auto type_table::compatible(type_id expected, type_id found) const -> bool {
   }
 
   if (expected_entry.kind != found_entry.kind) {
+    // A `string` lends its `str` view wherever a `str` is expected (ch. 7).
+    if (is_str(expected) && is_owned_string(found)) {
+      return true;
+    }
     // A `&T` argument position accepts a lent `T`; the borrow checker owns
     // the deeper rules, so typing treats the reference as its target here.
     if (expected_entry.kind == type_kind::ref_kind) {
@@ -785,6 +804,13 @@ auto type_table::nested_compatible(type_id expected, type_id found) const
     -> bool {
   if (expected == found || is_unknown(expected) || is_unknown(found)) {
     return true;
+  }
+  // A `string` lends a `str` only as a whole value: inside a `list`, an
+  // `option`, a tuple or a function type there is no place to lend from,
+  // and a `&mut list[str]` made from a `list[string]` could store a view
+  // where the caller drops an owner.
+  if (is_str(expected) && is_owned_string(found)) {
+    return false;
   }
   const auto &want = entry(strip_refinement(expected));
   const auto &got = entry(strip_refinement(found));

@@ -1,0 +1,25 @@
+module codegen_stress.closures_borrowing_and_owning_strings
+
+# expect: 65
+# max-live-blocks: 0
+
+# A closure that borrows a `string`, a `move` closure that owns one and
+# lends it to an interpolation, and one that returns an owned clone: each
+# `string` is dropped once, by its owner, every pass of the loop.
+
+def apply(f: fn(str) -> usize, s: str) -> usize:
+    return f(s)
+
+def main() -> int32:
+    var total: usize = 0
+    for i in 0..5:
+        let prefix = "p{i}-"
+        let f = (x: str) => prefix.len() + x.len()
+        total = total + apply(f, "abc")
+        let g = move (x: str) => "{prefix}{x}".len()
+        total = total + g("abcd")
+        let p2 = "q{i}-"
+        let h = move () => p2.clone()
+        let made = h()
+        total = total + made.len() - 3
+    return int32(total)

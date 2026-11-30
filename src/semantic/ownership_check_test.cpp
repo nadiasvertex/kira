@@ -1105,6 +1105,54 @@ auto test_outlived_temporaries_are_rejected() -> void {
              analyzed.diagnostics);
 }
 
+auto test_lent_string_outliving_statement_is_rejected() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_lent_string_outlived.cn");
+  for (const auto *needle :
+       {"8:12", "11:18",
+        "`s` still borrows the temporary after the statement ends",
+        "lent here as a `str` until the end of the statement. Keep the "
+        "`string` itself: declare it `string` instead of `str`"}) {
+    expect(analyzed.diagnostics.find(needle) != std::string::npos,
+           std::string("expected `") + needle + "`:\n" + analyzed.diagnostics);
+  }
+  expect(analyzed.error_count == 2,
+         std::string("expected exactly the two lent strings:\n") +
+             analyzed.diagnostics);
+}
+
+auto test_static_def_lent_string_is_rejected() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_static_def_lent_string.cn");
+  for (const auto *needle :
+       {"9:12", "lent here as a `str` until the end of the statement",
+        "cannot return a borrow of the local `s`"}) {
+    expect(analyzed.diagnostics.find(needle) != std::string::npos,
+           std::string("expected `") + needle + "`:\n" + analyzed.diagnostics);
+  }
+  expect(analyzed.error_count == 2,
+         std::string("expected exactly the two `static def`s that return a "
+                     "lent `str`:\n") +
+             analyzed.diagnostics);
+}
+
+/// A `move` closure owns what it captures and drops it with itself, so its
+/// result may not borrow it; a captured reference or view may be lent on.
+auto test_closure_returning_borrow_of_owned_capture_is_rejected() -> void {
+  const auto analyzed = analyze_test_data_file(
+      "reject_closure_returns_borrow_of_owned_capture.cn");
+  for (const auto *needle :
+       {"9:23", "cannot return a borrow of `s`, which the closure owns",
+        "13:23", "cannot return a borrow of `xs`, which the closure owns"}) {
+    expect(analyzed.diagnostics.find(needle) != std::string::npos,
+           std::string("expected `") + needle + "`:\n" + analyzed.diagnostics);
+  }
+  expect(analyzed.error_count == 2,
+         std::string("expected only the two closures returning a borrow of "
+                     "what they own to be rejected:\n") +
+             analyzed.diagnostics);
+}
+
 auto test_consuming_loop_over_borrow_is_rejected() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_consuming_loop_over_borrow.cn");
@@ -1674,6 +1722,9 @@ auto main() -> int {
     test_partial_moves_are_accepted();
     test_moves_out_of_places_are_rejected();
     test_outlived_temporaries_are_rejected();
+    test_lent_string_outliving_statement_is_rejected();
+    test_static_def_lent_string_is_rejected();
+    test_closure_returning_borrow_of_owned_capture_is_rejected();
     test_consuming_loop_over_borrow_is_rejected();
     test_method_moving_out_of_self_is_rejected();
     test_spliced_impl_moving_out_of_self_is_rejected();

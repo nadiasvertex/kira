@@ -1,0 +1,21 @@
+module main
+
+# A `static def` runs on the compile-time VM, and its body is held to the
+# same ownership rules as run-time code: a `str` it returns must not borrow
+# a `string` the body drops. Both functions below would hand the caller a
+# view of freed bytes.
+
+static def shout(x: str) -> str:
+    return x.to_uppercase()
+
+static def whisper(x: str) -> str:
+    let s = x.to_lowercase()
+    return s
+
+static def kept(x: str) -> string:
+    return x.to_uppercase()
+
+static let loud: string = kept("hi")
+
+def main() -> int32:
+    return int32(loud.len())

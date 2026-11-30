@@ -1,0 +1,10 @@
+module main
+
+type box_t = { xs: list[int32] }
+
+def main() -> int32:
+    let keep: option[box_t] = @some(box_t { xs: [1] })
+    let n = match &keep:
+        @some(f) => 1
+        @none => 0
+    return n

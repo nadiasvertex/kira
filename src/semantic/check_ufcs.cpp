@@ -569,6 +569,11 @@ auto checker::infer_method_call(const ast::call_expr &call,
   if (via_deref.has_value()) {
     object = *via_deref;
   }
+  // A `string` has the methods of the `str` it lends, below its own.
+  if (session_.types_.is_owned_string(object) &&
+      !resolve_method(object, field.field_name).found()) {
+    object = session_.types_.builtin("str");
+  }
   const auto &entry = session_.types_.entry(object);
   if (entry.kind == type_kind::type_param_kind) {
     const auto bound = find_bound_callee(call, field, object,
@@ -1606,7 +1611,8 @@ auto checker::infer_ptr_cast_call(const ast::call_expr &call)
 }
 
 /// Recognizes `slice_from_raw_parts(p, len)` / `slice_mut_from_raw_parts(p,
-/// len)` — builds a `slice[T]`/`slice_mut[T]` view over memory the caller
+/// len)` / `str_from_raw_parts(p, len)` — builds a `slice[T]`/`slice_mut[T]`
+/// view, or a `str` over `*byte`s (how `string.as_str` lends), over memory the caller
 /// already has a raw pointer to, with `T` read straight off `p`'s own
 /// pointee type (no explicit `[T]` needed, unlike `ptr_cast`, since a
 /// pointer's pointee already says what `T` is unambiguously).
@@ -1625,7 +1631,8 @@ auto checker::infer_slice_from_raw_parts_call(const ast::call_expr &call)
   }
   const auto &name = ast::cast<const ast::ident_expr>(*call.callee).name;
   const auto is_mut = name == "slice_mut_from_raw_parts";
-  if (!is_mut && name != "slice_from_raw_parts") {
+  const auto is_str = name == "str_from_raw_parts";
+  if (!is_mut && !is_str && name != "slice_from_raw_parts") {
     return std::nullopt;
   }
   if (lookup_value(name) != nullptr || find_callable_decl(name).has_value()) {
@@ -1665,8 +1672,20 @@ auto checker::infer_slice_from_raw_parts_call(const ast::call_expr &call)
     return record_expr_type(call, k_error_type);
   }
   const auto element = ptr_entry.result;
-  const auto result = session_.types_.builtin_generic(
-      is_mut ? "slice_mut" : "slice", {element});
+  // A `str` views UTF-8 bytes, so its pointer is a `*byte`; that the bytes
+  // are valid UTF-8 is the `machine` caller's promise.
+  if (is_str && session_.types_.entry(element).name != "byte") {
+    error(call.args[0].value->span,
+          std::format("`str_from_raw_parts` requires a `*byte` pointer, "
+                      "found `{}`",
+                      session_.types_.display(ptr_type)),
+          "not a pointer to bytes");
+    return record_expr_type(call, k_error_type);
+  }
+  const auto result =
+      is_str ? session_.types_.builtin("str")
+             : session_.types_.builtin_generic(is_mut ? "slice_mut" : "slice",
+                                               {element});
   session_.slice_from_raw_parts_calls_.insert(&call);
   return record_expr_type(call, result);
 }

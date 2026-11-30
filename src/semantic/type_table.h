@@ -397,10 +397,18 @@ public:
   [[nodiscard]] auto is_numeric(type_id id) const -> bool;
   /// Whether `id` is the builtin `unit`.
   [[nodiscard]] auto is_unit(type_id id) const -> bool;
-  /// Whether `id` is a view — `slice[T]`/`mut slice[T]` or `cell[T]`/
-  /// `mut cell[T]`, the borrowing values allowed to outlive a call. `str`
-  /// is not one here: the implementation treats it as an owned value.
+  /// Whether `id` is a collection view — `slice[T]`/`mut slice[T]`, the
+  /// borrowing values allowed to outlive a call. `str` is a view too, but
+  /// not of elements: `bears_as_view` covers both.
   [[nodiscard]] auto is_view(type_id id) const -> bool;
+  /// Whether `id` is the builtin `str`.
+  [[nodiscard]] auto is_str(type_id id) const -> bool;
+  /// Whether `id` is the standard library's owned `string` (`std.string`),
+  /// which lends a `str` wherever one is expected (ch. 7).
+  [[nodiscard]] auto is_owned_string(type_id id) const -> bool;
+  /// Whether a value of `id` is a view for borrow tracking: a collection
+  /// view or a `str`, which may borrow the `string` it was lent from.
+  [[nodiscard]] auto bears_as_view(type_id id) const -> bool;
   /// Whether `id` is a mutable view (`mut slice[T]` / `mut cell[T]`).
   [[nodiscard]] auto is_mut_view(type_id id) const -> bool;
   /// Whether a value of `id` copies rather than moves (ch. 14, Copy and

@@ -33,7 +33,7 @@ use std.unicode_tables.*
 #:   cp: the scalar value to encode.
 #: Returns:
 #:   the UTF-8 encoding of `cp` as a string.
-intrinsic def rt_fmt_char_from_codepoint(cp: uint32) -> str
+intrinsic def rt_fmt_char_from_codepoint(cp: uint32) -> string
 
 #: Encodes one Unicode scalar value as its UTF-8 string. Reuses the same
 #: general codepoint-to-`str` primitive `std.fmt` already relies on for `{c}`
@@ -44,7 +44,7 @@ intrinsic def rt_fmt_char_from_codepoint(cp: uint32) -> str
 #:   cp: the scalar value to encode.
 #: Returns:
 #:   the UTF-8 encoding of `cp` as a string.
-def encode_cp(cp: uint32) -> str:
+def encode_cp(cp: uint32) -> string:
     return rt_fmt_char_from_codepoint(cp)
 
 #: Decodes `s`'s UTF-8 bytes into a list of Unicode scalar values.
@@ -109,7 +109,7 @@ def lookup_one_to_one(keys: &slice[uint32], vals: &slice[uint32], cp: uint32) ->
 #:   entry.
 def lookup_one_to_many(keys: &slice[uint32], counts: &slice[uint8],
         cp0s: &slice[uint32], cp1s: &slice[uint32], cp2s: &slice[uint32],
-        cp3s: &slice[uint32], cp: uint32) -> option[str]:
+        cp3s: &slice[uint32], cp: uint32) -> option[string]:
     match binary_search(keys, cp):
         @none => @none
         @some(i) =>:
@@ -197,7 +197,7 @@ def is_final_sigma(codepoints: &slice[uint32], i: usize) -> bool:
 #:   cp: the scalar value to map.
 #: Returns:
 #:   the UTF-8 encoding of `cp`'s full uppercase mapping.
-def map_upper(cp: uint32) -> str:
+def map_upper(cp: uint32) -> string:
     match lookup_one_to_many(&UPPER_FULL_KEY[0..UPPER_FULL_LEN], &UPPER_FULL_COUNT[0..UPPER_FULL_LEN],
             &UPPER_FULL_CP0[0..UPPER_FULL_LEN], &UPPER_FULL_CP1[0..UPPER_FULL_LEN],
             &UPPER_FULL_CP2[0..UPPER_FULL_LEN], &UPPER_FULL_CP3[0..UPPER_FULL_LEN], cp):
@@ -214,7 +214,7 @@ def map_upper(cp: uint32) -> str:
 #:   cp: the scalar value to map.
 #: Returns:
 #:   the UTF-8 encoding of `cp`'s full lowercase mapping.
-def map_lower_simple(cp: uint32) -> str:
+def map_lower_simple(cp: uint32) -> string:
     match lookup_one_to_many(&LOWER_FULL_KEY[0..LOWER_FULL_LEN], &LOWER_FULL_COUNT[0..LOWER_FULL_LEN],
             &LOWER_FULL_CP0[0..LOWER_FULL_LEN], &LOWER_FULL_CP1[0..LOWER_FULL_LEN],
             &LOWER_FULL_CP2[0..LOWER_FULL_LEN], &LOWER_FULL_CP3[0..LOWER_FULL_LEN], cp):
@@ -234,10 +234,10 @@ static GREEK_SMALL_FINAL_SIGMA: uint32 = 0x3C2
 #:   s: the string to uppercase.
 #: Returns:
 #:   the full-uppercase form of `s`.
-pub def to_uppercase(s: str) -> str:
+pub def to_uppercase(s: str) -> string:
     let codepoints = decode_utf8(s)
     let n = codepoints.len()
-    var out = ""
+    var out = "".to_string()
     var i: usize = 0
     while i < n:
         out = out + map_upper(codepoints[i])
@@ -251,10 +251,10 @@ pub def to_uppercase(s: str) -> str:
 #:   s: the string to lowercase.
 #: Returns:
 #:   the full-lowercase form of `s`.
-pub def to_lowercase(s: str) -> str:
+pub def to_lowercase(s: str) -> string:
     let codepoints = decode_utf8(s)
     let n = codepoints.len()
-    var out = ""
+    var out = "".to_string()
     var i: usize = 0
     while i < n:
         let cp = codepoints[i]
@@ -272,10 +272,10 @@ pub def to_lowercase(s: str) -> str:
 #:   s: the string to fold.
 #: Returns:
 #:   the full case-folded form of `s`.
-pub def fold_case(s: str) -> str:
+pub def fold_case(s: str) -> string:
     let codepoints = decode_utf8(s)
     let n = codepoints.len()
-    var out = ""
+    var out = "".to_string()
     var i: usize = 0
     while i < n:
         let cp = codepoints[i]

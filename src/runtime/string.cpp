@@ -65,7 +65,7 @@ void cinder_rt_str_trim_into(void *result, const void *s, uint32_t mode) {
   namespace out = cinder::runtime::out;
   const auto trim =
       static_cast<cinder::runtime::trim_mode>(static_cast<uint8_t>(mode));
-  out::store_str(result, 0, cinder::runtime::str_trim(out::view_of(s), trim));
+  out::store_view(result, 0, cinder::runtime::str_trim(out::view_of(s), trim));
 }
 
 void cinder_rt_str_replace_into(void *result, const void *s, const void *from,

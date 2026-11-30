@@ -1,0 +1,11 @@
+module f2
+
+def count(s: str) -> usize:
+    return s.len()
+
+static def names() -> usize:
+    let s = "p{3}"
+    return count(s)
+
+def main() -> int32:
+    return int32(names())

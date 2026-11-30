@@ -1,0 +1,36 @@
+module codegen_stress.owned_string_through_question_and_error_payload
+
+# expect: 26
+# max-live-blocks: 0
+
+# `?` on a `result[string, E]` whose error owns a `string`: the success
+# value is a fresh `string` each pass, the error is moved out to the caller
+# and dropped there, and nothing leaks or is dropped twice on either path.
+
+type oops = { msg: string }
+
+def step(i: int32) -> result[string, oops]:
+    if i == 3:
+        return @err(oops { msg: "bad {i}" })
+    return @ok("ok{i}")
+
+def run(n: int32) -> result[usize, oops]:
+    var total: usize = 0
+    for i in 0..n:
+        let s = step(i)?
+        total = total + s.len()
+    return @ok(total)
+
+def main() -> int32:
+    var total: usize = 0
+    match run(3):
+        @ok(n) =>:
+            total = total + n
+        @err(e) =>:
+            total = total + 100
+    match run(5):
+        @ok(n) =>:
+            total = total + n
+        @err(e) =>:
+            total = total + e.msg.len() + 12
+    return int32(total)

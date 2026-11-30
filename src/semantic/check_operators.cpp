@@ -641,7 +641,10 @@ auto checker::infer_arithmetic(const ast::binary_expr &binary, type_id expected)
     lhs_settled = leaf_ctxt_.zonk(lhs_settled);
     rhs = leaf_ctxt_.zonk(rhs);
   }
-  const auto lhs_final = lhs_settled;
+  // A `string` operand is the `str` it lends: `str`'s `add` joins them.
+  const auto lhs_final = session_.types_.is_owned_string(lhs_settled)
+                             ? session_.types_.builtin("str")
+                             : lhs_settled;
   const auto op_name = ast::binary_op_name(binary.op);
   if (binary.lhs != nullptr && !require_explicit_deref(*binary.lhs, raw_lhs)) {
     return k_error_type;
@@ -731,10 +734,15 @@ auto checker::infer_comparison(const ast::binary_expr &binary, bool is_equality)
   const auto raw_lhs = binary.lhs != nullptr
                            ? infer_expr(*binary.lhs, k_unknown_type)
                            : k_unknown_type;
-  auto lhs = base_shape(raw_lhs);
+  // A `string` compares as the `str` it lends (ch. 7).
+  const auto as_view = [this](type_id t) -> type_id {
+    return session_.types_.is_owned_string(t) ? session_.types_.builtin("str")
+                                              : t;
+  };
+  auto lhs = as_view(base_shape(raw_lhs));
   const auto raw_rhs =
       binary.rhs != nullptr ? infer_expr(*binary.rhs, lhs) : k_unknown_type;
-  auto rhs = base_shape(raw_rhs);
+  auto rhs = as_view(base_shape(raw_rhs));
   // The operands are one type (`i == 7` says `7` is whatever `i` is), so
   // their leaves are tied now. A later use that solves `i` then solves the
   // literal too, instead of leaving it at its `int32` default.

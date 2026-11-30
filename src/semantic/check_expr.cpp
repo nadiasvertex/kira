@@ -825,8 +825,14 @@ auto checker::check_if_branch_header(const ast::if_branch &branch) -> void {
 }
 
 /// Joins branch value types, diagnosing genuinely conflicting branches.
+auto checker::branch_produces_value(type_id found) const -> bool {
+  return !session_.types_.is_unknown(found) &&
+         session_.types_.entry(found).name != "never";
+}
+
 auto checker::join_branch_type(type_id current, type_id found, source_span span,
-                               std::string_view construct) -> type_id {
+                               std::string_view construct,
+                               bool current_from_branch) -> type_id {
   // `never` is the bottom: a branch that jumps away contributes nothing,
   // whichever position it is in.
   if (session_.types_.entry(found).name == "never") {
@@ -848,6 +854,27 @@ auto checker::join_branch_type(type_id current, type_id found, source_span span,
     return found;
   }
   if (session_.types_.is_unknown(found)) {
+    return current;
+  }
+  // A `str` lends nothing that a `string` branch could own, and a `string`
+  // lent as a `str` would be dropped when its branch ends, so the branches
+  // must agree (ch. 7). Against an expected `str` alone, a `string` branch
+  // makes the whole value a `string`, lent as one after the construct.
+  const auto &types = session_.types_;
+  if (!current_from_branch && types.is_str(current) &&
+      types.is_owned_string(found)) {
+    return found;
+  }
+  if ((types.is_owned_string(current) && types.is_str(found)) ||
+      (types.is_str(current) && types.is_owned_string(found))) {
+    error_with_help(
+        span,
+        std::format("{} branches have mismatched types: `{}` vs `{}`",
+                    construct, types.display(current), types.display(found)),
+        std::format("this branch produces `{}`", types.display(found)),
+        "A `str` borrows text and a `string` owns it, so every branch must "
+        "produce the same one. Make a `string` from a `str` with "
+        "`.to_string()`.");
     return current;
   }
   if (!session_.types_.compatible(current, found) &&
@@ -874,6 +901,7 @@ auto checker::join_branch_type(type_id current, type_id found, source_span span,
 auto checker::infer_if_expr(const ast::if_expr &expr, type_id expected)
     -> type_id {
   auto result = expected;
+  auto from_branch = false;
   for (const auto &branch : expr.branches) {
     push_scope();
     check_if_branch_header(branch);
@@ -898,7 +926,8 @@ auto checker::infer_if_expr(const ast::if_expr &expr, type_id expected)
                          branch.body.empty() || branch.body.back() == nullptr
                              ? branch.span
                              : branch.body.back()->span,
-                         "`if`");
+                         "`if`", from_branch);
+    from_branch = from_branch || branch_produces_value(branch_type);
   }
   if (!expr.else_body.empty()) {
     // Reaching the `else` means every branch condition was false.
@@ -911,7 +940,7 @@ auto checker::infer_if_expr(const ast::if_expr &expr, type_id expected)
                               expr.else_body.back() != nullptr
                                   ? expr.else_body.back()->span
                                   : expr.span,
-                              "`if`");
+                              "`if`", from_branch);
   }
   return result;
 }
@@ -2606,6 +2635,10 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
           });
     }
   }
+  // A `string` formats as the `str` it lends.
+  if (session_.types_.is_owned_string(strip_refs(value_type))) {
+    value_type = session_.types_.builtin("str");
+  }
   const char type_char = (seg.has_spec && seg.spec.type_char.has_value())
                              ? *seg.spec.type_char
                              : '\0';
@@ -2925,7 +2958,8 @@ auto checker::check_interpolated_string(
     finish_interp_segment(seg, value_type);
   }
 
-  return session_.types_.builtin("str");
+  // The text is built at run time, so it is owned (ch. 7).
+  return owned_string_type();
 }
 
 /// Types an array literal, either the explicit-list form `[a, b, c]` or

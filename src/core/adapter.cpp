@@ -84,15 +84,23 @@ struct module_plan {
 /// Enumerates the functions of each module, its synthesized items, its inline
 /// submodules and the functor instances, under the names and owner modules
 /// HIR knows them by.
+///
+/// With `compile_time`, it enumerates only the module-level `static def`s
+/// and their instances instead: the functions that run on the compile-time
+/// VM, which the ownership check reads but run-time lowering never sees.
 class module_planner {
 public:
-  explicit module_planner(const semantic::checked_types &checked)
-      : checked_(checked) {}
+  module_planner(const semantic::checked_types &checked, bool compile_time)
+      : checked_(checked), compile_time_(compile_time) {}
 
   auto plan_items(const std::vector<ast::ptr<ast::node>> &items,
                   module_plan &plan) const -> void {
     auto &out = plan.functions;
     auto &statics = plan.statics;
+    if (compile_time_) {
+      plan_compile_time_items(items, plan);
+      return;
+    }
     for (const auto &item : items) {
       if (item == nullptr) {
         continue;
@@ -145,6 +153,16 @@ public:
   auto plan_synthesized(const std::string &module_name,
                         module_plan &plan) const -> void {
     auto &out = plan.functions;
+    if (compile_time_) {
+      // The instances of a generic `static def`, each run on its own.
+      for (const auto &instance : checked_.lowering.const_generic_instances) {
+        if (instance.owner_module == module_name && instance.decl != nullptr &&
+            checked_.lowering.comptime_only_functions.contains(instance.decl)) {
+          out.push_back({.decl = instance.decl, .name = instance.decl->name});
+        }
+      }
+      return;
+    }
     for (const auto &method : checked_.lowering.synthesized_trait_defaults) {
       if (method.owner_module == module_name && method.decl != nullptr) {
         // A generic impl's copy is a template over the impl's parameters,
@@ -174,6 +192,28 @@ public:
   }
 
 private:
+  /// The module-level `static def`s of `items`: a generic one as its
+  /// template, which is checked once like any other.
+  auto plan_compile_time_items(const std::vector<ast::ptr<ast::node>> &items,
+                               module_plan &plan) const -> void {
+    for (const auto &item : items) {
+      if (item == nullptr || item->kind != ast::node_kind::func_decl) {
+        continue;
+      }
+      const auto &decl = ast::cast<const ast::func_decl>(*item);
+      if (!decl.modifiers.is_static || decl.modifiers.is_intrinsic ||
+          decl.name.empty() ||
+          !checked_.lowering.comptime_only_functions.contains(&decl)) {
+        continue;
+      }
+      plan.functions.push_back(
+          {.decl = &decl,
+           .name = decl.name,
+           .generic = is_generic_template(decl) ? template_kind::declared
+                                                : template_kind::none});
+    }
+  }
+
   /// The methods of an `impl`/`extend` block named `target`. A block with
   /// type parameters makes every method a template.
   auto plan_block(const std::vector<ast::ptr<ast::node>> &items,
@@ -230,14 +270,17 @@ private:
   }
 
   const semantic::checked_types &checked_;
+  bool compile_time_ = false;
 };
 
 class program_adapter {
 public:
   program_adapter(semantic::checked_types &checked,
-                  semantic::program_index index, bool contract_checks)
-      : checked_(checked), planner_(checked), index_(std::move(index)),
-        contract_checks_(contract_checks),
+                  semantic::program_index index, bool contract_checks,
+                  bool compile_time = false)
+      : checked_(checked), planner_(checked, compile_time),
+        index_(std::move(index)), contract_checks_(contract_checks),
+        compile_time_(compile_time),
         lookup_([this](std::string_view module,
                        std::string_view name) -> const ast::func_decl * {
           const auto &table = functions_of(std::string(module));
@@ -387,7 +430,7 @@ public:
           checked_, lookup_, templates_, *planned.decl, planned.name,
           built->name, std::move(params),
           adapt_options{.contract_checks = contract_checks_,
-                        .compile_time = false});
+                        .compile_time = compile_time_});
       if (!function.has_value()) {
         report(built->name, planned.name, function.error(), in_template);
         continue;
@@ -496,6 +539,8 @@ private:
   module_planner planner_;
   semantic::program_index index_;
   bool contract_checks_ = true;
+  /// Builds the compile-time functions (`module_planner`'s `compile_time`).
+  bool compile_time_ = false;
   std::unordered_map<std::string, function_table> function_tables_;
   function_lookup lookup_;
   std::vector<module_plan> plans_;
@@ -524,7 +569,29 @@ auto adapt_program(std::span<const semantic::parsed_module> inputs,
   }
   adapter.plan_functors();
   adapter.build_all();
-  return adapter.take();
+  auto result = adapter.take();
+  // The module-level `static def`s, which only the compile-time VM runs, are
+  // built as well, so the ownership check holds them to the same rules as
+  // run-time code. Lowering never reads them. One that cannot be built
+  // cannot have run at compile time either, so its gap is not reported.
+  auto compile_time = program_adapter(
+      checked,
+      semantic::build_program_index(std::vector<semantic::parsed_module>(
+          inputs.begin(), inputs.end())),
+      options.contract_checks, /*compile_time=*/true);
+  for (const auto &input : inputs) {
+    if (input.ast_file == nullptr ||
+        (static_cast<size_t>(input.file_id) < file_has_errors.size() &&
+         file_has_errors[input.file_id])) {
+      continue;
+    }
+    compile_time.plan_file(input);
+  }
+  compile_time.build_all();
+  auto built = compile_time.take();
+  result.compile_time_modules = std::move(built.modules);
+  result.compile_time_gaps = std::move(built.gaps);
+  return result;
 }
 
 namespace {

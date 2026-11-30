@@ -37,7 +37,7 @@ impl[T: copy] into_iterator[T] for trio[T]:
 def main() -> unit:
     let t = trio[int32] { a: 10, b: 20, c: 30 }
     var total = 0
-    var order = ""
+    var order = "".to_string()
     for x in t:
         total = total + x
         order = "{order}{x}."

@@ -14,6 +14,73 @@ module std.string
 use std.unicode.to_uppercase
 use std.unicode.to_lowercase
 use std.unicode.fold_case
+use std.mem.{alloc, free as mem_free, copy}
+
+#: An owned UTF-8 string: the bytes a formatted or computed piece of text
+#: lives in. `str` is its view, the way `slice[T]` is the view of a
+#: `list[T]`. A `string` lends a `str` wherever one is expected, and the
+#: view keeps the `string` borrowed while it lives. Dropping a `string`
+#: frees its bytes.
+#:
+#: The block at `data` holds exactly `len` bytes (null when `len` is 0),
+#: so the runtime's text-producing intrinsics build one in the same
+#: `{len, data}` bytes a `str` has.
+pub type string = {
+    #: Number of bytes.
+    len: usize,
+    #: The bytes, or null when `len` is 0.
+    data: *mut byte,
+}
+
+extend string:
+    #: A `str` view of the bytes, borrowing this string.
+    pub machine def as_str(self) -> str:
+        return str_from_raw_parts(self.data, self.len)
+
+    #: The number of bytes (not scalars).
+    pub def len(self) -> usize:
+        return self.len
+
+    #: A pointer to the first byte (null when empty).
+    pub machine def as_ptr(self) -> *byte:
+        return self.data
+
+    #: The bytes as a read-only view, borrowing this string.
+    pub machine def as_bytes(self) -> slice[byte]:
+        return slice_from_raw_parts(self.data, self.len)
+
+    #: Whether the string has no bytes.
+    pub def is_empty(self) -> bool:
+        return self.len == 0
+
+    #: A second string with a copy of the same bytes.
+    pub def clone(self) -> string:
+        return self.as_str().to_string()
+
+impl drop for string:
+    #: Frees the bytes.
+    machine def drop(mut self) -> unit:
+        mem_free(self.data, self.len)
+
+impl eq for string:
+    def eq(self, other: &string) -> bool:
+        return rt_str_eq(self.as_str(), other.as_str())
+
+impl ord for string:
+    def cmp(self, other: &string) -> ordering:
+        return self.as_str().cmp(other.as_str())
+
+impl hash for string:
+    def hash(self) -> uint64:
+        return self.as_str().hash()
+
+impl show for string:
+    def show(self) -> string:
+        return self.clone()
+
+impl debug for string:
+    def debug(self) -> string:
+        return "{self.as_str():?}"
 
 #: Result of a substring search. pos is meaningful only when found is true.
 type find_result = { found: bool, pos: usize }
@@ -25,9 +92,9 @@ intrinsic def rt_str_eq(a: str, b: str) -> bool
 intrinsic def rt_str_cmp(a: str, b: str) -> int32
 intrinsic def rt_str_find(haystack: str, needle: str, from: usize) -> find_result
 intrinsic def rt_str_rfind(haystack: str, needle: str) -> find_result
-intrinsic def rt_str_reverse(s: str) -> str
+intrinsic def rt_str_reverse(s: str) -> string
 intrinsic def rt_str_trim(s: str, mode: uint8) -> str
-intrinsic def rt_str_replace(s: str, from: str, to: str) -> str
+intrinsic def rt_str_replace(s: str, from: str, to: str) -> string
 
 #: Layer 2: public API (thin composition over the intrinsics)
 extend str:
@@ -36,6 +103,15 @@ extend str:
     #:   true if the string is empty, false otherwise.
     pub def is_empty(self) -> bool:
         return self.len() == 0
+
+    #: An owned copy of these bytes.
+    #: Returns:
+    #:   a new `string` holding the same text.
+    pub machine def to_string(self) -> string:
+        let n = self.len()
+        let out = alloc[byte](n)
+        copy(out, self.as_ptr(), n)
+        return string { len: n, data: out }
 
     #: Performs byte-for-byte equality comparison. Use this instead of ==, which
     #: has no str codegen yet.
@@ -146,7 +222,7 @@ extend str:
     #: Creates a new string with the Unicode scalars in reverse order.
     #: Returns:
     #:   a new string with characters in reverse order.
-    pub def reversed(self) -> str:
+    pub def reversed(self) -> string:
         return rt_str_reverse(self)
 
     #: Converts the string to uppercase using the Unicode default full
@@ -154,7 +230,7 @@ extend str:
     #: default multi-code-point expansions (e.g. sharp s -> "SS").
     #: Returns:
     #:   a new string in uppercase.
-    pub def to_uppercase(self) -> str:
+    pub def to_uppercase(self) -> string:
         return to_uppercase(self)
 
     #: Converts the string to lowercase using the Unicode default full
@@ -162,7 +238,7 @@ extend str:
     #: Final_Sigma context rule.
     #: Returns:
     #:   a new string in lowercase.
-    pub def to_lowercase(self) -> str:
+    pub def to_lowercase(self) -> string:
         return to_lowercase(self)
 
     #: Applies Unicode full case folding (`std.unicode.fold_case`), for
@@ -170,7 +246,7 @@ extend str:
     #: display the way `to_lowercase` is.
     #: Returns:
     #:   a new string with case differences normalized away.
-    pub def fold_case(self) -> str:
+    pub def fold_case(self) -> string:
         return fold_case(self)
 
     #: Checks whether two strings are equal under Unicode caseless
@@ -190,7 +266,7 @@ extend str:
     #:   to: the replacement substring.
     #: Returns:
     #:   a new string with replacements applied.
-    pub def replace(self, from: str, to: str) -> str:
+    pub def replace(self, from: str, to: str) -> string:
         return rt_str_replace(self, from, to)
 
     #: Splits the string on occurrences of sep. Each piece is a zero-copy sub-slice.
@@ -216,7 +292,7 @@ extend str:
             pieces.push(self[start .. r.pos])
             start = r.pos + sep.len()
 
-intrinsic def rt_str_concat(a: str, b: str) -> str
+intrinsic def rt_str_concat(a: str, b: str) -> string
 
 #: Concatenates `a` and `b`, returning a string containing both.
 #: Args:
@@ -225,6 +301,6 @@ intrinsic def rt_str_concat(a: str, b: str) -> str
 #: Returns:
 #:   a new string containing the contents of both.
 impl add for str:
-    type output = str
-    def add(self, other: str) -> str:
+    type output = string
+    def add(self, other: str) -> string:
         return rt_str_concat(self, other)

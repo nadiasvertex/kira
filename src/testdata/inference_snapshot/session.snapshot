@@ -1,7 +1,7 @@
 # inference snapshot
-# 3058 interned types
+# 3073 interned types
 
-## node_types (34484)
+## node_types (34638)
 003_collections_lambdas.cn:3:14 [named_type] unit
 003_collections_lambdas.cn:4:9 [binding_pat] list[int32]
 003_collections_lambdas.cn:4:19 [array] list[int32]
@@ -43,7 +43,7 @@
 003_collections_lambdas.cn:17:18 [literal] int32
 003_collections_lambdas.cn:18:5 [ident] fn(str) -> unit
 003_collections_lambdas.cn:18:5 [call] unit
-003_collections_lambdas.cn:18:13 [interp_string] str
+003_collections_lambdas.cn:18:13 [interp_string] string
 003_collections_lambdas.cn:18:15 [ident] int32
 027_dependent_and_refinement_types.cn:14:23 [binding_pat] vec[T, n + 1]
 027_dependent_and_refinement_types.cn:14:23 [binding_pat] vec[int32, 7]
@@ -2632,9 +2632,9 @@
 110_instances_by_substitution.cn:60:12 [ident] T
 110_instances_by_substitution.cn:60:12 [ident] int32
 110_instances_by_substitution.cn:60:12 [ident] money
-110_instances_by_substitution.cn:60:13 [interp_string] str
+110_instances_by_substitution.cn:60:13 [interp_string] string
 110_instances_by_substitution.cn:63:45 [binding_pat] &money
-110_instances_by_substitution.cn:63:54 [named_type] str
+110_instances_by_substitution.cn:63:54 [named_type] string
 110_instances_by_substitution.cn:64:16 [binding_pat] &list[T]
 110_instances_by_substitution.cn:64:16 [binding_pat] &list[int32]
 110_instances_by_substitution.cn:64:16 [binding_pat] &list[money]
@@ -2912,14 +2912,14 @@
 110_instances_by_substitution.cn:111:15 [binding_pat] int32
 110_instances_by_substitution.cn:111:15 [binding_pat] int64
 110_instances_by_substitution.cn:111:15 [binding_pat] money
-110_instances_by_substitution.cn:111:24 [named_type] str
-110_instances_by_substitution.cn:111:24 [named_type] str
-110_instances_by_substitution.cn:111:24 [named_type] str
-110_instances_by_substitution.cn:111:24 [named_type] str
-110_instances_by_substitution.cn:112:12 [interp_string] str
-110_instances_by_substitution.cn:112:12 [interp_string] str
-110_instances_by_substitution.cn:112:12 [interp_string] str
-110_instances_by_substitution.cn:112:12 [interp_string] str
+110_instances_by_substitution.cn:111:24 [named_type] string
+110_instances_by_substitution.cn:111:24 [named_type] string
+110_instances_by_substitution.cn:111:24 [named_type] string
+110_instances_by_substitution.cn:111:24 [named_type] string
+110_instances_by_substitution.cn:112:12 [interp_string] string
+110_instances_by_substitution.cn:112:12 [interp_string] string
+110_instances_by_substitution.cn:112:12 [interp_string] string
+110_instances_by_substitution.cn:112:12 [interp_string] string
 110_instances_by_substitution.cn:112:15 [ident] T
 110_instances_by_substitution.cn:112:15 [ident] int32
 110_instances_by_substitution.cn:112:15 [ident] int64
@@ -2976,7 +2976,7 @@
 110_instances_by_substitution.cn:121:44 [struct_literal] money
 110_instances_by_substitution.cn:121:59 [literal] int64
 110_instances_by_substitution.cn:122:5 [ident] int32
-110_instances_by_substitution.cn:122:7 [binary] bool
+110_instances_by_substitution.cn:122:10 [binary] bool
 110_instances_by_substitution.cn:122:13 [ident] int32
 110_instances_by_substitution.cn:122:13 [binary] int32
 110_instances_by_substitution.cn:122:21 [ident] fn(option[int32], int32) -> int32
@@ -2984,10 +2984,10 @@
 110_instances_by_substitution.cn:122:28 [ident] fn(option[int32], fn(int32) -> int32) -> option[int32]
 110_instances_by_substitution.cn:122:28 [call] option[int32]
 110_instances_by_substitution.cn:122:33 [call] option[int32]
-110_instances_by_substitution.cn:122:38 [field] int64
 110_instances_by_substitution.cn:122:39 [literal] int32
+110_instances_by_substitution.cn:122:41 [field] int64
 110_instances_by_substitution.cn:122:44 [lambda] fn(int32) -> int32
-110_instances_by_substitution.cn:122:49 [ident] &money
+110_instances_by_substitution.cn:122:52 [ident] &money
 110_instances_by_substitution.cn:122:58 [ident] int32
 110_instances_by_substitution.cn:122:58 [binary] int32
 110_instances_by_substitution.cn:122:62 [literal] int32
@@ -2995,11 +2995,11 @@
 110_instances_by_substitution.cn:123:5 [ident] int32
 110_instances_by_substitution.cn:123:13 [ident] int32
 110_instances_by_substitution.cn:123:13 [binary] int32
-110_instances_by_substitution.cn:123:14 [field] int64
+110_instances_by_substitution.cn:123:17 [field] int64
 110_instances_by_substitution.cn:123:21 [call] int32
-110_instances_by_substitution.cn:123:25 [ident] &money
 110_instances_by_substitution.cn:123:27 [ident] fn(option[int64], int64) -> int64
 110_instances_by_substitution.cn:123:27 [call] int64
+110_instances_by_substitution.cn:123:28 [ident] &money
 110_instances_by_substitution.cn:123:34 [ident] fn(option[int64], fn(int64) -> int64) -> option[int64]
 110_instances_by_substitution.cn:123:34 [call] option[int64]
 110_instances_by_substitution.cn:123:39 [call] option[int64]
@@ -3031,12 +3031,12 @@
 110_instances_by_substitution.cn:125:47 [literal] usize
 110_instances_by_substitution.cn:126:9 [binding_pat] bag[int32]
 110_instances_by_substitution.cn:126:13 [struct_literal] bag[int32]
-110_instances_by_substitution.cn:126:20 [binding_pat] &money
-110_instances_by_substitution.cn:126:26 [binding_pat] &money
+110_instances_by_substitution.cn:126:23 [binding_pat] &money
+110_instances_by_substitution.cn:126:29 [binding_pat] &money
 110_instances_by_substitution.cn:126:33 [literal] int32
-110_instances_by_substitution.cn:126:43 [named_type] bool
 110_instances_by_substitution.cn:126:43 [array] list[int32]
 110_instances_by_substitution.cn:126:44 [literal] int32
+110_instances_by_substitution.cn:126:46 [named_type] bool
 110_instances_by_substitution.cn:126:47 [literal] int32
 110_instances_by_substitution.cn:126:50 [literal] int32
 110_instances_by_substitution.cn:127:9 [binding_pat] bag[int64]
@@ -3097,18 +3097,18 @@
 110_instances_by_substitution.cn:132:38 [literal] usize
 110_instances_by_substitution.cn:133:5 [ident] fn(str) -> unit
 110_instances_by_substitution.cn:133:5 [call] unit
-110_instances_by_substitution.cn:133:13 [ident] fn(int32) -> str
-110_instances_by_substitution.cn:133:13 [call] str
+110_instances_by_substitution.cn:133:13 [ident] fn(int32) -> string
+110_instances_by_substitution.cn:133:13 [call] string
 110_instances_by_substitution.cn:133:20 [literal] int32
 110_instances_by_substitution.cn:134:5 [ident] fn(str) -> unit
 110_instances_by_substitution.cn:134:5 [call] unit
-110_instances_by_substitution.cn:134:13 [ident] fn(money) -> str
-110_instances_by_substitution.cn:134:13 [call] str
+110_instances_by_substitution.cn:134:13 [ident] fn(money) -> string
+110_instances_by_substitution.cn:134:13 [call] string
 110_instances_by_substitution.cn:134:20 [struct_literal] money
 110_instances_by_substitution.cn:134:35 [literal] int64
-110_instances_by_substitution.cn:135:9 [binding_pat] str
-110_instances_by_substitution.cn:135:16 [ident] fn(int64) -> str
-110_instances_by_substitution.cn:135:16 [call] str
+110_instances_by_substitution.cn:135:9 [binding_pat] string
+110_instances_by_substitution.cn:135:16 [ident] fn(int64) -> string
+110_instances_by_substitution.cn:135:16 [call] string
 110_instances_by_substitution.cn:135:23 [call] int64
 110_instances_by_substitution.cn:135:29 [unary] int64
 110_instances_by_substitution.cn:135:30 [literal] int64
@@ -3116,7 +3116,8 @@
 110_instances_by_substitution.cn:136:13 [ident] int32
 110_instances_by_substitution.cn:136:13 [binary] int32
 110_instances_by_substitution.cn:136:21 [call] int32
-110_instances_by_substitution.cn:136:27 [ident] str
+110_instances_by_substitution.cn:136:27 [ident] string
+110_instances_by_substitution.cn:136:27 [field] fn(_) -> usize
 110_instances_by_substitution.cn:136:27 [call] usize
 110_instances_by_substitution.cn:137:12 [ident] int32
 111_method_on_literal_waits.cn:15:15 [binding_pat] int64
@@ -6699,333 +6700,339 @@ std/deriving.cn:153:36 [call] expr
 std/deriving.cn:153:47 [literal] str
 std/deriving.cn:154:16 [binding_pat] variant_info
 std/deriving.cn:154:21 [call] list[variant_info]
-std/deriving.cn:155:9 [var_stmt] expr
-std/deriving.cn:155:30 [call] expr
-std/deriving.cn:155:39 [module_path] str
-std/deriving.cn:156:12 [module_path] int32
-std/deriving.cn:156:12 [binary] bool
-std/deriving.cn:156:30 [literal] int32
-std/deriving.cn:157:13 [ident] expr
-std/deriving.cn:157:24 [call] expr
-std/deriving.cn:157:43 [ident] expr
-std/deriving.cn:157:53 [call] expr
-std/deriving.cn:157:62 [literal] str
-std/deriving.cn:158:24 [binding_pat] int32
-std/deriving.cn:158:29 [literal] int32
-std/deriving.cn:158:29 [binary] range[int32]
-std/deriving.cn:158:32 [module_path] int32
-std/deriving.cn:159:20 [ident] int32
-std/deriving.cn:159:20 [binary] bool
-std/deriving.cn:159:24 [literal] int32
-std/deriving.cn:160:21 [ident] expr
-std/deriving.cn:160:32 [call] expr
-std/deriving.cn:160:51 [ident] expr
-std/deriving.cn:160:61 [call] expr
-std/deriving.cn:160:70 [literal] str
-std/deriving.cn:161:17 [ident] expr
-std/deriving.cn:161:28 [call] expr
-std/deriving.cn:161:47 [ident] expr
-std/deriving.cn:161:57 [call] expr
-std/deriving.cn:161:68 [interp_string] str
-std/deriving.cn:161:71 [ident] int32
-std/deriving.cn:162:13 [ident] expr
-std/deriving.cn:162:24 [call] expr
-std/deriving.cn:162:43 [ident] expr
-std/deriving.cn:162:53 [call] expr
-std/deriving.cn:162:62 [literal] str
-std/deriving.cn:163:9 [ident] expr
-std/deriving.cn:163:16 [call] expr
-std/deriving.cn:164:13 [ident] expr
-std/deriving.cn:164:19 [call] expr
-std/deriving.cn:164:37 [module_path] str
-std/deriving.cn:164:45 [module_path] int32
-std/deriving.cn:164:62 [literal] str
-std/deriving.cn:164:68 [ident] expr
-std/deriving.cn:165:12 [quote] def_expr
-std/deriving.cn:165:30 [call] expr
-std/deriving.cn:165:41 [call] str
-std/deriving.cn:167:21 [ident] expr
-std/deriving.cn:176:37 [quote_type] def_expr
-std/deriving.cn:177:5 [var_stmt] expr
-std/deriving.cn:177:22 [call] expr
-std/deriving.cn:177:36 [call] expr
-std/deriving.cn:177:47 [literal] str
-std/deriving.cn:178:16 [binding_pat] variant_info
-std/deriving.cn:178:21 [call] list[variant_info]
-std/deriving.cn:179:9 [var_stmt] expr
-std/deriving.cn:179:30 [call] expr
-std/deriving.cn:179:39 [module_path] str
-std/deriving.cn:180:12 [module_path] int32
-std/deriving.cn:180:12 [binary] bool
-std/deriving.cn:180:30 [literal] int32
-std/deriving.cn:181:13 [ident] expr
-std/deriving.cn:181:24 [call] expr
-std/deriving.cn:181:43 [ident] expr
-std/deriving.cn:181:53 [call] expr
-std/deriving.cn:181:62 [literal] str
-std/deriving.cn:182:24 [binding_pat] int32
-std/deriving.cn:182:29 [literal] int32
-std/deriving.cn:182:29 [binary] range[int32]
-std/deriving.cn:182:32 [module_path] int32
-std/deriving.cn:183:20 [ident] int32
-std/deriving.cn:183:20 [binary] bool
-std/deriving.cn:183:24 [literal] int32
-std/deriving.cn:184:21 [ident] expr
-std/deriving.cn:184:32 [call] expr
-std/deriving.cn:184:51 [ident] expr
-std/deriving.cn:184:61 [call] expr
-std/deriving.cn:184:70 [literal] str
-std/deriving.cn:185:17 [ident] expr
-std/deriving.cn:185:28 [call] expr
+std/deriving.cn:156:9 [var_stmt] expr
+std/deriving.cn:156:30 [call] expr
+std/deriving.cn:156:49 [call] expr
+std/deriving.cn:156:58 [module_path] str
+std/deriving.cn:156:67 [call] expr
+std/deriving.cn:156:76 [literal] str
+std/deriving.cn:157:12 [module_path] int32
+std/deriving.cn:157:12 [binary] bool
+std/deriving.cn:157:30 [literal] int32
+std/deriving.cn:158:13 [ident] expr
+std/deriving.cn:158:24 [call] expr
+std/deriving.cn:158:43 [ident] expr
+std/deriving.cn:158:53 [call] expr
+std/deriving.cn:158:62 [literal] str
+std/deriving.cn:159:24 [binding_pat] int32
+std/deriving.cn:159:29 [literal] int32
+std/deriving.cn:159:29 [binary] range[int32]
+std/deriving.cn:159:32 [module_path] int32
+std/deriving.cn:160:20 [ident] int32
+std/deriving.cn:160:20 [binary] bool
+std/deriving.cn:160:24 [literal] int32
+std/deriving.cn:161:21 [ident] expr
+std/deriving.cn:161:32 [call] expr
+std/deriving.cn:161:51 [ident] expr
+std/deriving.cn:161:61 [call] expr
+std/deriving.cn:161:70 [literal] str
+std/deriving.cn:162:17 [ident] expr
+std/deriving.cn:162:28 [call] expr
+std/deriving.cn:162:47 [ident] expr
+std/deriving.cn:162:57 [call] expr
+std/deriving.cn:162:68 [interp_string] string
+std/deriving.cn:162:71 [ident] int32
+std/deriving.cn:163:13 [ident] expr
+std/deriving.cn:163:24 [call] expr
+std/deriving.cn:163:43 [ident] expr
+std/deriving.cn:163:53 [call] expr
+std/deriving.cn:163:62 [literal] str
+std/deriving.cn:164:9 [ident] expr
+std/deriving.cn:164:16 [call] expr
+std/deriving.cn:165:13 [ident] expr
+std/deriving.cn:165:19 [call] expr
+std/deriving.cn:165:37 [module_path] str
+std/deriving.cn:165:45 [module_path] int32
+std/deriving.cn:165:62 [literal] str
+std/deriving.cn:165:68 [ident] expr
+std/deriving.cn:166:12 [quote] def_expr
+std/deriving.cn:166:30 [call] expr
+std/deriving.cn:166:41 [call] str
+std/deriving.cn:168:21 [ident] expr
+std/deriving.cn:177:37 [quote_type] def_expr
+std/deriving.cn:178:5 [var_stmt] expr
+std/deriving.cn:178:22 [call] expr
+std/deriving.cn:178:36 [call] expr
+std/deriving.cn:178:47 [literal] str
+std/deriving.cn:179:16 [binding_pat] variant_info
+std/deriving.cn:179:21 [call] list[variant_info]
+std/deriving.cn:181:9 [var_stmt] expr
+std/deriving.cn:181:30 [call] expr
+std/deriving.cn:181:49 [call] expr
+std/deriving.cn:181:58 [module_path] str
+std/deriving.cn:181:67 [call] expr
+std/deriving.cn:181:76 [literal] str
+std/deriving.cn:182:12 [module_path] int32
+std/deriving.cn:182:12 [binary] bool
+std/deriving.cn:182:30 [literal] int32
+std/deriving.cn:183:13 [ident] expr
+std/deriving.cn:183:24 [call] expr
+std/deriving.cn:183:43 [ident] expr
+std/deriving.cn:183:53 [call] expr
+std/deriving.cn:183:62 [literal] str
+std/deriving.cn:184:24 [binding_pat] int32
+std/deriving.cn:184:29 [literal] int32
+std/deriving.cn:184:29 [binary] range[int32]
+std/deriving.cn:184:32 [module_path] int32
+std/deriving.cn:185:20 [ident] int32
+std/deriving.cn:185:20 [binary] bool
+std/deriving.cn:185:24 [literal] int32
 std/deriving.cn:186:21 [ident] expr
-std/deriving.cn:186:31 [call] expr
-std/deriving.cn:186:42 [call] expr
-std/deriving.cn:186:53 [interp_string] str
-std/deriving.cn:186:56 [ident] int32
-std/deriving.cn:187:13 [ident] expr
-std/deriving.cn:187:24 [call] expr
-std/deriving.cn:187:43 [ident] expr
-std/deriving.cn:187:53 [call] expr
-std/deriving.cn:187:62 [literal] str
-std/deriving.cn:188:9 [ident] expr
-std/deriving.cn:188:16 [call] expr
+std/deriving.cn:186:32 [call] expr
+std/deriving.cn:186:51 [ident] expr
+std/deriving.cn:186:61 [call] expr
+std/deriving.cn:186:70 [literal] str
+std/deriving.cn:187:17 [ident] expr
+std/deriving.cn:187:28 [call] expr
+std/deriving.cn:188:21 [ident] expr
+std/deriving.cn:188:31 [call] expr
+std/deriving.cn:188:42 [call] expr
+std/deriving.cn:188:53 [interp_string] string
+std/deriving.cn:188:56 [ident] int32
 std/deriving.cn:189:13 [ident] expr
-std/deriving.cn:189:19 [call] expr
-std/deriving.cn:189:37 [module_path] str
-std/deriving.cn:189:45 [module_path] int32
+std/deriving.cn:189:24 [call] expr
+std/deriving.cn:189:43 [ident] expr
+std/deriving.cn:189:53 [call] expr
 std/deriving.cn:189:62 [literal] str
-std/deriving.cn:189:68 [ident] expr
-std/deriving.cn:190:12 [quote] def_expr
-std/deriving.cn:190:31 [call] expr
-std/deriving.cn:190:42 [call] str
-std/deriving.cn:192:21 [ident] expr
-std/deriving.cn:206:34 [quote_type] def_expr
-std/deriving.cn:207:5 [var_stmt] expr
-std/deriving.cn:207:22 [call] expr
-std/deriving.cn:207:36 [call] expr
-std/deriving.cn:207:47 [literal] str
-std/deriving.cn:208:16 [binding_pat] variant_info
-std/deriving.cn:208:21 [call] list[variant_info]
-std/deriving.cn:209:9 [var_stmt] expr
-std/deriving.cn:209:27 [call] expr
-std/deriving.cn:209:41 [call] expr
-std/deriving.cn:209:52 [literal] str
-std/deriving.cn:210:20 [binding_pat] variant_info
-std/deriving.cn:210:25 [call] list[variant_info]
-std/deriving.cn:211:13 [var_stmt] expr
-std/deriving.cn:211:34 [call] expr
-std/deriving.cn:211:43 [literal] bool
-std/deriving.cn:212:16 [module_path] str
-std/deriving.cn:212:16 [binary] bool
-std/deriving.cn:212:26 [module_path] str
-std/deriving.cn:213:17 [ident] expr
-std/deriving.cn:213:28 [call] expr
-std/deriving.cn:213:37 [literal] bool
-std/deriving.cn:214:28 [binding_pat] int32
-std/deriving.cn:214:33 [literal] int32
-std/deriving.cn:214:33 [binary] range[int32]
-std/deriving.cn:214:36 [module_path] int32
-std/deriving.cn:215:25 [binding_pat] expr
-std/deriving.cn:215:42 [call] expr
-std/deriving.cn:216:25 [literal] str
-std/deriving.cn:216:31 [call] expr
-std/deriving.cn:216:42 [interp_string] str
-std/deriving.cn:216:45 [ident] int32
-std/deriving.cn:216:51 [call] expr
-std/deriving.cn:216:62 [interp_string] str
-std/deriving.cn:216:65 [ident] int32
-std/deriving.cn:217:24 [ident] int32
-std/deriving.cn:217:24 [binary] bool
-std/deriving.cn:217:29 [literal] int32
-std/deriving.cn:218:25 [ident] expr
-std/deriving.cn:218:36 [ident] expr
+std/deriving.cn:190:9 [ident] expr
+std/deriving.cn:190:16 [call] expr
+std/deriving.cn:191:13 [ident] expr
+std/deriving.cn:191:19 [call] expr
+std/deriving.cn:191:37 [module_path] str
+std/deriving.cn:191:45 [module_path] int32
+std/deriving.cn:191:62 [literal] str
+std/deriving.cn:191:68 [ident] expr
+std/deriving.cn:192:12 [quote] def_expr
+std/deriving.cn:192:31 [call] expr
+std/deriving.cn:192:42 [call] str
+std/deriving.cn:194:21 [ident] expr
+std/deriving.cn:208:34 [quote_type] def_expr
+std/deriving.cn:209:5 [var_stmt] expr
+std/deriving.cn:209:22 [call] expr
+std/deriving.cn:209:36 [call] expr
+std/deriving.cn:209:47 [literal] str
+std/deriving.cn:210:16 [binding_pat] variant_info
+std/deriving.cn:210:21 [call] list[variant_info]
+std/deriving.cn:211:9 [var_stmt] expr
+std/deriving.cn:211:27 [call] expr
+std/deriving.cn:211:41 [call] expr
+std/deriving.cn:211:52 [literal] str
+std/deriving.cn:212:20 [binding_pat] variant_info
+std/deriving.cn:212:25 [call] list[variant_info]
+std/deriving.cn:213:13 [var_stmt] expr
+std/deriving.cn:213:34 [call] expr
+std/deriving.cn:213:43 [literal] bool
+std/deriving.cn:214:16 [module_path] str
+std/deriving.cn:214:16 [binary] bool
+std/deriving.cn:214:26 [module_path] str
+std/deriving.cn:215:17 [ident] expr
+std/deriving.cn:215:28 [call] expr
+std/deriving.cn:215:37 [literal] bool
+std/deriving.cn:216:28 [binding_pat] int32
+std/deriving.cn:216:33 [literal] int32
+std/deriving.cn:216:33 [binary] range[int32]
+std/deriving.cn:216:36 [module_path] int32
+std/deriving.cn:217:25 [binding_pat] expr
+std/deriving.cn:217:42 [call] expr
+std/deriving.cn:218:25 [literal] str
+std/deriving.cn:218:31 [call] expr
+std/deriving.cn:218:42 [interp_string] string
+std/deriving.cn:218:45 [ident] int32
+std/deriving.cn:218:51 [call] expr
+std/deriving.cn:218:62 [interp_string] string
+std/deriving.cn:218:65 [ident] int32
+std/deriving.cn:219:24 [ident] int32
+std/deriving.cn:219:24 [binary] bool
+std/deriving.cn:219:29 [literal] int32
 std/deriving.cn:220:25 [ident] expr
-std/deriving.cn:220:36 [call] expr
-std/deriving.cn:220:48 [literal] str
-std/deriving.cn:220:55 [ident] expr
-std/deriving.cn:220:65 [ident] expr
-std/deriving.cn:221:13 [ident] expr
-std/deriving.cn:221:21 [call] expr
-std/deriving.cn:222:17 [ident] expr
-std/deriving.cn:222:24 [call] expr
-std/deriving.cn:222:42 [module_path] str
-std/deriving.cn:222:50 [module_path] int32
-std/deriving.cn:222:67 [literal] str
-std/deriving.cn:223:17 [ident] expr
-std/deriving.cn:224:9 [ident] expr
-std/deriving.cn:224:16 [call] expr
-std/deriving.cn:225:13 [ident] expr
-std/deriving.cn:225:19 [call] expr
-std/deriving.cn:225:37 [module_path] str
-std/deriving.cn:225:45 [module_path] int32
-std/deriving.cn:225:62 [literal] str
-std/deriving.cn:225:68 [ident] expr
-std/deriving.cn:226:12 [quote] def_expr
-std/deriving.cn:226:28 [call] expr
-std/deriving.cn:226:39 [call] str
-std/deriving.cn:228:21 [ident] expr
-std/deriving.cn:244:35 [quote_type] def_expr
-std/deriving.cn:245:5 [var_stmt] expr
-std/deriving.cn:245:22 [call] expr
-std/deriving.cn:245:36 [call] expr
-std/deriving.cn:245:47 [literal] str
-std/deriving.cn:246:5 [var_stmt] int32
-std/deriving.cn:246:29 [literal] int32
-std/deriving.cn:247:16 [binding_pat] variant_info
-std/deriving.cn:247:21 [call] list[variant_info]
-std/deriving.cn:248:9 [var_stmt] expr
-std/deriving.cn:248:27 [call] expr
-std/deriving.cn:248:41 [call] expr
-std/deriving.cn:248:52 [literal] str
-std/deriving.cn:249:9 [var_stmt] int32
-std/deriving.cn:249:34 [literal] int32
-std/deriving.cn:250:20 [binding_pat] variant_info
-std/deriving.cn:250:25 [call] list[variant_info]
-std/deriving.cn:251:13 [var_stmt] expr
-std/deriving.cn:251:34 [call] expr
-std/deriving.cn:251:43 [literal] bool
-std/deriving.cn:252:16 [module_path] str
-std/deriving.cn:252:16 [binary] bool
-std/deriving.cn:252:26 [module_path] str
-std/deriving.cn:253:17 [ident] expr
-std/deriving.cn:253:28 [call] expr
-std/deriving.cn:253:38 [call] expr
-std/deriving.cn:253:49 [literal] str
-std/deriving.cn:254:28 [binding_pat] int32
-std/deriving.cn:254:33 [literal] int32
-std/deriving.cn:254:33 [binary] range[int32]
-std/deriving.cn:254:36 [module_path] int32
-std/deriving.cn:255:25 [binding_pat] expr
+std/deriving.cn:220:36 [ident] expr
+std/deriving.cn:222:25 [ident] expr
+std/deriving.cn:222:36 [call] expr
+std/deriving.cn:222:48 [literal] str
+std/deriving.cn:222:55 [ident] expr
+std/deriving.cn:222:65 [ident] expr
+std/deriving.cn:223:13 [ident] expr
+std/deriving.cn:223:21 [call] expr
+std/deriving.cn:224:17 [ident] expr
+std/deriving.cn:224:24 [call] expr
+std/deriving.cn:224:42 [module_path] str
+std/deriving.cn:224:50 [module_path] int32
+std/deriving.cn:224:67 [literal] str
+std/deriving.cn:225:17 [ident] expr
+std/deriving.cn:226:9 [ident] expr
+std/deriving.cn:226:16 [call] expr
+std/deriving.cn:227:13 [ident] expr
+std/deriving.cn:227:19 [call] expr
+std/deriving.cn:227:37 [module_path] str
+std/deriving.cn:227:45 [module_path] int32
+std/deriving.cn:227:62 [literal] str
+std/deriving.cn:227:68 [ident] expr
+std/deriving.cn:228:12 [quote] def_expr
+std/deriving.cn:228:28 [call] expr
+std/deriving.cn:228:39 [call] str
+std/deriving.cn:230:21 [ident] expr
+std/deriving.cn:246:35 [quote_type] def_expr
+std/deriving.cn:247:5 [var_stmt] expr
+std/deriving.cn:247:22 [call] expr
+std/deriving.cn:247:36 [call] expr
+std/deriving.cn:247:47 [literal] str
+std/deriving.cn:248:5 [var_stmt] int32
+std/deriving.cn:248:29 [literal] int32
+std/deriving.cn:249:16 [binding_pat] variant_info
+std/deriving.cn:249:21 [call] list[variant_info]
+std/deriving.cn:250:9 [var_stmt] expr
+std/deriving.cn:250:27 [call] expr
+std/deriving.cn:250:41 [call] expr
+std/deriving.cn:250:52 [literal] str
+std/deriving.cn:251:9 [var_stmt] int32
+std/deriving.cn:251:34 [literal] int32
+std/deriving.cn:252:20 [binding_pat] variant_info
+std/deriving.cn:252:25 [call] list[variant_info]
+std/deriving.cn:253:13 [var_stmt] expr
+std/deriving.cn:253:34 [call] expr
+std/deriving.cn:253:43 [literal] bool
+std/deriving.cn:254:16 [module_path] str
+std/deriving.cn:254:16 [binary] bool
+std/deriving.cn:254:26 [module_path] str
+std/deriving.cn:255:17 [ident] expr
+std/deriving.cn:255:28 [call] expr
 std/deriving.cn:255:38 [call] expr
-std/deriving.cn:255:49 [interp_string] str
-std/deriving.cn:255:52 [ident] int32
-std/deriving.cn:256:25 [binding_pat] expr
-std/deriving.cn:256:40 [call] expr
-std/deriving.cn:256:51 [interp_string] str
-std/deriving.cn:256:54 [ident] int32
+std/deriving.cn:255:49 [literal] str
+std/deriving.cn:256:28 [binding_pat] int32
+std/deriving.cn:256:33 [literal] int32
+std/deriving.cn:256:33 [binary] range[int32]
+std/deriving.cn:256:36 [module_path] int32
 std/deriving.cn:257:25 [binding_pat] expr
-std/deriving.cn:257:43 [quote] expr
-std/deriving.cn:257:55 [ident] expr
-std/deriving.cn:257:63 [ident] expr
-std/deriving.cn:258:24 [ident] int32
-std/deriving.cn:258:24 [binary] bool
-std/deriving.cn:258:29 [literal] int32
-std/deriving.cn:259:25 [ident] expr
-std/deriving.cn:259:36 [ident] expr
+std/deriving.cn:257:38 [call] expr
+std/deriving.cn:257:49 [interp_string] string
+std/deriving.cn:257:52 [ident] int32
+std/deriving.cn:258:25 [binding_pat] expr
+std/deriving.cn:258:40 [call] expr
+std/deriving.cn:258:51 [interp_string] string
+std/deriving.cn:258:54 [ident] int32
+std/deriving.cn:259:25 [binding_pat] expr
+std/deriving.cn:259:43 [quote] expr
+std/deriving.cn:259:55 [ident] expr
+std/deriving.cn:259:63 [ident] expr
+std/deriving.cn:260:24 [ident] int32
+std/deriving.cn:260:24 [binary] bool
+std/deriving.cn:260:29 [literal] int32
 std/deriving.cn:261:25 [ident] expr
-std/deriving.cn:261:36 [call] expr
-std/deriving.cn:262:29 [call] expr
-std/deriving.cn:262:40 [literal] str
-std/deriving.cn:262:53 [ident] expr
-std/deriving.cn:262:63 [ident] expr
-std/deriving.cn:264:20 [ident] int32
-std/deriving.cn:264:20 [binary] bool
-std/deriving.cn:264:33 [ident] int32
-std/deriving.cn:265:21 [ident] expr
-std/deriving.cn:265:32 [call] expr
-std/deriving.cn:265:42 [call] expr
-std/deriving.cn:265:53 [literal] str
+std/deriving.cn:261:36 [ident] expr
+std/deriving.cn:263:25 [ident] expr
+std/deriving.cn:263:36 [call] expr
+std/deriving.cn:264:29 [call] expr
+std/deriving.cn:264:40 [literal] str
+std/deriving.cn:264:53 [ident] expr
+std/deriving.cn:264:63 [ident] expr
+std/deriving.cn:266:20 [ident] int32
+std/deriving.cn:266:20 [binary] bool
+std/deriving.cn:266:33 [ident] int32
 std/deriving.cn:267:21 [ident] expr
 std/deriving.cn:267:32 [call] expr
 std/deriving.cn:267:42 [call] expr
 std/deriving.cn:267:53 [literal] str
-std/deriving.cn:268:13 [ident] expr
-std/deriving.cn:268:21 [call] expr
-std/deriving.cn:269:17 [ident] expr
-std/deriving.cn:269:24 [call] expr
-std/deriving.cn:269:42 [module_path] str
-std/deriving.cn:269:50 [module_path] int32
-std/deriving.cn:269:67 [literal] str
-std/deriving.cn:270:17 [ident] expr
-std/deriving.cn:271:13 [ident] int32
-std/deriving.cn:271:27 [ident] int32
-std/deriving.cn:271:27 [binary] int32
-std/deriving.cn:271:41 [literal] int32
-std/deriving.cn:272:9 [ident] expr
-std/deriving.cn:272:16 [call] expr
-std/deriving.cn:273:13 [ident] expr
-std/deriving.cn:273:19 [call] expr
-std/deriving.cn:273:37 [module_path] str
-std/deriving.cn:273:45 [module_path] int32
-std/deriving.cn:273:62 [literal] str
-std/deriving.cn:273:68 [ident] expr
-std/deriving.cn:274:9 [ident] int32
-std/deriving.cn:274:22 [ident] int32
-std/deriving.cn:274:22 [binary] int32
-std/deriving.cn:274:35 [literal] int32
-std/deriving.cn:275:12 [quote] def_expr
-std/deriving.cn:275:29 [call] expr
-std/deriving.cn:275:40 [call] str
-std/deriving.cn:277:21 [ident] expr
-std/deriving.cn:294:32 [quote_type] def_expr
-std/deriving.cn:295:5 [var_stmt] expr
-std/deriving.cn:295:22 [call] expr
-std/deriving.cn:295:32 [call] expr
-std/deriving.cn:295:43 [literal] str
-std/deriving.cn:296:16 [binding_pat] field_info
-std/deriving.cn:296:21 [call] list[field_info]
-std/deriving.cn:297:13 [binding_pat] expr
-std/deriving.cn:297:27 [call] expr
-std/deriving.cn:297:38 [call] expr
-std/deriving.cn:297:49 [literal] str
-std/deriving.cn:297:58 [module_path] str
-std/deriving.cn:298:9 [ident] expr
-std/deriving.cn:298:16 [call] expr
-std/deriving.cn:299:13 [call] expr
-std/deriving.cn:299:24 [literal] str
-std/deriving.cn:299:41 [ident] expr
-std/deriving.cn:299:47 [quote] expr
-std/deriving.cn:299:62 [ident] expr
-std/deriving.cn:300:12 [quote] def_expr
-std/deriving.cn:300:30 [call] expr
-std/deriving.cn:300:41 [call] str
-std/deriving.cn:302:21 [ident] expr
-std/deriving.cn:315:36 [quote_type] def_expr
-std/deriving.cn:316:5 [var_stmt] expr
-std/deriving.cn:316:22 [call] expr
-std/deriving.cn:316:36 [call] expr
-std/deriving.cn:316:47 [literal] str
-std/deriving.cn:317:5 [var_stmt] int32
-std/deriving.cn:317:24 [literal] int32
-std/deriving.cn:318:16 [binding_pat] variant_info
-std/deriving.cn:318:21 [call] list[variant_info]
-std/deriving.cn:319:9 [var_stmt] expr
-std/deriving.cn:319:30 [call] expr
-std/deriving.cn:320:13 [call] expr
-std/deriving.cn:320:24 [literal] str
-std/deriving.cn:320:37 [call] expr
-std/deriving.cn:320:46 [ident] int32
-std/deriving.cn:321:20 [binding_pat] int32
-std/deriving.cn:321:25 [literal] int32
-std/deriving.cn:321:25 [binary] range[int32]
-std/deriving.cn:321:28 [module_path] int32
-std/deriving.cn:322:17 [binding_pat] expr
-std/deriving.cn:322:33 [call] expr
-std/deriving.cn:322:44 [interp_string] str
-std/deriving.cn:322:47 [ident] int32
-std/deriving.cn:323:13 [ident] expr
-std/deriving.cn:323:24 [call] expr
-std/deriving.cn:324:17 [call] expr
-std/deriving.cn:324:28 [literal] str
-std/deriving.cn:324:45 [ident] expr
-std/deriving.cn:325:17 [quote] expr
-std/deriving.cn:325:32 [ident] expr
-std/deriving.cn:326:9 [ident] expr
-std/deriving.cn:326:16 [call] expr
-std/deriving.cn:327:13 [ident] expr
-std/deriving.cn:327:19 [call] expr
-std/deriving.cn:327:37 [module_path] str
-std/deriving.cn:327:45 [module_path] int32
-std/deriving.cn:327:62 [literal] str
-std/deriving.cn:327:68 [ident] expr
-std/deriving.cn:328:9 [ident] int32
-std/deriving.cn:328:17 [ident] int32
-std/deriving.cn:328:17 [binary] int32
-std/deriving.cn:328:25 [literal] int32
-std/deriving.cn:329:12 [quote] def_expr
-std/deriving.cn:329:30 [call] expr
-std/deriving.cn:329:41 [call] str
-std/deriving.cn:331:21 [ident] expr
+std/deriving.cn:269:21 [ident] expr
+std/deriving.cn:269:32 [call] expr
+std/deriving.cn:269:42 [call] expr
+std/deriving.cn:269:53 [literal] str
+std/deriving.cn:270:13 [ident] expr
+std/deriving.cn:270:21 [call] expr
+std/deriving.cn:271:17 [ident] expr
+std/deriving.cn:271:24 [call] expr
+std/deriving.cn:271:42 [module_path] str
+std/deriving.cn:271:50 [module_path] int32
+std/deriving.cn:271:67 [literal] str
+std/deriving.cn:272:17 [ident] expr
+std/deriving.cn:273:13 [ident] int32
+std/deriving.cn:273:27 [ident] int32
+std/deriving.cn:273:27 [binary] int32
+std/deriving.cn:273:41 [literal] int32
+std/deriving.cn:274:9 [ident] expr
+std/deriving.cn:274:16 [call] expr
+std/deriving.cn:275:13 [ident] expr
+std/deriving.cn:275:19 [call] expr
+std/deriving.cn:275:37 [module_path] str
+std/deriving.cn:275:45 [module_path] int32
+std/deriving.cn:275:62 [literal] str
+std/deriving.cn:275:68 [ident] expr
+std/deriving.cn:276:9 [ident] int32
+std/deriving.cn:276:22 [ident] int32
+std/deriving.cn:276:22 [binary] int32
+std/deriving.cn:276:35 [literal] int32
+std/deriving.cn:277:12 [quote] def_expr
+std/deriving.cn:277:29 [call] expr
+std/deriving.cn:277:40 [call] str
+std/deriving.cn:279:21 [ident] expr
+std/deriving.cn:296:32 [quote_type] def_expr
+std/deriving.cn:297:5 [var_stmt] expr
+std/deriving.cn:297:22 [call] expr
+std/deriving.cn:297:32 [call] expr
+std/deriving.cn:297:43 [literal] str
+std/deriving.cn:298:16 [binding_pat] field_info
+std/deriving.cn:298:21 [call] list[field_info]
+std/deriving.cn:299:13 [binding_pat] expr
+std/deriving.cn:299:27 [call] expr
+std/deriving.cn:299:38 [call] expr
+std/deriving.cn:299:49 [literal] str
+std/deriving.cn:299:58 [module_path] str
+std/deriving.cn:300:9 [ident] expr
+std/deriving.cn:300:16 [call] expr
+std/deriving.cn:301:13 [call] expr
+std/deriving.cn:301:24 [literal] str
+std/deriving.cn:301:41 [ident] expr
+std/deriving.cn:301:47 [quote] expr
+std/deriving.cn:301:62 [ident] expr
+std/deriving.cn:302:12 [quote] def_expr
+std/deriving.cn:302:30 [call] expr
+std/deriving.cn:302:41 [call] str
+std/deriving.cn:304:21 [ident] expr
+std/deriving.cn:317:36 [quote_type] def_expr
+std/deriving.cn:318:5 [var_stmt] expr
+std/deriving.cn:318:22 [call] expr
+std/deriving.cn:318:36 [call] expr
+std/deriving.cn:318:47 [literal] str
+std/deriving.cn:319:5 [var_stmt] int32
+std/deriving.cn:319:24 [literal] int32
+std/deriving.cn:320:16 [binding_pat] variant_info
+std/deriving.cn:320:21 [call] list[variant_info]
+std/deriving.cn:321:9 [var_stmt] expr
+std/deriving.cn:321:30 [call] expr
+std/deriving.cn:322:13 [call] expr
+std/deriving.cn:322:24 [literal] str
+std/deriving.cn:322:37 [call] expr
+std/deriving.cn:322:46 [ident] int32
+std/deriving.cn:323:20 [binding_pat] int32
+std/deriving.cn:323:25 [literal] int32
+std/deriving.cn:323:25 [binary] range[int32]
+std/deriving.cn:323:28 [module_path] int32
+std/deriving.cn:324:17 [binding_pat] expr
+std/deriving.cn:324:33 [call] expr
+std/deriving.cn:324:44 [interp_string] string
+std/deriving.cn:324:47 [ident] int32
+std/deriving.cn:325:13 [ident] expr
+std/deriving.cn:325:24 [call] expr
+std/deriving.cn:326:17 [call] expr
+std/deriving.cn:326:28 [literal] str
+std/deriving.cn:326:45 [ident] expr
+std/deriving.cn:327:17 [quote] expr
+std/deriving.cn:327:32 [ident] expr
+std/deriving.cn:328:9 [ident] expr
+std/deriving.cn:328:16 [call] expr
+std/deriving.cn:329:13 [ident] expr
+std/deriving.cn:329:19 [call] expr
+std/deriving.cn:329:37 [module_path] str
+std/deriving.cn:329:45 [module_path] int32
+std/deriving.cn:329:62 [literal] str
+std/deriving.cn:329:68 [ident] expr
+std/deriving.cn:330:9 [ident] int32
+std/deriving.cn:330:17 [ident] int32
+std/deriving.cn:330:17 [binary] int32
+std/deriving.cn:330:25 [literal] int32
+std/deriving.cn:331:12 [quote] def_expr
+std/deriving.cn:331:30 [call] expr
+std/deriving.cn:331:41 [call] str
+std/deriving.cn:333:21 [ident] expr
 std/fmt.cn:31:16 [binding_pat] str
 std/fmt.cn:31:27 [named_type] usize
 std/fmt.cn:32:12 [ident] fn(str) -> usize
@@ -7033,9 +7040,9 @@ std/fmt.cn:32:12 [call] usize
 std/fmt.cn:32:31 [ident] str
 std/fmt.cn:34:17 [binding_pat] char
 std/fmt.cn:34:26 [binding_pat] usize
-std/fmt.cn:34:39 [named_type] str
-std/fmt.cn:35:12 [ident] fn(uint32, usize) -> str
-std/fmt.cn:35:12 [call] str
+std/fmt.cn:34:39 [named_type] string
+std/fmt.cn:35:12 [ident] fn(uint32, usize) -> string
+std/fmt.cn:35:12 [call] string
 std/fmt.cn:35:31 [ident] char
 std/fmt.cn:35:31 [cast] uint32
 std/fmt.cn:35:44 [ident] usize
@@ -7093,7 +7100,7 @@ std/fmt.cn:76:16 [literal] str
 std/fmt.cn:77:12 [literal] str
 std/fmt.cn:85:17 [binding_pat] str
 std/fmt.cn:85:25 [binding_pat] format_spec
-std/fmt.cn:85:47 [named_type] str
+std/fmt.cn:85:47 [named_type] string
 std/fmt.cn:86:9 [binding_pat] str
 std/fmt.cn:86:21 [match] str
 std/fmt.cn:86:27 [module_path] option[usize]
@@ -7117,6 +7124,8 @@ std/fmt.cn:92:8 [ident] usize
 std/fmt.cn:92:8 [binary] bool
 std/fmt.cn:92:24 [ident] usize
 std/fmt.cn:93:16 [ident] str
+std/fmt.cn:93:16 [field] fn(_) -> string
+std/fmt.cn:93:16 [call] string
 std/fmt.cn:95:9 [binding_pat] usize
 std/fmt.cn:95:21 [ident] usize
 std/fmt.cn:95:21 [binary] usize
@@ -7128,18 +7137,18 @@ std/fmt.cn:96:26 [module_path] option[align_mode]
 std/fmt.cn:96:38 [ident] align_mode
 std/fmt.cn:98:11 [ident] align_mode
 std/fmt.cn:99:9 [ctor_pat] align_mode
-std/fmt.cn:99:18 [ident] fn(str, str) -> str
-std/fmt.cn:99:18 [call] str
+std/fmt.cn:99:18 [ident] fn(str, str) -> string
+std/fmt.cn:99:18 [call] string
 std/fmt.cn:99:32 [ident] str
-std/fmt.cn:99:43 [ident] fn(char, usize) -> str
-std/fmt.cn:99:43 [call] str
+std/fmt.cn:99:43 [ident] fn(char, usize) -> string
+std/fmt.cn:99:43 [call] string
 std/fmt.cn:99:55 [module_path] char
 std/fmt.cn:99:66 [ident] usize
 std/fmt.cn:100:9 [ctor_pat] align_mode
-std/fmt.cn:100:19 [ident] fn(str, str) -> str
-std/fmt.cn:100:19 [call] str
-std/fmt.cn:100:33 [ident] fn(char, usize) -> str
-std/fmt.cn:100:33 [call] str
+std/fmt.cn:100:19 [ident] fn(str, str) -> string
+std/fmt.cn:100:19 [call] string
+std/fmt.cn:100:33 [ident] fn(char, usize) -> string
+std/fmt.cn:100:33 [call] string
 std/fmt.cn:100:45 [module_path] char
 std/fmt.cn:100:56 [ident] usize
 std/fmt.cn:100:68 [ident] str
@@ -7152,24 +7161,24 @@ std/fmt.cn:103:17 [binding_pat] usize
 std/fmt.cn:103:29 [ident] usize
 std/fmt.cn:103:29 [binary] usize
 std/fmt.cn:103:41 [ident] usize
-std/fmt.cn:104:13 [ident] fn(str, str) -> str
-std/fmt.cn:104:13 [call] str
-std/fmt.cn:104:27 [ident] fn(str, str) -> str
-std/fmt.cn:104:27 [call] str
-std/fmt.cn:104:41 [ident] fn(char, usize) -> str
-std/fmt.cn:104:41 [call] str
+std/fmt.cn:104:13 [ident] fn(str, str) -> string
+std/fmt.cn:104:13 [call] string
+std/fmt.cn:104:27 [ident] fn(str, str) -> string
+std/fmt.cn:104:27 [call] string
+std/fmt.cn:104:41 [ident] fn(char, usize) -> string
+std/fmt.cn:104:41 [call] string
 std/fmt.cn:104:53 [module_path] char
 std/fmt.cn:104:64 [ident] usize
 std/fmt.cn:104:75 [ident] str
-std/fmt.cn:104:87 [ident] fn(char, usize) -> str
-std/fmt.cn:104:87 [call] str
+std/fmt.cn:104:87 [ident] fn(char, usize) -> string
+std/fmt.cn:104:87 [call] string
 std/fmt.cn:104:99 [module_path] char
 std/fmt.cn:104:110 [ident] usize
 std/fmt.cn:114:22 [binding_pat] bool
 std/fmt.cn:114:38 [binding_pat] str
 std/fmt.cn:114:51 [binding_pat] str
 std/fmt.cn:114:64 [binding_pat] format_spec
-std/fmt.cn:114:86 [named_type] str
+std/fmt.cn:114:86 [named_type] string
 std/fmt.cn:115:9 [binding_pat] str
 std/fmt.cn:115:21 [ident] fn(bool, sign_mode) -> str
 std/fmt.cn:115:21 [call] str
@@ -7180,11 +7189,11 @@ std/fmt.cn:116:23 [ident] fn(bool, str) -> str
 std/fmt.cn:116:23 [call] str
 std/fmt.cn:116:40 [module_path] bool
 std/fmt.cn:116:56 [ident] str
-std/fmt.cn:117:9 [binding_pat] str
-std/fmt.cn:117:16 [ident] fn(str, str) -> str
-std/fmt.cn:117:16 [call] str
-std/fmt.cn:117:30 [ident] fn(str, str) -> str
-std/fmt.cn:117:30 [call] str
+std/fmt.cn:117:9 [binding_pat] string
+std/fmt.cn:117:16 [ident] fn(str, str) -> string
+std/fmt.cn:117:16 [call] string
+std/fmt.cn:117:30 [ident] fn(str, str) -> string
+std/fmt.cn:117:30 [call] string
 std/fmt.cn:117:44 [ident] str
 std/fmt.cn:117:55 [ident] str
 std/fmt.cn:117:69 [ident] str
@@ -7217,25 +7226,25 @@ std/fmt.cn:124:12 [binary] bool
 std/fmt.cn:124:28 [ident] usize
 std/fmt.cn:124:28 [binary] usize
 std/fmt.cn:124:46 [ident] usize
-std/fmt.cn:125:20 [ident] str
-std/fmt.cn:126:13 [binding_pat] str
-std/fmt.cn:126:21 [ident] fn(char, usize) -> str
-std/fmt.cn:126:21 [call] str
+std/fmt.cn:125:20 [ident] string
+std/fmt.cn:126:13 [binding_pat] string
+std/fmt.cn:126:21 [ident] fn(char, usize) -> string
+std/fmt.cn:126:21 [call] string
 std/fmt.cn:126:33 [literal] char
 std/fmt.cn:126:38 [ident] usize
 std/fmt.cn:126:38 [binary] usize
 std/fmt.cn:126:38 [binary] usize
 std/fmt.cn:126:53 [ident] usize
 std/fmt.cn:126:71 [ident] usize
-std/fmt.cn:127:16 [ident] fn(str, str) -> str
-std/fmt.cn:127:16 [call] str
-std/fmt.cn:127:30 [ident] fn(str, str) -> str
-std/fmt.cn:127:30 [call] str
-std/fmt.cn:127:44 [ident] fn(str, str) -> str
-std/fmt.cn:127:44 [call] str
+std/fmt.cn:127:16 [ident] fn(str, str) -> string
+std/fmt.cn:127:16 [call] string
+std/fmt.cn:127:30 [ident] fn(str, str) -> string
+std/fmt.cn:127:30 [call] string
+std/fmt.cn:127:44 [ident] fn(str, str) -> string
+std/fmt.cn:127:44 [call] string
 std/fmt.cn:127:58 [ident] str
 std/fmt.cn:127:69 [ident] str
-std/fmt.cn:127:83 [ident] str
+std/fmt.cn:127:83 [ident] string
 std/fmt.cn:127:91 [ident] str
 std/fmt.cn:129:9 [binding_pat] format_spec
 std/fmt.cn:129:21 [struct_literal] format_spec
@@ -7250,63 +7259,63 @@ std/fmt.cn:133:20 [module_path] bool
 std/fmt.cn:134:19 [literal] bool
 std/fmt.cn:135:16 [module_path] option[usize]
 std/fmt.cn:136:20 [ident] option[usize]
-std/fmt.cn:138:12 [ident] fn(str, format_spec) -> str
-std/fmt.cn:138:12 [call] str
-std/fmt.cn:138:20 [ident] str
+std/fmt.cn:138:12 [ident] fn(str, format_spec) -> string
+std/fmt.cn:138:12 [call] string
+std/fmt.cn:138:20 [ident] string
 std/fmt.cn:138:26 [ident] format_spec
 std/fmt.cn:154:22 [binding_pat] str
 std/fmt.cn:154:30 [binding_pat] format_spec
-std/fmt.cn:154:52 [named_type] str
-std/fmt.cn:155:12 [ident] fn(str, format_spec) -> str
-std/fmt.cn:155:12 [call] str
+std/fmt.cn:154:52 [named_type] string
+std/fmt.cn:155:12 [ident] fn(str, format_spec) -> string
+std/fmt.cn:155:12 [call] string
 std/fmt.cn:155:20 [ident] str
 std/fmt.cn:155:23 [ident] format_spec
 std/fmt.cn:163:23 [binding_pat] str
 std/fmt.cn:163:31 [binding_pat] format_spec
-std/fmt.cn:163:53 [named_type] str
-std/fmt.cn:164:12 [ident] fn(str, format_spec) -> str
-std/fmt.cn:164:12 [call] str
-std/fmt.cn:164:20 [ident] fn(str, str) -> str
-std/fmt.cn:164:20 [call] str
-std/fmt.cn:164:34 [ident] fn(str, str) -> str
-std/fmt.cn:164:34 [call] str
+std/fmt.cn:163:53 [named_type] string
+std/fmt.cn:164:12 [ident] fn(str, format_spec) -> string
+std/fmt.cn:164:12 [call] string
+std/fmt.cn:164:20 [ident] fn(str, str) -> string
+std/fmt.cn:164:20 [call] string
+std/fmt.cn:164:34 [ident] fn(str, str) -> string
+std/fmt.cn:164:34 [call] string
 std/fmt.cn:164:48 [literal] str
 std/fmt.cn:164:54 [ident] str
 std/fmt.cn:164:58 [literal] str
 std/fmt.cn:164:65 [ident] format_spec
 std/fmt.cn:172:23 [binding_pat] bool
 std/fmt.cn:172:32 [binding_pat] format_spec
-std/fmt.cn:172:54 [named_type] str
-std/fmt.cn:173:12 [ident] fn(str, format_spec) -> str
-std/fmt.cn:173:12 [call] str
+std/fmt.cn:172:54 [named_type] string
+std/fmt.cn:173:12 [ident] fn(str, format_spec) -> string
+std/fmt.cn:173:12 [call] string
 std/fmt.cn:173:20 [ident] fn(bool) -> str
 std/fmt.cn:173:20 [call] str
 std/fmt.cn:173:30 [ident] bool
 std/fmt.cn:173:34 [ident] format_spec
 std/fmt.cn:181:23 [binding_pat] char
 std/fmt.cn:181:32 [binding_pat] format_spec
-std/fmt.cn:181:54 [named_type] str
-std/fmt.cn:182:12 [ident] fn(str, format_spec) -> str
-std/fmt.cn:182:12 [call] str
-std/fmt.cn:182:20 [ident] fn(uint32) -> str
-std/fmt.cn:182:20 [call] str
+std/fmt.cn:181:54 [named_type] string
+std/fmt.cn:182:12 [ident] fn(str, format_spec) -> string
+std/fmt.cn:182:12 [call] string
+std/fmt.cn:182:20 [ident] fn(uint32) -> string
+std/fmt.cn:182:20 [call] string
 std/fmt.cn:182:47 [ident] char
 std/fmt.cn:182:47 [cast] uint32
 std/fmt.cn:182:61 [ident] format_spec
 std/fmt.cn:190:28 [binding_pat] uint32
 std/fmt.cn:190:40 [binding_pat] format_spec
-std/fmt.cn:190:62 [named_type] str
-std/fmt.cn:191:12 [ident] fn(str, format_spec) -> str
-std/fmt.cn:191:12 [call] str
-std/fmt.cn:191:20 [ident] fn(uint32) -> str
-std/fmt.cn:191:20 [call] str
+std/fmt.cn:190:62 [named_type] string
+std/fmt.cn:191:12 [ident] fn(str, format_spec) -> string
+std/fmt.cn:191:12 [call] string
+std/fmt.cn:191:20 [ident] fn(uint32) -> string
+std/fmt.cn:191:20 [call] string
 std/fmt.cn:191:47 [ident] uint32
 std/fmt.cn:191:52 [ident] format_spec
 std/fmt.cn:199:22 [binding_pat] int64
 std/fmt.cn:199:32 [binding_pat] format_spec
-std/fmt.cn:199:54 [named_type] str
-std/fmt.cn:200:12 [ident] fn(int64, uint8, bool, str, format_spec) -> str
-std/fmt.cn:200:12 [call] str
+std/fmt.cn:199:54 [named_type] string
+std/fmt.cn:200:12 [ident] fn(int64, uint8, bool, str, format_spec) -> string
+std/fmt.cn:200:12 [call] string
 std/fmt.cn:200:26 [ident] int64
 std/fmt.cn:200:29 [literal] uint8
 std/fmt.cn:200:33 [literal] bool
@@ -7314,9 +7323,9 @@ std/fmt.cn:200:40 [literal] str
 std/fmt.cn:200:44 [ident] format_spec
 std/fmt.cn:208:22 [binding_pat] uint64
 std/fmt.cn:208:33 [binding_pat] format_spec
-std/fmt.cn:208:55 [named_type] str
-std/fmt.cn:209:12 [ident] fn(uint64, uint8, bool, str, format_spec) -> str
-std/fmt.cn:209:12 [call] str
+std/fmt.cn:208:55 [named_type] string
+std/fmt.cn:209:12 [ident] fn(uint64, uint8, bool, str, format_spec) -> string
+std/fmt.cn:209:12 [call] string
 std/fmt.cn:209:26 [ident] uint64
 std/fmt.cn:209:29 [literal] uint8
 std/fmt.cn:209:33 [literal] bool
@@ -7327,7 +7336,7 @@ std/fmt.cn:220:33 [binding_pat] uint8
 std/fmt.cn:220:47 [binding_pat] bool
 std/fmt.cn:220:64 [binding_pat] str
 std/fmt.cn:220:77 [binding_pat] format_spec
-std/fmt.cn:220:99 [named_type] str
+std/fmt.cn:220:99 [named_type] string
 std/fmt.cn:221:9 [binding_pat] bool
 std/fmt.cn:221:20 [ident] int64
 std/fmt.cn:221:20 [binary] bool
@@ -7348,48 +7357,48 @@ std/fmt.cn:223:76 [group] uint64
 std/fmt.cn:223:77 [literal] uint64
 std/fmt.cn:223:77 [cast] uint64
 std/fmt.cn:223:96 [ident] uint64
-std/fmt.cn:224:9 [binding_pat] str
-std/fmt.cn:224:18 [ident] fn(uint64, uint8, bool) -> str
-std/fmt.cn:224:18 [call] str
+std/fmt.cn:224:9 [binding_pat] string
+std/fmt.cn:224:18 [ident] fn(uint64, uint8, bool) -> string
+std/fmt.cn:224:18 [call] string
 std/fmt.cn:224:38 [ident] uint64
 std/fmt.cn:224:49 [ident] uint8
 std/fmt.cn:224:56 [ident] bool
-std/fmt.cn:225:12 [ident] fn(bool, str, str, format_spec) -> str
-std/fmt.cn:225:12 [call] str
+std/fmt.cn:225:12 [ident] fn(bool, str, str, format_spec) -> string
+std/fmt.cn:225:12 [call] string
 std/fmt.cn:225:25 [ident] bool
 std/fmt.cn:225:35 [ident] str
-std/fmt.cn:225:43 [ident] str
+std/fmt.cn:225:43 [ident] string
 std/fmt.cn:225:51 [ident] format_spec
 std/fmt.cn:236:23 [binding_pat] uint64
 std/fmt.cn:236:34 [binding_pat] uint8
 std/fmt.cn:236:48 [binding_pat] bool
 std/fmt.cn:236:65 [binding_pat] str
 std/fmt.cn:236:78 [binding_pat] format_spec
-std/fmt.cn:236:100 [named_type] str
-std/fmt.cn:237:9 [binding_pat] str
-std/fmt.cn:237:18 [ident] fn(uint64, uint8, bool) -> str
-std/fmt.cn:237:18 [call] str
+std/fmt.cn:236:100 [named_type] string
+std/fmt.cn:237:9 [binding_pat] string
+std/fmt.cn:237:18 [ident] fn(uint64, uint8, bool) -> string
+std/fmt.cn:237:18 [call] string
 std/fmt.cn:237:38 [ident] uint64
 std/fmt.cn:237:41 [ident] uint8
 std/fmt.cn:237:48 [ident] bool
-std/fmt.cn:238:12 [ident] fn(bool, str, str, format_spec) -> str
-std/fmt.cn:238:12 [call] str
+std/fmt.cn:238:12 [ident] fn(bool, str, str, format_spec) -> string
+std/fmt.cn:238:12 [call] string
 std/fmt.cn:238:25 [literal] bool
 std/fmt.cn:238:32 [ident] str
-std/fmt.cn:238:40 [ident] str
+std/fmt.cn:238:40 [ident] string
 std/fmt.cn:238:48 [ident] format_spec
 std/fmt.cn:250:23 [binding_pat] uint128
 std/fmt.cn:250:35 [binding_pat] uint8
 std/fmt.cn:250:49 [binding_pat] bool
-std/fmt.cn:250:69 [named_type] str
+std/fmt.cn:250:69 [named_type] string
 std/fmt.cn:251:9 [binding_pat] uint64
 std/fmt.cn:251:27 [literal] uint64
 std/fmt.cn:252:8 [ident] uint128
 std/fmt.cn:252:8 [binary] bool
 std/fmt.cn:252:13 [ident] uint64
 std/fmt.cn:252:13 [cast] uint128
-std/fmt.cn:253:16 [ident] fn(uint64, uint8, bool) -> str
-std/fmt.cn:253:16 [call] str
+std/fmt.cn:253:16 [ident] fn(uint64, uint8, bool) -> string
+std/fmt.cn:253:16 [call] string
 std/fmt.cn:253:36 [ident] uint128
 std/fmt.cn:253:36 [cast] uint64
 std/fmt.cn:253:49 [ident] uint8
@@ -7414,9 +7423,9 @@ std/fmt.cn:259:9 [ident] usize
 std/fmt.cn:259:17 [ident] usize
 std/fmt.cn:259:17 [binary] usize
 std/fmt.cn:259:25 [literal] usize
-std/fmt.cn:260:9 [binding_pat] str
-std/fmt.cn:260:16 [ident] fn(uint128, uint8, bool) -> str
-std/fmt.cn:260:16 [call] str
+std/fmt.cn:260:9 [binding_pat] string
+std/fmt.cn:260:16 [ident] fn(uint128, uint8, bool) -> string
+std/fmt.cn:260:16 [call] string
 std/fmt.cn:260:34 [ident] uint128
 std/fmt.cn:260:34 [binary] uint128
 std/fmt.cn:260:38 [group] uint128
@@ -7424,9 +7433,9 @@ std/fmt.cn:260:39 [ident] uint64
 std/fmt.cn:260:39 [cast] uint128
 std/fmt.cn:260:58 [ident] uint8
 std/fmt.cn:260:65 [ident] bool
-std/fmt.cn:261:9 [binding_pat] str
-std/fmt.cn:261:15 [ident] fn(uint64, uint8, bool) -> str
-std/fmt.cn:261:15 [call] str
+std/fmt.cn:261:9 [binding_pat] string
+std/fmt.cn:261:15 [ident] fn(uint64, uint8, bool) -> string
+std/fmt.cn:261:15 [call] string
 std/fmt.cn:261:35 [group] uint128
 std/fmt.cn:261:35 [cast] uint64
 std/fmt.cn:261:36 [ident] uint128
@@ -7436,27 +7445,27 @@ std/fmt.cn:261:41 [ident] uint64
 std/fmt.cn:261:41 [cast] uint128
 std/fmt.cn:261:71 [ident] uint8
 std/fmt.cn:261:78 [ident] bool
-std/fmt.cn:262:9 [binding_pat] str
-std/fmt.cn:262:17 [ident] fn(char, usize) -> str
-std/fmt.cn:262:17 [call] str
+std/fmt.cn:262:9 [binding_pat] string
+std/fmt.cn:262:17 [ident] fn(char, usize) -> string
+std/fmt.cn:262:17 [call] string
 std/fmt.cn:262:29 [literal] char
 std/fmt.cn:262:34 [ident] usize
 std/fmt.cn:262:34 [binary] usize
 std/fmt.cn:262:42 [ident] fn(str) -> usize
 std/fmt.cn:262:42 [call] usize
-std/fmt.cn:262:53 [ident] str
-std/fmt.cn:263:12 [ident] fn(str, str) -> str
-std/fmt.cn:263:12 [call] str
-std/fmt.cn:263:26 [ident] fn(str, str) -> str
-std/fmt.cn:263:26 [call] str
-std/fmt.cn:263:40 [ident] str
-std/fmt.cn:263:46 [ident] str
-std/fmt.cn:263:54 [ident] str
+std/fmt.cn:262:53 [ident] string
+std/fmt.cn:263:12 [ident] fn(str, str) -> string
+std/fmt.cn:263:12 [call] string
+std/fmt.cn:263:26 [ident] fn(str, str) -> string
+std/fmt.cn:263:26 [call] string
+std/fmt.cn:263:40 [ident] string
+std/fmt.cn:263:46 [ident] string
+std/fmt.cn:263:54 [ident] string
 std/fmt.cn:271:23 [binding_pat] int128
 std/fmt.cn:271:34 [binding_pat] format_spec
-std/fmt.cn:271:56 [named_type] str
-std/fmt.cn:272:12 [ident] fn(int128, uint8, bool, str, format_spec) -> str
-std/fmt.cn:272:12 [call] str
+std/fmt.cn:271:56 [named_type] string
+std/fmt.cn:272:12 [ident] fn(int128, uint8, bool, str, format_spec) -> string
+std/fmt.cn:272:12 [call] string
 std/fmt.cn:272:27 [ident] int128
 std/fmt.cn:272:30 [literal] uint8
 std/fmt.cn:272:34 [literal] bool
@@ -7464,9 +7473,9 @@ std/fmt.cn:272:41 [literal] str
 std/fmt.cn:272:45 [ident] format_spec
 std/fmt.cn:280:23 [binding_pat] uint128
 std/fmt.cn:280:35 [binding_pat] format_spec
-std/fmt.cn:280:57 [named_type] str
-std/fmt.cn:281:12 [ident] fn(uint128, uint8, bool, str, format_spec) -> str
-std/fmt.cn:281:12 [call] str
+std/fmt.cn:280:57 [named_type] string
+std/fmt.cn:281:12 [ident] fn(uint128, uint8, bool, str, format_spec) -> string
+std/fmt.cn:281:12 [call] string
 std/fmt.cn:281:27 [ident] uint128
 std/fmt.cn:281:30 [literal] uint8
 std/fmt.cn:281:34 [literal] bool
@@ -7477,7 +7486,7 @@ std/fmt.cn:292:35 [binding_pat] uint8
 std/fmt.cn:292:49 [binding_pat] bool
 std/fmt.cn:292:66 [binding_pat] str
 std/fmt.cn:292:79 [binding_pat] format_spec
-std/fmt.cn:292:101 [named_type] str
+std/fmt.cn:292:101 [named_type] string
 std/fmt.cn:293:9 [binding_pat] bool
 std/fmt.cn:293:20 [ident] int128
 std/fmt.cn:293:20 [binary] bool
@@ -7498,40 +7507,40 @@ std/fmt.cn:295:96 [group] uint128
 std/fmt.cn:295:97 [literal] uint128
 std/fmt.cn:295:97 [cast] uint128
 std/fmt.cn:295:117 [ident] uint128
-std/fmt.cn:296:9 [binding_pat] str
-std/fmt.cn:296:18 [ident] fn(uint128, uint8, bool) -> str
-std/fmt.cn:296:18 [call] str
+std/fmt.cn:296:9 [binding_pat] string
+std/fmt.cn:296:18 [ident] fn(uint128, uint8, bool) -> string
+std/fmt.cn:296:18 [call] string
 std/fmt.cn:296:36 [ident] uint128
 std/fmt.cn:296:47 [ident] uint8
 std/fmt.cn:296:54 [ident] bool
-std/fmt.cn:297:12 [ident] fn(bool, str, str, format_spec) -> str
-std/fmt.cn:297:12 [call] str
+std/fmt.cn:297:12 [ident] fn(bool, str, str, format_spec) -> string
+std/fmt.cn:297:12 [call] string
 std/fmt.cn:297:25 [ident] bool
 std/fmt.cn:297:35 [ident] str
-std/fmt.cn:297:43 [ident] str
+std/fmt.cn:297:43 [ident] string
 std/fmt.cn:297:51 [ident] format_spec
 std/fmt.cn:308:24 [binding_pat] uint128
 std/fmt.cn:308:36 [binding_pat] uint8
 std/fmt.cn:308:50 [binding_pat] bool
 std/fmt.cn:308:67 [binding_pat] str
 std/fmt.cn:308:80 [binding_pat] format_spec
-std/fmt.cn:308:102 [named_type] str
-std/fmt.cn:309:9 [binding_pat] str
-std/fmt.cn:309:18 [ident] fn(uint128, uint8, bool) -> str
-std/fmt.cn:309:18 [call] str
+std/fmt.cn:308:102 [named_type] string
+std/fmt.cn:309:9 [binding_pat] string
+std/fmt.cn:309:18 [ident] fn(uint128, uint8, bool) -> string
+std/fmt.cn:309:18 [call] string
 std/fmt.cn:309:36 [ident] uint128
 std/fmt.cn:309:39 [ident] uint8
 std/fmt.cn:309:46 [ident] bool
-std/fmt.cn:310:12 [ident] fn(bool, str, str, format_spec) -> str
-std/fmt.cn:310:12 [call] str
+std/fmt.cn:310:12 [ident] fn(bool, str, str, format_spec) -> string
+std/fmt.cn:310:12 [call] string
 std/fmt.cn:310:25 [literal] bool
 std/fmt.cn:310:32 [ident] str
-std/fmt.cn:310:40 [ident] str
+std/fmt.cn:310:40 [ident] string
 std/fmt.cn:310:48 [ident] format_spec
 std/fmt.cn:319:25 [binding_pat] float64
 std/fmt.cn:319:37 [binding_pat] usize
 std/fmt.cn:319:55 [binding_pat] format_spec
-std/fmt.cn:319:77 [named_type] str
+std/fmt.cn:319:77 [named_type] string
 std/fmt.cn:320:9 [binding_pat] bool
 std/fmt.cn:320:20 [ident] float64
 std/fmt.cn:320:20 [binary] bool
@@ -7542,22 +7551,22 @@ std/fmt.cn:321:24 [ident] bool
 std/fmt.cn:321:34 [unary] float64
 std/fmt.cn:321:35 [ident] float64
 std/fmt.cn:321:43 [ident] float64
-std/fmt.cn:322:9 [binding_pat] str
-std/fmt.cn:322:18 [ident] fn(float64, usize) -> str
-std/fmt.cn:322:18 [call] str
+std/fmt.cn:322:9 [binding_pat] string
+std/fmt.cn:322:18 [ident] fn(float64, usize) -> string
+std/fmt.cn:322:18 [call] string
 std/fmt.cn:322:35 [ident] float64
 std/fmt.cn:322:46 [ident] usize
-std/fmt.cn:323:12 [ident] fn(bool, str, str, format_spec) -> str
-std/fmt.cn:323:12 [call] str
+std/fmt.cn:323:12 [ident] fn(bool, str, str, format_spec) -> string
+std/fmt.cn:323:12 [call] string
 std/fmt.cn:323:25 [ident] bool
 std/fmt.cn:323:35 [literal] str
-std/fmt.cn:323:39 [ident] str
+std/fmt.cn:323:39 [ident] string
 std/fmt.cn:323:47 [ident] format_spec
 std/fmt.cn:333:23 [binding_pat] float64
 std/fmt.cn:333:35 [binding_pat] usize
 std/fmt.cn:333:53 [binding_pat] bool
 std/fmt.cn:333:70 [binding_pat] format_spec
-std/fmt.cn:333:92 [named_type] str
+std/fmt.cn:333:92 [named_type] string
 std/fmt.cn:334:9 [binding_pat] bool
 std/fmt.cn:334:20 [ident] float64
 std/fmt.cn:334:20 [binary] bool
@@ -7568,22 +7577,22 @@ std/fmt.cn:335:24 [ident] bool
 std/fmt.cn:335:34 [unary] float64
 std/fmt.cn:335:35 [ident] float64
 std/fmt.cn:335:43 [ident] float64
-std/fmt.cn:336:9 [binding_pat] str
-std/fmt.cn:336:18 [ident] fn(float64, usize, bool) -> str
-std/fmt.cn:336:18 [call] str
+std/fmt.cn:336:9 [binding_pat] string
+std/fmt.cn:336:18 [ident] fn(float64, usize, bool) -> string
+std/fmt.cn:336:18 [call] string
 std/fmt.cn:336:33 [ident] float64
 std/fmt.cn:336:44 [ident] usize
 std/fmt.cn:336:55 [ident] bool
-std/fmt.cn:337:12 [ident] fn(bool, str, str, format_spec) -> str
-std/fmt.cn:337:12 [call] str
+std/fmt.cn:337:12 [ident] fn(bool, str, str, format_spec) -> string
+std/fmt.cn:337:12 [call] string
 std/fmt.cn:337:25 [ident] bool
 std/fmt.cn:337:35 [literal] str
-std/fmt.cn:337:39 [ident] str
+std/fmt.cn:337:39 [ident] string
 std/fmt.cn:337:47 [ident] format_spec
 std/fmt.cn:346:27 [binding_pat] float64
 std/fmt.cn:346:39 [binding_pat] usize
 std/fmt.cn:346:57 [binding_pat] format_spec
-std/fmt.cn:346:79 [named_type] str
+std/fmt.cn:346:79 [named_type] string
 std/fmt.cn:347:9 [binding_pat] bool
 std/fmt.cn:347:20 [ident] float64
 std/fmt.cn:347:20 [binary] bool
@@ -7594,16 +7603,16 @@ std/fmt.cn:348:24 [ident] bool
 std/fmt.cn:348:34 [unary] float64
 std/fmt.cn:348:35 [ident] float64
 std/fmt.cn:348:43 [ident] float64
-std/fmt.cn:349:9 [binding_pat] str
-std/fmt.cn:349:18 [ident] fn(float64, usize) -> str
-std/fmt.cn:349:18 [call] str
+std/fmt.cn:349:9 [binding_pat] string
+std/fmt.cn:349:18 [ident] fn(float64, usize) -> string
+std/fmt.cn:349:18 [call] string
 std/fmt.cn:349:37 [ident] float64
 std/fmt.cn:349:48 [ident] usize
-std/fmt.cn:350:12 [ident] fn(bool, str, str, format_spec) -> str
-std/fmt.cn:350:12 [call] str
+std/fmt.cn:350:12 [ident] fn(bool, str, str, format_spec) -> string
+std/fmt.cn:350:12 [call] string
 std/fmt.cn:350:25 [ident] bool
 std/fmt.cn:350:35 [literal] str
-std/fmt.cn:350:39 [ident] str
+std/fmt.cn:350:39 [ident] string
 std/fmt.cn:350:47 [ident] format_spec
 std/intrinsics.cn:9:37 [binding_pat] float64
 std/intrinsics.cn:9:52 [named_type] uint64
@@ -7611,12 +7620,12 @@ std/intrinsics.cn:13:37 [binding_pat] float32
 std/intrinsics.cn:13:52 [named_type] uint32
 std/intrinsics.cn:23:29 [binding_pat] str
 std/intrinsics.cn:23:37 [binding_pat] str
-std/intrinsics.cn:23:48 [named_type] str
+std/intrinsics.cn:23:48 [named_type] string
 std/intrinsics.cn:24:34 [binding_pat] str
 std/intrinsics.cn:24:45 [named_type] usize
 std/intrinsics.cn:25:34 [binding_pat] uint32
 std/intrinsics.cn:25:45 [binding_pat] usize
-std/intrinsics.cn:25:58 [named_type] str
+std/intrinsics.cn:25:58 [named_type] string
 std/intrinsics.cn:26:39 [binding_pat] str
 std/intrinsics.cn:26:47 [binding_pat] usize
 std/intrinsics.cn:26:60 [named_type] str
@@ -7634,30 +7643,30 @@ std/intrinsics.cn:30:28 [binding_pat] str
 std/intrinsics.cn:30:43 [binding_pat] str
 std/intrinsics.cn:30:59 [named_type] find_result
 std/intrinsics.cn:31:30 [binding_pat] str
-std/intrinsics.cn:31:41 [named_type] str
+std/intrinsics.cn:31:41 [named_type] string
 std/intrinsics.cn:32:27 [binding_pat] str
 std/intrinsics.cn:32:35 [binding_pat] uint8
 std/intrinsics.cn:32:51 [named_type] str
 std/intrinsics.cn:33:30 [binding_pat] str
 std/intrinsics.cn:33:38 [binding_pat] str
 std/intrinsics.cn:33:49 [binding_pat] str
-std/intrinsics.cn:33:61 [named_type] str
+std/intrinsics.cn:33:61 [named_type] string
 std/intrinsics.cn:35:35 [binding_pat] uint64
 std/intrinsics.cn:35:50 [binding_pat] uint8
 std/intrinsics.cn:35:64 [binding_pat] bool
-std/intrinsics.cn:35:84 [named_type] str
+std/intrinsics.cn:35:84 [named_type] string
 std/intrinsics.cn:36:32 [binding_pat] float64
 std/intrinsics.cn:36:48 [binding_pat] usize
-std/intrinsics.cn:36:69 [named_type] str
+std/intrinsics.cn:36:69 [named_type] string
 std/intrinsics.cn:37:30 [binding_pat] float64
 std/intrinsics.cn:37:46 [binding_pat] usize
 std/intrinsics.cn:37:64 [binding_pat] bool
-std/intrinsics.cn:37:84 [named_type] str
+std/intrinsics.cn:37:84 [named_type] string
 std/intrinsics.cn:38:34 [binding_pat] float64
 std/intrinsics.cn:38:50 [binding_pat] usize
-std/intrinsics.cn:38:71 [named_type] str
+std/intrinsics.cn:38:71 [named_type] string
 std/intrinsics.cn:39:42 [binding_pat] uint32
-std/intrinsics.cn:39:57 [named_type] str
+std/intrinsics.cn:39:57 [named_type] string
 std/intrinsics.cn:59:29 [named_type] raw_fd
 std/intrinsics.cn:60:30 [named_type] raw_fd
 std/intrinsics.cn:61:30 [named_type] raw_fd
@@ -7680,8 +7689,8 @@ std/intrinsics.cn:115:29 [named_type] result[uname_raw, io_errno]
 std/intrinsics.cn:120:36 [named_type] result[libc_version, io_errno]
 std/intrinsics.cn:125:39 [named_type] result[winver_raw, io_errno]
 std/intrinsics.cn:130:37 [named_type] result[macver_raw, io_errno]
-std/intrinsics.cn:135:35 [named_type] result[str, io_errno]
-std/intrinsics.cn:140:38 [named_type] result[str, io_errno]
+std/intrinsics.cn:135:35 [named_type] result[string, io_errno]
+std/intrinsics.cn:140:38 [named_type] result[string, io_errno]
 std/intrinsics.cn:163:24 [binding_pat] usize
 std/intrinsics.cn:163:41 [ptr_type] *mut byte
 std/intrinsics.cn:168:26 [binding_pat] *mut byte
@@ -7736,12 +7745,18 @@ std/io.cn:28:15 [module_path] int32
 std/io.cn:29:13 [literal_pat] int32
 std/io.cn:29:18 [call] io_error
 std/io.cn:29:29 [literal] str
+std/io.cn:29:29 [field] fn(_) -> string
+std/io.cn:29:29 [call] string
 std/io.cn:30:13 [literal_pat] int32
 std/io.cn:30:19 [call] io_error
 std/io.cn:30:38 [literal] str
+std/io.cn:30:38 [field] fn(_) -> string
+std/io.cn:30:38 [call] string
 std/io.cn:31:13 [literal_pat] int32
 std/io.cn:31:19 [call] io_error
 std/io.cn:31:35 [literal] str
+std/io.cn:31:35 [field] fn(_) -> string
+std/io.cn:31:35 [call] string
 std/io.cn:32:13 [literal_pat] int32
 std/io.cn:32:18 [ident] io_error
 std/io.cn:33:13 [literal_pat] int32
@@ -11229,9 +11244,11 @@ std/mem.cn:29:26 [binding_pat] usize
 std/mem.cn:29:26 [binding_pat] usize
 std/mem.cn:29:26 [binding_pat] usize
 std/mem.cn:29:26 [binding_pat] usize
+std/mem.cn:29:26 [binding_pat] usize
 std/mem.cn:29:43 [ptr_type] *mut (int64, int32)
 std/mem.cn:29:43 [ptr_type] *mut (usize, usize)
 std/mem.cn:29:43 [ptr_type] *mut T
+std/mem.cn:29:43 [ptr_type] *mut byte
 std/mem.cn:29:43 [ptr_type] *mut field_info
 std/mem.cn:29:43 [ptr_type] *mut int32
 std/mem.cn:29:43 [ptr_type] *mut int64
@@ -11251,6 +11268,8 @@ std/mem.cn:30:9 [binding_pat] *mut byte
 std/mem.cn:30:9 [binding_pat] *mut byte
 std/mem.cn:30:9 [binding_pat] *mut byte
 std/mem.cn:30:9 [binding_pat] *mut byte
+std/mem.cn:30:9 [binding_pat] *mut byte
+std/mem.cn:30:15 [ident] fn(usize) -> *mut byte
 std/mem.cn:30:15 [ident] fn(usize) -> *mut byte
 std/mem.cn:30:15 [ident] fn(usize) -> *mut byte
 std/mem.cn:30:15 [ident] fn(usize) -> *mut byte
@@ -11273,6 +11292,8 @@ std/mem.cn:30:15 [call] *mut byte
 std/mem.cn:30:15 [call] *mut byte
 std/mem.cn:30:15 [call] *mut byte
 std/mem.cn:30:15 [call] *mut byte
+std/mem.cn:30:15 [call] *mut byte
+std/mem.cn:30:24 [ident] usize
 std/mem.cn:30:24 [ident] usize
 std/mem.cn:30:24 [ident] usize
 std/mem.cn:30:24 [ident] usize
@@ -11295,6 +11316,8 @@ std/mem.cn:30:24 [binary] usize
 std/mem.cn:30:24 [binary] usize
 std/mem.cn:30:24 [binary] usize
 std/mem.cn:30:24 [binary] usize
+std/mem.cn:30:24 [binary] usize
+std/mem.cn:30:32 [ident] _
 std/mem.cn:30:32 [ident] _
 std/mem.cn:30:32 [ident] _
 std/mem.cn:30:32 [ident] _
@@ -11317,6 +11340,8 @@ std/mem.cn:30:32 [call] usize
 std/mem.cn:30:32 [call] usize
 std/mem.cn:30:32 [call] usize
 std/mem.cn:30:32 [call] usize
+std/mem.cn:30:32 [call] usize
+std/mem.cn:31:12 [ident] _
 std/mem.cn:31:12 [ident] _
 std/mem.cn:31:12 [ident] _
 std/mem.cn:31:12 [ident] _
@@ -11331,6 +11356,7 @@ std/mem.cn:31:12 [ident] _
 std/mem.cn:31:12 [call] *mut (int64, int32)
 std/mem.cn:31:12 [call] *mut (usize, usize)
 std/mem.cn:31:12 [call] *mut T
+std/mem.cn:31:12 [call] *mut byte
 std/mem.cn:31:12 [call] *mut field_info
 std/mem.cn:31:12 [call] *mut int32
 std/mem.cn:31:12 [call] *mut int64
@@ -11339,6 +11365,7 @@ std/mem.cn:31:12 [call] *mut str
 std/mem.cn:31:12 [call] *mut test_suite
 std/mem.cn:31:12 [call] *mut uint32
 std/mem.cn:31:12 [call] *mut usize
+std/mem.cn:31:24 [ident] *mut byte
 std/mem.cn:31:24 [ident] *mut byte
 std/mem.cn:31:24 [ident] *mut byte
 std/mem.cn:31:24 [ident] *mut byte
@@ -11771,23 +11798,42 @@ std/mem.cn:55:40 [call] usize
 std/mem.cn:55:40 [call] usize
 std/mem.cn:55:40 [call] usize
 std/mem.cn:62:25 [binding_pat] *mut T
+std/mem.cn:62:25 [binding_pat] *mut byte
 std/mem.cn:62:38 [binding_pat] *T
+std/mem.cn:62:38 [binding_pat] *byte
+std/mem.cn:62:47 [binding_pat] usize
 std/mem.cn:62:47 [binding_pat] usize
 std/mem.cn:62:64 [named_type] unit
+std/mem.cn:62:64 [named_type] unit
+std/mem.cn:63:5 [var_stmt] usize
 std/mem.cn:63:5 [var_stmt] usize
 std/mem.cn:63:20 [literal] usize
+std/mem.cn:63:20 [literal] usize
+std/mem.cn:64:11 [ident] usize
 std/mem.cn:64:11 [ident] usize
 std/mem.cn:64:11 [binary] bool
+std/mem.cn:64:11 [binary] bool
+std/mem.cn:64:15 [ident] usize
 std/mem.cn:64:15 [ident] usize
 std/mem.cn:65:9 [ident] *mut T
+std/mem.cn:65:9 [ident] *mut byte
 std/mem.cn:65:9 [index] T
+std/mem.cn:65:9 [index] byte
+std/mem.cn:65:13 [ident] usize
 std/mem.cn:65:13 [ident] usize
 std/mem.cn:65:18 [ident] *T
+std/mem.cn:65:18 [ident] *byte
 std/mem.cn:65:18 [index] T
+std/mem.cn:65:18 [index] byte
+std/mem.cn:65:22 [ident] usize
 std/mem.cn:65:22 [ident] usize
 std/mem.cn:66:9 [ident] usize
+std/mem.cn:66:9 [ident] usize
+std/mem.cn:66:13 [ident] usize
 std/mem.cn:66:13 [ident] usize
 std/mem.cn:66:13 [binary] usize
+std/mem.cn:66:13 [binary] usize
+std/mem.cn:66:17 [literal] usize
 std/mem.cn:66:17 [literal] usize
 std/mem.cn:77:34 [binding_pat] *mut (int64, int32)
 std/mem.cn:77:34 [binding_pat] *mut (usize, usize)
@@ -12515,252 +12561,347 @@ std/shared.cn:62:13 [ident] fn(*mut shared_block[T], usize) -> unit
 std/shared.cn:62:13 [call] unit
 std/shared.cn:62:22 [module_path] *mut shared_block[T]
 std/shared.cn:62:34 [literal] usize
-std/string.cn:24:25 [binding_pat] str
-std/string.cn:24:33 [binding_pat] str
-std/string.cn:24:44 [named_type] bool
-std/string.cn:25:26 [binding_pat] str
-std/string.cn:25:34 [binding_pat] str
-std/string.cn:25:45 [named_type] int32
-std/string.cn:26:27 [binding_pat] str
-std/string.cn:26:42 [binding_pat] str
-std/string.cn:26:55 [binding_pat] usize
-std/string.cn:26:71 [named_type] find_result
-std/string.cn:27:28 [binding_pat] str
-std/string.cn:27:43 [binding_pat] str
-std/string.cn:27:59 [named_type] find_result
-std/string.cn:28:30 [binding_pat] str
-std/string.cn:28:41 [named_type] str
-std/string.cn:29:27 [binding_pat] str
-std/string.cn:29:35 [binding_pat] uint8
-std/string.cn:29:51 [named_type] str
-std/string.cn:30:30 [binding_pat] str
-std/string.cn:30:38 [binding_pat] str
-std/string.cn:30:49 [binding_pat] str
-std/string.cn:30:61 [named_type] str
-std/string.cn:37:22 [binding_pat] &str
-std/string.cn:37:31 [named_type] bool
-std/string.cn:38:16 [ident] &str
-std/string.cn:38:16 [call] usize
-std/string.cn:38:16 [binary] bool
-std/string.cn:38:30 [literal] usize
-std/string.cn:47:16 [binding_pat] &str
-std/string.cn:47:22 [binding_pat] str
-std/string.cn:47:37 [named_type] bool
-std/string.cn:48:16 [ident] fn(str, str) -> bool
-std/string.cn:48:16 [call] bool
-std/string.cn:48:26 [ident] &str
-std/string.cn:48:32 [ident] str
-std/string.cn:60:17 [binding_pat] &str
-std/string.cn:60:23 [binding_pat] str
-std/string.cn:60:38 [named_type] ordering
-std/string.cn:61:13 [binding_pat] int32
-std/string.cn:61:17 [ident] fn(str, str) -> int32
-std/string.cn:61:17 [call] int32
-std/string.cn:61:28 [ident] &str
-std/string.cn:61:34 [ident] str
-std/string.cn:62:12 [ident] int32
-std/string.cn:62:12 [binary] bool
-std/string.cn:62:16 [literal] int32
-std/string.cn:63:20 [ident] ordering
-std/string.cn:64:14 [ident] int32
-std/string.cn:64:14 [binary] bool
-std/string.cn:64:18 [literal] int32
-std/string.cn:65:20 [ident] ordering
-std/string.cn:66:16 [ident] ordering
-std/string.cn:74:25 [binding_pat] &str
-std/string.cn:74:31 [binding_pat] str
-std/string.cn:74:47 [named_type] bool
-std/string.cn:75:13 [binding_pat] usize
-std/string.cn:75:20 [ident] str
-std/string.cn:75:20 [call] usize
-std/string.cn:76:12 [ident] &str
-std/string.cn:76:12 [call] usize
-std/string.cn:76:12 [binary] bool
-std/string.cn:76:25 [ident] usize
-std/string.cn:77:20 [literal] bool
-std/string.cn:78:16 [ident] fn(str, str) -> bool
-std/string.cn:78:16 [call] bool
-std/string.cn:78:26 [ident] &str
-std/string.cn:78:26 [index] str
-std/string.cn:78:31 [literal] usize
-std/string.cn:78:31 [binary] range[usize]
-std/string.cn:78:36 [ident] usize
-std/string.cn:78:43 [ident] str
-std/string.cn:86:23 [binding_pat] &str
-std/string.cn:86:29 [binding_pat] str
-std/string.cn:86:45 [named_type] bool
-std/string.cn:87:13 [binding_pat] usize
-std/string.cn:87:20 [ident] str
-std/string.cn:87:20 [call] usize
-std/string.cn:88:13 [binding_pat] usize
-std/string.cn:88:17 [ident] &str
-std/string.cn:88:17 [call] usize
-std/string.cn:89:12 [ident] usize
-std/string.cn:89:12 [binary] bool
-std/string.cn:89:16 [ident] usize
-std/string.cn:90:20 [literal] bool
-std/string.cn:91:16 [ident] fn(str, str) -> bool
-std/string.cn:91:16 [call] bool
-std/string.cn:91:26 [ident] &str
-std/string.cn:91:26 [index] str
-std/string.cn:91:31 [ident] usize
-std/string.cn:91:31 [binary] usize
-std/string.cn:91:31 [binary] range[usize]
-std/string.cn:91:35 [ident] usize
-std/string.cn:91:43 [ident] usize
-std/string.cn:91:47 [ident] str
-std/string.cn:99:22 [binding_pat] &str
-std/string.cn:99:28 [binding_pat] str
-std/string.cn:99:44 [named_type] bool
-std/string.cn:100:16 [ident] fn(str, str, usize) -> find_result
-std/string.cn:100:16 [call] find_result
-std/string.cn:100:16 [field] bool
-std/string.cn:100:28 [ident] &str
-std/string.cn:100:34 [ident] str
-std/string.cn:100:42 [literal] usize
-std/string.cn:109:18 [binding_pat] &str
-std/string.cn:109:24 [binding_pat] str
-std/string.cn:109:40 [named_type] option[usize]
-std/string.cn:110:13 [binding_pat] find_result
-std/string.cn:110:17 [ident] fn(str, str, usize) -> find_result
-std/string.cn:110:17 [call] find_result
-std/string.cn:110:29 [ident] &str
-std/string.cn:110:35 [ident] str
-std/string.cn:110:43 [literal] usize
-std/string.cn:111:12 [module_path] bool
-std/string.cn:112:20 [call] option[usize]
-std/string.cn:112:26 [module_path] usize
-std/string.cn:113:16 [ident] option[usize]
-std/string.cn:122:19 [binding_pat] &str
-std/string.cn:122:25 [binding_pat] str
-std/string.cn:122:41 [named_type] option[usize]
-std/string.cn:123:13 [binding_pat] find_result
-std/string.cn:123:17 [ident] fn(str, str) -> find_result
-std/string.cn:123:17 [call] find_result
-std/string.cn:123:30 [ident] &str
-std/string.cn:123:36 [ident] str
-std/string.cn:124:12 [module_path] bool
-std/string.cn:125:20 [call] option[usize]
-std/string.cn:125:26 [module_path] usize
-std/string.cn:126:16 [ident] option[usize]
-std/string.cn:131:18 [binding_pat] &str
-std/string.cn:131:27 [named_type] str
-std/string.cn:132:16 [ident] fn(str, uint8) -> str
-std/string.cn:132:16 [call] str
-std/string.cn:132:28 [ident] &str
-std/string.cn:132:34 [literal] uint8
-std/string.cn:137:24 [binding_pat] &str
-std/string.cn:137:33 [named_type] str
-std/string.cn:138:16 [ident] fn(str, uint8) -> str
-std/string.cn:138:16 [call] str
-std/string.cn:138:28 [ident] &str
-std/string.cn:138:34 [literal] uint8
-std/string.cn:143:22 [binding_pat] &str
-std/string.cn:143:31 [named_type] str
-std/string.cn:144:16 [ident] fn(str, uint8) -> str
-std/string.cn:144:16 [call] str
-std/string.cn:144:28 [ident] &str
-std/string.cn:144:34 [literal] uint8
-std/string.cn:149:22 [binding_pat] &str
-std/string.cn:149:31 [named_type] str
-std/string.cn:150:16 [ident] fn(str) -> str
-std/string.cn:150:16 [call] str
-std/string.cn:150:31 [ident] &str
-std/string.cn:157:26 [binding_pat] &str
-std/string.cn:157:35 [named_type] str
-std/string.cn:158:16 [ident] fn(str) -> str
-std/string.cn:158:16 [call] str
-std/string.cn:158:29 [ident] &str
-std/string.cn:165:26 [binding_pat] &str
-std/string.cn:165:35 [named_type] str
-std/string.cn:166:16 [ident] fn(str) -> str
-std/string.cn:166:16 [call] str
-std/string.cn:166:29 [ident] &str
-std/string.cn:173:23 [binding_pat] &str
-std/string.cn:173:32 [named_type] str
-std/string.cn:174:16 [ident] fn(str) -> str
-std/string.cn:174:16 [call] str
-std/string.cn:174:26 [ident] &str
-std/string.cn:183:28 [binding_pat] &str
-std/string.cn:183:34 [binding_pat] str
-std/string.cn:183:49 [named_type] bool
-std/string.cn:184:16 [ident] fn(str, str) -> bool
-std/string.cn:184:16 [call] bool
-std/string.cn:184:26 [ident] fn(str) -> str
-std/string.cn:184:26 [call] str
-std/string.cn:184:36 [ident] &str
-std/string.cn:184:43 [ident] fn(str) -> str
-std/string.cn:184:43 [call] str
-std/string.cn:184:53 [ident] str
-std/string.cn:193:21 [binding_pat] &str
-std/string.cn:193:27 [binding_pat] str
-std/string.cn:193:38 [binding_pat] str
-std/string.cn:193:50 [named_type] str
-std/string.cn:194:16 [ident] fn(str, str, str) -> str
-std/string.cn:194:16 [call] str
-std/string.cn:194:31 [ident] &str
-std/string.cn:194:37 [ident] str
-std/string.cn:194:43 [ident] str
-std/string.cn:204:19 [binding_pat] &str
-std/string.cn:204:25 [binding_pat] str
-std/string.cn:204:38 [named_type] list[str]
-std/string.cn:205:9 [var_stmt] list[str]
-std/string.cn:205:33 [array] list[str]
-std/string.cn:206:12 [ident] str
-std/string.cn:206:12 [call] usize
-std/string.cn:206:12 [binary] bool
-std/string.cn:206:25 [literal] usize
-std/string.cn:207:13 [ident] list[str]
-std/string.cn:207:13 [field] fn(_, _) -> unit
-std/string.cn:207:13 [call] unit
-std/string.cn:207:25 [ident] &str
-std/string.cn:208:20 [ident] list[str]
-std/string.cn:209:13 [binding_pat] usize
-std/string.cn:209:17 [ident] &str
-std/string.cn:209:17 [call] usize
-std/string.cn:210:9 [var_stmt] usize
-std/string.cn:210:28 [literal] usize
-std/string.cn:211:15 [literal] bool
-std/string.cn:212:17 [binding_pat] find_result
-std/string.cn:212:21 [ident] fn(str, str, usize) -> find_result
-std/string.cn:212:21 [call] find_result
-std/string.cn:212:33 [ident] &str
-std/string.cn:212:39 [ident] str
-std/string.cn:212:44 [ident] usize
-std/string.cn:213:16 [unary] bool
-std/string.cn:213:20 [module_path] bool
-std/string.cn:214:17 [ident] list[str]
-std/string.cn:214:17 [field] fn(_, _) -> unit
-std/string.cn:214:17 [call] unit
-std/string.cn:214:29 [ident] &str
-std/string.cn:214:29 [index] str
-std/string.cn:214:34 [ident] usize
-std/string.cn:214:34 [binary] range[usize]
-std/string.cn:214:43 [ident] usize
-std/string.cn:215:24 [ident] list[str]
-std/string.cn:216:13 [ident] list[str]
-std/string.cn:216:13 [field] fn(_, _) -> unit
-std/string.cn:216:13 [call] unit
-std/string.cn:216:25 [ident] &str
-std/string.cn:216:25 [index] str
-std/string.cn:216:30 [ident] usize
-std/string.cn:216:30 [binary] range[usize]
-std/string.cn:216:39 [module_path] usize
-std/string.cn:217:13 [ident] usize
-std/string.cn:217:21 [module_path] usize
-std/string.cn:217:21 [binary] usize
-std/string.cn:217:29 [ident] str
-std/string.cn:217:29 [call] usize
-std/string.cn:219:29 [binding_pat] str
-std/string.cn:219:37 [binding_pat] str
-std/string.cn:219:48 [named_type] str
-std/string.cn:229:13 [binding_pat] &str
-std/string.cn:229:19 [binding_pat] str
-std/string.cn:229:34 [named_type] str
-std/string.cn:230:16 [ident] fn(str, str) -> str
-std/string.cn:230:16 [call] str
-std/string.cn:230:30 [ident] &str
-std/string.cn:230:36 [ident] str
+std/string.cn:37:28 [binding_pat] &string
+std/string.cn:37:37 [named_type] str
+std/string.cn:38:16 [ident] _
+std/string.cn:38:16 [call] str
+std/string.cn:38:35 [module_path] *mut byte
+std/string.cn:38:46 [module_path] usize
+std/string.cn:41:17 [binding_pat] &string
+std/string.cn:41:26 [named_type] usize
+std/string.cn:42:16 [module_path] usize
+std/string.cn:45:28 [binding_pat] &string
+std/string.cn:45:37 [ptr_type] *byte
+std/string.cn:46:16 [module_path] *mut byte
+std/string.cn:49:30 [binding_pat] &string
+std/string.cn:49:39 [named_type] slice[byte]
+std/string.cn:50:16 [ident] _
+std/string.cn:50:16 [call] slice[byte]
+std/string.cn:50:37 [module_path] *mut byte
+std/string.cn:50:48 [module_path] usize
+std/string.cn:53:22 [binding_pat] &string
+std/string.cn:53:31 [named_type] bool
+std/string.cn:54:16 [module_path] usize
+std/string.cn:54:16 [binary] bool
+std/string.cn:54:28 [literal] usize
+std/string.cn:57:19 [binding_pat] &string
+std/string.cn:57:28 [named_type] string
+std/string.cn:58:16 [ident] &string
+std/string.cn:58:16 [field] fn(_) -> str
+std/string.cn:58:16 [call] str
+std/string.cn:58:16 [field] fn(_) -> string
+std/string.cn:58:16 [call] string
+std/string.cn:62:22 [binding_pat] &mut string
+std/string.cn:62:35 [named_type] unit
+std/string.cn:63:9 [ident] fn(*mut byte, usize) -> unit
+std/string.cn:63:9 [call] unit
+std/string.cn:63:18 [module_path] *mut byte
+std/string.cn:63:29 [module_path] usize
+std/string.cn:66:12 [binding_pat] &string
+std/string.cn:66:18 [binding_pat] &string
+std/string.cn:66:37 [named_type] bool
+std/string.cn:67:16 [ident] fn(str, str) -> bool
+std/string.cn:67:16 [call] bool
+std/string.cn:67:26 [ident] &string
+std/string.cn:67:26 [field] fn(_) -> str
+std/string.cn:67:26 [call] str
+std/string.cn:67:41 [ident] &string
+std/string.cn:67:41 [field] fn(_) -> str
+std/string.cn:67:41 [call] str
+std/string.cn:70:13 [binding_pat] &string
+std/string.cn:70:19 [binding_pat] &string
+std/string.cn:70:38 [named_type] ordering
+std/string.cn:71:16 [ident] &string
+std/string.cn:71:16 [field] fn(_) -> str
+std/string.cn:71:16 [call] str
+std/string.cn:71:16 [field] fn(_, str) -> ordering
+std/string.cn:71:16 [call] ordering
+std/string.cn:71:34 [ident] &string
+std/string.cn:71:34 [field] fn(_) -> str
+std/string.cn:71:34 [call] str
+std/string.cn:74:14 [binding_pat] &string
+std/string.cn:74:23 [named_type] uint64
+std/string.cn:75:16 [ident] &string
+std/string.cn:75:16 [field] fn(_) -> str
+std/string.cn:75:16 [call] str
+std/string.cn:75:16 [field] fn(_) -> uint64
+std/string.cn:75:16 [call] uint64
+std/string.cn:78:14 [binding_pat] &string
+std/string.cn:78:23 [named_type] string
+std/string.cn:79:16 [ident] &string
+std/string.cn:79:16 [field] fn(_) -> string
+std/string.cn:79:16 [call] string
+std/string.cn:82:15 [binding_pat] &string
+std/string.cn:82:24 [named_type] string
+std/string.cn:83:16 [interp_string] string
+std/string.cn:83:18 [ident] &string
+std/string.cn:83:18 [field] fn(_) -> str
+std/string.cn:83:18 [call] str
+std/string.cn:91:25 [binding_pat] str
+std/string.cn:91:33 [binding_pat] str
+std/string.cn:91:44 [named_type] bool
+std/string.cn:92:26 [binding_pat] str
+std/string.cn:92:34 [binding_pat] str
+std/string.cn:92:45 [named_type] int32
+std/string.cn:93:27 [binding_pat] str
+std/string.cn:93:42 [binding_pat] str
+std/string.cn:93:55 [binding_pat] usize
+std/string.cn:93:71 [named_type] find_result
+std/string.cn:94:28 [binding_pat] str
+std/string.cn:94:43 [binding_pat] str
+std/string.cn:94:59 [named_type] find_result
+std/string.cn:95:30 [binding_pat] str
+std/string.cn:95:41 [named_type] string
+std/string.cn:96:27 [binding_pat] str
+std/string.cn:96:35 [binding_pat] uint8
+std/string.cn:96:51 [named_type] str
+std/string.cn:97:30 [binding_pat] str
+std/string.cn:97:38 [binding_pat] str
+std/string.cn:97:49 [binding_pat] str
+std/string.cn:97:61 [named_type] string
+std/string.cn:104:22 [binding_pat] &str
+std/string.cn:104:31 [named_type] bool
+std/string.cn:105:16 [ident] &str
+std/string.cn:105:16 [call] usize
+std/string.cn:105:16 [binary] bool
+std/string.cn:105:30 [literal] usize
+std/string.cn:110:31 [binding_pat] &str
+std/string.cn:110:40 [named_type] string
+std/string.cn:111:13 [binding_pat] usize
+std/string.cn:111:17 [ident] &str
+std/string.cn:111:17 [call] usize
+std/string.cn:112:13 [binding_pat] *mut byte
+std/string.cn:112:19 [ident] _
+std/string.cn:112:19 [index] fn(usize) -> *mut byte
+std/string.cn:112:19 [call] *mut byte
+std/string.cn:112:31 [ident] usize
+std/string.cn:113:9 [ident] fn(*mut byte, *byte, usize) -> unit
+std/string.cn:113:9 [call] unit
+std/string.cn:113:14 [ident] *mut byte
+std/string.cn:113:19 [ident] &str
+std/string.cn:113:19 [call] *byte
+std/string.cn:113:34 [ident] usize
+std/string.cn:114:16 [struct_literal] string
+std/string.cn:114:30 [ident] usize
+std/string.cn:114:39 [ident] *mut byte
+std/string.cn:123:16 [binding_pat] &str
+std/string.cn:123:22 [binding_pat] str
+std/string.cn:123:37 [named_type] bool
+std/string.cn:124:16 [ident] fn(str, str) -> bool
+std/string.cn:124:16 [call] bool
+std/string.cn:124:26 [ident] &str
+std/string.cn:124:32 [ident] str
+std/string.cn:136:17 [binding_pat] &str
+std/string.cn:136:23 [binding_pat] str
+std/string.cn:136:38 [named_type] ordering
+std/string.cn:137:13 [binding_pat] int32
+std/string.cn:137:17 [ident] fn(str, str) -> int32
+std/string.cn:137:17 [call] int32
+std/string.cn:137:28 [ident] &str
+std/string.cn:137:34 [ident] str
+std/string.cn:138:12 [ident] int32
+std/string.cn:138:12 [binary] bool
+std/string.cn:138:16 [literal] int32
+std/string.cn:139:20 [ident] ordering
+std/string.cn:140:14 [ident] int32
+std/string.cn:140:14 [binary] bool
+std/string.cn:140:18 [literal] int32
+std/string.cn:141:20 [ident] ordering
+std/string.cn:142:16 [ident] ordering
+std/string.cn:150:25 [binding_pat] &str
+std/string.cn:150:31 [binding_pat] str
+std/string.cn:150:47 [named_type] bool
+std/string.cn:151:13 [binding_pat] usize
+std/string.cn:151:20 [ident] str
+std/string.cn:151:20 [call] usize
+std/string.cn:152:12 [ident] &str
+std/string.cn:152:12 [call] usize
+std/string.cn:152:12 [binary] bool
+std/string.cn:152:25 [ident] usize
+std/string.cn:153:20 [literal] bool
+std/string.cn:154:16 [ident] fn(str, str) -> bool
+std/string.cn:154:16 [call] bool
+std/string.cn:154:26 [ident] &str
+std/string.cn:154:26 [index] str
+std/string.cn:154:31 [literal] usize
+std/string.cn:154:31 [binary] range[usize]
+std/string.cn:154:36 [ident] usize
+std/string.cn:154:43 [ident] str
+std/string.cn:162:23 [binding_pat] &str
+std/string.cn:162:29 [binding_pat] str
+std/string.cn:162:45 [named_type] bool
+std/string.cn:163:13 [binding_pat] usize
+std/string.cn:163:20 [ident] str
+std/string.cn:163:20 [call] usize
+std/string.cn:164:13 [binding_pat] usize
+std/string.cn:164:17 [ident] &str
+std/string.cn:164:17 [call] usize
+std/string.cn:165:12 [ident] usize
+std/string.cn:165:12 [binary] bool
+std/string.cn:165:16 [ident] usize
+std/string.cn:166:20 [literal] bool
+std/string.cn:167:16 [ident] fn(str, str) -> bool
+std/string.cn:167:16 [call] bool
+std/string.cn:167:26 [ident] &str
+std/string.cn:167:26 [index] str
+std/string.cn:167:31 [ident] usize
+std/string.cn:167:31 [binary] usize
+std/string.cn:167:31 [binary] range[usize]
+std/string.cn:167:35 [ident] usize
+std/string.cn:167:43 [ident] usize
+std/string.cn:167:47 [ident] str
+std/string.cn:175:22 [binding_pat] &str
+std/string.cn:175:28 [binding_pat] str
+std/string.cn:175:44 [named_type] bool
+std/string.cn:176:16 [ident] fn(str, str, usize) -> find_result
+std/string.cn:176:16 [call] find_result
+std/string.cn:176:16 [field] bool
+std/string.cn:176:28 [ident] &str
+std/string.cn:176:34 [ident] str
+std/string.cn:176:42 [literal] usize
+std/string.cn:185:18 [binding_pat] &str
+std/string.cn:185:24 [binding_pat] str
+std/string.cn:185:40 [named_type] option[usize]
+std/string.cn:186:13 [binding_pat] find_result
+std/string.cn:186:17 [ident] fn(str, str, usize) -> find_result
+std/string.cn:186:17 [call] find_result
+std/string.cn:186:29 [ident] &str
+std/string.cn:186:35 [ident] str
+std/string.cn:186:43 [literal] usize
+std/string.cn:187:12 [module_path] bool
+std/string.cn:188:20 [call] option[usize]
+std/string.cn:188:26 [module_path] usize
+std/string.cn:189:16 [ident] option[usize]
+std/string.cn:198:19 [binding_pat] &str
+std/string.cn:198:25 [binding_pat] str
+std/string.cn:198:41 [named_type] option[usize]
+std/string.cn:199:13 [binding_pat] find_result
+std/string.cn:199:17 [ident] fn(str, str) -> find_result
+std/string.cn:199:17 [call] find_result
+std/string.cn:199:30 [ident] &str
+std/string.cn:199:36 [ident] str
+std/string.cn:200:12 [module_path] bool
+std/string.cn:201:20 [call] option[usize]
+std/string.cn:201:26 [module_path] usize
+std/string.cn:202:16 [ident] option[usize]
+std/string.cn:207:18 [binding_pat] &str
+std/string.cn:207:27 [named_type] str
+std/string.cn:208:16 [ident] fn(str, uint8) -> str
+std/string.cn:208:16 [call] str
+std/string.cn:208:28 [ident] &str
+std/string.cn:208:34 [literal] uint8
+std/string.cn:213:24 [binding_pat] &str
+std/string.cn:213:33 [named_type] str
+std/string.cn:214:16 [ident] fn(str, uint8) -> str
+std/string.cn:214:16 [call] str
+std/string.cn:214:28 [ident] &str
+std/string.cn:214:34 [literal] uint8
+std/string.cn:219:22 [binding_pat] &str
+std/string.cn:219:31 [named_type] str
+std/string.cn:220:16 [ident] fn(str, uint8) -> str
+std/string.cn:220:16 [call] str
+std/string.cn:220:28 [ident] &str
+std/string.cn:220:34 [literal] uint8
+std/string.cn:225:22 [binding_pat] &str
+std/string.cn:225:31 [named_type] string
+std/string.cn:226:16 [ident] fn(str) -> string
+std/string.cn:226:16 [call] string
+std/string.cn:226:31 [ident] &str
+std/string.cn:233:26 [binding_pat] &str
+std/string.cn:233:35 [named_type] string
+std/string.cn:234:16 [ident] fn(str) -> string
+std/string.cn:234:16 [call] string
+std/string.cn:234:29 [ident] &str
+std/string.cn:241:26 [binding_pat] &str
+std/string.cn:241:35 [named_type] string
+std/string.cn:242:16 [ident] fn(str) -> string
+std/string.cn:242:16 [call] string
+std/string.cn:242:29 [ident] &str
+std/string.cn:249:23 [binding_pat] &str
+std/string.cn:249:32 [named_type] string
+std/string.cn:250:16 [ident] fn(str) -> string
+std/string.cn:250:16 [call] string
+std/string.cn:250:26 [ident] &str
+std/string.cn:259:28 [binding_pat] &str
+std/string.cn:259:34 [binding_pat] str
+std/string.cn:259:49 [named_type] bool
+std/string.cn:260:16 [ident] fn(str, str) -> bool
+std/string.cn:260:16 [call] bool
+std/string.cn:260:26 [ident] fn(str) -> string
+std/string.cn:260:26 [call] string
+std/string.cn:260:36 [ident] &str
+std/string.cn:260:43 [ident] fn(str) -> string
+std/string.cn:260:43 [call] string
+std/string.cn:260:53 [ident] str
+std/string.cn:269:21 [binding_pat] &str
+std/string.cn:269:27 [binding_pat] str
+std/string.cn:269:38 [binding_pat] str
+std/string.cn:269:50 [named_type] string
+std/string.cn:270:16 [ident] fn(str, str, str) -> string
+std/string.cn:270:16 [call] string
+std/string.cn:270:31 [ident] &str
+std/string.cn:270:37 [ident] str
+std/string.cn:270:43 [ident] str
+std/string.cn:280:19 [binding_pat] &str
+std/string.cn:280:25 [binding_pat] str
+std/string.cn:280:38 [named_type] list[str]
+std/string.cn:281:9 [var_stmt] list[str]
+std/string.cn:281:33 [array] list[str]
+std/string.cn:282:12 [ident] str
+std/string.cn:282:12 [call] usize
+std/string.cn:282:12 [binary] bool
+std/string.cn:282:25 [literal] usize
+std/string.cn:283:13 [ident] list[str]
+std/string.cn:283:13 [field] fn(_, _) -> unit
+std/string.cn:283:13 [call] unit
+std/string.cn:283:25 [ident] &str
+std/string.cn:284:20 [ident] list[str]
+std/string.cn:285:13 [binding_pat] usize
+std/string.cn:285:17 [ident] &str
+std/string.cn:285:17 [call] usize
+std/string.cn:286:9 [var_stmt] usize
+std/string.cn:286:28 [literal] usize
+std/string.cn:287:15 [literal] bool
+std/string.cn:288:17 [binding_pat] find_result
+std/string.cn:288:21 [ident] fn(str, str, usize) -> find_result
+std/string.cn:288:21 [call] find_result
+std/string.cn:288:33 [ident] &str
+std/string.cn:288:39 [ident] str
+std/string.cn:288:44 [ident] usize
+std/string.cn:289:16 [unary] bool
+std/string.cn:289:20 [module_path] bool
+std/string.cn:290:17 [ident] list[str]
+std/string.cn:290:17 [field] fn(_, _) -> unit
+std/string.cn:290:17 [call] unit
+std/string.cn:290:29 [ident] &str
+std/string.cn:290:29 [index] str
+std/string.cn:290:34 [ident] usize
+std/string.cn:290:34 [binary] range[usize]
+std/string.cn:290:43 [ident] usize
+std/string.cn:291:24 [ident] list[str]
+std/string.cn:292:13 [ident] list[str]
+std/string.cn:292:13 [field] fn(_, _) -> unit
+std/string.cn:292:13 [call] unit
+std/string.cn:292:25 [ident] &str
+std/string.cn:292:25 [index] str
+std/string.cn:292:30 [ident] usize
+std/string.cn:292:30 [binary] range[usize]
+std/string.cn:292:39 [module_path] usize
+std/string.cn:293:13 [ident] usize
+std/string.cn:293:21 [module_path] usize
+std/string.cn:293:21 [binary] usize
+std/string.cn:293:29 [ident] str
+std/string.cn:293:29 [call] usize
+std/string.cn:295:29 [binding_pat] str
+std/string.cn:295:37 [binding_pat] str
+std/string.cn:295:48 [named_type] string
+std/string.cn:305:13 [binding_pat] &str
+std/string.cn:305:19 [binding_pat] str
+std/string.cn:305:34 [named_type] string
+std/string.cn:306:16 [ident] fn(str, str) -> string
+std/string.cn:306:16 [call] string
+std/string.cn:306:30 [ident] &str
+std/string.cn:306:36 [ident] str
 std/sync.cn:34:25 [binding_pat] T
 std/sync.cn:34:38 [named_type] atomic[T]
 std/sync.cn:35:13 [binding_pat] *mut usize
@@ -13985,9 +14126,9 @@ std/test.cn:28:16 [call] result[unit, test_failure]
 std/test.cn:28:20 [literal] unit
 std/test.cn:29:12 [call] result[unit, test_failure]
 std/test.cn:29:17 [call] test_failure
-std/test.cn:29:27 [interp_string] str
+std/test.cn:29:27 [interp_string] string
 std/test.cn:29:29 [ident] T
-std/test.cn:29:41 [interp_string] str
+std/test.cn:29:41 [interp_string] string
 std/test.cn:29:43 [ident] T
 std/test.cn:29:53 [literal] str
 std/test.cn:33:22 [binding_pat] T
@@ -14000,9 +14141,9 @@ std/test.cn:35:16 [call] result[unit, test_failure]
 std/test.cn:35:20 [literal] unit
 std/test.cn:36:12 [call] result[unit, test_failure]
 std/test.cn:36:17 [call] test_failure
-std/test.cn:36:27 [interp_string] str
+std/test.cn:36:27 [interp_string] string
 std/test.cn:36:29 [ident] T
-std/test.cn:36:41 [interp_string] str
+std/test.cn:36:41 [interp_string] string
 std/test.cn:36:43 [ident] T
 std/test.cn:36:53 [literal] str
 std/test.cn:39:14 [binding_pat] str
@@ -14042,90 +14183,85 @@ std/test.cn:83:21 [ident] option[fn() -> result[unit, test_failure]]
 std/test.cn:84:20 [ident] option[fn() -> result[unit, test_failure]]
 std/test.cn:85:22 [ident] option[fn() -> result[unit, test_failure]]
 std/test.cn:86:21 [ident] option[fn() -> result[unit, test_failure]]
-std/test.cn:90:20 [binding_pat] test_failure
-std/test.cn:90:40 [named_type] str
-std/test.cn:91:12 [match] str
-std/test.cn:91:18 [ident] test_failure
+std/test.cn:90:20 [binding_pat] &test_failure
+std/test.cn:90:41 [named_type] string
+std/test.cn:91:12 [match] string
+std/test.cn:91:18 [ident] &test_failure
 std/test.cn:92:9 [ctor_pat] test_failure
 std/test.cn:92:18 [binding_pat] str
 std/test.cn:92:27 [ident] str
+std/test.cn:92:27 [field] fn(_) -> string
+std/test.cn:92:27 [call] string
 std/test.cn:93:9 [ctor_pat] test_failure
-std/test.cn:93:19 [binding_pat] str
-std/test.cn:93:29 [binding_pat] str
+std/test.cn:93:19 [binding_pat] string
+std/test.cn:93:29 [binding_pat] string
 std/test.cn:93:37 [binding_pat] str
-std/test.cn:93:49 [interp_string] str
+std/test.cn:93:49 [interp_string] string
 std/test.cn:93:51 [ident] str
-std/test.cn:93:72 [ident] str
-std/test.cn:93:92 [ident] str
-std/test.cn:96:12 [binding_pat] str
-std/test.cn:96:23 [binding_pat] result[unit, test_failure]
-std/test.cn:96:63 [named_type] bool
-std/test.cn:97:11 [ident] result[unit, test_failure]
-std/test.cn:98:9 [ctor_pat] result[unit, test_failure]
-std/test.cn:98:13 [wildcard_pat] unit
-std/test.cn:98:19 [ident] fn(str) -> unit
-std/test.cn:98:19 [call] unit
-std/test.cn:98:27 [interp_string] str
-std/test.cn:98:32 [ident] str
-std/test.cn:99:9 [ctor_pat] result[unit, test_failure]
-std/test.cn:99:14 [binding_pat] test_failure
-std/test.cn:99:20 [ident] fn(str) -> unit
-std/test.cn:99:20 [call] unit
-std/test.cn:99:28 [interp_string] str
-std/test.cn:99:37 [ident] str
-std/test.cn:99:45 [ident] fn(test_failure) -> str
-std/test.cn:99:45 [call] str
-std/test.cn:99:60 [ident] test_failure
-std/test.cn:100:12 [match] bool
-std/test.cn:100:18 [ident] result[unit, test_failure]
-std/test.cn:101:9 [ctor_pat] result[unit, test_failure]
-std/test.cn:101:13 [wildcard_pat] unit
-std/test.cn:101:19 [literal] bool
-std/test.cn:102:9 [ctor_pat] result[unit, test_failure]
-std/test.cn:102:14 [wildcard_pat] test_failure
-std/test.cn:102:20 [literal] bool
-std/test.cn:107:13 [binding_pat] list[test_case]
-std/test.cn:107:40 [named_type] int32
-std/test.cn:108:12 [ident] fn(list[test_suite]) -> int32
-std/test.cn:108:12 [call] int32
-std/test.cn:108:23 [array] list[test_suite]
-std/test.cn:108:24 [ident] fn(str, list[test_case], option[fn() -> result[unit, test_failure]], option[fn() -> result[unit, test_failure]], option[fn() -> result[unit, test_failure]], option[fn() -> result[unit, test_failure]]) -> test_suite
-std/test.cn:108:24 [call] test_suite
-std/test.cn:108:30 [literal] str
-std/test.cn:108:34 [ident] list[test_case]
-std/test.cn:112:20 [binding_pat] list[test_suite]
-std/test.cn:112:49 [named_type] int32
-std/test.cn:113:5 [var_stmt] int32
-std/test.cn:113:25 [literal] int32
-std/test.cn:114:5 [var_stmt] int32
-std/test.cn:114:25 [literal] int32
-std/test.cn:115:5 [var_stmt] int32
-std/test.cn:115:32 [literal] int32
-std/test.cn:117:9 [binding_pat] test_suite
-std/test.cn:117:14 [ident] list[test_suite]
-std/test.cn:118:9 [var_stmt] option[test_failure]
-std/test.cn:118:51 [ident] option[test_failure]
-std/test.cn:119:15 [unary] &option[fn() -> result[unit, test_failure]]
-std/test.cn:119:16 [module_path] option[fn() -> result[unit, test_failure]]
-std/test.cn:120:13 [ctor_pat] option[fn() -> result[unit, test_failure]]
-std/test.cn:120:19 [binding_pat] fn() -> result[unit, test_failure]
-std/test.cn:121:21 [binding_pat] result[unit, test_failure]
-std/test.cn:121:31 [ident] fn() -> result[unit, test_failure]
-std/test.cn:121:31 [call] result[unit, test_failure]
-std/test.cn:122:23 [ident] result[unit, test_failure]
-std/test.cn:123:21 [ctor_pat] result[unit, test_failure]
-std/test.cn:123:25 [wildcard_pat] unit
-std/test.cn:123:31 [literal] unit
-std/test.cn:124:21 [ctor_pat] result[unit, test_failure]
-std/test.cn:124:26 [binding_pat] test_failure
-std/test.cn:125:25 [ident] option[test_failure]
-std/test.cn:125:41 [call] option[test_failure]
-std/test.cn:125:47 [ident] test_failure
-std/test.cn:126:20 [ident] fn(str, result[unit, test_failure]) -> bool
+std/test.cn:93:72 [ident] string
+std/test.cn:93:92 [ident] string
+std/test.cn:96:20 [binding_pat] str
+std/test.cn:96:31 [binding_pat] &test_failure
+std/test.cn:96:52 [named_type] bool
+std/test.cn:97:5 [ident] fn(str) -> unit
+std/test.cn:97:5 [call] unit
+std/test.cn:97:13 [interp_string] string
+std/test.cn:97:22 [ident] str
+std/test.cn:97:30 [ident] fn(&test_failure) -> string
+std/test.cn:97:30 [call] string
+std/test.cn:97:45 [ident] &test_failure
+std/test.cn:98:12 [literal] bool
+std/test.cn:101:12 [binding_pat] str
+std/test.cn:101:23 [binding_pat] &result[unit, test_failure]
+std/test.cn:101:64 [named_type] bool
+std/test.cn:102:11 [ident] &result[unit, test_failure]
+std/test.cn:103:9 [ctor_pat] result[unit, test_failure]
+std/test.cn:103:13 [wildcard_pat] unit
+std/test.cn:104:13 [ident] fn(str) -> unit
+std/test.cn:104:13 [call] unit
+std/test.cn:104:21 [interp_string] string
+std/test.cn:104:26 [ident] str
+std/test.cn:105:20 [literal] bool
+std/test.cn:106:9 [ctor_pat] result[unit, test_failure]
+std/test.cn:106:14 [binding_pat] test_failure
+std/test.cn:106:27 [ident] fn(str, &test_failure) -> bool
+std/test.cn:106:27 [call] bool
+std/test.cn:106:42 [ident] str
+std/test.cn:106:48 [ident] test_failure
+std/test.cn:111:13 [binding_pat] list[test_case]
+std/test.cn:111:40 [named_type] int32
+std/test.cn:112:12 [ident] fn(list[test_suite]) -> int32
+std/test.cn:112:12 [call] int32
+std/test.cn:112:23 [array] list[test_suite]
+std/test.cn:112:24 [ident] fn(str, list[test_case], option[fn() -> result[unit, test_failure]], option[fn() -> result[unit, test_failure]], option[fn() -> result[unit, test_failure]], option[fn() -> result[unit, test_failure]]) -> test_suite
+std/test.cn:112:24 [call] test_suite
+std/test.cn:112:30 [literal] str
+std/test.cn:112:34 [ident] list[test_case]
+std/test.cn:116:20 [binding_pat] list[test_suite]
+std/test.cn:116:49 [named_type] int32
+std/test.cn:117:5 [var_stmt] int32
+std/test.cn:117:25 [literal] int32
+std/test.cn:118:5 [var_stmt] int32
+std/test.cn:118:25 [literal] int32
+std/test.cn:119:5 [var_stmt] int32
+std/test.cn:119:32 [literal] int32
+std/test.cn:121:9 [binding_pat] test_suite
+std/test.cn:121:14 [ident] list[test_suite]
+std/test.cn:122:9 [var_stmt] option[test_failure]
+std/test.cn:122:51 [ident] option[test_failure]
+std/test.cn:123:15 [unary] &option[fn() -> result[unit, test_failure]]
+std/test.cn:123:16 [module_path] option[fn() -> result[unit, test_failure]]
+std/test.cn:124:13 [ctor_pat] option[fn() -> result[unit, test_failure]]
+std/test.cn:124:19 [binding_pat] fn() -> result[unit, test_failure]
+std/test.cn:125:21 [binding_pat] result[unit, test_failure]
+std/test.cn:125:31 [ident] fn() -> result[unit, test_failure]
+std/test.cn:125:31 [call] result[unit, test_failure]
+std/test.cn:126:20 [ident] fn(str, &result[unit, test_failure]) -> bool
 std/test.cn:126:20 [call] bool
-std/test.cn:126:27 [interp_string] str
+std/test.cn:126:27 [interp_string] string
 std/test.cn:126:29 [module_path] str
-std/test.cn:126:50 [ident] result[unit, test_failure]
+std/test.cn:126:50 [unary] &result[unit, test_failure]
+std/test.cn:126:51 [ident] result[unit, test_failure]
 std/test.cn:127:21 [ident] int32
 std/test.cn:127:30 [ident] int32
 std/test.cn:127:30 [binary] int32
@@ -14134,137 +14270,149 @@ std/test.cn:129:21 [ident] int32
 std/test.cn:129:30 [ident] int32
 std/test.cn:129:30 [binary] int32
 std/test.cn:129:39 [literal] int32
-std/test.cn:130:13 [ctor_pat] option[fn() -> result[unit, test_failure]]
-std/test.cn:130:22 [literal] unit
-std/test.cn:132:13 [binding_pat] &test_case
-std/test.cn:132:18 [unary] &list[test_case]
-std/test.cn:132:19 [module_path] list[test_case]
-std/test.cn:133:16 [module_path] bool
-std/test.cn:134:17 [ident] fn(str) -> unit
-std/test.cn:134:17 [call] unit
-std/test.cn:134:25 [interp_string] str
-std/test.cn:134:32 [module_path] str
-std/test.cn:135:17 [ident] int32
-std/test.cn:135:33 [ident] int32
-std/test.cn:135:33 [binary] int32
-std/test.cn:135:49 [literal] int32
-std/test.cn:137:23 [ident] option[test_failure]
-std/test.cn:138:21 [ctor_pat] option[test_failure]
-std/test.cn:138:27 [binding_pat] test_failure
-std/test.cn:139:28 [ident] fn(str, result[unit, test_failure]) -> bool
-std/test.cn:139:28 [call] bool
-std/test.cn:139:35 [module_path] str
-std/test.cn:139:43 [call] result[unit, test_failure]
-std/test.cn:139:48 [ident] test_failure
-std/test.cn:140:29 [ident] int32
-std/test.cn:140:38 [ident] int32
-std/test.cn:140:38 [binary] int32
-std/test.cn:140:47 [literal] int32
-std/test.cn:142:29 [ident] int32
-std/test.cn:142:38 [ident] int32
-std/test.cn:142:38 [binary] int32
-std/test.cn:142:47 [literal] int32
-std/test.cn:143:21 [ctor_pat] option[test_failure]
-std/test.cn:144:25 [var_stmt] option[test_failure]
-std/test.cn:144:66 [ident] option[test_failure]
-std/test.cn:145:31 [unary] &option[fn() -> result[unit, test_failure]]
-std/test.cn:145:32 [module_path] option[fn() -> result[unit, test_failure]]
-std/test.cn:146:29 [ctor_pat] option[fn() -> result[unit, test_failure]]
-std/test.cn:146:35 [binding_pat] fn() -> result[unit, test_failure]
-std/test.cn:147:39 [ident] fn() -> result[unit, test_failure]
-std/test.cn:147:39 [call] result[unit, test_failure]
-std/test.cn:148:37 [ctor_pat] result[unit, test_failure]
-std/test.cn:148:41 [wildcard_pat] unit
-std/test.cn:148:47 [literal] unit
-std/test.cn:149:37 [ctor_pat] result[unit, test_failure]
-std/test.cn:149:42 [binding_pat] test_failure
-std/test.cn:150:41 [ident] option[test_failure]
-std/test.cn:150:56 [call] option[test_failure]
-std/test.cn:150:62 [ident] test_failure
-std/test.cn:151:29 [ctor_pat] option[fn() -> result[unit, test_failure]]
-std/test.cn:151:38 [literal] unit
-std/test.cn:153:31 [ident] option[test_failure]
-std/test.cn:154:29 [ctor_pat] option[test_failure]
-std/test.cn:154:35 [binding_pat] test_failure
-std/test.cn:155:36 [ident] fn(str, result[unit, test_failure]) -> bool
-std/test.cn:155:36 [call] bool
-std/test.cn:155:43 [module_path] str
-std/test.cn:155:51 [call] result[unit, test_failure]
-std/test.cn:155:56 [ident] test_failure
-std/test.cn:156:37 [ident] int32
-std/test.cn:156:46 [ident] int32
-std/test.cn:156:46 [binary] int32
-std/test.cn:156:55 [literal] int32
-std/test.cn:158:37 [ident] int32
-std/test.cn:158:46 [ident] int32
-std/test.cn:158:46 [binary] int32
-std/test.cn:158:55 [literal] int32
-std/test.cn:159:29 [ctor_pat] option[test_failure]
-std/test.cn:160:36 [ident] fn(str, result[unit, test_failure]) -> bool
-std/test.cn:160:36 [call] bool
-std/test.cn:160:43 [module_path] str
-std/test.cn:160:51 [ident] &test_case
-std/test.cn:160:51 [field] fn() -> result[unit, test_failure]
-std/test.cn:160:51 [call] result[unit, test_failure]
-std/test.cn:161:37 [ident] int32
-std/test.cn:161:46 [ident] int32
-std/test.cn:161:46 [binary] int32
-std/test.cn:161:55 [literal] int32
-std/test.cn:163:37 [ident] int32
-std/test.cn:163:46 [ident] int32
-std/test.cn:163:46 [binary] int32
-std/test.cn:163:55 [literal] int32
-std/test.cn:165:31 [unary] &option[fn() -> result[unit, test_failure]]
-std/test.cn:165:32 [module_path] option[fn() -> result[unit, test_failure]]
-std/test.cn:166:29 [ctor_pat] option[fn() -> result[unit, test_failure]]
-std/test.cn:166:35 [binding_pat] fn() -> result[unit, test_failure]
-std/test.cn:167:36 [ident] fn(str, result[unit, test_failure]) -> bool
-std/test.cn:167:36 [call] bool
-std/test.cn:167:43 [interp_string] str
-std/test.cn:167:45 [module_path] str
-std/test.cn:167:66 [ident] fn() -> result[unit, test_failure]
-std/test.cn:167:66 [call] result[unit, test_failure]
-std/test.cn:168:37 [ident] int32
-std/test.cn:168:46 [ident] int32
-std/test.cn:168:46 [binary] int32
-std/test.cn:168:55 [literal] int32
-std/test.cn:170:37 [ident] int32
-std/test.cn:170:46 [ident] int32
-std/test.cn:170:46 [binary] int32
-std/test.cn:170:55 [literal] int32
-std/test.cn:171:29 [ctor_pat] option[fn() -> result[unit, test_failure]]
-std/test.cn:171:38 [literal] unit
-std/test.cn:173:15 [unary] &option[fn() -> result[unit, test_failure]]
-std/test.cn:173:16 [module_path] option[fn() -> result[unit, test_failure]]
-std/test.cn:174:13 [ctor_pat] option[fn() -> result[unit, test_failure]]
-std/test.cn:174:19 [binding_pat] fn() -> result[unit, test_failure]
-std/test.cn:175:20 [ident] fn(str, result[unit, test_failure]) -> bool
-std/test.cn:175:20 [call] bool
-std/test.cn:175:27 [interp_string] str
-std/test.cn:175:29 [module_path] str
-std/test.cn:175:49 [ident] fn() -> result[unit, test_failure]
-std/test.cn:175:49 [call] result[unit, test_failure]
-std/test.cn:176:21 [ident] int32
-std/test.cn:176:30 [ident] int32
-std/test.cn:176:30 [binary] int32
-std/test.cn:176:39 [literal] int32
-std/test.cn:178:21 [ident] int32
-std/test.cn:178:30 [ident] int32
-std/test.cn:178:30 [binary] int32
-std/test.cn:178:39 [literal] int32
-std/test.cn:179:13 [ctor_pat] option[fn() -> result[unit, test_failure]]
-std/test.cn:179:22 [literal] unit
-std/test.cn:181:5 [ident] fn(str) -> unit
-std/test.cn:181:5 [call] unit
-std/test.cn:181:13 [interp_string] str
-std/test.cn:181:15 [ident] int32
-std/test.cn:181:32 [ident] int32
-std/test.cn:181:49 [ident] int32
-std/test.cn:182:8 [ident] int32
-std/test.cn:182:8 [binary] bool
-std/test.cn:182:18 [literal] int32
-std/test.cn:183:16 [literal] int32
-std/test.cn:184:12 [literal] int32
+std/test.cn:130:23 [ident] result[unit, test_failure]
+std/test.cn:131:21 [ctor_pat] result[unit, test_failure]
+std/test.cn:131:25 [wildcard_pat] unit
+std/test.cn:131:31 [literal] unit
+std/test.cn:132:21 [ctor_pat] result[unit, test_failure]
+std/test.cn:132:26 [binding_pat] test_failure
+std/test.cn:133:25 [ident] option[test_failure]
+std/test.cn:133:41 [call] option[test_failure]
+std/test.cn:133:47 [ident] test_failure
+std/test.cn:134:13 [ctor_pat] option[fn() -> result[unit, test_failure]]
+std/test.cn:134:22 [literal] unit
+std/test.cn:136:13 [binding_pat] &test_case
+std/test.cn:136:18 [unary] &list[test_case]
+std/test.cn:136:19 [module_path] list[test_case]
+std/test.cn:137:16 [module_path] bool
+std/test.cn:138:17 [ident] fn(str) -> unit
+std/test.cn:138:17 [call] unit
+std/test.cn:138:25 [interp_string] string
+std/test.cn:138:32 [module_path] str
+std/test.cn:139:17 [ident] int32
+std/test.cn:139:33 [ident] int32
+std/test.cn:139:33 [binary] int32
+std/test.cn:139:49 [literal] int32
+std/test.cn:141:23 [unary] &option[test_failure]
+std/test.cn:141:24 [ident] option[test_failure]
+std/test.cn:142:21 [ctor_pat] option[test_failure]
+std/test.cn:142:27 [binding_pat] test_failure
+std/test.cn:143:28 [ident] fn(str, &test_failure) -> bool
+std/test.cn:143:28 [call] bool
+std/test.cn:143:43 [module_path] str
+std/test.cn:143:51 [ident] test_failure
+std/test.cn:144:29 [ident] int32
+std/test.cn:144:38 [ident] int32
+std/test.cn:144:38 [binary] int32
+std/test.cn:144:47 [literal] int32
+std/test.cn:146:29 [ident] int32
+std/test.cn:146:38 [ident] int32
+std/test.cn:146:38 [binary] int32
+std/test.cn:146:47 [literal] int32
+std/test.cn:147:21 [ctor_pat] option[test_failure]
+std/test.cn:148:25 [var_stmt] option[test_failure]
+std/test.cn:148:66 [ident] option[test_failure]
+std/test.cn:149:31 [unary] &option[fn() -> result[unit, test_failure]]
+std/test.cn:149:32 [module_path] option[fn() -> result[unit, test_failure]]
+std/test.cn:150:29 [ctor_pat] option[fn() -> result[unit, test_failure]]
+std/test.cn:150:35 [binding_pat] fn() -> result[unit, test_failure]
+std/test.cn:151:39 [ident] fn() -> result[unit, test_failure]
+std/test.cn:151:39 [call] result[unit, test_failure]
+std/test.cn:152:37 [ctor_pat] result[unit, test_failure]
+std/test.cn:152:41 [wildcard_pat] unit
+std/test.cn:152:47 [literal] unit
+std/test.cn:153:37 [ctor_pat] result[unit, test_failure]
+std/test.cn:153:42 [binding_pat] test_failure
+std/test.cn:154:41 [ident] option[test_failure]
+std/test.cn:154:56 [call] option[test_failure]
+std/test.cn:154:62 [ident] test_failure
+std/test.cn:155:29 [ctor_pat] option[fn() -> result[unit, test_failure]]
+std/test.cn:155:38 [literal] unit
+std/test.cn:157:31 [unary] &option[test_failure]
+std/test.cn:157:32 [ident] option[test_failure]
+std/test.cn:158:29 [ctor_pat] option[test_failure]
+std/test.cn:158:35 [binding_pat] test_failure
+std/test.cn:159:36 [ident] fn(str, &test_failure) -> bool
+std/test.cn:159:36 [call] bool
+std/test.cn:159:51 [module_path] str
+std/test.cn:159:59 [ident] test_failure
+std/test.cn:160:37 [ident] int32
+std/test.cn:160:46 [ident] int32
+std/test.cn:160:46 [binary] int32
+std/test.cn:160:55 [literal] int32
+std/test.cn:162:37 [ident] int32
+std/test.cn:162:46 [ident] int32
+std/test.cn:162:46 [binary] int32
+std/test.cn:162:55 [literal] int32
+std/test.cn:163:29 [ctor_pat] option[test_failure]
+std/test.cn:164:36 [ident] fn(str, &result[unit, test_failure]) -> bool
+std/test.cn:164:36 [call] bool
+std/test.cn:164:43 [module_path] str
+std/test.cn:164:51 [unary] &result[unit, test_failure]
+std/test.cn:164:52 [ident] &test_case
+std/test.cn:164:52 [field] fn() -> result[unit, test_failure]
+std/test.cn:164:52 [call] result[unit, test_failure]
+std/test.cn:165:37 [ident] int32
+std/test.cn:165:46 [ident] int32
+std/test.cn:165:46 [binary] int32
+std/test.cn:165:55 [literal] int32
+std/test.cn:167:37 [ident] int32
+std/test.cn:167:46 [ident] int32
+std/test.cn:167:46 [binary] int32
+std/test.cn:167:55 [literal] int32
+std/test.cn:169:31 [unary] &option[fn() -> result[unit, test_failure]]
+std/test.cn:169:32 [module_path] option[fn() -> result[unit, test_failure]]
+std/test.cn:170:29 [ctor_pat] option[fn() -> result[unit, test_failure]]
+std/test.cn:170:35 [binding_pat] fn() -> result[unit, test_failure]
+std/test.cn:171:36 [ident] fn(str, &result[unit, test_failure]) -> bool
+std/test.cn:171:36 [call] bool
+std/test.cn:171:43 [interp_string] string
+std/test.cn:171:45 [module_path] str
+std/test.cn:171:66 [unary] &result[unit, test_failure]
+std/test.cn:171:67 [ident] fn() -> result[unit, test_failure]
+std/test.cn:171:67 [call] result[unit, test_failure]
+std/test.cn:172:37 [ident] int32
+std/test.cn:172:46 [ident] int32
+std/test.cn:172:46 [binary] int32
+std/test.cn:172:55 [literal] int32
+std/test.cn:174:37 [ident] int32
+std/test.cn:174:46 [ident] int32
+std/test.cn:174:46 [binary] int32
+std/test.cn:174:55 [literal] int32
+std/test.cn:175:29 [ctor_pat] option[fn() -> result[unit, test_failure]]
+std/test.cn:175:38 [literal] unit
+std/test.cn:177:15 [unary] &option[fn() -> result[unit, test_failure]]
+std/test.cn:177:16 [module_path] option[fn() -> result[unit, test_failure]]
+std/test.cn:178:13 [ctor_pat] option[fn() -> result[unit, test_failure]]
+std/test.cn:178:19 [binding_pat] fn() -> result[unit, test_failure]
+std/test.cn:179:20 [ident] fn(str, &result[unit, test_failure]) -> bool
+std/test.cn:179:20 [call] bool
+std/test.cn:179:27 [interp_string] string
+std/test.cn:179:29 [module_path] str
+std/test.cn:179:49 [unary] &result[unit, test_failure]
+std/test.cn:179:50 [ident] fn() -> result[unit, test_failure]
+std/test.cn:179:50 [call] result[unit, test_failure]
+std/test.cn:180:21 [ident] int32
+std/test.cn:180:30 [ident] int32
+std/test.cn:180:30 [binary] int32
+std/test.cn:180:39 [literal] int32
+std/test.cn:182:21 [ident] int32
+std/test.cn:182:30 [ident] int32
+std/test.cn:182:30 [binary] int32
+std/test.cn:182:39 [literal] int32
+std/test.cn:183:13 [ctor_pat] option[fn() -> result[unit, test_failure]]
+std/test.cn:183:22 [literal] unit
+std/test.cn:185:5 [ident] fn(str) -> unit
+std/test.cn:185:5 [call] unit
+std/test.cn:185:13 [interp_string] string
+std/test.cn:185:15 [ident] int32
+std/test.cn:185:32 [ident] int32
+std/test.cn:185:49 [ident] int32
+std/test.cn:186:8 [ident] int32
+std/test.cn:186:8 [binary] bool
+std/test.cn:186:18 [literal] int32
+std/test.cn:187:16 [literal] int32
+std/test.cn:188:12 [literal] int32
 std/time.cn:14:24 [binding_pat] uint64
 std/time.cn:14:38 [named_type] duration
 std/time.cn:15:16 [struct_literal] duration
@@ -15458,140 +15606,140 @@ std/traits.scalar.cn:199:21 [ident] char
 std/traits.scalar.cn:200:20 [ident] ordering
 std/traits.scalar.cn:201:16 [ident] ordering
 std/traits.scalar.cn:204:14 [binding_pat] bool
-std/traits.scalar.cn:204:23 [named_type] str
-std/traits.scalar.cn:205:16 [interp_string] str
+std/traits.scalar.cn:204:23 [named_type] string
+std/traits.scalar.cn:205:16 [interp_string] string
 std/traits.scalar.cn:205:18 [ident] bool
 std/traits.scalar.cn:208:15 [binding_pat] bool
-std/traits.scalar.cn:208:24 [named_type] str
-std/traits.scalar.cn:209:16 [interp_string] str
+std/traits.scalar.cn:208:24 [named_type] string
+std/traits.scalar.cn:209:16 [interp_string] string
 std/traits.scalar.cn:209:18 [ident] bool
 std/traits.scalar.cn:212:14 [binding_pat] char
-std/traits.scalar.cn:212:23 [named_type] str
-std/traits.scalar.cn:213:16 [interp_string] str
+std/traits.scalar.cn:212:23 [named_type] string
+std/traits.scalar.cn:213:16 [interp_string] string
 std/traits.scalar.cn:213:18 [ident] char
 std/traits.scalar.cn:216:15 [binding_pat] char
-std/traits.scalar.cn:216:24 [named_type] str
-std/traits.scalar.cn:217:16 [interp_string] str
+std/traits.scalar.cn:216:24 [named_type] string
+std/traits.scalar.cn:217:16 [interp_string] string
 std/traits.scalar.cn:217:18 [ident] char
 std/traits.scalar.cn:220:14 [binding_pat] int8
-std/traits.scalar.cn:220:23 [named_type] str
-std/traits.scalar.cn:221:16 [interp_string] str
+std/traits.scalar.cn:220:23 [named_type] string
+std/traits.scalar.cn:221:16 [interp_string] string
 std/traits.scalar.cn:221:18 [ident] int8
 std/traits.scalar.cn:224:15 [binding_pat] int8
-std/traits.scalar.cn:224:24 [named_type] str
-std/traits.scalar.cn:225:16 [interp_string] str
+std/traits.scalar.cn:224:24 [named_type] string
+std/traits.scalar.cn:225:16 [interp_string] string
 std/traits.scalar.cn:225:18 [ident] int8
 std/traits.scalar.cn:228:14 [binding_pat] int16
-std/traits.scalar.cn:228:23 [named_type] str
-std/traits.scalar.cn:229:16 [interp_string] str
+std/traits.scalar.cn:228:23 [named_type] string
+std/traits.scalar.cn:229:16 [interp_string] string
 std/traits.scalar.cn:229:18 [ident] int16
 std/traits.scalar.cn:232:15 [binding_pat] int16
-std/traits.scalar.cn:232:24 [named_type] str
-std/traits.scalar.cn:233:16 [interp_string] str
+std/traits.scalar.cn:232:24 [named_type] string
+std/traits.scalar.cn:233:16 [interp_string] string
 std/traits.scalar.cn:233:18 [ident] int16
 std/traits.scalar.cn:236:14 [binding_pat] int32
-std/traits.scalar.cn:236:23 [named_type] str
-std/traits.scalar.cn:237:16 [interp_string] str
+std/traits.scalar.cn:236:23 [named_type] string
+std/traits.scalar.cn:237:16 [interp_string] string
 std/traits.scalar.cn:237:18 [ident] int32
 std/traits.scalar.cn:240:15 [binding_pat] int32
-std/traits.scalar.cn:240:24 [named_type] str
-std/traits.scalar.cn:241:16 [interp_string] str
+std/traits.scalar.cn:240:24 [named_type] string
+std/traits.scalar.cn:241:16 [interp_string] string
 std/traits.scalar.cn:241:18 [ident] int32
 std/traits.scalar.cn:244:14 [binding_pat] int64
-std/traits.scalar.cn:244:23 [named_type] str
-std/traits.scalar.cn:245:16 [interp_string] str
+std/traits.scalar.cn:244:23 [named_type] string
+std/traits.scalar.cn:245:16 [interp_string] string
 std/traits.scalar.cn:245:18 [ident] int64
 std/traits.scalar.cn:248:15 [binding_pat] int64
-std/traits.scalar.cn:248:24 [named_type] str
-std/traits.scalar.cn:249:16 [interp_string] str
+std/traits.scalar.cn:248:24 [named_type] string
+std/traits.scalar.cn:249:16 [interp_string] string
 std/traits.scalar.cn:249:18 [ident] int64
 std/traits.scalar.cn:252:14 [binding_pat] int128
-std/traits.scalar.cn:252:23 [named_type] str
-std/traits.scalar.cn:253:16 [interp_string] str
+std/traits.scalar.cn:252:23 [named_type] string
+std/traits.scalar.cn:253:16 [interp_string] string
 std/traits.scalar.cn:253:18 [ident] int128
 std/traits.scalar.cn:256:15 [binding_pat] int128
-std/traits.scalar.cn:256:24 [named_type] str
-std/traits.scalar.cn:257:16 [interp_string] str
+std/traits.scalar.cn:256:24 [named_type] string
+std/traits.scalar.cn:257:16 [interp_string] string
 std/traits.scalar.cn:257:18 [ident] int128
 std/traits.scalar.cn:260:14 [binding_pat] isize
-std/traits.scalar.cn:260:23 [named_type] str
-std/traits.scalar.cn:261:16 [interp_string] str
+std/traits.scalar.cn:260:23 [named_type] string
+std/traits.scalar.cn:261:16 [interp_string] string
 std/traits.scalar.cn:261:18 [ident] isize
 std/traits.scalar.cn:264:15 [binding_pat] isize
-std/traits.scalar.cn:264:24 [named_type] str
-std/traits.scalar.cn:265:16 [interp_string] str
+std/traits.scalar.cn:264:24 [named_type] string
+std/traits.scalar.cn:265:16 [interp_string] string
 std/traits.scalar.cn:265:18 [ident] isize
 std/traits.scalar.cn:268:14 [binding_pat] uint8
-std/traits.scalar.cn:268:23 [named_type] str
-std/traits.scalar.cn:269:16 [interp_string] str
+std/traits.scalar.cn:268:23 [named_type] string
+std/traits.scalar.cn:269:16 [interp_string] string
 std/traits.scalar.cn:269:18 [ident] uint8
 std/traits.scalar.cn:272:15 [binding_pat] uint8
-std/traits.scalar.cn:272:24 [named_type] str
-std/traits.scalar.cn:273:16 [interp_string] str
+std/traits.scalar.cn:272:24 [named_type] string
+std/traits.scalar.cn:273:16 [interp_string] string
 std/traits.scalar.cn:273:18 [ident] uint8
 std/traits.scalar.cn:276:14 [binding_pat] uint16
-std/traits.scalar.cn:276:23 [named_type] str
-std/traits.scalar.cn:277:16 [interp_string] str
+std/traits.scalar.cn:276:23 [named_type] string
+std/traits.scalar.cn:277:16 [interp_string] string
 std/traits.scalar.cn:277:18 [ident] uint16
 std/traits.scalar.cn:280:15 [binding_pat] uint16
-std/traits.scalar.cn:280:24 [named_type] str
-std/traits.scalar.cn:281:16 [interp_string] str
+std/traits.scalar.cn:280:24 [named_type] string
+std/traits.scalar.cn:281:16 [interp_string] string
 std/traits.scalar.cn:281:18 [ident] uint16
 std/traits.scalar.cn:284:14 [binding_pat] uint32
-std/traits.scalar.cn:284:23 [named_type] str
-std/traits.scalar.cn:285:16 [interp_string] str
+std/traits.scalar.cn:284:23 [named_type] string
+std/traits.scalar.cn:285:16 [interp_string] string
 std/traits.scalar.cn:285:18 [ident] uint32
 std/traits.scalar.cn:288:15 [binding_pat] uint32
-std/traits.scalar.cn:288:24 [named_type] str
-std/traits.scalar.cn:289:16 [interp_string] str
+std/traits.scalar.cn:288:24 [named_type] string
+std/traits.scalar.cn:289:16 [interp_string] string
 std/traits.scalar.cn:289:18 [ident] uint32
 std/traits.scalar.cn:292:14 [binding_pat] uint64
-std/traits.scalar.cn:292:23 [named_type] str
-std/traits.scalar.cn:293:16 [interp_string] str
+std/traits.scalar.cn:292:23 [named_type] string
+std/traits.scalar.cn:293:16 [interp_string] string
 std/traits.scalar.cn:293:18 [ident] uint64
 std/traits.scalar.cn:296:15 [binding_pat] uint64
-std/traits.scalar.cn:296:24 [named_type] str
-std/traits.scalar.cn:297:16 [interp_string] str
+std/traits.scalar.cn:296:24 [named_type] string
+std/traits.scalar.cn:297:16 [interp_string] string
 std/traits.scalar.cn:297:18 [ident] uint64
 std/traits.scalar.cn:300:14 [binding_pat] uint128
-std/traits.scalar.cn:300:23 [named_type] str
-std/traits.scalar.cn:301:16 [interp_string] str
+std/traits.scalar.cn:300:23 [named_type] string
+std/traits.scalar.cn:301:16 [interp_string] string
 std/traits.scalar.cn:301:18 [ident] uint128
 std/traits.scalar.cn:304:15 [binding_pat] uint128
-std/traits.scalar.cn:304:24 [named_type] str
-std/traits.scalar.cn:305:16 [interp_string] str
+std/traits.scalar.cn:304:24 [named_type] string
+std/traits.scalar.cn:305:16 [interp_string] string
 std/traits.scalar.cn:305:18 [ident] uint128
 std/traits.scalar.cn:308:14 [binding_pat] usize
-std/traits.scalar.cn:308:23 [named_type] str
-std/traits.scalar.cn:309:16 [interp_string] str
+std/traits.scalar.cn:308:23 [named_type] string
+std/traits.scalar.cn:309:16 [interp_string] string
 std/traits.scalar.cn:309:18 [ident] usize
 std/traits.scalar.cn:312:15 [binding_pat] usize
-std/traits.scalar.cn:312:24 [named_type] str
-std/traits.scalar.cn:313:16 [interp_string] str
+std/traits.scalar.cn:312:24 [named_type] string
+std/traits.scalar.cn:313:16 [interp_string] string
 std/traits.scalar.cn:313:18 [ident] usize
 std/traits.scalar.cn:316:14 [binding_pat] byte
-std/traits.scalar.cn:316:23 [named_type] str
-std/traits.scalar.cn:317:16 [interp_string] str
+std/traits.scalar.cn:316:23 [named_type] string
+std/traits.scalar.cn:317:16 [interp_string] string
 std/traits.scalar.cn:317:18 [ident] byte
 std/traits.scalar.cn:320:15 [binding_pat] byte
-std/traits.scalar.cn:320:24 [named_type] str
-std/traits.scalar.cn:321:16 [interp_string] str
+std/traits.scalar.cn:320:24 [named_type] string
+std/traits.scalar.cn:321:16 [interp_string] string
 std/traits.scalar.cn:321:18 [ident] byte
 std/traits.scalar.cn:324:14 [binding_pat] float32
-std/traits.scalar.cn:324:23 [named_type] str
-std/traits.scalar.cn:325:16 [interp_string] str
+std/traits.scalar.cn:324:23 [named_type] string
+std/traits.scalar.cn:325:16 [interp_string] string
 std/traits.scalar.cn:325:18 [ident] float32
 std/traits.scalar.cn:328:15 [binding_pat] float32
-std/traits.scalar.cn:328:24 [named_type] str
-std/traits.scalar.cn:329:16 [interp_string] str
+std/traits.scalar.cn:328:24 [named_type] string
+std/traits.scalar.cn:329:16 [interp_string] string
 std/traits.scalar.cn:329:18 [ident] float32
 std/traits.scalar.cn:332:14 [binding_pat] float64
-std/traits.scalar.cn:332:23 [named_type] str
-std/traits.scalar.cn:333:16 [interp_string] str
+std/traits.scalar.cn:332:23 [named_type] string
+std/traits.scalar.cn:333:16 [interp_string] string
 std/traits.scalar.cn:333:18 [ident] float64
 std/traits.scalar.cn:336:15 [binding_pat] float64
-std/traits.scalar.cn:336:24 [named_type] str
-std/traits.scalar.cn:337:16 [interp_string] str
+std/traits.scalar.cn:336:24 [named_type] string
+std/traits.scalar.cn:337:16 [interp_string] string
 std/traits.scalar.cn:337:18 [ident] float64
 std/traits.scalar.cn:340:13 [binding_pat] int8
 std/traits.scalar.cn:340:19 [binding_pat] int8
@@ -16076,15 +16224,15 @@ std/traits.scalar.cn:668:22 [named_type] float64
 std/traits.scalar.cn:669:16 [unary] float64
 std/traits.scalar.cn:669:17 [ident] float64
 std/traits.show.cn:8:14 [binding_pat] self
-std/traits.show.cn:8:23 [named_type] str
+std/traits.show.cn:8:23 [named_type] string
 std/traits.show.cn:16:15 [binding_pat] self
-std/traits.show.cn:16:24 [named_type] str
+std/traits.show.cn:16:24 [named_type] string
 std/traits.show.cn:23:13 [binding_pat] self
-std/traits.show.cn:23:22 [named_type] str
+std/traits.show.cn:23:22 [named_type] string
 std/traits.show.cn:30:15 [binding_pat] self
-std/traits.show.cn:30:24 [named_type] str
+std/traits.show.cn:30:24 [named_type] string
 std/traits.show.cn:37:16 [binding_pat] self
-std/traits.show.cn:37:25 [named_type] str
+std/traits.show.cn:37:25 [named_type] string
 std/traits.structural.cn:8:12 [binding_pat] &option[T]
 std/traits.structural.cn:8:18 [binding_pat] &option[T]
 std/traits.structural.cn:8:40 [named_type] bool
@@ -16644,11 +16792,11 @@ std/traits.structural.cn:78:260 [binary] bool
 std/traits.structural.cn:78:271 [ident] &(T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11)
 std/traits.structural.cn:78:271 [field] T11
 std/unicode.cn:36:42 [binding_pat] uint32
-std/unicode.cn:36:57 [named_type] str
+std/unicode.cn:36:57 [named_type] string
 std/unicode.cn:47:15 [binding_pat] uint32
-std/unicode.cn:47:30 [named_type] str
-std/unicode.cn:48:12 [ident] fn(uint32) -> str
-std/unicode.cn:48:12 [call] str
+std/unicode.cn:47:30 [named_type] string
+std/unicode.cn:48:12 [ident] fn(uint32) -> string
+std/unicode.cn:48:12 [call] string
 std/unicode.cn:48:39 [ident] uint32
 std/unicode.cn:55:17 [binding_pat] str
 std/unicode.cn:55:28 [named_type] list[uint32]
@@ -16828,60 +16976,60 @@ std/unicode.cn:111:31 [binding_pat] &slice[uint32]
 std/unicode.cn:111:53 [binding_pat] &slice[uint32]
 std/unicode.cn:112:9 [binding_pat] &slice[uint32]
 std/unicode.cn:112:31 [binding_pat] uint32
-std/unicode.cn:112:46 [named_type] option[str]
+std/unicode.cn:112:46 [named_type] option[string]
 std/unicode.cn:113:11 [ident] fn(&slice[uint32], uint32) -> option[usize]
 std/unicode.cn:113:11 [call] option[usize]
 std/unicode.cn:113:25 [ident] &slice[uint32]
 std/unicode.cn:113:31 [ident] uint32
 std/unicode.cn:114:9 [ctor_pat] option[usize]
-std/unicode.cn:114:18 [ident] option[str]
+std/unicode.cn:114:18 [ident] option[string]
 std/unicode.cn:115:9 [ctor_pat] option[usize]
 std/unicode.cn:115:15 [binding_pat] usize
 std/unicode.cn:116:17 [binding_pat] uint8
 std/unicode.cn:116:21 [ident] &slice[uint8]
 std/unicode.cn:116:21 [index] uint8
 std/unicode.cn:116:28 [ident] usize
-std/unicode.cn:117:13 [var_stmt] str
-std/unicode.cn:117:23 [ident] fn(uint32) -> str
-std/unicode.cn:117:23 [call] str
+std/unicode.cn:117:13 [var_stmt] string
+std/unicode.cn:117:23 [ident] fn(uint32) -> string
+std/unicode.cn:117:23 [call] string
 std/unicode.cn:117:33 [ident] &slice[uint32]
 std/unicode.cn:117:33 [index] uint32
 std/unicode.cn:117:38 [ident] usize
 std/unicode.cn:118:16 [ident] uint8
 std/unicode.cn:118:16 [binary] bool
 std/unicode.cn:118:20 [literal] uint8
-std/unicode.cn:119:17 [ident] str
-std/unicode.cn:119:23 [ident] str
-std/unicode.cn:119:23 [binary] str
-std/unicode.cn:119:29 [ident] fn(uint32) -> str
-std/unicode.cn:119:29 [call] str
+std/unicode.cn:119:17 [ident] string
+std/unicode.cn:119:23 [ident] string
+std/unicode.cn:119:23 [binary] string
+std/unicode.cn:119:29 [ident] fn(uint32) -> string
+std/unicode.cn:119:29 [call] string
 std/unicode.cn:119:39 [ident] &slice[uint32]
 std/unicode.cn:119:39 [index] uint32
 std/unicode.cn:119:44 [ident] usize
 std/unicode.cn:120:16 [ident] uint8
 std/unicode.cn:120:16 [binary] bool
 std/unicode.cn:120:20 [literal] uint8
-std/unicode.cn:121:17 [ident] str
-std/unicode.cn:121:23 [ident] str
-std/unicode.cn:121:23 [binary] str
-std/unicode.cn:121:29 [ident] fn(uint32) -> str
-std/unicode.cn:121:29 [call] str
+std/unicode.cn:121:17 [ident] string
+std/unicode.cn:121:23 [ident] string
+std/unicode.cn:121:23 [binary] string
+std/unicode.cn:121:29 [ident] fn(uint32) -> string
+std/unicode.cn:121:29 [call] string
 std/unicode.cn:121:39 [ident] &slice[uint32]
 std/unicode.cn:121:39 [index] uint32
 std/unicode.cn:121:44 [ident] usize
 std/unicode.cn:122:16 [ident] uint8
 std/unicode.cn:122:16 [binary] bool
 std/unicode.cn:122:20 [literal] uint8
-std/unicode.cn:123:17 [ident] str
-std/unicode.cn:123:23 [ident] str
-std/unicode.cn:123:23 [binary] str
-std/unicode.cn:123:29 [ident] fn(uint32) -> str
-std/unicode.cn:123:29 [call] str
+std/unicode.cn:123:17 [ident] string
+std/unicode.cn:123:23 [ident] string
+std/unicode.cn:123:23 [binary] string
+std/unicode.cn:123:29 [ident] fn(uint32) -> string
+std/unicode.cn:123:29 [call] string
 std/unicode.cn:123:39 [ident] &slice[uint32]
 std/unicode.cn:123:39 [index] uint32
 std/unicode.cn:123:44 [ident] usize
-std/unicode.cn:124:20 [call] option[str]
-std/unicode.cn:124:26 [ident] str
+std/unicode.cn:124:20 [call] option[string]
+std/unicode.cn:124:26 [ident] string
 std/unicode.cn:132:14 [binding_pat] uint32
 std/unicode.cn:132:29 [named_type] bool
 std/unicode.cn:133:12 [ident] fn(&slice[uint32], &slice[uint32], uint32) -> bool
@@ -16995,9 +17143,9 @@ std/unicode.cn:190:20 [call] bool
 std/unicode.cn:190:29 [ident] uint32
 std/unicode.cn:191:12 [literal] bool
 std/unicode.cn:200:15 [binding_pat] uint32
-std/unicode.cn:200:30 [named_type] str
-std/unicode.cn:201:11 [ident] fn(&slice[uint32], &slice[uint8], &slice[uint32], &slice[uint32], &slice[uint32], &slice[uint32], uint32) -> option[str]
-std/unicode.cn:201:11 [call] option[str]
+std/unicode.cn:200:30 [named_type] string
+std/unicode.cn:201:11 [ident] fn(&slice[uint32], &slice[uint8], &slice[uint32], &slice[uint32], &slice[uint32], &slice[uint32], uint32) -> option[string]
+std/unicode.cn:201:11 [call] option[string]
 std/unicode.cn:201:30 [unary] &slice[uint32]
 std/unicode.cn:201:31 [ident] array[uint32, 102]
 std/unicode.cn:201:31 [index] slice[uint32]
@@ -17035,10 +17183,10 @@ std/unicode.cn:203:65 [literal] usize
 std/unicode.cn:203:65 [binary] range[usize]
 std/unicode.cn:203:68 [ident] usize
 std/unicode.cn:203:85 [ident] uint32
-std/unicode.cn:204:9 [ctor_pat] option[str]
-std/unicode.cn:204:15 [binding_pat] str
-std/unicode.cn:204:28 [ident] str
-std/unicode.cn:205:9 [ctor_pat] option[str]
+std/unicode.cn:204:9 [ctor_pat] option[string]
+std/unicode.cn:204:15 [binding_pat] string
+std/unicode.cn:204:28 [ident] string
+std/unicode.cn:205:9 [ctor_pat] option[string]
 std/unicode.cn:206:19 [ident] fn(&slice[uint32], &slice[uint32], uint32) -> option[uint32]
 std/unicode.cn:206:19 [call] option[uint32]
 std/unicode.cn:206:37 [unary] &slice[uint32]
@@ -17056,17 +17204,17 @@ std/unicode.cn:206:98 [ident] usize
 std/unicode.cn:206:117 [ident] uint32
 std/unicode.cn:207:17 [ctor_pat] option[uint32]
 std/unicode.cn:207:23 [binding_pat] uint32
-std/unicode.cn:207:36 [ident] fn(uint32) -> str
-std/unicode.cn:207:36 [call] str
+std/unicode.cn:207:36 [ident] fn(uint32) -> string
+std/unicode.cn:207:36 [call] string
 std/unicode.cn:207:46 [ident] uint32
 std/unicode.cn:208:17 [ctor_pat] option[uint32]
-std/unicode.cn:208:33 [ident] fn(uint32) -> str
-std/unicode.cn:208:33 [call] str
+std/unicode.cn:208:33 [ident] fn(uint32) -> string
+std/unicode.cn:208:33 [call] string
 std/unicode.cn:208:43 [ident] uint32
 std/unicode.cn:217:22 [binding_pat] uint32
-std/unicode.cn:217:37 [named_type] str
-std/unicode.cn:218:11 [ident] fn(&slice[uint32], &slice[uint8], &slice[uint32], &slice[uint32], &slice[uint32], &slice[uint32], uint32) -> option[str]
-std/unicode.cn:218:11 [call] option[str]
+std/unicode.cn:217:37 [named_type] string
+std/unicode.cn:218:11 [ident] fn(&slice[uint32], &slice[uint8], &slice[uint32], &slice[uint32], &slice[uint32], &slice[uint32], uint32) -> option[string]
+std/unicode.cn:218:11 [call] option[string]
 std/unicode.cn:218:30 [unary] &slice[uint32]
 std/unicode.cn:218:31 [ident] array[uint32, 1]
 std/unicode.cn:218:31 [index] slice[uint32]
@@ -17104,10 +17252,10 @@ std/unicode.cn:220:65 [literal] usize
 std/unicode.cn:220:65 [binary] range[usize]
 std/unicode.cn:220:68 [ident] usize
 std/unicode.cn:220:85 [ident] uint32
-std/unicode.cn:221:9 [ctor_pat] option[str]
-std/unicode.cn:221:15 [binding_pat] str
-std/unicode.cn:221:28 [ident] str
-std/unicode.cn:222:9 [ctor_pat] option[str]
+std/unicode.cn:221:9 [ctor_pat] option[string]
+std/unicode.cn:221:15 [binding_pat] string
+std/unicode.cn:221:28 [ident] string
+std/unicode.cn:222:9 [ctor_pat] option[string]
 std/unicode.cn:223:19 [ident] fn(&slice[uint32], &slice[uint32], uint32) -> option[uint32]
 std/unicode.cn:223:19 [call] option[uint32]
 std/unicode.cn:223:37 [unary] &slice[uint32]
@@ -17125,17 +17273,17 @@ std/unicode.cn:223:98 [ident] usize
 std/unicode.cn:223:117 [ident] uint32
 std/unicode.cn:224:17 [ctor_pat] option[uint32]
 std/unicode.cn:224:23 [binding_pat] uint32
-std/unicode.cn:224:36 [ident] fn(uint32) -> str
-std/unicode.cn:224:36 [call] str
+std/unicode.cn:224:36 [ident] fn(uint32) -> string
+std/unicode.cn:224:36 [call] string
 std/unicode.cn:224:46 [ident] uint32
 std/unicode.cn:225:17 [ctor_pat] option[uint32]
-std/unicode.cn:225:33 [ident] fn(uint32) -> str
-std/unicode.cn:225:33 [call] str
+std/unicode.cn:225:33 [ident] fn(uint32) -> string
+std/unicode.cn:225:33 [call] string
 std/unicode.cn:225:43 [ident] uint32
 std/unicode.cn:227:38 [literal] uint32
 std/unicode.cn:228:42 [literal] uint32
 std/unicode.cn:237:22 [binding_pat] str
-std/unicode.cn:237:33 [named_type] str
+std/unicode.cn:237:33 [named_type] string
 std/unicode.cn:238:9 [binding_pat] list[uint32]
 std/unicode.cn:238:22 [ident] fn(str) -> list[uint32]
 std/unicode.cn:238:22 [call] list[uint32]
@@ -17144,18 +17292,20 @@ std/unicode.cn:239:9 [binding_pat] usize
 std/unicode.cn:239:13 [ident] list[uint32]
 std/unicode.cn:239:13 [field] fn(_) -> usize
 std/unicode.cn:239:13 [call] usize
-std/unicode.cn:240:5 [var_stmt] str
+std/unicode.cn:240:5 [var_stmt] string
 std/unicode.cn:240:15 [literal] str
+std/unicode.cn:240:15 [field] fn(_) -> string
+std/unicode.cn:240:15 [call] string
 std/unicode.cn:241:5 [var_stmt] usize
 std/unicode.cn:241:20 [literal] usize
 std/unicode.cn:242:11 [ident] usize
 std/unicode.cn:242:11 [binary] bool
 std/unicode.cn:242:15 [ident] usize
-std/unicode.cn:243:9 [ident] str
-std/unicode.cn:243:15 [ident] str
-std/unicode.cn:243:15 [binary] str
-std/unicode.cn:243:21 [ident] fn(uint32) -> str
-std/unicode.cn:243:21 [call] str
+std/unicode.cn:243:9 [ident] string
+std/unicode.cn:243:15 [ident] string
+std/unicode.cn:243:15 [binary] string
+std/unicode.cn:243:21 [ident] fn(uint32) -> string
+std/unicode.cn:243:21 [call] string
 std/unicode.cn:243:31 [ident] list[uint32]
 std/unicode.cn:243:31 [index] uint32
 std/unicode.cn:243:42 [ident] usize
@@ -17163,9 +17313,9 @@ std/unicode.cn:244:9 [ident] usize
 std/unicode.cn:244:13 [ident] usize
 std/unicode.cn:244:13 [binary] usize
 std/unicode.cn:244:17 [literal] usize
-std/unicode.cn:245:12 [ident] str
+std/unicode.cn:245:12 [ident] string
 std/unicode.cn:254:22 [binding_pat] str
-std/unicode.cn:254:33 [named_type] str
+std/unicode.cn:254:33 [named_type] string
 std/unicode.cn:255:9 [binding_pat] list[uint32]
 std/unicode.cn:255:22 [ident] fn(str) -> list[uint32]
 std/unicode.cn:255:22 [call] list[uint32]
@@ -17174,8 +17324,10 @@ std/unicode.cn:256:9 [binding_pat] usize
 std/unicode.cn:256:13 [ident] list[uint32]
 std/unicode.cn:256:13 [field] fn(_) -> usize
 std/unicode.cn:256:13 [call] usize
-std/unicode.cn:257:5 [var_stmt] str
+std/unicode.cn:257:5 [var_stmt] string
 std/unicode.cn:257:15 [literal] str
+std/unicode.cn:257:15 [field] fn(_) -> string
+std/unicode.cn:257:15 [call] string
 std/unicode.cn:258:5 [var_stmt] usize
 std/unicode.cn:258:20 [literal] usize
 std/unicode.cn:259:11 [ident] usize
@@ -17198,25 +17350,25 @@ std/unicode.cn:261:69 [literal] usize
 std/unicode.cn:261:69 [binary] range[usize]
 std/unicode.cn:261:72 [ident] usize
 std/unicode.cn:261:76 [ident] usize
-std/unicode.cn:262:13 [ident] str
-std/unicode.cn:262:19 [ident] str
-std/unicode.cn:262:19 [binary] str
-std/unicode.cn:262:25 [ident] fn(uint32) -> str
-std/unicode.cn:262:25 [call] str
+std/unicode.cn:262:13 [ident] string
+std/unicode.cn:262:19 [ident] string
+std/unicode.cn:262:19 [binary] string
+std/unicode.cn:262:25 [ident] fn(uint32) -> string
+std/unicode.cn:262:25 [call] string
 std/unicode.cn:262:35 [ident] uint32
-std/unicode.cn:264:13 [ident] str
-std/unicode.cn:264:19 [ident] str
-std/unicode.cn:264:19 [binary] str
-std/unicode.cn:264:25 [ident] fn(uint32) -> str
-std/unicode.cn:264:25 [call] str
+std/unicode.cn:264:13 [ident] string
+std/unicode.cn:264:19 [ident] string
+std/unicode.cn:264:19 [binary] string
+std/unicode.cn:264:25 [ident] fn(uint32) -> string
+std/unicode.cn:264:25 [call] string
 std/unicode.cn:264:42 [ident] uint32
 std/unicode.cn:265:9 [ident] usize
 std/unicode.cn:265:13 [ident] usize
 std/unicode.cn:265:13 [binary] usize
 std/unicode.cn:265:17 [literal] usize
-std/unicode.cn:266:12 [ident] str
+std/unicode.cn:266:12 [ident] string
 std/unicode.cn:275:19 [binding_pat] str
-std/unicode.cn:275:30 [named_type] str
+std/unicode.cn:275:30 [named_type] string
 std/unicode.cn:276:9 [binding_pat] list[uint32]
 std/unicode.cn:276:22 [ident] fn(str) -> list[uint32]
 std/unicode.cn:276:22 [call] list[uint32]
@@ -17225,8 +17377,10 @@ std/unicode.cn:277:9 [binding_pat] usize
 std/unicode.cn:277:13 [ident] list[uint32]
 std/unicode.cn:277:13 [field] fn(_) -> usize
 std/unicode.cn:277:13 [call] usize
-std/unicode.cn:278:5 [var_stmt] str
+std/unicode.cn:278:5 [var_stmt] string
 std/unicode.cn:278:15 [literal] str
+std/unicode.cn:278:15 [field] fn(_) -> string
+std/unicode.cn:278:15 [call] string
 std/unicode.cn:279:5 [var_stmt] usize
 std/unicode.cn:279:20 [literal] usize
 std/unicode.cn:280:11 [ident] usize
@@ -17236,8 +17390,8 @@ std/unicode.cn:281:13 [binding_pat] uint32
 std/unicode.cn:281:18 [ident] list[uint32]
 std/unicode.cn:281:18 [index] uint32
 std/unicode.cn:281:29 [ident] usize
-std/unicode.cn:282:15 [ident] fn(&slice[uint32], &slice[uint8], &slice[uint32], &slice[uint32], &slice[uint32], &slice[uint32], uint32) -> option[str]
-std/unicode.cn:282:15 [call] option[str]
+std/unicode.cn:282:15 [ident] fn(&slice[uint32], &slice[uint8], &slice[uint32], &slice[uint32], &slice[uint32], &slice[uint32], uint32) -> option[string]
+std/unicode.cn:282:15 [call] option[string]
 std/unicode.cn:282:34 [unary] &slice[uint32]
 std/unicode.cn:282:35 [ident] array[uint32, 1585]
 std/unicode.cn:282:35 [index] slice[uint32]
@@ -17275,24 +17429,24 @@ std/unicode.cn:284:51 [literal] usize
 std/unicode.cn:284:51 [binary] range[usize]
 std/unicode.cn:284:54 [ident] usize
 std/unicode.cn:284:65 [ident] uint32
-std/unicode.cn:285:13 [ctor_pat] option[str]
-std/unicode.cn:285:19 [binding_pat] str
-std/unicode.cn:286:17 [ident] str
-std/unicode.cn:286:23 [ident] str
-std/unicode.cn:286:23 [binary] str
-std/unicode.cn:286:29 [ident] str
-std/unicode.cn:287:13 [ctor_pat] option[str]
-std/unicode.cn:288:17 [ident] str
-std/unicode.cn:288:23 [ident] str
-std/unicode.cn:288:23 [binary] str
-std/unicode.cn:288:29 [ident] fn(uint32) -> str
-std/unicode.cn:288:29 [call] str
+std/unicode.cn:285:13 [ctor_pat] option[string]
+std/unicode.cn:285:19 [binding_pat] string
+std/unicode.cn:286:17 [ident] string
+std/unicode.cn:286:23 [ident] string
+std/unicode.cn:286:23 [binary] string
+std/unicode.cn:286:29 [ident] string
+std/unicode.cn:287:13 [ctor_pat] option[string]
+std/unicode.cn:288:17 [ident] string
+std/unicode.cn:288:23 [ident] string
+std/unicode.cn:288:23 [binary] string
+std/unicode.cn:288:29 [ident] fn(uint32) -> string
+std/unicode.cn:288:29 [call] string
 std/unicode.cn:288:39 [ident] uint32
 std/unicode.cn:289:9 [ident] usize
 std/unicode.cn:289:13 [ident] usize
 std/unicode.cn:289:13 [binary] usize
 std/unicode.cn:289:17 [literal] usize
-std/unicode.cn:290:12 [ident] str
+std/unicode.cn:290:12 [ident] string
 std/unicode_tables.cn:14:34 [literal] usize
 std/unicode_tables.cn:16:48 [array] array[uint32, 1505]
 std/unicode_tables.cn:17:5 [literal] uint32
@@ -34489,7 +34643,7 @@ std/unicode_tables.cn:135:3053 [literal] uint32
 
 ## struct_pattern_field_types (0)
 
-## struct_literal_field_types (265)
+## struct_literal_field_types (267)
 ?:467 nanos uint64
 ?:592 nanos uint64
 ?:724 nanos uint64
@@ -34546,15 +34700,15 @@ std/unicode_tables.cn:135:3053 [literal] uint32
 ?:1817 items list[int32]
 ?:1817 items list[int64]
 ?:1825 base int32
-?:1925 name str
-?:1937 run fn() -> result[unit, test_failure]
-?:1947 skip bool
+?:1931 name str
+?:1943 run fn() -> result[unit, test_failure]
 ?:1947 inner *mut shared_block[T]
+?:1953 skip bool
 ?:1961 nanos uint64
 ?:1998 nanos uint64
-?:2133 name str
-?:2145 run fn() -> result[unit, test_failure]
-?:2155 skip bool
+?:2139 name str
+?:2151 run fn() -> result[unit, test_failure]
+?:2161 skip bool
 ?:2221 nanos uint64
 ?:2258 nanos uint64
 ?:2346 value int32
@@ -34581,42 +34735,44 @@ std/unicode_tables.cn:135:3053 [literal] uint32
 ?:3069 remaining int32
 ?:3110 at int32
 ?:3117 stop int32
-?:3148 name str
-?:3168 cases list[test_case]
-?:3190 before_all option[fn() -> result[unit, test_failure]]
-?:3222 after_all option[fn() -> result[unit, test_failure]]
+?:3154 name str
+?:3174 cases list[test_case]
+?:3196 before_all option[fn() -> result[unit, test_failure]]
 ?:3228 inner map_iter[counter, int32, int32]
-?:3252 before_each option[fn() -> result[unit, test_failure]]
-?:3286 after_each option[fn() -> result[unit, test_failure]]
+?:3228 after_all option[fn() -> result[unit, test_failure]]
+?:3258 before_each option[fn() -> result[unit, test_failure]]
+?:3292 after_each option[fn() -> result[unit, test_failure]]
 ?:3536 at int32
 ?:3543 stop int32
 ?:3654 at int32
 ?:3661 stop int32
-?:3674 cents int64
-?:3695 cents int64
-?:3974 cents int64
+?:3677 cents int64
+?:3698 cents int64
+?:3977 cents int64
 ?:3982 grams int32
 ?:4003 grams int32
+?:4085 len usize
 ?:4085 seen int32
 ?:4085 seen int32
+?:4093 data *mut byte
 ?:4124 inner I
 ?:4135 f fn(T) -> U
-?:4322 fill char
-?:4341 first int32
 ?:4343 fd int32
-?:4347 align option[align_mode]
-?:4351 items list[int32]
+?:4343 fill char
+?:4344 first int32
+?:4354 items list[int32]
+?:4368 align option[align_mode]
 ?:4379 total int32
 ?:4379 total int32
 ?:4397 state usize
-?:4399 sign sign_mode
 ?:4407 value T
-?:4424 alternate bool
+?:4420 sign sign_mode
 ?:4425 fd int32
+?:4445 alternate bool
 ?:4448 inner *mut mutex_block[T]
-?:4459 zero_pad bool
-?:4484 width option[usize]
-?:4511 precision option[usize]
+?:4480 zero_pad bool
+?:4505 width option[usize]
+?:4532 precision option[usize]
 ?:4664 inner I
 ?:4675 pred fn(&T) -> bool
 ?:4685 src &list[T]
@@ -34629,43 +34785,43 @@ std/unicode_tables.cn:135:3053 [literal] uint32
 ?:4701 end usize
 ?:4701 end usize
 ?:4775 inner *mut mutex_block[T]
-?:4817 cents int64
+?:4820 cents int64
 ?:4914 v T
 ?:4914 v int32
-?:4937 fd raw_fd
-?:4945 owns bool
+?:4982 fd raw_fd
+?:4990 owns bool
 ?:5044 src &mut list[T]
 ?:5053 at usize
 ?:5060 end usize
 ?:5095 inner *mut mutex_block[T]
 ?:5139 at int32
 ?:5146 end int32
-?:5153 fd raw_fd
-?:5169 owns bool
+?:5198 fd raw_fd
+?:5214 owns bool
 ?:5301 at int32
 ?:5308 end int32
 ?:5325 src list[T]
 ?:5334 at usize
-?:5338 fd raw_fd
 ?:5341 end usize
-?:5355 owns bool
 ?:5360 at int32
 ?:5367 end int32
-?:5523 fd raw_fd
-?:5540 owns bool
-?:5773 value int64
-?:6894 value int64
+?:5383 fd raw_fd
+?:5400 owns bool
+?:5568 fd raw_fd
+?:5585 owns bool
+?:5818 value int64
+?:6939 value int64
 ?:7339 state usize
 ?:7349 value T
 ?:7391 inner *mut rwlock_block[T]
-?:7433 reader file_handle
-?:7455 fd raw_fd
-?:7468 value int64
-?:7485 owns bool
-?:7511 writer file_handle
-?:7533 fd raw_fd
-?:7546 value int64
-?:7564 owns bool
+?:7478 reader file_handle
+?:7500 fd raw_fd
+?:7513 value int64
+?:7530 owns bool
+?:7556 writer file_handle
+?:7578 fd raw_fd
+?:7591 value int64
+?:7609 owns bool
 ?:7868 inner *mut rwlock_block[T]
 ?:7919 inner *mut rwlock_block[T]
 ?:8302 inner *mut rwlock_block[T]
@@ -34688,8 +34844,8 @@ std/unicode_tables.cn:135:3053 [literal] uint32
 ?:10298 end usize
 ?:10298 end usize
 ?:10298 end usize
-?:12070 fd raw_fd
-?:12078 owns bool
+?:12115 fd raw_fd
+?:12123 owns bool
 ?:12313 lock usize
 ?:12330 version usize
 ?:12350 closed usize
@@ -34708,15 +34864,15 @@ std/unicode_tables.cn:135:3053 [literal] uint32
 ?:13837 inner I
 ?:13848 pred fn(&T) -> bool
 ?:13860 done bool
-?:13863 value int64
-?:13927 value int64
-?:13993 reader async_file
-?:14004 writer async_file
-?:14216 value int64
+?:13908 value int64
+?:13972 value int64
+?:14038 reader async_file
+?:14049 writer async_file
+?:14261 value int64
 ?:14394 inner I
 ?:14405 pred fn(&T) -> bool
 ?:14417 skipping bool
-?:14483 value int64
+?:14528 value int64
 ?:14904 inner *mut channel_block[T]
 ?:14926 inner I
 ?:14937 step usize
@@ -34756,7 +34912,7 @@ std/unicode_tables.cn:135:3053 [literal] uint32
 ?:56596 inner I
 ?:56607 f fn(&T) -> T
 
-## call_argument_mappings (1133)
+## call_argument_mappings (1159)
 003_collections_lambdas.cn:11:19 [call] (=arg)
 003_collections_lambdas.cn:18:5 [call] (s=arg)
 027_dependent_and_refinement_types.cn:22:5 [call] (a=arg, b=arg)
@@ -34987,6 +35143,7 @@ std/unicode_tables.cn:135:3053 [literal] uint32
 110_instances_by_substitution.cn:134:5 [call] (s=arg)
 110_instances_by_substitution.cn:134:13 [call] (x=arg)
 110_instances_by_substitution.cn:135:16 [call] (x=arg)
+110_instances_by_substitution.cn:136:27 [call] ()
 111_method_on_literal_waits.cn:20:13 [call] ()
 111_method_on_literal_waits.cn:25:13 [call] (other=arg)
 176_or_else.cn:23:12 [call] (msg=arg)
@@ -35251,6 +35408,7 @@ std/fmt.cn:35:12 [call] (c=arg, n=arg)
 std/fmt.cn:87:24 [call] (s=arg, n=arg)
 std/fmt.cn:90:20 [call] (s=arg)
 std/fmt.cn:91:24 [call] (width=arg)
+std/fmt.cn:93:16 [call] ()
 std/fmt.cn:96:17 [call] (align=arg, default_align=arg)
 std/fmt.cn:99:18 [call] (a=arg, b=arg)
 std/fmt.cn:99:43 [call] (c=arg, n=arg)
@@ -35311,6 +35469,9 @@ std/fmt.cn:337:12 [call] (negative=arg, prefix=arg, digits=arg, spec=arg)
 std/fmt.cn:349:18 [call] (value=arg, precision=arg)
 std/fmt.cn:350:12 [call] (negative=arg, prefix=arg, digits=arg, spec=arg)
 std/io.cn:26:22 [call] ()
+std/io.cn:29:29 [call] ()
+std/io.cn:30:38 [call] ()
+std/io.cn:31:35 [call] ()
 std/io.cn:57:23 [call] (buf=arg)
 std/io.cn:57:23 [call] (buf=arg)
 std/io.cn:62:17 [call] (value=arg)
@@ -35588,6 +35749,7 @@ std/mem.cn:30:15 [call] (bytes=arg)
 std/mem.cn:30:15 [call] (bytes=arg)
 std/mem.cn:30:15 [call] (bytes=arg)
 std/mem.cn:30:15 [call] (bytes=arg)
+std/mem.cn:30:15 [call] (bytes=arg)
 std/mem.cn:42:15 [call] (p=arg, old_bytes=arg, new_bytes=arg)
 std/mem.cn:42:15 [call] (p=arg, old_bytes=arg, new_bytes=arg)
 std/mem.cn:42:15 [call] (p=arg, old_bytes=arg, new_bytes=arg)
@@ -35651,29 +35813,44 @@ std/shared.cn:48:9 [call] (p=arg, n=arg)
 std/shared.cn:59:22 [call] (p=arg, n=arg)
 std/shared.cn:61:13 [call] (p=arg)
 std/shared.cn:62:13 [call] (p=arg, count=arg)
-std/string.cn:48:16 [call] (a=arg, b=arg)
-std/string.cn:61:17 [call] (a=arg, b=arg)
-std/string.cn:78:16 [call] (a=arg, b=arg)
-std/string.cn:91:16 [call] (a=arg, b=arg)
-std/string.cn:100:16 [call] (haystack=arg, needle=arg, from=arg)
-std/string.cn:110:17 [call] (haystack=arg, needle=arg, from=arg)
-std/string.cn:123:17 [call] (haystack=arg, needle=arg)
-std/string.cn:132:16 [call] (s=arg, mode=arg)
-std/string.cn:138:16 [call] (s=arg, mode=arg)
-std/string.cn:144:16 [call] (s=arg, mode=arg)
-std/string.cn:150:16 [call] (s=arg)
-std/string.cn:158:16 [call] (s=arg)
-std/string.cn:166:16 [call] (s=arg)
-std/string.cn:174:16 [call] (s=arg)
-std/string.cn:184:16 [call] (a=arg, b=arg)
-std/string.cn:184:26 [call] (s=arg)
-std/string.cn:184:43 [call] (s=arg)
-std/string.cn:194:16 [call] (s=arg, from=arg, to=arg)
-std/string.cn:207:13 [call] (value=arg)
-std/string.cn:212:21 [call] (haystack=arg, needle=arg, from=arg)
-std/string.cn:214:17 [call] (value=arg)
-std/string.cn:216:13 [call] (value=arg)
-std/string.cn:230:16 [call] (a=arg, b=arg)
+std/string.cn:58:16 [call] ()
+std/string.cn:58:16 [call] ()
+std/string.cn:63:9 [call] (p=arg, count=arg)
+std/string.cn:67:16 [call] (a=arg, b=arg)
+std/string.cn:67:26 [call] ()
+std/string.cn:67:41 [call] ()
+std/string.cn:71:16 [call] ()
+std/string.cn:71:16 [call] (other=arg)
+std/string.cn:71:34 [call] ()
+std/string.cn:75:16 [call] ()
+std/string.cn:75:16 [call] ()
+std/string.cn:79:16 [call] ()
+std/string.cn:83:18 [call] ()
+std/string.cn:112:19 [call] (count=arg)
+std/string.cn:113:9 [call] (dst=arg, src=arg, count=arg)
+std/string.cn:124:16 [call] (a=arg, b=arg)
+std/string.cn:137:17 [call] (a=arg, b=arg)
+std/string.cn:154:16 [call] (a=arg, b=arg)
+std/string.cn:167:16 [call] (a=arg, b=arg)
+std/string.cn:176:16 [call] (haystack=arg, needle=arg, from=arg)
+std/string.cn:186:17 [call] (haystack=arg, needle=arg, from=arg)
+std/string.cn:199:17 [call] (haystack=arg, needle=arg)
+std/string.cn:208:16 [call] (s=arg, mode=arg)
+std/string.cn:214:16 [call] (s=arg, mode=arg)
+std/string.cn:220:16 [call] (s=arg, mode=arg)
+std/string.cn:226:16 [call] (s=arg)
+std/string.cn:234:16 [call] (s=arg)
+std/string.cn:242:16 [call] (s=arg)
+std/string.cn:250:16 [call] (s=arg)
+std/string.cn:260:16 [call] (a=arg, b=arg)
+std/string.cn:260:26 [call] (s=arg)
+std/string.cn:260:43 [call] (s=arg)
+std/string.cn:270:16 [call] (s=arg, from=arg, to=arg)
+std/string.cn:283:13 [call] (value=arg)
+std/string.cn:288:21 [call] (haystack=arg, needle=arg, from=arg)
+std/string.cn:290:17 [call] (value=arg)
+std/string.cn:292:13 [call] (value=arg)
+std/string.cn:306:16 [call] (a=arg, b=arg)
 std/sync.cn:35:20 [call] (count=arg)
 std/sync.cn:41:16 [call] (p=arg)
 std/sync.cn:45:9 [call] (p=arg, value=arg)
@@ -35767,24 +35944,26 @@ std/sync.cn:544:19 [call] (p=arg, expected=arg)
 std/sync.cn:550:9 [call] (word=arg)
 std/sync.cn:552:9 [call] (word=arg)
 std/sync.cn:557:9 [call] (block=arg)
-std/test.cn:98:19 [call] (s=arg)
-std/test.cn:99:20 [call] (s=arg)
-std/test.cn:99:45 [call] (f=arg)
-std/test.cn:108:12 [call] (suites=arg)
-std/test.cn:108:24 [call] (name=arg, cases=arg, before_all=default, after_all=default, before_each=default, after_each=default)
-std/test.cn:121:31 [call] ()
+std/test.cn:92:27 [call] ()
+std/test.cn:97:5 [call] (s=arg)
+std/test.cn:97:30 [call] (f=arg)
+std/test.cn:104:13 [call] (s=arg)
+std/test.cn:106:27 [call] (name=arg, f=arg)
+std/test.cn:112:12 [call] (suites=arg)
+std/test.cn:112:24 [call] (name=arg, cases=arg, before_all=default, after_all=default, before_each=default, after_each=default)
+std/test.cn:125:31 [call] ()
 std/test.cn:126:20 [call] (name=arg, outcome=arg)
-std/test.cn:134:17 [call] (s=arg)
-std/test.cn:139:28 [call] (name=arg, outcome=arg)
-std/test.cn:147:39 [call] ()
-std/test.cn:155:36 [call] (name=arg, outcome=arg)
-std/test.cn:160:36 [call] (name=arg, outcome=arg)
-std/test.cn:160:51 [call] ()
-std/test.cn:167:36 [call] (name=arg, outcome=arg)
-std/test.cn:167:66 [call] ()
-std/test.cn:175:20 [call] (name=arg, outcome=arg)
-std/test.cn:175:49 [call] ()
-std/test.cn:181:5 [call] (s=arg)
+std/test.cn:138:17 [call] (s=arg)
+std/test.cn:143:28 [call] (name=arg, f=arg)
+std/test.cn:151:39 [call] ()
+std/test.cn:159:36 [call] (name=arg, f=arg)
+std/test.cn:164:36 [call] (name=arg, outcome=arg)
+std/test.cn:164:52 [call] ()
+std/test.cn:171:36 [call] (name=arg, outcome=arg)
+std/test.cn:171:67 [call] ()
+std/test.cn:179:20 [call] (name=arg, outcome=arg)
+std/test.cn:179:50 [call] ()
+std/test.cn:185:5 [call] (s=arg)
 std/time.cn:52:29 [call] ()
 std/time.cn:63:23 [call] ()
 std/time.cn:75:11 [call] (deadline=arg)
@@ -35880,18 +36059,21 @@ std/unicode.cn:224:36 [call] (cp=arg)
 std/unicode.cn:225:33 [call] (cp=arg)
 std/unicode.cn:238:22 [call] (s=arg)
 std/unicode.cn:239:13 [call] ()
+std/unicode.cn:240:15 [call] ()
 std/unicode.cn:243:21 [call] (cp=arg)
 std/unicode.cn:255:22 [call] (s=arg)
 std/unicode.cn:256:13 [call] ()
+std/unicode.cn:257:15 [call] ()
 std/unicode.cn:261:42 [call] (codepoints=arg, i=arg)
 std/unicode.cn:262:25 [call] (cp=arg)
 std/unicode.cn:264:25 [call] (cp=arg)
 std/unicode.cn:276:22 [call] (s=arg)
 std/unicode.cn:277:13 [call] ()
+std/unicode.cn:278:15 [call] ()
 std/unicode.cn:282:15 [call] (keys=arg, counts=arg, cp0s=arg, cp1s=arg, cp2s=arg, cp3s=arg, cp=arg)
 std/unicode.cn:288:29 [call] (cp=arg)
 
-## resolved_callees (1062)
+## resolved_callees (1088)
 003_collections_lambdas.cn:18:5 [call] std.console::println
 027_dependent_and_refinement_types.cn:22:5 [call] stress.dependent_types::concat args=[T, m, n]
 027_dependent_and_refinement_types.cn:26:5 [call] stress.dependent_types::concat args=[T, k + 1, 2]
@@ -36097,6 +36279,7 @@ std/unicode.cn:288:29 [call] (cp=arg)
 110_instances_by_substitution.cn:134:5 [call] std.console::println
 110_instances_by_substitution.cn:134:13 [call] codegen_stress.instances_by_substitution::framed$money
 110_instances_by_substitution.cn:135:16 [call] codegen_stress.instances_by_substitution::framed$int64
+110_instances_by_substitution.cn:136:27 [call] std.string::string::len recv
 111_method_on_literal_waits.cn:20:13 [call] codegen_stress.method_on_literal_waits::int64::twice recv
 111_method_on_literal_waits.cn:25:13 [call] std.traits::int64::cmp trait=ord recv
 176_or_else.cn:23:12 [call] codegen_stress.or_else::rt_panic
@@ -36320,6 +36503,7 @@ std/fmt.cn:35:12 [call] std.intrinsics::rt_str_repeat_char
 std/fmt.cn:87:24 [call] std.intrinsics::rt_str_truncate_scalars
 std/fmt.cn:90:20 [call] std.fmt::scalar_len
 std/fmt.cn:91:24 [call] std.fmt::width_or_zero
+std/fmt.cn:93:16 [call] std.string::str::to_string recv
 std/fmt.cn:96:17 [call] std.fmt::align_or
 std/fmt.cn:99:18 [call] std.intrinsics::rt_str_concat
 std/fmt.cn:99:43 [call] std.fmt::repeat_char
@@ -36380,6 +36564,9 @@ std/fmt.cn:337:12 [call] std.fmt::pad_integral
 std/fmt.cn:349:18 [call] std.intrinsics::rt_fmt_f64_general
 std/fmt.cn:350:12 [call] std.fmt::pad_integral
 std/io.cn:26:22 [call] std.intrinsics::rt_errno_would_block
+std/io.cn:29:29 [call] std.string::str::to_string recv
+std/io.cn:30:38 [call] std.string::str::to_string recv
+std/io.cn:31:35 [call] std.string::str::to_string recv
 std/io.cn:57:23 [call] std.io::file_handle::read trait=reader recv
 std/io.cn:57:23 [call] std.io::read trait=reader recv bound=self[]
 std/io.cn:62:17 [call] std.list::list::push$list_byte_ recv
@@ -36657,6 +36844,7 @@ std/mem.cn:30:15 [call] std.intrinsics::rt_alloc
 std/mem.cn:30:15 [call] std.intrinsics::rt_alloc
 std/mem.cn:30:15 [call] std.intrinsics::rt_alloc
 std/mem.cn:30:15 [call] std.intrinsics::rt_alloc
+std/mem.cn:30:15 [call] std.intrinsics::rt_alloc
 std/mem.cn:42:15 [call] std.intrinsics::rt_realloc
 std/mem.cn:42:15 [call] std.intrinsics::rt_realloc
 std/mem.cn:42:15 [call] std.intrinsics::rt_realloc
@@ -36720,29 +36908,44 @@ std/shared.cn:48:9 [call] std.mem::atomic_fetch_add
 std/shared.cn:59:22 [call] std.mem::atomic_fetch_sub
 std/shared.cn:61:13 [call] std.mem::drop_in_place args=[T]
 std/shared.cn:62:13 [call] std.mem::free args=[shared_block[T]]
-std/string.cn:48:16 [call] std.string::rt_str_eq
-std/string.cn:61:17 [call] std.string::rt_str_cmp
-std/string.cn:78:16 [call] std.string::rt_str_eq
-std/string.cn:91:16 [call] std.string::rt_str_eq
-std/string.cn:100:16 [call] std.string::rt_str_find
-std/string.cn:110:17 [call] std.string::rt_str_find
-std/string.cn:123:17 [call] std.string::rt_str_rfind
-std/string.cn:132:16 [call] std.string::rt_str_trim
-std/string.cn:138:16 [call] std.string::rt_str_trim
-std/string.cn:144:16 [call] std.string::rt_str_trim
-std/string.cn:150:16 [call] std.string::rt_str_reverse
-std/string.cn:158:16 [call] std.unicode::to_uppercase
-std/string.cn:166:16 [call] std.unicode::to_lowercase
-std/string.cn:174:16 [call] std.unicode::fold_case
-std/string.cn:184:16 [call] std.string::rt_str_eq
-std/string.cn:184:26 [call] std.unicode::fold_case
-std/string.cn:184:43 [call] std.unicode::fold_case
-std/string.cn:194:16 [call] std.string::rt_str_replace
-std/string.cn:207:13 [call] std.list::list::push$list_str_ recv
-std/string.cn:212:21 [call] std.string::rt_str_find
-std/string.cn:214:17 [call] std.list::list::push$list_str_ recv
-std/string.cn:216:13 [call] std.list::list::push$list_str_ recv
-std/string.cn:230:16 [call] std.string::rt_str_concat
+std/string.cn:58:16 [call] std.string::string::as_str recv
+std/string.cn:58:16 [call] std.string::str::to_string recv
+std/string.cn:63:9 [call] std.mem::free$byte
+std/string.cn:67:16 [call] std.string::rt_str_eq
+std/string.cn:67:26 [call] std.string::string::as_str recv
+std/string.cn:67:41 [call] std.string::string::as_str recv
+std/string.cn:71:16 [call] std.string::string::as_str recv
+std/string.cn:71:16 [call] std.string::str::cmp recv
+std/string.cn:71:34 [call] std.string::string::as_str recv
+std/string.cn:75:16 [call] std.string::string::as_str recv
+std/string.cn:75:16 [call] std.traits::str::hash trait=hash recv
+std/string.cn:79:16 [call] std.string::string::clone recv
+std/string.cn:83:18 [call] std.string::string::as_str recv
+std/string.cn:112:19 [call] std.mem::alloc$byte
+std/string.cn:113:9 [call] std.mem::copy$byte
+std/string.cn:124:16 [call] std.string::rt_str_eq
+std/string.cn:137:17 [call] std.string::rt_str_cmp
+std/string.cn:154:16 [call] std.string::rt_str_eq
+std/string.cn:167:16 [call] std.string::rt_str_eq
+std/string.cn:176:16 [call] std.string::rt_str_find
+std/string.cn:186:17 [call] std.string::rt_str_find
+std/string.cn:199:17 [call] std.string::rt_str_rfind
+std/string.cn:208:16 [call] std.string::rt_str_trim
+std/string.cn:214:16 [call] std.string::rt_str_trim
+std/string.cn:220:16 [call] std.string::rt_str_trim
+std/string.cn:226:16 [call] std.string::rt_str_reverse
+std/string.cn:234:16 [call] std.unicode::to_uppercase
+std/string.cn:242:16 [call] std.unicode::to_lowercase
+std/string.cn:250:16 [call] std.unicode::fold_case
+std/string.cn:260:16 [call] std.string::rt_str_eq
+std/string.cn:260:26 [call] std.unicode::fold_case
+std/string.cn:260:43 [call] std.unicode::fold_case
+std/string.cn:270:16 [call] std.string::rt_str_replace
+std/string.cn:283:13 [call] std.list::list::push$list_str_ recv
+std/string.cn:288:21 [call] std.string::rt_str_find
+std/string.cn:290:17 [call] std.list::list::push$list_str_ recv
+std/string.cn:292:13 [call] std.list::list::push$list_str_ recv
+std/string.cn:306:16 [call] std.string::rt_str_concat
 std/sync.cn:35:20 [call] std.mem::alloc$usize
 std/sync.cn:41:16 [call] std.intrinsics::rt_atomic_load
 std/sync.cn:45:9 [call] std.intrinsics::rt_atomic_store
@@ -36836,19 +37039,21 @@ std/sync.cn:544:19 [call] std.intrinsics::rt_word_waiter
 std/sync.cn:550:9 [call] std.sync::acquire
 std/sync.cn:552:9 [call] std.sync::release
 std/sync.cn:557:9 [call] std.sync::release_watch args=[T]
-std/test.cn:98:19 [call] std.console::println
-std/test.cn:99:20 [call] std.console::println
-std/test.cn:99:45 [call] std.test::render_failure
-std/test.cn:108:12 [call] std.test::run_suites
-std/test.cn:108:24 [call] std.test::suite
+std/test.cn:92:27 [call] std.string::str::to_string recv
+std/test.cn:97:5 [call] std.console::println
+std/test.cn:97:30 [call] std.test::render_failure
+std/test.cn:104:13 [call] std.console::println
+std/test.cn:106:27 [call] std.test::report_failure
+std/test.cn:112:12 [call] std.test::run_suites
+std/test.cn:112:24 [call] std.test::suite
 std/test.cn:126:20 [call] std.test::report
-std/test.cn:134:17 [call] std.console::println
-std/test.cn:139:28 [call] std.test::report
-std/test.cn:155:36 [call] std.test::report
-std/test.cn:160:36 [call] std.test::report
-std/test.cn:167:36 [call] std.test::report
-std/test.cn:175:20 [call] std.test::report
-std/test.cn:181:5 [call] std.console::println
+std/test.cn:138:17 [call] std.console::println
+std/test.cn:143:28 [call] std.test::report_failure
+std/test.cn:159:36 [call] std.test::report_failure
+std/test.cn:164:36 [call] std.test::report
+std/test.cn:171:36 [call] std.test::report
+std/test.cn:179:20 [call] std.test::report
+std/test.cn:185:5 [call] std.console::println
 std/time.cn:52:29 [call] std.intrinsics::rt_monotonic_now
 std/time.cn:63:23 [call] std.intrinsics::rt_monotonic_now
 std/time.cn:75:11 [call] std.intrinsics::rt_sleep_until
@@ -36944,14 +37149,17 @@ std/unicode.cn:224:36 [call] std.unicode::encode_cp
 std/unicode.cn:225:33 [call] std.unicode::encode_cp
 std/unicode.cn:238:22 [call] std.unicode::decode_utf8
 std/unicode.cn:239:13 [call] std.list::list::len$list_uint32_ recv
+std/unicode.cn:240:15 [call] std.string::str::to_string recv
 std/unicode.cn:243:21 [call] std.unicode::map_upper
 std/unicode.cn:255:22 [call] std.unicode::decode_utf8
 std/unicode.cn:256:13 [call] std.list::list::len$list_uint32_ recv
+std/unicode.cn:257:15 [call] std.string::str::to_string recv
 std/unicode.cn:261:42 [call] std.unicode::is_final_sigma
 std/unicode.cn:262:25 [call] std.unicode::encode_cp
 std/unicode.cn:264:25 [call] std.unicode::map_lower_simple
 std/unicode.cn:276:22 [call] std.unicode::decode_utf8
 std/unicode.cn:277:13 [call] std.list::list::len$list_uint32_ recv
+std/unicode.cn:278:15 [call] std.string::str::to_string recv
 std/unicode.cn:282:15 [call] std.unicode::lookup_one_to_many
 std/unicode.cn:288:29 [call] std.unicode::encode_cp
 
@@ -36973,8 +37181,8 @@ std/unicode.cn:288:29 [call] std.unicode::encode_cp
 110_instances_by_substitution.cn:100:15 [binary] std.string::str::eq recv
 110_instances_by_substitution.cn:100:15 [binary] std.string::str::eq recv
 110_instances_by_substitution.cn:100:15 [binary] std.string::str::eq recv
-std/deriving.cn:212:16 [binary] std.string::str::eq recv
-std/deriving.cn:252:16 [binary] std.string::str::eq recv
+std/deriving.cn:214:16 [binary] std.string::str::eq recv
+std/deriving.cn:254:16 [binary] std.string::str::eq recv
 std/limits.cn:38:15 [binary] std.string::str::eq recv
 std/limits.cn:40:15 [binary] std.string::str::eq recv
 std/limits.cn:42:15 [binary] std.string::str::eq recv
@@ -37333,7 +37541,7 @@ std/unicode.cn:281:18 [index] std.list::list::at_ref$list_uint32_$usize recv
 112_index_borrow_and_write_wait.cn:20:14 [array] std.list::list::from_array$2$list_int64_ from array[int64, 2]
 112_index_borrow_and_write_wait.cn:25:14 [array] std.list::list::from_array$2$list_int64_ from array[int64, 2]
 ?:1699 [array] std.list::list::from_array$1$list_field_info_ from array[field_info, 1]
-?:3965 [array] std.list::list::from_array$1$list_field_info_ from array[field_info, 1]
+?:3971 [array] std.list::list::from_array$1$list_field_info_ from array[field_info, 1]
 std/algo.cn:1215:15 [array] std.list::list::from_array args=[T, 0] from array[T, 0]
 std/algo.cn:1216:14 [array] std.list::list::from_array args=[T, 0] from array[T, 0]
 std/algo.cn:1738:24 [array] std.list::list::from_array args=[T, 0] from array[T, 0]
@@ -37345,24 +37553,25 @@ std/algo.cn:1956:47 [array] std.list::list::from_array$0$list__usize__usize__ fr
 std/algo.cn:2142:31 [array] std.list::list::from_array args=[slice[T], 0] from array[slice[T], 0]
 std/algo.cn:2162:31 [array] std.list::list::from_array args=[slice[T], 0] from array[slice[T], 0]
 std/iter.cn:217:19 [array] std.list::list::from_array args=[T, 0] from array[T, 0]
-std/string.cn:205:33 [array] std.list::list::from_array$0$list_str_ from array[str, 0]
-std/test.cn:108:23 [array] std.list::list::from_array$1$list_test_suite_ from array[test_suite, 1]
+std/string.cn:281:33 [array] std.list::list::from_array$0$list_str_ from array[str, 0]
+std/test.cn:112:23 [array] std.list::list::from_array$1$list_test_suite_ from array[test_suite, 1]
 std/unicode.cn:58:29 [array] std.list::list::from_array$0$list_uint32_ from array[uint32, 0]
 
-## interp_dispatches (64)
+## interp_dispatches (65)
 003_collections_lambdas.cn:18:15 [ident] show spec=' ' value=int32
 110_instances_by_substitution.cn:58:1 [field] show spec=' ' value=int64
 110_instances_by_substitution.cn:112:15 [ident] show spec=' ' value=int32
 110_instances_by_substitution.cn:112:15 [ident] show spec=' ' value=int64
 110_instances_by_substitution.cn:112:15 [ident] trait_method spec=' ' value=T
 110_instances_by_substitution.cn:112:15 [ident] trait_method spec=' ' value=money -> codegen_stress.instances_by_substitution::money::show
-std/deriving.cn:161:71 [ident] show spec=' ' value=int32
-std/deriving.cn:186:56 [ident] show spec=' ' value=int32
-std/deriving.cn:216:45 [ident] show spec=' ' value=int32
-std/deriving.cn:216:65 [ident] show spec=' ' value=int32
-std/deriving.cn:255:52 [ident] show spec=' ' value=int32
-std/deriving.cn:256:54 [ident] show spec=' ' value=int32
-std/deriving.cn:322:47 [ident] show spec=' ' value=int32
+std/deriving.cn:162:71 [ident] show spec=' ' value=int32
+std/deriving.cn:188:56 [ident] show spec=' ' value=int32
+std/deriving.cn:218:45 [ident] show spec=' ' value=int32
+std/deriving.cn:218:65 [ident] show spec=' ' value=int32
+std/deriving.cn:257:52 [ident] show spec=' ' value=int32
+std/deriving.cn:258:54 [ident] show spec=' ' value=int32
+std/deriving.cn:324:47 [ident] show spec=' ' value=int32
+std/string.cn:83:18 [call] debug spec='?' value=str
 std/test.cn:29:29 [ident] trait_method spec=' ' value=T
 std/test.cn:29:43 [ident] trait_method spec=' ' value=T
 std/test.cn:36:29 [ident] trait_method spec=' ' value=T
@@ -37370,16 +37579,16 @@ std/test.cn:36:43 [ident] trait_method spec=' ' value=T
 std/test.cn:93:51 [ident] show spec=' ' value=str
 std/test.cn:93:72 [ident] show spec=' ' value=str
 std/test.cn:93:92 [ident] show spec=' ' value=str
-std/test.cn:98:32 [ident] show spec=' ' value=str
-std/test.cn:99:37 [ident] show spec=' ' value=str
-std/test.cn:99:45 [call] show spec=' ' value=str
+std/test.cn:97:22 [ident] show spec=' ' value=str
+std/test.cn:97:30 [call] show spec=' ' value=str
+std/test.cn:104:26 [ident] show spec=' ' value=str
 std/test.cn:126:29 [module_path] show spec=' ' value=str
-std/test.cn:134:32 [module_path] show spec=' ' value=str
-std/test.cn:167:45 [module_path] show spec=' ' value=str
-std/test.cn:175:29 [module_path] show spec=' ' value=str
-std/test.cn:181:15 [ident] show spec=' ' value=int32
-std/test.cn:181:32 [ident] show spec=' ' value=int32
-std/test.cn:181:49 [ident] show spec=' ' value=int32
+std/test.cn:138:32 [module_path] show spec=' ' value=str
+std/test.cn:171:45 [module_path] show spec=' ' value=str
+std/test.cn:179:29 [module_path] show spec=' ' value=str
+std/test.cn:185:15 [ident] show spec=' ' value=int32
+std/test.cn:185:32 [ident] show spec=' ' value=int32
+std/test.cn:185:49 [ident] show spec=' ' value=int32
 std/traits.scalar.cn:205:18 [ident] show spec=' ' value=bool
 std/traits.scalar.cn:209:18 [ident] debug spec='?' value=bool
 std/traits.scalar.cn:213:18 [ident] show spec=' ' value=char
@@ -37437,8 +37646,8 @@ std/deriving.cn:93:39 [call] money
 ?:3267 [for_stmt] next=::doubler::next$doubler_map_iter_counter__int32__int32__ elem=int32 owner=codegen_stress.generic_impl_iterator_adapter
 ?:3276 [for_stmt] next=::list_into_iter::next$list_into_iter_int32_ elem=int32 owner=std.iter adapter=::list::into_iter$list_int32_ -> list_into_iter[int32]
 ?:3338 [for_stmt] next=::list_into_iter::next$list_into_iter_int32_ elem=int32 owner=std.iter adapter=::list::into_iter$list_int32_ -> list_into_iter[int32]
-?:4426 [for_stmt] next=::list_into_iter::next$list_into_iter_test_suite_ elem=test_suite owner=std.iter adapter=::list::into_iter$list_test_suite_ -> list_into_iter[test_suite]
-?:4936 [for_stmt] next=::list_iter::next$list_iter_test_case_ elem=&test_case owner=std.iter adapter=::iter$test_case -> list_iter[test_case]
+?:4592 [for_stmt] next=::list_into_iter::next$list_into_iter_test_suite_ elem=test_suite owner=std.iter adapter=::list::into_iter$list_test_suite_ -> list_into_iter[test_suite]
+?:5103 [for_stmt] next=::list_iter::next$list_iter_test_case_ elem=&test_case owner=std.iter adapter=::iter$test_case -> list_iter[test_case]
 ?:5195 [for_stmt] next=::list_into_iter::next$list_into_iter_int32_ elem=int32 owner=std.iter adapter=::list::into_iter$list_int32_ -> list_into_iter[int32]
 
 ## comprehension_iterator_dispatches (1)
@@ -37451,10 +37660,11 @@ std/deriving.cn:93:39 [call] money
 ## runtime_fill_dispatches (1)
 089_elaboration_snapshot_gaps.cn:97:18 [array] list=list[int32] new=std.list::list::new$list_int32_ push=std.list::list::push$list_int32_
 
-## layout_queries (77)
+## layout_queries (78)
 std/mem.cn:30:32 [call] size of (int64, int32)
 std/mem.cn:30:32 [call] size of (usize, usize)
 std/mem.cn:30:32 [call] size of T
+std/mem.cn:30:32 [call] size of byte
 std/mem.cn:30:32 [call] size of field_info
 std/mem.cn:30:32 [call] size of int32
 std/mem.cn:30:32 [call] size of int64
@@ -37530,10 +37740,11 @@ std/mem.cn:100:8 [call] needs_drop of uint32
 std/mem.cn:100:8 [call] needs_drop of usize
 std/mem.cn:100:8 [call] needs_drop of variant_info
 
-## ptr_casts (85)
+## ptr_casts (86)
 std/mem.cn:31:12 [call] *mut (int64, int32)
 std/mem.cn:31:12 [call] *mut (usize, usize)
 std/mem.cn:31:12 [call] *mut T
+std/mem.cn:31:12 [call] *mut byte
 std/mem.cn:31:12 [call] *mut field_info
 std/mem.cn:31:12 [call] *mut int32
 std/mem.cn:31:12 [call] *mut int64
@@ -37617,7 +37828,7 @@ std/traits.cn:100:14 [call] *mut T
 std/traits.cn:101:14 [call] *mut T
 std/traits.cn:117:13 [call] *mut T
 
-## slice_from_raw_parts_calls (9)
+## slice_from_raw_parts_calls (11)
 std/algo.cn:1908:16 [call] 
 std/list.cn:164:16 [call] 
 std/list.cn:168:16 [call] 
@@ -37627,6 +37838,8 @@ std/list.cn:215:16 [call]
 std/list.cn:225:16 [call] 
 std/list.cn:225:16 [call] 
 std/list.cn:225:16 [call] 
+std/string.cn:38:16 [call] 
+std/string.cn:50:16 [call] 
 
 ## stack_buffers (15)
 std/mem.cn:91:16 [call] T x 1
@@ -37811,7 +38024,7 @@ std/unicode.cn:284:42 [ident] static$FOLD_CP3$25
 033_const_generic_monomorphization.cn:13:41 [ident] ident
 033_const_generic_monomorphization.cn:13:41 [ident] ident
 
-## drop_plans (897)
+## drop_plans (922)
 (bag[int32]) own=- fields=[0: bag[int32]]
 (list[T], list[T]) own=- fields=[0: list[T], 1: list[T]]
 (list[int32]) own=- fields=[0: list[int32]]
@@ -37974,7 +38187,7 @@ fn(&self) -> T own=- fields=[] glue=fn() -> unit
 fn(&self) -> T own=- fields=[] glue=fn() -> unit
 fn(&self) -> int32 own=- fields=[] glue=fn() -> unit
 fn(&self) -> self own=- fields=[] glue=fn() -> unit
-fn(&self) -> str own=- fields=[] glue=fn() -> unit
+fn(&self) -> string own=- fields=[] glue=fn() -> unit
 fn(&self) -> uint64 own=- fields=[] glue=fn() -> unit
 fn(&self) -> usize own=- fields=[] glue=fn() -> unit
 fn(&self, &self) -> bool own=- fields=[] glue=fn() -> unit
@@ -37987,11 +38200,12 @@ fn(&slice[byte]) -> task[usize, io_error, io] own=- fields=[] glue=fn() -> unit
 fn(&slice[int32]) -> int32 own=- fields=[] glue=fn() -> unit
 fn(&slice[uint32], &slice[uint32], uint32) -> bool own=- fields=[] glue=fn() -> unit
 fn(&slice[uint32], &slice[uint32], uint32) -> option[uint32] own=- fields=[] glue=fn() -> unit
-fn(&slice[uint32], &slice[uint8], &slice[uint32], &slice[uint32], &slice[uint32], &slice[uint32], uint32) -> option[str] own=- fields=[] glue=fn() -> unit
+fn(&slice[uint32], &slice[uint8], &slice[uint32], &slice[uint32], &slice[uint32], &slice[uint32], uint32) -> option[string] own=- fields=[] glue=fn() -> unit
 fn(&slice[uint32], fn(&uint32) -> bool) -> usize own=- fields=[] glue=fn() -> unit
 fn(&slice[uint32], uint32) -> option[usize] own=- fields=[] glue=fn() -> unit
 fn(&slice[uint32], usize) -> bool own=- fields=[] glue=fn() -> unit
 fn(&str, str) -> bool own=- fields=[] glue=fn() -> unit
+fn(&test_failure) -> string own=- fields=[] glue=fn() -> unit
 fn(&uint32) -> bool own=- fields=[] glue=fn() -> unit
 fn((int64, int32)) -> unit own=- fields=[] glue=fn() -> unit
 fn((usize, usize)) -> unit own=- fields=[] glue=fn() -> unit
@@ -38097,6 +38311,7 @@ fn(*mut T) -> unit own=- fields=[] glue=fn() -> unit
 fn(*mut T) -> unit own=- fields=[] glue=fn() -> unit
 fn(*mut T) -> unit own=- fields=[] glue=fn() -> unit
 fn(*mut T) -> unit own=- fields=[] glue=fn() -> unit
+fn(*mut T, *T, usize) -> unit own=- fields=[] glue=fn() -> unit
 fn(*mut T, usize) -> unit own=- fields=[] glue=fn() -> unit
 fn(*mut T, usize) -> unit own=- fields=[] glue=fn() -> unit
 fn(*mut T, usize) -> unit own=- fields=[] glue=fn() -> unit
@@ -38108,6 +38323,7 @@ fn(*mut T, usize, usize) -> *mut T own=- fields=[] glue=fn() -> unit
 fn(*mut T, usize, usize) -> *mut T own=- fields=[] glue=fn() -> unit
 fn(*mut byte) -> *mut field_info own=- fields=[] glue=fn() -> unit
 fn(*mut byte) -> unit own=- fields=[] glue=fn() -> unit
+fn(*mut byte, *byte, usize) -> unit own=- fields=[] glue=fn() -> unit
 fn(*mut byte, usize) -> unit own=- fields=[] glue=fn() -> unit
 fn(*mut byte, usize, usize) -> *mut byte own=- fields=[] glue=fn() -> unit
 fn(*mut channel_block[T]) -> unit own=- fields=[] glue=fn() -> unit
@@ -38219,7 +38435,7 @@ fn(T) -> option[U] own=- fields=[] glue=fn() -> unit
 fn(T) -> option[U] own=- fields=[] glue=fn() -> unit
 fn(T) -> self own=- fields=[] glue=fn() -> unit
 fn(T) -> self own=- fields=[] glue=fn() -> unit
-fn(T) -> str own=- fields=[] glue=fn() -> unit
+fn(T) -> string own=- fields=[] glue=fn() -> unit
 fn(T) -> unit own=- fields=[] glue=fn() -> unit
 fn(T) -> unit own=- fields=[] glue=fn() -> unit
 fn(T) -> unit own=- fields=[] glue=fn() -> unit
@@ -38231,6 +38447,7 @@ fn(T, fn(T) -> option[U]) -> option[U] own=- fields=[] glue=fn() -> unit
 fn(_) -> &_ own=- fields=[] glue=fn() -> unit
 fn(_) -> &mut _ own=- fields=[] glue=fn() -> unit
 fn(_) -> *_ own=- fields=[] glue=fn() -> unit
+fn(_) -> *byte own=- fields=[] glue=fn() -> unit
 fn(_) -> *mut _ own=- fields=[] glue=fn() -> unit
 fn(_) -> U own=- fields=[] glue=fn() -> unit
 fn(_) -> _ own=- fields=[] glue=fn() -> unit
@@ -38264,8 +38481,10 @@ fn(_) -> self own=- fields=[] glue=fn() -> unit
 fn(_) -> sender[_] own=- fields=[] glue=fn() -> unit
 fn(_) -> shared[_] own=- fields=[] glue=fn() -> unit
 fn(_) -> slice[_] own=- fields=[] glue=fn() -> unit
+fn(_) -> slice[byte] own=- fields=[] glue=fn() -> unit
 fn(_) -> slice_mut[_] own=- fields=[] glue=fn() -> unit
 fn(_) -> str own=- fields=[] glue=fn() -> unit
+fn(_) -> string own=- fields=[] glue=fn() -> unit
 fn(_) -> task[option[_], never, io] own=- fields=[] glue=fn() -> unit
 fn(_) -> task[unit, io_error, io] own=- fields=[] glue=fn() -> unit
 fn(_) -> task[unit, never, io] own=- fields=[] glue=fn() -> unit
@@ -38329,6 +38548,8 @@ fn(_, &slice[byte]) -> result[unit, io_error] own=- fields=[] glue=fn() -> unit
 fn(_, &slice[byte]) -> result[usize, io_error] own=- fields=[] glue=fn() -> unit
 fn(_, &slice[byte]) -> task[unit, io_error, io] own=- fields=[] glue=fn() -> unit
 fn(_, &slice[byte]) -> task[usize, io_error, io] own=- fields=[] glue=fn() -> unit
+fn(_, &string) -> bool own=- fields=[] glue=fn() -> unit
+fn(_, &string) -> ordering own=- fields=[] glue=fn() -> unit
 fn(_, &uint128) -> bool own=- fields=[] glue=fn() -> unit
 fn(_, &uint128) -> ordering own=- fields=[] glue=fn() -> unit
 fn(_, &uint16) -> bool own=- fields=[] glue=fn() -> unit
@@ -38371,8 +38592,8 @@ fn(_, str) -> bool own=- fields=[] glue=fn() -> unit
 fn(_, str) -> list[str] own=- fields=[] glue=fn() -> unit
 fn(_, str) -> option[usize] own=- fields=[] glue=fn() -> unit
 fn(_, str) -> ordering own=- fields=[] glue=fn() -> unit
-fn(_, str) -> str own=- fields=[] glue=fn() -> unit
-fn(_, str, str) -> str own=- fields=[] glue=fn() -> unit
+fn(_, str) -> string own=- fields=[] glue=fn() -> unit
+fn(_, str, str) -> string own=- fields=[] glue=fn() -> unit
 fn(_, uint128) -> uint128 own=- fields=[] glue=fn() -> unit
 fn(_, uint16) -> uint16 own=- fields=[] glue=fn() -> unit
 fn(_, uint32) -> uint32 own=- fields=[] glue=fn() -> unit
@@ -38416,9 +38637,9 @@ fn(bool) -> task[int32, never, io] own=- fields=[] glue=fn() -> unit
 fn(bool) -> task[option[int32], never, io] own=- fields=[] glue=fn() -> unit
 fn(bool, sign_mode) -> str own=- fields=[] glue=fn() -> unit
 fn(bool, str) -> str own=- fields=[] glue=fn() -> unit
-fn(bool, str, str, format_spec) -> str own=- fields=[] glue=fn() -> unit
+fn(bool, str, str, format_spec) -> string own=- fields=[] glue=fn() -> unit
 fn(byte) -> unit own=- fields=[] glue=fn() -> unit
-fn(char, usize) -> str own=- fields=[] glue=fn() -> unit
+fn(char, usize) -> string own=- fields=[] glue=fn() -> unit
 fn(connection[closed]) -> connection[open] own=- fields=[] glue=fn() -> unit
 fn(connection[open], int32) -> unit own=- fields=[] glue=fn() -> unit
 fn(counter) -> int32 own=- fields=[] glue=fn() -> unit
@@ -38428,10 +38649,10 @@ fn(field_info) -> unit own=- fields=[] glue=fn() -> unit
 fn(filter_iter[counter, int32], fn(int32) -> int32) -> map_iter[filter_iter[counter, int32], int32, int32] own=- fields=[] glue=fn() -> unit
 fn(float32) -> uint32 own=- fields=[] glue=fn() -> unit
 fn(float64) -> uint64 own=- fields=[] glue=fn() -> unit
-fn(float64, usize) -> str own=- fields=[] glue=fn() -> unit
-fn(float64, usize, bool) -> str own=- fields=[] glue=fn() -> unit
+fn(float64, usize) -> string own=- fields=[] glue=fn() -> unit
+fn(float64, usize, bool) -> string own=- fields=[] glue=fn() -> unit
 fn(fn(int32) -> int32, int32) -> int32 own=- fields=[] glue=fn() -> unit
-fn(int128, uint8, bool, str, format_spec) -> str own=- fields=[] glue=fn() -> unit
+fn(int128, uint8, bool, str, format_spec) -> string own=- fields=[] glue=fn() -> unit
 fn(int32) -> B own=- fields=[] glue=fn() -> unit
 fn(int32) -> U own=- fields=[] glue=fn() -> unit
 fn(int32) -> U own=- fields=[] glue=fn() -> unit
@@ -38445,7 +38666,7 @@ fn(int32) -> option[int32] own=- fields=[] glue=fn() -> unit
 fn(int32) -> result[int32, app_error] own=- fields=[] glue=fn() -> unit
 fn(int32) -> result[int32, int32] own=- fields=[] glue=fn() -> unit
 fn(int32) -> result[int32, parse_error] own=- fields=[] glue=fn() -> unit
-fn(int32) -> str own=- fields=[] glue=fn() -> unit
+fn(int32) -> string own=- fields=[] glue=fn() -> unit
 fn(int32) -> task[int32, never, io] own=- fields=[] glue=fn() -> unit
 fn(int32) -> unit own=- fields=[] glue=fn() -> unit
 fn(int32, fn(int32) -> option[int32]) -> option[int32] own=- fields=[] glue=fn() -> unit
@@ -38455,10 +38676,10 @@ fn(int64) -> B own=- fields=[] glue=fn() -> unit
 fn(int64) -> int64 own=- fields=[] glue=fn() -> unit
 fn(int64) -> list[int64] own=- fields=[] glue=fn() -> unit
 fn(int64) -> option[int64] own=- fields=[] glue=fn() -> unit
-fn(int64) -> str own=- fields=[] glue=fn() -> unit
+fn(int64) -> string own=- fields=[] glue=fn() -> unit
 fn(int64) -> task[unit, never, io] own=- fields=[] glue=fn() -> unit
 fn(int64) -> unit own=- fields=[] glue=fn() -> unit
-fn(int64, uint8, bool, str, format_spec) -> str own=- fields=[] glue=fn() -> unit
+fn(int64, uint8, bool, str, format_spec) -> string own=- fields=[] glue=fn() -> unit
 fn(io_errno) -> io_error own=- fields=[] glue=fn() -> unit
 fn(list[T], T) -> T own=- fields=[] glue=fn() -> unit
 fn(list[T], fn(T) -> T) -> list[T] own=- fields=[] glue=fn() -> unit
@@ -38469,7 +38690,7 @@ fn(list[int64], fn(int64) -> int64) -> list[int64] own=- fields=[] glue=fn() -> 
 fn(list[money], money) -> money own=- fields=[] glue=fn() -> unit
 fn(list[test_suite]) -> int32 own=- fields=[] glue=fn() -> unit
 fn(map_iter[filter_iter[counter, int32], int32, int32]) -> int32 own=- fields=[] glue=fn() -> unit
-fn(money) -> str own=- fields=[] glue=fn() -> unit
+fn(money) -> string own=- fields=[] glue=fn() -> unit
 fn(money) -> unit own=- fields=[] glue=fn() -> unit
 fn(option[A], fn(A) -> B) -> option[B] own=- fields=[] glue=fn() -> unit
 fn(option[A], fn(A) -> B) -> option[B] own=- fields=[] glue=fn() -> unit
@@ -38494,35 +38715,35 @@ fn(raw_fd, bool) -> result[async_file, io_error] own=- fields=[] glue=fn() -> un
 fn(small) -> int32 own=- fields=[] glue=fn() -> unit
 fn(str) -> list[uint32] own=- fields=[] glue=fn() -> unit
 fn(str) -> never own=- fields=[] glue=fn() -> unit
-fn(str) -> str own=- fields=[] glue=fn() -> unit
+fn(str) -> string own=- fields=[] glue=fn() -> unit
 fn(str) -> unit own=- fields=[] glue=fn() -> unit
 fn(str) -> usize own=- fields=[] glue=fn() -> unit
-fn(str, format_spec) -> str own=- fields=[] glue=fn() -> unit
+fn(str, &result[unit, test_failure]) -> bool own=- fields=[] glue=fn() -> unit
+fn(str, &test_failure) -> bool own=- fields=[] glue=fn() -> unit
+fn(str, format_spec) -> string own=- fields=[] glue=fn() -> unit
 fn(str, list[test_case], option[fn() -> result[unit, test_failure]], option[fn() -> result[unit, test_failure]], option[fn() -> result[unit, test_failure]], option[fn() -> result[unit, test_failure]]) -> test_suite own=- fields=[] glue=fn() -> unit
 fn(str, open_options) -> result[raw_fd, io_errno] own=- fields=[] glue=fn() -> unit
-fn(str, result[unit, test_failure]) -> bool own=- fields=[] glue=fn() -> unit
 fn(str, str) -> bool own=- fields=[] glue=fn() -> unit
 fn(str, str) -> find_result own=- fields=[] glue=fn() -> unit
 fn(str, str) -> int32 own=- fields=[] glue=fn() -> unit
-fn(str, str) -> str own=- fields=[] glue=fn() -> unit
-fn(str, str, str) -> str own=- fields=[] glue=fn() -> unit
+fn(str, str) -> string own=- fields=[] glue=fn() -> unit
+fn(str, str, str) -> string own=- fields=[] glue=fn() -> unit
 fn(str, str, usize) -> find_result own=- fields=[] glue=fn() -> unit
 fn(str, uint8) -> str own=- fields=[] glue=fn() -> unit
 fn(str, usize) -> str own=- fields=[] glue=fn() -> unit
 fn(test_case) -> unit own=- fields=[] glue=fn() -> unit
-fn(test_failure) -> str own=- fields=[] glue=fn() -> unit
 fn(test_suite) -> unit own=- fields=[] glue=fn() -> unit
-fn(uint128, uint8, bool) -> str own=- fields=[] glue=fn() -> unit
-fn(uint128, uint8, bool, str, format_spec) -> str own=- fields=[] glue=fn() -> unit
+fn(uint128, uint8, bool) -> string own=- fields=[] glue=fn() -> unit
+fn(uint128, uint8, bool, str, format_spec) -> string own=- fields=[] glue=fn() -> unit
 fn(uint32) -> bool own=- fields=[] glue=fn() -> unit
-fn(uint32) -> str own=- fields=[] glue=fn() -> unit
+fn(uint32) -> string own=- fields=[] glue=fn() -> unit
 fn(uint32) -> unit own=- fields=[] glue=fn() -> unit
-fn(uint32, usize) -> str own=- fields=[] glue=fn() -> unit
+fn(uint32, usize) -> string own=- fields=[] glue=fn() -> unit
 fn(uint64) -> duration own=- fields=[] glue=fn() -> unit
 fn(uint64) -> task[unit, never, io] own=- fields=[] glue=fn() -> unit
 fn(uint64, uint64) -> uint64 own=- fields=[] glue=fn() -> unit
-fn(uint64, uint8, bool) -> str own=- fields=[] glue=fn() -> unit
-fn(uint64, uint8, bool, str, format_spec) -> str own=- fields=[] glue=fn() -> unit
+fn(uint64, uint8, bool) -> string own=- fields=[] glue=fn() -> unit
+fn(uint64, uint8, bool, str, format_spec) -> string own=- fields=[] glue=fn() -> unit
 fn(upto) -> counter own=- fields=[] glue=fn() -> unit
 fn(upto) -> doubler own=- fields=[] glue=fn() -> unit
 fn(upto) -> list[int32] own=- fields=[] glue=fn() -> unit
@@ -38558,6 +38779,8 @@ fn(weight, weight) -> int32 own=- fields=[] glue=fn() -> unit
 inspect_iter own=- fields=[f: fn(&_) -> unit]
 inspect_iter[I, T] own=- fields=[f: fn(&T) -> unit]
 inspect_iter[I, T] own=- fields=[f: fn(&T) -> unit]
+io_error own=- fields=[] variants=[not_found.0: string, permission_denied.0: string, already_exists.0: string]
+libc_version own=- fields=[name: string, version: string]
 list[(int64, int32)] own=std.list::list::drop$list__int64__int32__ fields=[]
 list[(usize, usize)] own=std.list::list::drop$list__usize__usize__ fields=[]
 list[T] own=std.list::list::drop fields=[]
@@ -38625,6 +38848,7 @@ list_into_iter[int32] own=std.iter::list_into_iter::drop$list_into_iter_int32_ f
 list_into_iter[int64] own=std.iter::list_into_iter::drop$list_into_iter_int64_ fields=[src: list[int64]]
 list_into_iter[money] own=std.iter::list_into_iter::drop$list_into_iter_money_ fields=[src: list[money]]
 list_into_iter[test_suite] own=std.iter::list_into_iter::drop$list_into_iter_test_suite_ fields=[src: list[test_suite]]
+macver_raw own=- fields=[release: string, version: string, dev_stage: string, non_release_version: string, machine_arch: string]
 map_iter own=- fields=[f: fn(_) -> _]
 map_iter own=- fields=[f: fn(_) -> _]
 map_iter own=- fields=[f: fn(_) -> _]
@@ -38649,6 +38873,8 @@ mutex_guard[_] own=std.sync::mutex_guard::drop fields=[]
 option[fn() -> result[unit, test_failure]] own=- fields=[] variants=[some.0: fn() -> result[unit, test_failure]]
 option[mutex_guard[T]] own=- fields=[] variants=[some.0: mutex_guard[T]]
 option[mutex_guard[_]] own=- fields=[] variants=[some.0: mutex_guard[_]]
+option[string] own=- fields=[] variants=[some.0: string]
+option[test_failure] own=- fields=[] variants=[some.0: test_failure]
 option[test_suite] own=- fields=[] variants=[some.0: test_suite]
 pipe_ends own=- fields=[reader: file_handle, writer: file_handle]
 read_guard[T] own=std.sync::read_guard::drop fields=[]
@@ -38659,10 +38885,18 @@ read_guard[_] own=std.sync::read_guard::drop fields=[]
 receiver[T] own=std.sync::receiver::drop fields=[]
 receiver[T] own=std.sync::receiver::drop fields=[]
 receiver[T] own=std.sync::receiver::drop fields=[]
-result[async_file, io_error] own=- fields=[] variants=[ok.0: async_file]
-result[async_pipe_ends, io_error] own=- fields=[] variants=[ok.0: async_pipe_ends]
-result[file_handle, io_error] own=- fields=[] variants=[ok.0: file_handle]
-result[pipe_ends, io_error] own=- fields=[] variants=[ok.0: pipe_ends]
+result[async_file, io_error] own=- fields=[] variants=[ok.0: async_file, err.0: io_error]
+result[async_pipe_ends, io_error] own=- fields=[] variants=[ok.0: async_pipe_ends, err.0: io_error]
+result[file_handle, io_error] own=- fields=[] variants=[ok.0: file_handle, err.0: io_error]
+result[libc_version, io_errno] own=- fields=[] variants=[ok.0: libc_version]
+result[macver_raw, io_errno] own=- fields=[] variants=[ok.0: macver_raw]
+result[pipe_ends, io_error] own=- fields=[] variants=[ok.0: pipe_ends, err.0: io_error]
+result[string, io_errno] own=- fields=[] variants=[ok.0: string]
+result[uname_raw, io_errno] own=- fields=[] variants=[ok.0: uname_raw]
+result[unit, io_error] own=- fields=[] variants=[err.0: io_error]
+result[unit, test_failure] own=- fields=[] variants=[err.0: test_failure]
+result[usize, io_error] own=- fields=[] variants=[err.0: io_error]
+result[winver_raw, io_errno] own=- fields=[] variants=[ok.0: winver_raw]
 rwlock[T] own=std.sync::rwlock::drop fields=[]
 rwlock[T] own=std.sync::rwlock::drop fields=[]
 rwlock[_] own=std.sync::rwlock::drop fields=[]
@@ -38683,6 +38917,7 @@ shared[_] own=std.shared::shared::drop fields=[]
 skip_while_iter own=- fields=[pred: fn(&_) -> bool]
 skip_while_iter[I, T] own=- fields=[pred: fn(&T) -> bool]
 skip_while_iter[I, T] own=- fields=[pred: fn(&T) -> bool]
+string own=std.string::string::drop fields=[]
 take_while_iter own=- fields=[pred: fn(&_) -> bool]
 take_while_iter[I, T] own=- fields=[pred: fn(&T) -> bool]
 take_while_iter[I, T] own=- fields=[pred: fn(&T) -> bool]
@@ -38694,7 +38929,9 @@ task[unit, io_error, io] own=- fields=[]
 task[unit, never, io] own=- fields=[]
 task[usize, io_error, io] own=- fields=[]
 test_case own=- fields=[run: fn() -> result[unit, test_failure]]
+test_failure own=- fields=[] variants=[mismatch.0: string, mismatch.1: string]
 test_suite own=- fields=[cases: list[test_case], before_all: option[fn() -> result[unit, test_failure]], after_all: option[fn() -> result[unit, test_failure]], before_each: option[fn() -> result[unit, test_failure]], after_each: option[fn() -> result[unit, test_failure]]]
+uname_raw own=- fields=[sysname: string, nodename: string, release: string, version: string, machine_arch: string]
 watch_reader[T] own=std.sync::watch_reader::drop fields=[]
 watch_reader[T] own=std.sync::watch_reader::drop fields=[]
 watch_reader[T] own=std.sync::watch_reader::drop fields=[]
@@ -38703,6 +38940,7 @@ watch_reader[_] own=std.sync::watch_reader::drop fields=[]
 watch_writer[T] own=std.sync::watch_writer::drop fields=[]
 watch_writer[T] own=std.sync::watch_writer::drop fields=[]
 watch_writer[T] own=std.sync::watch_writer::drop fields=[]
+winver_raw own=- fields=[csd_version: string]
 write_guard[T] own=std.sync::write_guard::drop fields=[]
 write_guard[T] own=std.sync::write_guard::drop fields=[]
 write_guard[T] own=std.sync::write_guard::drop fields=[]
@@ -38710,7 +38948,7 @@ write_guard[T] own=std.sync::write_guard::drop fields=[]
 write_guard[T] own=std.sync::write_guard::drop fields=[]
 write_guard[_] own=std.sync::write_guard::drop fields=[]
 
-## borrow_bearing_types (2252)
+## borrow_bearing_types (2288)
 &(T0, T1)
 &(T0, T1, T2)
 &(T0, T1, T2, T3)
@@ -39013,6 +39251,7 @@ write_guard[_] own=std.sync::write_guard::drop fields=[]
 &mut slice_mut[byte]
 &mut slice_mut[int32]
 &mut step_by_iter[I, T]
+&mut string
 &mut take_iter[I, T]
 &mut take_while_iter[I, T]
 &mut test_case
@@ -39039,6 +39278,7 @@ write_guard[_] own=std.sync::write_guard::drop fields=[]
 &option[T]
 &option[_]
 &option[fn() -> result[unit, test_failure]]
+&option[test_failure]
 &ordering
 &peekable_iter[I, T]
 &raw_fd
@@ -39048,6 +39288,7 @@ write_guard[_] own=std.sync::write_guard::drop fields=[]
 &result[T, E]
 &result[T, E]
 &result[_, _]
+&result[unit, test_failure]
 &rev_iter[I, T]
 &rwlock[T]
 &self
@@ -39071,8 +39312,10 @@ write_guard[_] own=std.sync::write_guard::drop fields=[]
 &slice[uint32]
 &slice[uint8]
 &str
+&string
 &take_iter[I, T]
 &test_case
+&test_failure
 &uint128
 &uint16
 &uint32
@@ -39107,6 +39350,7 @@ write_guard[_] own=std.sync::write_guard::drop fields=[]
 *T
 *T
 *T
+*field_info
 *mut T
 *mut T
 *mut T
@@ -39174,6 +39418,8 @@ write_guard[_] own=std.sync::write_guard::drop fields=[]
 *mut T
 *mut T
 *mut U
+*mut array[field_info, 1]
+*mut array[str, 0]
 *mut array[test_suite, 1]
 *mut channel_block[T]
 *mut channel_block[T]
@@ -39185,6 +39431,7 @@ write_guard[_] own=std.sync::write_guard::drop fields=[]
 *mut channel_block[T]
 *mut channel_block[T]
 *mut channel_block[T]
+*mut field_info
 *mut mutex_block[T]
 *mut mutex_block[T]
 *mut mutex_block[T]
@@ -39213,8 +39460,10 @@ write_guard[_] own=std.sync::write_guard::drop fields=[]
 *mut shared_block[T]
 *mut slice[T]
 *mut slice[T]
+*mut str
 *mut test_case
 *mut test_suite
+*mut variant_info
 *mut watch_block[T]
 *mut watch_block[T]
 *mut watch_block[T]
@@ -39224,6 +39473,7 @@ write_guard[_] own=std.sync::write_guard::drop fields=[]
 *mut watch_block[T]
 *mut watch_block[T]
 *mut watch_block[T]
+*str
 *test_suite
 A
 A
@@ -39794,10 +40044,14 @@ array[T, n]
 array[T, n]
 array[U, 0]
 array[U, n]
+array[field_info, 1]
+array[field_info, n]
 array[slice[T], 0]
 array[slice[T], 0]
 array[slice[T], n]
 array[slice[T], n]
+array[str, 0]
+array[str, n]
 array[test_suite, 1]
 array[test_suite, n]
 atomic[T]
@@ -39822,6 +40076,7 @@ doubler[map_iter[counter, int32, int32]]
 enumerate_iter[I, T]
 enumerate_iter[I, T]
 example_type[T]
+field_info
 filter_iter
 filter_iter
 filter_iter[I, T]
@@ -39975,7 +40230,7 @@ fn(&self) -> T
 fn(&self) -> T
 fn(&self) -> int32
 fn(&self) -> self
-fn(&self) -> str
+fn(&self) -> string
 fn(&self) -> uint64
 fn(&self) -> usize
 fn(&self, &self) -> bool
@@ -39988,11 +40243,12 @@ fn(&slice[byte]) -> task[usize, io_error, io]
 fn(&slice[int32]) -> int32
 fn(&slice[uint32], &slice[uint32], uint32) -> bool
 fn(&slice[uint32], &slice[uint32], uint32) -> option[uint32]
-fn(&slice[uint32], &slice[uint8], &slice[uint32], &slice[uint32], &slice[uint32], &slice[uint32], uint32) -> option[str]
+fn(&slice[uint32], &slice[uint8], &slice[uint32], &slice[uint32], &slice[uint32], &slice[uint32], uint32) -> option[string]
 fn(&slice[uint32], fn(&uint32) -> bool) -> usize
 fn(&slice[uint32], uint32) -> option[usize]
 fn(&slice[uint32], usize) -> bool
 fn(&str, str) -> bool
+fn(&test_failure) -> string
 fn(&uint32) -> bool
 fn((int64, int32)) -> unit
 fn((usize, usize)) -> unit
@@ -40098,6 +40354,7 @@ fn(*mut T) -> unit
 fn(*mut T) -> unit
 fn(*mut T) -> unit
 fn(*mut T) -> unit
+fn(*mut T, *T, usize) -> unit
 fn(*mut T, usize) -> unit
 fn(*mut T, usize) -> unit
 fn(*mut T, usize) -> unit
@@ -40109,6 +40366,7 @@ fn(*mut T, usize, usize) -> *mut T
 fn(*mut T, usize, usize) -> *mut T
 fn(*mut byte) -> *mut field_info
 fn(*mut byte) -> unit
+fn(*mut byte, *byte, usize) -> unit
 fn(*mut byte, usize) -> unit
 fn(*mut byte, usize, usize) -> *mut byte
 fn(*mut channel_block[T]) -> unit
@@ -40221,7 +40479,7 @@ fn(T) -> option[U]
 fn(T) -> option[U]
 fn(T) -> self
 fn(T) -> self
-fn(T) -> str
+fn(T) -> string
 fn(T) -> unit
 fn(T) -> unit
 fn(T) -> unit
@@ -40233,6 +40491,7 @@ fn(T, fn(T) -> option[U]) -> option[U]
 fn(_) -> &_
 fn(_) -> &mut _
 fn(_) -> *_
+fn(_) -> *byte
 fn(_) -> *mut _
 fn(_) -> B
 fn(_) -> B
@@ -40294,9 +40553,11 @@ fn(_) -> self
 fn(_) -> sender[_]
 fn(_) -> shared[_]
 fn(_) -> slice[_]
+fn(_) -> slice[byte]
 fn(_) -> slice_mut[_]
 fn(_) -> str
-fn(_) -> str
+fn(_) -> string
+fn(_) -> string
 fn(_) -> task[option[_], never, io]
 fn(_) -> task[unit, io_error, io]
 fn(_) -> task[unit, never, io]
@@ -40360,6 +40621,8 @@ fn(_, &slice[byte]) -> result[unit, io_error]
 fn(_, &slice[byte]) -> result[usize, io_error]
 fn(_, &slice[byte]) -> task[unit, io_error, io]
 fn(_, &slice[byte]) -> task[usize, io_error, io]
+fn(_, &string) -> bool
+fn(_, &string) -> ordering
 fn(_, &uint128) -> bool
 fn(_, &uint128) -> ordering
 fn(_, &uint16) -> bool
@@ -40404,8 +40667,8 @@ fn(_, str) -> bool
 fn(_, str) -> list[str]
 fn(_, str) -> option[usize]
 fn(_, str) -> ordering
-fn(_, str) -> str
-fn(_, str, str) -> str
+fn(_, str) -> string
+fn(_, str, str) -> string
 fn(_, uint128) -> uint128
 fn(_, uint16) -> uint16
 fn(_, uint32) -> uint32
@@ -40449,9 +40712,9 @@ fn(bool) -> task[int32, never, io]
 fn(bool) -> task[option[int32], never, io]
 fn(bool, sign_mode) -> str
 fn(bool, str) -> str
-fn(bool, str, str, format_spec) -> str
+fn(bool, str, str, format_spec) -> string
 fn(byte) -> unit
-fn(char, usize) -> str
+fn(char, usize) -> string
 fn(connection[closed]) -> connection[open]
 fn(connection[open], int32) -> unit
 fn(counter) -> int32
@@ -40461,10 +40724,10 @@ fn(field_info) -> unit
 fn(filter_iter[counter, int32], fn(int32) -> int32) -> map_iter[filter_iter[counter, int32], int32, int32]
 fn(float32) -> uint32
 fn(float64) -> uint64
-fn(float64, usize) -> str
-fn(float64, usize, bool) -> str
+fn(float64, usize) -> string
+fn(float64, usize, bool) -> string
 fn(fn(int32) -> int32, int32) -> int32
-fn(int128, uint8, bool, str, format_spec) -> str
+fn(int128, uint8, bool, str, format_spec) -> string
 fn(int32) -> B
 fn(int32) -> U
 fn(int32) -> U
@@ -40478,7 +40741,7 @@ fn(int32) -> option[int32]
 fn(int32) -> result[int32, app_error]
 fn(int32) -> result[int32, int32]
 fn(int32) -> result[int32, parse_error]
-fn(int32) -> str
+fn(int32) -> string
 fn(int32) -> task[int32, never, io]
 fn(int32) -> unit
 fn(int32, fn(int32) -> option[int32]) -> option[int32]
@@ -40488,10 +40751,10 @@ fn(int64) -> B
 fn(int64) -> int64
 fn(int64) -> list[int64]
 fn(int64) -> option[int64]
-fn(int64) -> str
+fn(int64) -> string
 fn(int64) -> task[unit, never, io]
 fn(int64) -> unit
-fn(int64, uint8, bool, str, format_spec) -> str
+fn(int64, uint8, bool, str, format_spec) -> string
 fn(io_errno) -> io_error
 fn(list[T], T) -> T
 fn(list[T], fn(T) -> T) -> list[T]
@@ -40502,7 +40765,7 @@ fn(list[int64], fn(int64) -> int64) -> list[int64]
 fn(list[money], money) -> money
 fn(list[test_suite]) -> int32
 fn(map_iter[filter_iter[counter, int32], int32, int32]) -> int32
-fn(money) -> str
+fn(money) -> string
 fn(money) -> unit
 fn(option[A], fn(A) -> B) -> option[B]
 fn(option[A], fn(A) -> B) -> option[B]
@@ -40527,35 +40790,35 @@ fn(raw_fd, bool) -> result[async_file, io_error]
 fn(small) -> int32
 fn(str) -> list[uint32]
 fn(str) -> never
-fn(str) -> str
+fn(str) -> string
 fn(str) -> unit
 fn(str) -> usize
-fn(str, format_spec) -> str
+fn(str, &result[unit, test_failure]) -> bool
+fn(str, &test_failure) -> bool
+fn(str, format_spec) -> string
 fn(str, list[test_case], option[fn() -> result[unit, test_failure]], option[fn() -> result[unit, test_failure]], option[fn() -> result[unit, test_failure]], option[fn() -> result[unit, test_failure]]) -> test_suite
 fn(str, open_options) -> result[raw_fd, io_errno]
-fn(str, result[unit, test_failure]) -> bool
 fn(str, str) -> bool
 fn(str, str) -> find_result
 fn(str, str) -> int32
-fn(str, str) -> str
-fn(str, str, str) -> str
+fn(str, str) -> string
+fn(str, str, str) -> string
 fn(str, str, usize) -> find_result
 fn(str, uint8) -> str
 fn(str, usize) -> str
 fn(test_case) -> unit
-fn(test_failure) -> str
 fn(test_suite) -> unit
-fn(uint128, uint8, bool) -> str
-fn(uint128, uint8, bool, str, format_spec) -> str
+fn(uint128, uint8, bool) -> string
+fn(uint128, uint8, bool, str, format_spec) -> string
 fn(uint32) -> bool
-fn(uint32) -> str
+fn(uint32) -> string
 fn(uint32) -> unit
-fn(uint32, usize) -> str
+fn(uint32, usize) -> string
 fn(uint64) -> duration
 fn(uint64) -> task[unit, never, io]
 fn(uint64, uint64) -> uint64
-fn(uint64, uint8, bool) -> str
-fn(uint64, uint8, bool, str, format_spec) -> str
+fn(uint64, uint8, bool) -> string
+fn(uint64, uint8, bool, str, format_spec) -> string
 fn(upto) -> counter
 fn(upto) -> doubler
 fn(upto) -> list[int32]
@@ -40630,10 +40893,13 @@ list[T]
 list[T]
 list[T]
 list[U]
+list[field_info]
 list[slice[T]]
 list[slice[T]]
+list[str]
 list[test_case]
 list[test_suite]
+list[variant_info]
 list_into_iter[T]
 list_into_iter[T]
 list_into_iter[T]
@@ -40673,6 +40939,7 @@ map_iter[_, _, _]
 map_iter[_, _, _]
 map_iter[counter, int32, int32]
 map_iter[filter_iter[counter, int32], int32, int32]
+member_info
 mutex[T]
 mutex[T]
 mutex_block[T]
@@ -40813,6 +41080,7 @@ option[U]
 option[U]
 option[fn() -> result[unit, test_failure]]
 option[mutex_guard[T]]
+option[test_failure]
 option[test_suite]
 peekable_iter[I, T]
 peekable_iter[I, T]
@@ -40827,6 +41095,7 @@ receiver[T]
 result[T, E]
 result[T, E]
 result[unit, T]
+result[unit, test_failure]
 rev_iter[I, T]
 rev_iter[I, T]
 rows
@@ -40912,6 +41181,7 @@ slice_mut[int32]
 slice_mut[uint32]
 step_by_iter[I, T]
 step_by_iter[I, T]
+str
 take_iter[I, T]
 take_iter[I, T]
 take_while_iter
@@ -40926,9 +41196,13 @@ task[unit, io_error, io]
 task[unit, never, io]
 task[usize, io_error, io]
 test_case
+test_failure
 test_suite
 uninit[T, 1]
+uninit[array[field_info, 1], 1]
+uninit[array[str, 0], 1]
 uninit[array[test_suite, 1], 1]
+variant_info
 vec[T, 2]
 vec[T, _]
 vec[T, k + 1]
@@ -41043,7 +41317,7 @@ std.io::file_handle::read_exact
 std.io::file_handle::read_to_end
 std.io::file_handle::write_all
 
-## const_generic_instances (282)
+## const_generic_instances (284)
 codegen_stress.bound_driven_inference::filter$counter$int32
 codegen_stress.bound_driven_inference::filter_iter::next$filter_iter_counter__int32_
 codegen_stress.bound_driven_inference::map$filter_iter_counter__int32_$int32$int32
@@ -41239,6 +41513,7 @@ std.list::list::set_at$list_int64_$usize
 std.list::list::set_at$list_usize_$usize
 std.mem::alloc$_int64__int32_
 std.mem::alloc$_usize__usize_
+std.mem::alloc$byte
 std.mem::alloc$field_info
 std.mem::alloc$int32
 std.mem::alloc$int64
@@ -41247,6 +41522,7 @@ std.mem::alloc$str
 std.mem::alloc$test_suite
 std.mem::alloc$uint32
 std.mem::alloc$usize
+std.mem::copy$byte
 std.mem::drop_in_place$_int64__int32_
 std.mem::drop_in_place$_usize__usize_
 std.mem::drop_in_place$byte
@@ -41331,11 +41607,12 @@ stress.dependent_types::safe_get$int32$8
 
 ## synthesized_item_splices (2)
 codegen_stress.instances_by_substitution impl@2089
-codegen_stress.instances_by_substitution impl@4283
+codegen_stress.instances_by_substitution impl@4289
 
-## synthesized_decls (288)
+## synthesized_decls (290)
 alloc$_int64__int32_
 alloc$_usize__usize_
+alloc$byte
 alloc$field_info
 alloc$int32
 alloc$int64
@@ -41363,6 +41640,7 @@ checked_get$5
 collect$upto$counter$int32
 collect$upto$doubler$int32
 collect$upto$list_int32_$int32
+copy$byte
 count_down$3
 counter::from_iter$upto
 derive_eq$money
@@ -41625,7 +41903,7 @@ zeros$3
 
 ## arena sizes
 synthesized_functor_nodes 0
-synthesized_types 139
+synthesized_types 142
 synthesized_fragments 26
 static_conversion_literals 2
 elided_contracts 0

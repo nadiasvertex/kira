@@ -213,6 +213,10 @@ public:
   /// The receiver argument for a parameter of type `param`, from `p`.
   [[nodiscard]] auto receiver_argument(place p, type_id param, source_span span)
       -> ptr<expr>;
+  /// `p`, or when `want` is `str` or `&str` and `p` holds (or refers to) an
+  /// owned `string`, a temporary holding the `str` it lends (`as_str`).
+  [[nodiscard]] auto lent_str_place(place p, type_id want, source_span span)
+      -> result<place>;
   /// The callee value of a call through a function value of type `fn_type`
   /// (rule C4): the value of a temporary, else a lending of the place.
   [[nodiscard]] auto function_value(const ast::expr &source, type_id fn_type)

@@ -1,0 +1,39 @@
+module codegen_stress.owned_string_in_struct_returned_and_moved
+
+# expect: 179
+
+# A `string` is an owned value: a struct field owns one, a function returns
+# one, a call argument moves one in and the callee drops it, a list holds
+# them, and reassigning a variable drops the old one. Each pass of the loop
+# makes several; the bound is no live blocks at the end, so a `string` that
+# is never dropped, or dropped twice, fails.
+
+type label = { name: string, weight: int32 }
+
+def make_label(i: int32) -> label:
+    return label { name: "item-{i}", weight: i }
+
+def consume(s: string) -> usize:
+    return s.len()
+
+def longest(a: label, b: label) -> label:
+    if a.name.len() >= b.name.len():
+        return a
+    return b
+
+def main() -> int32:
+    var total: usize = 0
+    for i in 0..10:
+        let a = make_label(i)
+        let b = make_label(i * 10)
+        let best = longest(a, b)
+        total = total + best.name.len()
+        total = total + consume("moved {i}")
+        var names: list[string] = []
+        names.push(best.name.clone())
+        names.push("x{i}")
+        total = total + names[1].len()
+        var last = "start".to_string()
+        last = "{i}{i}"
+        total = total + last.len()
+    return int32(total)

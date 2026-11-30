@@ -1,0 +1,7 @@
+module b
+
+def main() -> int32:
+    let s = "hello".to_string()
+    let t = s.clone()
+    let v = t.as_str()
+    return int32(v.len() + s.len())

@@ -10,7 +10,7 @@ module std.fs.path
 #: its own platform-dependent bodies.
 
 #: A filesystem path that can be manipulated and analyzed.
-pub type path = { raw: str }
+pub type path = { raw: string }
 
 # ---------------------------------------------------------------------------
 # Internal scanning helpers
@@ -63,14 +63,14 @@ file def strip_leading_dot(ext: str) -> str:
 
 impl from[str] for path:
     def from(value: str) -> path:
-        return path { raw: value }
+        return path { raw: value.to_string() }
 
 pub def path_of(s: str) -> path:
     return path.from(s)
 
 impl show for path:
-    def show(self) -> str:
-        return self.raw
+    def show(self) -> string:
+        return self.raw.clone()
 
 impl div for path:
     type output = path
@@ -79,7 +79,7 @@ impl div for path:
 
 impl eq for path:
     def eq(self, other: &self) -> bool:
-        return self.raw.eq(other.raw)
+        return self.as_str() == other.as_str()
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -90,14 +90,14 @@ extend path:
     #: Returns:
     #:   the path as a string.
     pub def as_str(self) -> str:
-        return self.raw
+        return self.raw.as_str()
 
     #: Checks if this path is absolute (starts with a separator on Unix,
     #: or has a drive letter on Windows).
     #: Returns:
     #:   true if the path is absolute, false otherwise.
     pub def is_absolute(self) -> bool:
-        let raw = self.raw
+        let raw = self.as_str()
         if raw.len() == 0:
             return false
         if is_sep(raw[0 .. 1]):
@@ -155,7 +155,7 @@ extend path:
     #:   some(filename) if the path is not empty and does not end with a separator,
     #:   none otherwise.
     pub def filename(self) -> option[str]:
-        let raw = self.raw
+        let raw = self.as_str()
         let n = raw.len()
         if n == 0:
             return @none

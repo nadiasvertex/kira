@@ -1,0 +1,16 @@
+module codegen_stress.owned_string_interpolation_in_loop
+
+# expect: 1920
+
+# An interpolation builds an owned `string`, and a loop that formats a value
+# on every pass frees each one: the bound is no live blocks at the end.
+# Each pass formats a number with a width, a float, a char and a bool; the
+# answer adds up the byte lengths, so a dropped or doubled piece changes it.
+
+def main() -> int32:
+    var total: usize = 0
+    for i in 0..100:
+        let line = "{i:>5}|{i as float64 * 0.5:.1f}|{'x'}|{i % 2 == 0}"
+        total = total + line.len()
+        total = total + "{i}".len()
+    return int32(total)

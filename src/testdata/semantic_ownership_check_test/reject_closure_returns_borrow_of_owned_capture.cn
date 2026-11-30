@@ -1,0 +1,29 @@
+module reject_closure_returns_borrow_of_owned_capture
+
+# A closure that owns a captured value (a `move` lambda) drops it when the
+# closure is dropped, so its result may not borrow it: the caller could read
+# the `str` or view after the closure is gone.
+
+def lent_string() -> fn() -> str:
+    let s = "abcdefghijklmnopqrstuvwxyz{1}"
+    return move () => s.as_str()
+
+def lent_view() -> fn() -> slice[int32]:
+    let xs: list[int32] = [1, 2, 3]
+    return move () => xs[0..3]
+
+# Copying a reference or a view into the closure is fine: the result
+# borrows what the reference points at, not the closure.
+def through_reference(s: &string) -> usize:
+    let f = move () => s.as_str()
+    return f().len()
+
+def through_view(t: str, ys: slice[int32]) -> usize:
+    let f = move () => t
+    let g = move () => ys[0..1]
+    return f().len() + g().len()
+
+def main() -> int32:
+    let s = "hi{1}"
+    let ys: list[int32] = [4]
+    return int32(through_reference(&s) + through_view("ab", ys[0..1]))

@@ -360,6 +360,14 @@ auto checker::resolve_fmt_runtime_types() -> fmt_runtime_types {
   result.align_mode = resolve("align_mode");
   result.sign_mode = resolve("sign_mode");
   result.str_type = session_.types_.builtin("str");
+  if (const auto string = owned_string_type();
+      session_.types_.is_owned_string(string)) {
+    result.string_type = string;
+    if (const auto *method = find_method(session_.types_.entry(string),
+                                         "as_str", string)) {
+      result.string_as_str = method->decl;
+    }
+  }
   result.int64_type = session_.types_.builtin("int64");
   result.uint64_type = session_.types_.builtin("uint64");
   result.uint32_type = session_.types_.builtin("uint32");
@@ -380,6 +388,16 @@ auto checker::resolve_fmt_runtime_types() -> fmt_runtime_types {
 /// lazily either way, so this is just a readable spelling).
 auto checker::usize_type() -> type_id {
   return session_.types_.builtin("usize");
+}
+
+auto checker::owned_string_type() -> type_id {
+  if (const auto *module = index_.find_module("std.string")) {
+    if (const auto it = module->types.find("string");
+        it != module->types.end() && it->second.decl != nullptr) {
+      return session_.types_.user_type(*it->second.decl, "std.string", {});
+    }
+  }
+  return session_.types_.builtin("str");
 }
 
 // ==========================================================================

@@ -587,7 +587,8 @@ auto checker::value_name_candidates() -> std::vector<std::string> {
   for (const auto prelude :
        {"println", "print", "panic", "assert", "size_of", "align_of",
         "needs_drop", "ptr_cast", "args", "env", "min", "max",
-        "slice_from_raw_parts", "slice_mut_from_raw_parts"}) {
+        "slice_from_raw_parts", "slice_mut_from_raw_parts",
+        "str_from_raw_parts"}) {
     candidates.emplace_back(prelude);
   }
   return candidates;
@@ -636,7 +637,7 @@ auto checker::is_prelude_value_name(std::string_view name) -> bool {
          name == "env" || name == "min" || name == "max" || name == "cancel" ||
          name == "pool" || name == "io" || name == "cpu" || name == "channel" ||
          name == "watch" || name == "expr" || name == "slice_from_raw_parts" ||
-         name == "slice_mut_from_raw_parts";
+         name == "slice_mut_from_raw_parts" || name == "str_from_raw_parts";
 }
 
 auto checker::find_module_scope_value(std::string_view name) const
@@ -1156,7 +1157,11 @@ auto checker::reify_value(const comptime::value &value, type_id type,
     // solved or defaulted before checking ends (see `take_checked_types`).
     const auto open_number = entry.kind == type_kind::type_var_kind &&
                              value.kind != comptime::value_kind::string;
-    if (!open_number &&
+    // A `string` is its text: each run-time read builds a new one from the
+    // literal, which the reader owns.
+    const auto owned_text = value.kind == comptime::value_kind::string &&
+                            session_.types_.is_owned_string(type);
+    if (!open_number && !owned_text &&
         (entry.kind != type_kind::builtin_kind ||
          (value.kind == comptime::value_kind::string) !=
              (entry.name == "str"))) {

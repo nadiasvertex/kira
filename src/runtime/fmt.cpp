@@ -179,7 +179,7 @@ void cinder_rt_str_repeat_char_into(void *result, uint32_t codepoint,
 void cinder_rt_str_truncate_scalars_into(void *result, const void *s,
                                          uint64_t count) {
   namespace out = cinder::runtime::out;
-  out::store_str(result, 0, truncate_text(out::view_of(s), count));
+  out::store_view(result, 0, truncate_text(out::view_of(s), count));
 }
 
 void cinder_rt_fmt_radix_digits_into(void *result, uint64_t value,

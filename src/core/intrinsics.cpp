@@ -216,6 +216,14 @@ auto op_slice_from_raw_parts(const call_shape &c) -> verdict {
     return e;
   }
   const auto &p = c.entry(c.params[0]);
+  // A `str` is a shared view of bytes (`str_from_raw_parts`).
+  if (c.entry(c.result).kind == type_kind::builtin_kind && c.entry(c.result).name == "str") {
+    if (p.is_mut || c.entry(p.result).name != "byte") {
+      return c.message(std::format("operand 0 is `{}`, expected `*byte` for a `str`",
+                                   c.show(c.params[0])));
+    }
+    return std::nullopt;
+  }
   const auto want = p.is_mut ? "slice_mut" : "slice";
   if (!c.is_generic(c.result, want, 1) || c.entry(c.result).args[0] != p.result) {
     return c.message(std::format("the result is `{}`, expected `{}[{}]`", c.show(c.result), want,
@@ -400,6 +408,11 @@ auto op_rt_str_concat(const call_shape &c) -> verdict {
     if (auto e = c.operand_str(k)) {
       return e;
     }
+  }
+  // The joined text is a fresh block: an owned `string`, or a `str` where
+  // the program has no `std.string`.
+  if (c.types.is_owned_string(c.result)) {
+    return std::nullopt;
   }
   return c.result_is(c.params[0]);
 }

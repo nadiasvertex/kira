@@ -31,5 +31,5 @@ type pt = { x: int32 }
 type qt = { x: int32 }
 
 impl show for pt:
-    def show(self) -> str:
-        return "pt"
+    def show(self) -> string:
+        return "pt".to_string()

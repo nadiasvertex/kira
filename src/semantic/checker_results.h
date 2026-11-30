@@ -515,6 +515,10 @@ struct fmt_runtime_types {
   /// type_table&`) doesn't have. `bool`/`usize`/`char` aren't included
   /// since `type_table` already exposes those three as const lookups.
   type_id str_type = 0;
+  /// `std.string.string`, and its `as_str`, which lowering calls where a
+  /// `string` is lent as a `str`. Zero/null when the module is absent.
+  type_id string_type = 0;
+  const ast::func_decl *string_as_str = nullptr;
   type_id int64_type = 0;
   type_id uint64_type = 0;
   type_id uint32_type = 0;
@@ -948,8 +952,7 @@ struct ownership_results {
   /// struct's field types needs the generic substitution only the checker
   /// has. The ownership checker (`check_ownership`) reads it to decide
   /// whether copying or moving a value also copies the borrows it holds.
-  /// `str` is deliberately *excluded* even though the language models it as
-  /// a view: the implementation treats `str` as an owned value everywhere.
+  /// A `str` is a view too: it may borrow the `string` it was lent from.
   std::unordered_set<type_id> borrow_bearing_types;
   /// The subset of `borrow_bearing_types` that carries a borrow of its own,
   /// not only through a type parameter: `&T` and `box[&int32]` are in it,

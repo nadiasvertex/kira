@@ -164,7 +164,7 @@ async def later(x: int32) -> int32:
 async def chain(x: int32) -> int32:
     return (await later(x)) + 1
 
-def greet(n: int32) -> str:
+def greet(n: int32) -> string:
     return "n = {n}"
 
 def squares_static() -> list[int32]:
@@ -697,19 +697,6 @@ auto test_async(const session &s) -> void {
                        "chain: `await later(x)`");
 }
 
-auto test_interpolation(const session &s) -> void {
-  const auto &joined = as<core::call>(&returned(function_named(s, "greet"), 0),
-                                      node_kind::call, "greet");
-  expect(joined.target.kind == core::callee::form::intrinsic &&
-             joined.target.name == "rt_str_concat" && joined.args.size() == 2,
-         "greet: the pieces are joined by `rt_str_concat`");
-  const auto &shown =
-      as<core::call>(joined.args[1].get(), node_kind::call, "greet: `{n}`");
-  expect(shown.target.decl != nullptr &&
-             shown.target.decl->name == "fmt_show_i64" &&
-             shown.args.at(0)->kind == node_kind::cast,
-         "greet: `{n}` is `fmt_show_i64(n as int64, spec)`");
-}
 
 /// What a function's tree holds, for the mappings whose shape is spread
 /// over several nodes: intrinsic callees in tree order, contract checks,
@@ -860,6 +847,30 @@ auto facts_of(const core::function &f) -> tree_facts {
   auto facts = tree_facts{};
   collect(f.body.get(), facts);
   return facts;
+}
+
+/// An interpolation joins its pieces with `rt_str_concat` into a `string`.
+/// `{n}` formats to a `string` of its own, which is lent to the join as a
+/// `str` through `string.as_str`.
+auto test_interpolation(const session &s) -> void {
+  const auto &greet = function_named(s, "greet");
+  const auto &joined =
+      as<core::call>(&returned(greet, 0), node_kind::call, "greet");
+  expect(joined.target.kind == core::callee::form::intrinsic &&
+             joined.target.name == "rt_str_concat" && joined.args.size() == 2,
+         "greet: the pieces are joined by `rt_str_concat`");
+  const auto facts = facts_of(greet);
+  const auto shown = std::ranges::find_if(facts.calls, [](const auto *c) {
+    return c->target.decl != nullptr &&
+           c->target.decl->name == "fmt_show_i64";
+  });
+  expect(shown != facts.calls.end() &&
+             (*shown)->args.at(0)->kind == node_kind::cast,
+         "greet: `{n}` is `fmt_show_i64(n as int64, spec)`");
+  const auto lent = std::ranges::count_if(facts.calls, [](const auto *c) {
+    return c->target.decl != nullptr && c->target.decl->name == "as_str";
+  });
+  expect(lent == 1, "greet: the formatted `{n}` is lent once as a `str`");
 }
 
 auto count_of(const tree_facts &facts, std::string_view name) -> std::size_t {

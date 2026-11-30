@@ -20,23 +20,23 @@ intrinsic def rt_bitcast_f32_to_u32(v: float32) -> uint32
 #: Result of a substring search. pos is meaningful only when found is true.
 type find_result = { found: bool, pos: usize }
 
-intrinsic def rt_str_concat(a: str, b: str) -> str
+intrinsic def rt_str_concat(a: str, b: str) -> string
 intrinsic def rt_str_len_scalars(s: str) -> usize
-intrinsic def rt_str_repeat_char(c: uint32, n: usize) -> str
+intrinsic def rt_str_repeat_char(c: uint32, n: usize) -> string
 intrinsic def rt_str_truncate_scalars(s: str, n: usize) -> str
 intrinsic def rt_str_eq(a: str, b: str) -> bool
 intrinsic def rt_str_cmp(a: str, b: str) -> int32
 intrinsic def rt_str_find(haystack: str, needle: str, from: usize) -> find_result
 intrinsic def rt_str_rfind(haystack: str, needle: str) -> find_result
-intrinsic def rt_str_reverse(s: str) -> str
+intrinsic def rt_str_reverse(s: str) -> string
 intrinsic def rt_str_trim(s: str, mode: uint8) -> str
-intrinsic def rt_str_replace(s: str, from: str, to: str) -> str
+intrinsic def rt_str_replace(s: str, from: str, to: str) -> string
 
-intrinsic def rt_fmt_radix_digits(value: uint64, radix: uint8, uppercase: bool) -> str
-intrinsic def rt_fmt_f64_fixed(value: float64, precision: usize) -> str
-intrinsic def rt_fmt_f64_sci(value: float64, precision: usize, uppercase: bool) -> str
-intrinsic def rt_fmt_f64_general(value: float64, precision: usize) -> str
-intrinsic def rt_fmt_char_from_codepoint(cp: uint32) -> str
+intrinsic def rt_fmt_radix_digits(value: uint64, radix: uint8, uppercase: bool) -> string
+intrinsic def rt_fmt_f64_fixed(value: float64, precision: usize) -> string
+intrinsic def rt_fmt_f64_sci(value: float64, precision: usize, uppercase: bool) -> string
+intrinsic def rt_fmt_f64_general(value: float64, precision: usize) -> string
+intrinsic def rt_fmt_char_from_codepoint(cp: uint32) -> string
 
 ####################
 # I/O intrinsics
@@ -78,11 +78,11 @@ intrinsic def rt_panic(msg: str) -> never
 
 #: Raw Unix uname() structure.
 type uname_raw = {
-    sysname: str,
-    nodename: str,
-    release: str,
-    version: str,
-    machine_arch: str,
+    sysname: string,
+    nodename: string,
+    release: string,
+    version: string,
+    machine_arch: string,
 }
 
 #: Raw Windows version information structure.
@@ -91,22 +91,22 @@ type winver_raw = {
     minor: uint32,
     build: uint32,
     platform_id: uint32,
-    csd_version: str,
+    csd_version: string,
 }
 
 #: Raw macOS version information structure.
 type macver_raw = {
-    release: str,
-    version: str,
-    dev_stage: str,
-    non_release_version: str,
-    machine_arch: str,
+    release: string,
+    version: string,
+    dev_stage: string,
+    non_release_version: string,
+    machine_arch: string,
 }
 
 #: Information about the C standard library implementation.
 pub type libc_version = {
-    name: str,
-    version: str,
+    name: string,
+    version: string,
 }
 
 #: Gets the Unix uname information.
@@ -132,12 +132,12 @@ intrinsic def rt_macos_version() -> result[macver_raw, io_errno]
 #: Gets the hostname of the machine.
 #: Returns:
 #:   the hostname string on success, or an io_errno on failure.
-intrinsic def rt_gethostname() -> result[str, io_errno]
+intrinsic def rt_gethostname() -> result[string, io_errno]
 
 #: Gets the processor name.
 #: Returns:
 #:   the processor name string on success, or an io_errno on failure.
-intrinsic def rt_processor_name() -> result[str, io_errno]
+intrinsic def rt_processor_name() -> result[string, io_errno]
 
 ####################
 # Memory intrinsics

@@ -1,0 +1,10 @@
+module main
+
+type h_t = { k: option[list[int32]] }
+
+def main() -> int32:
+    let h = h_t { k: @some([1]) }
+    let n = match &h.k:
+        @some(f) => 1
+        @none => 0
+    return n

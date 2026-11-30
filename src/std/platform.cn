@@ -47,11 +47,11 @@ pub type endianness = @little | @big
 #: Comprehensive platform information as returned by uname() on Unix systems.
 pub type platform_info = {
     system: str,
-    node: option[str],
-    release: option[str],
-    version: option[str],
+    node: option[string],
+    release: option[string],
+    version: option[string],
     machine_arch: architecture,
-    processor: option[str],
+    processor: option[string],
     endianness: endianness,
     pointer_width: usize,
     os_family: os_family,
@@ -67,19 +67,19 @@ pub type cinder_build = {
 
 #: Windows version information.
 pub type windows_version = {
-    release: str,
-    version: str,
-    csd_version: str,
-    platform_type: str,
+    release: string,
+    version: string,
+    csd_version: string,
+    platform_type: string,
 }
 
 #: macOS version information.
 pub type macos_version = {
-    release: str,
-    version: str,
-    dev_stage: str,
-    non_release_version: str,
-    machine_arch: str,
+    release: string,
+    version: string,
+    dev_stage: string,
+    non_release_version: string,
+    machine_arch: string,
 }
 
 
@@ -128,14 +128,14 @@ pub pure def is_macos() -> bool:
 #: Gets the hostname of the machine.
 #: Returns:
 #:   the hostname string on success, or an io_error on failure.
-pub def node() -> result[str, io_error]:
+pub def node() -> result[string, io_error]:
     let name = rt_gethostname()?
     return @ok(name)
 
 #: Gets the processor name.
 #: Returns:
 #:   the processor name string on success, or an io_error on failure.
-pub def processor() -> result[str, io_error]:
+pub def processor() -> result[string, io_error]:
     let name = rt_processor_name()?
     return @ok(name)
 
@@ -152,7 +152,7 @@ pub def processor() -> result[str, io_error]:
 #: Gets the OS release string (e.g., kernel version on Unix, Windows version).
 #: Returns:
 #:   the release string on success, or an io_error on failure.
-pub def release() -> result[str, io_error]:
+pub def release() -> result[string, io_error]:
     match target_os_family():
         @unix =>:
             let raw = rt_uname()?
@@ -168,7 +168,7 @@ pub def release() -> result[str, io_error]:
 #: Gets the OS version string (e.g., more detailed version information).
 #: Returns:
 #:   the version string on success, or an io_error on failure.
-pub def version() -> result[str, io_error]:
+pub def version() -> result[string, io_error]:
     match target_os_family():
         @unix =>:
             let raw = rt_uname()?
@@ -190,7 +190,7 @@ pub def version() -> result[str, io_error]:
 #:   r: a result value to convert.
 #: Returns:
 #:   some(value) if r is @ok, none if r is @err.
-file def result_to_option(r: result[str, io_error]) -> option[str]:
+file def result_to_option(r: result[string, io_error]) -> option[string]:
     match r:
         @ok(v) => @some(v)
         @err(_) => @none
@@ -215,13 +215,13 @@ pub def uname() -> platform_info:
 #: os-release-architecture-processor.
 #: Returns:
 #:   a platform identifier string.
-pub def platform() -> str:
+pub def platform() -> string:
     let rel = match release():
         @ok(s) => s
-        @err(_) => "unknown"
+        @err(_) => "unknown".to_string()
     let proc = match processor():
         @ok(s) => s
-        @err(_) => "unknown"
+        @err(_) => "unknown".to_string()
     return "{target_os()}-{rel}-{target_arch().show()}-{proc}"
 
 #: Cinder runtime information — all compile-time constants. cinder_version/
@@ -300,8 +300,8 @@ file def parse_macos_version(raw: macver_raw) -> macos_version:
 # ---------------------------------------------------------------------------
 
 impl show for architecture:
-    def show(self) -> str:
-        match self:
+    def show(self) -> string:
+        let name = match self:
             @x86_64 => "x86_64"
             @aarch64 => "aarch64"
             @arm => "arm"
@@ -310,49 +310,55 @@ impl show for architecture:
             @wasm32 => "wasm32"
             @wasm64 => "wasm64"
             @other(s) => s
+        return name.to_string()
+
 
 impl show for os_family:
-    def show(self) -> str:
-        match self:
+    def show(self) -> string:
+        let name = match self:
             @unix => "unix"
             @windows => "windows"
             @macos => "macos"
             @other(s) => s
+        return name.to_string()
+
 
 impl show for endianness:
-    def show(self) -> str:
-        match self:
+    def show(self) -> string:
+        let name = match self:
             @little => "little"
             @big => "big"
+        return name.to_string()
+
 
 impl show for platform_info:
-    def show(self) -> str:
-        let n = match self.node:
-            @some(s) => s
+    def show(self) -> string:
+        let n = match &self.node:
+            @some(s) => s.as_str()
             @none => "unknown"
-        let r = match self.release:
-            @some(s) => s
+        let r = match &self.release:
+            @some(s) => s.as_str()
             @none => "unknown"
-        let v = match self.version:
-            @some(s) => s
+        let v = match &self.version:
+            @some(s) => s.as_str()
             @none => "unknown"
-        let p = match self.processor:
-            @some(s) => s
+        let p = match &self.processor:
+            @some(s) => s.as_str()
             @none => "unknown"
         "uname(system={self.system}, node={n}, release={r}, version={v}, machine={self.machine_arch.show()}, processor={p})"
 
 impl show for cinder_build:
-    def show(self) -> str:
+    def show(self) -> string:
         "cinder_build(version={self.version}, compiler={self.compiler}, build_date={self.build_date})"
 
 impl show for libc_version:
-    def show(self) -> str:
+    def show(self) -> string:
         "libc_version(name={self.name}, version={self.version})"
 
 impl show for windows_version:
-    def show(self) -> str:
+    def show(self) -> string:
         "win32_ver(release={self.release}, version={self.version}, csd={self.csd_version})"
 
 impl show for macos_version:
-    def show(self) -> str:
+    def show(self) -> string:
         "mac_ver(release={self.release}, version={self.version})"

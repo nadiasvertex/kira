@@ -78,7 +78,7 @@ def main() -> int32:
     let upper_ss = "STRASSE"
     let fold_eq = upper_ss.eq_ignore_case("straße")
     println("fold_eq={fold_eq}")
-    let plain_eq = upper_ss.to_lowercase().eq("straße")
+    let plain_eq = upper_ss.to_lowercase() == "straße"
     println("plain_eq={plain_eq}")
 
     return 0

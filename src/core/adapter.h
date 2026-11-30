@@ -61,6 +61,13 @@ struct adapt_options {
 struct adapted_program {
   std::vector<ptr<module>> modules;
   std::vector<gap> gaps;
+  /// The module-level `static def`s (and their instances), built as the
+  /// compile-time VM runs them, one module per module that declares any.
+  /// Only the ownership check reads them; lowering never does.
+  std::vector<ptr<module>> compile_time_modules;
+  /// Why a `static def` could not be built. Not reported: one the adapter
+  /// cannot build never ran at compile time either.
+  std::vector<gap> compile_time_gaps;
 };
 
 /// Builds one core module per module the session lowers: each file's module,

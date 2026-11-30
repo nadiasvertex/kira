@@ -475,10 +475,12 @@ private:
 
   /// Whether `expr` projects a pattern subject: fields, elements, payloads
   /// and dereferences down to a subject `match`, `while let` or `let ...
-  /// else` named in place.
+  /// else` named in place. A subject reached through a reference counts even
+  /// when it names a whole local (`match &keep`), which `locals_` holds.
   [[nodiscard]] auto rooted_at_subject(const hir_expr &expr) const -> bool {
     const auto root = root_symbol(expr);
-    return root.has_value() && subjects_.contains(*root);
+    return root.has_value() && (subjects_.contains(*root) ||
+                                borrowed_subjects_.contains(*root));
   }
 
   /// Whether `expr` is `&e` or `&mut e`.

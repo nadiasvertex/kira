@@ -31,7 +31,7 @@ pub type format_spec = {
 def scalar_len(s: str) -> usize:
     return rt_str_len_scalars(s)
 
-def repeat_char(c: char, n: usize) -> str:
+def repeat_char(c: char, n: usize) -> string:
     return rt_str_repeat_char(c as uint32, n)
 
 def width_or_zero(width: option[usize]) -> usize:
@@ -82,7 +82,7 @@ def bool_text(b: bool) -> str:
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted string with padding applied.
-pub def pad_str(s: str, spec: format_spec) -> str:
+pub def pad_str(s: str, spec: format_spec) -> string:
     let truncated = match spec.precision:
         @some(prec) => rt_str_truncate_scalars(s, prec)
         @none => s
@@ -90,7 +90,7 @@ pub def pad_str(s: str, spec: format_spec) -> str:
     let text_len = scalar_len(truncated)
     let target_width = width_or_zero(spec.width)
     if target_width <= text_len:
-        return truncated
+        return truncated.to_string()
 
     let pad_total = target_width - text_len
     let align = align_or(spec.align, @left)
@@ -111,7 +111,7 @@ pub def pad_str(s: str, spec: format_spec) -> str:
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted integer string with padding applied.
-pub def pad_integral(negative: bool, prefix: str, digits: str, spec: format_spec) -> str:
+pub def pad_integral(negative: bool, prefix: str, digits: str, spec: format_spec) -> string:
     let sign_char = sign_prefix_char(negative, spec.sign)
     let full_prefix = alternate_prefix(spec.alternate, prefix)
     let body = rt_str_concat(rt_str_concat(sign_char, full_prefix), digits)
@@ -151,7 +151,7 @@ pub def pad_integral(negative: bool, prefix: str, digits: str, spec: format_spec
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted string.
-pub def fmt_show_str(s: str, spec: format_spec) -> str:
+pub def fmt_show_str(s: str, spec: format_spec) -> string:
     return pad_str(s, spec)
 
 #: Formats a string value in debug mode (quoted and escaped) with the given specification.
@@ -160,7 +160,7 @@ pub def fmt_show_str(s: str, spec: format_spec) -> str:
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted string.
-pub def fmt_debug_str(s: str, spec: format_spec) -> str:
+pub def fmt_debug_str(s: str, spec: format_spec) -> string:
     return pad_str(rt_str_concat(rt_str_concat("\"", s), "\""), spec)
 
 #: Formats a boolean value as "true" or "false" with the given specification.
@@ -169,7 +169,7 @@ pub def fmt_debug_str(s: str, spec: format_spec) -> str:
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted string.
-pub def fmt_show_bool(b: bool, spec: format_spec) -> str:
+pub def fmt_show_bool(b: bool, spec: format_spec) -> string:
     return pad_str(bool_text(b), spec)
 
 #: Formats a character value with the given specification.
@@ -178,7 +178,7 @@ pub def fmt_show_bool(b: bool, spec: format_spec) -> str:
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted string.
-pub def fmt_show_char(c: char, spec: format_spec) -> str:
+pub def fmt_show_char(c: char, spec: format_spec) -> string:
     return pad_str(rt_fmt_char_from_codepoint(c as uint32), spec)
 
 #: Formats a Unicode codepoint as a character with the given specification.
@@ -187,7 +187,7 @@ pub def fmt_show_char(c: char, spec: format_spec) -> str:
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted string.
-pub def fmt_char_codepoint(cp: uint32, spec: format_spec) -> str:
+pub def fmt_char_codepoint(cp: uint32, spec: format_spec) -> string:
     return pad_str(rt_fmt_char_from_codepoint(cp), spec)
 
 #: Formats a 64-bit signed integer in decimal with the given specification.
@@ -196,7 +196,7 @@ pub def fmt_char_codepoint(cp: uint32, spec: format_spec) -> str:
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted string.
-pub def fmt_show_i64(v: int64, spec: format_spec) -> str:
+pub def fmt_show_i64(v: int64, spec: format_spec) -> string:
     return fmt_radix_i64(v, 10, false, "", spec)
 
 #: Formats a 64-bit unsigned integer in decimal with the given specification.
@@ -205,7 +205,7 @@ pub def fmt_show_i64(v: int64, spec: format_spec) -> str:
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted string.
-pub def fmt_show_u64(v: uint64, spec: format_spec) -> str:
+pub def fmt_show_u64(v: uint64, spec: format_spec) -> string:
     return fmt_radix_u64(v, 10, false, "", spec)
 
 #: Formats a 64-bit signed integer in the specified radix with optional prefix and uppercase.
@@ -217,7 +217,7 @@ pub def fmt_show_u64(v: uint64, spec: format_spec) -> str:
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted string.
-pub def fmt_radix_i64(v: int64, radix: uint8, uppercase: bool, prefix: str, spec: format_spec) -> str:
+pub def fmt_radix_i64(v: int64, radix: uint8, uppercase: bool, prefix: str, spec: format_spec) -> string:
     let negative = v < 0
     let bits = v as uint64
     let magnitude = if negative: (18446744073709551615 as uint64 - bits) + (1 as uint64) else: bits
@@ -233,7 +233,7 @@ pub def fmt_radix_i64(v: int64, radix: uint8, uppercase: bool, prefix: str, spec
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted string.
-pub def fmt_radix_u64(v: uint64, radix: uint8, uppercase: bool, prefix: str, spec: format_spec) -> str:
+pub def fmt_radix_u64(v: uint64, radix: uint8, uppercase: bool, prefix: str, spec: format_spec) -> string:
     let digits = rt_fmt_radix_digits(v, radix, uppercase)
     return pad_integral(false, prefix, digits, spec)
 
@@ -247,7 +247,7 @@ pub def fmt_radix_u64(v: uint64, radix: uint8, uppercase: bool, prefix: str, spe
 #:   uppercase: whether to use uppercase letters (A-Z) for digits > 9.
 #: Returns:
 #:   the digit string.
-def radix_digits_u128(v: uint128, radix: uint8, uppercase: bool) -> str:
+def radix_digits_u128(v: uint128, radix: uint8, uppercase: bool) -> string:
     let u64_max: uint64 = 18446744073709551615
     if v <= u64_max as uint128:
         return rt_fmt_radix_digits(v as uint64, radix, uppercase)
@@ -268,7 +268,7 @@ def radix_digits_u128(v: uint128, radix: uint8, uppercase: bool) -> str:
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted string.
-pub def fmt_show_i128(v: int128, spec: format_spec) -> str:
+pub def fmt_show_i128(v: int128, spec: format_spec) -> string:
     return fmt_radix_i128(v, 10, false, "", spec)
 
 #: Formats a 128-bit unsigned integer in decimal with the given specification.
@@ -277,7 +277,7 @@ pub def fmt_show_i128(v: int128, spec: format_spec) -> str:
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted string.
-pub def fmt_show_u128(v: uint128, spec: format_spec) -> str:
+pub def fmt_show_u128(v: uint128, spec: format_spec) -> string:
     return fmt_radix_u128(v, 10, false, "", spec)
 
 #: Formats a 128-bit signed integer in the specified radix with optional prefix and uppercase.
@@ -289,7 +289,7 @@ pub def fmt_show_u128(v: uint128, spec: format_spec) -> str:
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted string.
-pub def fmt_radix_i128(v: int128, radix: uint8, uppercase: bool, prefix: str, spec: format_spec) -> str:
+pub def fmt_radix_i128(v: int128, radix: uint8, uppercase: bool, prefix: str, spec: format_spec) -> string:
     let negative = v < 0
     let bits = v as uint128
     let magnitude = if negative: (340282366920938463463374607431768211455 as uint128 - bits) + (1 as uint128) else: bits
@@ -305,7 +305,7 @@ pub def fmt_radix_i128(v: int128, radix: uint8, uppercase: bool, prefix: str, sp
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted string.
-pub def fmt_radix_u128(v: uint128, radix: uint8, uppercase: bool, prefix: str, spec: format_spec) -> str:
+pub def fmt_radix_u128(v: uint128, radix: uint8, uppercase: bool, prefix: str, spec: format_spec) -> string:
     let digits = radix_digits_u128(v, radix, uppercase)
     return pad_integral(false, prefix, digits, spec)
 
@@ -316,7 +316,7 @@ pub def fmt_radix_u128(v: uint128, radix: uint8, uppercase: bool, prefix: str, s
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted string.
-pub def fmt_float_fixed(v: float64, precision: usize, spec: format_spec) -> str:
+pub def fmt_float_fixed(v: float64, precision: usize, spec: format_spec) -> string:
     let negative = v < 0.0
     let magnitude = if negative: -v else: v
     let digits = rt_fmt_f64_fixed(magnitude, precision)
@@ -330,7 +330,7 @@ pub def fmt_float_fixed(v: float64, precision: usize, spec: format_spec) -> str:
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted string.
-pub def fmt_float_sci(v: float64, precision: usize, uppercase: bool, spec: format_spec) -> str:
+pub def fmt_float_sci(v: float64, precision: usize, uppercase: bool, spec: format_spec) -> string:
     let negative = v < 0.0
     let magnitude = if negative: -v else: v
     let digits = rt_fmt_f64_sci(magnitude, precision, uppercase)
@@ -343,7 +343,7 @@ pub def fmt_float_sci(v: float64, precision: usize, uppercase: bool, spec: forma
 #:   spec: the formatting specification.
 #: Returns:
 #:   the formatted string.
-pub def fmt_float_general(v: float64, precision: usize, spec: format_spec) -> str:
+pub def fmt_float_general(v: float64, precision: usize, spec: format_spec) -> string:
     let negative = v < 0.0
     let magnitude = if negative: -v else: v
     let digits = rt_fmt_f64_general(magnitude, precision)

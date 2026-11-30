@@ -342,15 +342,25 @@ auto body_builder::interpolation_of(const ast::interpolated_string_expr &node)
     CORE_TRY(rendered, fmt_call(helper, std::move(args), seg.value->span));
     pieces.push_back(std::move(rendered));
   }
-  if (pieces.empty()) {
-    return text("");
+  // The pieces are joined into one owned `string`. An owned piece is lent
+  // to the join from a temporary, which the end of the statement drops.
+  const auto owned = fmt.string_type != 0 ? fmt.string_type : str;
+  if (pieces.size() == 1 && pieces.front()->type == owned) {
+    return std::move(pieces.front());
+  }
+  // Fewer than two pieces are joined with empty text, so the result is
+  // always a new block the caller owns.
+  while (pieces.size() < 2) {
+    pieces.push_back(text(""));
   }
   auto folded = std::move(pieces.front());
   for (std::size_t i = 1; i < pieces.size(); ++i) {
+    CORE_TRY(left, coerce(std::move(folded), str));
+    CORE_TRY(right, coerce(std::move(pieces[i]), str));
     auto args = ptr_vec<expr>{};
-    args.push_back(std::move(folded));
-    args.push_back(std::move(pieces[i]));
-    folded = intrinsic_call("rt_str_concat", str, std::move(args), {}, span);
+    args.push_back(std::move(left));
+    args.push_back(std::move(right));
+    folded = intrinsic_call("rt_str_concat", owned, std::move(args), {}, span);
   }
   return folded;
 }

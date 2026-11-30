@@ -219,6 +219,9 @@ cc_test(
         "CINDER_CORE_VERIFY": "1",
     },
     srcs = ["cli_test.cpp"],
+    # It takes four to five minutes alone, past the default timeout once the
+    # whole suite runs beside it.
+    timeout = "long",
     tags = ["no-sandbox"],
     data = [
         "//src:cli_test_files",

@@ -83,7 +83,7 @@ def main() -> unit:
     # used again — and, having been moved, it cannot be freed either.
     let consumed: list[int32] = [10, 99, 30]
     var sum = 0
-    var order = ""
+    var order = "".to_string()
     for x in consumed:
         sum = sum + x
         order = "{order}{x}."

@@ -594,6 +594,7 @@ auto checker::check_match(const ast::expr *subject,
   }
 
   auto result = expected;
+  auto from_branch = false;
   for (const auto &arm : arms) {
     push_scope();
     if (arm.pattern != nullptr) {
@@ -613,7 +614,9 @@ auto checker::check_match(const ast::expr *subject,
       arm_type = check_body_nodes(arm.body_stmts, expected);
       body_span = arm.span;
     }
-    result = join_branch_type(result, arm_type, body_span, "`match`");
+    result = join_branch_type(result, arm_type, body_span, "`match`",
+                              from_branch);
+    from_branch = from_branch || branch_produces_value(arm_type);
     pop_scope();
   }
 

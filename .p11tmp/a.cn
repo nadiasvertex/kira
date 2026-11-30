@@ -1,0 +1,6 @@
+module a
+
+def main() -> int32:
+    let n: int64 = 42
+    let s = "{n}"
+    return int32(s.len())

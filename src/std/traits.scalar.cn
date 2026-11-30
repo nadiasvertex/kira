@@ -201,139 +201,139 @@ impl ord for char:
         return @equal
 
 impl show for bool:
-    def show(self) -> str:
+    def show(self) -> string:
         return "{self}"
 
 impl debug for bool:
-    def debug(self) -> str:
+    def debug(self) -> string:
         return "{self:?}"
 
 impl show for char:
-    def show(self) -> str:
+    def show(self) -> string:
         return "{self}"
 
 impl debug for char:
-    def debug(self) -> str:
+    def debug(self) -> string:
         return "{self:?}"
 
 impl show for int8:
-    def show(self) -> str:
+    def show(self) -> string:
         return "{self}"
 
 impl debug for int8:
-    def debug(self) -> str:
+    def debug(self) -> string:
         return "{self:?}"
 
 impl show for int16:
-    def show(self) -> str:
+    def show(self) -> string:
         return "{self}"
 
 impl debug for int16:
-    def debug(self) -> str:
+    def debug(self) -> string:
         return "{self:?}"
 
 impl show for int32:
-    def show(self) -> str:
+    def show(self) -> string:
         return "{self}"
 
 impl debug for int32:
-    def debug(self) -> str:
+    def debug(self) -> string:
         return "{self:?}"
 
 impl show for int64:
-    def show(self) -> str:
+    def show(self) -> string:
         return "{self}"
 
 impl debug for int64:
-    def debug(self) -> str:
+    def debug(self) -> string:
         return "{self:?}"
 
 impl show for int128:
-    def show(self) -> str:
+    def show(self) -> string:
         return "{self}"
 
 impl debug for int128:
-    def debug(self) -> str:
+    def debug(self) -> string:
         return "{self:?}"
 
 impl show for isize:
-    def show(self) -> str:
+    def show(self) -> string:
         return "{self}"
 
 impl debug for isize:
-    def debug(self) -> str:
+    def debug(self) -> string:
         return "{self:?}"
 
 impl show for uint8:
-    def show(self) -> str:
+    def show(self) -> string:
         return "{self}"
 
 impl debug for uint8:
-    def debug(self) -> str:
+    def debug(self) -> string:
         return "{self:?}"
 
 impl show for uint16:
-    def show(self) -> str:
+    def show(self) -> string:
         return "{self}"
 
 impl debug for uint16:
-    def debug(self) -> str:
+    def debug(self) -> string:
         return "{self:?}"
 
 impl show for uint32:
-    def show(self) -> str:
+    def show(self) -> string:
         return "{self}"
 
 impl debug for uint32:
-    def debug(self) -> str:
+    def debug(self) -> string:
         return "{self:?}"
 
 impl show for uint64:
-    def show(self) -> str:
+    def show(self) -> string:
         return "{self}"
 
 impl debug for uint64:
-    def debug(self) -> str:
+    def debug(self) -> string:
         return "{self:?}"
 
 impl show for uint128:
-    def show(self) -> str:
+    def show(self) -> string:
         return "{self}"
 
 impl debug for uint128:
-    def debug(self) -> str:
+    def debug(self) -> string:
         return "{self:?}"
 
 impl show for usize:
-    def show(self) -> str:
+    def show(self) -> string:
         return "{self}"
 
 impl debug for usize:
-    def debug(self) -> str:
+    def debug(self) -> string:
         return "{self:?}"
 
 impl show for byte:
-    def show(self) -> str:
+    def show(self) -> string:
         return "{self}"
 
 impl debug for byte:
-    def debug(self) -> str:
+    def debug(self) -> string:
         return "{self:?}"
 
 impl show for float32:
-    def show(self) -> str:
+    def show(self) -> string:
         return "{self}"
 
 impl debug for float32:
-    def debug(self) -> str:
+    def debug(self) -> string:
         return "{self:?}"
 
 impl show for float64:
-    def show(self) -> str:
+    def show(self) -> string:
         return "{self}"
 
 impl debug for float64:
-    def debug(self) -> str:
+    def debug(self) -> string:
         return "{self:?}"
 
 impl add for int8:

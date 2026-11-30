@@ -27,13 +27,13 @@ Whether using a value by value copies it or moves it depends only on its type. A
 These types are `copy`:
 
 - the scalars: `bool`, `char`, `byte`, `unit`, and every integer and floating-point type
-- `str`, which is an immutable view of shared bytes
+- `str`, which is a read-only view of bytes it does not own
 - `&T` for any `T`, and the raw pointers `*T` and `*mut T`
 - the read-only view `slice[T]`
 
 - a sum type — a user sum, `option[T]` or `result[T, E]` — whose every variant payload is `copy` and that does not implement `drop`, including a sum whose variants carry nothing (`ordering`). A sum value never changes after it is built, so sharing it is a copy.
 
-Every other type moves, including `&mut T`, `slice_mut[T]`, function values, and every struct, tuple, fixed array and `list`, whatever they contain: each of those can be changed in place. A type that implements `drop` is never `copy`.
+Every other type moves, including `string` (which owns its bytes and frees them when dropped), `&mut T`, `slice_mut[T]`, function values, and every struct, tuple, fixed array and `list`, whatever they contain: each of those can be changed in place. A type that implements `drop` is never `copy`.
 
 `copy` is a built-in concept (see [Concepts](../03-advanced/35-concepts.md)). Like any concept it is satisfied structurally, with no `impl`, and it can be used as a bound:
 
@@ -54,6 +54,8 @@ def keep_if[T](x: T, pred: fn(T) -> bool) -> option[T]:
 The fix is to lend the value (`pred: fn(&T) -> bool`) or to require `T: copy`.
 
 An array fill `[v; n]` puts the same value in every element, so `v` must be `copy`.
+
+A `string` is lent as a `str` wherever a `str` is expected. The `str` borrows the `string` like any other loan: the `string` cannot be moved or dropped while the `str` is in use. When the `string` is not a place (an interpolation, a call result), it lives in a temporary that is dropped at the end of the statement, so a `str` made from it cannot be kept longer. Returning a lent `str`, or storing it where it outlives its statement, is an error, and the diagnostic says to keep the `string`. See [Strings](../01-core/07-strings.md).
 
 ## Moving out of places
 
@@ -137,6 +139,7 @@ When a function returns a borrow, the compiler does not know which argument it c
 - **References are addresses.** A `&x`/`&mut x` is the address of the place `x`, for every type, on both backends; a `*r` loads from it. `self` in a method on a heap-represented type is a `&T` (`mut self`: `&mut T`); a scalar `self` is passed by value. The checker still lets a `&T` stand where a `T` is expected for heap-represented types; lowering spells every such borrow and deref out (`hir::make_references_explicit`, `src/hir/reference_check.cpp`), and the driver rejects any it missed (`find_implicit_references`) rather than run it.
 - Borrows are compared by field path: a loan is rooted at the deepest field of the place it borrows, stopping at a dereference, an element or a variant payload, so `&mut p.a` and `&mut p.b` do not conflict. An element borrow covers the whole collection.
 - **`self` is a reference** in every method. Moving a non-`copy` part out of it, or out of anything reached through a reference, is rejected, in a generic body too, where a type parameter counts as non-`copy` unless a bound says otherwise. Tests: `reject_method_moves_out_of_self.cn`, `reject_generic_method_moves_out_of_self.cn`.
+- **`string` and `str`.** The checker accepts a `string` where a `str` is expected, and the adapter makes the lending a call of `string.as_str` on the string's place. The ownership graph treats `str` as a view whose pointee is `byte`, so a lent `str` is a loan of its `string`. Returning a lent `str` or keeping one past its statement is rejected (`src/semantic/ownership_check_test.cpp`). A `string` is dropped by the same rule as any owner: a local, field, closure, task, generator, moved argument or temporary. Not checked: a `static def` body, so a `static def` declared `-> str` that returns a lent `string` is accepted.
 - The source material's `E0013` example is illustrative only — this compiler attaches no numeric error codes to diagnostics.
 - **Copy and move** is implemented. `type_table::is_copy` (`src/semantic/types.cpp`) classifies the built-in `copy` types, and `checked_types::copy_sum_types` the sums whose payloads copy (`checker::value_is_copy`); the checker answers the `copy` concept (`src/std/traits.cn`) from it, and the ownership graph uses it to decide what moves. A type parameter moves unless a `copy` bound (inline or `where`) puts it in `checked_types::copy_type_params`. Tests: `accept_copy_values_reused.cn` and `reject_type_param_reused_after_move.cn` (`src/testdata/semantic_ownership_check_test/`), `report_copy_bound_unsatisfied.cn` (`src/testdata/semantic_check_test/`). A category bound (`T: integer`, `T: numeric`) implies `copy`.
 - **Moving out of places** is implemented in the ownership graph (`src/core/ownership.cpp`). A part of an owning local reached through fields alone is tracked as its own `field_path` local, so a partial move, a use of the whole afterward, and a refill by assignment are all ordinary moves and writes in the "maybe moved" pass. A move the rules forbid is an `invalid_move_event`, reported by `check_ownership`. A raw-pointer read is not a blocked move (ch. 38). Tests: `accept_partial_moves.cn` and `reject_moves_out_of_places.cn` (`src/testdata/semantic_ownership_check_test/`).

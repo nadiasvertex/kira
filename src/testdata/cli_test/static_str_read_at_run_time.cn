@@ -5,7 +5,7 @@ module main
 # escapes and doubled braces must survive re-encoding, one computed by a
 # `static def`, and a `str` field of a struct-valued static.
 
-static def shout(s: str) -> str:
+static def shout(s: str) -> string:
     return s.to_uppercase()
 
 type pair = { label: str, n: int32 }

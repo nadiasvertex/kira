@@ -1,9 +1,9 @@
 module main
 
-def opt(o: option[usize]) -> str:
+def opt(o: option[usize]) -> string:
     let s = match o:
         @some(i) => "{i}"
-        @none => "none"
+        @none => "none".to_string()
     return s
 
 def main() -> int32:

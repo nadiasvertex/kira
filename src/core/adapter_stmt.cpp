@@ -814,6 +814,20 @@ auto body_builder::reified(const semantic::reified_value &value,
   }
   switch (value.kind) {
   case shape::scalar: {
+    // A `string` is built from its text, a `str` literal, by the join
+    // interpolation uses: each read gets a block of its own.
+    if (checked_.types.is_owned_string(type)) {
+      const auto str = checked_.lowering.fmt_types.str_type;
+      auto args = ptr_vec<expr>{};
+      for (const auto &written : {std::string_view(value.leaf.string),
+                                  std::string_view{}}) {
+        auto lit = make_node<literal>(span, str);
+        lit->token = token_kind::string_lit;
+        lit->spelling = encode_string_literal(written);
+        args.push_back(std::move(lit));
+      }
+      return intrinsic_call("rt_str_concat", type, std::move(args), {}, span);
+    }
     auto lit = make_node<literal>(span, type);
     switch (value.leaf.kind) {
     case comptime::value_kind::integer: {

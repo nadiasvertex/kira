@@ -112,7 +112,9 @@ struct local_info {
   /// binds it, rather than a `let`.
   bool by_pattern = false;
   /// A `parameter_storage` local that stands for a capture of the enclosing
-  /// function's value rather than for a parameter: worded so in diagnostics.
+  /// function's value rather than for a parameter, or a `binding` that
+  /// stands for a value a closure owns in its environment: worded so in
+  /// diagnostics.
   bool capture = false;
 };
 

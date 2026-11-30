@@ -962,6 +962,11 @@ auto body_builder::coerce(ptr<expr> value, type_id need)
   }
   const auto have = value->type;
   const auto span = value->span;
+  if (checked_.types.is_str(strip_refs(need)) &&
+      checked_.types.is_owned_string(strip_refs(have))) {
+    CORE_TRY(lent, lent_str_place(place_from_value(std::move(value)), need, span));
+    return coerce(use_of(std::move(lent), span), need);
+  }
   const auto &need_entry = checked_.types.entry(need);
   const auto &have_entry = checked_.types.entry(have);
   if (need_entry.kind == type_kind::ref_kind) {
@@ -2090,6 +2095,39 @@ auto body_builder::receiver_argument(place p, type_id param, source_span span)
   return use_of(std::move(p), span);
 }
 
+auto body_builder::lent_str_place(place p, type_id want, source_span span)
+    -> result<place> {
+  if (!checked_.types.is_str(strip_refs(want))) {
+    return p;
+  }
+  if (!checked_.types.is_owned_string(strip_refs(p.type()))) {
+    return p;
+  }
+  auto owner = std::move(p);
+  while (is_ref(owner.type())) {
+    add_deref(owner);
+  }
+  const auto *as_str = checked_.lowering.fmt_types.string_as_str;
+  if (as_str == nullptr) {
+    return fail("missing record: fmt_types",
+                "a `string` lent as a `str` with no `string.as_str`", span);
+  }
+  CORE_TRY(target, callee_of(semantic::resolved_callee{.decl = as_str,
+                                                       .owner_module = "std.string",
+                                                       .impl_target_type = "string",
+                                                       .receiver = nullptr,
+                                                       .trait_name = {}},
+                             span));
+  const auto params = checked_.types.entry(target.signature).args;
+  if (params.size() != 1) {
+    return fail("missing record: fmt_types",
+                "`string.as_str` does not take one parameter", span);
+  }
+  auto args = ptr_vec<expr>{};
+  args.push_back(receiver_argument(std::move(owner), params[0], span));
+  return temporary(direct_call(std::move(target), std::move(args), span));
+}
+
 auto body_builder::argument(const ast::expr &arg, type_id param,
                             std::optional<semantic::param_passing> passing)
     -> result<ptr<expr>> {
@@ -2128,6 +2166,8 @@ auto body_builder::argument_of(const ast::expr &arg, type_id param,
   CORE_TRY(p, place_of(arg, mode == semantic::param_passing::mut_ref
                                 ? place_access::mutate
                                 : place_access::read));
+  CORE_TRY(lent, lent_str_place(std::move(p), param, arg.span));
+  p = std::move(lent);
   if (is_ref(p.type()) && mode == semantic::param_passing::shared_ref) {
     return coerce(use_of(std::move(p), arg.span), param);
   }
@@ -2339,9 +2379,12 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
     // pointer is then read as the `*T` that view needs.
     const auto &result_entry = checked_.types.entry(type);
     const auto &pointer = checked_.types.entry(args[0]->type);
-    if (result_entry.kind == type_kind::builtin_generic_kind &&
-        result_entry.name == "slice" && pointer.kind == type_kind::ptr_kind &&
-        pointer.is_mut) {
+    const auto shared_view =
+        (result_entry.kind == type_kind::builtin_generic_kind &&
+         result_entry.name == "slice") ||
+        (result_entry.kind == type_kind::builtin_kind &&
+         result_entry.name == "str");
+    if (shared_view && pointer.kind == type_kind::ptr_kind && pointer.is_mut) {
       CORE_TRY(shared, coerce(std::move(args[0]),
                               checked_.types.ptr_to(pointer.result, false)));
       args[0] = std::move(shared);
@@ -2471,10 +2514,11 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
                   "a method call to a callee with no parameters", call.span);
     }
     const auto &first = checked_.types.entry(params[0]);
-    CORE_TRY(p, receiver_place(*receiver_ast,
-                               first.kind == type_kind::ref_kind && first.is_mut
-                                   ? place_access::mutate
-                                   : place_access::read));
+    CORE_TRY(owner, receiver_place(*receiver_ast,
+                                   first.kind == type_kind::ref_kind && first.is_mut
+                                       ? place_access::mutate
+                                       : place_access::read));
+    CORE_TRY(p, lent_str_place(std::move(owner), params[0], receiver_ast->span));
     args.push_back(receiver_argument(std::move(p), params[0], receiver_ast->span));
     args.back()->origin = receiver_ast;
     offset = 1;

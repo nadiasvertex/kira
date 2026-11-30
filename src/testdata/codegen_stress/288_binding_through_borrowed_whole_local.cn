@@ -1,0 +1,36 @@
+module codegen_stress.binding_through_borrowed_whole_local
+
+# expect: 2128
+# max-live-blocks: 0
+
+# `match &keep` on a whole local, and `if let` the same way: the binding
+# names the payload in place and never owns it, so `keep` drops it once at
+# the end. A binding that moved the payload out would leave `keep` owing a
+# drop on only one path. Program 201 covers a borrowed field.
+
+type failure = { pub name: string, pub code: int64 }
+
+def count(xs: &list[option[failure]]) -> int64:
+    var total: int64 = 0
+    for x in xs.iter():
+        total = total + match x:
+            @some(f) => f.code + f.name.len() as int64
+            @none => 1000
+    return total
+
+def main() -> int64:
+    let keep: option[list[int64]] = @some([1, 2, 3])
+    let n = match &keep:
+        @some(f) => f.len() as int64
+        @none => 0
+    let named: option[failure] = @some(failure { name: "x{n}", code: 100 })
+    var m: int64 = 0
+    if let @some(f) = &named:
+        m = f.code + f.name.len() as int64
+    let gone: option[failure] = @none
+    let k = match &gone:
+        @some(f) => f.code
+        @none => 1000
+    let xs: list[option[failure]] = [@some(failure { name: "abc".to_string(), code: 20 }), @none]
+    # 3 + 102 + 1000 + 1023
+    return n + m + k + count(&xs)

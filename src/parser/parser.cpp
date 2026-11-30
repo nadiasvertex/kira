@@ -442,6 +442,7 @@ auto parser::body_to_stmt_list(body_result body)
     -> std::vector<ast::ptr<ast::node>> {
   if (body.inline_expr) {
     auto stmt = ast::make<ast::expr_stmt>();
+    stmt->span = body.inline_expr->span;
     stmt->expr = std::move(body.inline_expr);
 
     std::vector<ast::ptr<ast::node>> stmts;
@@ -4629,6 +4630,7 @@ auto parser::parse_trailing_if_expr(ast::ptr<ast::expr> then_expr)
   branch.span = then_expr->span;
   {
     auto stmt = ast::make<ast::expr_stmt>();
+    stmt->span = then_expr->span;
     stmt->expr = std::move(then_expr);
     branch.body.push_back(std::move(stmt));
   }
@@ -4652,6 +4654,7 @@ auto parser::parse_trailing_if_expr(ast::ptr<ast::expr> then_expr)
 
   {
     auto stmt = ast::make<ast::expr_stmt>();
+    stmt->span = else_expr->span;
     stmt->expr = std::move(else_expr);
     iexpr->else_body.push_back(std::move(stmt));
   }
@@ -5210,6 +5213,9 @@ auto parser::parse_if_expr() -> ast::ptr<ast::if_expr> {
     std::vector<ast::ptr<ast::node>> body;
     if (expr) {
       auto stmt = ast::make<ast::expr_stmt>();
+      // The statement spans its expression, so a diagnostic about the
+      // branch's value points at it.
+      stmt->span = expr->span;
       stmt->expr = std::move(expr);
       body.push_back(std::move(stmt));
     }

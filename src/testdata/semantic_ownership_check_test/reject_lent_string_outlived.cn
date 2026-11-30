@@ -1,0 +1,13 @@
+module main
+
+# A `string` made for one statement lends a `str` only until the statement
+# ends (ch. 7). Returning that `str`, or keeping it in a `str` binding, is
+# rejected with help that says to keep the `string` itself.
+
+def label(n: int64) -> str:
+    return "n = {n}"
+
+def main() -> int32:
+    let s: str = "{label(3)}!"
+    println(s)
+    return 0

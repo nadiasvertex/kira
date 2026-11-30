@@ -1,0 +1,8 @@
+module main
+
+def main() -> int32:
+    let keep: option[list[int32]] = @some([1])
+    let n = match &keep:
+        @some(f) => 1
+        @none => 0
+    return n

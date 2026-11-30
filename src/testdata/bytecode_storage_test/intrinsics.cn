@@ -43,10 +43,10 @@ def read_bytes(fd: int64, buf: slice_mut[byte]) -> result[usize, io_errno]:
 def would_block() -> int32:
     return rt_errno_would_block()
 
-def reverse(s: str) -> str:
+def reverse(s: str) -> string:
     return rt_str_reverse(s)
 
-def concat(a: str, b: str) -> str:
+def concat(a: str, b: str) -> string:
     return rt_str_concat(a, b)
 
 def find(haystack: str, needle: str, from: usize) -> find_result:
@@ -67,26 +67,26 @@ def compare(a: str, b: str) -> int32:
 def trim(s: str, mode: uint8) -> str:
     return rt_str_trim(s, mode)
 
-def replace(s: str, from: str, to: str) -> str:
+def replace(s: str, from: str, to: str) -> string:
     return rt_str_replace(s, from, to)
 
-def repeat(c: uint32, n: usize) -> str:
+def repeat(c: uint32, n: usize) -> string:
     return rt_str_repeat_char(c, n)
 
 def truncate(s: str, n: usize) -> str:
     return rt_str_truncate_scalars(s, n)
 
-def radix(value: uint64, base: uint8, upper: bool) -> str:
+def radix(value: uint64, base: uint8, upper: bool) -> string:
     return rt_fmt_radix_digits(value, base, upper)
 
-def fixed(value: float64, precision: usize) -> str:
+def fixed(value: float64, precision: usize) -> string:
     return rt_fmt_f64_fixed(value, precision)
 
-def scientific(value: float64, precision: usize, upper: bool) -> str:
+def scientific(value: float64, precision: usize, upper: bool) -> string:
     return rt_fmt_f64_sci(value, precision, upper)
 
-def general(value: float64, precision: usize) -> str:
+def general(value: float64, precision: usize) -> string:
     return rt_fmt_f64_general(value, precision)
 
-def codepoint(c: uint32) -> str:
+def codepoint(c: uint32) -> string:
     return rt_fmt_char_from_codepoint(c)

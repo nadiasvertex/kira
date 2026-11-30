@@ -536,6 +536,7 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
     // still ends up `unit` exactly like before.
     const auto &stmt = ast::cast<const ast::if_stmt>(node);
     auto result = expected_tail;
+    auto from_branch = false;
     for (const auto &branch : stmt.branches) {
       push_scope();
       check_if_branch_header(branch);
@@ -560,7 +561,8 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
                            branch.body.empty() || branch.body.back() == nullptr
                                ? branch.span
                                : branch.body.back()->span,
-                           "`if`");
+                           "`if`", from_branch);
+      from_branch = from_branch || branch_produces_value(branch_type);
     }
     if (!stmt.else_body.empty()) {
       auto refuted = fact_scope(function_.facts_);
@@ -572,7 +574,7 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
                                 stmt.else_body.back() != nullptr
                                     ? stmt.else_body.back()->span
                                     : stmt.span,
-                                "`if`");
+                                "`if`", from_branch);
     } else if (session_.types_.entry(result).name == "never") {
       // No `else`: the untaken path always exists and is implicitly
       // `unit` — an `if` whose only branch(es) purely diverge (`return`/
@@ -759,10 +761,11 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
     defer_static_if(decl);
     if (const auto narrowed = check_narrowed_static_if(decl, expected_tail)) {
       auto joined = join_branch_type(expected_tail, narrowed->first, decl.span,
-                                     "`static if`");
+                                     "`static if`", false);
       if (!decl.else_body.empty()) {
         joined = join_branch_type(joined, narrowed->second, decl.span,
-                                  "`static if`");
+                                  "`static if`",
+                                  branch_produces_value(narrowed->first));
       }
       if (decl.else_body.empty() &&
           session_.types_.entry(joined).name == "never") {
@@ -778,14 +781,14 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
                          decl.if_body.empty() || decl.if_body.back() == nullptr
                              ? decl.span
                              : decl.if_body.back()->span,
-                         "`static if`");
+                         "`static if`", false);
     if (!decl.else_body.empty()) {
       const auto else_type = check_body_nodes(decl.else_body, expected_tail);
       result = join_branch_type(result, else_type,
                                 decl.else_body.back() != nullptr
                                     ? decl.else_body.back()->span
                                     : decl.span,
-                                "`static if`");
+                                "`static if`", branch_produces_value(if_type));
     }
     --function_.in_speculative_static_branch_;
     if (decl.else_body.empty() &&

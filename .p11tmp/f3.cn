@@ -1,0 +1,11 @@
+module f3
+
+def names() -> usize:
+    let k: int32 = 3
+    let s = "p{k}"
+    return s.len()
+
+static let n: usize = names()
+
+def main() -> int32:
+    return int32(n)

@@ -847,6 +847,22 @@ private:
     return std::format("`{}`, which borrows `{}`,", info.name, root);
   }
 
+  /// Whether a value of `type` may hold a closure: what its references and
+  /// views point at includes a callable's environment, or nothing is known
+  /// about it.
+  [[nodiscard]] auto may_hold_closure(type_id type) const -> bool {
+    if (type == k_unknown_type || type == k_error_type ||
+        type >= checked_.ownership.classified_types) {
+      return true;
+    }
+    if (!checked_.ownership.own_borrow_bearing_types.contains(type)) {
+      return false;
+    }
+    const auto found = checked_.ownership.pointee_types.find(type);
+    return found == checked_.ownership.pointee_types.end() ||
+           std::ranges::binary_search(found->second, k_unknown_type);
+  }
+
   [[nodiscard]] static auto is_in_flight(local_role role) -> bool {
     return role == local_role::call_temp || role == local_role::join_temp ||
            role == local_role::subject_temp;
@@ -865,9 +881,15 @@ private:
         return;
       }
       if (loan.origin == loan_origin::capture && loan.implicit &&
-          loan.closure != nullptr) {
+          loan.closure != nullptr &&
+          (role != local_role::binding ||
+           may_hold_closure(cfg_.locals[holder].type))) {
         // The closure outlives what it borrows by the borrow-or-move rule:
-        // it escapes, and moves the value instead (ch. 16).
+        // it escapes, and moves the value instead (ch. 16). A value made
+        // from the closure (a call's `str` result) that cannot hold the
+        // closure itself only outlives the borrow: it is reported below.
+        // Any other holder (a parameter's storage a callee may store into,
+        // the returned value) is taken to hold the closure.
         escaping_.insert(loan.closure);
       }
       if (role == local_role::return_slot) {
@@ -1497,8 +1519,17 @@ private:
     } else {
       d.with_note("the borrow is still in use after the statement ends");
     }
-    d.with_help("store the value in a local with `let` first, and borrow "
-                "the local: a local lives until the end of its block");
+    // A `string` made for one statement and used where a `str` is wanted
+    // lends that `str` only until the statement ends (ch. 7).
+    if (checked_.types.is_owned_string(cfg_.locals[a.local].type)) {
+      d.with_help("this text is a new `string`, lent here as a `str` "
+                  "until the end of the statement. Keep the `string` itself: "
+                  "declare it `string` instead of `str`, or store it in a "
+                  "local with `let` and borrow the local");
+    } else {
+      d.with_help("store the value in a local with `let` first, and borrow "
+                  "the local: a local lives until the end of its block");
+    }
     diag_.emit(d);
   }
 
@@ -1508,6 +1539,35 @@ private:
                               const std::string &root, bool yielded) -> void {
     const auto is_capture = loan.origin == loan_origin::capture;
     const auto *verb = yielded ? "yield" : "return";
+    // A value the closure owns, which its body returns a borrow of.
+    if (!is_capture && cfg_.locals[a.local].capture &&
+        cfg_.locals[a.local].role == local_role::binding) {
+      auto d = diagnostic(
+          diagnostic_level::error,
+          std::format("cannot {} a borrow of `{}`, which the closure owns",
+                      verb, root),
+          file_id_);
+      d.with_label(loan.span,
+                   std::format("`{}` is borrowed here, and the borrow is "
+                               "part of the {} value",
+                               root, yielded ? "yielded" : "returned"));
+      d.with_secondary_label(
+          a.span, std::format("this closure owns `{}`: it is moved into the "
+                              "closure, which is `move` or outlives `{}`'s "
+                              "scope",
+                              root, root));
+      d.with_note("a closure's result can outlive the closure, which drops "
+                  "what it owns when it is dropped, so the result cannot "
+                  "borrow what the closure owns");
+      d.with_help(std::format(
+          "return an owned value instead (a `string` rather than a `str`, a "
+          "copy of the elements rather than a view), or keep `{}` in the "
+          "enclosing function and let the closure borrow it, with the "
+          "closure used only while `{}` is alive",
+          root, root));
+      diag_.emit(d);
+      return;
+    }
     auto d = diagnostic(
         diagnostic_level::error,
         is_capture

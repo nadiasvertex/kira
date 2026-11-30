@@ -4623,7 +4623,7 @@ auto test_deriving_reflects_field_concrete_type() -> void {
              "    static for f in T.fields():\n"
              "        body = expr.interp_concat(body, expr.lit(f.type_name))\n"
              "    return `(impl show for ~(expr.ident(T.name())):\n"
-             "        def show(self) -> str:\n"
+             "        def show(self) -> string:\n"
              "            return ~body)`\n"
              "type wrap[T] = { value: T } deriving show\n"
              "def main() -> int32:\n"

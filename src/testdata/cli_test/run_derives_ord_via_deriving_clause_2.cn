@@ -4,8 +4,8 @@ type over[T] = { value: T } deriving show
 type opt[T] = @none_of | @one_of(T) deriving show, hash
 type buf[n: usize] = { len: usize } deriving show
 impl show for over[int32]:
-    def show(self) -> str:
-        return "hand-written"
+    def show(self) -> string:
+        return "hand-written".to_string()
 def rank(o: ordering) -> int32:
     match o:
         @less => return -1

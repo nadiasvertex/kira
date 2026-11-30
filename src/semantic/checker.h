@@ -316,6 +316,9 @@ public:
   auto resolve_fmt_runtime_types() -> fmt_runtime_types;
 
   auto usize_type() -> type_id;
+  /// The owned `string` of `std.string`, or the builtin `str` when the
+  /// program has no standard library (some unit-test sessions).
+  auto owned_string_type() -> type_id;
 
 private:
   // Not `const`: `resolve_item_splices` (run before `build_method_table`/
@@ -3448,8 +3451,8 @@ private:
   /// `use`. Shared by the type and variant lookups below, which have to agree:
   /// a sum type reachable by name whose variants were not would let
   /// `ordering` be written in a signature and never constructed.
-  static constexpr std::array<std::string_view, 4> k_prelude_reexport_modules =
-      {"prelude", "std.traits", "std.iter", "std.list"};
+  static constexpr std::array<std::string_view, 5> k_prelude_reexport_modules =
+      {"prelude", "std.traits", "std.iter", "std.list", "std.string"};
 
   auto find_prelude_trait(std::string_view name)
       -> std::optional<trait_decl_ref>;
@@ -4297,8 +4300,14 @@ private:
 
   auto check_if_branch_header(const ast::if_branch &branch) -> void;
 
+  /// `current_from_branch` is false while `current` is only the expected
+  /// type, before any branch has produced a value.
   auto join_branch_type(type_id current, type_id found, source_span span,
-                        std::string_view construct) -> type_id;
+                        std::string_view construct,
+                        bool current_from_branch = true) -> type_id;
+  /// Whether a branch typed `found` produced a value for the join, rather
+  /// than jumping away or failing to type.
+  [[nodiscard]] auto branch_produces_value(type_id found) const -> bool;
 
   auto infer_if_expr(const ast::if_expr &expr, type_id expected) -> type_id;
 

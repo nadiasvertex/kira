@@ -7,7 +7,7 @@ module std.test
 #: mismatch with both sides already rendered to `str`.
 pub type test_failure =
     | @message(str)
-    | @mismatch(str, str, str)
+    | @mismatch(string, string, str)
 
 #: Succeeds iff `cond` is `true`; otherwise fails with `message`.
 pub def assert_true(cond: bool, message: str) -> result[unit, test_failure]:
@@ -87,19 +87,23 @@ pub def suite(
     }
 
 #: Renders a `test_failure` for a report line.
-def render_failure(f: test_failure) -> str:
+def render_failure(f: &test_failure) -> string:
     return match f:
-        @message(text) => text
+        @message(text) => text.to_string()
         @mismatch(expected, actual, message) => "{message} (expected: {expected}, actual: {actual})"
 
+#: Prints the report line for `name` failing with `f`; returns false.
+def report_failure(name: str, f: &test_failure) -> bool:
+    println("FAILED {name}: {render_failure(f)}")
+    return false
+
 #: Prints one report line for `name` and returns whether it passed.
-def report(name: str, outcome: result[unit, test_failure]) -> bool:
+def report(name: str, outcome: &result[unit, test_failure]) -> bool:
     match outcome:
-        @ok(_) => println("ok {name}")
-        @err(f) => println("FAILED {name}: {render_failure(f)}")
-    return match outcome:
-        @ok(_) => true
-        @err(_) => false
+        @ok(_) =>:
+            println("ok {name}")
+            return true
+        @err(f) => return report_failure(name, f)
 
 #: Runs every case in `cases` in order (skipping `skip: true` ones), with no
 #: suite-level hooks and no per-suite name in the report. Equivalent to
@@ -119,14 +123,14 @@ pub def run_suites(suites: list[test_suite]) -> int32:
         match &s.before_all:
             @some(hook) =>:
                 let outcome = hook()
+                if report("{s.name}.before_all", &outcome):
+                    passed = passed + 1
+                else:
+                    failed = failed + 1
                 match outcome:
                     @ok(_) => unit
                     @err(f) =>:
                         suite_failure = @some(f)
-                if report("{s.name}.before_all", outcome):
-                    passed = passed + 1
-                else:
-                    failed = failed + 1
             @none => unit
 
         for c in &s.cases:
@@ -134,9 +138,9 @@ pub def run_suites(suites: list[test_suite]) -> int32:
                 println("skip {c.name}")
                 skipped_count = skipped_count + 1
             else:
-                match suite_failure:
+                match &suite_failure:
                     @some(f) =>:
-                        if report(c.name, @err(f)):
+                        if report_failure(c.name, f):
                             passed = passed + 1
                         else:
                             failed = failed + 1
@@ -150,21 +154,21 @@ pub def run_suites(suites: list[test_suite]) -> int32:
                                         case_failure = @some(f)
                             @none => unit
 
-                        match case_failure:
+                        match &case_failure:
                             @some(f) =>:
-                                if report(c.name, @err(f)):
+                                if report_failure(c.name, f):
                                     passed = passed + 1
                                 else:
                                     failed = failed + 1
                             @none =>:
-                                if report(c.name, c.run()):
+                                if report(c.name, &c.run()):
                                     passed = passed + 1
                                 else:
                                     failed = failed + 1
 
                         match &s.after_each:
                             @some(hook) =>:
-                                if report("{c.name}.after_each", hook()):
+                                if report("{c.name}.after_each", &hook()):
                                     passed = passed + 1
                                 else:
                                     failed = failed + 1
@@ -172,7 +176,7 @@ pub def run_suites(suites: list[test_suite]) -> int32:
 
         match &s.after_all:
             @some(hook) =>:
-                if report("{s.name}.after_all", hook()):
+                if report("{s.name}.after_all", &hook()):
                     passed = passed + 1
                 else:
                     failed = failed + 1

@@ -1,0 +1,21 @@
+module codegen_stress.owned_string_branches_lent_as_str
+
+# expect: 3891
+# max-live-blocks: 0
+
+# An `if` whose every branch makes a `string`, written where a `str` is
+# expected, makes one `string`: it is lent as a `str` for the statement and
+# dropped at its end, once, whichever branch ran.
+
+def take(s: str) -> int64:
+    var total: int64 = 0
+    for c in s.as_bytes():
+        total = total + c as int64
+    return total * s.len() as int64
+
+def main() -> int64:
+    var n: int64 = 0
+    for i in 0..3:
+        n = n + take(if i > 0: "q{i}" else: "rr{i}")
+        n = n + take(if i == 0: "a{i}" elif i == 1: "bb{i}" else: "ccc{i}")
+    return n
