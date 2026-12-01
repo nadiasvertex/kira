@@ -453,6 +453,17 @@ auto checker::concurrency_offender(type_id id, bool need_share,
   switch (entry.kind) {
   case type_kind::ptr_kind:
     return concurrency_offense{.type = stripped, .need_share = need_share};
+  case type_kind::type_param_kind: {
+    // A generic body is checked once for every instance, so a type
+    // parameter crosses only when its bound says each of its types may.
+    for (const auto &fact : facts_of(stripped)) {
+      if (const auto shares = concurrency_trait(*fact.trait);
+          shares.has_value() && (*shares || !need_share)) {
+        return std::nullopt;
+      }
+    }
+    return concurrency_offense{.type = stripped, .need_share = need_share};
+  }
   case type_kind::fn_kind:
     // What a function value carries is not in its type. Where the value
     // itself crosses, `carried_by` follows it to its origin; inside another
@@ -529,6 +540,21 @@ auto checker::concurrency_offender(type_id id, bool need_share,
   return std::nullopt;
 }
 
+auto checker::concurrency_trait(const ast::trait_decl &trait)
+    -> std::optional<bool> {
+  const auto *traits = index_.find_module("std.traits");
+  if (traits == nullptr) {
+    return std::nullopt;
+  }
+  for (const auto *name : {"send", "share"}) {
+    if (const auto it = traits->traits.find(name);
+        it != traits->traits.end() && it->second.decl == &trait) {
+      return std::string_view(name) == "share";
+    }
+  }
+  return std::nullopt;
+}
+
 auto checker::require_sendable(type_id type, source_span span,
                                std::string_view what, bool need_share) -> void {
   auto visiting = std::unordered_set<type_id>{};
@@ -540,6 +566,20 @@ auto checker::require_sendable(type_id type, source_span span,
   const auto headline = std::format("`{}` cannot be {} another task",
                                     session_.types_.display(type),
                                     need_share ? "shared with" : "sent to");
+  if (offending.kind == type_kind::type_param_kind) {
+    const auto param = session_.types_.display(offender->type);
+    error_with_help(
+        span, headline, std::string(what),
+        std::format("`{}` is a type parameter, and this body is checked once "
+                    "for every type it may be. Nothing says each of those "
+                    "types may {} another task. Add the bound `{}: {}`, and "
+                    "each caller's type is checked against it.",
+                    param,
+                    offender->need_share ? "be read from more than one"
+                                         : "move to",
+                    param, offender->need_share ? "share" : "send"));
+    return;
+  }
   if (offending.kind != type_kind::ptr_kind) {
     error_with_help(
         span, headline, std::string(what),
@@ -1380,6 +1420,15 @@ auto checker::structural_missing_element(type_id subject,
 /// `impl` (or being a builtin number) if it is concrete.
 auto checker::satisfies_trait(type_id subject, const ast::trait_decl &trait,
                               const std::vector<type_id> &args) -> bool {
+  // `send` and `share` are derived from a type's parts (ch. 18), so a type
+  // satisfies them without an `impl`, and a reference by what it reaches.
+  if (const auto shares = concurrency_trait(trait); shares.has_value()) {
+    if (session_.types_.is_unknown(subject) && !is_rigid_param(subject)) {
+      return true;
+    }
+    auto visiting = std::unordered_set<type_id>{};
+    return !concurrency_offender(subject, *shares, visiting).has_value();
+  }
   // A reference is looked through below, so a `&list[T]` has its list's
   // traits. A `&int32` does not have `int32`'s: it is an address, and a
   // generic body comparing or adding two of them would compute with the

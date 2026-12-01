@@ -18,13 +18,13 @@ pub type sign_mode = @always | @negative_only | @space
 
 #: Specification for how to format a value. Controls alignment, sign, padding, width, and precision.
 pub type format_spec = {
-    fill: char,
-    align: option[align_mode],
-    sign: sign_mode,
-    alternate: bool,
-    zero_pad: bool,
-    width: option[usize],
-    precision: option[usize]
+    pub fill: char,
+    pub align: option[align_mode],
+    pub sign: sign_mode,
+    pub alternate: bool,
+    pub zero_pad: bool,
+    pub width: option[usize],
+    pub precision: option[usize]
 }
 
 

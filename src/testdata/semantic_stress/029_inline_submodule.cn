@@ -8,7 +8,7 @@ module semantic_stress.inline_submodule
 # lowering.
 
 module inner:
-    pub type holder = { cur: int32 }
+    pub type holder = { pub cur: int32 }
 
     pub static limit: int32 = 40
 

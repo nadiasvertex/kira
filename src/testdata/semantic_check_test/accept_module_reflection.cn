@@ -1,6 +1,6 @@
 module sample
 
-pub type point = { x: int32, y: int32 }
+pub type point = { pub x: int32, pub y: int32 }
 type secret = { s: int32 }
 
 pub def area() -> int32:

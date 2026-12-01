@@ -1,5 +1,5 @@
 module shapes
 pub type point = {
-  x: int32,
-  y: int32,
+  pub x: int32,
+  pub y: int32,
 }

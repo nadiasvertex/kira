@@ -19,39 +19,39 @@ pub type os_family = @unix | @windows | @macos | @other(str)
 pub type endianness = @little | @big
 
 pub type platform_info = {
-    system: str,
-    node: option[str],
-    release: option[str],
-    version: option[str],
-    machine_arch: architecture,
-    processor: option[str],
-    endianness: endianness,
-    pointer_width: usize,
-    os_family: os_family,
+    pub system: str,
+    pub node: option[str],
+    pub release: option[str],
+    pub version: option[str],
+    pub machine_arch: architecture,
+    pub processor: option[str],
+    pub endianness: endianness,
+    pub pointer_width: usize,
+    pub os_family: os_family,
 }
 
 pub type cinder_build = {
-    version: str,
-    implementation: str,
-    compiler: str,
-    build_date: str,
+    pub version: str,
+    pub implementation: str,
+    pub compiler: str,
+    pub build_date: str,
 }
 
-pub type libc_version = { name: str, version: str }
+pub type libc_version = { pub name: str, pub version: str }
 
 pub type windows_version = {
-    release: str,
-    version: str,
-    csd_version: str,
-    platform_type: str,
+    pub release: str,
+    pub version: str,
+    pub csd_version: str,
+    pub platform_type: str,
 }
 
 pub type macos_version = {
-    release: str,
-    version: str,
-    dev_stage: str,
-    non_release_version: str,
-    machine_arch: str,
+    pub release: str,
+    pub version: str,
+    pub dev_stage: str,
+    pub non_release_version: str,
+    pub machine_arch: str,
 }
 ```
 
@@ -62,9 +62,9 @@ Every field or parameter that would naturally be called `machine` is named `mach
 ## Intrinsics
 
 ```cinder
-type uname_raw = { sysname: str, nodename: str, release: str, version: str, machine_arch: str }
-type winver_raw = { major: uint32, minor: uint32, build: uint32, platform_id: uint32, csd_version: str }
-type macver_raw = { release: str, version: str, dev_stage: str, non_release_version: str, machine_arch: str }
+type uname_raw = { pub sysname: str, pub nodename: str, pub release: str, pub version: str, pub machine_arch: str }
+type winver_raw = { pub major: uint32, pub minor: uint32, pub build: uint32, pub platform_id: uint32, pub csd_version: str }
+type macver_raw = { pub release: str, pub version: str, pub dev_stage: str, pub non_release_version: str, pub machine_arch: str }
 
 intrinsic def rt_uname() -> result[uname_raw, io_errno]
 intrinsic def rt_libc_version() -> result[libc_version, io_errno]

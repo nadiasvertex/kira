@@ -1,6 +1,6 @@
 module tools
 
-pub type pair = { first: int32, second: int32 }
+pub type pair = { pub first: int32, pub second: int32 }
 
 pub static base: int32 = 3
 

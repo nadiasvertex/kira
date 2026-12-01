@@ -4,4 +4,5 @@ def get[n: usize](v: array[int32, n], i: usize) -> int32:
 def main() -> int32:
     let a: array[int32, 3] = [1, 2, 3]
     let b: array[int32, 5] = [1, 2, 3, 4, 5]
-    return get(a, 0) + get(b, 0) + get(a, 2)
+    let c: array[int32, 3] = [4, 5, 6]
+    return get(a, 0) + get(b, 0) + get(c, 2)

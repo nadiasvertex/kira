@@ -221,6 +221,53 @@ auto test_reports_spawn_raw_pointer() -> void {
                     "rejected");
 }
 
+/// A generic body is checked once, so a type parameter's value crosses to
+/// another task only under a `send` bound, and the bound is checked against
+/// each caller's type (todo item 80). `held` is `share` but not `send`.
+auto test_type_parameter_crosses_a_task_only_when_send() -> void {
+  const auto prefix = std::string(
+      "module app\n"
+      "type held = { p: *mut int32 }\n"
+      "impl share for held:\n"
+      "async def take[H](hh: H) -> int32:\n"
+      "    return 1\n");
+  const auto unbounded = analyze_sources(
+      {{.path = "main.cn",
+        .text = prefix + "async def run[H](hh: H) -> int32:\n"
+                         "    crew c:\n"
+                         "        let _ = c.spawn(take(hh))\n"
+                         "    return 0\n"}});
+  expect_diagnostic(unbounded, "Add the bound `H: send`",
+                    "expected a type parameter spawned without a `send` "
+                    "bound to be rejected");
+  const auto bounded = std::string(
+      "async def run[H: send](hh: H) -> int32:\n"
+      "    crew c:\n"
+      "        let _ = c.spawn(take(hh))\n"
+      "    return 0\n");
+  expect_clean(
+      analyze_sources(
+          {{.path = "main.cn",
+            .text = prefix + bounded +
+                    "async def go(n: int32, s: str) -> int32:\n"
+                    "    let a = await run(n)\n"
+                    "    let b = await run(s)\n"
+                    "    return a + b\n"}}),
+      "expected a `send` bound to admit the spawn, and scalar and `str` "
+      "callers to meet it without an `impl`");
+  const auto refused = analyze_sources(
+      {{.path = "main.cn",
+        .text = prefix + bounded +
+                "async def go(d: held) -> int32:\n"
+                "    return await run(d)\n"}});
+  expect_diagnostic(refused, "send",
+                    "expected a caller passing a non-`send` type to be "
+                    "rejected at the call");
+  expect(refused.error_count == 1,
+         "expected the non-`send` caller to be reported once, got:\n" +
+             refused.diagnostics);
+}
+
 auto test_reports_task_captures_raw_pointer() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_task_captures_raw_pointer.cn");
@@ -4019,7 +4066,9 @@ auto test_async_bound_receiver_carried_by_trait_mode() -> void {
   // An `async` method called through a bound has a callee record naming
   // the trait's method, so the task's carrier reads the receiver's mode from
   // the trait (`mut self` moves with the task, `self` is lent through `&`).
-  // Without the record each task was refused as a hidden carrier.
+  // Without the record each task was refused as a hidden carrier. The bounds
+  // say the moved receiver may cross to another task and the lent one may
+  // be read from several.
   const auto analyzed = analyze_sources({{.path = "async_bound_receiver.cn",
                                           .text = R"(module async_bound_receiver
 
@@ -4027,7 +4076,7 @@ trait worker:
     async def poke(mut self) -> int32
     async def peek(self) -> int32
 
-async def run[S, H](s: S, h: H) -> int32 where S: worker, H: worker:
+async def run[S, H](s: S, h: H) -> int32 where S: worker + send, H: worker + share:
     var a = s
     let b = h
     crew c:
@@ -5919,6 +5968,120 @@ auto env_size(const char *name) -> std::optional<std::size_t> {
   return static_cast<std::size_t>(std::strtoull(value, nullptr, 10));
 }
 
+
+/// A field without `pub` belongs to the module that declares its type
+/// (ch. 12, Visibility). Reading, writing, initializing and matching one
+/// from another module are each rejected; `string`'s length is the case
+/// that matters for memory safety. The declaring module, its inline
+/// submodules and a `pub` field are accepted.
+auto test_rejects_private_field_from_another_module() -> void {
+  const auto lib = source_fixture{
+      .path = "lib.cn",
+      .text = "module lib\n"
+              "pub type holder = { pub shown: int32, hidden: int32 }\n"
+              "pub def make() -> holder:\n"
+              "    return holder { shown: 1, hidden: 2 }\n"
+              "def own(h: holder) -> int32:\n"
+              "    return h.hidden\n"
+              "module inner:\n"
+              "    def peek(h: super.holder) -> int32:\n"
+              "        return h.hidden\n"};
+  const auto expect_one = [&](std::string_view body, std::string_view needle,
+                              std::string_view what) -> void {
+    const auto analyzed = analyze_sources(
+        {lib, source_fixture{.path = "main.cn",
+                             .text = std::format("module app\nuse lib\n"
+                                                 "def main() -> int32:\n{}",
+                                                 body)}});
+    expect_diagnostic(analyzed, needle,
+                      std::format("expected {} to be rejected", what));
+    expect(analyzed.error_count == 1,
+           std::format("expected {} to be reported once, got:\n{}", what,
+                       analyzed.diagnostics));
+  };
+  expect_one("    let h = lib.make()\n    return h.hidden\n",
+             "the field `hidden` of `holder` is private to module `lib`",
+             "a read of a private field");
+  expect_one("    var h = lib.make()\n    h.hidden = 4\n    return h.shown\n",
+             "the field `hidden` of `holder` is private to module `lib`",
+             "a write of a private field");
+  expect_one("    let h = lib.holder { shown: 1, hidden: 2 }\n"
+             "    return h.shown\n",
+             "the field `hidden` of `holder` is private to module `lib`",
+             "a literal that sets a private field");
+  expect_one("    let { shown: a, hidden: b } = lib.make()\n"
+             "    return a + b\n",
+             "the field `hidden` of `holder` is private to module `lib`",
+             "a pattern that reads a private field");
+  expect_one("    var s = \"abc\".to_string()\n    s.len = 1000\n"
+             "    return 0\n",
+             "the field `len` of `string` is private to module `std.string`",
+             "a write of `string`'s length");
+  expect_clean(
+      analyze_sources(
+          {lib, source_fixture{.path = "main.cn",
+                               .text = "module app\nuse lib\n"
+                                       "def main() -> int32:\n"
+                                       "    var h = lib.make()\n"
+                                       "    h.shown = 3\n"
+                                       "    return h.shown\n"}}),
+      "expected a `pub` field, and private fields read by their own module "
+      "and its submodule, to be accepted");
+}
+
+/// A function or `extend` method without `pub` is callable only by its
+/// module and that module's descendants, so a `machine` helper that trusts
+/// its callers (a sort's unchecked swap) cannot be reached from elsewhere.
+/// An `intrinsic def` is shared by its whole root module (`std`).
+auto test_rejects_private_function_from_another_module() -> void {
+  const auto lib = source_fixture{
+      .path = "lib.cn",
+      .text = "module lib\n"
+              "pub type holder = { pub n: int32 }\n"
+              "def hidden() -> int32:\n"
+              "    return 1\n"
+              "pub def shown() -> int32:\n"
+              "    return hidden()\n"
+              "extend holder:\n"
+              "    def secret(self) -> int32:\n"
+              "        return self.n\n"
+              "    pub def open(self) -> int32:\n"
+              "        return self.secret()\n"
+              "module inner:\n"
+              "    def peek() -> int32:\n"
+              "        return super.hidden()\n"};
+  const auto expect_one = [&](std::string_view body, std::string_view needle,
+                              std::string_view what) -> void {
+    const auto analyzed = analyze_sources(
+        {lib, source_fixture{.path = "main.cn",
+                             .text = std::format("module app\nuse lib\n"
+                                                 "def main() -> int32:\n{}",
+                                                 body)}});
+    expect_diagnostic(analyzed, needle,
+                      std::format("expected {} to be rejected", what));
+    expect(analyzed.error_count == 1,
+           std::format("expected {} to be reported once, got:\n{}", what,
+                       analyzed.diagnostics));
+  };
+  expect_one("    return lib.hidden()\n", "`hidden` is private to module `lib`",
+             "a call of a private function");
+  expect_one("    let h = lib.holder { n: 2 }\n    return h.secret()\n",
+             "`secret` is private to module `lib`",
+             "a call of a private `extend` method");
+  expect_one("    let p = std.intrinsics.rt_str_len_scalars(\"ab\")\n    return 0\n",
+             "`rt_str_len_scalars` is private to module `std`",
+             "a call of a standard-library intrinsic");
+  expect_clean(
+      analyze_sources(
+          {lib, source_fixture{.path = "main.cn",
+                               .text = "module app\nuse lib\n"
+                                       "def main() -> int32:\n"
+                                       "    let h = lib.holder { n: 2 }\n"
+                                       "    return lib.shown() + h.open()\n"}}),
+      "expected `pub` functions and methods, and private ones called by "
+      "their own module and its submodule, to be accepted");
+}
+
 auto main() -> int {
   try {
     // New cases must be added to this list; a case that is only defined
@@ -6251,6 +6414,9 @@ auto main() -> int {
       {"test_ufcs_reports_receiver_mismatch", test_ufcs_reports_receiver_mismatch},
       {"test_ufcs_literal_receiver_takes_param_type", test_ufcs_literal_receiver_takes_param_type},
       {"test_ufcs_skips_private_functions_in_other_modules", test_ufcs_skips_private_functions_in_other_modules},
+      {"test_rejects_private_field_from_another_module", test_rejects_private_field_from_another_module},
+      {"test_rejects_private_function_from_another_module", test_rejects_private_function_from_another_module},
+      {"test_type_parameter_crosses_a_task_only_when_send", test_type_parameter_crosses_a_task_only_when_send},
       {"test_nested_def_resolves_as_a_value", test_nested_def_resolves_as_a_value},
       {"test_generic_struct_literal_explicit_type_args_drive_field_types", test_generic_struct_literal_explicit_type_args_drive_field_types},
       {"test_generic_struct_literal_explicit_type_args_accepted", test_generic_struct_literal_explicit_type_args_accepted},
@@ -6276,8 +6442,13 @@ auto main() -> int {
       std::ofstream{status};
     }
 
+    // `CHECK_TEST_ONLY=<name>` runs one case, for working on it.
+    const char *only = std::getenv("CHECK_TEST_ONLY");
     std::size_t ran = 0;
     for (std::size_t n = 0; n < cases.size(); ++n) {
+      if (only != nullptr && *only != '\0' && std::string_view(cases[n].name) != only) {
+        continue;
+      }
       if (n % total == index) {
         cases[n].run();
         ++ran;

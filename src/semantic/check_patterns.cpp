@@ -265,7 +265,9 @@ auto checker::check_pattern_node(const ast::pattern &pattern,
       auto field_type = k_unknown_type;
       if (entry.kind == type_kind::struct_kind) {
         if (const auto found = struct_field_type(entry, field.name)) {
-          field_type = *found;
+          field_type = check_field_visible(entry, field.name, field.span)
+                           ? *found
+                           : k_error_type;
         } else {
           error(field.span,
                 std::format("no field `{}` on struct `{}`", field.name,

@@ -8,13 +8,13 @@ module std.result
 
 extend[T, E] result[T, E]:
     ## Whether this holds a success value.
-    def is_ok(self) -> bool:
+    pub def is_ok(self) -> bool:
         return match self:
             @ok(_) => true
             @err(_) => false
 
     ## Whether this holds an error — the exact negation of `is_ok`.
-    def is_err(self) -> bool:
+    pub def is_err(self) -> bool:
         return match self:
             @ok(_) => false
             @err(_) => true

@@ -1579,6 +1579,15 @@ auto checker::check_call(const ast::call_expr &call, const call_callee &found)
   }
   const auto &decl = *callee.decl;
   const auto *owner = callee.owner;
+  // A trait's methods are as visible as the trait; the rest by their own
+  // modifier.
+  if (callee.form != callee_form::bound_member && owner != nullptr &&
+      (callee.method == nullptr || (callee.method->trait_name.empty() &&
+                                    callee.method->from_trait == nullptr))) {
+    check_function_visible(decl, owner->module_name, callee.decl_file,
+                           call.callee != nullptr ? call.callee->span
+                                                  : call.span);
+  }
   const auto first_param = callee.receiver == receiver_use::first_param;
   const auto self_param = callee.receiver == receiver_use::self_param;
   // A bracketed call names its instance's type once it is solved; the

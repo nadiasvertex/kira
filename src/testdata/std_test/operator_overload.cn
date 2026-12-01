@@ -1,6 +1,6 @@
 module main
 
-pub type vec2 = { x: int32, y: int32 }
+pub type vec2 = { pub x: int32, pub y: int32 }
 
 impl add for vec2:
     type output = vec2

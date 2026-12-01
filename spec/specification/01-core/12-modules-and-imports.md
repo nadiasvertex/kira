@@ -47,6 +47,12 @@ file def scratch_helper() -> float64:    # file-private
     ...
 ```
 
+### Function and field visibility
+
+The modifiers apply to calls: a function or an `extend` method without `pub` can be called only from the module that declares it and that module's descendants, and a `file` one only from its file. A trait's methods are as visible as the trait. An `intrinsic def` without `pub` is visible to its root module and every descendant, so the whole standard library shares the runtime intrinsics of `std.intrinsics` and code outside `std` cannot call them; a module that needs one directly declares it with its own `intrinsic def`. This is what keeps a `machine` helper that trusts its caller (a sort's unchecked `swap_elems`) inside the module that calls it correctly.
+
+A struct field takes the same modifiers, and the same default. A field without `pub` can be read, written, set in a struct literal, or named in a pattern only by code in the module that declares its type and that module's descendants; a `file` field only in the declaring file. Elsewhere each of those uses is an error that points at the field's declaration and suggests the type's own functions. This is what lets a type keep invariants its memory safety depends on: code outside `std.string` cannot set a `string`'s length, and code outside `std.list` cannot set a list's length or capacity. A type whose fields are its interface, such as `range[T]` or `field_info`, marks them `pub`.
+
 ## Re-exporting
 
 `use_decl` itself takes an optional leading `visibility`; `pub use` brings a name in from another module and re-exports it as part of the current module's own public surface — a facade gathering names from several places into one import point.
@@ -96,6 +102,7 @@ Because every rule is evaluated against a finite, locally-declared set — the e
 ## Implementation status
 
 - `use`, visibility, and re-exporting are implemented.
+- Function and field visibility are implemented. `checker::check_function_visible` runs in the one call pipeline (`check_call`) for every call that names a declaration. `checker::check_field_visible` covers a field read or write, a struct literal, a struct pattern, and a call through a `fn`-typed field.
 - **Visible Modules** and **Dotted Names** are implemented. The checker alone decides what a dotted name means (`checker::classify_dotted_root`, `src/semantic/check.cpp`) and records value-rooted paths for lowering (`checked_types::value_path_types`); module-rooted ones are validated through `validate_module_reference` (`src/semantic/resolution.cpp`), and both path validation and the checker's own lookups apply the one visibility rule, `root_visible_without_import`. The compile-time evaluator asks the checker through `comptime::evaluator::set_path_resolver`, supplying only whether the root is one of its own frame locals. Rule 2 is `validate_module_name_conflicts`.
 - A read of a module-level `static`, whole or through a field path (rules 3 and 4), is the value of the part it names, at compile time and at run time. A part with a run-time form (a scalar, a `str`, or a struct, sum, tuple, array or `list` of those) is built from its compile-time value at each run-time read. A whole `static` that is not a scalar, a `str` or a struct of those is instead stored once as a global and read from there.
 

@@ -7,6 +7,8 @@
 #include <cstring>
 #include <print>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "src/runtime/arena.h"
 
@@ -52,7 +54,32 @@ std::atomic<uint64_t> all_threads_allocation_count = 0;
 /// See `heap_live_block_count`.
 std::atomic<int64_t> live_blocks = 0;
 
+/// See `heap_quarantine`: how many are alive on this thread, and the blocks
+/// freed while one was.
+thread_local int quarantine_depth = 0;
+thread_local std::vector<void *> quarantined{};
+
+[[nodiscard]] auto quarantining() -> bool { return quarantine_depth > 0; }
+
+/// Frees a system-mode block now.
+auto release(void *ptr) -> void {
+  live_blocks.fetch_sub(1, std::memory_order_relaxed);
+  std::free(ptr);
+}
+
 } // namespace
+
+heap_quarantine::heap_quarantine() { ++quarantine_depth; }
+
+heap_quarantine::~heap_quarantine() {
+  if (--quarantine_depth > 0) {
+    return;
+  }
+  auto held = std::exchange(quarantined, {});
+  for (auto *ptr : held) {
+    release(ptr);
+  }
+}
 
 auto heap_allocation_count() -> uint64_t { return allocation_count; }
 
@@ -123,6 +150,13 @@ extern "C" auto cinder_heap_realloc(void *ptr, uint64_t old_bytes,
     return grown;
   }
 
+  if (cinder::runtime::quarantining()) {
+    // The old block must keep its bytes, so the new one is a copy.
+    void *const moved = cinder_heap_alloc(new_bytes);
+    std::memcpy(moved, ptr, std::min(old_size, new_size));
+    cinder_heap_free(ptr, old_bytes);
+    return moved;
+  }
   void *const grown = std::realloc(ptr, new_size);
   if (grown == nullptr) {
     cinder::runtime::out_of_memory(new_bytes);
@@ -146,8 +180,11 @@ extern "C" void cinder_heap_free(void *ptr, uint64_t bytes) {
       cinder::runtime::allocator_mode::arena) {
     return; // The arena never reclaims; see `allocator_mode`.
   }
-  cinder::runtime::live_blocks.fetch_sub(1, std::memory_order_relaxed);
-  std::free(ptr);
+  if (cinder::runtime::quarantining()) {
+    cinder::runtime::quarantined.push_back(ptr);
+    return;
+  }
+  cinder::runtime::release(ptr);
 }
 
 extern "C" auto cinder_heap_alloc_aligned(uint64_t bytes, uint64_t align)

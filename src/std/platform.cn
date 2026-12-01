@@ -46,40 +46,40 @@ pub type endianness = @little | @big
 
 #: Comprehensive platform information as returned by uname() on Unix systems.
 pub type platform_info = {
-    system: str,
-    node: option[string],
-    release: option[string],
-    version: option[string],
-    machine_arch: architecture,
-    processor: option[string],
-    endianness: endianness,
-    pointer_width: usize,
-    os_family: os_family,
+    pub system: str,
+    pub node: option[string],
+    pub release: option[string],
+    pub version: option[string],
+    pub machine_arch: architecture,
+    pub processor: option[string],
+    pub endianness: endianness,
+    pub pointer_width: usize,
+    pub os_family: os_family,
 }
 
 #: Build information about the Cinder compiler.
 pub type cinder_build = {
-    version: str,
-    implementation: str,
-    compiler: str,
-    build_date: str,
+    pub version: str,
+    pub implementation: str,
+    pub compiler: str,
+    pub build_date: str,
 }
 
 #: Windows version information.
 pub type windows_version = {
-    release: string,
-    version: string,
-    csd_version: string,
-    platform_type: string,
+    pub release: string,
+    pub version: string,
+    pub csd_version: string,
+    pub platform_type: string,
 }
 
 #: macOS version information.
 pub type macos_version = {
-    release: string,
-    version: string,
-    dev_stage: string,
-    non_release_version: string,
-    machine_arch: string,
+    pub release: string,
+    pub version: string,
+    pub dev_stage: string,
+    pub non_release_version: string,
+    pub machine_arch: string,
 }
 
 

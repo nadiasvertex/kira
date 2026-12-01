@@ -18,7 +18,7 @@ module main
 #
 # expect: 7215
 
-pub type pair[A, B] = { a: A, b: B }
+pub type pair[A, B] = { pub a: A, pub b: B }
 
 extend[A: copy, B: copy] pair[A, B]:
     def first(self) -> A:
@@ -27,7 +27,7 @@ extend[A: copy, B: copy] pair[A, B]:
     def second(self) -> B:
         return self.b
 
-pub type cell[T] = { v: T }
+pub type cell[T] = { pub v: T }
 
 # A block over one instantiation rather than over every one. `T` is not in
 # scope here at all; the target is already complete.

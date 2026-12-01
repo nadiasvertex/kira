@@ -21,7 +21,7 @@ module std.list
 
 use std.mem.{alloc, resize, free as mem_free, copy, drop_in_place, drop_range, forget}
 use std.panic.panic
-use std.iter.list_into_iter
+use std.iter.{iterator, double_ended, exact_size}
 
 #: A growable, contiguous sequence of `T`, owning its own heap storage.
 pub type list[T] = {
@@ -270,3 +270,47 @@ impl[T] from_array[T] for list[T]:
 #: exactly one growable-sequence type; this alias exists so callers can
 #: use either name without `list[T]` and `vector[T]` diverging.
 pub type vector[T] = list[T]
+
+# ---------------------------------------------------------------------------
+# Iterating a list by value. The iterator lives here, beside `list`, because
+# it reads and writes the list's fields, which only this module may do.
+# ---------------------------------------------------------------------------
+
+#: An iterator over a list's elements by value.
+pub type list_into_iter[T] = { src: list[T], at: usize, end: usize }
+
+# `next`/`next_back` move each element out of the list with a raw read
+# (ch. 38, Raw memory and ownership): the iterator owns the list, and each
+# element leaves it exactly once, as `at` and `end` pass it.
+impl[T] iterator[T] for list_into_iter[T]:
+    machine def next(mut self) -> option[T]:
+        if self.at >= self.end:
+            return @none
+        let i = self.at
+        self.at = self.at + 1
+        return @some(self.src.as_ptr()[i])
+
+    def size_hint(self) -> usize:
+        return self.end - self.at
+
+# The elements in `at..end` were never yielded, so the iterator drops them;
+# the others already left by raw reads. `src.len` is zeroed first, so the
+# list's own drop, which runs next, frees the storage and nothing else.
+impl[T] drop for list_into_iter[T]:
+    machine def drop(mut self) -> unit:
+        let at = self.at
+        let count = self.end - self.at
+        let data = self.src.as_mut_ptr()
+        drop_range(&mut data[at], count)
+        self.src.len = 0
+
+impl[T] double_ended[T] for list_into_iter[T]:
+    machine def next_back(mut self) -> option[T]:
+        if self.at >= self.end:
+            return @none
+        self.end = self.end - 1
+        return @some(self.src.as_ptr()[self.end])
+
+impl[T] exact_size[T] for list_into_iter[T]:
+    def exact_len(self) -> usize:
+        return self.end - self.at

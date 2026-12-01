@@ -5,7 +5,7 @@ generator def early() -> some iterator[int32]:
   return
   yield 3
 def main() -> int32:
-  let g = early()
+  var g = early()
   var count = 0
   while let @some(x) = g.next():
     count = count + 1

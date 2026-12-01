@@ -2925,7 +2925,7 @@ auto test_arrays_forget_and_owned_receivers() -> void {
   // the caller moves the bag in.
   expect_ops(
       *f, "bag::into_iter",
-      {"move s0.item.@some.0 <- s1.item", "publish s0.item @some", "return"});
+      {"move s0.src <- s1", "return"});
   const auto into_iter = f->function("bag::into_iter");
   expect(into_iter.slots[1].type == f->hir_function("walk").params[0].type,
          "expected the owned receiver to be typed as the bag itself");

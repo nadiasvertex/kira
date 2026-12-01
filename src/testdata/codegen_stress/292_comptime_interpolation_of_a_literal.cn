@@ -1,0 +1,19 @@
+module codegen_stress.comptime_interpolation_of_a_literal
+
+# expect: 8
+
+# A function run at compile time interpolates a loop variable whose literal
+# type is settled only when the function's leaves are defaulted. The segment
+# must be dispatched then, before the function runs; before the fix it was
+# left undispatched and the static failed to fold. "p0p1p2q3" is 8 bytes.
+
+static def label() -> string:
+    var out = "".to_string()
+    for i in 0..3:
+        out = out + "p{i}"
+    return out + "q{3}"
+
+static let name = label()
+
+def main() -> int32:
+    return name.len() as int32

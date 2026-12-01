@@ -1,3 +1,3 @@
 module subprec.inner
 
-pub type holder = { imported: int32 }
+pub type holder = { pub imported: int32 }

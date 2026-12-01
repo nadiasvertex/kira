@@ -247,6 +247,41 @@ auto test_aligned_buffer_is_aligned_zeroed_and_stable_when_moved() -> void {
 
 } // namespace
 
+/// A block freed, or moved by a realloc, inside a `heap_quarantine` keeps its
+/// bytes and stays counted as live until the outermost quarantine ends; then
+/// every held block is released.
+auto test_quarantine_holds_freed_blocks_until_it_ends() -> void {
+  if (cinder::runtime::active_allocator_mode() ==
+      cinder::runtime::allocator_mode::arena) {
+    return; // The arena frees nothing, so there is nothing to hold back.
+  }
+  const auto before = cinder::runtime::heap_live_block_count();
+  auto *freed = static_cast<unsigned char *>(cinder_heap_alloc(16));
+  auto *moved = static_cast<unsigned char *>(cinder_heap_alloc(16));
+  std::memset(freed, 0x5a, 16);
+  std::memset(moved, 0x3c, 16);
+  {
+    const auto outer = cinder::runtime::heap_quarantine{};
+    {
+      const auto inner = cinder::runtime::heap_quarantine{};
+      cinder_heap_free(freed, 16);
+      auto *grown = static_cast<unsigned char *>(cinder_heap_realloc(moved, 16, 4096));
+      expect(grown != moved,
+             "expected a realloc inside a quarantine to move the block");
+      expect(grown[0] == 0x3c && grown[15] == 0x3c,
+             "expected the moved block to keep its prefix");
+      cinder_heap_free(grown, 4096);
+    }
+    expect(freed[0] == 0x5a && freed[15] == 0x5a && moved[0] == 0x3c,
+           "expected blocks freed in a quarantine to keep their bytes");
+    expect(cinder::runtime::heap_live_block_count() == before + 3,
+           "expected the three freed blocks to stay live until the outer "
+           "quarantine ends");
+  }
+  expect(cinder::runtime::heap_live_block_count() == before,
+         "expected the outer quarantine's end to release every held block");
+}
+
 auto main() -> int {
   try {
     test_aligned_alloc_honors_each_alignment();
@@ -263,6 +298,7 @@ auto main() -> int {
     test_free_of_null_is_a_no_op();
     test_sub_slot_growth_is_not_a_reallocation();
     test_concurrent_allocation_does_not_overlap();
+    test_quarantine_holds_freed_blocks_until_it_ends();
   } catch (const std::exception &e) {
     cinder::testing::fail(e.what());
   }

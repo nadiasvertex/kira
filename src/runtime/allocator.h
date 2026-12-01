@@ -53,6 +53,22 @@ enum class allocator_mode : uint8_t {
 /// program never freed. Arena mode never frees, so there it only grows.
 [[nodiscard]] auto heap_live_block_count() -> int64_t;
 
+/// While one of these is alive on a thread, a block that thread frees (or
+/// moves by a `realloc`) is not returned to the C library until the outermost
+/// one ends; it stays allocated and keeps its bytes. The compiler runs
+/// compile-time code inside one, because that code runs before the ownership
+/// check has accepted it: a `static def` that reads a block after freeing it
+/// is rejected later, but its read must not touch memory the compiler's own
+/// process has reused in the meantime. Arena mode never frees, so it has
+/// nothing to hold back.
+class heap_quarantine {
+public:
+  heap_quarantine();
+  ~heap_quarantine();
+  heap_quarantine(const heap_quarantine &) = delete;
+  auto operator=(const heap_quarantine &) -> heap_quarantine & = delete;
+};
+
 } // namespace cinder::runtime
 
 /// C-ABI heap entry points. Both backends bottom out here: the bytecode VM

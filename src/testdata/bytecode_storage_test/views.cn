@@ -1,5 +1,8 @@
 module sample
-use std.intrinsics.{rt_alloc, rt_free}
+# The runtime's raw allocator, declared here: `std.intrinsics` keeps its
+# intrinsics to the standard library.
+intrinsic def rt_alloc(bytes: usize) -> *mut byte
+intrinsic def rt_free(p: *mut byte, bytes: usize) -> unit
 
 # A `str` or `slice` is a `{len, data}` descriptor. `len()` reads the length
 # word, `as_ptr()` the data word, and `slice_from_raw_parts` writes both.

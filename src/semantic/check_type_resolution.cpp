@@ -435,6 +435,116 @@ auto checker::struct_field_type(const type_entry &instance,
   return std::nullopt;
 }
 
+auto checker::struct_field_decl(const type_entry &instance,
+                                std::string_view name)
+    -> const ast::struct_field * {
+  const auto *fields = struct_fields_of(instance);
+  if (fields == nullptr) {
+    return nullptr;
+  }
+  for (const auto &field : *fields) {
+    if (field.name == name) {
+      return &field;
+    }
+  }
+  return nullptr;
+}
+
+/// Whether the code being checked may name what `module_name` declares
+/// without `pub`: it is in that module or a descendant. A functor
+/// instance's body is in two modules at once, the instance (whose own
+/// declarations it uses) and the module that wrote the functor.
+auto checker::sees_privates_of(std::string_view module_name) const -> bool {
+  return is_same_or_descendant_module(file_.module_name_, module_name) ||
+         is_same_or_descendant_module(visibility_module(), module_name);
+}
+
+auto checker::check_field_visible(const type_entry &instance,
+                                  std::string_view name, source_span span)
+    -> bool {
+  const auto *field = struct_field_decl(instance, name);
+  if (field == nullptr || field->visibility == ast::visibility::pub ||
+      instance.decl == nullptr) {
+    return true;
+  }
+  auto visible = false;
+  if (field->visibility == ast::visibility::file) {
+    const auto here = file_.file_id_;
+    const auto in_declaring_file = enter_declaring_file(instance);
+    visible = file_.file_id_ == here;
+  } else {
+    visible = sees_privates_of(instance.module_name);
+  }
+  if (visible) {
+    return true;
+  }
+  auto diag = diagnostic(
+      diagnostic_level::error,
+      std::format("the field `{}` of `{}` is private to {}", name,
+                  instance.name,
+                  field->visibility == ast::visibility::file
+                      ? std::string("the file that declares it")
+                      : std::format("module `{}`", instance.module_name)),
+      file_.file_id_);
+  diag.with_label(span, "this field is not `pub`");
+  diag.with_note(
+      "a field without `pub` can be read and written only by the module that "
+      "declares its type, so that code elsewhere cannot break what the "
+      "type's own functions keep true about it");
+  diag.with_help(std::format("use the functions `{}` provides, or mark the "
+                             "field `pub` in its declaration",
+                             instance.name));
+  emit_diag(diag);
+  mark_error();
+  return false;
+}
+
+auto checker::check_function_visible(const ast::func_decl &decl,
+                                     const std::string &module_name,
+                                     file_id_type decl_file, source_span span)
+    -> bool {
+  if (decl.visibility == ast::visibility::pub) {
+    return true;
+  }
+  // An `intrinsic def` is the runtime substrate its whole library is built
+  // on (`std.mem` over `rt_alloc`, `std.fmt` over `rt_str_concat`), so one
+  // without `pub` is shared by the root module and every descendant: all of
+  // `std`, and nothing outside it.
+  const auto scope =
+      decl.modifiers.is_intrinsic ? module_name.substr(0, module_name.find('.'))
+                        : module_name;
+  const auto visible =
+      decl.visibility == ast::visibility::file
+          ? file_.file_id_ == decl_file
+          : sees_privates_of(scope);
+  if (visible) {
+    return true;
+  }
+  auto diag = diagnostic(
+      diagnostic_level::error,
+      std::format("`{}` is private to {}", decl.name,
+                  decl.visibility == ast::visibility::file
+                      ? std::string("the file that declares it")
+                      : std::format("module `{}`", scope)),
+      file_.file_id_);
+  diag.with_label(span, "this function is not `pub`");
+  diag.with_note(
+      "a function without `pub` can be called only by the module that "
+      "declares it, which may rely on what its callers there promise; a "
+      "`machine` helper's bounds, for example");
+  diag.with_help(
+      decl.modifiers.is_intrinsic
+          ? std::format("call the `{}` function built on it, or declare "
+                        "`intrinsic def {}` in this module",
+                        scope, decl.name)
+          : std::format("call a `pub` function of `{}` instead, or mark "
+                        "`{}` `pub` in its declaration",
+                        module_name, decl.name));
+  emit_diag(diag);
+  mark_error();
+  return false;
+}
+
 /// Returns the variant list of a sum-kind instance, or `nullptr` if
 /// `instance` is not a sum type.
 auto checker::sum_variants_of(const type_entry &instance)

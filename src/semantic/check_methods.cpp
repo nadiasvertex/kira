@@ -2186,6 +2186,9 @@ auto checker::field_access_type(type_id object, std::string_view name,
   switch (entry.kind) {
   case type_kind::struct_kind: {
     if (const auto field_type = struct_field_type(entry, name)) {
+      if (!check_field_visible(entry, name, span)) {
+        return k_error_type;
+      }
       return *field_type;
     }
     if (const auto *method = find_method(entry, name, stripped)) {

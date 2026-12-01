@@ -103,13 +103,13 @@ pub type align_mode = @left | @right | @center
 pub type sign_mode = @always | @negative_only | @space
 
 pub type format_spec = {
-    fill:      char,               # default ' '
-    align:     option[align_mode], # none = type's default (left for str/show/debug, right for numeric)
-    sign:      sign_mode,          # default @negative_only
-    alternate: bool,                # '#' flag
-    zero_pad:  bool,                # '0' flag — see pad_integral
-    width:     option[usize],
-    precision: option[usize],
+    pub fill:      char,               # default ' '
+    pub align:     option[align_mode], # none = type's default (left for str/show/debug, right for numeric)
+    pub sign:      sign_mode,          # default @negative_only
+    pub alternate: bool,                # '#' flag
+    pub zero_pad:  bool,                # '0' flag — see pad_integral
+    pub width:     option[usize],
+    pub precision: option[usize],
 }
 
 pub def pad_str(s: str, spec: format_spec) -> str

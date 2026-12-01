@@ -316,6 +316,7 @@ auto checker::check_struct_literal(const ast::struct_expr &expr,
       }
       continue;
     }
+    check_field_visible(entry, field.name, field.span);
     const auto field_expected = declared->type != nullptr
                                     ? resolve_type(*declared->type, member_ctx)
                                     : k_unknown_type;

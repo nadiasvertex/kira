@@ -5,7 +5,7 @@ generator def counter(limit: int32) -> some iterator[int32]:
     yield n
     n = n + 1
 def sum_via_generator(limit: int32) -> int32:
-  let g = counter(limit)
+  var g = counter(limit)
   var total = 0
   while let @some(x) = g.next():
     total = total + x

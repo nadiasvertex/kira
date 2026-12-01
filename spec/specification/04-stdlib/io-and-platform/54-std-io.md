@@ -132,7 +132,7 @@ Explicitly closes the handle via `rt_close`, sets `self.fd` to the sentinel `raw
 ## Pipes
 
 ```cinder
-pub type pipe_ends = { reader: file_handle, writer: file_handle }
+pub type pipe_ends = { pub reader: file_handle, pub writer: file_handle }
 pub def pipe() -> result[pipe_ends, io_error]
 ```
 
@@ -172,7 +172,7 @@ pub type async_file = { fd: raw_fd, owns: bool }
 
 pub async def open_async(path: str, opts: open_options) -> result[async_file, io_error]
 pub def into_async(f: file_handle) -> result[async_file, io_error]
-pub type async_pipe_ends = { reader: async_file, writer: async_file }
+pub type async_pipe_ends = { pub reader: async_file, pub writer: async_file }
 pub def async_pipe() -> result[async_pipe_ends, io_error]
 ```
 

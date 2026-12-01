@@ -688,6 +688,10 @@ auto checker::find_method_callee(const ast::call_expr &call,
       return *derived;
     }
     if (const auto field_type = struct_field_type(entry, field.field_name)) {
+      if (!check_field_visible(entry, field.field_name, field.span)) {
+        infer_call_args_loosely(call);
+        return k_error_type;
+      }
       const auto &field_entry = session_.types_.entry(*field_type);
       if (field_entry.kind == type_kind::fn_kind) {
         record_expr_type(field, *field_type);

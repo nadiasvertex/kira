@@ -20,6 +20,8 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":testing",
+        "//src/core:adapter",
+        "//src/core:ownership",
         "//src/hir",
         "//src/hir:lower_core",
         "//src/parser",

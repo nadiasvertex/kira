@@ -3,6 +3,7 @@
 
 #include <cstdlib>
 #include <print>
+#include <utility>
 
 // The lowering view: the checker's records for the functions compile-time code
 // runs on the VM, copied out of the session tables as each function is needed.
@@ -1178,6 +1179,26 @@ auto checker::default_leaves_of(const ast::node &root) -> void {
       break;
     }
   }
+  // An interpolated value whose type is a leaf waits for it to settle
+  // (`finish_pending_interp_segments`). The leaves of `root` are settled
+  // now, so its segments are dispatched now, before compile-time code runs.
+  auto waiting = std::vector<pending_interp_segment>{};
+  for (const auto &item : std::exchange(pending_interp_segments_, {})) {
+    if (item.seg->value == nullptr || !nodes.contains(item.seg->value.get())) {
+      waiting.push_back(item);
+      continue;
+    }
+    const auto value_type = strip_refs(settle(item.leaf));
+    if (mentions_type_var(value_type)) {
+      waiting.push_back(item);
+      continue;
+    }
+    if (!session_.types_.is_unknown(value_type)) {
+      finish_interp_segment(*item.seg, value_type);
+    }
+  }
+  pending_interp_segments_.insert(pending_interp_segments_.begin(),
+                                  waiting.begin(), waiting.end());
   file_.file_id_ = saved_file;
   file_.module_ = saved_module;
   function_.current_template_ = saved_template;

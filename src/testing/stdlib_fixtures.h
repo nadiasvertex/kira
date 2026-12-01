@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <format>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -26,6 +27,8 @@
 #include <system_error>
 #include <vector>
 
+#include "src/core/adapter.h"
+#include "src/core/ownership.h"
 #include "src/hir/lower_core.h"
 #include "src/hir/nodes.h"
 #include "src/parser/lexer.h"
@@ -214,9 +217,29 @@ inline auto lower_test_program(std::span<const semantic::parsed_module> parsed,
     names.try_emplace(module.file_id, std::format("file{}", module.file_id));
     last = std::max(last, module.file_id);
   }
-  const auto no_errors = std::vector<bool>(static_cast<size_t>(last) + 1, false);
-  auto lowered =
-      hir::lower_program(parsed, no_errors, checked, std::move(names), options);
+  auto no_errors = std::vector<bool>(static_cast<size_t>(last) + 1, false);
+  auto adapted = core::adapt_program(
+      parsed, no_errors, checked,
+      core::adapt_options{.contract_checks = options.contract_checks});
+  // The ownership check runs as it does in the driver: a fixture it would
+  // reject could otherwise run and read freed memory.
+  auto diag = diagnostic_bag{};
+  static_cast<void>(core::check_ownership(adapted, checked, diag, no_errors,
+                                          std::numeric_limits<unsigned>::max()));
+  for (const auto &found : diag.diagnostics()) {
+    auto module = std::format("file {}", found.file_id);
+    for (const auto &input : parsed) {
+      if (input.file_id == found.file_id && input.ast_file != nullptr) {
+        module = module_name_of(*input.ast_file);
+      }
+    }
+    std::cerr << std::format("ownership check ({}): {}\n", module,
+                             found.message);
+  }
+  expect(diag.error_count() == 0,
+         "expected the test program to pass the ownership check");
+  auto lowered = hir::lower_adapted_program(std::move(adapted), checked,
+                                            std::move(names), options);
   for (const auto &failure : lowered.hir.failures) {
     std::cerr << std::format("module `{}` not lowered: `{}`: {} (at bytes "
                              "{}..{})\n",

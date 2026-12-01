@@ -1,5 +1,8 @@
 module sample
-use std.intrinsics.{rt_alloc, rt_free}
+# The runtime's raw allocator, declared here: `std.intrinsics` keeps its
+# intrinsics to the standard library.
+intrinsic def rt_alloc(bytes: usize) -> *mut byte
+intrinsic def rt_free(p: *mut byte, bytes: usize) -> unit
 
 # Raw memory holding aggregates inline (chapter 38): a slot is `size_of[T]()`
 # bytes, a read gives the reader the value, a write never drops the slot's old

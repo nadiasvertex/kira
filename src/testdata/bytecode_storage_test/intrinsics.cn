@@ -1,11 +1,32 @@
 module sample
 use std.intrinsics.{raw_fd, io_errno, raw_pipe, find_result}
-use std.intrinsics.{rt_stdout, rt_close, rt_flush, rt_pipe, rt_set_nonblocking, rt_write, rt_read}
-use std.intrinsics.{rt_str_concat, rt_str_reverse, rt_str_find, rt_str_rfind, rt_str_len_scalars}
-use std.intrinsics.{rt_str_trim, rt_str_replace, rt_str_repeat_char, rt_str_truncate_scalars}
-use std.intrinsics.{rt_str_eq, rt_str_cmp}
-use std.intrinsics.{rt_fmt_radix_digits, rt_fmt_f64_fixed, rt_fmt_f64_sci, rt_fmt_f64_general}
-use std.intrinsics.{rt_fmt_char_from_codepoint, rt_errno_would_block}
+
+# The runtime intrinsics under test, declared here: `std.intrinsics` keeps
+# its own declarations to the standard library.
+intrinsic def rt_stdout() -> raw_fd
+intrinsic def rt_close(fd: raw_fd) -> result[unit, io_errno]
+intrinsic def rt_flush(fd: raw_fd) -> result[unit, io_errno]
+intrinsic def rt_pipe() -> result[raw_pipe, io_errno]
+intrinsic def rt_set_nonblocking(fd: raw_fd) -> result[unit, io_errno]
+intrinsic def rt_write(fd: raw_fd, buf: &slice[byte]) -> result[usize, io_errno]
+intrinsic def rt_read(fd: raw_fd, buf: &mut slice_mut[byte]) -> result[usize, io_errno]
+intrinsic def rt_str_concat(a: str, b: str) -> string
+intrinsic def rt_str_reverse(s: str) -> string
+intrinsic def rt_str_find(haystack: str, needle: str, from: usize) -> find_result
+intrinsic def rt_str_rfind(haystack: str, needle: str) -> find_result
+intrinsic def rt_str_len_scalars(s: str) -> usize
+intrinsic def rt_str_trim(s: str, mode: uint8) -> str
+intrinsic def rt_str_replace(s: str, from: str, to: str) -> string
+intrinsic def rt_str_repeat_char(c: uint32, n: usize) -> string
+intrinsic def rt_str_truncate_scalars(s: str, n: usize) -> str
+intrinsic def rt_str_eq(a: str, b: str) -> bool
+intrinsic def rt_str_cmp(a: str, b: str) -> int32
+intrinsic def rt_fmt_radix_digits(value: uint64, radix: uint8, uppercase: bool) -> string
+intrinsic def rt_fmt_f64_fixed(value: float64, precision: usize) -> string
+intrinsic def rt_fmt_f64_sci(value: float64, precision: usize, uppercase: bool) -> string
+intrinsic def rt_fmt_f64_general(value: float64, precision: usize) -> string
+intrinsic def rt_fmt_char_from_codepoint(cp: uint32) -> string
+intrinsic def rt_errno_would_block() -> int32
 
 # A result that is returned as it arrives: the runtime writes it where the
 # caller's caller asked for it.

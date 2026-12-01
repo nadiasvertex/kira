@@ -191,7 +191,7 @@ extend file_handle:
             @err(e) => @err(io_error.from(e))
 
 #: The two ends of a pipe: bytes written to `writer` are read from `reader`.
-pub type pipe_ends = { reader: file_handle, writer: file_handle }
+pub type pipe_ends = { pub reader: file_handle, pub writer: file_handle }
 
 #: Makes a pipe whose ends block, for the `reader` and `writer` traits.
 #: Returns:
@@ -348,7 +348,7 @@ pub def into_async(f: file_handle) -> result[async_file, io_error]:
     return wrap_async(f.fd_arg(), owns)
 
 #: The two ends of an asynchronous pipe.
-pub type async_pipe_ends = { reader: async_file, writer: async_file }
+pub type async_pipe_ends = { pub reader: async_file, pub writer: async_file }
 
 #: Makes a pipe whose ends are non-blocking, for `async_reader` and
 #: `async_writer`.

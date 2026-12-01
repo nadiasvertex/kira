@@ -19,13 +19,13 @@ module std.option
 
 extend[T] option[T]:
     ## Whether a value is present.
-    def is_some(self) -> bool:
+    pub def is_some(self) -> bool:
         return match self:
             @some(_) => true
             @none => false
 
     ## Whether no value is present — the exact negation of `is_some`.
-    def is_none(self) -> bool:
+    pub def is_none(self) -> bool:
         return match self:
             @some(_) => false
             @none => true

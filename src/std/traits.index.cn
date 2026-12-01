@@ -36,9 +36,9 @@ module std.traits
 #: empty range is any `start == end`. `a..=b` normalizes to `a..(b + 1)`.
 pub type range[T] = {
     #: First index in the interval.
-    start: T,
+    pub start: T,
     #: One past the last index in the interval.
-    end: T,
+    pub end: T,
 }
 
 #: Reading `self[i]`.

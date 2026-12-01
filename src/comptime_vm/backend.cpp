@@ -9,6 +9,7 @@
 #include "src/bytecode/vm.h"
 #include "src/comptime_vm/values.h"
 #include "src/runtime/aligned_buffer.h"
+#include "src/runtime/allocator.h"
 
 namespace cinder::comptime_vm {
 
@@ -105,6 +106,10 @@ auto vm_backend::run(semantic::comptime_program &program,
                      const compiled_program &compiled, std::string_view name,
                      std::span<const comptime::value> args) const
     -> std::expected<comptime::value, semantic::comptime_failure> {
+  // Compile-time code runs before the ownership check has accepted it, so a
+  // read after a free must find the block's old bytes, not memory this
+  // process has handed to something else.
+  const auto hold = runtime::heap_quarantine{};
   if (args.size() != compiled.param_types.size()) {
     return unsupported(std::format("`{}` takes {} argument(s), but {} were "
                                    "given",

@@ -1662,6 +1662,7 @@ auto checker::check_instance(pending_instance &item) -> void {
 template <typename Body>
 auto checker::with_instance_context(pending_instance item, Body body) -> void {
   const auto saved_module = file_.module_;
+  const auto saved_module_name = file_.module_name_;
   const auto saved_file_id = file_.file_id_;
   auto saved_const_slots = std::move(session_.const_param_slots_);
   auto saved_values = std::move(session_.const_param_values_);
@@ -1678,6 +1679,11 @@ auto checker::with_instance_context(pending_instance item, Body body) -> void {
 
   session_.enclosing_block_type_params_ = item.block_type_params;
   file_.module_ = item.owner;
+  // The name goes with the module: visibility reads it, and an instance
+  // checked after another module's body must not see that module's privates.
+  if (item.owner != nullptr) {
+    file_.module_name_ = item.owner->module_name;
+  }
   if (!session_.types_.is_unknown(item.self_type)) {
     function_.self_type_ = item.self_type;
   }
@@ -1713,6 +1719,7 @@ auto checker::with_instance_context(pending_instance item, Body body) -> void {
   session_.const_param_values_ = std::move(saved_values);
   session_.const_param_slots_ = std::move(saved_const_slots);
   file_.file_id_ = saved_file_id;
+  file_.module_name_ = saved_module_name;
   file_.module_ = saved_module;
 }
 

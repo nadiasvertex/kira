@@ -1599,6 +1599,11 @@ private:
                             std::unordered_set<type_id> &visiting)
       -> std::optional<concurrency_offense>;
 
+  /// For the standard `send` or `share` trait, whether it is `share`; empty
+  /// for any other trait. Both are derived from a type's parts, not only
+  /// from an `impl`.
+  auto concurrency_trait(const ast::trait_decl &trait) -> std::optional<bool>;
+
   /// Checks the body of an `async:` or `on(...)` block, which runs as a task
   /// of its own: runs `check` with the block marked as a task boundary, so
   /// `return`, `?`, `break` and `continue` cannot leave it. Every context
@@ -1975,6 +1980,27 @@ private:
 
   auto struct_field_type(const type_entry &instance, std::string_view name)
       -> std::optional<type_id>;
+
+  /// The declared field `name` of a struct instance, or null.
+  auto struct_field_decl(const type_entry &instance, std::string_view name)
+      -> const ast::struct_field *;
+
+  /// Reports a read, write, literal initializer or pattern of the field
+  /// `name` of `instance` that the code being checked may not name, and
+  /// returns whether it may. A field without `pub` belongs to the module
+  /// that declares its type (and that module's descendants); a `file` field
+  /// to the declaring file. Only that code can break the invariants the
+  /// type's own functions keep, such as `string`'s length and block.
+  auto check_field_visible(const type_entry &instance, std::string_view name,
+                           source_span span) -> bool;
+  auto sees_privates_of(std::string_view module_name) const -> bool;
+  /// Reports a call of `decl`, declared in `module_name` and the file
+  /// `decl_file`, that the code being checked may not name, and returns
+  /// whether it may. The rule is the field rule: `pub` anywhere, `file` in
+  /// its file, otherwise the declaring module and its descendants.
+  auto check_function_visible(const ast::func_decl &decl,
+                              const std::string &module_name,
+                              file_id_type decl_file, source_span span) -> bool;
 
   auto sum_variants_of(const type_entry &instance)
       -> const std::vector<ast::sum_variant> *;

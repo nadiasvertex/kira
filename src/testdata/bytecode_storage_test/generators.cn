@@ -104,8 +104,8 @@ def after_the_end() -> int64:
 
 def stays_finished() -> int64:
     var g = wraps(2)
-    let a = or_else(g.next(), 0 - 1)
-    let b = or_else(g.next(), 0 - 1)
+    var a = or_else(g.next(), 0 - 1)
+    var b = or_else(g.next(), 0 - 1)
     let c = or_else(g.next(), 0 - 1)
     let d = or_else(g.next(), 0 - 2)
     return a * 1000 + b * 100 + (c + 10) * 10 + (d + 10)
@@ -164,8 +164,8 @@ generator def guarded(counter: *mut int64) -> some iterator[int64]:
 machine def guarded_to_end() -> int64:
     var drops: int64 = 0
     var g = guarded(ptr_cast[int64](&mut drops))
-    let a = or_else(g.next(), 0 - 1)
-    let b = or_else(g.next(), 0 - 1)
+    var a = or_else(g.next(), 0 - 1)
+    var b = or_else(g.next(), 0 - 1)
     let c = or_else(g.next(), 0 - 1)
     return drops * 1000 + a * 100 + b * 10 + c + 1
 
@@ -186,7 +186,7 @@ machine def guarded_unstarted_drops() -> int64:
     return drops
 
 machine def unstarted(counter: *mut int64) -> unit:
-    let g = guarded(counter)
+    var g = guarded(counter)
     return
 
 # An item that needs a drop belongs to whoever reads it from `next()`.

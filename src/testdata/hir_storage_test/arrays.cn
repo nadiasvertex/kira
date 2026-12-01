@@ -26,7 +26,7 @@ machine def keep(value: noisy) -> unit:
 
 type bag = { pub item: noisy }
 
-type bag_iter = { pub item: option[noisy] }
+type bag_iter = { pub src: bag }
 
 impl iter[noisy] for bag_iter:
     def next(mut self) -> option[noisy]:
@@ -36,7 +36,7 @@ impl iter[noisy] for bag_iter:
 impl into_iterator[noisy] for bag:
     type iter = bag_iter
     def into_iter(self) -> bag_iter:
-        return bag_iter{item: @some(self.item)}
+        return bag_iter{src: self}
 
 def walk(b: bag) -> unit:
     for n in b:

@@ -1,7 +1,7 @@
 # inference snapshot
-# 3073 interned types
+# 3068 interned types
 
-## node_types (34638)
+## node_types (34633)
 003_collections_lambdas.cn:3:14 [named_type] unit
 003_collections_lambdas.cn:4:9 [binding_pat] list[int32]
 003_collections_lambdas.cn:4:19 [array] list[int32]
@@ -8617,429 +8617,164 @@ std/iter.cn:91:36 [named_type] C
 std/iter.cn:92:12 [field] fn(I) -> C
 std/iter.cn:92:12 [call] C
 std/iter.cn:92:24 [ident] I
-std/iter.cn:123:17 [binding_pat] &list[T]
-std/iter.cn:123:17 [binding_pat] &list[int32]
-std/iter.cn:123:17 [binding_pat] &list[test_case]
-std/iter.cn:123:34 [named_type] list_iter[T]
-std/iter.cn:123:34 [named_type] list_iter[int32]
-std/iter.cn:123:34 [named_type] list_iter[test_case]
-std/iter.cn:124:12 [struct_literal] list_iter[T]
-std/iter.cn:124:12 [struct_literal] list_iter[int32]
-std/iter.cn:124:12 [struct_literal] list_iter[test_case]
-std/iter.cn:124:29 [ident] &list[T]
-std/iter.cn:124:29 [ident] &list[int32]
-std/iter.cn:124:29 [ident] &list[test_case]
-std/iter.cn:124:37 [literal] usize
-std/iter.cn:124:37 [literal] usize
-std/iter.cn:124:37 [literal] usize
-std/iter.cn:124:45 [ident] &list[T]
-std/iter.cn:124:45 [ident] &list[int32]
-std/iter.cn:124:45 [ident] &list[test_case]
-std/iter.cn:124:45 [field] fn(_) -> usize
-std/iter.cn:124:45 [field] fn(_) -> usize
-std/iter.cn:124:45 [field] fn(_) -> usize
-std/iter.cn:124:45 [call] usize
-std/iter.cn:124:45 [call] usize
-std/iter.cn:124:45 [call] usize
-std/iter.cn:132:21 [binding_pat] &mut list[T]
-std/iter.cn:132:42 [named_type] list_iter_mut[T]
-std/iter.cn:133:9 [binding_pat] usize
-std/iter.cn:133:13 [ident] &mut list[T]
-std/iter.cn:133:13 [field] fn(_) -> usize
-std/iter.cn:133:13 [call] usize
-std/iter.cn:134:12 [struct_literal] list_iter_mut[T]
-std/iter.cn:134:33 [ident] &mut list[T]
-std/iter.cn:134:41 [literal] usize
-std/iter.cn:134:49 [ident] usize
-std/iter.cn:141:22 [binding_pat] list[T]
-std/iter.cn:141:38 [named_type] list_into_iter[T]
-std/iter.cn:142:9 [binding_pat] usize
-std/iter.cn:142:13 [ident] list[T]
-std/iter.cn:142:13 [field] fn(_) -> usize
-std/iter.cn:142:13 [call] usize
-std/iter.cn:143:12 [struct_literal] list_into_iter[T]
-std/iter.cn:143:34 [ident] list[T]
-std/iter.cn:143:42 [literal] usize
-std/iter.cn:143:50 [ident] usize
-std/iter.cn:146:14 [binding_pat] &mut list_iter[T]
-std/iter.cn:146:14 [binding_pat] &mut list_iter[int32]
-std/iter.cn:146:14 [binding_pat] &mut list_iter[test_case]
-std/iter.cn:146:27 [named_type] option[&T]
-std/iter.cn:146:27 [named_type] option[&int32]
-std/iter.cn:146:27 [named_type] option[&test_case]
-std/iter.cn:147:12 [module_path] usize
-std/iter.cn:147:12 [module_path] usize
-std/iter.cn:147:12 [module_path] usize
-std/iter.cn:147:12 [binary] bool
-std/iter.cn:147:12 [binary] bool
-std/iter.cn:147:12 [binary] bool
-std/iter.cn:147:23 [module_path] usize
-std/iter.cn:147:23 [module_path] usize
-std/iter.cn:147:23 [module_path] usize
-std/iter.cn:148:20 [ident] option[&T]
-std/iter.cn:148:20 [ident] option[&int32]
-std/iter.cn:148:20 [ident] option[&test_case]
-std/iter.cn:149:13 [binding_pat] usize
-std/iter.cn:149:13 [binding_pat] usize
-std/iter.cn:149:13 [binding_pat] usize
-std/iter.cn:149:17 [module_path] usize
-std/iter.cn:149:17 [module_path] usize
-std/iter.cn:149:17 [module_path] usize
-std/iter.cn:150:9 [module_path] usize
-std/iter.cn:150:9 [module_path] usize
-std/iter.cn:150:9 [module_path] usize
-std/iter.cn:150:19 [module_path] usize
-std/iter.cn:150:19 [module_path] usize
-std/iter.cn:150:19 [module_path] usize
-std/iter.cn:150:19 [binary] usize
-std/iter.cn:150:19 [binary] usize
-std/iter.cn:150:19 [binary] usize
-std/iter.cn:150:29 [literal] usize
-std/iter.cn:150:29 [literal] usize
-std/iter.cn:150:29 [literal] usize
-std/iter.cn:151:16 [call] option[&T]
-std/iter.cn:151:16 [call] option[&int32]
-std/iter.cn:151:16 [call] option[&test_case]
-std/iter.cn:151:22 [unary] &T
-std/iter.cn:151:22 [unary] &int32
-std/iter.cn:151:22 [unary] &test_case
-std/iter.cn:151:23 [ident] &mut list_iter[T]
-std/iter.cn:151:23 [ident] &mut list_iter[int32]
-std/iter.cn:151:23 [ident] &mut list_iter[test_case]
-std/iter.cn:151:23 [field] &list[T]
-std/iter.cn:151:23 [field] &list[int32]
-std/iter.cn:151:23 [field] &list[test_case]
-std/iter.cn:151:23 [index] &T
-std/iter.cn:151:23 [index] &int32
-std/iter.cn:151:23 [index] &test_case
-std/iter.cn:151:32 [ident] usize
-std/iter.cn:151:32 [ident] usize
-std/iter.cn:151:32 [ident] usize
-std/iter.cn:153:19 [binding_pat] &list_iter[T]
-std/iter.cn:153:28 [named_type] usize
-std/iter.cn:154:16 [module_path] usize
-std/iter.cn:154:16 [binary] usize
-std/iter.cn:154:27 [module_path] usize
-std/iter.cn:157:14 [binding_pat] &mut list_iter_mut[T]
-std/iter.cn:157:27 [named_type] option[&mut T]
-std/iter.cn:158:12 [module_path] usize
-std/iter.cn:158:12 [binary] bool
-std/iter.cn:158:23 [module_path] usize
-std/iter.cn:159:20 [ident] option[&mut T]
-std/iter.cn:160:13 [binding_pat] usize
-std/iter.cn:160:17 [module_path] usize
-std/iter.cn:161:9 [module_path] usize
-std/iter.cn:161:19 [module_path] usize
-std/iter.cn:161:19 [binary] usize
-std/iter.cn:161:29 [literal] usize
-std/iter.cn:162:16 [call] option[&mut T]
-std/iter.cn:162:22 [unary] &mut T
-std/iter.cn:162:27 [ident] &mut list_iter_mut[T]
-std/iter.cn:162:27 [field] &mut list[T]
-std/iter.cn:162:27 [index] &mut T
-std/iter.cn:162:36 [ident] usize
-std/iter.cn:164:19 [binding_pat] &list_iter_mut[T]
-std/iter.cn:164:28 [named_type] usize
-std/iter.cn:165:16 [module_path] usize
-std/iter.cn:165:16 [binary] usize
-std/iter.cn:165:27 [module_path] usize
-std/iter.cn:171:22 [binding_pat] &mut list_into_iter[(int64, int32)]
-std/iter.cn:171:22 [binding_pat] &mut list_into_iter[T]
-std/iter.cn:171:22 [binding_pat] &mut list_into_iter[int32]
-std/iter.cn:171:22 [binding_pat] &mut list_into_iter[int64]
-std/iter.cn:171:22 [binding_pat] &mut list_into_iter[money]
-std/iter.cn:171:22 [binding_pat] &mut list_into_iter[test_suite]
-std/iter.cn:171:35 [named_type] option[(int64, int32)]
-std/iter.cn:171:35 [named_type] option[T]
-std/iter.cn:171:35 [named_type] option[int32]
-std/iter.cn:171:35 [named_type] option[int64]
-std/iter.cn:171:35 [named_type] option[money]
-std/iter.cn:171:35 [named_type] option[test_suite]
-std/iter.cn:172:12 [module_path] usize
-std/iter.cn:172:12 [module_path] usize
-std/iter.cn:172:12 [module_path] usize
-std/iter.cn:172:12 [module_path] usize
-std/iter.cn:172:12 [module_path] usize
-std/iter.cn:172:12 [module_path] usize
-std/iter.cn:172:12 [binary] bool
-std/iter.cn:172:12 [binary] bool
-std/iter.cn:172:12 [binary] bool
-std/iter.cn:172:12 [binary] bool
-std/iter.cn:172:12 [binary] bool
-std/iter.cn:172:12 [binary] bool
-std/iter.cn:172:23 [module_path] usize
-std/iter.cn:172:23 [module_path] usize
-std/iter.cn:172:23 [module_path] usize
-std/iter.cn:172:23 [module_path] usize
-std/iter.cn:172:23 [module_path] usize
-std/iter.cn:172:23 [module_path] usize
-std/iter.cn:173:20 [ident] option[(int64, int32)]
-std/iter.cn:173:20 [ident] option[T]
-std/iter.cn:173:20 [ident] option[int32]
-std/iter.cn:173:20 [ident] option[int64]
-std/iter.cn:173:20 [ident] option[money]
-std/iter.cn:173:20 [ident] option[test_suite]
-std/iter.cn:174:13 [binding_pat] usize
-std/iter.cn:174:13 [binding_pat] usize
-std/iter.cn:174:13 [binding_pat] usize
-std/iter.cn:174:13 [binding_pat] usize
-std/iter.cn:174:13 [binding_pat] usize
-std/iter.cn:174:13 [binding_pat] usize
-std/iter.cn:174:17 [module_path] usize
-std/iter.cn:174:17 [module_path] usize
-std/iter.cn:174:17 [module_path] usize
-std/iter.cn:174:17 [module_path] usize
-std/iter.cn:174:17 [module_path] usize
-std/iter.cn:174:17 [module_path] usize
-std/iter.cn:175:9 [module_path] usize
-std/iter.cn:175:9 [module_path] usize
-std/iter.cn:175:9 [module_path] usize
-std/iter.cn:175:9 [module_path] usize
-std/iter.cn:175:9 [module_path] usize
-std/iter.cn:175:9 [module_path] usize
-std/iter.cn:175:19 [module_path] usize
-std/iter.cn:175:19 [module_path] usize
-std/iter.cn:175:19 [module_path] usize
-std/iter.cn:175:19 [module_path] usize
-std/iter.cn:175:19 [module_path] usize
-std/iter.cn:175:19 [module_path] usize
-std/iter.cn:175:19 [binary] usize
-std/iter.cn:175:19 [binary] usize
-std/iter.cn:175:19 [binary] usize
-std/iter.cn:175:19 [binary] usize
-std/iter.cn:175:19 [binary] usize
-std/iter.cn:175:19 [binary] usize
-std/iter.cn:175:29 [literal] usize
-std/iter.cn:175:29 [literal] usize
-std/iter.cn:175:29 [literal] usize
-std/iter.cn:175:29 [literal] usize
-std/iter.cn:175:29 [literal] usize
-std/iter.cn:175:29 [literal] usize
-std/iter.cn:176:16 [call] option[(int64, int32)]
-std/iter.cn:176:16 [call] option[T]
-std/iter.cn:176:16 [call] option[int32]
-std/iter.cn:176:16 [call] option[int64]
-std/iter.cn:176:16 [call] option[money]
-std/iter.cn:176:16 [call] option[test_suite]
-std/iter.cn:176:22 [module_path] list[(int64, int32)]
-std/iter.cn:176:22 [module_path] list[T]
-std/iter.cn:176:22 [module_path] list[int32]
-std/iter.cn:176:22 [module_path] list[int64]
-std/iter.cn:176:22 [module_path] list[money]
-std/iter.cn:176:22 [module_path] list[test_suite]
-std/iter.cn:176:22 [field] fn(_) -> *_
-std/iter.cn:176:22 [field] fn(_) -> *_
-std/iter.cn:176:22 [field] fn(_) -> *_
-std/iter.cn:176:22 [field] fn(_) -> *_
-std/iter.cn:176:22 [field] fn(_) -> *_
-std/iter.cn:176:22 [field] fn(_) -> *_
-std/iter.cn:176:22 [call] *(int64, int32)
-std/iter.cn:176:22 [call] *T
-std/iter.cn:176:22 [call] *int32
-std/iter.cn:176:22 [call] *int64
-std/iter.cn:176:22 [call] *money
-std/iter.cn:176:22 [call] *test_suite
-std/iter.cn:176:22 [index] (int64, int32)
-std/iter.cn:176:22 [index] T
-std/iter.cn:176:22 [index] int32
-std/iter.cn:176:22 [index] int64
-std/iter.cn:176:22 [index] money
-std/iter.cn:176:22 [index] test_suite
-std/iter.cn:176:40 [ident] usize
-std/iter.cn:176:40 [ident] usize
-std/iter.cn:176:40 [ident] usize
-std/iter.cn:176:40 [ident] usize
-std/iter.cn:176:40 [ident] usize
-std/iter.cn:176:40 [ident] usize
-std/iter.cn:178:19 [binding_pat] &list_into_iter[T]
-std/iter.cn:178:28 [named_type] usize
-std/iter.cn:179:16 [module_path] usize
-std/iter.cn:179:16 [binary] usize
-std/iter.cn:179:27 [module_path] usize
-std/iter.cn:185:22 [binding_pat] &mut list_into_iter[(int64, int32)]
-std/iter.cn:185:22 [binding_pat] &mut list_into_iter[T]
-std/iter.cn:185:22 [binding_pat] &mut list_into_iter[int32]
-std/iter.cn:185:22 [binding_pat] &mut list_into_iter[int64]
-std/iter.cn:185:22 [binding_pat] &mut list_into_iter[money]
-std/iter.cn:185:22 [binding_pat] &mut list_into_iter[test_suite]
-std/iter.cn:185:35 [named_type] unit
-std/iter.cn:185:35 [named_type] unit
-std/iter.cn:185:35 [named_type] unit
-std/iter.cn:185:35 [named_type] unit
-std/iter.cn:185:35 [named_type] unit
-std/iter.cn:185:35 [named_type] unit
-std/iter.cn:186:13 [binding_pat] usize
-std/iter.cn:186:13 [binding_pat] usize
-std/iter.cn:186:13 [binding_pat] usize
-std/iter.cn:186:13 [binding_pat] usize
-std/iter.cn:186:13 [binding_pat] usize
-std/iter.cn:186:13 [binding_pat] usize
-std/iter.cn:186:18 [module_path] usize
-std/iter.cn:186:18 [module_path] usize
-std/iter.cn:186:18 [module_path] usize
-std/iter.cn:186:18 [module_path] usize
-std/iter.cn:186:18 [module_path] usize
-std/iter.cn:186:18 [module_path] usize
-std/iter.cn:187:13 [binding_pat] usize
-std/iter.cn:187:13 [binding_pat] usize
-std/iter.cn:187:13 [binding_pat] usize
-std/iter.cn:187:13 [binding_pat] usize
-std/iter.cn:187:13 [binding_pat] usize
-std/iter.cn:187:13 [binding_pat] usize
-std/iter.cn:187:21 [module_path] usize
-std/iter.cn:187:21 [module_path] usize
-std/iter.cn:187:21 [module_path] usize
-std/iter.cn:187:21 [module_path] usize
-std/iter.cn:187:21 [module_path] usize
-std/iter.cn:187:21 [module_path] usize
-std/iter.cn:187:21 [binary] usize
-std/iter.cn:187:21 [binary] usize
-std/iter.cn:187:21 [binary] usize
-std/iter.cn:187:21 [binary] usize
-std/iter.cn:187:21 [binary] usize
-std/iter.cn:187:21 [binary] usize
-std/iter.cn:187:32 [module_path] usize
-std/iter.cn:187:32 [module_path] usize
-std/iter.cn:187:32 [module_path] usize
-std/iter.cn:187:32 [module_path] usize
-std/iter.cn:187:32 [module_path] usize
-std/iter.cn:187:32 [module_path] usize
-std/iter.cn:188:13 [binding_pat] *mut (int64, int32)
-std/iter.cn:188:13 [binding_pat] *mut T
-std/iter.cn:188:13 [binding_pat] *mut int32
-std/iter.cn:188:13 [binding_pat] *mut int64
-std/iter.cn:188:13 [binding_pat] *mut money
-std/iter.cn:188:13 [binding_pat] *mut test_suite
-std/iter.cn:188:20 [module_path] list[(int64, int32)]
-std/iter.cn:188:20 [module_path] list[T]
-std/iter.cn:188:20 [module_path] list[int32]
-std/iter.cn:188:20 [module_path] list[int64]
-std/iter.cn:188:20 [module_path] list[money]
-std/iter.cn:188:20 [module_path] list[test_suite]
-std/iter.cn:188:20 [field] fn(_) -> *mut _
-std/iter.cn:188:20 [field] fn(_) -> *mut _
-std/iter.cn:188:20 [field] fn(_) -> *mut _
-std/iter.cn:188:20 [field] fn(_) -> *mut _
-std/iter.cn:188:20 [field] fn(_) -> *mut _
-std/iter.cn:188:20 [field] fn(_) -> *mut _
-std/iter.cn:188:20 [call] *mut (int64, int32)
-std/iter.cn:188:20 [call] *mut T
-std/iter.cn:188:20 [call] *mut int32
-std/iter.cn:188:20 [call] *mut int64
-std/iter.cn:188:20 [call] *mut money
-std/iter.cn:188:20 [call] *mut test_suite
-std/iter.cn:189:9 [ident] fn(*mut (int64, int32), usize) -> unit
-std/iter.cn:189:9 [ident] fn(*mut T, usize) -> unit
-std/iter.cn:189:9 [ident] fn(*mut int32, usize) -> unit
-std/iter.cn:189:9 [ident] fn(*mut int64, usize) -> unit
-std/iter.cn:189:9 [ident] fn(*mut money, usize) -> unit
-std/iter.cn:189:9 [ident] fn(*mut test_suite, usize) -> unit
-std/iter.cn:189:9 [call] unit
-std/iter.cn:189:9 [call] unit
-std/iter.cn:189:9 [call] unit
-std/iter.cn:189:9 [call] unit
-std/iter.cn:189:9 [call] unit
-std/iter.cn:189:9 [call] unit
-std/iter.cn:189:20 [unary] *mut (int64, int32)
-std/iter.cn:189:20 [unary] *mut T
-std/iter.cn:189:20 [unary] *mut int32
-std/iter.cn:189:20 [unary] *mut int64
-std/iter.cn:189:20 [unary] *mut money
-std/iter.cn:189:20 [unary] *mut test_suite
-std/iter.cn:189:25 [ident] *mut (int64, int32)
-std/iter.cn:189:25 [ident] *mut T
-std/iter.cn:189:25 [ident] *mut int32
-std/iter.cn:189:25 [ident] *mut int64
-std/iter.cn:189:25 [ident] *mut money
-std/iter.cn:189:25 [ident] *mut test_suite
-std/iter.cn:189:25 [index] (int64, int32)
-std/iter.cn:189:25 [index] T
-std/iter.cn:189:25 [index] int32
-std/iter.cn:189:25 [index] int64
-std/iter.cn:189:25 [index] money
-std/iter.cn:189:25 [index] test_suite
-std/iter.cn:189:30 [ident] usize
-std/iter.cn:189:30 [ident] usize
-std/iter.cn:189:30 [ident] usize
-std/iter.cn:189:30 [ident] usize
-std/iter.cn:189:30 [ident] usize
-std/iter.cn:189:30 [ident] usize
-std/iter.cn:189:35 [ident] usize
-std/iter.cn:189:35 [ident] usize
-std/iter.cn:189:35 [ident] usize
-std/iter.cn:189:35 [ident] usize
-std/iter.cn:189:35 [ident] usize
-std/iter.cn:189:35 [ident] usize
-std/iter.cn:190:9 [module_path] usize
-std/iter.cn:190:9 [module_path] usize
-std/iter.cn:190:9 [module_path] usize
-std/iter.cn:190:9 [module_path] usize
-std/iter.cn:190:9 [module_path] usize
-std/iter.cn:190:9 [module_path] usize
-std/iter.cn:190:24 [literal] usize
-std/iter.cn:190:24 [literal] usize
-std/iter.cn:190:24 [literal] usize
-std/iter.cn:190:24 [literal] usize
-std/iter.cn:190:24 [literal] usize
-std/iter.cn:190:24 [literal] usize
-std/iter.cn:193:19 [binding_pat] &mut list_iter[T]
-std/iter.cn:193:32 [named_type] option[&T]
-std/iter.cn:194:12 [module_path] usize
-std/iter.cn:194:12 [binary] bool
-std/iter.cn:194:23 [module_path] usize
-std/iter.cn:195:20 [ident] option[&T]
-std/iter.cn:196:9 [module_path] usize
-std/iter.cn:196:20 [module_path] usize
-std/iter.cn:196:20 [binary] usize
-std/iter.cn:196:31 [literal] usize
-std/iter.cn:197:16 [call] option[&T]
-std/iter.cn:197:22 [unary] &T
-std/iter.cn:197:23 [ident] &mut list_iter[T]
-std/iter.cn:197:23 [field] &list[T]
-std/iter.cn:197:23 [index] &T
-std/iter.cn:197:32 [module_path] usize
-std/iter.cn:200:27 [binding_pat] &mut list_into_iter[T]
-std/iter.cn:200:40 [named_type] option[T]
-std/iter.cn:201:12 [module_path] usize
-std/iter.cn:201:12 [binary] bool
-std/iter.cn:201:23 [module_path] usize
-std/iter.cn:202:20 [ident] option[T]
-std/iter.cn:203:9 [module_path] usize
-std/iter.cn:203:20 [module_path] usize
-std/iter.cn:203:20 [binary] usize
-std/iter.cn:203:31 [literal] usize
-std/iter.cn:204:16 [call] option[T]
-std/iter.cn:204:22 [module_path] list[T]
-std/iter.cn:204:22 [field] fn(_) -> *_
-std/iter.cn:204:22 [call] *T
-std/iter.cn:204:22 [index] T
-std/iter.cn:204:40 [module_path] usize
-std/iter.cn:207:19 [binding_pat] &list_iter[T]
-std/iter.cn:207:28 [named_type] usize
-std/iter.cn:208:16 [module_path] usize
-std/iter.cn:208:16 [binary] usize
-std/iter.cn:208:27 [module_path] usize
-std/iter.cn:211:19 [binding_pat] &list_into_iter[T]
-std/iter.cn:211:28 [named_type] usize
-std/iter.cn:212:16 [module_path] usize
-std/iter.cn:212:16 [binary] usize
-std/iter.cn:212:27 [module_path] usize
-std/iter.cn:216:29 [binding_pat] I
-std/iter.cn:216:39 [named_type] list[T]
-std/iter.cn:217:9 [var_stmt] list[T]
-std/iter.cn:217:19 [array] list[T]
-std/iter.cn:218:9 [var_stmt] I
-std/iter.cn:218:22 [ident] I
-std/iter.cn:219:19 [ctor_pat] option[T]
-std/iter.cn:219:25 [binding_pat] T
-std/iter.cn:219:30 [ident] I
-std/iter.cn:219:30 [field] fn() -> option[T]
-std/iter.cn:219:30 [call] option[T]
-std/iter.cn:220:13 [ident] list[T]
-std/iter.cn:220:13 [field] fn(_, _) -> unit
-std/iter.cn:220:13 [call] unit
-std/iter.cn:220:22 [ident] T
-std/iter.cn:221:16 [ident] list[T]
+std/iter.cn:120:17 [binding_pat] &list[T]
+std/iter.cn:120:17 [binding_pat] &list[int32]
+std/iter.cn:120:17 [binding_pat] &list[test_case]
+std/iter.cn:120:34 [named_type] list_iter[T]
+std/iter.cn:120:34 [named_type] list_iter[int32]
+std/iter.cn:120:34 [named_type] list_iter[test_case]
+std/iter.cn:121:12 [struct_literal] list_iter[T]
+std/iter.cn:121:12 [struct_literal] list_iter[int32]
+std/iter.cn:121:12 [struct_literal] list_iter[test_case]
+std/iter.cn:121:29 [ident] &list[T]
+std/iter.cn:121:29 [ident] &list[int32]
+std/iter.cn:121:29 [ident] &list[test_case]
+std/iter.cn:121:37 [literal] usize
+std/iter.cn:121:37 [literal] usize
+std/iter.cn:121:37 [literal] usize
+std/iter.cn:121:45 [ident] &list[T]
+std/iter.cn:121:45 [ident] &list[int32]
+std/iter.cn:121:45 [ident] &list[test_case]
+std/iter.cn:121:45 [field] fn(_) -> usize
+std/iter.cn:121:45 [field] fn(_) -> usize
+std/iter.cn:121:45 [field] fn(_) -> usize
+std/iter.cn:121:45 [call] usize
+std/iter.cn:121:45 [call] usize
+std/iter.cn:121:45 [call] usize
+std/iter.cn:129:21 [binding_pat] &mut list[T]
+std/iter.cn:129:42 [named_type] list_iter_mut[T]
+std/iter.cn:130:9 [binding_pat] usize
+std/iter.cn:130:13 [ident] &mut list[T]
+std/iter.cn:130:13 [field] fn(_) -> usize
+std/iter.cn:130:13 [call] usize
+std/iter.cn:131:12 [struct_literal] list_iter_mut[T]
+std/iter.cn:131:33 [ident] &mut list[T]
+std/iter.cn:131:41 [literal] usize
+std/iter.cn:131:49 [ident] usize
+std/iter.cn:138:22 [binding_pat] list[T]
+std/iter.cn:138:38 [named_type] list_into_iter[T]
+std/iter.cn:139:12 [ident] list[T]
+std/iter.cn:139:12 [field] fn(_) -> list_into_iter[_]
+std/iter.cn:139:12 [call] list_into_iter[T]
+std/iter.cn:142:14 [binding_pat] &mut list_iter[T]
+std/iter.cn:142:14 [binding_pat] &mut list_iter[int32]
+std/iter.cn:142:14 [binding_pat] &mut list_iter[test_case]
+std/iter.cn:142:27 [named_type] option[&T]
+std/iter.cn:142:27 [named_type] option[&int32]
+std/iter.cn:142:27 [named_type] option[&test_case]
+std/iter.cn:143:12 [module_path] usize
+std/iter.cn:143:12 [module_path] usize
+std/iter.cn:143:12 [module_path] usize
+std/iter.cn:143:12 [binary] bool
+std/iter.cn:143:12 [binary] bool
+std/iter.cn:143:12 [binary] bool
+std/iter.cn:143:23 [module_path] usize
+std/iter.cn:143:23 [module_path] usize
+std/iter.cn:143:23 [module_path] usize
+std/iter.cn:144:20 [ident] option[&T]
+std/iter.cn:144:20 [ident] option[&int32]
+std/iter.cn:144:20 [ident] option[&test_case]
+std/iter.cn:145:13 [binding_pat] usize
+std/iter.cn:145:13 [binding_pat] usize
+std/iter.cn:145:13 [binding_pat] usize
+std/iter.cn:145:17 [module_path] usize
+std/iter.cn:145:17 [module_path] usize
+std/iter.cn:145:17 [module_path] usize
+std/iter.cn:146:9 [module_path] usize
+std/iter.cn:146:9 [module_path] usize
+std/iter.cn:146:9 [module_path] usize
+std/iter.cn:146:19 [module_path] usize
+std/iter.cn:146:19 [module_path] usize
+std/iter.cn:146:19 [module_path] usize
+std/iter.cn:146:19 [binary] usize
+std/iter.cn:146:19 [binary] usize
+std/iter.cn:146:19 [binary] usize
+std/iter.cn:146:29 [literal] usize
+std/iter.cn:146:29 [literal] usize
+std/iter.cn:146:29 [literal] usize
+std/iter.cn:147:16 [call] option[&T]
+std/iter.cn:147:16 [call] option[&int32]
+std/iter.cn:147:16 [call] option[&test_case]
+std/iter.cn:147:22 [unary] &T
+std/iter.cn:147:22 [unary] &int32
+std/iter.cn:147:22 [unary] &test_case
+std/iter.cn:147:23 [ident] &mut list_iter[T]
+std/iter.cn:147:23 [ident] &mut list_iter[int32]
+std/iter.cn:147:23 [ident] &mut list_iter[test_case]
+std/iter.cn:147:23 [field] &list[T]
+std/iter.cn:147:23 [field] &list[int32]
+std/iter.cn:147:23 [field] &list[test_case]
+std/iter.cn:147:23 [index] &T
+std/iter.cn:147:23 [index] &int32
+std/iter.cn:147:23 [index] &test_case
+std/iter.cn:147:32 [ident] usize
+std/iter.cn:147:32 [ident] usize
+std/iter.cn:147:32 [ident] usize
+std/iter.cn:149:19 [binding_pat] &list_iter[T]
+std/iter.cn:149:28 [named_type] usize
+std/iter.cn:150:16 [module_path] usize
+std/iter.cn:150:16 [binary] usize
+std/iter.cn:150:27 [module_path] usize
+std/iter.cn:153:14 [binding_pat] &mut list_iter_mut[T]
+std/iter.cn:153:27 [named_type] option[&mut T]
+std/iter.cn:154:12 [module_path] usize
+std/iter.cn:154:12 [binary] bool
+std/iter.cn:154:23 [module_path] usize
+std/iter.cn:155:20 [ident] option[&mut T]
+std/iter.cn:156:13 [binding_pat] usize
+std/iter.cn:156:17 [module_path] usize
+std/iter.cn:157:9 [module_path] usize
+std/iter.cn:157:19 [module_path] usize
+std/iter.cn:157:19 [binary] usize
+std/iter.cn:157:29 [literal] usize
+std/iter.cn:158:16 [call] option[&mut T]
+std/iter.cn:158:22 [unary] &mut T
+std/iter.cn:158:27 [ident] &mut list_iter_mut[T]
+std/iter.cn:158:27 [field] &mut list[T]
+std/iter.cn:158:27 [index] &mut T
+std/iter.cn:158:36 [ident] usize
+std/iter.cn:160:19 [binding_pat] &list_iter_mut[T]
+std/iter.cn:160:28 [named_type] usize
+std/iter.cn:161:16 [module_path] usize
+std/iter.cn:161:16 [binary] usize
+std/iter.cn:161:27 [module_path] usize
+std/iter.cn:164:19 [binding_pat] &mut list_iter[T]
+std/iter.cn:164:32 [named_type] option[&T]
+std/iter.cn:165:12 [module_path] usize
+std/iter.cn:165:12 [binary] bool
+std/iter.cn:165:23 [module_path] usize
+std/iter.cn:166:20 [ident] option[&T]
+std/iter.cn:167:9 [module_path] usize
+std/iter.cn:167:20 [module_path] usize
+std/iter.cn:167:20 [binary] usize
+std/iter.cn:167:31 [literal] usize
+std/iter.cn:168:16 [call] option[&T]
+std/iter.cn:168:22 [unary] &T
+std/iter.cn:168:23 [ident] &mut list_iter[T]
+std/iter.cn:168:23 [field] &list[T]
+std/iter.cn:168:23 [index] &T
+std/iter.cn:168:32 [module_path] usize
+std/iter.cn:171:19 [binding_pat] &list_iter[T]
+std/iter.cn:171:28 [named_type] usize
+std/iter.cn:172:16 [module_path] usize
+std/iter.cn:172:16 [binary] usize
+std/iter.cn:172:27 [module_path] usize
+std/iter.cn:176:29 [binding_pat] I
+std/iter.cn:176:39 [named_type] list[T]
+std/iter.cn:177:9 [var_stmt] list[T]
+std/iter.cn:177:19 [array] list[T]
+std/iter.cn:178:9 [var_stmt] I
+std/iter.cn:178:22 [ident] I
+std/iter.cn:179:19 [ctor_pat] option[T]
+std/iter.cn:179:25 [binding_pat] T
+std/iter.cn:179:30 [ident] I
+std/iter.cn:179:30 [field] fn() -> option[T]
+std/iter.cn:179:30 [call] option[T]
+std/iter.cn:180:13 [ident] list[T]
+std/iter.cn:180:13 [field] fn(_, _) -> unit
+std/iter.cn:180:13 [call] unit
+std/iter.cn:180:22 [ident] T
+std/iter.cn:181:16 [ident] list[T]
 std/limits.cn:12:34 [named_type] usize
 std/limits.cn:13:12 [match] usize
 std/limits.cn:13:18 [call] str
@@ -11233,6 +10968,266 @@ std/list.cn:266:16 [ident] list[str]
 std/list.cn:266:16 [ident] list[test_suite]
 std/list.cn:266:16 [ident] list[uint32]
 std/list.cn:266:16 [ident] list[usize]
+std/list.cn:286:22 [binding_pat] &mut list_into_iter[(int64, int32)]
+std/list.cn:286:22 [binding_pat] &mut list_into_iter[T]
+std/list.cn:286:22 [binding_pat] &mut list_into_iter[int32]
+std/list.cn:286:22 [binding_pat] &mut list_into_iter[int64]
+std/list.cn:286:22 [binding_pat] &mut list_into_iter[money]
+std/list.cn:286:22 [binding_pat] &mut list_into_iter[test_suite]
+std/list.cn:286:35 [named_type] option[(int64, int32)]
+std/list.cn:286:35 [named_type] option[T]
+std/list.cn:286:35 [named_type] option[int32]
+std/list.cn:286:35 [named_type] option[int64]
+std/list.cn:286:35 [named_type] option[money]
+std/list.cn:286:35 [named_type] option[test_suite]
+std/list.cn:287:12 [module_path] usize
+std/list.cn:287:12 [module_path] usize
+std/list.cn:287:12 [module_path] usize
+std/list.cn:287:12 [module_path] usize
+std/list.cn:287:12 [module_path] usize
+std/list.cn:287:12 [module_path] usize
+std/list.cn:287:12 [binary] bool
+std/list.cn:287:12 [binary] bool
+std/list.cn:287:12 [binary] bool
+std/list.cn:287:12 [binary] bool
+std/list.cn:287:12 [binary] bool
+std/list.cn:287:12 [binary] bool
+std/list.cn:287:23 [module_path] usize
+std/list.cn:287:23 [module_path] usize
+std/list.cn:287:23 [module_path] usize
+std/list.cn:287:23 [module_path] usize
+std/list.cn:287:23 [module_path] usize
+std/list.cn:287:23 [module_path] usize
+std/list.cn:288:20 [ident] option[(int64, int32)]
+std/list.cn:288:20 [ident] option[T]
+std/list.cn:288:20 [ident] option[int32]
+std/list.cn:288:20 [ident] option[int64]
+std/list.cn:288:20 [ident] option[money]
+std/list.cn:288:20 [ident] option[test_suite]
+std/list.cn:289:13 [binding_pat] usize
+std/list.cn:289:13 [binding_pat] usize
+std/list.cn:289:13 [binding_pat] usize
+std/list.cn:289:13 [binding_pat] usize
+std/list.cn:289:13 [binding_pat] usize
+std/list.cn:289:13 [binding_pat] usize
+std/list.cn:289:17 [module_path] usize
+std/list.cn:289:17 [module_path] usize
+std/list.cn:289:17 [module_path] usize
+std/list.cn:289:17 [module_path] usize
+std/list.cn:289:17 [module_path] usize
+std/list.cn:289:17 [module_path] usize
+std/list.cn:290:9 [module_path] usize
+std/list.cn:290:9 [module_path] usize
+std/list.cn:290:9 [module_path] usize
+std/list.cn:290:9 [module_path] usize
+std/list.cn:290:9 [module_path] usize
+std/list.cn:290:9 [module_path] usize
+std/list.cn:290:19 [module_path] usize
+std/list.cn:290:19 [module_path] usize
+std/list.cn:290:19 [module_path] usize
+std/list.cn:290:19 [module_path] usize
+std/list.cn:290:19 [module_path] usize
+std/list.cn:290:19 [module_path] usize
+std/list.cn:290:19 [binary] usize
+std/list.cn:290:19 [binary] usize
+std/list.cn:290:19 [binary] usize
+std/list.cn:290:19 [binary] usize
+std/list.cn:290:19 [binary] usize
+std/list.cn:290:19 [binary] usize
+std/list.cn:290:29 [literal] usize
+std/list.cn:290:29 [literal] usize
+std/list.cn:290:29 [literal] usize
+std/list.cn:290:29 [literal] usize
+std/list.cn:290:29 [literal] usize
+std/list.cn:290:29 [literal] usize
+std/list.cn:291:16 [call] option[(int64, int32)]
+std/list.cn:291:16 [call] option[T]
+std/list.cn:291:16 [call] option[int32]
+std/list.cn:291:16 [call] option[int64]
+std/list.cn:291:16 [call] option[money]
+std/list.cn:291:16 [call] option[test_suite]
+std/list.cn:291:22 [module_path] list[(int64, int32)]
+std/list.cn:291:22 [module_path] list[T]
+std/list.cn:291:22 [module_path] list[int32]
+std/list.cn:291:22 [module_path] list[int64]
+std/list.cn:291:22 [module_path] list[money]
+std/list.cn:291:22 [module_path] list[test_suite]
+std/list.cn:291:22 [field] fn(_) -> *_
+std/list.cn:291:22 [field] fn(_) -> *_
+std/list.cn:291:22 [field] fn(_) -> *_
+std/list.cn:291:22 [field] fn(_) -> *_
+std/list.cn:291:22 [field] fn(_) -> *_
+std/list.cn:291:22 [field] fn(_) -> *_
+std/list.cn:291:22 [call] *(int64, int32)
+std/list.cn:291:22 [call] *T
+std/list.cn:291:22 [call] *int32
+std/list.cn:291:22 [call] *int64
+std/list.cn:291:22 [call] *money
+std/list.cn:291:22 [call] *test_suite
+std/list.cn:291:22 [index] (int64, int32)
+std/list.cn:291:22 [index] T
+std/list.cn:291:22 [index] int32
+std/list.cn:291:22 [index] int64
+std/list.cn:291:22 [index] money
+std/list.cn:291:22 [index] test_suite
+std/list.cn:291:40 [ident] usize
+std/list.cn:291:40 [ident] usize
+std/list.cn:291:40 [ident] usize
+std/list.cn:291:40 [ident] usize
+std/list.cn:291:40 [ident] usize
+std/list.cn:291:40 [ident] usize
+std/list.cn:293:19 [binding_pat] &list_into_iter[T]
+std/list.cn:293:28 [named_type] usize
+std/list.cn:294:16 [module_path] usize
+std/list.cn:294:16 [binary] usize
+std/list.cn:294:27 [module_path] usize
+std/list.cn:300:22 [binding_pat] &mut list_into_iter[(int64, int32)]
+std/list.cn:300:22 [binding_pat] &mut list_into_iter[T]
+std/list.cn:300:22 [binding_pat] &mut list_into_iter[int32]
+std/list.cn:300:22 [binding_pat] &mut list_into_iter[int64]
+std/list.cn:300:22 [binding_pat] &mut list_into_iter[money]
+std/list.cn:300:22 [binding_pat] &mut list_into_iter[test_suite]
+std/list.cn:300:35 [named_type] unit
+std/list.cn:300:35 [named_type] unit
+std/list.cn:300:35 [named_type] unit
+std/list.cn:300:35 [named_type] unit
+std/list.cn:300:35 [named_type] unit
+std/list.cn:300:35 [named_type] unit
+std/list.cn:301:13 [binding_pat] usize
+std/list.cn:301:13 [binding_pat] usize
+std/list.cn:301:13 [binding_pat] usize
+std/list.cn:301:13 [binding_pat] usize
+std/list.cn:301:13 [binding_pat] usize
+std/list.cn:301:13 [binding_pat] usize
+std/list.cn:301:18 [module_path] usize
+std/list.cn:301:18 [module_path] usize
+std/list.cn:301:18 [module_path] usize
+std/list.cn:301:18 [module_path] usize
+std/list.cn:301:18 [module_path] usize
+std/list.cn:301:18 [module_path] usize
+std/list.cn:302:13 [binding_pat] usize
+std/list.cn:302:13 [binding_pat] usize
+std/list.cn:302:13 [binding_pat] usize
+std/list.cn:302:13 [binding_pat] usize
+std/list.cn:302:13 [binding_pat] usize
+std/list.cn:302:13 [binding_pat] usize
+std/list.cn:302:21 [module_path] usize
+std/list.cn:302:21 [module_path] usize
+std/list.cn:302:21 [module_path] usize
+std/list.cn:302:21 [module_path] usize
+std/list.cn:302:21 [module_path] usize
+std/list.cn:302:21 [module_path] usize
+std/list.cn:302:21 [binary] usize
+std/list.cn:302:21 [binary] usize
+std/list.cn:302:21 [binary] usize
+std/list.cn:302:21 [binary] usize
+std/list.cn:302:21 [binary] usize
+std/list.cn:302:21 [binary] usize
+std/list.cn:302:32 [module_path] usize
+std/list.cn:302:32 [module_path] usize
+std/list.cn:302:32 [module_path] usize
+std/list.cn:302:32 [module_path] usize
+std/list.cn:302:32 [module_path] usize
+std/list.cn:302:32 [module_path] usize
+std/list.cn:303:13 [binding_pat] *mut (int64, int32)
+std/list.cn:303:13 [binding_pat] *mut T
+std/list.cn:303:13 [binding_pat] *mut int32
+std/list.cn:303:13 [binding_pat] *mut int64
+std/list.cn:303:13 [binding_pat] *mut money
+std/list.cn:303:13 [binding_pat] *mut test_suite
+std/list.cn:303:20 [module_path] list[(int64, int32)]
+std/list.cn:303:20 [module_path] list[T]
+std/list.cn:303:20 [module_path] list[int32]
+std/list.cn:303:20 [module_path] list[int64]
+std/list.cn:303:20 [module_path] list[money]
+std/list.cn:303:20 [module_path] list[test_suite]
+std/list.cn:303:20 [field] fn(_) -> *mut _
+std/list.cn:303:20 [field] fn(_) -> *mut _
+std/list.cn:303:20 [field] fn(_) -> *mut _
+std/list.cn:303:20 [field] fn(_) -> *mut _
+std/list.cn:303:20 [field] fn(_) -> *mut _
+std/list.cn:303:20 [field] fn(_) -> *mut _
+std/list.cn:303:20 [call] *mut (int64, int32)
+std/list.cn:303:20 [call] *mut T
+std/list.cn:303:20 [call] *mut int32
+std/list.cn:303:20 [call] *mut int64
+std/list.cn:303:20 [call] *mut money
+std/list.cn:303:20 [call] *mut test_suite
+std/list.cn:304:9 [ident] fn(*mut (int64, int32), usize) -> unit
+std/list.cn:304:9 [ident] fn(*mut T, usize) -> unit
+std/list.cn:304:9 [ident] fn(*mut int32, usize) -> unit
+std/list.cn:304:9 [ident] fn(*mut int64, usize) -> unit
+std/list.cn:304:9 [ident] fn(*mut money, usize) -> unit
+std/list.cn:304:9 [ident] fn(*mut test_suite, usize) -> unit
+std/list.cn:304:9 [call] unit
+std/list.cn:304:9 [call] unit
+std/list.cn:304:9 [call] unit
+std/list.cn:304:9 [call] unit
+std/list.cn:304:9 [call] unit
+std/list.cn:304:9 [call] unit
+std/list.cn:304:20 [unary] *mut (int64, int32)
+std/list.cn:304:20 [unary] *mut T
+std/list.cn:304:20 [unary] *mut int32
+std/list.cn:304:20 [unary] *mut int64
+std/list.cn:304:20 [unary] *mut money
+std/list.cn:304:20 [unary] *mut test_suite
+std/list.cn:304:25 [ident] *mut (int64, int32)
+std/list.cn:304:25 [ident] *mut T
+std/list.cn:304:25 [ident] *mut int32
+std/list.cn:304:25 [ident] *mut int64
+std/list.cn:304:25 [ident] *mut money
+std/list.cn:304:25 [ident] *mut test_suite
+std/list.cn:304:25 [index] (int64, int32)
+std/list.cn:304:25 [index] T
+std/list.cn:304:25 [index] int32
+std/list.cn:304:25 [index] int64
+std/list.cn:304:25 [index] money
+std/list.cn:304:25 [index] test_suite
+std/list.cn:304:30 [ident] usize
+std/list.cn:304:30 [ident] usize
+std/list.cn:304:30 [ident] usize
+std/list.cn:304:30 [ident] usize
+std/list.cn:304:30 [ident] usize
+std/list.cn:304:30 [ident] usize
+std/list.cn:304:35 [ident] usize
+std/list.cn:304:35 [ident] usize
+std/list.cn:304:35 [ident] usize
+std/list.cn:304:35 [ident] usize
+std/list.cn:304:35 [ident] usize
+std/list.cn:304:35 [ident] usize
+std/list.cn:305:9 [module_path] usize
+std/list.cn:305:9 [module_path] usize
+std/list.cn:305:9 [module_path] usize
+std/list.cn:305:9 [module_path] usize
+std/list.cn:305:9 [module_path] usize
+std/list.cn:305:9 [module_path] usize
+std/list.cn:305:24 [literal] usize
+std/list.cn:305:24 [literal] usize
+std/list.cn:305:24 [literal] usize
+std/list.cn:305:24 [literal] usize
+std/list.cn:305:24 [literal] usize
+std/list.cn:305:24 [literal] usize
+std/list.cn:308:27 [binding_pat] &mut list_into_iter[T]
+std/list.cn:308:40 [named_type] option[T]
+std/list.cn:309:12 [module_path] usize
+std/list.cn:309:12 [binary] bool
+std/list.cn:309:23 [module_path] usize
+std/list.cn:310:20 [ident] option[T]
+std/list.cn:311:9 [module_path] usize
+std/list.cn:311:20 [module_path] usize
+std/list.cn:311:20 [binary] usize
+std/list.cn:311:31 [literal] usize
+std/list.cn:312:16 [call] option[T]
+std/list.cn:312:22 [module_path] list[T]
+std/list.cn:312:22 [field] fn(_) -> *_
+std/list.cn:312:22 [call] *T
+std/list.cn:312:22 [index] T
+std/list.cn:312:40 [module_path] usize
+std/list.cn:315:19 [binding_pat] &list_into_iter[T]
+std/list.cn:315:28 [named_type] usize
+std/list.cn:316:16 [module_path] usize
+std/list.cn:316:16 [binary] usize
+std/list.cn:316:27 [module_path] usize
 std/mem.cn:29:26 [binding_pat] usize
 std/mem.cn:29:26 [binding_pat] usize
 std/mem.cn:29:26 [binding_pat] usize
@@ -12435,8 +12430,8 @@ std/mem.cn:124:12 [ident] fn(*mut usize, usize) -> usize
 std/mem.cn:124:12 [call] usize
 std/mem.cn:124:32 [ident] *mut usize
 std/mem.cn:124:35 [ident] usize
-std/option.cn:22:17 [binding_pat] &option[T]
-std/option.cn:22:26 [named_type] bool
+std/option.cn:22:21 [binding_pat] &option[T]
+std/option.cn:22:30 [named_type] bool
 std/option.cn:23:16 [match] bool
 std/option.cn:23:22 [ident] &option[T]
 std/option.cn:24:13 [ctor_pat] option[T]
@@ -12444,8 +12439,8 @@ std/option.cn:24:19 [wildcard_pat] T
 std/option.cn:24:25 [literal] bool
 std/option.cn:25:13 [ctor_pat] option[T]
 std/option.cn:25:22 [literal] bool
-std/option.cn:28:17 [binding_pat] &option[T]
-std/option.cn:28:26 [named_type] bool
+std/option.cn:28:21 [binding_pat] &option[T]
+std/option.cn:28:30 [named_type] bool
 std/option.cn:29:16 [match] bool
 std/option.cn:29:22 [ident] &option[T]
 std/option.cn:30:13 [ctor_pat] option[T]
@@ -12460,8 +12455,8 @@ std/panic.cn:23:32 [named_type] never
 std/panic.cn:24:12 [ident] fn(str) -> never
 std/panic.cn:24:12 [call] never
 std/panic.cn:24:21 [ident] str
-std/result.cn:11:15 [binding_pat] &result[T, E]
-std/result.cn:11:24 [named_type] bool
+std/result.cn:11:19 [binding_pat] &result[T, E]
+std/result.cn:11:28 [named_type] bool
 std/result.cn:12:16 [match] bool
 std/result.cn:12:22 [ident] &result[T, E]
 std/result.cn:13:13 [ctor_pat] result[T, E]
@@ -12470,8 +12465,8 @@ std/result.cn:13:23 [literal] bool
 std/result.cn:14:13 [ctor_pat] result[T, E]
 std/result.cn:14:18 [wildcard_pat] E
 std/result.cn:14:24 [literal] bool
-std/result.cn:17:16 [binding_pat] &result[T, E]
-std/result.cn:17:25 [named_type] bool
+std/result.cn:17:20 [binding_pat] &result[T, E]
+std/result.cn:17:29 [named_type] bool
 std/result.cn:18:16 [match] bool
 std/result.cn:18:22 [ident] &result[T, E]
 std/result.cn:19:13 [ctor_pat] result[T, E]
@@ -34643,7 +34638,7 @@ std/unicode_tables.cn:135:3053 [literal] uint32
 
 ## struct_pattern_field_types (0)
 
-## struct_literal_field_types (267)
+## struct_literal_field_types (264)
 ?:467 nanos uint64
 ?:592 nanos uint64
 ?:724 nanos uint64
@@ -34659,40 +34654,40 @@ std/unicode_tables.cn:135:3053 [literal] uint32
 ?:1514 value T
 ?:1556 inner *mut shared_block[T]
 ?:1565 word *mut usize
-?:1670 len usize
-?:1670 len usize
-?:1670 len usize
-?:1670 len usize
-?:1670 len usize
-?:1670 len usize
-?:1670 len usize
-?:1670 len usize
-?:1670 len usize
-?:1670 len usize
-?:1670 len usize
-?:1678 cap usize
-?:1678 cap usize
-?:1678 cap usize
-?:1678 cap usize
-?:1678 cap usize
-?:1678 cap usize
-?:1678 cap usize
-?:1678 cap usize
-?:1678 cap usize
-?:1678 cap usize
-?:1678 cap usize
-?:1686 data *mut (int64, int32)
-?:1686 data *mut (usize, usize)
-?:1686 data *mut T
-?:1686 data *mut field_info
-?:1686 data *mut int32
-?:1686 data *mut int64
-?:1686 data *mut money
-?:1686 data *mut str
-?:1686 data *mut test_suite
-?:1686 data *mut uint32
-?:1686 data *mut usize
+?:1692 len usize
+?:1692 len usize
+?:1692 len usize
+?:1692 len usize
+?:1692 len usize
+?:1692 len usize
+?:1692 len usize
+?:1692 len usize
+?:1692 len usize
+?:1692 len usize
+?:1692 len usize
+?:1700 cap usize
+?:1700 cap usize
+?:1700 cap usize
+?:1700 cap usize
+?:1700 cap usize
+?:1700 cap usize
+?:1700 cap usize
+?:1700 cap usize
+?:1700 cap usize
+?:1700 cap usize
+?:1700 cap usize
 ?:1702 nanos uint64
+?:1708 data *mut (int64, int32)
+?:1708 data *mut (usize, usize)
+?:1708 data *mut T
+?:1708 data *mut field_info
+?:1708 data *mut int32
+?:1708 data *mut int64
+?:1708 data *mut money
+?:1708 data *mut str
+?:1708 data *mut test_suite
+?:1708 data *mut uint32
+?:1708 data *mut usize
 ?:1795 first U
 ?:1795 first int32
 ?:1795 first int64
@@ -34758,41 +34753,41 @@ std/unicode_tables.cn:135:3053 [literal] uint32
 ?:4124 inner I
 ?:4135 f fn(T) -> U
 ?:4343 fd int32
-?:4343 fill char
 ?:4344 first int32
 ?:4354 items list[int32]
-?:4368 align option[align_mode]
+?:4371 fill char
 ?:4379 total int32
 ?:4379 total int32
+?:4396 align option[align_mode]
 ?:4397 state usize
 ?:4407 value T
-?:4420 sign sign_mode
 ?:4425 fd int32
-?:4445 alternate bool
 ?:4448 inner *mut mutex_block[T]
-?:4480 zero_pad bool
-?:4505 width option[usize]
-?:4532 precision option[usize]
+?:4448 sign sign_mode
+?:4473 alternate bool
+?:4508 zero_pad bool
+?:4533 width option[usize]
+?:4560 precision option[usize]
+?:4572 src &list[T]
+?:4572 src &list[int32]
+?:4572 src &list[test_case]
+?:4581 at usize
+?:4581 at usize
+?:4581 at usize
+?:4588 end usize
+?:4588 end usize
+?:4588 end usize
 ?:4664 inner I
 ?:4675 pred fn(&T) -> bool
-?:4685 src &list[T]
-?:4685 src &list[int32]
-?:4685 src &list[test_case]
-?:4694 at usize
-?:4694 at usize
-?:4694 at usize
-?:4701 end usize
-?:4701 end usize
-?:4701 end usize
 ?:4775 inner *mut mutex_block[T]
 ?:4820 cents int64
 ?:4914 v T
 ?:4914 v int32
+?:4931 src &mut list[T]
+?:4940 at usize
+?:4947 end usize
 ?:4982 fd raw_fd
 ?:4990 owns bool
-?:5044 src &mut list[T]
-?:5053 at usize
-?:5060 end usize
 ?:5095 inner *mut mutex_block[T]
 ?:5139 at int32
 ?:5146 end int32
@@ -34800,9 +34795,6 @@ std/unicode_tables.cn:135:3053 [literal] uint32
 ?:5214 owns bool
 ?:5301 at int32
 ?:5308 end int32
-?:5325 src list[T]
-?:5334 at usize
-?:5341 end usize
 ?:5360 at int32
 ?:5367 end int32
 ?:5383 fd raw_fd
@@ -34814,38 +34806,38 @@ std/unicode_tables.cn:135:3053 [literal] uint32
 ?:7339 state usize
 ?:7349 value T
 ?:7391 inner *mut rwlock_block[T]
-?:7478 reader file_handle
-?:7500 fd raw_fd
-?:7513 value int64
-?:7530 owns bool
-?:7556 writer file_handle
-?:7578 fd raw_fd
-?:7591 value int64
-?:7609 owns bool
+?:7486 reader file_handle
+?:7508 fd raw_fd
+?:7521 value int64
+?:7538 owns bool
+?:7564 writer file_handle
+?:7586 fd raw_fd
+?:7599 value int64
+?:7617 owns bool
 ?:7868 inner *mut rwlock_block[T]
 ?:7919 inner *mut rwlock_block[T]
 ?:8302 inner *mut rwlock_block[T]
 ?:8392 inner *mut rwlock_block[T]
-?:10280 src &list[(int64, int32)]
-?:10280 src &list[T]
-?:10280 src &list[int32]
-?:10280 src &list[int64]
-?:10280 src &list[money]
-?:10280 src &list[test_suite]
-?:10291 at usize
-?:10291 at usize
-?:10291 at usize
-?:10291 at usize
-?:10291 at usize
-?:10291 at usize
-?:10298 end usize
-?:10298 end usize
-?:10298 end usize
-?:10298 end usize
-?:10298 end usize
-?:10298 end usize
-?:12115 fd raw_fd
-?:12123 owns bool
+?:10302 src &list[(int64, int32)]
+?:10302 src &list[T]
+?:10302 src &list[int32]
+?:10302 src &list[int64]
+?:10302 src &list[money]
+?:10302 src &list[test_suite]
+?:10313 at usize
+?:10313 at usize
+?:10313 at usize
+?:10313 at usize
+?:10313 at usize
+?:10313 at usize
+?:10320 end usize
+?:10320 end usize
+?:10320 end usize
+?:10320 end usize
+?:10320 end usize
+?:10320 end usize
+?:12123 fd raw_fd
+?:12131 owns bool
 ?:12313 lock usize
 ?:12330 version usize
 ?:12350 closed usize
@@ -34864,15 +34856,15 @@ std/unicode_tables.cn:135:3053 [literal] uint32
 ?:13837 inner I
 ?:13848 pred fn(&T) -> bool
 ?:13860 done bool
-?:13908 value int64
-?:13972 value int64
-?:14038 reader async_file
-?:14049 writer async_file
-?:14261 value int64
+?:13924 value int64
+?:13988 value int64
+?:14054 reader async_file
+?:14065 writer async_file
+?:14277 value int64
 ?:14394 inner I
 ?:14405 pred fn(&T) -> bool
 ?:14417 skipping bool
-?:14528 value int64
+?:14544 value int64
 ?:14904 inner *mut channel_block[T]
 ?:14926 inner I
 ?:14937 step usize
@@ -35542,32 +35534,13 @@ std/io.cn:412:29 [call] (e=arg)
 std/io.cn:417:13 [call] (fd=arg)
 std/io.cn:417:22 [call] ()
 std/iter.cn:92:12 [call] (it=arg)
-std/iter.cn:124:45 [call] ()
-std/iter.cn:124:45 [call] ()
-std/iter.cn:124:45 [call] ()
-std/iter.cn:133:13 [call] ()
-std/iter.cn:142:13 [call] ()
-std/iter.cn:176:22 [call] ()
-std/iter.cn:176:22 [call] ()
-std/iter.cn:176:22 [call] ()
-std/iter.cn:176:22 [call] ()
-std/iter.cn:176:22 [call] ()
-std/iter.cn:176:22 [call] ()
-std/iter.cn:188:20 [call] ()
-std/iter.cn:188:20 [call] ()
-std/iter.cn:188:20 [call] ()
-std/iter.cn:188:20 [call] ()
-std/iter.cn:188:20 [call] ()
-std/iter.cn:188:20 [call] ()
-std/iter.cn:189:9 [call] (p=arg, count=arg)
-std/iter.cn:189:9 [call] (p=arg, count=arg)
-std/iter.cn:189:9 [call] (p=arg, count=arg)
-std/iter.cn:189:9 [call] (p=arg, count=arg)
-std/iter.cn:189:9 [call] (p=arg, count=arg)
-std/iter.cn:189:9 [call] (p=arg, count=arg)
-std/iter.cn:204:22 [call] ()
-std/iter.cn:219:30 [call] ()
-std/iter.cn:220:13 [call] (value=arg)
+std/iter.cn:121:45 [call] ()
+std/iter.cn:121:45 [call] ()
+std/iter.cn:121:45 [call] ()
+std/iter.cn:130:13 [call] ()
+std/iter.cn:139:12 [call] ()
+std/iter.cn:179:30 [call] ()
+std/iter.cn:180:13 [call] (value=arg)
 std/limits.cn:30:18 [call] ()
 std/limits.cn:100:8 [call] ()
 std/limits.cn:101:16 [call] ()
@@ -35738,6 +35711,25 @@ std/list.cn:265:9 [call] (value=arg)
 std/list.cn:265:9 [call] (value=arg)
 std/list.cn:265:9 [call] (value=arg)
 std/list.cn:265:9 [call] (value=arg)
+std/list.cn:291:22 [call] ()
+std/list.cn:291:22 [call] ()
+std/list.cn:291:22 [call] ()
+std/list.cn:291:22 [call] ()
+std/list.cn:291:22 [call] ()
+std/list.cn:291:22 [call] ()
+std/list.cn:303:20 [call] ()
+std/list.cn:303:20 [call] ()
+std/list.cn:303:20 [call] ()
+std/list.cn:303:20 [call] ()
+std/list.cn:303:20 [call] ()
+std/list.cn:303:20 [call] ()
+std/list.cn:304:9 [call] (p=arg, count=arg)
+std/list.cn:304:9 [call] (p=arg, count=arg)
+std/list.cn:304:9 [call] (p=arg, count=arg)
+std/list.cn:304:9 [call] (p=arg, count=arg)
+std/list.cn:304:9 [call] (p=arg, count=arg)
+std/list.cn:304:9 [call] (p=arg, count=arg)
+std/list.cn:312:22 [call] ()
 std/mem.cn:30:15 [call] (bytes=arg)
 std/mem.cn:30:15 [call] (bytes=arg)
 std/mem.cn:30:15 [call] (bytes=arg)
@@ -36637,32 +36629,13 @@ std/io.cn:412:29 [call] std.io::io_error::from trait=from
 std/io.cn:417:13 [call] std.intrinsics::rt_close
 std/io.cn:417:22 [call] std.io::async_file::fd_arg recv
 std/iter.cn:92:12 [call] std.iter::from_iter trait=from_iter args=[I] bound=C[T]
-std/iter.cn:124:45 [call] std.list::list::len recv args=[T]
-std/iter.cn:124:45 [call] std.list::list::len$list_int32_ recv
-std/iter.cn:124:45 [call] std.list::list::len$list_test_case_ recv
-std/iter.cn:133:13 [call] std.list::list::len recv args=[T]
-std/iter.cn:142:13 [call] std.list::list::len recv args=[T]
-std/iter.cn:176:22 [call] std.list::list::as_ptr recv args=[T]
-std/iter.cn:176:22 [call] std.list::list::as_ptr$list__int64__int32__ recv
-std/iter.cn:176:22 [call] std.list::list::as_ptr$list_int32_ recv
-std/iter.cn:176:22 [call] std.list::list::as_ptr$list_int64_ recv
-std/iter.cn:176:22 [call] std.list::list::as_ptr$list_money_ recv
-std/iter.cn:176:22 [call] std.list::list::as_ptr$list_test_suite_ recv
-std/iter.cn:188:20 [call] std.list::list::as_mut_ptr recv args=[T]
-std/iter.cn:188:20 [call] std.list::list::as_mut_ptr$list__int64__int32__ recv
-std/iter.cn:188:20 [call] std.list::list::as_mut_ptr$list_int32_ recv
-std/iter.cn:188:20 [call] std.list::list::as_mut_ptr$list_int64_ recv
-std/iter.cn:188:20 [call] std.list::list::as_mut_ptr$list_money_ recv
-std/iter.cn:188:20 [call] std.list::list::as_mut_ptr$list_test_suite_ recv
-std/iter.cn:189:9 [call] std.mem::drop_range args=[T]
-std/iter.cn:189:9 [call] std.mem::drop_range$_int64__int32_
-std/iter.cn:189:9 [call] std.mem::drop_range$int32
-std/iter.cn:189:9 [call] std.mem::drop_range$int64
-std/iter.cn:189:9 [call] std.mem::drop_range$money
-std/iter.cn:189:9 [call] std.mem::drop_range$test_suite
-std/iter.cn:204:22 [call] std.list::list::as_ptr recv args=[T]
-std/iter.cn:219:30 [call] std.iter::next trait=iterator recv bound=I[T]
-std/iter.cn:220:13 [call] std.list::list::push recv args=[T]
+std/iter.cn:121:45 [call] std.list::list::len recv args=[T]
+std/iter.cn:121:45 [call] std.list::list::len$list_int32_ recv
+std/iter.cn:121:45 [call] std.list::list::len$list_test_case_ recv
+std/iter.cn:130:13 [call] std.list::list::len recv args=[T]
+std/iter.cn:139:12 [call] std.list::list::into_iter trait=into_iterator recv args=[T]
+std/iter.cn:179:30 [call] std.iter::next trait=iterator recv bound=I[T]
+std/iter.cn:180:13 [call] std.list::list::push recv args=[T]
 std/limits.cn:30:18 [call] std.traits::type_category args=[T]
 std/limits.cn:100:8 [call] std.limits::is_signed args=[T]
 std/limits.cn:101:16 [call] std.limits::bits args=[T]
@@ -36833,6 +36806,25 @@ std/list.cn:265:9 [call] std.mem::forget$array_str__0_
 std/list.cn:265:9 [call] std.mem::forget$array_test_suite__1_
 std/list.cn:265:9 [call] std.mem::forget$array_uint32__0_
 std/list.cn:265:9 [call] std.mem::forget$array_usize__256_
+std/list.cn:291:22 [call] std.list::list::as_ptr recv args=[T]
+std/list.cn:291:22 [call] std.list::list::as_ptr$list__int64__int32__ recv
+std/list.cn:291:22 [call] std.list::list::as_ptr$list_int32_ recv
+std/list.cn:291:22 [call] std.list::list::as_ptr$list_int64_ recv
+std/list.cn:291:22 [call] std.list::list::as_ptr$list_money_ recv
+std/list.cn:291:22 [call] std.list::list::as_ptr$list_test_suite_ recv
+std/list.cn:303:20 [call] std.list::list::as_mut_ptr recv args=[T]
+std/list.cn:303:20 [call] std.list::list::as_mut_ptr$list__int64__int32__ recv
+std/list.cn:303:20 [call] std.list::list::as_mut_ptr$list_int32_ recv
+std/list.cn:303:20 [call] std.list::list::as_mut_ptr$list_int64_ recv
+std/list.cn:303:20 [call] std.list::list::as_mut_ptr$list_money_ recv
+std/list.cn:303:20 [call] std.list::list::as_mut_ptr$list_test_suite_ recv
+std/list.cn:304:9 [call] std.mem::drop_range args=[T]
+std/list.cn:304:9 [call] std.mem::drop_range$_int64__int32_
+std/list.cn:304:9 [call] std.mem::drop_range$int32
+std/list.cn:304:9 [call] std.mem::drop_range$int64
+std/list.cn:304:9 [call] std.mem::drop_range$money
+std/list.cn:304:9 [call] std.mem::drop_range$test_suite
+std/list.cn:312:22 [call] std.list::list::as_ptr recv args=[T]
 std/mem.cn:30:15 [call] std.intrinsics::rt_alloc
 std/mem.cn:30:15 [call] std.intrinsics::rt_alloc
 std/mem.cn:30:15 [call] std.intrinsics::rt_alloc
@@ -37338,11 +37330,11 @@ std/algo.cn:1852:19 [index] std.list::list::at recv args=[T]
 std/algo.cn:1960:40 [index] std.list::list::at$list__usize__usize__$usize recv
 std/algo.cn:1961:34 [index] std.list::list::at$list__usize__usize__$usize recv
 std/algo.cn:1966:40 [index] std.list::list::at$list__usize__usize__$usize recv
-std/iter.cn:151:23 [index] std.list::list::at recv args=[T]
-std/iter.cn:151:23 [index] std.list::list::at$list_int32_$usize recv
-std/iter.cn:151:23 [index] std.list::list::at$list_test_case_$usize recv
-std/iter.cn:162:27 [index] std.list::list::at recv args=[T]
-std/iter.cn:197:23 [index] std.list::list::at recv args=[T]
+std/iter.cn:147:23 [index] std.list::list::at recv args=[T]
+std/iter.cn:147:23 [index] std.list::list::at$list_int32_$usize recv
+std/iter.cn:147:23 [index] std.list::list::at$list_test_case_$usize recv
+std/iter.cn:158:27 [index] std.list::list::at recv args=[T]
+std/iter.cn:168:23 [index] std.list::list::at recv args=[T]
 std/list.cn:57:22 [index] std.list::list::at recv args=[T]
 std/list.cn:63:22 [index] std.list::list::at recv args=[T]
 std/unicode.cn:243:31 [index] std.list::list::at$list_uint32_$usize recv
@@ -37424,11 +37416,11 @@ std/algo.cn:1852:19 [index] std.list::list::at_mut recv args=[T]
 std/algo.cn:1960:40 [index] std.list::list::at_mut$list__usize__usize__$usize recv
 std/algo.cn:1961:34 [index] std.list::list::at_mut$list__usize__usize__$usize recv
 std/algo.cn:1966:40 [index] std.list::list::at_mut$list__usize__usize__$usize recv
-std/iter.cn:151:23 [index] std.list::list::at_mut recv args=[T]
-std/iter.cn:151:23 [index] std.list::list::at_mut$list_int32_$usize recv
-std/iter.cn:151:23 [index] std.list::list::at_mut$list_test_case_$usize recv
-std/iter.cn:162:27 [index] std.list::list::at_mut recv args=[T]
-std/iter.cn:197:23 [index] std.list::list::at_mut recv args=[T]
+std/iter.cn:147:23 [index] std.list::list::at_mut recv args=[T]
+std/iter.cn:147:23 [index] std.list::list::at_mut$list_int32_$usize recv
+std/iter.cn:147:23 [index] std.list::list::at_mut$list_test_case_$usize recv
+std/iter.cn:158:27 [index] std.list::list::at_mut recv args=[T]
+std/iter.cn:168:23 [index] std.list::list::at_mut recv args=[T]
 std/list.cn:57:22 [index] std.list::list::at_mut recv args=[T]
 std/list.cn:63:22 [index] std.list::list::at_mut recv args=[T]
 std/unicode.cn:243:31 [index] std.list::list::at_mut$list_uint32_$usize recv
@@ -37495,11 +37487,11 @@ std/algo.cn:1778:16 [index] std.list::list::at_ref recv args=[T]
 std/algo.cn:1960:40 [index] std.list::list::at_ref$list__usize__usize__$usize recv
 std/algo.cn:1961:34 [index] std.list::list::at_ref$list__usize__usize__$usize recv
 std/algo.cn:1966:40 [index] std.list::list::at_ref$list__usize__usize__$usize recv
-std/iter.cn:151:23 [index] std.list::list::at_ref recv args=[T]
-std/iter.cn:151:23 [index] std.list::list::at_ref$list_int32_$usize recv
-std/iter.cn:151:23 [index] std.list::list::at_ref$list_test_case_$usize recv
-std/iter.cn:162:27 [index] std.list::list::at_ref recv args=[T]
-std/iter.cn:197:23 [index] std.list::list::at_ref recv args=[T]
+std/iter.cn:147:23 [index] std.list::list::at_ref recv args=[T]
+std/iter.cn:147:23 [index] std.list::list::at_ref$list_int32_$usize recv
+std/iter.cn:147:23 [index] std.list::list::at_ref$list_test_case_$usize recv
+std/iter.cn:158:27 [index] std.list::list::at_ref recv args=[T]
+std/iter.cn:168:23 [index] std.list::list::at_ref recv args=[T]
 std/list.cn:57:22 [index] std.list::list::at_ref recv args=[T]
 std/list.cn:63:22 [index] std.list::list::at_ref recv args=[T]
 std/unicode.cn:243:31 [index] std.list::list::at_ref$list_uint32_$usize recv
@@ -37552,7 +37544,7 @@ std/algo.cn:1944:38 [array] std.list::list::from_array$0$list__usize__usize__ fr
 std/algo.cn:1956:47 [array] std.list::list::from_array$0$list__usize__usize__ from array[(usize, usize), 0]
 std/algo.cn:2142:31 [array] std.list::list::from_array args=[slice[T], 0] from array[slice[T], 0]
 std/algo.cn:2162:31 [array] std.list::list::from_array args=[slice[T], 0] from array[slice[T], 0]
-std/iter.cn:217:19 [array] std.list::list::from_array args=[T, 0] from array[T, 0]
+std/iter.cn:177:19 [array] std.list::list::from_array args=[T, 0] from array[T, 0]
 std/string.cn:281:33 [array] std.list::list::from_array$0$list_str_ from array[str, 0]
 std/test.cn:112:23 [array] std.list::list::from_array$1$list_test_suite_ from array[test_suite, 1]
 std/unicode.cn:58:29 [array] std.list::list::from_array$0$list_uint32_ from array[uint32, 0]
@@ -37633,22 +37625,22 @@ std/deriving.cn:41:41 [call] money
 std/deriving.cn:93:39 [call] money
 
 ## for_iterator_dispatches (16)
-?:517 [for_stmt] next=::list_into_iter::next$list_into_iter_int32_ elem=int32 owner=std.iter adapter=::list::into_iter$list_int32_ -> list_into_iter[int32]
+?:517 [for_stmt] next=::list_into_iter::next$list_into_iter_int32_ elem=int32 owner=std.list adapter=::list::into_iter$list_int32_ -> list_into_iter[int32]
 ?:927 [for_stmt] next=counter::next elem=int32 owner=codegen_stress.user_iterator_for_loop
-?:1197 [for_stmt] next=::list_into_iter::next$list_into_iter_int64_ elem=int64 owner=std.iter adapter=::list::into_iter$list_int64_ -> list_into_iter[int64]
-?:1267 [for_stmt] next=::list_into_iter::next$list_into_iter__int64__int32__ elem=(int64, int32) owner=std.iter adapter=::list::into_iter$list__int64__int32__ -> list_into_iter[(int64, int32)]
-?:1987 [for_stmt] next=::list_into_iter::next$list_into_iter_int32_ elem=int32 owner=std.iter adapter=::list::into_iter$list_int32_ -> list_into_iter[int32]
-?:1987 [for_stmt] next=::list_into_iter::next$list_into_iter_money_ elem=money owner=std.iter adapter=::list::into_iter$list_money_ -> list_into_iter[money]
-?:1987 [for_stmt] next=list_into_iter::next elem=T owner=std.iter adapter=list::into_iter -> list_into_iter[T]
+?:1197 [for_stmt] next=::list_into_iter::next$list_into_iter_int64_ elem=int64 owner=std.list adapter=::list::into_iter$list_int64_ -> list_into_iter[int64]
+?:1267 [for_stmt] next=::list_into_iter::next$list_into_iter__int64__int32__ elem=(int64, int32) owner=std.list adapter=::list::into_iter$list__int64__int32__ -> list_into_iter[(int64, int32)]
+?:1987 [for_stmt] next=::list_into_iter::next$list_into_iter_int32_ elem=int32 owner=std.list adapter=::list::into_iter$list_int32_ -> list_into_iter[int32]
+?:1987 [for_stmt] next=::list_into_iter::next$list_into_iter_money_ elem=money owner=std.list adapter=::list::into_iter$list_money_ -> list_into_iter[money]
+?:1987 [for_stmt] next=list_into_iter::next elem=T owner=std.list adapter=list::into_iter -> list_into_iter[T]
 ?:2436 [for_stmt] next=::list_iter::next$list_iter_int32_ elem=int32 owner=std.iter adapter=::iter$int32 -> list_iter[int32]
 ?:2986 [for_stmt] next=::map_iter::next$map_iter_counter__int32__int32_ elem=int32 owner=codegen_stress.generic_impl_iterator_adapter
-?:3115 [for_stmt] next=::list_into_iter::next$list_into_iter_int32_ elem=int32 owner=std.iter adapter=::list::into_iter$list_int32_ -> list_into_iter[int32]
+?:3115 [for_stmt] next=::list_into_iter::next$list_into_iter_int32_ elem=int32 owner=std.list adapter=::list::into_iter$list_int32_ -> list_into_iter[int32]
 ?:3267 [for_stmt] next=::doubler::next$doubler_map_iter_counter__int32__int32__ elem=int32 owner=codegen_stress.generic_impl_iterator_adapter
-?:3276 [for_stmt] next=::list_into_iter::next$list_into_iter_int32_ elem=int32 owner=std.iter adapter=::list::into_iter$list_int32_ -> list_into_iter[int32]
-?:3338 [for_stmt] next=::list_into_iter::next$list_into_iter_int32_ elem=int32 owner=std.iter adapter=::list::into_iter$list_int32_ -> list_into_iter[int32]
-?:4592 [for_stmt] next=::list_into_iter::next$list_into_iter_test_suite_ elem=test_suite owner=std.iter adapter=::list::into_iter$list_test_suite_ -> list_into_iter[test_suite]
+?:3276 [for_stmt] next=::list_into_iter::next$list_into_iter_int32_ elem=int32 owner=std.list adapter=::list::into_iter$list_int32_ -> list_into_iter[int32]
+?:3338 [for_stmt] next=::list_into_iter::next$list_into_iter_int32_ elem=int32 owner=std.list adapter=::list::into_iter$list_int32_ -> list_into_iter[int32]
+?:4592 [for_stmt] next=::list_into_iter::next$list_into_iter_test_suite_ elem=test_suite owner=std.list adapter=::list::into_iter$list_test_suite_ -> list_into_iter[test_suite]
 ?:5103 [for_stmt] next=::list_iter::next$list_iter_test_case_ elem=&test_case owner=std.iter adapter=::iter$test_case -> list_iter[test_case]
-?:5195 [for_stmt] next=::list_into_iter::next$list_into_iter_int32_ elem=int32 owner=std.iter adapter=::list::into_iter$list_int32_ -> list_into_iter[int32]
+?:5195 [for_stmt] next=::list_into_iter::next$list_into_iter_int32_ elem=int32 owner=std.list adapter=::list::into_iter$list_int32_ -> list_into_iter[int32]
 
 ## comprehension_iterator_dispatches (1)
 089_elaboration_snapshot_gaps.cn:88:28 [struct_literal] next=countdown::next elem=int32 owner=codegen_stress.elaboration_snapshot_gaps
@@ -38024,7 +38016,7 @@ std/unicode.cn:284:42 [ident] static$FOLD_CP3$25
 033_const_generic_monomorphization.cn:13:41 [ident] ident
 033_const_generic_monomorphization.cn:13:41 [ident] ident
 
-## drop_plans (922)
+## drop_plans (921)
 (bag[int32]) own=- fields=[0: bag[int32]]
 (list[T], list[T]) own=- fields=[0: list[T], 1: list[T]]
 (list[int32]) own=- fields=[0: list[int32]]
@@ -38834,20 +38826,19 @@ list[test_suite] own=std.list::list::drop$list_test_suite_ fields=[]
 list[uint32] own=std.list::list::drop$list_uint32_ fields=[]
 list[usize] own=std.list::list::drop$list_usize_ fields=[]
 list[variant_info] own=std.list::list::drop$list_variant_info_ fields=[]
-list_into_iter own=- fields=[src: list[_]]
-list_into_iter[(int64, int32)] own=std.iter::list_into_iter::drop$list_into_iter__int64__int32__ fields=[src: list[(int64, int32)]]
-list_into_iter[T] own=std.iter::list_into_iter::drop fields=[src: list[T]]
-list_into_iter[T] own=std.iter::list_into_iter::drop fields=[src: list[T]]
-list_into_iter[T] own=std.iter::list_into_iter::drop fields=[src: list[T]]
-list_into_iter[T] own=std.iter::list_into_iter::drop fields=[src: list[T]]
-list_into_iter[T] own=std.iter::list_into_iter::drop fields=[src: list[T]]
-list_into_iter[T] own=std.iter::list_into_iter::drop fields=[src: list[T]]
-list_into_iter[T] own=std.iter::list_into_iter::drop fields=[src: list[T]]
-list_into_iter[_] own=std.iter::list_into_iter::drop fields=[src: list[_]]
-list_into_iter[int32] own=std.iter::list_into_iter::drop$list_into_iter_int32_ fields=[src: list[int32]]
-list_into_iter[int64] own=std.iter::list_into_iter::drop$list_into_iter_int64_ fields=[src: list[int64]]
-list_into_iter[money] own=std.iter::list_into_iter::drop$list_into_iter_money_ fields=[src: list[money]]
-list_into_iter[test_suite] own=std.iter::list_into_iter::drop$list_into_iter_test_suite_ fields=[src: list[test_suite]]
+list_into_iter[(int64, int32)] own=std.list::list_into_iter::drop$list_into_iter__int64__int32__ fields=[src: list[(int64, int32)]]
+list_into_iter[T] own=std.list::list_into_iter::drop fields=[src: list[T]]
+list_into_iter[T] own=std.list::list_into_iter::drop fields=[src: list[T]]
+list_into_iter[T] own=std.list::list_into_iter::drop fields=[src: list[T]]
+list_into_iter[T] own=std.list::list_into_iter::drop fields=[src: list[T]]
+list_into_iter[T] own=std.list::list_into_iter::drop fields=[src: list[T]]
+list_into_iter[T] own=std.list::list_into_iter::drop fields=[src: list[T]]
+list_into_iter[T] own=std.list::list_into_iter::drop fields=[src: list[T]]
+list_into_iter[_] own=std.list::list_into_iter::drop fields=[src: list[_]]
+list_into_iter[int32] own=std.list::list_into_iter::drop$list_into_iter_int32_ fields=[src: list[int32]]
+list_into_iter[int64] own=std.list::list_into_iter::drop$list_into_iter_int64_ fields=[src: list[int64]]
+list_into_iter[money] own=std.list::list_into_iter::drop$list_into_iter_money_ fields=[src: list[money]]
+list_into_iter[test_suite] own=std.list::list_into_iter::drop$list_into_iter_test_suite_ fields=[src: list[test_suite]]
 macver_raw own=- fields=[release: string, version: string, dev_stage: string, non_release_version: string, machine_arch: string]
 map_iter own=- fields=[f: fn(_) -> _]
 map_iter own=- fields=[f: fn(_) -> _]
@@ -41390,16 +41381,6 @@ std.derive::derive_eq$money
 std.derive::derive_show$money
 std.iter::iter$int32
 std.iter::iter$test_case
-std.iter::list_into_iter::drop$list_into_iter__int64__int32__
-std.iter::list_into_iter::drop$list_into_iter_int32_
-std.iter::list_into_iter::drop$list_into_iter_int64_
-std.iter::list_into_iter::drop$list_into_iter_money_
-std.iter::list_into_iter::drop$list_into_iter_test_suite_
-std.iter::list_into_iter::next$list_into_iter__int64__int32__
-std.iter::list_into_iter::next$list_into_iter_int32_
-std.iter::list_into_iter::next$list_into_iter_int64_
-std.iter::list_into_iter::next$list_into_iter_money_
-std.iter::list_into_iter::next$list_into_iter_test_suite_
 std.iter::list_iter::next$list_iter_int32_
 std.iter::list_iter::next$list_iter_test_case_
 std.list::list::as_mut_ptr$list__int64__int32__
@@ -41511,6 +41492,16 @@ std.list::list::reserve$list_usize_
 std.list::list::set_at$list_int32_$usize
 std.list::list::set_at$list_int64_$usize
 std.list::list::set_at$list_usize_$usize
+std.list::list_into_iter::drop$list_into_iter__int64__int32__
+std.list::list_into_iter::drop$list_into_iter_int32_
+std.list::list_into_iter::drop$list_into_iter_int64_
+std.list::list_into_iter::drop$list_into_iter_money_
+std.list::list_into_iter::drop$list_into_iter_test_suite_
+std.list::list_into_iter::next$list_into_iter__int64__int32__
+std.list::list_into_iter::next$list_into_iter_int32_
+std.list::list_into_iter::next$list_into_iter_int64_
+std.list::list_into_iter::next$list_into_iter_money_
+std.list::list_into_iter::next$list_into_iter_test_suite_
 std.mem::alloc$_int64__int32_
 std.mem::alloc$_usize__usize_
 std.mem::alloc$byte

@@ -18,7 +18,7 @@ intrinsic def rt_bitcast_f32_to_u32(v: float32) -> uint32
 
 
 #: Result of a substring search. pos is meaningful only when found is true.
-type find_result = { found: bool, pos: usize }
+type find_result = { pub found: bool, pub pos: usize }
 
 intrinsic def rt_str_concat(a: str, b: str) -> string
 intrinsic def rt_str_len_scalars(s: str) -> usize
@@ -43,18 +43,18 @@ intrinsic def rt_fmt_char_from_codepoint(cp: uint32) -> string
 ####################
 
 #: Opaque file descriptor wrapper for internal use.
-pub type raw_fd = { value: int64 }
+pub type raw_fd = { pub value: int64 }
 
 #: System error code from a failed I/O operation.
-pub type io_errno = { code: int32 }
+pub type io_errno = { pub code: int32 }
 
   #: Options for opening a file.
 pub type open_options = {
-    read: bool,
-    write: bool,
-    append: bool,
-    create: bool,
-    truncate: bool
+    pub read: bool,
+    pub write: bool,
+    pub append: bool,
+    pub create: bool,
+    pub truncate: bool
 }
 intrinsic def rt_stdin() -> raw_fd
 intrinsic def rt_stdout() -> raw_fd
@@ -78,35 +78,35 @@ intrinsic def rt_panic(msg: str) -> never
 
 #: Raw Unix uname() structure.
 type uname_raw = {
-    sysname: string,
-    nodename: string,
-    release: string,
-    version: string,
-    machine_arch: string,
+    pub sysname: string,
+    pub nodename: string,
+    pub release: string,
+    pub version: string,
+    pub machine_arch: string,
 }
 
 #: Raw Windows version information structure.
 type winver_raw = {
-    major: uint32,
-    minor: uint32,
-    build: uint32,
-    platform_id: uint32,
-    csd_version: string,
+    pub major: uint32,
+    pub minor: uint32,
+    pub build: uint32,
+    pub platform_id: uint32,
+    pub csd_version: string,
 }
 
 #: Raw macOS version information structure.
 type macver_raw = {
-    release: string,
-    version: string,
-    dev_stage: string,
-    non_release_version: string,
-    machine_arch: string,
+    pub release: string,
+    pub version: string,
+    pub dev_stage: string,
+    pub non_release_version: string,
+    pub machine_arch: string,
 }
 
 #: Information about the C standard library implementation.
 pub type libc_version = {
-    name: string,
-    version: string,
+    pub name: string,
+    pub version: string,
 }
 
 #: Gets the Unix uname information.
@@ -246,7 +246,7 @@ intrinsic def rt_sleep_until(deadline: uint64) -> task[unit, never, io]
 intrinsic def rt_monotonic_now() -> uint64
 
 #: The descriptor numbers of a new pipe's two ends.
-pub type raw_pipe = { read: int64, write: int64 }
+pub type raw_pipe = { pub read: int64, pub write: int64 }
 
 #: Makes a pipe. Both ends are closed when the program runs another one.
 intrinsic def rt_pipe() -> result[raw_pipe, io_errno]

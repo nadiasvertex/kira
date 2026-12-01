@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "src/bytecode/panic.h"
+#include "src/runtime/allocator.h"
 #include "src/module_metadata.pb.h"
 #include "src/parser/token.h"
 #include "src/testing/test_data.h"
@@ -1185,6 +1186,45 @@ auto test_shared_handle_misuse_is_rejected() -> void {
     expect(!report->run.has_value(),
            std::format("expected the {} program not to run", c.name));
   }
+}
+
+/// The strings the platform intrinsics return (`rt_uname` and the others)
+/// are owned and dropped like any other `string`. `std.platform` is
+/// assembled only by the driver, so the program runs through it here, on the
+/// VM in this process, and every block the run allocates must be freed. The
+/// compile alone is measured first, since compile-time code may keep blocks.
+auto test_platform_strings_are_dropped() -> void {
+  auto temp = make_temp_dir();
+  auto source = temp.path / "platform_strings.cn";
+  write_file(source, read_program("platform_strings_are_dropped.cn"));
+  const auto compile = [&](bool run) -> cinder::driver::compile_report {
+    cinder::driver::cli_config cfg{
+        .program_name = "cinder",
+        .sources = {source.string()},
+        .metadata_dir = (temp.path / "meta").string(),
+        .show_help = false,
+        .run = run,
+        .run_function = "main",
+    };
+    cinder::driver::inject_stdlib_prelude(cfg);
+    auto report = cinder::driver::compile_sources(cfg, false);
+    expect(report.has_value() && report->error_count == 0,
+           "expected the platform-strings program to compile: " +
+               (report.has_value() ? report->diagnostics : std::string{}));
+    return std::move(*report);
+  };
+  const auto start = cinder::runtime::heap_live_block_count();
+  static_cast<void>(compile(false));
+  const auto compiled = cinder::runtime::heap_live_block_count();
+  const auto report = compile(true);
+  const auto ran = cinder::runtime::heap_live_block_count();
+  expect(report.run.has_value() && report.run->succeeded &&
+             report.run->exit_code == 3,
+         "expected the platform-strings program to run and return 3");
+  expect(ran - compiled == compiled - start,
+         std::format("expected the run to free every block it allocated; "
+                     "{} more are live after it",
+                     (ran - compiled) - (compiled - start)));
 }
 
 /// Todo item 10: a user root module whose name matches a local binding in
@@ -5490,6 +5530,7 @@ auto main() -> int {
     test_compile_sources_enforces_frame_stack_budget();
     test_compile_sources_reports_parser_errors();
     test_local_binding_shadows_same_named_module();
+    test_platform_strings_are_dropped();
     test_dotted_names_through_module_values_and_root_alias();
     test_comptime_bare_names_resolve_per_module();
     test_comptime_loops_compute_static_values();

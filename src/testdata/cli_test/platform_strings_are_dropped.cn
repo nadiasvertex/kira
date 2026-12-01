@@ -1,0 +1,28 @@
+module platform_strings
+
+use std.platform
+
+# Every string the platform intrinsics return (`rt_uname`, `rt_macos_version`,
+# `rt_windows_version`, `rt_libc_version`) is owned by what it is read into
+# and dropped with it. Each call runs three times, so a block that leaks
+# shows as a live block at exit (`cli_test`'s
+# `test_platform_strings_are_dropped`). The result does not depend on the machine.
+
+def main() -> int32:
+    var pass: int32 = 0
+    var total: usize = 0
+    while pass < 3:
+        let info = platform.uname()
+        let p = platform.platform()
+        let _ = platform.libc_ver()
+        let _ = platform.mac_ver()
+        let _ = platform.win32_ver()
+        let _ = platform.node()
+        let _ = platform.processor()
+        let _ = platform.release()
+        let _ = platform.version()
+        total = total + p.len() + info.system.len()
+        pass = pass + 1
+    if total > 0:
+        return pass
+    return 0

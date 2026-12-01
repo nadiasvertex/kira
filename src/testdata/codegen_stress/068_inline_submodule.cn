@@ -23,7 +23,7 @@ static limit: int32 = 3
 module inner:
     pub static limit: int32 = 40
 
-    pub type holder = { cur: int32 }
+    pub type holder = { pub cur: int32 }
 
     pub def make(n: int32) -> holder:
         return holder { cur: n }

@@ -1,6 +1,6 @@
 module std.iter
 
-use std.mem.drop_range
+use std.list.list_into_iter
 
 #: An iterator that yields values of type T.
 pub trait iterator[T]:
@@ -112,9 +112,6 @@ pub type list_iter[T] = { src: &list[T], at: usize, end: usize }
 #: An iterator over mutable references to a list's elements.
 pub type list_iter_mut[T] = { src: &mut list[T], at: usize, end: usize }
 
-#: An iterator over a list's elements by value.
-pub type list_into_iter[T] = { src: list[T], at: usize, end: usize }
-
 #: Borrows a list and iterates over shared references to its elements.
 #: Args:
 #:   xs: the list to borrow.
@@ -139,8 +136,7 @@ pub def iter_mut[T](xs: &mut list[T]) -> list_iter_mut[T]:
 #: Returns:
 #:   an iterator yielding `T`.
 pub def into_iter[T](xs: list[T]) -> list_into_iter[T]:
-    let n = xs.len()
-    return list_into_iter { src: xs, at: 0, end: n }
+    return xs.into_iter()
 
 impl[T] iterator[&T] for list_iter[T]:
     def next(mut self) -> option[&T]:
@@ -164,31 +160,6 @@ impl[T] iterator[&mut T] for list_iter_mut[T]:
     def size_hint(self) -> usize:
         return self.end - self.at
 
-# `next`/`next_back` move each element out of the list with a raw read
-# (ch. 38, Raw memory and ownership): the iterator owns the list, and each
-# element leaves it exactly once, as `at` and `end` pass it.
-impl[T] iterator[T] for list_into_iter[T]:
-    machine def next(mut self) -> option[T]:
-        if self.at >= self.end:
-            return @none
-        let i = self.at
-        self.at = self.at + 1
-        return @some(self.src.as_ptr()[i])
-
-    def size_hint(self) -> usize:
-        return self.end - self.at
-
-# The elements in `at..end` were never yielded, so the iterator drops them;
-# the others already left by raw reads. `src.len` is zeroed first, so the
-# list's own drop, which runs next, frees the storage and nothing else.
-impl[T] drop for list_into_iter[T]:
-    machine def drop(mut self) -> unit:
-        let at = self.at
-        let count = self.end - self.at
-        let data = self.src.as_mut_ptr()
-        drop_range(&mut data[at], count)
-        self.src.len = 0
-
 impl[T] double_ended[&T] for list_iter[T]:
     def next_back(mut self) -> option[&T]:
         if self.at >= self.end:
@@ -196,18 +167,7 @@ impl[T] double_ended[&T] for list_iter[T]:
         self.end = self.end - 1
         return @some(&self.src[self.end])
 
-impl[T] double_ended[T] for list_into_iter[T]:
-    machine def next_back(mut self) -> option[T]:
-        if self.at >= self.end:
-            return @none
-        self.end = self.end - 1
-        return @some(self.src.as_ptr()[self.end])
-
 impl[T] exact_size[&T] for list_iter[T]:
-    def exact_len(self) -> usize:
-        return self.end - self.at
-
-impl[T] exact_size[T] for list_into_iter[T]:
     def exact_len(self) -> usize:
         return self.end - self.at
 

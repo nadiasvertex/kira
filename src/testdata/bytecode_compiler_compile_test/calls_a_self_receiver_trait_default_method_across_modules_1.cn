@@ -1,5 +1,5 @@
 module lib
-pub type counter = { n: int32 }
+pub type counter = { pub n: int32 }
 pub trait bumpable:
     def peek(mut self) -> int32
 
