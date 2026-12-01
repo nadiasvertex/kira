@@ -1,8 +1,0 @@
-module d
-
-def main() -> int32:
-    for i in 0..3:
-        let line = "{i:>5}|{i as float64 * 0.5:.1f}|{'x'}|{i % 2 == 0}"
-        println(line)
-        println("{line.len()}")
-    return 0

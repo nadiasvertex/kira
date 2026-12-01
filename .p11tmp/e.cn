@@ -1,7 +1,0 @@
-module e
-
-type shade = @red | @green(int32) deriving show
-
-def main() -> int32:
-    let g: shade = @green(4)
-    return int32(g.show().len())
