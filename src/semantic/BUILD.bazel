@@ -169,6 +169,8 @@ cc_test(
     ],
     deps = [
         "//src/comptime_vm",
+        "//src/core:adapter",
+        "//src/core:print",
         ":semantic",
         "//src/parser:parser",
         "//src/testing",

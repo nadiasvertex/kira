@@ -17,6 +17,7 @@
 // and *read the diff* — a regeneration that was not read is the one way this
 // harness can be worse than nothing.
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <filesystem>
@@ -32,6 +33,8 @@
 #include <vector>
 
 #include "src/comptime_vm/backend.h"
+#include "src/core/adapter.h"
+#include "src/core/print.h"
 #include "src/parser/diagnostic.h"
 #include "src/parser/lexer.h"
 #include "src/parser/parser.h"
@@ -133,6 +136,17 @@ constexpr auto k_inputs = std::array{
     // it (a literal takes the payload's width), in a generic body and at
     // compile time.
     snapshot_input{.corpus = "codegen_stress", .filename = "176_or_else.cn"},
+    // Unrolled `static for` copies with owned bindings, list bindings, and
+    // closures: each copy has drop keys of its own. The core golden prints
+    // those keys, so a change to how copies are keyed shows there. 278 is
+    // left out: its `type bag` and 281's in one session make the static
+    // `bags` in 281 fail to convert at compile time (a compiler bug).
+    snapshot_input{.corpus = "codegen_stress",
+                   .filename = "279_static_for_list_bindings.cn"},
+    snapshot_input{.corpus = "codegen_stress",
+                   .filename = "281_static_for_copies_drop_apart.cn"},
+    snapshot_input{.corpus = "codegen_stress",
+                   .filename = "282_static_for_copies_capture_apart.cn"},
     snapshot_input{.corpus = "semantic_stress",
                    .filename = "003_collections_lambdas.cn"},
     snapshot_input{.corpus = "semantic_stress",
@@ -142,13 +156,24 @@ constexpr auto k_inputs = std::array{
 /// The single golden every fixture above shares.
 constexpr auto k_golden_name = std::string_view("session");
 
+/// The golden of the typed core the adapter builds from the same session
+/// (`core::print_modules`). Stages of `spec/adapter-removal-plan.md` leave
+/// it unchanged unless they say otherwise.
+constexpr auto k_core_golden_name = std::string_view("core_session");
+
+/// Both renderings of one session.
+struct rendered_session {
+  std::string checked; ///< `render_snapshot` of the checker's tables.
+  std::string core;    ///< The adapted core, printed.
+};
+
 auto update_requested() -> bool {
   const auto *flag = std::getenv("CINDER_UPDATE_SNAPSHOTS");
   return flag != nullptr && *flag != '\0' && std::string_view(flag) != "0";
 }
 
 /// Checks every fixture in one stdlib session and renders the result.
-auto render_session() -> std::string {
+auto render_session() -> rendered_session {
   auto sources = cinder::source_manager{};
   auto diag = cinder::diagnostic_bag{};
   auto file_has_errors = std::vector<bool>{};
@@ -190,7 +215,7 @@ auto render_session() -> std::string {
 
   auto comptime = cinder::comptime_vm::vm_backend{};
 
-  const auto checked = cinder::semantic::validate_semantics(
+  auto checked = cinder::semantic::validate_semantics(
       parsed_modules, diag, file_has_errors,
 
       cinder::semantic::semantic_options{.comptime = &comptime});
@@ -199,7 +224,28 @@ auto render_session() -> std::string {
     fail("expected the snapshot session to check cleanly");
   }
 
-  return cinder::semantic::render_snapshot(checked, sources);
+  auto result = rendered_session{};
+  result.checked = cinder::semantic::render_snapshot(checked, sources);
+
+  // The adapter interns reference and function types, so it runs after the
+  // checker's snapshot is taken.
+  auto adapted = cinder::core::adapt_program(parsed_modules, file_has_errors,
+                                             checked);
+  result.core = cinder::core::print_modules(adapted.modules, checked.types);
+  result.core += "compile-time modules\n";
+  result.core += cinder::core::print_modules(adapted.compile_time_modules,
+                                             checked.types);
+  auto gaps = std::vector<std::string>{};
+  for (const auto &g : adapted.gaps) {
+    gaps.push_back(std::format("gap {}.{}: {}\n", g.module, g.function,
+                               g.construct));
+  }
+  std::ranges::sort(gaps);
+  result.core += "gaps\n";
+  for (const auto &g : gaps) {
+    result.core += g;
+  }
+  return result;
 }
 
 /// Where the goldens live in the source tree. `TEST_SRCDIR` points at a
@@ -253,11 +299,10 @@ auto first_difference(std::string_view expected, std::string_view found)
   }
 }
 
-auto test_snapshot_matches() -> void {
-  const auto rendered = render_session();
-
+auto check_golden(std::string_view name, const std::string &rendered)
+    -> void {
   if (update_requested()) {
-    const auto path = golden_write_path(k_golden_name);
+    const auto path = golden_write_path(name);
     auto ec = std::error_code{};
     fs::create_directories(path.parent_path(), ec);
     auto out = std::ofstream(path, std::ios::binary | std::ios::trunc);
@@ -268,7 +313,7 @@ auto test_snapshot_matches() -> void {
     return;
   }
 
-  const auto path = golden_read_path(k_golden_name);
+  const auto path = golden_read_path(name);
   auto in = std::ifstream(path, std::ios::binary);
   expect(in.is_open(), "expected a checked-in golden snapshot; regenerate with "
                        "CINDER_UPDATE_SNAPSHOTS=1");
@@ -276,13 +321,19 @@ auto test_snapshot_matches() -> void {
                                   std::istreambuf_iterator<char>());
 
   if (golden != rendered) {
-    std::cerr << "elaboration snapshot drift\n"
+    std::cerr << name << " snapshot drift\n"
               << first_difference(golden, rendered) << "\n"
               << "golden " << golden.size() << " bytes, snapshot "
               << rendered.size() << " bytes\n";
     fail("an elaboration decision changed; read the diff, then regenerate "
          "with CINDER_UPDATE_SNAPSHOTS=1 if the change is intended");
   }
+}
+
+auto test_snapshot_matches() -> void {
+  const auto rendered = render_session();
+  check_golden(k_golden_name, rendered.checked);
+  check_golden(k_core_golden_name, rendered.core);
 }
 
 } // namespace

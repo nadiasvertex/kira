@@ -30,6 +30,19 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
+# A stable text printer for core modules, for golden snapshots.
+cc_library(
+    name = "print",
+    srcs = ["print.cpp"],
+    hdrs = ["print.h"],
+    deps = [
+        ":core",
+        "//src/parser:parser",
+        "//src/semantic:semantic",
+    ],
+    visibility = ["//visibility:public"],
+)
+
 # Builds the core from the AST and the checker's side tables. Temporary:
 # removed when the checker emits the core directly (plan phase 12).
 cc_library(
