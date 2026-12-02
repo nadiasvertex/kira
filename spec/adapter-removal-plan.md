@@ -1,0 +1,534 @@
+# Adapter removal plan (phase 13)
+
+Status: proposed, 2026-12-01. Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
+
+Phase 13 removes the adapter, `checked_types` and the lowering view. The checker will settle
+each function and emit its core itself, inside its own lifetime, so compile-time code and the
+final program read core built by one path. The core keeps no holes. The checker's per-node
+decision maps stay as its private working state, and no later stage reads them. The work is
+ten stages. S0 adds a core printer and snapshot to show that each later stage leaves the core
+as it was. S1 moves every reader after the checker onto a small facts struct and the core.
+S2 gives the core its own drop keys. S3 moves emission into the checker and deletes
+`checked_types` and the lowering view. S4 records conversions where they are decided. S5
+makes one place function. S6 records task types and format helpers. S7 builds the generic
+templates. S8 adds bounds and exhaustiveness to the verifier. S9 cleans up. Each stage leaves
+the tree green and deletes what it replaces. Together they close every Remaining-table debt
+that depends on the redesign. Five debts that do not depend on it stay open. The recommended
+first stage is S0. The main risks are drift between compile-time and run-time emission,
+stale references while the emitter reads live checker state, and library code that the
+newly built templates reject.
+
+## Current state
+
+The checker hands a session-wide bundle of AST-keyed tables to an adapter, and compile-time
+code reads a second copy of them. Three facts shape this phase.
+
+- **Size.** The adapter (`src/core/adapter*.cpp`) is about 9,700 lines. The lowering view
+  (`src/semantic/check_lowering_view.cpp`) is about 1,500. Outside the checker and the
+  adapter, about 35 source files and 15 tests take `checked_types`. Most of them read only the
+  type table, shapes, drop plans and the ownership type classes.
+- **Two settle paths.** `take_checked_types` settles every recorded type once, at the end of
+  the session. The lowering view settles the records of one function at a time
+  (`prepare_for_lowering`, `project_subtree`) for compile-time code, and it refuses a function
+  whose types are still open. Both do the same job. `CINDER_COMPTIME_VERIFY` exists to catch
+  the two disagreeing.
+- **When a function's records are final.** A function's leaves can be pinned by another
+  function in the same file, so the per-file `flush_deferred` is the earliest normal point at
+  which they are final. Compile-time code finalizes a function earlier, on demand, by
+  defaulting its leaves (`default_leaves_of`). Templates are final once checked. An instance
+  is made by copying its template's records onto an AST clone and replaying the decisions
+  that depended on a type parameter (`instance_substitution.cpp`). Some of those decisions
+  have no template form: the formatting of an unbounded `T`, a `static if` or `static for` on
+  `T`, an implicit generic's parameters, and `deref` steps through `T`.
+
+`core_corpus_test` builds 2,601 of 2,707 functions. Every concrete function builds. 333 of 439
+templates build. The 106 that do not are listed by cause under S7.
+
+## Design
+
+### Options
+
+The checker can produce settled types for the core in two ways.
+
+- **A core with holes, filled later.** The checker builds core nodes while it infers. A node
+  may hold an inference variable or a pending decision. A pass after checking fills them.
+- **Settle each function, then emit.** The checker records its decisions as it does now. When
+  a function's records are final, it settles them and builds that function's core in one
+  step. The core never holds a hole.
+
+### Chosen design: settle each function, then emit
+
+The checker settles each function and then emits its core. The reasons follow.
+
+- **Compile-time code needs a settled function in the middle of checking.** The holes design
+  would still need a per-function settle for that, and the later fill pass would come on top
+  of it. Settle-then-emit has one path for both.
+- **Deferred decisions are tied to the checker.** A replayed call reruns the callee finders on
+  the instance's types, with the AST arguments in hand. A hole that stands for such a
+  decision would carry the same AST context into the core, which is what this phase removes.
+- **Instances need the checker.** Several per-instance decisions have no template form (see
+  above), so building an instance by substituting the template's core would still need the
+  checker's replay. That would be a second substitution engine beside
+  `instance_substitution.cpp`.
+- **The verifier stays strict.** Rule T1 (every type is settled) holds for every emitted
+  function. A holes design needs a hole-tolerant mode during the transition.
+- **It can be staged.** The emitter is the adapter's construct code, moved and pointed at live
+  checker state. Each step can be checked against the core snapshot. Rewriting inference to
+  return core nodes would mean rewriting the checker, which was just unified in phases 5 and
+  6, and it cannot be done in green steps of a reasonable size.
+
+The holes design would remove the decision maps entirely. That benefit is real, but it is not
+needed to meet this phase's goal, and it can be revisited later (see Open questions).
+
+### How emission works
+
+The checker owns the core program it is building, and each function is emitted at a defined
+point.
+
+- **Run-time code.** At the end of the session, after the last `flush_deferred`,
+  `finish_open_results(last)` and `check_replayed_template_args`, the checker emits every
+  function not yet emitted, in today's module order: ordinary functions, templates, instances,
+  trait-default copies, item-splice and `deriving` impls, functor members and statics.
+- **Compile-time code.** `comptime_program` asks the checker for a function. The checker
+  prepares it as `prepare_for_lowering` does today (checks it early if needed and defaults
+  its leaves) and emits it in compile-time mode. Each function is emitted once per mode and
+  cached. A compile-time expression is emitted for its run and not cached.
+- **Settling.** The emitter settles each type as it reads it (`settle`, then
+  `erase_refinements`) and refuses an open type with the reasons `view_type` gives today. The
+  global sweep in `take_checked_types` and the per-function projection both go away.
+- **Output.** `check_program` returns the core program, the facts later stages read (S1), and
+  the emission gaps. The driver no longer calls an adapter.
+- **Modes.** Run-time and compile-time emission differ only where compile-time code may build
+  syntax (`host_call`). A function used in both modes is emitted twice from the same records.
+  S3 checks that the two agree everywhere else.
+
+### What stays
+
+The decision maps stay inside the checker as its working state. These include `node_types`,
+`resolved_callees`, the dispatch tables and the static values. Instances by substitution stay
+too. No code outside the checker reads either one. S4, S5 and S6 replace the maps whose
+content the adapter guessed or derived (conversions, places, task types and format helpers)
+with records the checker writes where it decides. The other maps keep their shape.
+
+## Stages
+
+Each stage passes the full suite, warning-free, with `CINDER_CORE_VERIFY` set, and deletes
+the code it replaces. Each new test is first seen to fail with its fix disabled. A stage that
+changes how values are represented or addressed adds corpus programs checked with `# expect:`,
+and, where it touches drops or storage, `# max-live-blocks:` or `# max-allocations:`. Each
+stage updates implementation chapter 70, and chapters 62, 63 and 65 where it changes them.
+
+| Stage | Work | Depends on |
+|---|---|---|
+| S0 | Core printer and core snapshot | — |
+| S1 | Readers after the checker use facts and the core | S0 |
+| S2 | Drop and ownership keys owned by the core | S1 |
+| S3a | Library split | S1 |
+| S3b | The checker emits the core; delete `checked_types` and the lowering view | S2, S3a |
+| S4 | Conversions recorded where decided | S3b |
+| S5 | One place function in the checker | S3b, S4 |
+| S6 | Task types and format helpers recorded | S3b |
+| S7 | Templates build | S3b (S4 to S6 reduce its gaps) |
+| S8 | Verifier bounds and exhaustiveness | S7 |
+| S9 | Cleanup and documentation | all |
+
+S4 and S6 are independent of each other. S2 and S3a can run in parallel, but both touch the
+ownership check, so doing them one after the other avoids merge work.
+
+### S0. Core printer and core snapshot
+
+S0 adds the instrument the next three stages are judged by: a stable text form of the core.
+
+- **Scope.** A printer for core modules: functions in order, each node with its type's
+  display spelling, callees with their generic arguments, places as a root and steps, and
+  conversions as the nodes they are. A snapshot test prints the core of the inference
+  snapshot programs and the standard library into a golden file. It runs beside the
+  existing `checked_types` snapshot.
+- **Files.** `src/core/print.{h,cpp}`, `src/core/BUILD.bazel`, a test beside
+  `src/semantic/snapshot_test.cpp`, and a golden under `src/testdata/`.
+- **Done when.** The golden is the same across two runs. Removing one mapping in the adapter
+  (for example, the `inserted` flag on a borrow) changes the golden and fails the test. The
+  mapping is then restored.
+- **Risks.** The golden is large. Output is sorted by module and function so a diff stays
+  next to its cause.
+- **Models.** Sonnet: printer and test. Opus/high: review.
+- **Closes.** No debt. S1, S2 and S3 must leave this golden unchanged except where a stage
+  says otherwise.
+
+### S1. Readers after the checker use facts and the core
+
+S1 makes every stage after the checker independent of `checked_types`.
+
+- **Scope.** Define `core::program_facts`: the type table (mutable, since lowering and the
+  storage form intern types), shapes and open shapes, drop plans, trait method signatures,
+  the impl-to-trait-method map, the ownership type classes (borrow-bearing, own and mutable
+  sets, the classified count, pointee types, owned components), copy facts with `is_copy`,
+  reified static globals, and the `std.fmt` type ids. Move the per-function facts the
+  ownership check reads from AST-keyed tables onto the core: an instance's template
+  (`instance_templates`), implicit signatures, inferred return types, generic lambda copies
+  and their uses, immutable pattern bindings, and the `deriving` span of a generated impl.
+  Ownership, the verifier, the intrinsic table, HIR lowering, the drop schedule and drop
+  emission, the reference pass, the storage form, compile-time value conversion, the driver
+  stages, the codegen corpus and the test fixtures take `program_facts` instead.
+- **Files.** New `src/core/facts.h`. `src/core/{ownership,verify,intrinsics}.*`,
+  `src/hir/{lower_core*,drop_*,reference_check,storage*,nodes.h}`, `src/comptime_vm/*`,
+  `src/driver/*`, `src/codegen_corpus.cpp`, `src/testing/{stdlib_fixtures,storage_fixture}.h`,
+  `src/semantic/ownership_check.cpp`.
+- **Done when.** Outside `src/semantic` and the adapter, no file includes `checker_results.h`
+  or names `checked_types`. Bazel visibility enforces it: `checker_results.h` moves to a target
+  that only the checker and the adapter can see. The core golden is unchanged.
+- **Deletes.** The `checked_types` parameters of every later stage, and the ownership check's
+  reads of AST-keyed tables.
+- **Risks.** The adapter interns some types after the checker classified the table, such as
+  `&fn(T) -> U`. The facts keep the classified count, so the ownership check still reads
+  those types from their structure.
+- **Models.** Opus/high: define the facts, and move the per-function facts onto the core
+  (`ownership.cpp` first, as the pattern). Haiku: signature and include edits. Sonnet:
+  fixture and test updates. Opus/high: review.
+- **Closes.** The reader half of the first Remaining row.
+
+### S2. Drop and ownership keys owned by the core
+
+S2 removes the AST from the drop schedule and the ownership graph.
+
+- **Scope.** Each core node that the drop schedule or the ownership graph names gets a dense
+  per-function key, assigned when the node is built: blocks, bindings, parameters, jumps,
+  assignments, match arms and pattern tests, loop states, suspensions and closure captures.
+  The graph's locals, scope exits, move clears, binding flags and arm keys use it, and so does
+  the bookkeeping for copies of a generic lambda (`generic_loans_`). `origin` becomes a source
+  span for diagnostics only.
+- **Files.** `src/core/nodes.h`, `src/core/ownership.cpp`, `src/semantic/ownership_cfg.h`,
+  `src/semantic/ownership_check.cpp`, `src/hir/drop_schedule.*`, `src/hir/drop_emission.*`,
+  `src/hir/lower_core*.cpp`, and the adapter's key assignment (`adapter_static.cpp`,
+  `adapter_lambda.cpp`, `adapter_pattern.cpp`).
+- **Done when.** `src/hir` and `src/core/ownership.cpp` do not include `parser/ast.h`.
+  `function::unrolled_keys`, `body_builder::rekey_iteration`, `lambda::written` and
+  `match_expr::subject_origin` are deleted. Corpus 278, 279, 281 and 282 pass. A new corpus
+  program uses one generic lambda in two iterations of an unrolled block `static for`, each
+  copy moving an owned value in. It checks the result with `# expect:` and the drops with
+  `# max-live-blocks: 0`, and it fails when the copies share keys.
+- **Risks.** The arm and pattern-test keys are read back as AST patterns today. Each fact read
+  that way has to move onto the core binding or test first. The core golden changes only if
+  the printer prints keys.
+- **Models.** Opus/high: implementation. Sonnet: corpus program and test updates. Opus/high:
+  review.
+- **Closes.** The drop schedule keyed by AST origins, and copies of a generic lambda sharing
+  AST keys in an unrolled `static for`.
+
+### S3a. Library split
+
+S3a lets the checker call the emitter without a dependency cycle.
+
+- **Scope.** Split `//src/semantic` into a base target (type table, ids, aggregate shapes,
+  reified values) and the checker. `//src/core:core` depends on the base only. The adapter's
+  sources move into the checker's library under `src/semantic/emit_*.cpp` with no change in
+  behavior. `core::function::decl` stays an AST pointer for now.
+- **Done when.** `//src/core:core` does not depend on the checker target. The build is
+  warning-free. The core golden is unchanged.
+- **Risks.** Include cycles that the single library hid.
+- **Models.** Haiku: moves and BUILD edits. Opus/high: review.
+- **Closes.** No debt.
+
+### S3b. The checker emits the core
+
+S3b is the stage that removes the adapter as a separate step, the lowering view and
+`checked_types`. It is the largest stage.
+
+- **Scope.** The checker holds the core program it is building and emits functions as
+  described under "How emission works". The emitter reads the live session tables and the
+  checker's queries. `comptime_program` returns emitted functions and the facts instead of
+  `view()` and `records()`. The compile-time VM lowers what it is given. Run-time emission
+  takes the `contract_checks` option through `semantic_options`. The ownership check reads the
+  compile-time `static def`s from the compile-time cache, which replaces
+  `adapted_program::compile_time_modules`. Feature gaps found during emission are reported as
+  checker diagnostics at the construct, with the same text.
+- **Transition check.** Until this stage ends, a test-build switch emits every
+  compile-time-cached function again at the end of the session and compares the printed
+  core. It replaces `CINDER_COMPTIME_VERIFY`. Each difference is explained and fixed before
+  the switch is removed (see Open questions).
+- **Files.** `src/semantic/check.cpp`, `check_lowering_view.cpp` (mostly deleted),
+  `comptime_backend.h`, `checker.h`, the `emit_*.cpp` files, `src/comptime_vm/program.*` and
+  `backend.*`, `src/driver/driver.cpp`, `src/codegen_corpus.cpp`, the fixtures,
+  `src/semantic/snapshot*`, and the tests that read tables (`check_test`, `cli_test`,
+  `storage_test`; `adapter_test` becomes `emit_test`).
+- **Done when.** `checked_types`, `take_checked_types`, the lowering view, `adapt_program`,
+  `adapt_function`, `adapt_expression`, `adapt_static`, `CINDER_COMPTIME_VERIFY` and the
+  `checked_types` snapshot are gone. The core golden is unchanged, apart from differences
+  that are listed in the stage's results with their cause. `core_corpus_test` counts are
+  unchanged. The compile-time corpus programs (237, 273 to 279, 292) pass on both tiers.
+- **Risks.** See "Emission drift" and "Stale references" under Risks. Feature gaps now
+  appear in checking order, which can reorder the inference diagnostics golden. The checker
+  keeps its tables until the session ends, as it does today.
+- **Models.** Opus/high: implementation, compile-time path first, since it replaces the
+  view. Sonnet: test ports and the snapshot change. Opus/high: review.
+- **Closes.** The structural half of the first Remaining row. Also closes the phase 3 debt
+  that the elaboration snapshot depended on which path built compile-time code.
+
+### S4. Conversions recorded where decided
+
+S4 makes the checker record each implicit conversion where it accepts one, so the emitter
+writes it out instead of guessing it.
+
+- **Scope.** One checker function, `accept(have, need, site)`, is used at every value
+  boundary: arguments, returns, annotated `let` and `var`, field initializers, assignments,
+  branches joined to an expected type, and receivers and operands that lend. It decides with
+  one equality that holds the enclosing declaration's value parameters rigid, which replaces
+  `value_slots_hold` on top of `type_table::compatible`. It records the conversion it applied:
+  `string` lent as `str`, `T` borrowed as `&T`, `&mut T` weakened to `&T`, a reference read
+  through to a `copy` value, `*mut T` weakened to `*T` (item 38), or `never`. A recursive
+  generic call's value parameters are renamed apart before the check, as the value solver
+  does. `compatible` stays only as the structural query used where no value crosses (type
+  arguments, impl matching). The emitter applies the recorded conversion. A boundary where the
+  types differ and nothing was recorded is an internal error at emission.
+- **Files.** `src/semantic/check_diagnostics.cpp` (`agrees`, `type_mismatch`),
+  `check_calls.cpp`, `check_expr.cpp`, `check_stmt.cpp`, `check_patterns.cpp`,
+  `check_instances.cpp`, `type_table.cpp`, `emit_expr.cpp` (`coerce`).
+- **Done when.** `body_builder::coerce`'s guessing cases are deleted. New corpus programs,
+  each checked with `# expect:`, cover a `list.as_ptr()` read through a `*T` parameter
+  (item 38), a `&&int32` argument (item 81), a `&mut T` passed where `&T` is expected inside a
+  loop, and a `string` lent to a `str` parameter with `# max-live-blocks: 0`. Each fails when
+  its record is removed. `check_test` keeps its rigid-value tests and adds one for a recursive
+  call. The inference diagnostics golden is unchanged.
+- **Risks.** A boundary the checker does not route through `accept` fails closed at emission.
+  The corpus and the standard library will show which ones. A `compatible` call that compares
+  types with no value must not record anything.
+- **Models.** Opus/high: implementation. Sonnet: corpus, `check_test`, chapter text.
+  Opus/high: review.
+- **Closes.** The conversion part of the first Remaining row, including item 38's pointer
+  weakening, and item 81. From the phase 6 row: the rigid check on top of `compatible`, and
+  the recursive call that skips it.
+
+### S5. One place function in the checker
+
+S5 gives places one implementation, in the checker, that both its mutability checks and the
+emitter use.
+
+- **Scope.** `checker::place_of(expr, access)` classifies a place expression once: its root
+  (local, parameter, static global, temporary), its steps (field, tuple element, reference
+  dereference, `deref` or `deref_mut` through a handle, builtin element, and a user index
+  through `at`, `at_ref`, `at_mut` or `set_at`), its access, and whether it is writable.
+  Assignment, compound assignment, `&`, `&mut`, receivers, pattern subjects and `for`
+  iterables use it, and the checker's mutability diagnostics read its answer. The emitter maps
+  the record to a core place. A compound assignment on a type with an operator impl records
+  its dispatch, so `s += t` on a `string` is `add` followed by an assignment. A read that only
+  borrows a part of a static global is a projection of the global place, so it is neither
+  rebuilt nor a temporary. A pattern test can look through a reference, so a destructuring
+  `for` head over a borrowed collection of `copy` elements builds.
+- **Files.** `src/semantic/check_stmt.cpp`, `check_ufcs.cpp` (`receiver_is_mutable_lvalue`),
+  `check_methods.cpp` (`place_through_deref`), `check_patterns.cpp`, `check_operators.cpp`,
+  `check_scopes.cpp` (static reads), `emit_expr.cpp` (`place_of`, `receiver_place`,
+  `place_from_value`), `emit_pattern.cpp`, `emit_loop.cpp`, `src/core/nodes.h`.
+- **Done when.** The four `deref` adjustment tables and the four index dispatch tables are
+  replaced by the place record. New corpus programs, each with `# expect:`, cover `s += t` on
+  a `string` in a loop with `# max-live-blocks: 0`; `for x in &t.xs` over a list static with
+  a `# max-allocations:` bound that shows no allocation per read; `let r = &p` for a struct
+  static; and `for (a, b) in &pairs` over `copy` tuples. Corpus 229 to 234 pass. The
+  mutability tests for items 12, 21 and 37 in `check_test` are unchanged.
+- **Risks.** The wording of mutability errors, two-phase borrows, and the `at_mut` dispatch
+  the checker records beside each read (phase 4). A static read that becomes a place must
+  still be rejected when written or moved.
+- **Models.** Opus/high: implementation. Sonnet: corpus and tests. Opus/high: review.
+- **Closes.** The place part of the first Remaining row. `+=` on a `string`. From the
+  `static` row: the list part rebuilt at each read, and the rejected borrow of a static read.
+  The destructuring `for` head over a borrowed collection of `copy` elements.
+
+### S6. Task types and format helpers recorded
+
+S6 removes the two remaining things the adapter derives on its own.
+
+- **Scope.** The core function of an `async def`, and each task block, carry the task type
+  the checker computed (`task_of_declared_result`), and the emitter's `task_of` is deleted.
+  Interpolation records each segment's helper as a resolved callee (`fmt_show_i64` and the
+  others), with the `format_spec` it builds, when the segment is checked. `core::function_lookup`
+  and the lookup of `std.fmt` helpers by name are deleted.
+- **Files.** `src/semantic/check_expr.cpp` (`finish_interp_segment`),
+  `checker_results.h` (`interp_dispatch`), `emit_interp.cpp`, `emit_task.cpp`,
+  `emit_expr.cpp`, `src/comptime_vm/program.cpp`.
+- **Done when.** A new corpus program formats each builtin kind with a spec (`{x:x}`,
+  `{f:e}`, `{c:c}`, `{b}`), compares each result to a literal, and returns the count of
+  matches with `# expect:` and `# max-live-blocks: 0`, on both tiers and in a `static let`.
+  A second program awaits an `async def` that returns a `result` and one that does not, with
+  `# expect:`. `function_lookup` no longer exists.
+- **Risks.** A `std.fmt` helper the checker names must be checked before it is emitted, which
+  it is today only when the lookup prepares it.
+- **Models.** Opus/high: implementation. Sonnet: corpus. Opus/high: review.
+- **Closes.** The task-type and format-helper parts of the first Remaining row.
+
+### S7. Templates build
+
+S7 gives the core a form for each construct that stops a template from building, so
+templates are ownership-checked once and have summaries of their own.
+
+- **Scope.** Each cause in today's gap histogram gets a form, emitted from the template's own
+  records.
+  - Operators on a type parameter through a bound (28 templates): a `trait_method` call. The
+    checker records the bound dispatch where it defers the operator to instances.
+  - Implicit generic templates (18): the parameters the probe left open become the function's
+    generic parameters.
+  - Value parameter reads (17): a `value_param` expression of the parameter's type.
+  - Calls deferred without a record (10): a template callee record wherever the arguments
+    settle after the call is named, or a bound record.
+  - Casts and literals typed by a type parameter (8 and 2): `cast` and `literal` nodes whose
+    type is a type parameter with a category bound. Rules E1 and E3 accept them under that
+    bound.
+  - `static if` on a type parameter (3): a core `static_if` with both arms, each carrying the
+    bounds and `copy` facts its condition adds. An instance still emits only its taken arm.
+    The ownership check treats `static_if` as a two-way branch and reads `copy` from the arm,
+    so `static if implements[T, copy]()` narrows.
+  - The rest (unary, array, `crew_errors` and comprehension records, and interpolation of an
+    unbounded `T`): one slice each. Interpolation of an unbounded `T` is a `format_any`
+    intrinsic over `&T` that returns `string`.
+  - A block `static for` whose loop variable has no run-time form folds reads of its parts
+    per iteration, as the inline form does.
+  - A `static for` whose iterable depends on a type parameter (8) stays elaborated per
+    instance. Such a template is ownership-checked through its instances, as today, and
+    `core_corpus_test` lists it as an allowed class with the reason.
+- **Files.** `src/semantic/check_operators.cpp`, `check_generic_calls.cpp`,
+  `check_instances.cpp`, `check_comptime.cpp`, `check_expr.cpp`, the `emit_*.cpp` files,
+  `src/core/{nodes.h,verify.cpp,intrinsics.cpp,ownership.cpp}`, `src/codegen_corpus.cpp`.
+- **Done when.** Each construct lands as its own slice. `core_corpus_test` builds every
+  template except the allowed class, and its floor is raised to match. The gap histogram
+  shows only that class. `ownership_check_test` gains a rejection reported once at the
+  template for each construct that can carry an ownership error (for example, a move out of a
+  borrowed operand of `x + y` with `T: add`). Each new rejection test fails with the template
+  build disabled. `core_corpus_test` prints how many functions use a signature summary, and
+  the count falls to the allowed class. A block `static for` over `T.fields()` that reads
+  `f.name` runs with `# expect:`.
+- **Risks.** Checking template bodies will reject some standard library code that its
+  instances accepted, as phases 7 and 8 did. Time is needed to fix it. Checking both arms of
+  a `static_if` can reject a correct program unless each arm carries its narrowing, which is
+  why the arm holds it.
+- **Models.** Opus/high: one slice per construct, operators through bounds first as the
+  pattern. Sonnet: tests and corpus. Haiku: floors and allow-list updates. Opus/high: review
+  of each slice.
+- **Closes.** The unbuilt templates row. From the phase 8 row: the signature summary for an
+  unbuilt function, reduced to the allowed class. From the phase 6 row: `static if
+  implements[T, copy]()` narrowing nothing. From the `static` row: the block `static for`
+  with no run-time form.
+
+### S8. Verifier bounds and exhaustiveness
+
+S8 lets the verifier check the two things it cannot check today.
+
+- **Scope.** Each core function carries the bounds of its generic parameters as satisfaction
+  terms (`copy`, a trait with arguments, a concept or category). The core program carries the
+  impl table (trait, target pattern, impl parameters and bounds) and the concept definitions.
+  New rules:
+  - **B1.** A call's generic arguments meet the callee's bounds, after substitution.
+  - **B2.** A `trait_method` callee's `self_type` is bound by that trait in the enclosing
+    function.
+  - **B3.** `send` and `share` are met by a type's parts, as the carrier check decides.
+  - **M1.** A `match` is exhaustive over its subject's type: variants, `bool`, products of
+    tuples and structs, and wildcards. A literal or range test needs a wildcard arm.
+
+  The satisfaction and coverage checks are small and written for the verifier, not shared
+  with `checker::satisfies` or the checker's exhaustiveness check, so the verifier stays an
+  independent second check.
+- **Files.** `src/core/{nodes.h,verify.h,verify.cpp,verify_test.cpp}`, the emitter,
+  `src/testdata/core_known_violations.txt`.
+- **Done when.** `verify_test` has a passing and a failing case for each new rule.
+  `core_corpus_test` reports no violation that is not on the known list, and each entry on
+  the list names a todo item. Chapter 70 no longer says the verifier skips bounds and
+  exhaustiveness.
+- **Risks.** The rules may find real disagreements, such as an instance whose arguments fail
+  an impl's bounds. Each one becomes a todo item and a list entry until fixed.
+- **Models.** Opus/high: rules. Sonnet: `verify_test` cases. Opus/high: review.
+- **Closes.** The verifier row.
+
+### S9. Cleanup and documentation
+
+S9 removes what is left of the old names and records the results.
+
+- **Scope.** Delete the remaining adapter names and includes, and rename `core::gap` to an
+  emission gap. Bring implementation chapters 62, 63, 65 and 70, and the
+  `05-implementation` README, in line with the result. Add "Phase 13 results" to
+  `unified-checker-plan.md`, mark phase 12 done, and update `todo.md` for items 38 and 81.
+- **Done when.** `checked_types`, `lowering_view` and `adapt_program` appear nowhere in
+  `src/` or `spec/specification/`. The full suite passes.
+- **Models.** Haiku: deletions. Sonnet: documentation. Opus/high: review.
+- **Closes.** No new debt.
+
+## Debts by stage
+
+Every Remaining-table row from phase 12 is either closed by a stage or kept out of the phase.
+
+| Remaining row | Stage |
+|---|---|
+| `checked_types`, the adapter and the lowering view exist | S1 (readers), S3b (structure) |
+| The place function decided by the adapter | S5 |
+| The task type of an `async def` | S6 |
+| The `std.fmt` helpers interpolation calls | S6 |
+| Conversions `compatible` accepts (item 38, `T` as `&T`, `&mut T` as `&T`, `string` as `str`) | S4 |
+| About 100 templates do not build | S7 |
+| The verifier does not check bounds or exhaustiveness | S8 |
+| The drop schedule is keyed by AST origins | S2 |
+| `+=` on a `string`; compound assignment to an operator-impl type has no record | S5 |
+| Block `static for` with no run-time form | S7 |
+| A part of a list static rebuilt at each read; borrow of a static read rejected | S5 |
+| Copies of a generic lambda share AST keys in an unrolled `static for` | S2 |
+| Destructuring `for` head over a borrowed collection of `copy` elements | S5 |
+| Rigid check on top of `compatible`; recursive generic call skips it | S4 |
+| `static if implements[T, copy]()` narrows nothing | S7 |
+| A function the adapter cannot build uses its signature's summary | S7 (reduced to the allowed class) |
+
+## Debts not in this phase
+
+These rows do not depend on the redesign and stay open.
+
+- A borrow through a reference held in a local's field is treated as a borrow of the local.
+  This is a question of ownership-check precision.
+- `await` of a task whose error `errors()` lent panics at run time. The fix needs the error
+  list to record which task each borrow came from.
+- A task result that is an array of droppable elements, `?` on a reference (item 52, which
+  needs a specification decision), `c.errors()` as a receiver in a task (item 82), and the
+  task-borrow diagnostic notes.
+- `resolve_value_arg` leaves an integer outside the polynomial fragment unknown (chapter 33's
+  conformance gap).
+- Summaries record no moves of parameters. A by-value argument is moved at the call, which is
+  what the caller needs.
+
+## Risks
+
+- **Emission drift.** A function emitted for compile-time code could differ from its run-time
+  emission if its records change between the two. Today `CINDER_COMPTIME_VERIFY` covers the
+  same risk. S3b compares the printed core of both emissions in test builds until it has no
+  differences. A function whose leaves compile-time code defaulted early keeps those
+  defaults. That is today's behavior, and this phase does not change it.
+- **Stale references.** The emitter reads live checker tables and calls checker queries that
+  can insert into them or intern types. It must copy a record out before calling a query,
+  which is the same rule as for the VM's `locals_`. `type_table` stays a deque.
+- **Templates newly checked.** S7 checks bodies that only their instances were checked
+  through before. Some standard library code will be rejected and need changes.
+- **Snapshot change.** The decision snapshot is replaced by the core snapshot in S3b. A
+  decision that the core does not show, such as the type of a subexpression folded into a
+  conversion, is no longer pinned. The S0 golden should be reviewed against the old one once,
+  for coverage.
+- **Diagnostics.** Feature gaps become checker diagnostics, and conversions move into
+  `accept`. Both can change the order or text of messages. The inference diagnostics golden
+  must not change without a reviewed reason.
+- **Size of S3b.** It touches the checker, the VM interface, the driver and the tests at once.
+  The S0 golden and the transition check are what keep it reviewable. If it cannot land green
+  in one step, the compile-time path can move first and the run-time path second.
+- **Verifier findings.** S8 may report real violations in the corpus or the standard library.
+  They go to the known list with a todo item, so the phase is not blocked on them.
+
+## Open questions
+
+- **Decision maps.** This plan keeps the checker's per-node maps as private working state. A
+  later phase could have inference build core directly, which removes them. Doing that is
+  worthwhile only if the record-then-emit step keeps causing defects.
+- **Instances from the template's core.** Building an instance by substituting its template's
+  core would remove the AST clones. Per-instance decisions with no template form block this
+  today. The question can be revisited after S7 shows how many remain.
+- **The transition check after S3b.** One option deletes it once it reports nothing. The
+  other replaces it with a debug assertion that no record of an emitted function is written
+  again. The assertion is stricter but needs a map from node to function.
+- **Where the emitter lives.** `src/semantic/emit_*.cpp` is proposed. A separate
+  `src/elaborate/` target would keep the checker's library smaller and needs the same split
+  as S3a.
+- **The allowed class in S7.** A `static for` over a type-parameter-dependent iterable is left
+  elaborated per instance. If it should be checked in the template too, the core needs a form
+  for a loop body typed per iteration, which this plan does not design.
+- **Verifier independence.** S8 writes its own satisfaction and coverage checks. Sharing a pure
+  function with the checker would mean one implementation, at the cost of the verifier's
+  independence. This plan prefers independence.
