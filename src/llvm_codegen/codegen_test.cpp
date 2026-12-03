@@ -21,6 +21,7 @@
 #include "src/bytecode/panic.h"
 #include "src/bytecode/value.h"
 #include "src/comptime_vm/backend.h"
+#include "src/core/adapter.h"
 #include "src/hir/link.h"
 #include "src/hir/lower_core.h"
 #include "src/hir/nodes.h"
@@ -33,8 +34,6 @@
 #include "src/parser/parser.h"
 #include "src/parser/source_location.h"
 #include "src/semantic/analysis.h"
-#include "src/semantic/check.h"
-#include "src/semantic/checker_results.h"
 #include "src/testing/stdlib_fixtures.h"
 #include "src/testing/test_assert.h"
 #include "src/testing/test_data.h"
@@ -77,7 +76,7 @@ struct checked_fixture {
   /// What was checked: the stdlib's files and the fixture's, `file_id`.
   std::vector<cinder::semantic::parsed_module> parsed;
   cinder::file_id_type file_id = 0;
-  cinder::semantic::checked_types checked;
+  cinder::core::checked_program checked;
 };
 
 /// Fails with the rendered diagnostics when a fixture did not check cleanly,
@@ -119,7 +118,7 @@ auto check_fixture(const std::string &text) -> checked_fixture {
   fixture.parsed = parsed_modules;
   fixture.file_id = *file_id;
   auto comptime = cinder::comptime_vm::vm_backend{};
-  fixture.checked = cinder::semantic::check_program(
+  fixture.checked = cinder::core::check_program(
       parsed_modules, fixture.diag, file_has_errors, &comptime);
   expect_checked_cleanly(fixture.sources, fixture.diag);
   return fixture;
@@ -137,10 +136,10 @@ struct jit_fixture {
 /// entry thunk per function, as the driver does. The storage program and the
 /// HIR modules are kept until the test exits.
 auto compile_storage(std::span<const hir::hir_module *const> reachable,
-                     cinder::semantic::checked_types &checked)
+                     const cinder::core::program_facts &facts)
     -> lc::compiled_module {
   static auto keep = std::vector<std::unique_ptr<hir::storage_program>>{};
-  auto program = hir::prepare_storage_program(reachable, checked);
+  auto program = hir::prepare_storage_program(reachable, facts);
   expect(program.has_value(),
          program.has_value()
              ? std::string{}
@@ -169,7 +168,7 @@ auto compile_checked(checked_fixture &fixture) -> lc::compiled_module {
   auto &modules = keep.emplace_back(std::move(lowered));
   const auto *entry_module = modules.front().get();
   const auto reachable = hir::find_reachable_modules(*entry_module, modules);
-  return compile_storage(reachable, fixture.checked);
+  return compile_storage(reachable, fixture.checked.facts());
 }
 
 /// A fixture checked and kept until the test exits.
@@ -310,7 +309,7 @@ auto jit_fixture_for_multi(
   auto file_has_errors =
       std::vector<bool>(static_cast<size_t>(file_ids.back()) + 1, false);
   auto comptime = cinder::comptime_vm::vm_backend{};
-  fixture.checked = cinder::semantic::check_program(
+  fixture.checked = cinder::core::check_program(
       parsed_modules, fixture.diag, file_has_errors, &comptime);
   expect_checked_cleanly(fixture.sources, fixture.diag);
 
@@ -336,7 +335,7 @@ auto jit_fixture_for_multi(
 
   const auto reachable = hir::find_reachable_modules(*entry, modules);
   auto jit =
-      lc::jit_module::create(compile_storage(reachable, fixture.checked));
+      lc::jit_module::create(compile_storage(reachable, fixture.checked.facts()));
   expect(jit.has_value(), "expected the compiled module to JIT successfully");
   return jit_fixture{.jit = std::move(*jit)};
 }

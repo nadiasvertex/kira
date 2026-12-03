@@ -704,10 +704,10 @@ private:
     /// and `record_const_param_reference`.
     std::unordered_map<const ast::node *, reified_value> static_values_;
 
-    /// See `lowering_results::static_global_defs`'s doc comment. Populated by
+    /// See `static_global_defs`'s doc comment. Populated by
     /// `reify_static_global`.
     std::unordered_map<const ast::static_decl *,
-                       lowering_results::static_global_def>
+                       static_global_def>
         static_global_defs_;
 
     /// See `checked_types::static_if_taken_branch`'s doc comment. Populated by
@@ -2027,11 +2027,11 @@ private:
   auto collect_components(type_id id, std::unordered_set<type_id> &visited,
                           std::vector<type_id> &out) -> void;
 
-  /// Fills `ownership_results::pointee_types` and `owned_components` for
+  /// Fills `type_classes::pointee_types` and `owned_components` for
   /// the first `snapshot` interned types.
   auto compute_reach_types(std::size_t snapshot,
                            const std::unordered_set<type_id> &own_bearing,
-                           ownership_results &out) -> void;
+                           type_classes &out) -> void;
 
   auto resolve_own_drop(const type_entry &entry, type_id id)
       -> std::optional<resolved_callee>;
@@ -4116,7 +4116,7 @@ private:
   /// Copies the reified global `name` (and the records its value is built
   /// from) into the view — see `comptime_program::static_global`.
   auto project_static_global(std::string_view name)
-      -> const lowering_results::static_global_def *;
+      -> const static_global_def *;
 
   /// Settles a reified value's types for the view and projects the
   /// `from_array` conversions it is built with.

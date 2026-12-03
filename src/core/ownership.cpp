@@ -196,10 +196,10 @@ struct capture_info {
 
 class graph_builder {
 public:
-  graph_builder(const semantic::checked_types &checked,
+  graph_builder(const program_facts &facts,
                 std::vector<function_cfg> &out, const graph_builder *outer,
                 graph_context &context)
-      : checked_(checked), out_(out), outer_(outer), context_(context) {}
+      : facts_(facts), out_(out), outer_(outer), context_(context) {}
 
   /// The summary the `fn` type `signature` allows, if it is one.
   [[nodiscard]] auto fn_summary(type_id signature) const
@@ -327,7 +327,7 @@ private:
     std::vector<local_id> temps;
   };
 
-  const semantic::checked_types &checked_;
+  program_facts facts_;
   std::vector<function_cfg> &out_;
   const graph_builder *outer_;
   graph_context &context_;
@@ -474,13 +474,16 @@ private:
 
   auto access(local_id local, access_kind kind, source_span span,
               loan_id exempt = k_no_loan, bool projected = false,
-              const void *node = nullptr) -> void {
+              const void *node = nullptr,
+              const semantic::generic_lambda_copy *generic_copy = nullptr)
+      -> void {
     emit(access_event{.local = local,
                       .kind = kind,
                       .span = span,
                       .exempt = exempt,
                       .projected = projected,
-                      .node = node});
+                      .node = node,
+                      .generic_copy = generic_copy});
   }
 
   auto flow(local_id dest, const value &v, bool replace) -> void {
@@ -508,21 +511,21 @@ private:
   // ------------------------------------------------------------------
 
   [[nodiscard]] auto known(type_id type) const -> bool {
-    return !checked_.types.is_unknown(type);
+    return !facts_.types().is_unknown(type);
   }
 
   [[nodiscard]] auto kind_of(type_id type) const -> std::optional<type_kind> {
     if (!known(type)) {
       return std::nullopt;
     }
-    return checked_.types.entry(type).kind;
+    return facts_.types().entry(type).kind;
   }
 
   /// The checker classified `type` (`ownership_results::
   /// classified_types`).
   [[nodiscard]] auto classified(type_id type) const -> bool {
     return static_cast<std::size_t>(type) <
-           checked_.ownership.classified_types;
+           facts_.classes().classified_types;
   }
 
   enum class bearing : std::uint8_t { any, own, mut };
@@ -538,12 +541,12 @@ private:
     }
     if (classified(type)) {
       const auto &set =
-          which == bearing::any   ? checked_.ownership.borrow_bearing_types
-          : which == bearing::own ? checked_.ownership.own_borrow_bearing_types
-                                  : checked_.ownership.mut_bearing_types;
+          which == bearing::any   ? facts_.classes().borrow_bearing_types
+          : which == bearing::own ? facts_.classes().own_borrow_bearing_types
+                                  : facts_.classes().mut_bearing_types;
       return set.contains(type);
     }
-    const auto &e = checked_.types.entry(type);
+    const auto &e = facts_.types().entry(type);
     switch (e.kind) {
     case type_kind::type_param_kind:
       return which != bearing::own;
@@ -558,8 +561,8 @@ private:
     default:
       break;
     }
-    if (checked_.types.bears_as_view(type)) {
-      return which != bearing::mut || checked_.types.is_mut_view(type);
+    if (facts_.types().bears_as_view(type)) {
+      return which != bearing::mut || facts_.types().is_mut_view(type);
     }
     if (e.kind == type_kind::builtin_generic_kind &&
         (e.name == "generator" || e.name == "task")) {
@@ -594,7 +597,7 @@ private:
   /// variable that stands for one of its type parameters.
   [[nodiscard]] auto is_type_variable(type_id type) const -> bool {
     return !known(type) && type != k_unknown_type &&
-           checked_.types.entry(type).kind == type_kind::type_var_kind;
+           facts_.types().entry(type).kind == type_kind::type_var_kind;
   }
 
   /// A type a signature says nothing more about: unknown, or an
@@ -615,7 +618,7 @@ private:
       if (opaque(at)) {
         return std::nullopt;
       }
-      const auto &e = checked_.types.entry(at);
+      const auto &e = facts_.types().entry(at);
       if (e.kind == type_kind::type_param_kind ||
           e.kind == type_kind::type_var_kind) {
         out.insert(at);
@@ -657,7 +660,7 @@ private:
       if (opaque(at)) {
         return true;
       }
-      const auto &e = checked_.types.entry(at);
+      const auto &e = facts_.types().entry(at);
       if (e.kind == type_kind::type_param_kind ||
           e.kind == type_kind::type_var_kind) {
         if (params->contains(at)) {
@@ -689,12 +692,12 @@ private:
     if (opaque(holder) || opaque(place)) {
       return true;
     }
-    const auto pointees = checked_.ownership.pointee_types.find(holder);
-    if (pointees == checked_.ownership.pointee_types.end()) {
+    const auto pointees = facts_.classes().pointee_types.find(holder);
+    if (pointees == facts_.classes().pointee_types.end()) {
       return own_bears(holder);
     }
-    const auto parts = checked_.ownership.owned_components.find(place);
-    if (parts == checked_.ownership.owned_components.end()) {
+    const auto parts = facts_.classes().owned_components.find(place);
+    if (parts == facts_.classes().owned_components.end()) {
       return true;
     }
     const auto &within = parts->second;
@@ -709,22 +712,22 @@ private:
 
   [[nodiscard]] auto referent(type_id type) const -> type_id {
     while (kind_of(type) == type_kind::ref_kind) {
-      type = checked_.types.entry(type).result;
+      type = facts_.types().entry(type).result;
     }
     return type;
   }
 
   [[nodiscard]] auto movable(type_id type) const -> bool {
-    return known(type) && !checked_.is_copy(type);
+    return known(type) && !facts_.is_copy(type);
   }
 
   [[nodiscard]] auto droppable(type_id type) const -> bool {
-    return checked_.drop.drop_plans.contains(type);
+    return facts_.drop_plans().contains(type);
   }
 
   [[nodiscard]] auto has_own_drop(type_id type) const -> bool {
-    const auto it = checked_.drop.drop_plans.find(type);
-    return it != checked_.drop.drop_plans.end() &&
+    const auto it = facts_.drop_plans().find(type);
+    return it != facts_.drop_plans().end() &&
            it->second.own_drop.has_value();
   }
 
@@ -738,7 +741,7 @@ private:
     if (kind_of(type) == type_kind::ref_kind) {
       return false;
     }
-    return !checked_.types.is_view(referent(type));
+    return !facts_.types().is_view(referent(type));
   }
 
   // ------------------------------------------------------------------
@@ -838,14 +841,14 @@ private:
     storage_of_.insert_or_assign(local, out.storage);
     auto given = value{};
     if (out.by_reference) {
-      out.identity = new_token(out.storage, checked_.types.entry(type).is_mut,
+      out.identity = new_token(out.storage, facts_.types().entry(type).is_mut,
                                index, /*identity=*/true, span);
       given.loans.push_back(out.identity);
     }
     // Nothing is written through a `&` (ch. 14), so what a shared
     // reference's referent holds is read only.
     const auto writable =
-        !out.by_reference || checked_.types.entry(type).is_mut;
+        !out.by_reference || facts_.types().entry(type).is_mut;
     out.contents = new_token(out.storage,
                              writable && mut_bears(referent_once(type)), index,
                              /*identity=*/false, span);
@@ -879,7 +882,7 @@ private:
   /// What a reference type points at; any other type itself.
   [[nodiscard]] auto referent_once(type_id type) const -> type_id {
     return kind_of(type) == type_kind::ref_kind
-               ? checked_.types.entry(type).result
+               ? facts_.types().entry(type).result
                : type;
   }
 
@@ -1224,7 +1227,7 @@ private:
   /// How the source spells the reified static `name`.
   [[nodiscard]] auto static_spelling(const std::string &name) const
       -> std::string {
-    for (const auto &[decl, def] : checked_.lowering.static_global_defs) {
+    for (const auto &[decl, def] : facts_.static_globals()) {
       if (def.name == name && decl != nullptr) {
         return decl->name;
       }
@@ -1265,7 +1268,7 @@ private:
 
   /// Whether `c` is `xs[i]` read through `index` or `index_ref`.
   [[nodiscard]] auto reads_element(const call &c) const -> bool {
-    if (checked_.types.is_view(c.type)) {
+    if (facts_.types().is_view(c.type)) {
       return false; // `xs[a..b]` makes a view, which borrows `xs`.
     }
     const auto method = method_spelling(c.target);
@@ -1356,10 +1359,12 @@ private:
   /// the deepest one. The root stays live, since it holds the borrows.
   auto access_place(const resolved_place &r, access_kind kind,
                     source_span span, const void *node = nullptr,
-                    loan_id exempt = k_no_loan) -> local_id {
+                    loan_id exempt = k_no_loan,
+                    const semantic::generic_lambda_copy *generic_copy =
+                        nullptr) -> local_id {
     const auto target = target_of(r);
     const auto projected = field_prefix(r) < r.steps.size();
-    access(target, kind, span, exempt, projected, node);
+    access(target, kind, span, exempt, projected, node, generic_copy);
     if (target != r.local) {
       emit(use_event{.local = r.local});
     }
@@ -1448,7 +1453,7 @@ private:
         return invalid_move_event{.span = span,
                                   .reason = move_block::through_deref,
                                   .place = whole,
-                                  .owner = checked_.types.display(
+                                  .owner = facts_.types().display(
                                       known(r.projection_owner)
                                           ? r.projection_owner
                                           : referent(r.root_type))};
@@ -1493,7 +1498,7 @@ private:
         return invalid_move_event{.span = span,
                                   .reason = move_block::own_drop,
                                   .place = spell(r, i + 1),
-                                  .owner = checked_.types.display(type)};
+                                  .owner = facts_.types().display(type)};
       }
       type = r.steps[i].type;
     }
@@ -1613,7 +1618,7 @@ private:
   [[nodiscard]] auto indirect(type_id type) const -> bool {
     const auto kind = kind_of(type);
     return kind == type_kind::ref_kind || kind == type_kind::ptr_kind ||
-           (known(type) && checked_.types.is_view(type));
+           (known(type) && facts_.types().is_view(type));
   }
 
   /// Whether changing `r` changes what its root holds behind a reference,
@@ -1645,7 +1650,7 @@ private:
       if (!known(type)) {
         return;
       }
-      const auto &entry = checked_.types.entry(type);
+      const auto &entry = facts_.types().entry(type);
       if (entry.kind == type_kind::ptr_kind) {
         shared = include_pointers && !entry.is_mut
                      ? std::optional<type_id>{type}
@@ -1654,8 +1659,8 @@ private:
         if (!entry.is_mut && !shared.has_value()) {
           shared = type;
         }
-      } else if (checked_.types.is_view(type) &&
-                 !checked_.types.is_mut_view(type) && !shared.has_value()) {
+      } else if (facts_.types().is_view(type) &&
+                 !facts_.types().is_mut_view(type) && !shared.has_value()) {
         shared = type;
       }
     };
@@ -1701,7 +1706,7 @@ private:
                               .kind = kind,
                               .place = written_spelling(r, kind),
                               .method = std::string(method),
-                              .through = checked_.types.display(*shared)});
+                              .through = facts_.types().display(*shared)});
       return;
     }
     if (kind == static_write::assign || !info.immutable ||
@@ -1727,7 +1732,7 @@ private:
                               .kind = kind,
                               .place = written_spelling(r, kind),
                               .method = std::string(method),
-                              .through = checked_.types.display(*shared)});
+                              .through = facts_.types().display(*shared)});
       return;
     }
     emit(let_write_event{.span = span,
@@ -1849,7 +1854,7 @@ private:
               .span = element->span,
               .reason = move_block::fill,
               .place = {},
-              .owner = checked_.types.display(element->type)});
+              .owner = facts_.types().display(element->type)});
         }
         stash(temp, eval(*element));
       }
@@ -1910,7 +1915,7 @@ private:
   auto eval_borrow(const borrow &b, loan_origin origin,
                    std::string_view method = {}, loan_id exempt = k_no_loan,
                    bool reserve = false, bool assigns = false) -> value {
-    if (checked_.types.is_view(referent(b.type)) && origin == loan_origin::borrow) {
+    if (facts_.types().is_view(referent(b.type)) && origin == loan_origin::borrow) {
       origin = loan_origin::view;
     }
     // `&mut xs[a..b]` is the view the range call makes: the reference
@@ -1918,7 +1923,7 @@ private:
     if (b.of.root.kind == place_root::origin::temporary && b.of.path.empty() &&
         b.of.root.value != nullptr &&
         b.of.root.value->kind == node_kind::call &&
-        checked_.types.is_view(b.of.root.value->type)) {
+        facts_.types().is_view(b.of.root.value->type)) {
       return eval(*b.of.root.value);
     }
     auto r = resolve(b.of);
@@ -1996,22 +2001,7 @@ private:
 
   [[nodiscard]] auto signature_decl(const callee &target) const
       -> const ast::func_decl * {
-    const auto *decl =
-        target.instance_of != nullptr ? target.instance_of : target.decl;
-    if (decl == nullptr) {
-      return nullptr;
-    }
-    const auto it = checked_.ownership.instance_templates.find(decl);
-    return it != checked_.ownership.instance_templates.end() ? it->second
-                                                             : decl;
-  }
-
-  [[nodiscard]] auto type_of(const ast::node *node) const -> type_id {
-    if (node == nullptr) {
-      return k_unknown_type;
-    }
-    const auto it = checked_.node_types.find(node);
-    return it != checked_.node_types.end() ? it->second : k_unknown_type;
+    return target.instance_of != nullptr ? target.instance_of : target.decl;
   }
 
   /// One parameter as a summary sees it: a reference, with the type it
@@ -2024,7 +2014,7 @@ private:
 
   [[nodiscard]] auto shape_of(type_id type) const -> param_shape {
     if (kind_of(type) == type_kind::ref_kind) {
-      const auto &e = checked_.types.entry(type);
+      const auto &e = facts_.types().entry(type);
       return param_shape{
           .type = e.result, .by_reference = true, .mut_reference = e.is_mut};
     }
@@ -2036,12 +2026,12 @@ private:
   [[nodiscard]] auto fn_shapes(type_id fn_type) const
       -> std::optional<std::pair<std::vector<param_shape>, type_id>> {
     if (kind_of(fn_type) == type_kind::ref_kind) {
-      fn_type = checked_.types.entry(fn_type).result;
+      fn_type = facts_.types().entry(fn_type).result;
     }
     if (kind_of(fn_type) != type_kind::fn_kind) {
       return std::nullopt;
     }
-    const auto &e = checked_.types.entry(fn_type);
+    const auto &e = facts_.types().entry(fn_type);
     auto shapes = std::vector<param_shape>{};
     for (const auto arg : e.args) {
       shapes.push_back(shape_of(arg));
@@ -2049,21 +2039,17 @@ private:
     return std::pair{std::move(shapes), e.result};
   }
 
-  /// The parameters and result `decl` declares, in its own type
-  /// parameters, receiver first.
-  [[nodiscard]] auto declared_shapes(const ast::func_decl &decl,
-                                     receiver_mode receiver) const
+  /// The parameters and result `target`'s declaration states, in its own
+  /// type parameters, receiver first.
+  [[nodiscard]] auto declared_shapes(const callee &target) const
       -> std::optional<std::pair<std::vector<param_shape>, type_id>> {
-    const auto implicit = checked_.ownership.implicit_signatures.find(&decl);
-    const auto has_implicit =
-        implicit != checked_.ownership.implicit_signatures.end();
+    if (!target.declared.has_value()) {
+      return std::nullopt;
+    }
+    const auto receiver = target.receiver;
     auto shapes = std::vector<param_shape>{};
-    for (std::size_t i = 0; i < decl.params.size(); ++i) {
-      auto type = type_of(decl.params[i].pattern.get());
-      if (has_implicit && i < implicit->second.params.size() &&
-          implicit->second.params[i] != k_unknown_type) {
-        type = implicit->second.params[i];
-      }
+    for (std::size_t i = 0; i < target.declared->params.size(); ++i) {
+      const auto type = target.declared->params[i];
       auto shape = shape_of(type);
       if (i == 0 && !shape.by_reference &&
           (receiver == receiver_mode::shared ||
@@ -2076,18 +2062,7 @@ private:
       }
       shapes.push_back(shape);
     }
-    auto result = k_unknown_type;
-    if (decl.return_type != nullptr) {
-      result = type_of(decl.return_type.get());
-    } else if (has_implicit) {
-      result = implicit->second.result;
-    } else if (const auto it = checked_.inferred_return_types.find(&decl);
-               it != checked_.inferred_return_types.end()) {
-      result = it->second;
-    } else {
-      return std::nullopt;
-    }
-    return std::pair{std::move(shapes), result};
+    return std::pair{std::move(shapes), target.declared->result};
   }
 
   /// Whether `type` mentions a type parameter, or is opaque somewhere.
@@ -2179,7 +2154,7 @@ private:
   /// body reaches what the closure holds, not the place it is held in.
   [[nodiscard]] auto environment_shape(type_id value) const -> param_shape {
     if (kind_of(value) == type_kind::ref_kind) {
-      return param_shape{.type = checked_.types.entry(value).result,
+      return param_shape{.type = facts_.types().entry(value).result,
                          .by_reference = true,
                          .mut_reference = true};
     }
@@ -2221,7 +2196,7 @@ private:
         decl != nullptr && (decl->modifiers.is_async ||
                             decl->modifiers.is_generator);
     if (decl != nullptr) {
-      if (auto shapes = declared_shapes(*decl, c.target.receiver);
+      if (auto shapes = declared_shapes(c.target);
           shapes.has_value() && shapes->first.size() == arity) {
         // A function with no summary was not built. Were it generic, each
         // instance the program runs would be built and stand for it, so it
@@ -2535,7 +2510,7 @@ private:
       return;
     }
     if (intrinsic_named(c, "crew_spawn") && spawned.has_value()) {
-      const auto &handle = checked_.types.entry(c.type);
+      const auto &handle = facts_.types().entry(c.type);
       if (handle.kind == type_kind::builtin_generic_kind &&
           std::ranges::any_of(handle.args | std::views::take(2),
                               [&](type_id arg) { return bears(arg); })) {
@@ -2619,36 +2594,21 @@ private:
   //  Lambdas and tasks.
   // ------------------------------------------------------------------
 
-  /// The generic lambda `made` is a copy of, and whether it is the first.
-  [[nodiscard]] auto generic_copy_of(const lambda &made) const
-      -> std::optional<std::pair<const ast::lambda_expr *, bool>> {
-    if (made.written == nullptr) {
-      return std::nullopt;
-    }
-    for (const auto &[written, copies] :
-         checked_.ownership.generic_lambda_instances) {
-      const auto at = std::ranges::find(copies, made.written);
-      if (at != copies.end()) {
-        return std::pair{written, at == copies.begin()};
-      }
-    }
-    return std::nullopt;
-  }
-
   /// A lambda: its body is a graph of its own; here, what creating it does
   /// to this graph's locals. A borrowed capture borrows for as long as the
   /// closure lives; a moved one moves in, and one the closure must drop is
   /// recorded for its drop glue. A later copy of a generic lambda carries
   /// the first copy's loans instead of borrowing again.
   auto eval_lambda(const lambda &made, const std::string *bound_to) -> value {
-    const auto copy = generic_copy_of(made);
+    const auto *generic =
+        made.copy_of.has_value() ? made.copy_of->generic : nullptr;
     const auto later_copy =
-        copy.has_value() && generic_loans_.contains(copy->first);
+        generic != nullptr && generic_loans_.contains(generic);
     if (made.closure_origin != nullptr) {
       context_.lambdas.insert_or_assign(made.closure_origin, &made);
     }
     {
-      auto nested = graph_builder(checked_, out_, this, context_);
+      auto nested = graph_builder(facts_, out_, this, context_);
       nested.build_lambda(made, report_captures_ && !later_copy);
     }
     auto result = value{};
@@ -2680,7 +2640,8 @@ private:
           break;
         }
         access_place(r, movable(c.type) ? access_kind::move : access_kind::read,
-                     span, made.closure_origin);
+                     span, made.closure_origin, k_no_loan,
+                     made.copy_of.has_value() ? &*made.copy_of : nullptr);
         if (c.escapes) {
           cfg_.escaping_lambdas.push_back(span);
         }
@@ -2724,12 +2685,12 @@ private:
       }
       }
     }
-    if (copy.has_value()) {
+    if (generic != nullptr) {
       if (later_copy) {
-        const auto &first = generic_loans_.at(copy->first);
+        const auto &first = generic_loans_.at(generic);
         loans.insert(loans.end(), first.begin(), first.end());
       } else {
-        generic_loans_.insert_or_assign(copy->first, loans);
+        generic_loans_.insert_or_assign(generic, loans);
       }
     }
     result.loans.insert(result.loans.end(), loans.begin(), loans.end());
@@ -2741,7 +2702,7 @@ private:
   /// holds a shared loan of each one that is not `copy`.
   auto eval_task_block(const lambda &made) -> value {
     {
-      auto nested = graph_builder(checked_, out_, this, context_);
+      auto nested = graph_builder(facts_, out_, this, context_);
       nested.build_task(made, report_captures_);
     }
     auto result = value{};
@@ -2879,8 +2840,8 @@ private:
       if (!std::ranges::any_of(fields, &ast::field_pattern::is_rest)) {
         return;
       }
-      const auto plan = checked_.drop.drop_plans.find(test.subject_type);
-      if (plan == checked_.drop.drop_plans.end()) {
+      const auto plan = facts_.drop_plans().find(test.subject_type);
+      if (plan == facts_.drop_plans().end()) {
         return;
       }
       for (const auto &[name, type] : plan->second.droppable_fields) {
@@ -2921,7 +2882,7 @@ private:
     const auto type = source_subject_type(m);
     if (!known(type) || type == semantic::k_error_type ||
         kind_of(type) == type_kind::ref_kind ||
-        checked_.types.is_view(type)) {
+        facts_.types().is_view(type)) {
       return false;
     }
     if (subject.kind != resolved_place::root::local) {
@@ -3390,8 +3351,7 @@ private:
 
 } // namespace
 
-auto ownership_graphs(const function &fn,
-                      const semantic::checked_types &checked,
+auto ownership_graphs(const function &fn, const program_facts &facts,
                       graph_context *context) -> std::vector<function_cfg> {
   auto out = std::vector<function_cfg>{};
   if (fn.body == nullptr) {
@@ -3399,7 +3359,7 @@ auto ownership_graphs(const function &fn,
   }
   auto own = graph_context{};
   auto builder =
-      graph_builder(checked, out, nullptr, context != nullptr ? *context : own);
+      graph_builder(facts, out, nullptr, context != nullptr ? *context : own);
   builder.build_function(fn);
   // The function's own graph first.
   std::ranges::rotate(out, out.end() - 1);
@@ -3407,25 +3367,6 @@ auto ownership_graphs(const function &fn,
 }
 
 namespace {
-
-/// The `deriving` clause each derived method came from, by its declaration:
-/// its spans are in the standard library's `deriving.cn`, not the module's
-/// file.
-auto derived_origins(const semantic::checked_types &checked)
-    -> std::unordered_map<const ast::func_decl *, source_span> {
-  auto out = std::unordered_map<const ast::func_decl *, source_span>{};
-  for (const auto &splice : checked.lowering.synthesized_item_splices) {
-    if (splice.impl == nullptr || !splice.derived_from.has_value()) {
-      continue;
-    }
-    for (const auto &item : splice.impl->items) {
-      if (const auto *decl = ast::as<const ast::func_decl>(item.get())) {
-        out.insert_or_assign(decl, *splice.derived_from);
-      }
-    }
-  }
-  return out;
-}
 
 /// Reports a diagnostic found in a derived method at the `deriving` clause
 /// that made it.
@@ -3479,12 +3420,11 @@ auto join_summary(function_summary &into, const function_summary &from)
 }
 
 /// The summary `fn`'s signature allows.
-auto declared_summary(const function &fn,
-                      const semantic::checked_types &checked, bool rigid)
-    -> function_summary {
+auto declared_summary(const function &fn, const program_facts &facts,
+                      bool rigid) -> function_summary {
   auto scratch = std::vector<function_cfg>{};
   auto context = graph_context{};
-  return graph_builder(checked, scratch, nullptr, context)
+  return graph_builder(facts, scratch, nullptr, context)
       .declared_summary(fn, rigid);
 }
 
@@ -3495,10 +3435,9 @@ auto declared_summary(const function &fn,
 /// rigid in `T`. A value the body writes through a raw pointer is in the
 /// graph (`raw_store`), whatever bound call made it.
 auto inferred_summary(const unit &u, function_summary out,
-                      const semantic::checked_types &checked)
-    -> function_summary {
+                      const program_facts &facts) -> function_summary {
   if (u.fn->decl != nullptr && u.fn->decl->modifiers.is_machine) {
-    join_summary(out, declared_summary(*u.fn, checked, /*rigid=*/true));
+    join_summary(out, declared_summary(*u.fn, facts, /*rigid=*/true));
   }
   return out;
 }
@@ -3524,8 +3463,8 @@ struct unit_outcome {
 class summary_inference {
 public:
   summary_inference(const std::vector<unit> &units,
-                    const semantic::checked_types &checked)
-      : outcomes(units.size()), units_(units), checked_(checked),
+                    const program_facts &facts)
+      : outcomes(units.size()), units_(units), facts_(facts),
         pending_(units.size(), true), active_(units.size(), false) {
     for (std::size_t i = 0; i < units_.size(); ++i) {
       const auto *decl = units_[i].fn->decl;
@@ -3534,6 +3473,9 @@ public:
       }
       unit_of_.try_emplace(decl, i);
       table.insert_or_assign(decl, bottom(units_[i]));
+      if (const auto *tmpl = units_[i].fn->template_decl; tmpl != nullptr) {
+        instances_of_[tmpl].push_back(i);
+      }
     }
   }
 
@@ -3562,19 +3504,13 @@ public:
       visit(decl);
       // An unbuilt template's summary is the union of its instances', so
       // each of them is inferred again with it.
-      if (const auto it = checked_.ownership.instance_templates.find(decl);
-          it != checked_.ownership.instance_templates.end() &&
-          !unit_of_.contains(it->second) &&
-          templates.insert(it->second).second) {
-        visit(it->second);
-        for (const auto &[instance, of] :
-             checked_.ownership.instance_templates) {
-          if (of != it->second) {
-            continue;
-          }
-          if (const auto found = unit_of_.find(instance);
-              found != unit_of_.end() && seen.insert(found->second).second) {
-            work.push_back(found->second);
+      if (const auto *tmpl = units_[at].fn->template_decl;
+          tmpl != nullptr && !unit_of_.contains(tmpl) &&
+          templates.insert(tmpl).second) {
+        visit(tmpl);
+        for (const auto instance : instances_of_[tmpl]) {
+          if (seen.insert(instance).second) {
+            work.push_back(instance);
           }
         }
       }
@@ -3614,7 +3550,7 @@ private:
   [[nodiscard]] auto bottom(const unit &u) const -> function_summary {
     auto out = function_summary{};
     for (const auto &p :
-         declared_summary(*u.fn, checked_, /*rigid=*/true).params) {
+         declared_summary(*u.fn, facts_, /*rigid=*/true).params) {
       out.params.push_back(summary_param{
           .result = 0, .escapes = 0, .by_reference = p.by_reference});
     }
@@ -3636,7 +3572,7 @@ private:
     auto context = graph_context{
         .summaries = &table, .consulted = {}, .lambdas = {},
         .ensure = [this](const ast::func_decl *decl) { ensure(decl); }};
-    const auto graphs = ownership_graphs(*u.fn, checked_, &context);
+    const auto graphs = ownership_graphs(*u.fn, facts_, &context);
     active_[at] = false;
     for (const auto *callee : context.consulted) {
       dependents_[callee].insert(at);
@@ -3647,7 +3583,8 @@ private:
     auto own = function_summary{};
     for (std::size_t g = 0; g < graphs.size(); ++g) {
       auto found = semantic::ownership::check_graph(
-          graphs[g], checked_, outcome.diagnostics, u.file);
+          graphs[g], facts_.types(), facts_.classes(), outcome.diagnostics,
+          u.file);
       outcome.escaping.insert(found.escaping.begin(), found.escaping.end());
       if (g == 0) {
         own = std::move(found.summary);
@@ -3656,7 +3593,7 @@ private:
     if (graphs.empty() || u.fn->decl == nullptr) {
       return;
     }
-    auto summary = inferred_summary(u, std::move(own), checked_);
+    auto summary = inferred_summary(u, std::move(own), facts_);
     auto &known = table.at(u.fn->decl);
     auto grown = known;
     join_summary(grown, summary);
@@ -3667,15 +3604,14 @@ private:
     auto grew = std::vector<const ast::func_decl *>{u.fn->decl};
     // An instance of a template the adapter did not build stands for it: a
     // call in another template names the template.
-    if (const auto it = checked_.ownership.instance_templates.find(u.fn->decl);
-        it != checked_.ownership.instance_templates.end() &&
-        !unit_of_.contains(it->second)) {
-      auto &shared = table[it->second];
+    if (const auto *tmpl = u.fn->template_decl;
+        tmpl != nullptr && !unit_of_.contains(tmpl)) {
+      auto &shared = table[tmpl];
       auto widened = shared;
       join_summary(widened, summary);
       if (widened != shared) {
         shared = std::move(widened);
-        grew.push_back(it->second);
+        grew.push_back(tmpl);
       }
     }
     for (const auto *decl : grew) {
@@ -3689,8 +3625,11 @@ private:
   }
 
   const std::vector<unit> &units_;
-  const semantic::checked_types &checked_;
+  program_facts facts_;
   std::unordered_map<const ast::func_decl *, std::size_t> unit_of_;
+  /// The units that are instances of each template, by its declaration.
+  std::unordered_map<const ast::func_decl *, std::vector<std::size_t>>
+      instances_of_;
   std::unordered_map<const ast::func_decl *, std::set<std::size_t>>
       dependents_;
   std::vector<bool> pending_;
@@ -3703,29 +3642,23 @@ private:
 /// The core is the program's own, which `check_ownership` may change;
 /// lowering reads the new modes. Returns whether any capture changed.
 auto move_escaping_captures(const std::set<const void *> &escaping,
-                            const graph_context &context,
-                            const semantic::checked_types &checked) -> bool {
-  // The other copies of an escaping generic lambda, by the AST lambda each
-  // copy was made from. A copy in an unrolled `static for` iteration has a
-  // key of its own, so the copies are found through `lambda::written`; a
-  // copy in another iteration is changed too.
-  auto copies_of_escaping = std::set<const void *>{};
+                            const graph_context &context) -> bool {
+  // The generic lambdas an escaping closure is a copy of. A copy in an
+  // unrolled `static for` iteration has a key of its own, so the copies are
+  // found through `lambda::copy_of`; a copy in another iteration is changed
+  // too.
+  auto escaping_generics = std::set<const ast::lambda_expr *>{};
   for (const auto *closure : escaping) {
-    const auto found = context.lambdas.find(closure);
-    const void *written = found != context.lambdas.end()
-                              ? found->second->written
-                              : closure;
-    for (const auto &[generic, copies] :
-         checked.ownership.generic_lambda_instances) {
-      if (std::ranges::find(copies, written) != copies.end()) {
-        copies_of_escaping.insert(copies.begin(), copies.end());
-      }
+    if (const auto found = context.lambdas.find(closure);
+        found != context.lambdas.end() && found->second->copy_of.has_value()) {
+      escaping_generics.insert(found->second->copy_of->generic);
     }
   }
   auto changed = false;
   for (const auto &[closure, lambda_node] : context.lambdas) {
     if (!escaping.contains(closure) &&
-        !copies_of_escaping.contains(lambda_node->written)) {
+        !(lambda_node->copy_of.has_value() &&
+          escaping_generics.contains(lambda_node->copy_of->generic))) {
       continue;
     }
     // The lambda is a node of the program `check_ownership` was given to
@@ -3747,24 +3680,24 @@ auto move_escaping_captures(const std::set<const void *> &escaping,
 /// Whether the impl method `fn`'s summary stays within what its trait's
 /// signature lets a call through a bound assume; reports it if not.
 auto check_trait_fit(const unit &u, const function_summary &summary,
-                     const semantic::checked_types &checked,
-                     diagnostic_bag &diag) -> void {
+                     const program_facts &facts, diagnostic_bag &diag)
+    -> void {
   if (u.fn->decl == nullptr) {
     return;
   }
-  const auto trait_method = checked.impl_trait_methods.find(u.fn->decl);
-  if (trait_method == checked.impl_trait_methods.end()) {
+  const auto trait_method = facts.impl_trait_methods().find(u.fn->decl);
+  if (trait_method == facts.impl_trait_methods().end()) {
     return;
   }
   const auto signature =
-      checked.trait_method_signatures.find(trait_method->second);
-  if (signature == checked.trait_method_signatures.end()) {
+      facts.trait_method_signatures().find(trait_method->second);
+  if (signature == facts.trait_method_signatures().end()) {
     return;
   }
   auto scratch = std::vector<function_cfg>{};
   auto context = graph_context{};
   const auto allowed =
-      graph_builder(checked, scratch, nullptr, context)
+      graph_builder(facts, scratch, nullptr, context)
           .fn_summary(signature->second.signature);
   if (!allowed.has_value() ||
       allowed->params.size() != summary.params.size()) {
@@ -3834,10 +3767,9 @@ auto check_trait_fit(const unit &u, const function_summary &summary,
 } // namespace
 
 auto check_ownership(adapted_program &program,
-                     const semantic::checked_types &checked,
-                     diagnostic_bag &diag, std::vector<bool> &file_has_errors,
+                     const program_facts &facts, diagnostic_bag &diag,
+                     std::vector<bool> &file_has_errors,
                      unsigned skip_from_fileid) -> summary_table {
-  const auto origins = derived_origins(checked);
   // Each declaration is checked once: as its template when it has one. An
   // instance has the template's body with its parameters substituted.
   auto units = std::vector<unit>{};
@@ -3863,7 +3795,7 @@ auto check_ownership(adapted_program &program,
       units.push_back(unit{.fn = held.get(), .file = file, .report = report});
     }
   }
-  auto inference = summary_inference(units, checked);
+  auto inference = summary_inference(units, facts);
   inference.run();
   // A closure that escapes moves what it would borrow (ch. 16). Changing
   // its captures changes its function's graphs, so that function's summary
@@ -3877,9 +3809,8 @@ auto check_ownership(adapted_program &program,
       auto context = graph_context{.summaries = &inference.table,
                                    .consulted = {}, .lambdas = {},
                                    .ensure = {}};
-      static_cast<void>(ownership_graphs(*units[i].fn, checked, &context));
-      if (move_escaping_captures(inference.outcomes[i].escaping, context,
-                                 checked)) {
+      static_cast<void>(ownership_graphs(*units[i].fn, facts, &context));
+      if (move_escaping_captures(inference.outcomes[i].escaping, context)) {
         changed.push_back(i);
       }
     }
@@ -3901,18 +3832,16 @@ auto check_ownership(adapted_program &program,
     auto &local = outcomes[i].diagnostics;
     if (u.fn->decl != nullptr) {
       if (const auto found = table.find(u.fn->decl); found != table.end()) {
-        check_trait_fit(u, found->second, checked, local);
+        check_trait_fit(u, found->second, facts, local);
       }
     }
-    const auto generated =
-        u.fn->decl != nullptr ? origins.find(u.fn->decl) : origins.end();
     for (auto &d : local.diagnostics()) {
       const auto start = d.labels.empty() ? 0U : d.labels.front().span.start;
       if (!seen.emplace(u.file, d.message, start).second) {
         continue;
       }
-      diag.emit(generated != origins.end()
-                    ? relocate(std::move(d), generated->second)
+      diag.emit(u.fn->derived_from.has_value()
+                    ? relocate(std::move(d), *u.fn->derived_from)
                     : d);
     }
     if (diag.error_count() > errors_before &&

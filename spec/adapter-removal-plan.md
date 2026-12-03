@@ -1,6 +1,6 @@
 # Adapter removal plan (phase 13)
 
-Status: proposed, 2026-12-01. Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
+Status: in progress. S0 and S1 done (S1 on 2026-12-02). Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
 
 Phase 13 removes the adapter, `checked_types` and the lowering view. The checker will settle
 each function and emit its core itself, inside its own lifetime, so compile-time code and the
@@ -158,6 +158,21 @@ S0 adds the instrument the next three stages are judged by: a stable text form o
 ### S1. Readers after the checker use facts and the core
 
 S1 makes every stage after the checker independent of `checked_types`.
+
+**Status: done, 2026-12-02.** Every stage after the checker reads `core::program_facts` and
+the core; the core golden and the inference snapshot are unchanged. Notes from the work:
+
+- Bazel visibility is per package. `//src/semantic:checker_results` holds `checker_results.h`
+  and the checker headers that include it (`check.h`, `snapshot.h`, `instance_substitution.h`),
+  and is visible to `//src/semantic` and `//src/core`, so every core target can see it, not
+  only the adapter. With `layering_check` off, a target that depends on `:checker_results`
+  through another can still include its headers. S3a's library split narrows both.
+- Immutable pattern bindings needed no move: the adapter already records them as
+  `pattern_binding::writable`, and the ownership check read no AST table for them.
+- Other stages run the checker through `core::validate_program` and `core::check_program`,
+  which return a `core::checked_program` that owns the records and hands out the facts.
+- `semantic::ownership::check_graph` takes the type table and `type_classes`, since
+  `//src/semantic` cannot name `core::program_facts`.
 
 - **Scope.** Define `core::program_facts`: the type table (mutable, since lowering and the
   storage form intern types), shapes and open shapes, drop plans, trait method signatures,

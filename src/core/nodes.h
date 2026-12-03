@@ -11,6 +11,7 @@
 #include "src/parser/ast.h"
 #include "src/parser/source_location.h"
 #include "src/parser/token.h"
+#include "src/semantic/checker_facts.h"
 #include "src/semantic/ids.h"
 #include "src/semantic/type_table.h"
 
@@ -255,7 +256,7 @@ struct callee {
     /// `decl` is the trait's method declaration; there is no core function
     /// for it, and each instance calls the impl the bound stands for.
     /// `generic_args` are the method's own arguments, and `signature` is the
-    /// trait's signature for it (`checked_types::trait_method_signatures`)
+    /// trait's signature for it (`program_facts::trait_method_signatures`)
     /// with `Self`, the trait's parameters and the method's own replaced by
     /// `self_type`, `trait_args` and `generic_args`. Appears only in a
     /// function with `generic_params` (verifier rule C9).
@@ -285,6 +286,16 @@ struct callee {
   type_id self_type = k_unknown_type;
   /// `trait_method` only: the trait's arguments, from the bound.
   std::vector<type_id> trait_args;
+  /// `function`: the parameter and result types the declaration states, in
+  /// the declaration's own type parameters (the template's, for an
+  /// instance), with no receiver made a reference. What a caller may assume
+  /// of a body it has not seen. Absent when the declaration states no result
+  /// and the checker inferred none.
+  struct declared_signature {
+    std::vector<type_id> params;
+    type_id result = k_unknown_type;
+  };
+  std::optional<declared_signature> declared;
 };
 
 /// A call. `args` has one entry per parameter, in parameter order, with the
@@ -398,6 +409,9 @@ struct lambda : expr {
   /// `closure_origin`, except in an unrolled `static for` iteration, whose
   /// copy has a key of its own (`function::unrolled_keys`).
   const ast::lambda_expr *written = nullptr;
+  /// A copy of a generic lambda: the lambda as written, and the uses that
+  /// asked for this copy and the one before it.
+  std::optional<semantic::generic_lambda_copy> copy_of;
   /// A task block's body only: the drop schedule's key for the check that a
   /// task dropped before its body first runs returns at once.
   const void *task_start = nullptr;
@@ -667,6 +681,12 @@ struct function {
   coroutine_kind coroutine = coroutine_kind::none;
   /// Produced by a `deriving` clause or an item splice.
   bool generated = false;
+  /// Produced by a `deriving` clause: the clause, which the method's
+  /// diagnostics point at, since its own spans are in the standard library.
+  std::optional<source_span> derived_from;
+  /// An instance: the generic declaration it was made from, whether or not
+  /// that template was built (`instance_of`).
+  const ast::func_decl *template_decl = nullptr;
   /// The function runs only on the compile-time VM: a module-level `static
   /// def` (not a static method), the function made of a compile-time
   /// expression, or one adapted on demand for compile-time code. Only such a

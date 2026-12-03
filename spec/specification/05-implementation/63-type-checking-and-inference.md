@@ -6,7 +6,7 @@ How the reference compiler checks types: the checker's phases, the inference eng
 
 ## The checker
 
-The checker (`src/semantic/check*.cpp`) is one class that walks every module in a session. Its output, `checked_types`, is a set of side tables keyed by AST node: the type of every expression, the function or instance every call resolved to, operator and index dispatch, literal conversions, generic instances, elided checks, and drop plans. HIR lowering reads these tables; it never re-infers anything.
+The checker (`src/semantic/check*.cpp`) is one class that walks every module in a session. Its output, `checked_types`, is a set of side tables keyed by AST node: the type of every expression, the function or instance every call resolved to, operator and index dispatch, literal conversions, generic instances, elided checks, and drop plans. The adapter reads these tables to build the typed core. Every later stage reads only the core and the whole-program facts (`core::program_facts`, ch. 70); none re-infers anything.
 
 A session runs in this order:
 

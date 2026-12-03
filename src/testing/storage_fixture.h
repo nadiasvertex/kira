@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "src/comptime_vm/backend.h"
+#include "src/core/adapter.h"
 #include "src/hir/link.h"
 #include "src/hir/lower_core.h"
 #include "src/hir/storage.h"
@@ -28,7 +29,6 @@
 #include "src/parser/source_location.h"
 #include "src/runtime/value_layout.h"
 #include "src/semantic/analysis.h"
-#include "src/semantic/check.h"
 #include "src/testing/stdlib_fixtures.h"
 #include "src/testing/test_assert.h"
 #include "src/testing/test_data.h"
@@ -66,7 +66,7 @@ struct storage_program {
   diagnostic_bag diag{};
   parsed_stdlib stdlib;
   ast::ptr<ast::file> ast_file;
-  semantic::checked_types checked;
+  core::checked_program checked;
   hir::ptr<hir::hir_module> module;
   std::unique_ptr<runtime::value_layouts> layouts;
   std::unique_ptr<hir::storage_env> env;
@@ -139,7 +139,7 @@ inline auto verify_storage_program(const storage_program &program) -> void {
                 << "\n";
       for (const auto &function : module->functions) {
         if (function.name == verdict.error().function) {
-          std::cerr << hir::dump(function, program.env->checked.types) << "\n";
+          std::cerr << hir::dump(function, program.env->facts.types()) << "\n";
         }
       }
       fail("expected the storage form to verify");
@@ -181,16 +181,17 @@ build_storage_program(const std::vector<fixture_source> &sources,
 
   auto file_has_errors = std::vector<bool>(last_file + 1, false);
   auto comptime = comptime_vm::vm_backend{};
-  out->checked = semantic::check_program(parsed_modules, out->diag,
-                                         file_has_errors, &comptime);
+  out->checked = core::check_program(parsed_modules, out->diag,
+                                     file_has_errors, &comptime);
   if (out->diag.error_count() != 0) {
     std::cerr << diagnostic_renderer(out->sources, false).render_all(out->diag);
     fail("expected fixture to check cleanly");
   }
-  out->layouts = std::make_unique<runtime::value_layouts>(out->checked.types,
-                                                          out->checked.shapes);
+  const auto facts = out->checked.facts();
+  out->layouts =
+      std::make_unique<runtime::value_layouts>(facts.types(), facts.shapes());
   out->env = std::make_unique<hir::storage_env>(
-      hir::storage_env{out->checked, *out->layouts});
+      hir::storage_env{facts, *out->layouts});
 
   const auto name_of = [](const ast::file &file) {
     auto name = module_name_of(file);

@@ -11,7 +11,7 @@
 #include "src/parser/ast.h"
 #include "src/parser/source_location.h"
 #include "src/parser/token.h"
-#include "src/semantic/checker_results.h"
+#include "src/semantic/type_table.h"
 
 namespace cinder::hir {
 
@@ -272,7 +272,7 @@ struct hir_local_ref : hir_expr {
 struct hir_global_ref : hir_expr {
   std::string name;
   /// The module whose `static` declaration this global was reified from
-  /// (`semantic::checked_types::static_global_owners`) — `nullopt` only if
+  /// (`core::program_facts::static_global_owners`) — `nullopt` only if
   /// somehow unresolved, which should not happen in practice. Lets
   /// `hir::find_reachable_modules`'s walker pull in a module reached only
   /// through one of its globals (no function call into it), the same way
@@ -1039,7 +1039,7 @@ enum class contract_kind : uint8_t {
 /// A contract condition (`pre`/`post`/`invariant`) that survived static
 /// reasoning: `condition` is a `bool` expression, and reaching this statement
 /// with it false panics. Everything the checker *proved* is gone by now
-/// (`semantic::checked_types::elided_contracts`), so a check that exists here
+/// (the checker's `elided_contracts`), so a check that exists here
 /// is one whose truth genuinely depends on runtime values — the case the
 /// spec's "enforces them at runtime otherwise" is about. Lowering places a
 /// `precondition` at the function's entry, a `postcondition` at each of its
@@ -1182,7 +1182,7 @@ struct hir_function : hir_item {
 };
 
 /// One top-level `static let` reified as real backing data — see
-/// `semantic::checked_types::static_global_defs`'s doc comment for
+/// the checker's `static_global_defs` doc comment for
 /// eligibility and how `name` is assigned. `value` builds the global from
 /// its compile-time value (`semantic::reified_value`): literals, array,
 /// tuple, struct and variant constructions, and a `from_array` call for each

@@ -7,7 +7,7 @@
 
 #include "src/parser/diagnostic.h"
 #include "src/semantic/analysis.h"
-#include "src/semantic/checker_results.h"
+#include "src/semantic/checker_facts.h"
 #include "src/semantic/ownership_cfg.h"
 
 namespace cinder::semantic {
@@ -64,8 +64,9 @@ struct graph_result {
   std::set<const void *> escaping;
 };
 
-auto check_graph(const function_cfg &cfg, const checked_types &checked,
-                 diagnostic_bag &diag, file_id_type file_id) -> graph_result;
+auto check_graph(const function_cfg &cfg, const type_table &types,
+                 const type_classes &classes, diagnostic_bag &diag,
+                 file_id_type file_id) -> graph_result;
 
 /// Whether a local still holds its value at some point: on every path
 /// (`owned`), on some paths only (`maybe_moved`, so dropping it needs a

@@ -7,13 +7,13 @@
 #include <string_view>
 #include <vector>
 
+#include "src/core/facts.h"
 #include "src/hir/abi.h"
 #include "src/hir/ids.h"
 #include "src/parser/ast.h"
 #include "src/parser/source_location.h"
 #include "src/parser/token.h"
 #include "src/runtime/value_layout.h"
-#include "src/semantic/checker_results.h"
 #include "src/semantic/type_table.h"
 
 namespace cinder::hir {
@@ -41,9 +41,9 @@ namespace cinder::hir {
 
 /// What lowering and the verifier ask of the checked program: the type table,
 /// concrete layouts, and the two ownership facts that decide how a value is
-/// transferred. Holds references; both must outlive it.
+/// transferred. The tables the facts view and the layouts must outlive it.
 struct storage_env {
-  semantic::checked_types &checked;
+  core::program_facts facts;
   runtime::value_layouts &layouts;
 
   /// Whether a value of `type` is copied rather than moved.
@@ -56,7 +56,7 @@ struct storage_env {
   [[nodiscard]] auto drop_plan(semantic::type_id type) const
       -> const semantic::drop_plan *;
   [[nodiscard]] auto types() const -> const semantic::type_table & {
-    return checked.types;
+    return facts.types();
   }
   /// What dereferencing a value of `type` reaches: the referent of a
   /// reference or raw pointer. None for any other type.

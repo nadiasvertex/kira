@@ -318,9 +318,10 @@ auto holder_rank(local_role role) -> int {
 
 class ownership_checker {
 public:
-  ownership_checker(const function_cfg &cfg, const checked_types &checked,
+  ownership_checker(const function_cfg &cfg, const type_table &types,
+                    const type_classes &classes,
                     diagnostic_bag &diag, file_id_type file_id)
-      : cfg_(cfg), checked_(checked), diag_(diag), file_id_(file_id) {}
+      : cfg_(cfg), types_(types), classes_(classes), diag_(diag), file_id_(file_id) {}
 
   auto run() -> ownership::graph_result {
     compute_liveness();
@@ -338,7 +339,8 @@ public:
 
 private:
   const function_cfg &cfg_;
-  const checked_types &checked_;
+  const type_table &types_;
+  const type_classes &classes_;
   diagnostic_bag &diag_;
   file_id_type file_id_;
   std::vector<live_set> live_in_;
@@ -493,33 +495,14 @@ private:
   auto report_generic_lambda_moves_twice(const access_event &a,
                                          const std::string &name,
                                          source_span moved_at) -> bool {
-    if (a.node == nullptr || moved_at != a.span) {
-      return false;
-    }
-    const auto *copy = static_cast<const ast::lambda_expr *>(a.node);
-    const auto use = checked_.ownership.generic_lambda_uses.find(copy);
-    if (use == checked_.ownership.generic_lambda_uses.end()) {
+    if (a.generic_copy == nullptr || a.generic_copy->name.empty() ||
+        moved_at != a.span) {
       return false;
     }
     // The copy made just before this one is the closure that already took
     // the value.
-    auto earlier = std::optional<source_span>{};
-    for (const auto &[tmpl, copies] :
-         checked_.ownership.generic_lambda_instances) {
-      const auto at = std::ranges::find(copies, copy);
-      if (at == copies.end()) {
-        continue;
-      }
-      if (at != copies.begin()) {
-        if (const auto prior =
-                checked_.ownership.generic_lambda_uses.find(*(at - 1));
-            prior != checked_.ownership.generic_lambda_uses.end()) {
-          earlier = prior->second.span;
-        }
-      }
-      break;
-    }
-    const auto &lambda = use->second.name;
+    const auto &earlier = a.generic_copy->previous_use;
+    const auto &lambda = a.generic_copy->name;
     auto d = diagnostic(
         diagnostic_level::error,
         std::format("each use of `{}` makes a closure that moves `{}`", lambda,
@@ -533,7 +516,7 @@ private:
                                          "which takes `{}`",
                                          lambda, name));
     }
-    d.with_secondary_label(use->second.span,
+    d.with_secondary_label(a.generic_copy->use,
                            std::format("this use makes another, which needs "
                                        "`{}` too",
                                        name));
@@ -808,10 +791,10 @@ private:
 
   [[nodiscard]] auto type_kind_of(type_id type) const
       -> std::optional<type_kind> {
-    if (checked_.types.is_unknown(type)) {
+    if (types_.is_unknown(type)) {
       return std::nullopt;
     }
-    return checked_.types.entry(type).kind;
+    return types_.entry(type).kind;
   }
 
   /// "the view `s` of `xs`", "the closure `a`", "the reference `r` to `x`",
@@ -836,9 +819,9 @@ private:
     }
     auto referent = info.type;
     while (type_kind_of(referent) == type_kind::ref_kind) {
-      referent = checked_.types.entry(referent).result;
+      referent = types_.entry(referent).result;
     }
-    if (loan.origin == loan_origin::view || checked_.types.is_view(referent)) {
+    if (loan.origin == loan_origin::view || types_.is_view(referent)) {
       return std::format("the view `{}` of `{}`", info.name, root);
     }
     if (type_kind_of(info.type) == type_kind::ref_kind) {
@@ -852,14 +835,14 @@ private:
   /// about it.
   [[nodiscard]] auto may_hold_closure(type_id type) const -> bool {
     if (type == k_unknown_type || type == k_error_type ||
-        type >= checked_.ownership.classified_types) {
+        type >= classes_.classified_types) {
       return true;
     }
-    if (!checked_.ownership.own_borrow_bearing_types.contains(type)) {
+    if (!classes_.own_borrow_bearing_types.contains(type)) {
       return false;
     }
-    const auto found = checked_.ownership.pointee_types.find(type);
-    return found == checked_.ownership.pointee_types.end() ||
+    const auto found = classes_.pointee_types.find(type);
+    return found == classes_.pointee_types.end() ||
            std::ranges::binary_search(found->second, k_unknown_type);
   }
 
@@ -953,13 +936,13 @@ private:
     d.with_label(span, std::format("`{}` used here after being moved", name));
     d.with_secondary_label(moved_at, std::format("`{}` moved here", name));
     const auto is_param =
-        checked_.types.entry(type).kind == type_kind::type_param_kind;
+        types_.entry(type).kind == type_kind::type_param_kind;
     d.with_note(
         is_param
             ? std::format("`{0}` is a `{1}`, and a type parameter's values "
                           "move unless it is bounded by `copy`: `{1}` could "
                           "be a type that owns something, such as a `list`",
-                          name, checked_.types.display(type))
+                          name, types_.display(type))
             : std::string("a value's owner may use it once more before it "
                           "goes out of scope; moving it transfers that "
                           "ownership away, and only `copy` types (the "
@@ -982,7 +965,7 @@ private:
                           "needs to read it, or add `where {1}: copy` if "
                           "every `{1}` this is used with is a scalar or "
                           "another `copy` type",
-                          name, checked_.types.display(type))
+                          name, types_.display(type))
             : std::format("borrow it instead with `&{0}` (or `&mut {0}`) if "
                           "the callee only needs to read or modify it, or "
                           "restructure the code so `{0}` is only used once",
@@ -1307,10 +1290,10 @@ private:
   /// A read, write, move, or borrow of a value a live view, closure,
   /// reference, or `for` loop still borrows.
   [[nodiscard]] auto is_crew(type_id type) const -> bool {
-    if (checked_.types.is_unknown(type)) {
+    if (types_.is_unknown(type)) {
       return false;
     }
-    const auto &e = checked_.types.entry(type);
+    const auto &e = types_.entry(type);
     return e.kind == type_kind::builtin_generic_kind && e.name == "crew";
   }
 
@@ -1521,7 +1504,7 @@ private:
     }
     // A `string` made for one statement and used where a `str` is wanted
     // lends that `str` only until the statement ends (ch. 7).
-    if (checked_.types.is_owned_string(cfg_.locals[a.local].type)) {
+    if (types_.is_owned_string(cfg_.locals[a.local].type)) {
       d.with_help("this text is a new `string`, lent here as a `str` "
                   "until the end of the statement. Keep the `string` itself: "
                   "declare it `string` instead of `str`, or store it in a "
@@ -1611,9 +1594,10 @@ private:
 } // namespace
 
 auto ownership::check_graph(const function_cfg &cfg,
-                            const checked_types &checked, diagnostic_bag &diag,
+                            const type_table &types,
+                            const type_classes &classes, diagnostic_bag &diag,
                             file_id_type file_id) -> ownership::graph_result {
-  return ownership_checker(cfg, checked, diag, file_id).run();
+  return ownership_checker(cfg, types, classes, diag, file_id).run();
 }
 
 namespace {

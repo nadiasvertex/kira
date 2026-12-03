@@ -58,7 +58,7 @@ public:
       -> std::expected<value, fragment_error>;
 
   /// Moves out every node built so far, so it outlives the builder —
-  /// `checked_types::synthesized_fragments` keeps them for lowering.
+  /// the checker's `synthesized_fragments` keeps them for lowering.
   [[nodiscard]] auto take_fragments() -> ast::ptr_vec<ast::node>;
 
 private:

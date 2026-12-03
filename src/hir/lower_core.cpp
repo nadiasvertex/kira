@@ -92,8 +92,8 @@ auto core_lowerer::function(const core::function &source)
   const auto consuming = source.receiver == core::receiver_mode::consuming;
   // The drop schedule is keyed by AST node, and computed from the
   // function's ownership graphs.
-  drops_.start(compute_drop_schedule(core::ownership_graphs(source, checked_),
-                                     checked_));
+  drops_.start(compute_drop_schedule(core::ownership_graphs(source, facts_),
+                                     facts_));
   // The parameters' scope is the function's own (keyed by the declaration);
   // their drop flags are declared before anything else runs.
   push_scope();
@@ -112,7 +112,7 @@ auto core_lowerer::function(const core::function &source)
       type = source.receiver_type;
       // Each use of the value reads through the reference HIR passes.
       if (type != hir_type(param.type) &&
-          checked_.types.entry(type).kind == semantic::type_kind::ref_kind) {
+          facts_.types().entry(type).kind == semantic::type_kind::ref_kind) {
         aliases_.insert_or_assign(
             param.symbol, [symbol, type, value = hir_type(param.type),
                            name = param.name, span = source.span] {
@@ -187,7 +187,7 @@ auto core_lowerer::function(const core::function &source)
   if (!source.expression_body &&
       (stmts.empty() || !always_exits(*stmts.back()))) {
     const auto value_typed = body_type != k_unknown_type &&
-                             !checked_.types.is_unit(body_type);
+                             !facts_.types().is_unit(body_type);
     auto dropped =
         value_typed
             ? drops_.emit_tail_scope_exit_drops(source.decl, stmts)
@@ -203,7 +203,7 @@ auto core_lowerer::function(const core::function &source)
   if (is_task && (stmts.empty() || !always_returns(*stmts.back()))) {
     auto value = ptr<hir_expr>{};
     if (!stmts.empty() && stmts.back()->kind == hir_node_kind::hir_expr_stmt &&
-        !checked_.types.is_unit(body_type)) {
+        !facts_.types().is_unit(body_type)) {
       value = std::move(dynamic_cast<hir_expr_stmt &>(*stmts.back()).expr);
       stmts.pop_back();
     } else {
@@ -283,11 +283,11 @@ auto core_lowerer::expression_function(const core::function &source)
 
 auto lower_core_comptime_function(const core::function &function,
                                   std::string_view module,
-                                  const semantic::checked_types &checked)
+                                  const core::program_facts &facts)
     -> std::expected<ptr<hir_function>, unsupported> {
   static const auto options =
       lowering_options{.contract_checks = true, .compile_time = true};
-  auto lowerer = core_lowerer(checked, options, module, module);
+  auto lowerer = core_lowerer(facts, options, module, module);
   if (function.decl == nullptr) {
     return lowerer.expression_function(function);
   }
@@ -297,10 +297,10 @@ auto lower_core_comptime_function(const core::function &function,
 auto lower_core_function(const core::function &function,
                          std::string_view core_module,
                          std::string_view hir_module,
-                         const semantic::checked_types &checked,
+                         const core::program_facts &facts,
                          const lowering_options &options)
     -> std::expected<ptr<hir_function>, unsupported> {
-  auto lowerer = core_lowerer(checked, options, core_module, hir_module);
+  auto lowerer = core_lowerer(facts, options, core_module, hir_module);
   return lowerer.function(function);
 }
 

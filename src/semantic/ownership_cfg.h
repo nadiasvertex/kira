@@ -13,7 +13,7 @@
 
 #include "src/parser/ast.h"
 #include "src/parser/source_location.h"
-#include "src/semantic/checker_results.h"
+#include "src/semantic/checker_facts.h"
 
 /// The control-flow graph the ownership checker (`check_graph`) runs its
 /// dataflow over. One `function_cfg` is built per function, lambda or task
@@ -190,6 +190,9 @@ struct access_event {
   /// place expression, a struct literal's shorthand field, or the lambda
   /// that captures it): where lowering clears a drop flag.
   const void *node = nullptr;
+  /// A move into a copy of a generic lambda: the copy, which names the uses
+  /// that made it and the copy before it.
+  const generic_lambda_copy *generic_copy = nullptr;
 };
 
 /// Why a value cannot be moved out of a place (ch. 14, Moving out of places).

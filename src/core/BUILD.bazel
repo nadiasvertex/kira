@@ -3,7 +3,10 @@ load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 # The typed core: the checker's single output (spec/unified-checker-plan.md).
 cc_library(
     name = "core",
-    hdrs = ["nodes.h"],
+    hdrs = [
+        "facts.h",
+        "nodes.h",
+    ],
     deps = [
         "//src/parser:parser",
         "//src/semantic:semantic",
@@ -63,6 +66,7 @@ cc_library(
     hdrs = ["adapter.h"],
     deps = [
         ":core",
+        "//src/semantic:checker_results",
         # `fragment_builder`: which splices a quote resolves, and the builders.
         "//src/comptime",
         "//src/parser:parser",

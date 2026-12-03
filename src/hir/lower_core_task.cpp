@@ -275,7 +275,7 @@ auto core_lowerer::cancel_check(const void *key, source_span span,
   auto branches = std::vector<hir_if_branch>{};
   branches.push_back(hir_if_branch{
       .condition = hir::make<hir_coroutine_cancelled>(
-          span, checked_.types.bool_type()),
+          span, facts_.types().bool_type()),
       .body = hir::make<hir_block>(span, k_unknown_type, std::move(exit))});
   return ptr<hir_node>(hir::make<hir_expr_stmt>(
       span, hir::make<hir_if>(span, k_unknown_type, std::move(branches),
@@ -305,7 +305,7 @@ auto core_lowerer::place_hoisted(ptr_vec<hir_node> &hoisted,
 auto core_lowerer::branch_value_suspends(const core::expr &source,
                                          type_id type) const -> bool {
   if (!in_task_body_ || cannot_hoist() || type == k_unknown_type ||
-      checked_.types.is_unit(type)) {
+      facts_.types().is_unit(type)) {
     return false;
   }
   return may_suspend(source);
@@ -560,7 +560,7 @@ auto core_lowerer::spawn_and_wait(ptr<hir_expr> made, type_id task_type,
   auto spawn_args = ptr_vec<hir_expr>{};
   spawn_args.push_back(task_ref());
   spawn_args.push_back(pool_literal(
-      checked_.types, span, static_cast<runtime::scheduler::pool>(pool)));
+      facts_.types(), span, static_cast<runtime::scheduler::pool>(pool)));
   setup.push_back(hir::make<hir_expr_stmt>(
       span, runtime_call(span, "rt_task_spawn",
                          interning_types().builtin("unit"),
@@ -605,7 +605,7 @@ auto core_lowerer::await_group(const core::call &source)
   auto &setup = in_task ? *hoist_ : local_setup;
   auto &types = interning_types();
   const auto unit_type = types.builtin("unit");
-  const auto bool_type = checked_.types.bool_type();
+  const auto bool_type = facts_.types().bool_type();
 
   // Each branch's task in a local, then every one spawned, so they overlap.
   auto symbols = std::vector<symbol_id>{};
@@ -630,7 +630,7 @@ auto core_lowerer::await_group(const core::call &source)
     args.push_back(hir::make<hir_local_ref>(spans[i], task_types[i], symbols[i],
                                             "<group task>"));
     args.push_back(
-        pool_literal(checked_.types, span, runtime::scheduler::pool::io));
+        pool_literal(facts_.types(), span, runtime::scheduler::pool::io));
     setup.push_back(hir::make<hir_expr_stmt>(
         span, runtime_call(span, "rt_task_spawn", unit_type, std::move(args))));
   }
@@ -668,7 +668,7 @@ auto core_lowerer::await_group(const core::call &source)
   } else {
     auto args = ptr_vec<hir_expr>{};
     args.push_back(hir::make<hir_local_ref>(span, group_type, group, group_name));
-    args.push_back(hir::make<hir_literal>(span, checked_.types.usize_type(),
+    args.push_back(hir::make<hir_literal>(span, facts_.types().usize_type(),
                                           token_kind::int_lit,
                                           std::to_string(count)));
     setup.push_back(hir::make<hir_expr_stmt>(
@@ -680,7 +680,7 @@ auto core_lowerer::await_group(const core::call &source)
 
   auto result = ptr<hir_expr>{};
   if (is_par) {
-    const auto &result_entry = checked_.types.entry(type);
+    const auto &result_entry = facts_.types().entry(type);
     if (result_entry.kind != type_kind::tuple_kind ||
         result_entry.args.size() != count) {
       return refuse("par whose type is not the tuple of its results", span);
@@ -751,7 +751,7 @@ auto core_lowerer::explicit_references(hir_function &made)
     -> core_result<void> {
   auto temporary_drop = std::optional<unsupported>{};
   make_references_explicit(
-      made, checked_, [this]() -> symbol_id { return mint(); },
+      made, facts_, [this]() -> symbol_id { return mint(); },
       [&](const temporary &temp, ptr_vec<hir_node> &out) -> void {
         if (temporary_drop.has_value()) {
           return;
@@ -839,7 +839,7 @@ auto core_lowerer::task_function(
   if (block.has_value() &&
       ((*block)->stmts.empty() || !always_exits(*(*block)->stmts.back()))) {
     const auto value_typed =
-        declared != k_unknown_type && !checked_.types.is_unit(declared);
+        declared != k_unknown_type && !facts_.types().is_unit(declared);
     auto dropped =
         value_typed ? drops_.emit_tail_scope_exit_drops(key, (*block)->stmts)
                     : drops_.emit_scope_exit_drops(key, (*block)->stmts);
@@ -859,7 +859,7 @@ auto core_lowerer::task_function(
   if (stmts.empty() || !always_returns(*stmts.back())) {
     auto value = ptr<hir_expr>{};
     if (!stmts.empty() && stmts.back()->kind == hir_node_kind::hir_expr_stmt &&
-        !checked_.types.is_unit(declared)) {
+        !facts_.types().is_unit(declared)) {
       value = std::move(dynamic_cast<hir_expr_stmt &>(*stmts.back()).expr);
       stmts.pop_back();
     } else {
@@ -1122,7 +1122,7 @@ auto core_lowerer::crew_into(const core::block &source, type_id type,
       };
       const auto drop_part = [&](const place_fn &part,
                                  type_id part_type) -> core_result<void> {
-        if (!checked_.drop.drop_plans.contains(part_type)) {
+        if (!facts_.drop_plans().contains(part_type)) {
           return {};
         }
         if (auto dropped = drops_.build_drop_calls(part, part_type, span, drops);
@@ -1131,8 +1131,8 @@ auto core_lowerer::crew_into(const core::block &source, type_id type,
         }
         return {};
       };
-      const auto &entry = checked_.types.entry(type);
-      if (is_task_type(checked_.types, type)) {
+      const auto &entry = facts_.types().entry(type);
+      if (is_task_type(facts_.types(), type)) {
         held.push_back(result_ref());
       } else if (entry.kind == type_kind::tuple_kind) {
         for (std::size_t i = 0; i < entry.args.size(); ++i) {
@@ -1140,7 +1140,7 @@ auto core_lowerer::crew_into(const core::block &source, type_id type,
           const auto part = [&, part_type, i]() -> ptr<hir_expr> {
             return hir::make<hir_tuple_index>(span, part_type, result_ref(), i);
           };
-          if (is_task_type(checked_.types, part_type)) {
+          if (is_task_type(facts_.types(), part_type)) {
             held.push_back(part());
           } else if (auto ok = drop_part(part, part_type); !ok) {
             return std::unexpected(ok.error());
@@ -1214,7 +1214,7 @@ auto core_lowerer::crew_errors(const core::call &source)
   }
   const auto type = hir_type(source.type);
   const auto task_type = source.target.generic_args.front();
-  const auto &task_entry = checked_.types.entry(task_type);
+  const auto &task_entry = facts_.types().entry(task_type);
   if (task_entry.args.size() < 2) {
     return refuse("crew_errors of no task type", span);
   }
@@ -1226,8 +1226,8 @@ auto core_lowerer::crew_errors(const core::call &source)
   const auto outcome_type = types.ref_to(result_type, false);
   const auto error_ref_type = types.ref_to(error_type, false);
   const auto unit_type = types.builtin("unit");
-  const auto usize_type = checked_.types.usize_type();
-  const auto bool_type = checked_.types.bool_type();
+  const auto usize_type = facts_.types().usize_type();
+  const auto bool_type = facts_.types().bool_type();
   const auto in_task = in_task_body_;
   if (in_task && cannot_hoist()) {
     return refuse_feature("await where it cannot go ahead of its statement", k_conditional_await_message, span);
@@ -1270,7 +1270,7 @@ auto core_lowerer::crew_errors(const core::call &source)
   const auto call_of = [&](const core::expr &named_fn,
                            ptr_vec<hir_expr> args) -> ptr<hir_expr> {
     const auto &target = static_cast<const core::function_ref &>(named_fn).target;
-    const auto result = checked_.types.entry(target.signature).result;
+    const auto result = facts_.types().entry(target.signature).result;
     auto made = hir::make<hir_call>(span, result,
                                     function_callee(target, span),
                                     std::move(args));
@@ -1437,8 +1437,8 @@ auto core_lowerer::task_intrinsic(const core::call &source)
     }
     if (name == "task_get") {
       auto task_type = (*object)->type;
-      while (checked_.types.entry(task_type).kind == type_kind::ref_kind) {
-        task_type = checked_.types.entry(task_type).result;
+      while (facts_.types().entry(task_type).kind == type_kind::ref_kind) {
+        task_type = facts_.types().entry(task_type).result;
       }
       return task_read(source.origin, source.span, source.args.front()->span,
                        type, task_type, std::move(*object),
@@ -1448,7 +1448,7 @@ auto core_lowerer::task_intrinsic(const core::call &source)
     args.push_back(std::move(*object));
     if (name == "task_spawn") {
       args.push_back(
-          pool_literal(checked_.types, source.span, runtime::scheduler::pool::io));
+          pool_literal(facts_.types(), source.span, runtime::scheduler::pool::io));
       return runtime_call(source.span, "rt_task_spawn", type, std::move(args));
     }
     if (source.args.size() != 2) {

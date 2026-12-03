@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "src/comptime_vm/backend.h"
+#include "src/core/adapter.h"
 #include "src/parser/diagnostic.h"
 #include "src/parser/lexer.h"
 #include "src/parser/parser.h"
@@ -13,8 +14,6 @@
 #include "src/runtime/result_out.h"
 #include "src/runtime/value_layout.h"
 #include "src/semantic/aggregate_shape.h"
-#include "src/semantic/check.h"
-#include "src/semantic/checker_results.h"
 #include "src/testing/test_assert.h"
 #include "src/testing/test_data.h"
 
@@ -453,7 +452,7 @@ struct checked_fixture {
   cinder::source_manager sources;
   cinder::diagnostic_bag diag{};
   cinder::ast::ptr<cinder::ast::file> ast_file;
-  semantic::checked_types checked;
+  cinder::core::checked_program checked;
 };
 
 auto check_fixture(const std::string &text) -> checked_fixture {
@@ -474,8 +473,8 @@ auto check_fixture(const std::string &text) -> checked_fixture {
                               .ast_file = fixture.ast_file.get()},
   };
   auto comptime = cinder::comptime_vm::vm_backend{};
-  fixture.checked = semantic::check_program(parsed_modules, fixture.diag,
-                                            file_has_errors, &comptime);
+  fixture.checked = cinder::core::check_program(parsed_modules, fixture.diag,
+                                                file_has_errors, &comptime);
   expect(fixture.diag.error_count() == 0, "expected fixture to check cleanly");
   return fixture;
 }
@@ -484,7 +483,7 @@ auto check_fixture(const std::string &text) -> checked_fixture {
 /// `pair[int8, int64]`.
 auto find_type(const checked_fixture &fixture, std::string_view spelling)
     -> semantic::type_id {
-  const auto &types = fixture.checked.types;
+  const auto &types = fixture.checked.facts().types();
   for (size_t raw = 0; raw < types.count(); ++raw) {
     const auto id = static_cast<semantic::type_id>(raw);
     if (types.display(id) == spelling) {
@@ -498,7 +497,7 @@ auto find_type(const checked_fixture &fixture, std::string_view spelling)
 auto test_checked_generic_nesting() -> void {
   auto fixture = check_fixture(read_program("generic_nested_layout.cn"));
   auto layouts =
-      runtime::value_layouts{fixture.checked.types, fixture.checked.shapes};
+      runtime::value_layouts{fixture.checked.facts().types(), fixture.checked.facts().shapes()};
 
   // pair[int8, int64]: first at 0, second at 8. A syntactic walk of the
   // declaration sees two type parameters and cannot say that.
@@ -526,7 +525,7 @@ auto test_checked_generic_nesting() -> void {
 auto test_checked_sum_layouts() -> void {
   auto fixture = check_fixture(read_program("sum_layouts.cn"));
   auto layouts =
-      runtime::value_layouts{fixture.checked.types, fixture.checked.shapes};
+      runtime::value_layouts{fixture.checked.facts().types(), fixture.checked.facts().shapes()};
   expect_size_align(layouts, find_type(fixture, "shape"), 16, 8, "shape");
   const auto shape = *layouts.layout(find_type(fixture, "shape"));
   expect(shape->find_variant("circle")->tag == 0, "circle tag");
@@ -547,7 +546,7 @@ auto test_runtime_result_shapes_match_the_compiler() -> void {
   namespace out = runtime::out;
   auto fixture = check_fixture(read_program("runtime_results.cn"));
   auto layouts =
-      runtime::value_layouts{fixture.checked.types, fixture.checked.shapes};
+      runtime::value_layouts{fixture.checked.facts().types(), fixture.checked.facts().shapes()};
 
   expect(out::k_result_tag_size == runtime::k_sum_tag_size,
          "expected the runtime to use the compiler's tag size");
@@ -623,7 +622,7 @@ auto test_runtime_result_shapes_match_the_compiler() -> void {
 auto test_checked_packed_and_zero_sized() -> void {
   auto fixture = check_fixture(read_program("packed_and_zero_sized.cn"));
   auto layouts =
-      runtime::value_layouts{fixture.checked.types, fixture.checked.shapes};
+      runtime::value_layouts{fixture.checked.facts().types(), fixture.checked.facts().shapes()};
   expect_size_align(layouts, find_type(fixture, "mixed"), 6, 1, "mixed");
   expect_size_align(layouts, find_type(fixture, "marker"), 4, 4, "marker");
   const auto marker = *layouts.layout(find_type(fixture, "marker"));
@@ -639,7 +638,7 @@ auto test_checked_packed_and_zero_sized() -> void {
 auto test_checked_pointer_cycle_is_finite() -> void {
   auto fixture = check_fixture(read_program("pointer_cycle_is_finite.cn"));
   auto layouts =
-      runtime::value_layouts{fixture.checked.types, fixture.checked.shapes};
+      runtime::value_layouts{fixture.checked.facts().types(), fixture.checked.facts().shapes()};
   expect_size_align(layouts, find_type(fixture, "node"), 16, 8, "node");
   // slot: head is option[*mut node] (tag + pointer = 16), count follows.
   expect_size_align(layouts, find_type(fixture, "slot"), 24, 8, "slot");
@@ -648,7 +647,7 @@ auto test_checked_pointer_cycle_is_finite() -> void {
 auto test_checked_inline_cycles() -> void {
   auto fixture = check_fixture(read_program("inline_cycle.cn"));
   auto layouts =
-      runtime::value_layouts{fixture.checked.types, fixture.checked.shapes};
+      runtime::value_layouts{fixture.checked.facts().types(), fixture.checked.facts().shapes()};
   const auto ping =
       expect_failure(layouts, find_type(fixture, "ping"),
                      runtime::layout_error_kind::infinite_size, "ping");

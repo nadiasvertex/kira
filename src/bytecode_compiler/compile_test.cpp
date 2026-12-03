@@ -17,6 +17,7 @@
 #include "src/bytecode/vm.h"
 #include "src/bytecode_compiler/storage_compile.h"
 #include "src/comptime_vm/backend.h"
+#include "src/core/adapter.h"
 #include "src/hir/link.h"
 #include "src/hir/lower_core.h"
 #include "src/hir/nodes.h"
@@ -26,8 +27,6 @@
 #include "src/parser/parser.h"
 #include "src/parser/source_location.h"
 #include "src/semantic/analysis.h"
-#include "src/semantic/check.h"
-#include "src/semantic/checker_results.h"
 #include "src/testing/stdlib_fixtures.h"
 #include "src/testing/test_assert.h"
 #include "src/testing/test_data.h"
@@ -77,7 +76,7 @@ struct checked_fixture {
   /// What was checked: the stdlib's files and the fixture's, `file_id`.
   std::vector<cinder::semantic::parsed_module> parsed;
   cinder::file_id_type file_id = 0;
-  cinder::semantic::checked_types checked;
+  cinder::core::checked_program checked;
 };
 
 /// Fails with the rendered diagnostics when a fixture did not check cleanly,
@@ -119,7 +118,7 @@ auto check_fixture(const std::string &text) -> checked_fixture {
   fixture.parsed = parsed_modules;
   fixture.file_id = *file_id;
   auto comptime = cinder::comptime_vm::vm_backend{};
-  fixture.checked = cinder::semantic::check_program(
+  fixture.checked = cinder::core::check_program(
       parsed_modules, fixture.diag, file_has_errors, &comptime);
   expect_checked_cleanly(fixture.sources, fixture.diag);
   return fixture;
@@ -135,10 +134,10 @@ auto check_fixture(const std::string &text) -> checked_fixture {
 /// driver does. The checked program and the storage program are kept until
 /// the test exits, since the compiled module may refer to them.
 auto compile_storage(std::span<const hir::hir_module *const> reachable,
-                     cinder::semantic::checked_types &checked)
+                     const cinder::core::program_facts &facts)
     -> bc::bytecode_module {
   static auto keep = std::vector<std::unique_ptr<hir::storage_program>>{};
-  auto program = hir::prepare_storage_program(reachable, checked);
+  auto program = hir::prepare_storage_program(reachable, facts);
   expect(program.has_value(),
          program.has_value()
              ? std::string{}
@@ -169,7 +168,7 @@ auto compile_fixture(const std::string &text) -> bc::bytecode_module {
 
   const auto reachable = hir::find_reachable_modules(*entry_module, modules);
   static auto keep_modules = std::vector<hir::ptr_vec<hir::hir_module>>{};
-  auto compiled = compile_storage(reachable, fixture.checked);
+  auto compiled = compile_storage(reachable, fixture.checked.facts());
   keep_modules.push_back(std::move(modules));
   return compiled;
 }
@@ -188,7 +187,7 @@ auto compile_fixture_multi(
     cinder::diagnostic_bag diag{};
     cinder::testing::parsed_stdlib stdlib;
     std::vector<cinder::ast::ptr<cinder::ast::file>> ast_files;
-    cinder::semantic::checked_types checked;
+    cinder::core::checked_program checked;
     hir::ptr_vec<hir::hir_module> modules;
   };
   static auto keep = std::vector<std::unique_ptr<session>>{};
@@ -224,7 +223,7 @@ auto compile_fixture_multi(
   auto file_has_errors =
       std::vector<bool>(static_cast<size_t>(file_ids.back()) + 1, false);
   auto comptime = cinder::comptime_vm::vm_backend{};
-  kept.checked = cinder::semantic::check_program(parsed_modules, diag,
+  kept.checked = cinder::core::check_program(parsed_modules, diag,
                                                  file_has_errors, &comptime);
   auto &checked = kept.checked;
   expect_checked_cleanly(sources, diag);
@@ -250,7 +249,7 @@ auto compile_fixture_multi(
   expect(entry != nullptr, "expected to find the entry module by name");
 
   const auto reachable = hir::find_reachable_modules(*entry, modules);
-  return compile_storage(reachable, checked);
+  return compile_storage(reachable, checked.facts());
 }
 
 auto function_index(const bc::bytecode_module &module, std::string_view name)

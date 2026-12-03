@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "src/comptime_vm/backend.h"
+#include "src/core/adapter.h"
 #include "src/hir/link.h"
 #include "src/hir/lower_core.h"
 #include "src/hir/nodes.h"
@@ -36,7 +37,6 @@
 #include "src/parser/parser.h"
 #include "src/parser/source_location.h"
 #include "src/semantic/analysis.h"
-#include "src/semantic/check.h"
 #include "src/semantic/type_table.h"
 #include "src/testing/stdlib_fixtures.h"
 #include "src/testing/test_assert.h"
@@ -99,7 +99,7 @@ auto compile_to_object(const std::string &text, const fs::path &object_path)
                                       .ast_file = ast_file.get()},
   };
   auto comptime = cinder::comptime_vm::vm_backend{};
-  auto checked = cinder::semantic::check_program(parsed_modules, diag,
+  auto checked = cinder::core::check_program(parsed_modules, diag,
                                                  file_has_errors, &comptime);
   expect(diag.error_count() == 0, "expected fixture to check cleanly");
 
@@ -107,7 +107,7 @@ auto compile_to_object(const std::string &text, const fs::path &object_path)
       parsed_modules, checked, *file_id, {{*file_id, "sample"}});
   const auto reached = hir::find_reachable_modules(*lowered.front(), lowered);
   const auto modules = std::span<const hir::hir_module *const>(reached);
-  auto program = hir::prepare_storage_program(modules, checked);
+  auto program = hir::prepare_storage_program(modules, checked.facts());
   expect(program.has_value(),
          program.has_value()
              ? std::string{}

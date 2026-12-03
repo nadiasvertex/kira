@@ -6,11 +6,11 @@
 #include <string>
 #include <vector>
 
+#include "src/core/facts.h"
 #include "src/hir/nodes.h"
 #include "src/hir/storage.h"
 #include "src/hir/storage_lower.h"
 #include "src/runtime/value_layout.h"
-#include "src/semantic/checker_results.h"
 
 namespace cinder::hir {
 
@@ -32,7 +32,7 @@ struct storage_program {
 /// error names it.
 [[nodiscard]] auto
 prepare_storage_program(std::span<const hir::hir_module *const> modules,
-                        semantic::checked_types &checked)
+                        const core::program_facts &facts)
     -> std::expected<std::unique_ptr<storage_program>, std::string>;
 
 } // namespace cinder::hir

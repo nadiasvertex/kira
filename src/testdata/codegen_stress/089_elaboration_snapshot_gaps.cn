@@ -4,7 +4,7 @@ module codegen_stress.elaboration_snapshot_gaps
 
 # Five elaboration decisions that no snapshot fixture reached.
 #
-# The elaboration snapshot recorded which `checked_types` maps its fixtures
+# The elaboration snapshot recorded which checker-owned tables its fixtures
 # left empty, and the elaboration split moved the instantiation sites that
 # write four of them. Moving code whose only safety net has no coverage is
 # the whole risk of that phase, so this file closes the gap first. The maps it

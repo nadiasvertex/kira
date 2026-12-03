@@ -22,7 +22,7 @@ def unproven(n: usize) -> unit:
     reserve(n)
 
 # A `pre` a parameter's own type already guarantees is the one that does
-# compile away (`checked_types::elided_contracts`): no call, from anywhere,
+# compile away (the checker's `elided_contracts`): no call, from anywhere,
 # could pass a `positive` that isn't positive.
 def redundant_precondition(p: positive) -> int32
 pre p > 0

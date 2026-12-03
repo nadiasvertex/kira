@@ -162,7 +162,7 @@ auto analyze_sources(const std::vector<source_fixture> &extra_fixtures)
 
   auto comptime = cinder::comptime_vm::vm_backend{};
 
-  auto checked = cinder::semantic::validate_semantics(
+  auto checked = cinder::core::validate_program(
       parsed_modules, diag, file_has_errors,
       cinder::semantic::semantic_options{.comptime = &comptime});
 
@@ -171,7 +171,8 @@ auto analyze_sources(const std::vector<source_fixture> &extra_fixtures)
   // (`stdlib_boundary` skips the injected prelude).
   auto adapted =
       cinder::core::adapt_program(parsed_modules, file_has_errors, checked);
-  cinder::core::check_ownership(adapted, checked, diag, file_has_errors,
+  cinder::core::check_ownership(adapted, checked.facts(), diag,
+                                file_has_errors,
                                 static_cast<unsigned>(stdlib_boundary));
 
   return analyzed_session{
@@ -1258,6 +1259,13 @@ auto test_generic_lambda_moving_capture_twice_is_explained() -> void {
   expect(analyzed.diagnostics.find("use of moved value") == std::string::npos,
          std::string("expected no plain use-after-move report as well:\n") +
              analyzed.diagnostics);
+  // The labels point at both uses of `f`: the copy that took `s` first and
+  // the one that needs it again.
+  expect_diagnostic(analyzed,
+                    "this use of `f` makes one closure, which takes `s`",
+                    "expected a label at the use whose copy took `s` first");
+  expect_diagnostic(analyzed, "this use makes another, which needs `s` too",
+                    "expected a label at the use whose copy needs `s` again");
 }
 
 auto test_generic_lambda_copies_share_capture_borrows() -> void {

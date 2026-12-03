@@ -10,9 +10,12 @@
 #include "src/comptime/value.h"
 #include "src/parser/ast.h"
 #include "src/parser/source_location.h"
-#include "src/semantic/checker_results.h"
+#include "src/semantic/checker_facts.h"
+#include "src/semantic/type_table.h"
 
 namespace cinder::semantic {
+
+struct checked_types;
 
 // ==========================================================================
 //  Compile-time execution on the VM
@@ -86,7 +89,7 @@ public:
   /// records building its value copied into `view()`; null if none has that
   /// name.
   [[nodiscard]] virtual auto static_global(std::string_view name)
-      -> const lowering_results::static_global_def * = 0;
+      -> const static_global_def * = 0;
 
   /// Performs `operation` for compile-time code (`hir_host_call`): builds
   /// the syntax a quote (`subject`) or an `expr.*` builder evaluates to,

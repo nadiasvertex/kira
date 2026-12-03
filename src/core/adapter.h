@@ -3,15 +3,21 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "src/core/facts.h"
 #include "src/core/nodes.h"
 #include "src/parser/source_location.h"
 #include "src/semantic/analysis.h"
-#include "src/semantic/checker_results.h"
+
+namespace cinder::semantic {
+struct checked_types;
+class comptime_program;
+} // namespace cinder::semantic
 
 /// Builds the typed core from the AST and the checker's side tables
 /// (`spec/unified-checker-plan.md`, phase 2).
@@ -22,6 +28,53 @@
 /// construct has no core form yet, it reports a `gap` and leaves that function
 /// out. Phase 12 deletes it, when the checker emits the core directly.
 namespace cinder::core {
+
+/// The checker's results for a whole program. The stages after the checker
+/// read them as `facts()`; only the adapter reads the records behind them.
+class checked_program {
+public:
+  checked_program();
+  explicit checked_program(std::unique_ptr<semantic::checked_types> checked);
+  checked_program(const checked_program &) = delete;
+  auto operator=(const checked_program &) -> checked_program & = delete;
+  checked_program(checked_program &&) noexcept;
+  auto operator=(checked_program &&) noexcept -> checked_program &;
+  ~checked_program();
+
+  [[nodiscard]] auto facts() const -> program_facts;
+  /// The checker's records, for the adapter.
+  [[nodiscard]] auto records() const -> semantic::checked_types &;
+
+private:
+  std::unique_ptr<semantic::checked_types> checked_;
+};
+
+/// Checks a program as `semantic::validate_semantics` does.
+[[nodiscard]] auto
+validate_program(const std::vector<semantic::parsed_module> &inputs,
+                 diagnostic_bag &diag, std::vector<bool> &file_has_errors,
+                 const semantic::semantic_options &options) -> checked_program;
+
+/// Checks a program as `semantic::check_program` does.
+[[nodiscard]] auto check_program(const std::vector<semantic::parsed_module> &inputs,
+                                 diagnostic_bag &diag,
+                                 std::vector<bool> &file_has_errors,
+                                 semantic::comptime_backend *comptime = nullptr)
+    -> checked_program;
+
+/// The facts in `checked`.
+[[nodiscard]] auto facts_of(semantic::checked_types &checked) -> program_facts;
+
+/// The facts compile-time code is lowered with: the records the checker has
+/// made ready so far, with their aggregate shapes brought up to date.
+[[nodiscard]] auto facts_of(semantic::comptime_program &program)
+    -> program_facts;
+
+/// The same facts as the checker last made them ready, without bringing the
+/// shapes up to date: for lowering and value conversion between the builds
+/// that do (`facts_of`).
+[[nodiscard]] auto view_facts_of(const semantic::comptime_program &program)
+    -> program_facts;
 
 /// A function the adapter could not build.
 struct gap {
@@ -81,6 +134,11 @@ adapt_program(std::span<const semantic::parsed_module> inputs,
               const std::vector<bool> &file_has_errors,
               semantic::checked_types &checked,
               const adapt_options &options = {}) -> adapted_program;
+[[nodiscard]] auto
+adapt_program(std::span<const semantic::parsed_module> inputs,
+              const std::vector<bool> &file_has_errors,
+              const checked_program &checked,
+              const adapt_options &options = {}) -> adapted_program;
 
 /// The function `module` declares under the bare name `name`, or null: the
 /// table a bare call `f(x)` and string interpolation's `std.fmt` calls are
@@ -99,6 +157,18 @@ using function_lookup = std::function<const ast::func_decl *(
 [[nodiscard]] auto adapt_function(const ast::func_decl &decl, std::string name,
                                   std::string module,
                                   semantic::checked_types &checked,
+                                  const function_lookup &functions,
+                                  const adapt_options &options = {})
+    -> std::expected<ptr<function>, gap>;
+[[nodiscard]] auto adapt_function(const ast::func_decl &decl, std::string name,
+                                  std::string module,
+                                  const checked_program &checked,
+                                  const function_lookup &functions,
+                                  const adapt_options &options = {})
+    -> std::expected<ptr<function>, gap>;
+[[nodiscard]] auto adapt_function(const ast::func_decl &decl, std::string name,
+                                  std::string module,
+                                  semantic::comptime_program &program,
                                   const function_lookup &functions,
                                   const adapt_options &options = {})
     -> std::expected<ptr<function>, gap>;
@@ -123,19 +193,32 @@ struct expression_capture {
                                     semantic::checked_types &checked,
                                     const function_lookup &functions)
     -> std::expected<ptr<function>, gap>;
+[[nodiscard]] auto adapt_expression(const ast::expr &expr,
+                                    std::span<const expression_capture> captures,
+                                    std::string name, std::string module,
+                                    semantic::comptime_program &program,
+                                    const function_lookup &functions)
+    -> std::expected<ptr<function>, gap>;
 
 /// Builds one reified `static let`'s value, as `adapt_program` builds each
 /// static of a module (and `hir::lower_core_static` lowers it), owned by
 /// `module`.
 [[nodiscard]] auto
-adapt_static(const semantic::lowering_results::static_global_def &def,
+adapt_static(const semantic::static_global_def &def,
              std::string module, semantic::checked_types &checked,
              source_span span) -> std::expected<static_global, gap>;
+[[nodiscard]] auto
+adapt_static(const semantic::static_global_def &def, std::string module,
+             semantic::comptime_program &program, source_span span)
+    -> std::expected<static_global, gap>;
 
 /// Builds the declared signature of one `intrinsic def`, as `adapt_program`
 /// builds each a module declares, for a program the verifier checks.
 [[nodiscard]] auto adapt_intrinsic(const ast::func_decl &decl, std::string name,
                                    semantic::checked_types &checked)
+    -> std::expected<intrinsic_decl, gap>;
+[[nodiscard]] auto adapt_intrinsic(const ast::func_decl &decl, std::string name,
+                                   semantic::comptime_program &program)
     -> std::expected<intrinsic_decl, gap>;
 
 } // namespace cinder::core

@@ -6,9 +6,9 @@
 #include <vector>
 
 #include "src/core/adapter.h"
+#include "src/core/facts.h"
 #include "src/core/nodes.h"
 #include "src/parser/diagnostic.h"
-#include "src/semantic/checker_results.h"
 #include "src/semantic/ownership_cfg.h"
 
 /// The ownership graph, built from the typed core (ch. 14, ch. 15, ch. 17;
@@ -44,7 +44,7 @@ struct graph_context {
 /// written in it. Calls use the summaries `context` holds; without one,
 /// each call uses the summary its callee's signature allows.
 [[nodiscard]] auto ownership_graphs(const function &fn,
-                                    const semantic::checked_types &checked,
+                                    const program_facts &facts,
                                     graph_context *context = nullptr)
     -> std::vector<semantic::ownership::function_cfg>;
 
@@ -59,8 +59,7 @@ struct graph_context {
 /// called). Then a closure found to escape has its borrow-or-move captures
 /// changed to moves in `program`, which lowering reads (ch. 16). The
 /// summaries are returned, keyed by declaration, for the module metadata.
-auto check_ownership(adapted_program &program,
-                     const semantic::checked_types &checked,
+auto check_ownership(adapted_program &program, const program_facts &facts,
                      diagnostic_bag &diag, std::vector<bool> &file_has_errors,
                      unsigned skip_from_fileid)
     -> semantic::ownership::summary_table;

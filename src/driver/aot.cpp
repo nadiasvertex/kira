@@ -63,11 +63,11 @@ namespace cinder::driver {
 
 [[nodiscard]] auto
 build_hir_module(std::span<const hir::hir_module *const> modules,
-                 semantic::checked_types &checked,
+                 const core::program_facts &facts,
                  std::string_view function_name, const fs::path &output_path,
                  std::string_view program_name, optimization_level level)
     -> build_outcome {
-  auto program = hir::prepare_storage_program(modules, checked);
+  auto program = hir::prepare_storage_program(modules, facts);
   if (!program.has_value()) {
     return build_outcome{.succeeded = false,
                          .message =

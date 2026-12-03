@@ -1,5 +1,25 @@
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 
+# The checker's records and the headers that expose them: its working state,
+# which only the checker and the adapter (`//src/core:adapter`) read. The
+# stages after the checker read `checker_facts.h` through
+# `core::program_facts` instead, and run the checker through
+# `core::check_program`. Header-only, with no deps, so `:semantic` can depend
+# on it without a cycle.
+cc_library(
+    name = "checker_results",
+    hdrs = [
+        "check.h",
+        "checker_results.h",
+        "instance_substitution.h",
+        "snapshot.h",
+    ],
+    visibility = [
+        "//src/core:__pkg__",
+        "//src/semantic:__pkg__",
+    ],
+)
+
 cc_library(
     name = "semantic",
     srcs = [
@@ -55,7 +75,6 @@ cc_library(
     hdrs = [
         "analysis.h",
         "binding_walk.h",
-        "check.h",
         "comptime_backend.h",
         "ids.h",
         "infer/infer_ctxt.h",
@@ -65,7 +84,6 @@ cc_library(
         "infer/unify.h",
         "infer/value_solver.h",
         "instance_queue.h",
-        "instance_substitution.h",
         "linear_poly.h",
         "method_instances.h",
         "method_resolution.h",
@@ -79,14 +97,14 @@ cc_library(
         "resolution.h",
         "scopes.h",
         "session.h",
-        "snapshot.h",
         "symbols.h",
         "type_table.h",
         "aggregate_shape.h",
-        "checker_results.h",
+        "checker_facts.h",
         "program_index.h",
     ],
     deps = [
+        ":checker_results",
         "//src:intrinsics",
         "//src/comptime",
         "//src/parser:ast_clone",

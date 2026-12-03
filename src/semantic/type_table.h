@@ -415,7 +415,7 @@ public:
   /// move): a builtin scalar (including `str`), `&T`, a raw pointer, or a
   /// read-only view. A type parameter is never `copy` here; whether its
   /// `copy` bound makes it one is the caller's to ask
-  /// (`checked_types::copy_type_params`).
+  /// (`type_classes::copy_type_params`).
   [[nodiscard]] auto is_copy(type_id id) const -> bool;
 
   /// Whether a value of `found` is acceptable where `expected` is required.

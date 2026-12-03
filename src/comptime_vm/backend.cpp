@@ -267,7 +267,7 @@ auto vm_backend::remember(const compiled_program &compiled) -> void {
   }
 }
 
-auto vm_backend::verify(semantic::checked_types &checked) const
+auto vm_backend::verify(const core::checked_program &checked) const
     -> std::vector<std::string> {
   auto differences = std::vector<std::string>{};
   for (const auto &[decl, fingerprint] : fingerprints_) {

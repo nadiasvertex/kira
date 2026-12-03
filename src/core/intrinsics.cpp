@@ -707,18 +707,18 @@ auto is_compiler_operation(std::string_view name) -> bool {
 }
 
 auto check_intrinsic(std::string_view name, type_id signature,
-                     std::span<const type_id> generic_args, const semantic::checked_types &checked)
+                     std::span<const type_id> generic_args, const core::program_facts &facts)
     -> std::optional<std::string> {
   const auto *op = find_operation(name);
   if (op == nullptr) {
     return std::format("`{}` is not a compiler operation", name);
   }
-  const auto &sig = checked.types.entry(signature);
+  const auto &sig = facts.types().entry(signature);
   if (sig.kind != type_kind::fn_kind) {
     return std::nullopt;
   }
   return op->check(call_shape{.name = name,
-                              .types = checked.types,
+                              .types = facts.types(),
                               .params = sig.args,
                               .result = sig.result,
                               .generics = generic_args});

@@ -10,7 +10,6 @@
 #include "src/hir/nodes.h"
 #include "src/parser/source_location.h"
 #include "src/semantic/analysis.h"
-#include "src/semantic/checker_results.h"
 
 /// The codegen stress corpus runner (`codegen_stress_test`): each program is
 /// checked, lowered to HIR and to the storage form, verified, and run on the

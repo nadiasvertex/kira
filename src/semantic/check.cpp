@@ -224,7 +224,7 @@ auto checker::take_checked_types() -> checked_types {
       compute_borrow_bearing_types(type_count, /*params_bear=*/false);
   auto mut_bearing = compute_borrow_bearing_types(
       type_count, /*params_bear=*/true, /*mutable_only=*/true);
-  auto reach = ownership_results{};
+  auto reach = type_classes{};
   compute_reach_types(type_count, own_borrow_bearing, reach);
   auto copy_sum_types = std::unordered_set<type_id>{};
   for (std::size_t raw = 0; raw < session_.types_.count(); ++raw) {
@@ -322,14 +322,15 @@ auto checker::take_checked_types() -> checked_types {
       .instance_templates = std::move(instance_templates_),
       .instance_generic_args = std::move(instance_generic_args_),
       .consuming_receivers = std::move(consuming_receivers_),
-      .borrow_bearing_types = std::move(borrow_bearing),
-      .own_borrow_bearing_types = std::move(own_borrow_bearing),
-      .mut_bearing_types = std::move(mut_bearing),
-      .classified_types = type_count,
-      .pointee_types = std::move(reach.pointee_types),
-      .owned_components = std::move(reach.owned_components),
-      .copy_type_params = std::move(copy_type_params_),
-      .copy_sum_types = std::move(copy_sum_types)};
+      .classes = type_classes{
+          .borrow_bearing_types = std::move(borrow_bearing),
+          .own_borrow_bearing_types = std::move(own_borrow_bearing),
+          .mut_bearing_types = std::move(mut_bearing),
+          .classified_types = type_count,
+          .pointee_types = std::move(reach.pointee_types),
+          .owned_components = std::move(reach.owned_components),
+          .copy_type_params = std::move(copy_type_params_),
+          .copy_sum_types = std::move(copy_sum_types)}};
   result.drop = drop_results{.drop_plans = std::move(session_.drop_plans_)};
   result.shapes = std::move(shapes);
   result.open_shapes = std::move(open_shapes);

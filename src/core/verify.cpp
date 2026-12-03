@@ -258,8 +258,8 @@ template <typename T> [[nodiscard]] auto as(const node &n) -> const T * {
 
 class verifier {
 public:
-  verifier(std::span<const module *const> program, const semantic::checked_types &checked)
-      : program_(program), checked_(checked), types_(checked.types) {
+  verifier(std::span<const module *const> program, const core::program_facts &facts)
+      : program_(program), facts_(facts), types_(facts.types()) {
     for (const auto *m : program_) {
       if (m == nullptr) {
         continue;
@@ -302,7 +302,7 @@ public:
 
 private:
   std::span<const module *const> program_;
-  const semantic::checked_types &checked_;
+  core::program_facts facts_;
   const semantic::type_table &types_;
   std::unordered_map<std::string, type_id> statics_;
   std::unordered_multimap<const ast::func_decl *, const function *> functions_;
@@ -368,13 +368,13 @@ private:
     return entry(id).kind == type_kind::ptr_kind;
   }
 
-  /// The recorded shape of `id`: `checked.shapes`, then `open_shapes` for a
+  /// The recorded shape of `id`: `facts.shapes()`, then `open_shapes` for a
   /// type that mentions a generic parameter. Null when neither has one.
   [[nodiscard]] auto shape_of(type_id id) const -> const semantic::aggregate_shape * {
-    if (const auto found = checked_.shapes.find(id); found != checked_.shapes.end()) {
+    if (const auto found = facts_.shapes().find(id); found != facts_.shapes().end()) {
       return &found->second;
     }
-    if (const auto found = checked_.open_shapes.find(id); found != checked_.open_shapes.end()) {
+    if (const auto found = facts_.open_shapes().find(id); found != facts_.open_shapes().end()) {
       return &found->second;
     }
     return nullptr;
@@ -389,7 +389,7 @@ private:
     return shape == nullptr ? nullptr : &shape->fields;
   }
 
-  /// A sum's variants. From `checked.shapes` when recorded; for `option` and
+  /// A sum's variants. From `facts.shapes()` when recorded; for `option` and
   /// `result` without a shape, from the type's arguments in the order the
   /// checker records them (`some`, `none`; `ok`, `err`).
   [[nodiscard]] auto variants_of(type_id id) const -> std::optional<std::vector<variant_shape>> {
@@ -815,7 +815,7 @@ private:
   auto check_use(const use &u) -> void {
     const auto facts = check_place(u.from, u.span);
     expect_type("A1", u.span, u.type, u.from.type(), "a `use`");
-    const bool copy = checked_.is_copy(u.from.type());
+    const bool copy = facts_.is_copy(u.from.type());
     if ((u.how == use::mode::copy) != copy) {
       report("A1", u.span,
              std::format("a `use` of `{}` is a {}, but the type is {}", show(u.from.type()),
@@ -865,7 +865,7 @@ private:
     const bool is_ref = e.kind == type_kind::ref_kind;
     const bool fits = mode == receiver_mode::shared      ? is_ref && !e.is_mut
                       : mode == receiver_mode::exclusive ? is_ref && e.is_mut
-                      : mode == receiver_mode::by_value  ? !is_ref && checked_.is_copy(first)
+                      : mode == receiver_mode::by_value  ? !is_ref && facts_.is_copy(first)
                                                          : !is_ref;
     if (fits) {
       return std::nullopt;
@@ -1085,9 +1085,9 @@ private:
   /// template, with the trait's signature under `Self`, the trait's
   /// arguments and its own.
   auto check_trait_method_callee(const callee &t, source_span span) -> void {
-    const auto found = t.decl == nullptr ? checked_.trait_method_signatures.end()
-                                         : checked_.trait_method_signatures.find(t.decl);
-    if (found == checked_.trait_method_signatures.end()) {
+    const auto found = t.decl == nullptr ? facts_.trait_method_signatures().end()
+                                         : facts_.trait_method_signatures().find(t.decl);
+    if (found == facts_.trait_method_signatures().end()) {
       report("C9", span,
              std::format("trait method callee `{}` names no declared trait method signature",
                          t.name));
@@ -1150,7 +1150,7 @@ private:
   /// is an `intrinsic def` of the program with the declared signature.
   auto check_intrinsic_callee(const callee &t, const type_entry *sig, source_span span) -> void {
     if (is_compiler_operation(t.name)) {
-      if (const auto problem = check_intrinsic(t.name, t.signature, t.generic_args, checked_)) {
+      if (const auto problem = check_intrinsic(t.name, t.signature, t.generic_args, facts_)) {
         report("C5", span, *problem);
       }
       return;
@@ -1795,7 +1795,7 @@ private:
     expect_type("E8", b.span, b.type, facts.type, std::format("binding `{}`", b.name));
     switch (b.how) {
     case pattern_binding::mode::copy:
-      if (!checked_.is_copy(b.type)) {
+      if (!facts_.is_copy(b.type)) {
         report("E8", b.span,
                std::format("binding `{}` copies `{}`, which is not `copy`", b.name, show(b.type)));
       }
@@ -1887,7 +1887,7 @@ private:
       if (facts.valid) {
         expect_type("E10", l.span, c.from.type(), c.type, "a capture's place");
       }
-      if (c.how == capture::mode::copy && !checked_.is_copy(c.type)) {
+      if (c.how == capture::mode::copy && !facts_.is_copy(c.type)) {
         report("E10", l.span, std::format("a `copy` capture of `{}`, which is not `copy`", show(c.type)));
       }
       if (c.how == capture::mode::borrow_mut && facts.valid &&
@@ -2266,9 +2266,9 @@ private:
 
 } // namespace
 
-auto verify(std::span<const module *const> program, const semantic::checked_types &checked)
+auto verify(std::span<const module *const> program, const core::program_facts &facts)
     -> std::vector<violation> {
-  return verifier(program, checked).run();
+  return verifier(program, facts).run();
 }
 
 } // namespace cinder::core

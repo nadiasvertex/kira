@@ -1993,7 +1993,41 @@ auto body_builder::callee_of(const semantic::resolved_callee &resolved,
       target.generic_args = args->second;
     }
   }
+  target.declared = declared_signature_of(
+      target.instance_of != nullptr ? *target.instance_of : *resolved.decl);
   return target;
+}
+
+auto body_builder::declared_signature_of(const ast::func_decl &decl) const
+    -> std::optional<callee::declared_signature> {
+  const auto type_of_node = [&](const ast::node *node) {
+    const auto it = node == nullptr ? checked_.node_types.end()
+                                    : checked_.node_types.find(node);
+    return it != checked_.node_types.end() ? it->second : k_unknown_type;
+  };
+  const auto implicit = checked_.ownership.implicit_signatures.find(&decl);
+  const auto has_implicit =
+      implicit != checked_.ownership.implicit_signatures.end();
+  auto out = callee::declared_signature{};
+  for (std::size_t i = 0; i < decl.params.size(); ++i) {
+    auto type = type_of_node(decl.params[i].pattern.get());
+    if (has_implicit && i < implicit->second.params.size() &&
+        implicit->second.params[i] != k_unknown_type) {
+      type = implicit->second.params[i];
+    }
+    out.params.push_back(type);
+  }
+  if (decl.return_type != nullptr) {
+    out.result = type_of_node(decl.return_type.get());
+  } else if (has_implicit) {
+    out.result = implicit->second.result;
+  } else if (const auto it = checked_.inferred_return_types.find(&decl);
+             it != checked_.inferred_return_types.end()) {
+    out.result = it->second;
+  } else {
+    return std::nullopt;
+  }
+  return out;
 }
 
 auto body_builder::trait_method_callee(const semantic::resolved_callee &resolved,

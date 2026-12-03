@@ -7,11 +7,11 @@
 #include <string_view>
 #include <vector>
 
+#include "src/core/facts.h"
 #include "src/hir/drop_schedule.h"
 #include "src/hir/lower.h"
 #include "src/hir/nodes.h"
 #include "src/hir/reference_check.h"
-#include "src/semantic/checker_results.h"
 
 /// The HIR drops a function's drop schedule (`drop_schedule.h`) asks for:
 /// the calls that drop one value, the drops at a scope's end and before a
@@ -60,8 +60,8 @@ public:
     std::function<symbol_id(std::string_view name)> function_symbol;
   };
 
-  drop_emitter(const semantic::checked_types &checked, environment env)
-      : checked_(checked), env_(std::move(env)) {}
+  drop_emitter(const core::program_facts &facts, environment env)
+      : facts_(facts), env_(std::move(env)) {}
 
   /// Starts a function: its schedule, with no drop flag declared yet.
   auto start(drop_schedule schedule) -> void;
@@ -136,7 +136,7 @@ private:
                                       const field_paths &moved_paths)
       -> outcome<void>;
 
-  const semantic::checked_types &checked_;
+  core::program_facts facts_;
   environment env_;
   drop_schedule schedule_;
   /// The local each drop flag is declared as, once its binding is lowered.

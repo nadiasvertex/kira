@@ -698,7 +698,7 @@ auto checker::compute_borrow_bearing_types(std::size_t snapshot,
 }
 
 /// Adds to `out` what the references and views in `id`'s own structure may
-/// point at (`ownership_results::pointee_types`).
+/// point at (`type_classes::pointee_types`).
 auto checker::collect_pointees(type_id id, std::unordered_set<type_id> &visited,
                                std::vector<type_id> &out) -> void {
   // An implicit generic's parameter types (`def first(a, b)`) are type
@@ -772,7 +772,7 @@ auto checker::collect_pointees(type_id id, std::unordered_set<type_id> &visited,
 }
 
 /// Adds to `out` `id` and every type a value of it owns
-/// (`ownership_results::owned_components`).
+/// (`type_classes::owned_components`).
 auto checker::collect_components(type_id id,
                                  std::unordered_set<type_id> &visited,
                                  std::vector<type_id> &out) -> void {
@@ -830,7 +830,7 @@ auto checker::collect_components(type_id id,
 
 auto checker::compute_reach_types(
     std::size_t snapshot, const std::unordered_set<type_id> &own_bearing,
-    ownership_results &out) -> void {
+    type_classes &out) -> void {
   out.pointee_types.clear();
   out.owned_components.clear();
   const auto sorted = [](std::vector<type_id> v) {

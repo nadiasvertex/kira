@@ -647,8 +647,8 @@ auto renderer::run() -> std::string {
   text_section("drop_plans", std::move(drops));
 
   auto views = std::vector<std::string>{};
-  views.reserve(checked_.ownership.borrow_bearing_types.size());
-  for (const auto type : checked_.ownership.borrow_bearing_types) {
+  views.reserve(checked_.ownership.classes.borrow_bearing_types.size());
+  for (const auto type : checked_.ownership.classes.borrow_bearing_types) {
     views.push_back(ty(type));
   }
   text_section("borrow_bearing_types", std::move(views));

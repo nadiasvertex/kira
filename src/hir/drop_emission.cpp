@@ -201,7 +201,7 @@ auto drop_emitter::assignment(const void *key, ast::assign_op op,
                              ? schedule_.assignments.find(key)
                              : schedule_.assignments.end();
   if (scheduled != schedule_.assignments.end() && scheduled->second.drop_old &&
-      checked_.drop.drop_plans.contains(target->type)) {
+      facts_.drop_plans().contains(target->type)) {
     const auto temp_type = value->type;
     const auto temp_symbol = env_.mint();
     stmts.push_back(ptr<hir_node>(make<hir_let>(
@@ -275,7 +275,7 @@ auto drop_emitter::build_array_drop(const place_fn &make_receiver,
   }
   const auto element = *plan.element;
   const auto length = plan.length;
-  const auto usize_type = checked_.types.usize_type();
+  const auto usize_type = facts_.types().usize_type();
   const auto pointer_type = plan.element_pointer;
   const auto data_symbol = env_.mint();
   const auto index_symbol = env_.mint();
@@ -311,7 +311,7 @@ auto drop_emitter::build_array_drop(const place_fn &make_receiver,
       ptr<hir_expr>(make<hir_literal>(span, usize_type, token_kind::int_lit,
                                       std::string("1"))))));
   auto condition = ptr<hir_expr>(hir::make<hir_binary>(
-      span, checked_.types.bool_type(), ast::binary_op::lt,
+      span, facts_.types().bool_type(), ast::binary_op::lt,
       ptr<hir_expr>(make<hir_local_ref>(span, usize_type, index_symbol,
                                         std::string("<drop index>"))),
       ptr<hir_expr>(make<hir_literal>(span, usize_type, token_kind::int_lit,
@@ -327,8 +327,8 @@ auto drop_emitter::build_drop_calls(const place_fn &make_receiver, type_id type,
                                source_span span, ptr_vec<hir_node> &out,
                                const field_paths &moved_paths)
     -> outcome<void> {
-  const auto found = checked_.drop.drop_plans.find(type);
-  if (found == checked_.drop.drop_plans.end()) {
+  const auto found = facts_.drop_plans().find(type);
+  if (found == facts_.drop_plans().end()) {
     return fail(span,
                 "scope-exit drop was scheduled for a type "
                 "with no resolved drop plan — the drop-schedule pass and "
@@ -360,7 +360,7 @@ auto drop_emitter::build_drop_calls(const place_fn &make_receiver, type_id type,
     args.push_back(make_receiver());
     // The checker holds an impl's `drop` to the trait's signature, which
     // returns `unit`.
-    auto &types = const_cast<semantic::type_table &>(checked_.types);
+    auto &types = const_cast<semantic::type_table &>(facts_.types());
     const auto result_type = types.builtin("unit");
     auto own_drop = direct_call(span, result_type, std::move(callee),
                                 std::move(args), resolved.decl);
@@ -399,7 +399,7 @@ auto drop_emitter::build_drop_calls(const place_fn &make_receiver, type_id type,
     }
     // A tuple's members are named by position.
     const auto position =
-        checked_.types.entry(type).kind == semantic::type_kind::tuple_kind
+        facts_.types().entry(type).kind == semantic::type_kind::tuple_kind
             ? semantic::tuple_index_of(field_name)
             : std::nullopt;
     const place_fn field_place = [make_receiver, field_name, field_type,
@@ -551,7 +551,7 @@ auto drop_emitter::emit_tail_scope_exit_drops(const void *key,
       [&] {
         const auto &tail = dynamic_cast<const hir_expr_stmt &>(*stmts.back());
         return tail.expr->type != k_unknown_type &&
-               !checked_.types.is_unit(tail.expr->type);
+               !facts_.types().is_unit(tail.expr->type);
       }();
   if (!has_value_tail) {
     return emit_scope_exit_drops(key, stmts);
@@ -581,7 +581,7 @@ auto drop_emitter::flag_ref(std::size_t flag, source_span span)
                 "a drop flag is used before the binding "
                 "that declares it was lowered");
   }
-  return ptr<hir_expr>(make<hir_local_ref>(span, checked_.types.bool_type(),
+  return ptr<hir_expr>(make<hir_local_ref>(span, facts_.types().bool_type(),
                                      flag_symbols_[flag],
                                      std::string("<drop flag>")));
 }
@@ -596,7 +596,7 @@ auto drop_emitter::set_flags(const std::vector<std::size_t> &flags, bool value,
     }
     out.push_back(ptr<hir_node>(hir::make<hir_assign>(
         span, ast::assign_op::assign, std::move(*target),
-        ptr<hir_expr>(make<hir_literal>(span, checked_.types.bool_type(),
+        ptr<hir_expr>(make<hir_literal>(span, facts_.types().bool_type(),
                                         value ? token_kind::kw_true
                                               : token_kind::kw_false,
                                         value ? "true" : "false")))));
@@ -614,7 +614,7 @@ auto drop_emitter::declare_flags(const void *node, source_span span,
     flag_symbols_[flag] = env_.mint();
     out.push_back(ptr<hir_node>(make<hir_let>(
         span, flag_symbols_[flag], std::string("<drop flag>"),
-        ptr<hir_expr>(make<hir_literal>(span, checked_.types.bool_type(),
+        ptr<hir_expr>(make<hir_literal>(span, facts_.types().bool_type(),
                                         token_kind::kw_true, "true")),
         /*mut=*/true)));
   }

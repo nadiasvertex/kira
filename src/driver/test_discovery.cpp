@@ -194,7 +194,7 @@ collect_suites(const std::vector<std::unique_ptr<ast::node>> &items,
 /// Builds the synthesized runner's full source text: one `suite(...)` entry
 /// per discovered `tests` submodule, each case/hook a bare qualified
 /// reference to the discovered function. Bare cross-module function values
-/// now lower on both backends (`checked_types::resolved_fn_values`), so the
+/// now lower on both backends (the checker's `resolved_fn_values`), so the
 /// runner names the function directly instead of hiding it behind a
 /// zero-arg lambda that only forwarded the call.
 ///

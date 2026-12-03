@@ -334,6 +334,34 @@ auto body_builder::capture_into(lambda_frame &frame, const std::string &name,
   return info;
 }
 
+auto body_builder::generic_copy_of(const ast::lambda_expr &lambda) const
+    -> std::optional<semantic::generic_lambda_copy> {
+  const auto &records = checked_.ownership;
+  for (const auto &[written, copies] : records.generic_lambda_instances) {
+    const auto at = std::ranges::find(copies, &lambda);
+    if (at == copies.end()) {
+      continue;
+    }
+    auto out = semantic::generic_lambda_copy{.generic = written,
+                                             .name = {},
+                                             .use = source_span::dummy(),
+                                             .previous_use = std::nullopt};
+    if (const auto use = records.generic_lambda_uses.find(&lambda);
+        use != records.generic_lambda_uses.end()) {
+      out.name = use->second.name;
+      out.use = use->second.span;
+    }
+    if (at != copies.begin()) {
+      if (const auto prior = records.generic_lambda_uses.find(*(at - 1));
+          prior != records.generic_lambda_uses.end()) {
+        out.previous_use = prior->second.span;
+      }
+    }
+    return out;
+  }
+  return std::nullopt;
+}
+
 auto body_builder::lambda_of(const ast::lambda_expr &lambda)
     -> result<ptr<expr>> {
   CORE_TRY(type, type_of(lambda));
@@ -355,6 +383,7 @@ auto body_builder::lambda_of(const ast::lambda_expr &lambda)
   made->capture_list = lambda.captures.has_value();
   made->closure_origin = &lambda;
   made->written = &lambda;
+  made->copy_of = generic_copy_of(lambda);
 
   // A written list's entries are captured where the lambda is made, in
   // list order, even when the body never uses one.

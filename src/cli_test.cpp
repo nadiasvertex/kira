@@ -3178,7 +3178,7 @@ auto test_run_index_ref_dispatches_to_at_ref() -> void {
 /// up under the *referencing* module's key and found nothing. The identical
 /// construct on a same-module function, or a lambda literal, always worked,
 /// which is what made this look like a checker gap rather than a lowering
-/// one. `checked_types::resolved_fn_values` closes it, mirroring
+/// one. The checker's `resolved_fn_values` closes it, mirroring
 /// `resolved_callees` for the call case.
 ///
 /// Runs the program on both tiers (the bytecode VM and a linked native

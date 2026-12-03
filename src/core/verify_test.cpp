@@ -130,8 +130,42 @@ constexpr symbol_id rmfn = 26;   // &mut fn(int32) -> int32
 constexpr symbol_id raw_b = 27;  // *bool
 } // namespace sym
 
+/// The checker's whole-program tables, filled by hand.
+struct program_tables {
+  // Mutable as the checker's table is to lowering: `facts()` lends it to
+  // the verifier, which interns the types it compares against.
+  mutable sem::type_table types;
+  sem::aggregate_shapes shapes;
+  sem::aggregate_shapes open_shapes;
+  std::unordered_map<tid, sem::drop_plan> drop_plans;
+  std::unordered_map<const ast::func_decl *, sem::trait_method_signature>
+      trait_method_signatures;
+  std::unordered_map<const ast::func_decl *, const ast::func_decl *>
+      impl_trait_methods;
+  sem::type_classes classes;
+  std::unordered_map<const ast::static_decl *, sem::static_global_def>
+      static_globals;
+  std::unordered_map<std::string, std::string> static_global_owners;
+  sem::fmt_runtime_types fmt_types;
+
+  [[nodiscard]] auto facts() const -> program_facts {
+    return program_facts(program_facts::tables{
+        .types = &types,
+        .shapes = &shapes,
+        .open_shapes = &open_shapes,
+        .drop_plans = &drop_plans,
+        .trait_method_signatures = &trait_method_signatures,
+        .impl_trait_methods = &impl_trait_methods,
+        .classes = &classes,
+        .static_globals = &static_globals,
+        .static_global_owners = &static_global_owners,
+        .fmt_types = &fmt_types,
+    });
+  }
+};
+
 struct world {
-  sem::checked_types checked;
+  program_tables checked;
   tid i32{}, i64{}, f64{}, boolean{}, unit{}, str{}, usize{}, chr{}, byte{}, never{};
   tid list_i32{}, pair{}, holder{}, shape{}, tuple{}, arr{}, slice{}, slice_mut{};
   tid ref_pair{}, mut_ref_pair{}, ref_shape{}, ref_holder{}, raw_pair{}, raw_mut_pair{};
@@ -326,7 +360,7 @@ auto use_as(place p, tid type, use::mode how) -> ptr<expr> {
 /// A `use` with the type of its place and the mode its type requires.
 auto use_of(const world &w, place p) -> ptr<expr> {
   const auto t = p.type();
-  return use_as(std::move(p), t, w.checked.is_copy(t) ? use::mode::copy : use::mode::move);
+  return use_as(std::move(p), t, w.checked.facts().is_copy(t) ? use::mode::copy : use::mode::move);
 }
 auto borrow_of(const world &w, place p, bool is_mut = false, bool inserted = false,
                bool two_phase = false) -> ptr<expr> {
@@ -681,7 +715,7 @@ auto verify_all(world &w, std::vector<ptr<function>> functions,
     m.statics.push_back(std::move(s));
   }
   const auto *program = &m;
-  return verify(std::span<const module *const>(&program, 1), w.checked);
+  return verify(std::span<const module *const>(&program, 1), w.checked.facts());
 }
 auto verify_one(world &w, ptr<function> f) -> std::vector<violation> {
   auto fs = std::vector<ptr<function>>{};
@@ -1939,7 +1973,7 @@ auto test_c5_declared_intrinsics() -> void {
     const auto run_all = [&](tid sig) {
       const auto user = build(sig);
       const std::array<const module *, 3> program{&first, &second, &user};
-      return verify(std::span<const module *const>(program), w.checked);
+      return verify(std::span<const module *const>(program), w.checked.facts());
     };
     ok(run_all(fn1), "a name declared by two modules matches the second");
     ok(run_all(fn2), "a name declared by two modules matches the first");

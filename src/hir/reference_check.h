@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "src/core/facts.h"
 #include "src/hir/nodes.h"
-#include "src/semantic/checker_results.h"
 
 namespace cinder::hir {
 
@@ -89,7 +89,7 @@ using temporary_end_fn =
 /// ownership checker ends the same temporaries at the same points
 /// (`semantic::ownership`), so nothing still borrows one when it drops.
 auto make_references_explicit(hir_function &function,
-                              const semantic::checked_types &checked,
+                              const core::program_facts &facts,
                               const std::function<symbol_id()> &mint,
                               const drop_temporary_fn &drop_temporary,
                               const temporary_end_fn &end_of) -> void;

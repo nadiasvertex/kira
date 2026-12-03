@@ -47,6 +47,8 @@ cc_library(
     deps = [
         "//src:intrinsics",
         "//src/comptime",
+        # `core::program_facts`.
+        "//src/core",
         "//src/parser:parser",
         # `uninit[T, N]` slot counts, the scheduler pools, and the storage
         # form's `runtime::value_layouts`.

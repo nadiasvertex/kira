@@ -188,7 +188,7 @@ static auto take_modules(const cli_config &cfg,
 auto lower_and_emit_modules(const cli_config &cfg,
                             const std::vector<parsed_input> &parsed_inputs,
                             const std::vector<bool> &file_has_errors,
-                            const semantic::checked_types &checked,
+                            const core::program_facts &facts,
                             const std::filesystem::path &metadata_root,
                             const diagnostic_renderer &renderer,
                             compile_report &report,
@@ -227,7 +227,7 @@ auto lower_and_emit_modules(const cli_config &cfg,
     return {};
   }
   // Checking is over, so every instance's shape is settled.
-  auto layouts = runtime::value_layouts(checked.types, checked.shapes);
+  auto layouts = runtime::value_layouts(facts.types(), facts.shapes());
   return take_modules(cfg, parsed_inputs, *lowering, layouts, renderer,
                       report);
 }

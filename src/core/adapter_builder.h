@@ -164,6 +164,9 @@ public:
   [[nodiscard]] auto type_of(const ast::node &node) -> result<type_id>;
   [[nodiscard]] auto signature_of(const ast::func_decl &decl)
       -> result<signature>;
+  /// What `decl` states of its parameters and result (`callee::declared`).
+  [[nodiscard]] auto declared_signature_of(const ast::func_decl &decl) const
+      -> std::optional<callee::declared_signature>;
   [[nodiscard]] auto strip_refs(type_id type) const -> type_id;
   [[nodiscard]] auto unit_type() -> type_id;
   [[nodiscard]] auto is_ref(type_id type) const -> bool;
@@ -677,6 +680,9 @@ public:
     /// A name the body uses that its written capture list does not hold.
     std::optional<std::string> unlisted;
   };
+  /// What makes `lambda` a copy of a generic lambda, if it is one.
+  [[nodiscard]] auto generic_copy_of(const ast::lambda_expr &lambda) const
+      -> std::optional<semantic::generic_lambda_copy>;
   [[nodiscard]] auto lambda_of(const ast::lambda_expr &lambda)
       -> result<ptr<expr>>;
   /// Captures `outer` (found outside `frame`) into `frame` as `name`.

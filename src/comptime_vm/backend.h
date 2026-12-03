@@ -47,7 +47,7 @@ public:
   /// view the checker kept while checking. A difference means the view was
   /// missing a record lowering reads — compile-time code then ran something
   /// other than what the program says. Returns one message per difference.
-  [[nodiscard]] auto verify(semantic::checked_types &checked) const
+  [[nodiscard]] auto verify(const core::checked_program &checked) const
       -> std::vector<std::string>;
 
 private:

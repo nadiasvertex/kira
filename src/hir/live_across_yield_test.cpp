@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "src/comptime_vm/backend.h"
+#include "src/core/adapter.h"
 #include "src/hir/live_across_yield.h"
 #include "src/hir/lower_core.h"
 #include "src/hir/nodes.h"
@@ -15,8 +16,6 @@
 #include "src/parser/parser.h"
 #include "src/parser/source_location.h"
 #include "src/semantic/analysis.h"
-#include "src/semantic/check.h"
-#include "src/semantic/checker_results.h"
 #include "src/testing/stdlib_fixtures.h"
 #include "src/testing/test_assert.h"
 #include "src/testing/test_data.h"
@@ -44,7 +43,7 @@ struct checked_fixture {
   cinder::diagnostic_bag diag{};
   cinder::ast::ptr<cinder::ast::file> ast_file;
   cinder::file_id_type file_id = 0;
-  cinder::semantic::checked_types checked;
+  cinder::core::checked_program checked;
 };
 
 auto check_fixture(const std::string &text) -> checked_fixture {
@@ -69,7 +68,7 @@ auto check_fixture(const std::string &text) -> checked_fixture {
   };
   fixture.file_id = *file_id;
   auto comptime = cinder::comptime_vm::vm_backend{};
-  fixture.checked = cinder::semantic::check_program(
+  fixture.checked = cinder::core::check_program(
       parsed_modules, fixture.diag, file_has_errors, &comptime);
   expect(fixture.diag.error_count() == 0, "expected fixture to check cleanly");
   return fixture;

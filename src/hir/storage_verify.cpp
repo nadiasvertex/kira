@@ -2228,8 +2228,8 @@ private:
     if (!at.has_value()) {
       return std::unexpected(at.error());
     }
-    const auto &entry = env_.checked.types.entry(
-        env_.checked.types.strip_refinement(op.dest.type));
+    const auto &entry = env_.facts.types().entry(
+        env_.facts.types().strip_refinement(op.dest.type));
     if (entry.kind != semantic::type_kind::builtin_generic_kind ||
         entry.name != "uninit") {
       return fail(verify_error_kind::type_mismatch,

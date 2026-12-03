@@ -10,13 +10,13 @@
 namespace cinder::hir {
 
 auto prepare_storage_program(std::span<const hir::hir_module *const> modules,
-                             semantic::checked_types &checked)
+                             const core::program_facts &facts)
     -> std::expected<std::unique_ptr<storage_program>, std::string> {
   auto program = std::make_unique<storage_program>();
   program->layouts =
-      std::make_unique<runtime::value_layouts>(checked.types, checked.shapes);
+      std::make_unique<runtime::value_layouts>(facts.types(), facts.shapes());
   program->env = std::make_unique<hir::storage_env>(
-      hir::storage_env{checked, *program->layouts});
+      hir::storage_env{facts, *program->layouts});
   program->lowerings.reserve(modules.size());
   for (const auto *module : modules) {
     program->lowerings.push_back(hir::lower_to_storage(*module, *program->env));
@@ -39,7 +39,7 @@ auto prepare_storage_program(std::span<const hir::hir_module *const> modules,
       dump != nullptr && std::string_view{dump} == "all") {
     for (const auto *module : program->modules) {
       for (const auto &function : module->functions) {
-        std::println(stderr, "{}", hir::dump(function, checked.types));
+        std::println(stderr, "{}", hir::dump(function, facts.types()));
       }
     }
   }
@@ -51,7 +51,7 @@ auto prepare_storage_program(std::span<const hir::hir_module *const> modules,
       if (std::getenv("CINDER_STORAGE_DUMP") != nullptr) {
         for (const auto &function : module->functions) {
           if (function.name == checked_module.error().function) {
-            std::println(stderr, "{}", hir::dump(function, checked.types));
+            std::println(stderr, "{}", hir::dump(function, facts.types()));
           }
         }
       }

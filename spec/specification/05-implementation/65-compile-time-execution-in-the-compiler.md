@@ -29,7 +29,7 @@ A compile-time expression is lowered without a drop schedule: it runs once, and 
 
 ## Static values
 
-A value computed at compile time reaches lowering in one form, `semantic::reified_value` (`src/semantic/checker_results.h`): a tree that follows the value's type, with a leaf for each scalar or string and a node for each array, tuple, `list`, struct and variant. `checker::reify_value` (`check_scopes.cpp`) builds it from a `comptime::value` and its checked type, and refuses a value with no run-time form (a closure, quoted syntax, a type). The adapter builds a core value from it with `body_builder::reified` (`src/core/adapter_stmt.cpp`), one constructor per node; a `list` node is built by handing an array to its `from_array` impl.
+A value computed at compile time reaches lowering in one form, `semantic::reified_value` (`src/semantic/checker_facts.h`): a tree that follows the value's type, with a leaf for each scalar or string and a node for each array, tuple, `list`, struct and variant. `checker::reify_value` (`check_scopes.cpp`) builds it from a `comptime::value` and its checked type, and refuses a value with no run-time form (a closure, quoted syntax, a type). The adapter builds a core value from it with `body_builder::reified` (`src/core/adapter_stmt.cpp`), one constructor per node; a `list` node is built by handing an array to its `from_array` impl.
 
 Three rules produce these values, and each records them in one table:
 

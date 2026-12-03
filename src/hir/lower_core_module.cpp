@@ -149,7 +149,7 @@ auto lower_core_static(const core::static_global &global)
 
 auto lower_core_program(const core_lowering_input &input,
                         std::span<const core::gap> gaps,
-                        const semantic::checked_types &checked,
+                        const core::program_facts &facts,
                         const lowering_options &options)
     -> core_program_lowering {
   auto result = core_program_lowering{};
@@ -194,7 +194,7 @@ auto lower_core_program(const core_lowering_input &input,
         continue;
       }
       auto lowered = lower_core_function(*function, module->name, hir_name,
-                                         checked, options);
+                                         facts, options);
       if (!lowered.has_value()) {
         const auto feature = !lowered.error().message.empty();
         fail(function->name,
@@ -232,7 +232,7 @@ auto lower_core_program(const core_lowering_input &input,
 
 auto lower_program(std::span<const semantic::parsed_module> inputs,
                    const std::vector<bool> &file_has_errors,
-                   semantic::checked_types &checked,
+                   const core::checked_program &checked,
                    std::unordered_map<file_id_type, std::string>
                        file_module_names,
                    const lowering_options &options) -> lowered_program {
@@ -240,11 +240,11 @@ auto lower_program(std::span<const semantic::parsed_module> inputs,
       core::adapt_program(
           inputs, file_has_errors, checked,
           core::adapt_options{.contract_checks = options.contract_checks}),
-      checked, std::move(file_module_names), options);
+      checked.facts(), std::move(file_module_names), options);
 }
 
 auto lower_adapted_program(core::adapted_program core,
-                           semantic::checked_types &checked,
+                           const core::program_facts &facts,
                            std::unordered_map<file_id_type, std::string>
                                file_module_names,
                            const lowering_options &options)
@@ -257,7 +257,7 @@ auto lower_adapted_program(core::adapted_program core,
   }
   const auto input = core_lowering_input{
       .modules = program, .file_module_names = std::move(file_module_names)};
-  out.hir = lower_core_program(input, out.core.gaps, checked, options);
+  out.hir = lower_core_program(input, out.core.gaps, facts, options);
   // `CINDER_CORE_VERIFY`, set by every test that compiles programs: a core
   // that breaks a verifier rule is an internal compiler error. The known
   // violations are skipped. Each names the todo item that removes it.
@@ -268,7 +268,7 @@ auto lower_adapted_program(core::adapted_program core,
   };
   static constexpr auto known = std::array<known_violation, 0>{};
   if (std::getenv("CINDER_CORE_VERIFY") != nullptr) {
-    for (const auto &v : core::verify(program, checked)) {
+    for (const auto &v : core::verify(program, facts)) {
       if (std::ranges::any_of(known, [&](const known_violation &k) {
             return k.rule == v.rule &&
                    (k.module.empty() || k.module == v.module) &&

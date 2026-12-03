@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "src/bytecode/chunk.h"
+#include "src/core/adapter.h"
 #include "src/hir/nodes.h"
 #include "src/hir/storage_program.h"
 #include "src/semantic/comptime_backend.h"
@@ -97,7 +98,7 @@ inline constexpr std::string_view k_expression_function = "<compile-time>";
 /// what `vm_backend::verify` compares against. The error says why not.
 [[nodiscard]] auto lower_again(const ast::func_decl &decl,
                                          const lowered_name &name,
-                                         semantic::checked_types &checked,
+                                         const core::checked_program &checked,
                                          const lookup_memo &memo)
     -> std::expected<hir::ptr<hir::hir_function>, std::string>;
 

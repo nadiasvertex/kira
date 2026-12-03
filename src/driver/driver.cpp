@@ -371,11 +371,12 @@ auto compile_sources(const cli_config &cfg, bool use_color)
   auto comptime_backend = comptime_vm::vm_backend{};
   comptime_backend.set_lowering(comptime_vm::comptime_lowering{
       .verify_core = std::getenv("CINDER_CORE_VERIFY") != nullptr});
-  auto checked = semantic::validate_semantics(
+  auto checked = core::validate_program(
       semantic_inputs, session_diagnostics, file_has_errors,
       semantic::semantic_options{.check_names_and_types =
                                      !effective_cfg.parse_only,
                                  .comptime = &comptime_backend});
+  const auto facts = checked.facts();
 
   // `CINDER_COMPTIME_VERIFY` re-lowers every function compile-time code ran
   // on the VM from the final results and reports any difference — a check
@@ -400,7 +401,7 @@ auto compile_sources(const cli_config &cfg, bool use_color)
     // The standard library is held to the same ownership rules as user code
     // (ch. 14): drops rely on no value having two owners.
     static_cast<void>(stdlib_start);
-    summaries = core::check_ownership(adapted, checked, session_diagnostics,
+    summaries = core::check_ownership(adapted, facts, session_diagnostics,
                                       file_has_errors,
                                       std::numeric_limits<unsigned>::max());
     if (session_diagnostics.error_count() == 0) {
@@ -410,7 +411,7 @@ auto compile_sources(const cli_config &cfg, bool use_color)
         file_module_names.try_emplace(parsed.file_id, hir_module_name(parsed));
       }
       lowered = hir::lower_adapted_program(
-          std::move(adapted), checked, std::move(file_module_names),
+          std::move(adapted), facts, std::move(file_module_names),
           hir::lowering_options{.contract_checks =
                                     effective_cfg.contract_checks});
     }
@@ -431,7 +432,7 @@ auto compile_sources(const cli_config &cfg, bool use_color)
         }
       }
     }
-    core_result.violations = core::verify(program, checked);
+    core_result.violations = core::verify(program, facts);
     core_result.gaps = lowered->core.gaps;
     report.core = std::move(core_result);
   }
@@ -443,7 +444,7 @@ auto compile_sources(const cli_config &cfg, bool use_color)
 
   const auto lowering_renderer = diagnostic_renderer(sources, use_color);
   auto lowered_modules = lower_and_emit_modules(
-      effective_cfg, parsed_inputs, file_has_errors, checked, metadata_root,
+      effective_cfg, parsed_inputs, file_has_errors, facts, metadata_root,
       lowering_renderer, report, lowered.has_value() ? &lowered->hir : nullptr,
       summaries.has_value() ? &*summaries : nullptr);
   // Every borrow and deref must be explicit before a backend sees the code:
@@ -452,7 +453,7 @@ auto compile_sources(const cli_config &cfg, bool use_color)
   // leftover is an internal compiler error, reported rather than run.
   if (effective_cfg.run || effective_cfg.build) {
     for (const auto &violation :
-         hir::find_implicit_references(lowered_modules, checked.types)) {
+         hir::find_implicit_references(lowered_modules, facts.types())) {
       auto diag = diagnostic(
           diagnostic_level::error,
           std::format("internal compiler error: could not lower `{}` in "
@@ -469,14 +470,14 @@ auto compile_sources(const cli_config &cfg, bool use_color)
     }
   }
   if (effective_cfg.inline_calls) {
-    hir::inline_small_calls(lowered_modules, checked.types);
+    hir::inline_small_calls(lowered_modules, facts.types());
   }
 
   // A program with an error is never executed or linked: running it would
   // show output from code the compiler has already rejected.
   if (report.error_count == 0) {
-    run_requested_function(effective_cfg, lowered_modules, checked, report);
-    build_requested_function(effective_cfg, lowered_modules, checked, report);
+    run_requested_function(effective_cfg, lowered_modules, facts, report);
+    build_requested_function(effective_cfg, lowered_modules, facts, report);
   }
 
   return report;

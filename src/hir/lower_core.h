@@ -9,10 +9,10 @@
 #include <vector>
 
 #include "src/core/adapter.h"
+#include "src/core/facts.h"
 #include "src/core/nodes.h"
 #include "src/hir/lower.h"
 #include "src/hir/nodes.h"
-#include "src/semantic/checker_results.h"
 
 /// HIR lowering (`spec/unified-checker-plan.md`, phase 3): turns the typed
 /// core into the `hir_function`s and `hir_module`s storage lowering and the
@@ -20,8 +20,8 @@
 ///
 /// What it may read:
 ///   * the core program;
-///   * from `checked_types`: types, shapes, drop plans, and the ownership
-///     facts the drop schedule is computed from;
+///   * from `core::program_facts`: types, shapes, drop plans, and the type
+///     classes the ownership graphs the drop schedule is computed from use;
 ///   * a core node's `origin`, only as the key the checker's ownership and
 ///     drop records are stored under, while the adapter exists.
 ///
@@ -53,7 +53,7 @@ struct unsupported {
 [[nodiscard]] auto
 lower_core_comptime_function(const core::function &function,
                              std::string_view module,
-                             const semantic::checked_types &checked)
+                             const core::program_facts &facts)
     -> std::expected<ptr<hir_function>, unsupported>;
 
 /// The core program and how its module names map onto HIR's. A file with no
@@ -97,7 +97,7 @@ struct core_program_lowering {
 /// its failure is reported instead.
 [[nodiscard]] auto lower_core_program(const core_lowering_input &input,
                                       std::span<const core::gap> gaps,
-                                      const semantic::checked_types &checked,
+                                      const core::program_facts &facts,
                                       const lowering_options &options = {})
     -> core_program_lowering;
 
@@ -120,7 +120,7 @@ struct lowered_program {
 [[nodiscard]] auto
 lower_program(std::span<const semantic::parsed_module> inputs,
               const std::vector<bool> &file_has_errors,
-              semantic::checked_types &checked,
+              const core::checked_program &checked,
               std::unordered_map<file_id_type, std::string> file_module_names,
               const lowering_options &options = {}) -> lowered_program;
 
@@ -129,7 +129,7 @@ lower_program(std::span<const semantic::parsed_module> inputs,
 /// core first (`core::check_ownership`).
 [[nodiscard]] auto
 lower_adapted_program(core::adapted_program core,
-                      semantic::checked_types &checked,
+                      const core::program_facts &facts,
                       std::unordered_map<file_id_type, std::string>
                           file_module_names,
                       const lowering_options &options = {}) -> lowered_program;

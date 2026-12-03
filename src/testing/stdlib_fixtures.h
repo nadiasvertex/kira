@@ -206,7 +206,7 @@ inline auto module_name_of(const ast::file &file) -> std::string {
 /// the other files' modules (the stdlib's among them), and functor
 /// instantiations.
 inline auto lower_test_program(std::span<const semantic::parsed_module> parsed,
-                               semantic::checked_types &checked,
+                               const core::checked_program &checked,
                                file_id_type entry,
                                std::unordered_map<file_id_type, std::string>
                                    names,
@@ -224,7 +224,8 @@ inline auto lower_test_program(std::span<const semantic::parsed_module> parsed,
   // The ownership check runs as it does in the driver: a fixture it would
   // reject could otherwise run and read freed memory.
   auto diag = diagnostic_bag{};
-  static_cast<void>(core::check_ownership(adapted, checked, diag, no_errors,
+  static_cast<void>(core::check_ownership(adapted, checked.facts(), diag,
+                                          no_errors,
                                           std::numeric_limits<unsigned>::max()));
   for (const auto &found : diag.diagnostics()) {
     auto module = std::format("file {}", found.file_id);
@@ -238,8 +239,8 @@ inline auto lower_test_program(std::span<const semantic::parsed_module> parsed,
   }
   expect(diag.error_count() == 0,
          "expected the test program to pass the ownership check");
-  auto lowered = hir::lower_adapted_program(std::move(adapted), checked,
-                                            std::move(names), options);
+  auto lowered = hir::lower_adapted_program(
+      std::move(adapted), checked.facts(), std::move(names), options);
   for (const auto &failure : lowered.hir.failures) {
     std::cerr << std::format("module `{}` not lowered: `{}`: {} (at bytes "
                              "{}..{})\n",

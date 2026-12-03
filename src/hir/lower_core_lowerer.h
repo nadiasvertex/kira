@@ -49,7 +49,7 @@ template <typename T> using core_result = std::expected<T, unsupported>;
 [[nodiscard]] auto lower_core_function(const core::function &function,
                                        std::string_view core_module,
                                        std::string_view hir_module,
-                                       const semantic::checked_types &checked,
+                                       const core::program_facts &facts,
                                        const lowering_options &options = {})
     -> std::expected<ptr<hir_function>, unsupported>;
 
@@ -59,12 +59,12 @@ template <typename T> using core_result = std::expected<T, unsupported>;
 
 class core_lowerer {
 public:
-  core_lowerer(const semantic::checked_types &checked,
+  core_lowerer(const core::program_facts &facts,
                const lowering_options &options, std::string_view core_module,
                std::string_view hir_module)
-      : checked_(checked), options_(options), core_module_(core_module),
+      : facts_(facts), options_(options), core_module_(core_module),
         hir_module_(hir_module),
-        drops_(checked,
+        drops_(facts,
                drop_emitter::environment{
                    .mint = [this]() -> symbol_id { return mint(); },
                    .whole_local = [this](const void *node)
@@ -419,7 +419,7 @@ public:
   /// The type table, for the few types lowering interns that checking had
   /// no occasion to (a runtime call's `unit`), as the old lowerer does.
   [[nodiscard]] auto interning_types() const -> semantic::type_table & {
-    return const_cast<semantic::type_table &>(checked_.types);
+    return facts_.types();
   }
   /// `type` as HIR holds it: an opaque type is the type it stands for.
   [[nodiscard]] auto hir_type(type_id type) const -> type_id;
@@ -449,7 +449,7 @@ public:
   }
 
 private:
-  const semantic::checked_types &checked_;
+  core::program_facts facts_;
   const lowering_options &options_;
   std::string core_module_;
   std::string hir_module_;

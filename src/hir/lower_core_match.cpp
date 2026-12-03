@@ -15,15 +15,15 @@ namespace cinder::hir {
 
 namespace {
 
-[[nodiscard]] auto find_shape(const semantic::checked_types &checked,
+[[nodiscard]] auto find_shape(const core::program_facts &facts,
                               type_id type)
     -> const semantic::aggregate_shape * {
-  if (const auto found = checked.shapes.find(type);
-      found != checked.shapes.end()) {
+  if (const auto found = facts.shapes().find(type);
+      found != facts.shapes().end()) {
     return &found->second;
   }
-  if (const auto found = checked.open_shapes.find(type);
-      found != checked.open_shapes.end()) {
+  if (const auto found = facts.open_shapes().find(type);
+      found != facts.open_shapes().end()) {
     return &found->second;
   }
   return nullptr;
@@ -184,7 +184,7 @@ auto core_lowerer::pattern(const core::pattern_test &test,
     break;
   }
   case form::variant: {
-    const auto *shape = find_shape(checked_, test.subject_type);
+    const auto *shape = find_shape(facts_, test.subject_type);
     if (shape == nullptr || test.variant_index >= shape->variants.size()) {
       return refuse("variant test with no shape", span);
     }
@@ -228,7 +228,7 @@ auto core_lowerer::pattern(const core::pattern_test &test,
     break;
   }
   case form::record: {
-    const auto *shape = find_shape(checked_, test.subject_type);
+    const auto *shape = find_shape(facts_, test.subject_type);
     if (shape == nullptr) {
       return refuse("record test with no shape", span);
     }
@@ -265,8 +265,8 @@ auto core_lowerer::pattern(const core::pattern_test &test,
     const auto struct_type = hir_type(test.subject_type);
     if (test.origin != nullptr &&
         drops_.schedule().leftover_drops.contains(test.origin)) {
-      if (const auto plan = checked_.drop.drop_plans.find(struct_type);
-          plan != checked_.drop.drop_plans.end()) {
+      if (const auto plan = facts_.drop_plans().find(struct_type);
+          plan != facts_.drop_plans().end()) {
         for (const auto &[field_name, field_type] :
              plan->second.droppable_fields) {
           if (std::ranges::find(names, field_name) != names.end()) {
@@ -484,7 +484,7 @@ auto core_lowerer::match(const core::match_expr &source, type_id type)
   const auto other_variant = [&](const core::match_arm &first)
       -> core_result<ptr<hir_pattern>> {
     const auto &test = first.alternatives.front().test;
-    const auto *shape = find_shape(checked_, test.subject_type);
+    const auto *shape = find_shape(facts_, test.subject_type);
     if (test.kind != core::pattern_test::form::variant || shape == nullptr ||
         shape->variants.size() != 2) {
       return refuse("fallback of a match on no wrapper", source.span);
@@ -912,7 +912,7 @@ auto core_lowerer::while_let_into(const core::match_expr &source,
                                  symbol, std::move(arms))));
   out.push_back(hir::make<hir_while>(
       span,
-      hir::make<hir_literal>(span, checked_.types.bool_type(),
+      hir::make<hir_literal>(span, facts_.types().bool_type(),
                              token_kind::kw_true, "true"),
       hir::make<hir_block>(span, k_unknown_type, std::move(body))));
   return {};

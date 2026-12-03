@@ -5,9 +5,9 @@
 
 #include "driver.h"
 #include "parse_stage.h"
+#include "src/core/facts.h"
 #include "src/hir/lower_core.h"
 #include "src/hir/nodes.h"
-#include "src/semantic/checker_results.h"
 #include "src/semantic/ownership_cfg.h"
 
 namespace cinder::driver {
@@ -49,7 +49,7 @@ namespace cinder::driver {
 lower_and_emit_modules(const cli_config &cfg,
                        const std::vector<parsed_input> &parsed_inputs,
                        const std::vector<bool> &file_has_errors,
-                       const semantic::checked_types &checked,
+                       const core::program_facts &facts,
                        const std::filesystem::path &metadata_root,
                        const diagnostic_renderer &renderer,
                        compile_report &report,

@@ -137,19 +137,19 @@ auto op_kind_name(op_kind kind) -> const char * {
 }
 
 auto storage_env::is_copy(semantic::type_id type) const -> bool {
-  return checked.is_copy(type);
+  return facts.is_copy(type);
 }
 
 auto storage_env::drop_plan(semantic::type_id type) const
     -> const semantic::drop_plan * {
   const auto found =
-      checked.drop.drop_plans.find(checked.types.strip_refinement(type));
-  return found == checked.drop.drop_plans.end() ? nullptr : &found->second;
+      facts.drop_plans().find(facts.types().strip_refinement(type));
+  return found == facts.drop_plans().end() ? nullptr : &found->second;
 }
 
 auto storage_env::pointee(semantic::type_id type) const
     -> std::optional<semantic::type_id> {
-  const auto &entry = checked.types.entry(checked.types.strip_refinement(type));
+  const auto &entry = facts.types().entry(facts.types().strip_refinement(type));
   if (entry.kind == semantic::type_kind::ref_kind ||
       entry.kind == semantic::type_kind::ptr_kind) {
     return entry.result;
@@ -158,16 +158,16 @@ auto storage_env::pointee(semantic::type_id type) const
 }
 
 auto storage_env::needs_drop(semantic::type_id type) -> bool {
-  const auto stripped = checked.types.strip_refinement(type);
-  if (const auto &entry = checked.types.entry(stripped);
+  const auto stripped = facts.types().strip_refinement(type);
+  if (const auto &entry = facts.types().entry(stripped);
       entry.kind == semantic::type_kind::builtin_generic_kind &&
       entry.name == "uninit") {
     return false; // Its slots promise no value, so it owns none.
   }
-  if (checked.drop.drop_plans.contains(stripped)) {
+  if (facts.drop_plans().contains(stripped)) {
     return true;
   }
-  if (checked.types.entry(stripped).kind == semantic::type_kind::fn_kind) {
+  if (facts.types().entry(stripped).kind == semantic::type_kind::fn_kind) {
     return true;
   }
   const auto layout = layouts.layout(stripped);
@@ -187,7 +187,7 @@ auto storage_env::needs_drop(semantic::type_id type) -> bool {
   case runtime::value_layout_kind::array: {
     // An empty array holds no element, so it owns nothing (the checker gives
     // it no drop plan either).
-    const auto &array = checked.types.entry(stripped);
+    const auto &array = facts.types().entry(stripped);
     if (array.array_size.has_value() && *array.array_size == 0) {
       return false;
     }

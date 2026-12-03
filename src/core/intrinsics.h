@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-#include "src/semantic/checker_results.h"
+#include "src/core/facts.h"
 #include "src/semantic/ids.h"
 #include "src/semantic/type_table.h"
 
@@ -27,7 +27,7 @@ namespace cinder::core {
 /// `is_compiler_operation`.
 [[nodiscard]] auto check_intrinsic(std::string_view name, semantic::type_id signature,
                                    std::span<const semantic::type_id> generic_args,
-                                   const semantic::checked_types &checked)
+                                   const core::program_facts &facts)
     -> std::optional<std::string>;
 
 /// Whether `awaited` is what awaiting `task` gives: for `task[T, E, C]` with

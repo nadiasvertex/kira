@@ -156,9 +156,9 @@ namespace cinder::driver {
 
 [[nodiscard]] auto
 run_hir_module(std::span<const hir::hir_module *const> modules,
-               semantic::checked_types &checked, std::string_view function_name)
+               const core::program_facts &facts, std::string_view function_name)
     -> run_outcome {
-  const auto &types = checked.types;
+  const auto &types = facts.types();
   const auto &entry_module = *modules.front();
   const auto *target = static_cast<const hir::hir_function *>(nullptr);
   for (const auto &fn : entry_module.functions) {
@@ -183,7 +183,7 @@ run_hir_module(std::span<const hir::hir_module *const> modules,
             function_name)};
   }
 
-  auto program = hir::prepare_storage_program(modules, checked);
+  auto program = hir::prepare_storage_program(modules, facts);
   if (!program.has_value()) {
     return run_outcome{.succeeded = false,
                        .message = std::format("failed to compile `{}`: {}",

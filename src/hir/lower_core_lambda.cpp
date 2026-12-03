@@ -181,14 +181,14 @@ auto core_lowerer::drop_glue(const core::lambda &source,
       owned == drops_.schedule().owned_captures.end()) {
     return ptr<hir_lambda>{};
   }
-  const auto plan = checked_.drop.drop_plans.find(closure.type);
-  if (plan == checked_.drop.drop_plans.end() ||
+  const auto plan = facts_.drop_plans().find(closure.type);
+  if (plan == facts_.drop_plans().end() ||
       !plan->second.closure_glue.has_value()) {
     return refuse("closure owning captures with no drop glue type",
                   source.span);
   }
   const auto glue_type = *plan->second.closure_glue;
-  const auto unit = checked_.types.entry(glue_type).result;
+  const auto unit = facts_.types().entry(glue_type).result;
   // Last captured, first dropped, as an ordinary scope drops.
   auto stmts = ptr_vec<hir_node>{};
   for (const auto &capture : std::views::reverse(owned->second)) {
@@ -205,7 +205,7 @@ auto core_lowerer::drop_glue(const core::lambda &source,
       for (const auto &held : source.captures) {
         const auto type = hir_type(held.type);
         if (base_name(held.from.root.name) == capture.name &&
-            checked_.drop.drop_plans.contains(type)) {
+            facts_.drop_plans().contains(type)) {
           parts.emplace_back(symbols_.at(held.symbol), type);
         }
       }

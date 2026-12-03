@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "src/core/adapter.h"
 #include "src/runtime/allocator.h"
 #include "src/runtime/value_layout.h"
 
@@ -75,7 +76,7 @@ public:
   /// null for a converter that only reads.
   converter(semantic::comptime_program &program, const handle_table &handles,
             handle_table *added, runtime::value_layouts *layouts = nullptr)
-      : types_(program.view().types), handles_(handles),
+      : types_(core::view_facts_of(program).types()), handles_(handles),
         added_(added), layouts_(layouts) {}
 
   // ------------------------------------------------------------------

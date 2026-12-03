@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "src/comptime_vm/backend.h"
+#include "src/core/adapter.h"
 #include "src/hir/abi.h"
 #include "src/hir/nodes.h"
 #include "src/hir/storage.h"
@@ -24,8 +25,6 @@
 #include "src/parser/source_location.h"
 #include "src/runtime/value_layout.h"
 #include "src/semantic/analysis.h"
-#include "src/semantic/check.h"
-#include "src/semantic/checker_results.h"
 #include "src/testing/stdlib_fixtures.h"
 #include "src/testing/storage_fixture.h"
 #include "src/testing/test_assert.h"
@@ -51,7 +50,7 @@ struct fixture {
   cinder::diagnostic_bag diag{};
   cinder::testing::parsed_stdlib stdlib;
   cinder::ast::ptr<cinder::ast::file> ast_file;
-  semantic::checked_types checked;
+  cinder::core::checked_program checked;
   hir::ptr<hir::hir_module> module;
   std::unique_ptr<runtime::value_layouts> layouts;
   std::unique_ptr<hir::storage_env> env;
@@ -90,7 +89,7 @@ struct fixture {
   }
 
   [[nodiscard]] auto builtin(std::string_view name) -> semantic::type_id {
-    return checked.types.builtin(name);
+    return checked.facts().types().builtin(name);
   }
 };
 
@@ -116,8 +115,8 @@ auto build(const std::string &text, bool nrvo = false,
   parsed_modules.push_back(semantic::parsed_module{
       .file_id = *file_id, .ast_file = out->ast_file.get()});
   auto comptime = cinder::comptime_vm::vm_backend{};
-  out->checked = semantic::check_program(parsed_modules, out->diag,
-                                         file_has_errors, &comptime);
+  out->checked = cinder::core::check_program(parsed_modules, out->diag,
+                                             file_has_errors, &comptime);
   if (out->diag.error_count() != 0) {
     std::cerr << cinder::diagnostic_renderer(out->sources, false)
                      .render_all(out->diag);
@@ -126,10 +125,10 @@ auto build(const std::string &text, bool nrvo = false,
   auto lowered = cinder::testing::lower_test_program(
       parsed_modules, out->checked, *file_id, {{*file_id, "sample"}});
   out->module = std::move(lowered.front());
-  out->layouts = std::make_unique<runtime::value_layouts>(out->checked.types,
-                                                          out->checked.shapes);
+  out->layouts = std::make_unique<runtime::value_layouts>(
+      out->checked.facts().types(), out->checked.facts().shapes());
   out->env = std::make_unique<hir::storage_env>(
-      hir::storage_env{out->checked, *out->layouts});
+      hir::storage_env{out->checked.facts(), *out->layouts});
   out->lowering = hir::lower_to_storage(
       *out->module, *out->env,
       hir::storage_lower_options{.nrvo = nrvo,
@@ -141,7 +140,7 @@ auto build(const std::string &text, bool nrvo = false,
 auto op_lines(const fixture &f, const hir::storage_function &function)
     -> std::vector<std::string> {
   auto lines = std::vector<std::string>{};
-  auto stream = std::istringstream(hir::dump(function, f.checked.types));
+  auto stream = std::istringstream(hir::dump(function, f.checked.facts().types()));
   auto line = std::string{};
   while (std::getline(stream, line)) {
     const auto colon = line.find(": ");
@@ -190,7 +189,7 @@ auto expect_verifies(const fixture &f, const hir::storage_function &function,
               << hir::verify_error_kind_name(verdict.error().kind) << ": "
               << verdict.error().message << " (at operation "
               << verdict.error().op_index << ")\n"
-              << hir::dump(function, f.checked.types);
+              << hir::dump(function, f.checked.facts().types());
     fail("expected the storage form to verify");
   }
 }
@@ -243,7 +242,7 @@ auto test_abi_classes_follow_layout() -> void {
   const auto classify = [&](semantic::type_id type) {
     const auto value = hir::classify_value(*f->layouts, type);
     if (!value.has_value()) {
-      std::cerr << f->checked.types.display(type) << ": "
+      std::cerr << f->checked.facts().types().display(type) << ": "
                 << value.error().message << "\n";
     }
     expect(value.has_value(), "expected the type to classify");
@@ -265,7 +264,7 @@ auto test_abi_classes_follow_layout() -> void {
          "expected &pair to be an address");
   const auto closure = f->function("apply").slots[1].type;
   expect(
-      hir::classify_value(*f->layouts, f->checked.types.entry(closure).result)
+      hir::classify_value(*f->layouts, f->checked.facts().types().entry(closure).result)
               .value()
               .cls == hir::pass_class::aggregate,
       "expected a fn value to be an aggregate");
@@ -322,15 +321,15 @@ auto test_signature_agreement_ignores_type_ids_but_not_shape() -> void {
 auto test_function_value_and_function_share_a_signature() -> void {
   auto f = build(read_program("forms.cn"));
   const auto fn_ref = f->function("apply").slots[1].type;
-  const auto fn_type = f->checked.types.entry(fn_ref).result;
+  const auto fn_type = f->checked.facts().types().entry(fn_ref).result;
   const auto indirect =
-      hir::classify_fn_type(*f->layouts, f->checked.types, fn_type);
+      hir::classify_fn_type(*f->layouts, f->checked.facts().types(), fn_type);
   expect(indirect.has_value(), "expected the fn type to classify");
   const auto &direct = f->function("make_pair").signature;
   expect(indirect->agrees_with(direct),
          "expected `fn(int32) -> pair` to match `make_pair`");
   expect(
-      hir::classify_fn_type(*f->layouts, f->checked.types, f->builtin("int32"))
+      hir::classify_fn_type(*f->layouts, f->checked.facts().types(), f->builtin("int32"))
               .has_value() == false,
       "expected a non-function type to be refused");
 }
@@ -1062,7 +1061,7 @@ auto test_calls_between_modules_name_the_owner() -> void {
   auto skewed = *total;
   skewed.ops[find_op(skewed, hir::op_kind::call_into)].signature.params[0] =
       hir::classify_value(*program->layouts,
-                          program->checked.types.builtin("int64"))
+                          program->checked.facts().types().builtin("int64"))
           .value();
   const auto checked =
       hir::verify(skewed, *program->env, &program->lowering.module, options);
@@ -1077,7 +1076,7 @@ auto test_calls_between_modules_name_the_owner() -> void {
   auto local = *total;
   local.ops[find_op(local, hir::op_kind::call_into, 2)].signature.params[0] =
       hir::classify_value(*program->layouts,
-                          program->checked.types.builtin("int64"))
+                          program->checked.facts().types().builtin("int64"))
           .value();
   const auto mismatch =
       hir::verify(local, *program->env, &program->lowering.module, options);
@@ -1127,8 +1126,8 @@ auto test_every_lowered_function_verifies() -> void {
 
 auto test_dump_is_stable() -> void {
   auto f = build(read_program("forms.cn"));
-  const auto first = hir::dump(f->lowering.module, f->checked.types);
-  const auto again = hir::dump(f->lowering.module, f->checked.types);
+  const auto first = hir::dump(f->lowering.module, f->checked.facts().types());
+  const auto again = hir::dump(f->lowering.module, f->checked.facts().types());
   expect(first == again, "expected the dump to be deterministic");
   expect(first.find("fn make_pair (result@, scalar) -> aggregate") !=
              std::string::npos,
@@ -1682,8 +1681,8 @@ auto test_places_reached_through_references() -> void {
   // only where the reference may.
   expect_verifies(*f, f->function("poke"), "poke");
   auto shared = f->function("poke");
-  const auto int32_type = f->checked.types.entry(shared.slots[0].type).result;
-  shared.slots[0].type = f->checked.types.ref_to(int32_type, false);
+  const auto int32_type = f->checked.facts().types().entry(shared.slots[0].type).result;
+  shared.slots[0].type = f->checked.facts().types().ref_to(int32_type, false);
   shared.signature.params[0].type = shared.slots[0].type;
   for (auto &op : shared.ops) {
     for (auto &value : op.operands) {
@@ -2222,7 +2221,7 @@ auto test_stdlib_shapes() -> void {
   expect_verifies(*f, f->function("first_cell"), "first_cell");
   auto wrong = f->function("first_cell");
   wrong.ops[0].value->type =
-      f->checked.types.ref_to(f->builtin("int32"), false);
+      f->checked.facts().types().ref_to(f->builtin("int32"), false);
   expect_rejects(*f, wrong, hir::verify_error_kind::type_mismatch,
                  "a reference to int32 that addresses an int64", {},
                  "the address of");
@@ -2446,7 +2445,7 @@ auto test_control_flow_lowers_and_verifies() -> void {
   for (const auto &function : f->lowering.module.functions) {
     const auto verdict = hir::verify(function, *f->env, &f->lowering.module);
     if (!verdict.has_value()) {
-      std::cerr << hir::dump(function, f->checked.types);
+      std::cerr << hir::dump(function, f->checked.facts().types());
       std::cerr << function.name << " op " << verdict.error().op_index << " "
                 << hir::verify_error_kind_name(verdict.error().kind) << ": "
                 << verdict.error().message << "\n";
@@ -2819,7 +2818,7 @@ auto test_raw_index_is_a_pointer_offset_then_a_dereference() -> void {
   expect_verifies(*f, f->function("store"), "store");
   expect_verifies(*f, f->function("second_field"), "second_field");
 
-  const auto text = hir::dump(f->lowering.module, f->checked.types);
+  const auto text = hir::dump(f->lowering.module, f->checked.facts().types());
   expect(text.find("offset") != std::string::npos &&
              text.find("* 16") != std::string::npos,
          "expected the offset and its stride in the dump");
@@ -2994,7 +2993,7 @@ auto test_arrays_forget_and_owned_receivers() -> void {
   // `option[_]` with no layout.
   const auto keep_literal = f->function("keep_literal");
   const auto option_int32 =
-      f->checked.types.builtin_generic("option", {f->builtin("int32")});
+      f->checked.facts().types().builtin_generic("option", {f->builtin("int32")});
   expect(std::ranges::any_of(
              keep_literal.slots,
              [&](const hir::storage_slot &slot) {

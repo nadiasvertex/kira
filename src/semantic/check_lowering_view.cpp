@@ -107,7 +107,7 @@ public:
   }
 
   [[nodiscard]] auto static_global(std::string_view name)
-      -> const lowering_results::static_global_def * override {
+      -> const static_global_def * override {
     return owner_.project_static_global(name);
   }
 
@@ -1219,7 +1219,7 @@ auto checker::refresh_lowering_view_tables() -> void {
       lowered.open_param_templates.insert(decl);
     }
   }
-  view.ownership.copy_type_params = copy_type_params_;
+  view.ownership.classes.copy_type_params = copy_type_params_;
   // Which methods take `self` by value: a call to one moves its receiver
   // (`for x in xs` moves `xs` into `into_iter`), and an instance is looked
   // up through its template, which a caller can need before the instance
@@ -1281,21 +1281,21 @@ auto checker::refresh_lowering_view_tables() -> void {
     lowering_view_state_.problem = saved_problem;
     lowering_view_state_.derived_type_count = session_.types_.count();
     const auto count = session_.types_.count();
-    view.ownership.borrow_bearing_types = compute_borrow_bearing_types(count);
-    view.ownership.own_borrow_bearing_types =
+    view.ownership.classes.borrow_bearing_types = compute_borrow_bearing_types(count);
+    view.ownership.classes.own_borrow_bearing_types =
         compute_borrow_bearing_types(count, /*params_bear=*/false);
-    view.ownership.mut_bearing_types = compute_borrow_bearing_types(
+    view.ownership.classes.mut_bearing_types = compute_borrow_bearing_types(
         count, /*params_bear=*/true, /*mutable_only=*/true);
     // `pointee_types` and `owned_components` are left empty: only the
     // ownership check reads them, and it reads them conservatively when a
     // type is missing. Computing them on every compile-time refresh costs
     // more than the rest of the refresh.
-    view.ownership.classified_types = count;
-    view.ownership.copy_sum_types.clear();
+    view.ownership.classes.classified_types = count;
+    view.ownership.classes.copy_sum_types.clear();
     for (std::size_t raw = 0; raw < count; ++raw) {
       const auto id = static_cast<type_id>(raw);
       if (is_sum_like(id) && value_is_copy(id)) {
-        view.ownership.copy_sum_types.insert(id);
+        view.ownership.classes.copy_sum_types.insert(id);
       }
     }
   }
@@ -1395,7 +1395,7 @@ auto checker::refresh_function_index() -> void {
 }
 
 auto checker::project_static_global(std::string_view name)
-    -> const lowering_results::static_global_def * {
+    -> const static_global_def * {
   auto &defs = session_.lowering_view_.lowering.static_global_defs;
   for (const auto &[decl, def] : defs) {
     if (def.name == name) {

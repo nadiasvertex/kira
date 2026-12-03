@@ -13,11 +13,97 @@
 
 #include "src/core/adapter_builder.h"
 #include "src/parser/ast_traversal.h"
+#include "src/semantic/analysis.h"
+#include "src/semantic/check.h"
+#include "src/semantic/checker_results.h"
+#include "src/semantic/comptime_backend.h"
 #include "src/semantic/program_index.h"
 
 namespace cinder::core {
 
+checked_program::checked_program()
+    : checked_(std::make_unique<semantic::checked_types>()) {}
+
+checked_program::checked_program(
+    std::unique_ptr<semantic::checked_types> checked)
+    : checked_(std::move(checked)) {}
+
+checked_program::checked_program(checked_program &&) noexcept = default;
+
+auto checked_program::operator=(checked_program &&) noexcept
+    -> checked_program & = default;
+
+checked_program::~checked_program() = default;
+
+auto checked_program::facts() const -> program_facts {
+  return facts_of(*checked_);
+}
+
+auto checked_program::records() const -> semantic::checked_types & {
+  return *checked_;
+}
+
+auto validate_program(const std::vector<semantic::parsed_module> &inputs,
+                      diagnostic_bag &diag, std::vector<bool> &file_has_errors,
+                      const semantic::semantic_options &options)
+    -> checked_program {
+  return checked_program(std::make_unique<semantic::checked_types>(
+      semantic::validate_semantics(inputs, diag, file_has_errors, options)));
+}
+
+auto check_program(const std::vector<semantic::parsed_module> &inputs,
+                   diagnostic_bag &diag, std::vector<bool> &file_has_errors,
+                   semantic::comptime_backend *comptime) -> checked_program {
+  return checked_program(std::make_unique<semantic::checked_types>(
+      semantic::check_program(inputs, diag, file_has_errors, comptime)));
+}
+
+auto facts_of(semantic::checked_types &checked) -> program_facts {
+  return program_facts(program_facts::tables{
+      .types = &checked.types,
+      .shapes = &checked.shapes,
+      .open_shapes = &checked.open_shapes,
+      .drop_plans = &checked.drop.drop_plans,
+      .trait_method_signatures = &checked.trait_method_signatures,
+      .impl_trait_methods = &checked.impl_trait_methods,
+      .classes = &checked.ownership.classes,
+      .static_globals = &checked.lowering.static_global_defs,
+      .static_global_owners = &checked.lowering.static_global_owners,
+      .fmt_types = &checked.lowering.fmt_types});
+}
+
+auto facts_of(semantic::comptime_program &program) -> program_facts {
+  return facts_of(program.records());
+}
+
+auto view_facts_of(const semantic::comptime_program &program)
+    -> program_facts {
+  // `view()` lends the records read-only, but they are the checker's own
+  // mutable records, and lowering interns the types it makes into them, as
+  // it does for run-time code.
+  return facts_of(const_cast<semantic::checked_types &>(program.view()));
+}
+
 namespace {
+
+/// The `deriving` clause each derived method came from, by its declaration:
+/// its spans are in the standard library's `deriving.cn`, not the module's
+/// file.
+auto derived_origins(const semantic::checked_types &checked)
+    -> std::unordered_map<const ast::func_decl *, source_span> {
+  auto out = std::unordered_map<const ast::func_decl *, source_span>{};
+  for (const auto &splice : checked.lowering.synthesized_item_splices) {
+    if (splice.impl == nullptr || !splice.derived_from.has_value()) {
+      continue;
+    }
+    for (const auto &item : splice.impl->items) {
+      if (const auto *decl = ast::as<const ast::func_decl>(item.get())) {
+        out.insert_or_assign(decl, *splice.derived_from);
+      }
+    }
+  }
+  return out;
+}
 
 /// The bare target-type name an `impl`/`extend` block's methods are named
 /// under (`Target::method`), the name HIR knows them by. Any other target
@@ -518,12 +604,18 @@ public:
         }
       }
     }
+    const auto origins = derived_origins(checked_);
     for (auto &m : result_.modules) {
       for (auto &f : m->functions) {
+        if (const auto origin = origins.find(f->decl);
+            origin != origins.end()) {
+          f->derived_from = origin->second;
+        }
         const auto tmpl = checked_.ownership.instance_templates.find(f->decl);
         if (tmpl == checked_.ownership.instance_templates.end()) {
           continue;
         }
+        f->template_decl = tmpl->second;
         if (const auto found = built_templates.find(tmpl->second);
             found != built_templates.end()) {
           f->instance_of = found->second;
@@ -594,6 +686,13 @@ auto adapt_program(std::span<const semantic::parsed_module> inputs,
   return result;
 }
 
+auto adapt_program(std::span<const semantic::parsed_module> inputs,
+                   const std::vector<bool> &file_has_errors,
+                   const checked_program &checked,
+                   const adapt_options &options) -> adapted_program {
+  return adapt_program(inputs, file_has_errors, checked.records(), options);
+}
+
 namespace {
 
 [[nodiscard]] auto gap_of(const failure &why, const std::string &module,
@@ -627,6 +726,24 @@ auto adapt_function(const ast::func_decl &decl, std::string name,
   return std::move(*built);
 }
 
+auto adapt_function(const ast::func_decl &decl, std::string name,
+                    std::string module, const checked_program &checked,
+                    const function_lookup &functions,
+                    const adapt_options &options)
+    -> std::expected<ptr<function>, gap> {
+  return adapt_function(decl, std::move(name), std::move(module),
+                        checked.records(), functions, options);
+}
+
+auto adapt_function(const ast::func_decl &decl, std::string name,
+                    std::string module, semantic::comptime_program &program,
+                    const function_lookup &functions,
+                    const adapt_options &options)
+    -> std::expected<ptr<function>, gap> {
+  return adapt_function(decl, std::move(name), std::move(module),
+                        program.records(), functions, options);
+}
+
 auto adapt_expression(const ast::expr &expr,
                       std::span<const expression_capture> captures,
                       std::string name, std::string module,
@@ -642,7 +759,17 @@ auto adapt_expression(const ast::expr &expr,
   return std::move(*built);
 }
 
-auto adapt_static(const semantic::lowering_results::static_global_def &def,
+auto adapt_expression(const ast::expr &expr,
+                      std::span<const expression_capture> captures,
+                      std::string name, std::string module,
+                      semantic::comptime_program &program,
+                      const function_lookup &functions)
+    -> std::expected<ptr<function>, gap> {
+  return adapt_expression(expr, captures, std::move(name), std::move(module),
+                          program.records(), functions);
+}
+
+auto adapt_static(const semantic::static_global_def &def,
                   std::string module, semantic::checked_types &checked,
                   source_span span) -> std::expected<static_global, gap> {
   auto value = build_static_value(checked, def.value, span);
@@ -655,6 +782,12 @@ auto adapt_static(const semantic::lowering_results::static_global_def &def,
                        .module = std::move(module),
                        .type = type,
                        .value = std::move(*value)};
+}
+
+auto adapt_static(const semantic::static_global_def &def, std::string module,
+                  semantic::comptime_program &program, source_span span)
+    -> std::expected<static_global, gap> {
+  return adapt_static(def, std::move(module), program.records(), span);
 }
 
 auto adapt_intrinsic(const ast::func_decl &decl, std::string name,
@@ -678,6 +811,12 @@ auto adapt_intrinsic(const ast::func_decl &decl, std::string name,
   }
   return intrinsic_decl{
       .name = std::move(name), .signature = *signature, .generic = generic};
+}
+
+auto adapt_intrinsic(const ast::func_decl &decl, std::string name,
+                     semantic::comptime_program &program)
+    -> std::expected<intrinsic_decl, gap> {
+  return adapt_intrinsic(decl, std::move(name), program.records());
 }
 
 } // namespace cinder::core

@@ -188,7 +188,7 @@ auto require_parts(flag_plan &plan,
 
 auto compute_drop_schedule(
     const std::vector<semantic::ownership::function_cfg> &graphs,
-    const semantic::checked_types &checked) -> drop_schedule {
+    const core::program_facts &program) -> drop_schedule {
   auto schedule = drop_schedule{};
   for (const auto &cfg : graphs) {
     const auto facts = semantic::ownership::drop_facts_of(cfg);
@@ -199,7 +199,7 @@ auto compute_drop_schedule(
     for (const auto &exit : facts.exits) {
       for (const auto &group : exit.groups) {
         for (const auto &owned : group) {
-          if (!checked.drop.drop_plans.contains(cfg.locals[owned.local].type)) {
+          if (!program.drop_plans().contains(cfg.locals[owned.local].type)) {
             continue;
           }
           if (owned.state == move_state::maybe_moved &&
@@ -269,7 +269,7 @@ auto compute_drop_schedule(
       for (const auto &group : exit.groups) {
         for (const auto &owned : group) {
           const auto &info = cfg.locals[owned.local];
-          if (!checked.drop.drop_plans.contains(info.type) ||
+          if (!program.drop_plans().contains(info.type) ||
               owned.state == move_state::moved) {
             continue;
           }

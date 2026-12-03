@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "src/comptime_vm/backend.h"
+#include "src/core/adapter.h"
 #include "src/hir/inline.h"
 #include "src/hir/lower_core.h"
 #include "src/hir/nodes.h"
@@ -17,8 +18,6 @@
 #include "src/parser/parser.h"
 #include "src/parser/source_location.h"
 #include "src/semantic/analysis.h"
-#include "src/semantic/check.h"
-#include "src/semantic/checker_results.h"
 #include "src/testing/stdlib_fixtures.h"
 #include "src/testing/test_assert.h"
 #include "src/testing/test_data.h"
@@ -46,7 +45,7 @@ struct inlined_program {
   cinder::source_manager sources;
   cinder::diagnostic_bag diag{};
   cinder::ast::ptr<cinder::ast::file> ast_file;
-  cinder::semantic::checked_types checked;
+  cinder::core::checked_program checked;
   hir::ptr_vec<hir::hir_module> modules;
   hir::inline_stats stats;
 };
@@ -70,14 +69,14 @@ auto inline_program(const std::string &text) -> inlined_program {
                                       .ast_file = program.ast_file.get()},
   };
   auto comptime = cinder::comptime_vm::vm_backend{};
-  program.checked = cinder::semantic::check_program(
+  program.checked = cinder::core::check_program(
       parsed_modules, program.diag, file_has_errors, &comptime);
   expect(program.diag.error_count() == 0, "expected fixture to check cleanly");
 
   program.modules = cinder::testing::lower_test_program(
       parsed_modules, program.checked, *file_id, {{*file_id, "sample"}});
   program.stats =
-      hir::inline_small_calls(program.modules, program.checked.types);
+      hir::inline_small_calls(program.modules, program.checked.facts().types());
   return program;
 }
 

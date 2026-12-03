@@ -290,11 +290,11 @@ auto is_bare_param(const semantic::type_table &types, type_id type) -> bool {
 
 class rewriter {
 public:
-  rewriter(const semantic::checked_types &checked,
+  rewriter(const core::program_facts &facts,
            const std::function<symbol_id()> &mint,
            const drop_temporary_fn &drop_temporary,
            const temporary_end_fn &end_of)
-      : checked_(checked), types_(checked.types), mint_(mint),
+      : facts_(facts), types_(facts.types()), mint_(mint),
         drop_temporary_(drop_temporary), end_of_(end_of) {}
 
   auto run(hir_function &function) -> void {
@@ -308,7 +308,7 @@ public:
   }
 
 private:
-  const semantic::checked_types &checked_;
+  core::program_facts facts_;
   const semantic::type_table &types_;
   const std::function<symbol_id()> &mint_;
   const drop_temporary_fn &drop_temporary_;
@@ -357,7 +357,7 @@ private:
 
   [[nodiscard]] auto needs_drop(type_id type) const -> bool {
     return drop_temporary_ != nullptr && !types_.is_unknown(type) &&
-           checked_.drop.drop_plans.contains(type);
+           facts_.drop_plans().contains(type);
   }
 
   /// Notes `symbol`, a local holding the value of `value` (a temporary), to
@@ -1289,11 +1289,11 @@ private:
 } // namespace
 
 auto make_references_explicit(hir_function &function,
-                              const semantic::checked_types &checked,
+                              const core::program_facts &facts,
                               const std::function<symbol_id()> &mint,
                               const drop_temporary_fn &drop_temporary,
                               const temporary_end_fn &end_of) -> void {
-  rewriter(checked, mint, drop_temporary, end_of).run(function);
+  rewriter(facts, mint, drop_temporary, end_of).run(function);
 }
 
 auto find_implicit_references(const ptr_vec<hir_module> &modules,

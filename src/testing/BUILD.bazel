@@ -53,6 +53,7 @@ cc_library(
         ":testing",
         "//src/bytecode",
         "//src/comptime_vm",
+        "//src/core:adapter",
         "//src/hir",
         "//src/hir:lower_core",
         "//src/parser",

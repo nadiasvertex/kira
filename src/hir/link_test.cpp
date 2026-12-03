@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "src/comptime_vm/backend.h"
+#include "src/core/adapter.h"
 #include "src/hir/link.h"
 #include "src/hir/lower_core.h"
 #include "src/hir/nodes.h"
@@ -14,8 +15,6 @@
 #include "src/parser/parser.h"
 #include "src/parser/source_location.h"
 #include "src/semantic/analysis.h"
-#include "src/semantic/check.h"
-#include "src/semantic/checker_results.h"
 #include "src/testing/stdlib_fixtures.h"
 #include "src/testing/test_assert.h"
 #include "src/testing/test_data.h"
@@ -42,7 +41,7 @@ struct lowered_fixture {
   cinder::source_manager sources;
   cinder::diagnostic_bag diag{};
   std::vector<cinder::ast::ptr<cinder::ast::file>> ast_files;
-  cinder::semantic::checked_types checked;
+  cinder::core::checked_program checked;
   hir::ptr_vec<hir::hir_module> modules;
 };
 
@@ -77,7 +76,7 @@ auto lower_fixture(
 
   auto file_has_errors = std::vector<bool>(file_ids.size(), false);
   auto comptime = cinder::comptime_vm::vm_backend{};
-  fixture.checked = cinder::semantic::check_program(
+  fixture.checked = cinder::core::check_program(
       parsed_modules, fixture.diag, file_has_errors, &comptime);
   expect(fixture.diag.error_count() == 0, "expected fixture to check cleanly");
 

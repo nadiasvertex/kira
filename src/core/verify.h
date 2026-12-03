@@ -4,18 +4,18 @@
 #include <string>
 #include <vector>
 
+#include "src/core/facts.h"
 #include "src/core/nodes.h"
 #include "src/parser/source_location.h"
-#include "src/semantic/checker_results.h"
 
 /// The core verifier: a type checker for the typed core with no inference
 /// (`spec/unified-checker-plan.md`, "Core verifier").
 ///
 /// The verifier trusts nothing the elaborator decided. It reads the core, the
-/// type table, the member types in `checked_types::shapes` (and `open_shapes`
-/// for a type that mentions a generic parameter), the trait method
-/// signatures in `checked_types::trait_method_signatures`, and
-/// `checked_types::is_copy`, and recomputes every fact below from them. Type
+/// type table, the member types in `program_facts::shapes` (and
+/// `open_shapes` for a type that mentions a generic parameter), the trait
+/// method signatures in `program_facts::trait_method_signatures`, and
+/// `program_facts::is_copy`, and recomputes every fact below from them. Type
 /// equality is equality of `type_id`. A violation is an internal compiler
 /// error, never a user diagnostic.
 ///
@@ -205,7 +205,7 @@ struct violation {
 /// Returns the violations found, in program order; empty when the program is
 /// well formed.
 [[nodiscard]] auto verify(std::span<const module *const> program,
-                          const semantic::checked_types &checked)
+                          const core::program_facts &facts)
     -> std::vector<violation>;
 
 } // namespace cinder::core

@@ -7,8 +7,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include "src/core/facts.h"
 #include "src/parser/ast.h"
-#include "src/semantic/checker_results.h"
 #include "src/semantic/ownership_cfg.h"
 
 namespace cinder::hir {
@@ -25,7 +25,7 @@ struct moved_path {
 /// One local binding that needs a drop call inserted where it goes out of
 /// scope — by the AST node that declares it (not `semantic::symbol_id`: this
 /// pass runs over the raw AST, before `lowerer` mints its own per-function
-/// symbol ids) and type (the key into `semantic::checked_types::drop_plans`,
+/// symbol ids) and type (the key into `core::program_facts::drop_plans`,
 /// which says what calling drop actually looks like). `name` is only the
 /// spelling, for the reference the drop call is made on.
 struct pending_drop {
@@ -118,6 +118,6 @@ struct drop_schedule {
 /// a flag, so one moved on some paths only leaks on the others.
 [[nodiscard]] auto compute_drop_schedule(
     const std::vector<semantic::ownership::function_cfg> &graphs,
-    const semantic::checked_types &checked) -> drop_schedule;
+    const core::program_facts &program) -> drop_schedule;
 
 } // namespace cinder::hir

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "src/comptime_vm/backend.h"
+#include "src/core/adapter.h"
 #include "src/hir/lower_core.h"
 #include "src/hir/nodes.h"
 #include "src/parser/diagnostic.h"
@@ -17,8 +18,6 @@
 #include "src/parser/parser.h"
 #include "src/parser/source_location.h"
 #include "src/semantic/analysis.h"
-#include "src/semantic/check.h"
-#include "src/semantic/checker_results.h"
 #include "src/testing/stdlib_fixtures.h"
 #include "src/testing/test_assert.h"
 #include "src/testing/test_data.h"
@@ -48,7 +47,7 @@ struct checked_fixture {
   /// What was checked: the stdlib's files and the fixture's, `file_id`.
   std::vector<cinder::semantic::parsed_module> parsed;
   cinder::file_id_type file_id = 0;
-  cinder::semantic::checked_types checked;
+  cinder::core::checked_program checked;
 };
 
 /// Fails with the rendered diagnostics when a fixture did not check cleanly.
@@ -93,7 +92,7 @@ auto check_fixture(const std::string &text) -> checked_fixture {
   fixture.parsed = parsed_modules;
   fixture.file_id = *file_id;
   auto comptime = cinder::comptime_vm::vm_backend{};
-  fixture.checked = cinder::semantic::check_program(
+  fixture.checked = cinder::core::check_program(
       parsed_modules, fixture.diag, file_has_errors, &comptime);
   expect_checked_cleanly(fixture.sources, fixture.diag);
   return fixture;
@@ -110,7 +109,7 @@ struct multi_checked_fixture {
   /// What was checked, and the fixture files' ids, in order.
   std::vector<cinder::semantic::parsed_module> parsed;
   std::vector<cinder::file_id_type> file_ids;
-  cinder::semantic::checked_types checked;
+  cinder::core::checked_program checked;
 };
 
 auto check_fixture_multi(
@@ -148,7 +147,7 @@ auto check_fixture_multi(
   auto file_has_errors =
       std::vector<bool>(static_cast<size_t>(file_ids.back()) + 1, false);
   auto comptime = cinder::comptime_vm::vm_backend{};
-  fixture.checked = cinder::semantic::check_program(
+  fixture.checked = cinder::core::check_program(
       parsed_modules, fixture.diag, file_has_errors, &comptime);
   expect_checked_cleanly(fixture.sources, fixture.diag);
   return fixture;
@@ -171,7 +170,7 @@ auto find_func(const cinder::ast::file &file, std::string_view name)
 /// the module of `entry` first. A fixture file with no `module` declaration
 /// is named `entry_name` when it is the entry and by its file id otherwise.
 auto lower_all(std::span<const cinder::semantic::parsed_module> parsed,
-               cinder::semantic::checked_types &checked,
+               const cinder::core::checked_program &checked,
                cinder::file_id_type entry, std::string entry_name,
                const hir::lowering_options &options = {})
     -> hir::ptr_vec<hir::hir_module> {
@@ -257,7 +256,7 @@ auto test_lowers_fully_annotated_function() -> void {
   expect(function.name == "add", "expected lowered function name to survive");
   expect(function.params.size() == 2, "expected two lowered parameters");
 
-  const auto int32_type = fixture.checked.types.builtin("int32");
+  const auto int32_type = fixture.checked.facts().types().builtin("int32");
   expect(function.params[0].type == int32_type,
          "expected parameter x to be resolved to int32");
   expect(function.params[1].type == int32_type,
@@ -325,12 +324,12 @@ auto test_lowers_function_with_inferred_return_type() -> void {
   auto result = lower_named(fixture, decl.name);
   expect(result.has_value(),
          "expected a return type inferred from the body to lower");
-  expect(fixture.checked.types.display((*result)->type) != "",
+  const auto &types = fixture.checked.facts().types();
+  expect(types.display((*result)->type) != "",
          "expected the lowered function to carry a type");
-  const auto inferred = fixture.checked.inferred_return_types.find(&decl);
-  expect(inferred != fixture.checked.inferred_return_types.end() &&
-             fixture.checked.types.display(inferred->second) == "int64",
-         "expected the checker to infer `int64` from `return y`");
+  expect(types.display((*result)->return_type) == "int64",
+         "expected the lowered function to return the `int64` the checker "
+         "inferred from `return y`");
 }
 
 auto test_rejects_function_whose_return_type_cannot_be_inferred() -> void {
@@ -1406,7 +1405,7 @@ auto test_lowers_lambda_expression() -> void {
   expect(lambda.params.size() == 1, "expected one lambda parameter");
   expect(lambda.params[0].name == "n", "expected the parameter to be `n`");
 
-  const auto int32_type = fixture.checked.types.builtin("int32");
+  const auto int32_type = fixture.checked.facts().types().builtin("int32");
   expect(lambda.params[0].type == int32_type,
          "expected the parameter's type to be int32");
   expect(lambda.return_type == int32_type,
@@ -1943,7 +1942,7 @@ auto test_lowers_range_for_loop() -> void {
       dynamic_cast<const hir::hir_binary &>(*loop.condition);
   expect(condition.op == cinder::ast::binary_op::lt,
          "expected `..` to lower to a `<` bound check");
-  expect(condition.type == fixture.checked.types.bool_type(),
+  expect(condition.type == fixture.checked.facts().types().bool_type(),
          "expected the condition's type to be bool");
 
   expect(loop.body->stmts.size() == 2,
@@ -2098,7 +2097,7 @@ auto test_lowers_str_for_loop_yields_char() -> void {
   const auto &loop_var_let =
       dynamic_cast<const hir::hir_let &>(*loop.body->stmts[0]);
   expect(loop_var_let.name == "c", "expected the loop variable to be `c`");
-  expect(loop_var_let.initializer->type == fixture.checked.types.char_type(),
+  expect(loop_var_let.initializer->type == fixture.checked.facts().types().char_type(),
          "expected iterating a str to yield char elements");
   // Not just the right *type* — the right *node kind*. A `hir_index` here
   // (the byte-indexed shape `array`/`list`/`slice` share) would still type
@@ -2386,7 +2385,7 @@ auto test_lowers_generator_function() -> void {
   expect(result.has_value(), "expected a generator function to lower");
   expect((*result)->is_generator(),
          "expected the lowered function to be marked as a generator");
-  expect(!fixture.checked.types.is_unknown((*result)->item_type),
+  expect(!fixture.checked.facts().types().is_unknown((*result)->item_type),
          "expected the generator's item type to resolve");
 
   // A generator dropped before it runs, or while suspended at a `yield`,
@@ -2446,7 +2445,7 @@ auto test_lowers_existential_return_type_to_concrete_backing_type() -> void {
   expect(producer.has_value(),
          "expected the existential-returning function to lower");
   const auto &counter_entry =
-      fixture.checked.types.entry((*producer)->return_type);
+      fixture.checked.facts().types().entry((*producer)->return_type);
   expect(counter_entry.kind == cinder::semantic::type_kind::struct_kind &&
              counter_entry.name == "counter",
          "expected the lowered function's return type to be the concrete "
@@ -2485,7 +2484,7 @@ auto test_lowers_unproven_precondition_to_entry_check() -> void {
   // holds the literal's source spelling).
   expect(check.message == "\"x must be non-negative\"",
          "expected the contract's message to survive lowering");
-  expect(check.condition->type == fixture.checked.types.bool_type(),
+  expect(check.condition->type == fixture.checked.facts().types().bool_type(),
          "expected the lowered condition to be a bool");
   // The compact body is the block's trailing value (see
   // test_lowers_compact_expression_body).

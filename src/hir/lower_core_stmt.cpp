@@ -110,7 +110,7 @@ auto core_lowerer::block_in_scope(const core::block &source, type_id type)
   if (source.origin != nullptr &&
       (stmts.empty() || !always_exits(*stmts.back()))) {
     const auto value_typed =
-        type != k_unknown_type && !checked_.types.is_unit(type);
+        type != k_unknown_type && !facts_.types().is_unit(type);
     auto dropped =
         value_typed ? drops_.emit_tail_scope_exit_drops(source.origin, stmts)
                     : drops_.emit_scope_exit_drops(source.origin, stmts);
@@ -482,7 +482,7 @@ auto core_lowerer::expr_stmt_into(const core::expr_stmt &source,
   // An `if` statement: in a block's tail it is the block's value, typed as
   // the block; elsewhere it stands alone, untyped.
   if (value.kind == core::node_kind::if_expr &&
-      checked_.types.is_unit(value.type)) {
+      facts_.types().is_unit(value.type)) {
     const auto &chain = static_cast<const core::if_expr &>(value);
     auto made = if_expr(chain, tail_type.value_or(k_unknown_type));
     if (!made.has_value()) {
@@ -504,7 +504,7 @@ auto core_lowerer::expr_stmt_into(const core::expr_stmt &source,
       pop_scope();
       return done;
     }
-    if (checked_.types.is_unit(value.type) &&
+    if (facts_.types().is_unit(value.type) &&
         matched.form != core::match_form::let_pattern) {
       auto made = match(matched, tail_type.value_or(k_unknown_type));
       if (!made.has_value()) {
@@ -526,7 +526,7 @@ auto core_lowerer::expr_stmt_into(const core::expr_stmt &source,
     }
   }
   if (value.kind == core::node_kind::block &&
-      checked_.types.is_unit(value.type)) {
+      facts_.types().is_unit(value.type)) {
     const auto *loop = static_cast<const core::block *>(&value);
     // A comprehension clause wraps its loop in a block of its own.
     if (loop->origin == nullptr && loop->result == nullptr &&
@@ -545,7 +545,7 @@ auto core_lowerer::expr_stmt_into(const core::expr_stmt &source,
     }
   }
   if (value.kind == core::node_kind::block &&
-      checked_.types.is_unit(value.type)) {
+      facts_.types().is_unit(value.type)) {
     auto made = block(static_cast<const core::block &>(value),
                       hir_type_in_statement(value.type));
     if (!made.has_value()) {
@@ -589,7 +589,7 @@ auto core_lowerer::while_into(const core::while_loop &source,
     }
     condition = std::move(*lowered);
   } else {
-    condition = hir::make<hir_literal>(source.span, checked_.types.bool_type(),
+    condition = hir::make<hir_literal>(source.span, facts_.types().bool_type(),
                                   token_kind::kw_true, "true");
   }
   auto body = block(*source.body, k_unknown_type);
@@ -645,7 +645,7 @@ auto core_lowerer::while_into(const core::while_loop &source,
     auto branches = std::vector<hir_if_branch>{};
     branches.push_back(hir_if_branch{
         .condition = hir::make<hir_unary>(source.span,
-                                          checked_.types.bool_type(),
+                                          facts_.types().bool_type(),
                                           ast::unary_op::logical_not,
                                           std::move(condition)),
         .body = hir::make<hir_block>(source.span, k_unknown_type,
@@ -657,7 +657,7 @@ auto core_lowerer::while_into(const core::while_loop &source,
       hoisted.push_back(std::move(stmt));
     }
     (*body)->stmts = std::move(hoisted);
-    condition = hir::make<hir_literal>(source.span, checked_.types.bool_type(),
+    condition = hir::make<hir_literal>(source.span, facts_.types().bool_type(),
                                        token_kind::kw_true, "true");
   }
   out.push_back(hir::make<hir_while>(source.span, std::move(condition),

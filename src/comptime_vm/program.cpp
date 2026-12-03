@@ -120,7 +120,7 @@ struct core_build {
                                       const std::string &name)
     -> std::expected<hir::ptr<hir::hir_function>, std::string> {
   const auto key = key_of(module, name);
-  auto built = core::adapt_function(decl, name, module, program.records(),
+  auto built = core::adapt_function(decl, name, module, program,
                                     build.lookup, k_adapt_compile_time);
   if (!built.has_value()) {
     log_core("fail", "function", key,
@@ -129,7 +129,8 @@ struct core_build {
     return std::unexpected(describe(built.error()));
   }
   auto lowered =
-      hir::lower_core_comptime_function(**built, module, program.view());
+      hir::lower_core_comptime_function(**built, module,
+                                        core::view_facts_of(program));
   if (!lowered.has_value()) {
     log_core("fail", "function", key, "lowering: " + lowered.error().kind);
     return std::unexpected(describe(lowered.error()));
@@ -145,10 +146,10 @@ struct core_build {
 /// lowered from the core.
 [[nodiscard]] auto
 static_through_core(semantic::comptime_program &program, core_build &build,
-                    const semantic::lowering_results::static_global_def &def,
+                    const semantic::static_global_def &def,
                     const std::string &module)
     -> std::expected<hir::hir_static_global, std::string> {
-  auto built = core::adapt_static(def, module, program.records(), {});
+  auto built = core::adapt_static(def, module, program, {});
   if (!built.has_value()) {
     log_core("fail", "static", def.name, built.error().construct);
     return std::unexpected(describe(built.error()));
@@ -180,7 +181,7 @@ auto add_intrinsic(semantic::comptime_program &program, core_build &build,
     return;
   }
   build.intrinsics.insert(name);
-  if (auto made = core::adapt_intrinsic(*found->decl, name, program.records());
+  if (auto made = core::adapt_intrinsic(*found->decl, name, program);
       made.has_value()) {
     build.module_named(module).intrinsics.push_back(std::move(*made));
   }
@@ -189,13 +190,13 @@ auto add_intrinsic(semantic::comptime_program &program, core_build &build,
 /// The verifier's findings on the core `build` holds, as one message, or
 /// nothing when it is well formed.
 [[nodiscard]] auto verify_core(const core_build &build,
-                               const semantic::checked_types &checked)
+                               const core::program_facts &facts)
     -> std::optional<std::string> {
   auto program = std::vector<const core::module *>{};
   for (const auto &[name, module] : build.modules) {
     program.push_back(&module);
   }
-  const auto violations = core::verify(program, checked);
+  const auto violations = core::verify(program, facts);
   if (violations.empty()) {
     return std::nullopt;
   }
@@ -350,7 +351,7 @@ assemble(semantic::comptime_program &program, const std::string &entry_module,
       global_failure = std::format("the static `{}` has no value", name);
       return;
     }
-    const auto &owners = program.view().lowering.static_global_owners;
+    const auto &owners = core::view_facts_of(program).static_global_owners();
     const auto owner = owners.find(name);
     auto lowered = static_through_core(
         program, build, *def,
@@ -400,7 +401,7 @@ assemble(semantic::comptime_program &program, const std::string &entry_module,
     return unsupported(*global_failure);
   }
   if (build.mode.verify_core) {
-    if (auto broken = verify_core(build, program.view())) {
+    if (auto broken = verify_core(build, core::view_facts_of(program))) {
       return unsupported(std::move(*broken));
     }
   }
@@ -425,7 +426,8 @@ assemble(semantic::comptime_program &program, const std::string &entry_module,
   // The same storage form the driver runs (spec/value-semantics.md): values
   // are inline bytes, and the compiler runs the bytecode built from it.
   auto storage =
-      hir::prepare_storage_program(module_pointers, program.records());
+      hir::prepare_storage_program(module_pointers,
+                                    core::facts_of(program));
   if (!storage.has_value()) {
     auto message = storage.error();
     for (const auto &[name, why] : skipped) {
@@ -510,7 +512,7 @@ auto compile_expression(semantic::comptime_program &program,
   const auto name = std::string(k_expression_function);
   const auto key = key_of(expr.owner_module, name);
   auto built = core::adapt_expression(*expr.expr, captures, name,
-                                      expr.owner_module, program.records(),
+                                      expr.owner_module, program,
                                       build.lookup);
   if (!built.has_value()) {
     log_core("fail", "expression", key,
@@ -520,7 +522,7 @@ auto compile_expression(semantic::comptime_program &program,
                                    describe(built.error())));
   }
   auto lowered = hir::lower_core_comptime_function(
-      **built, expr.owner_module, program.view());
+      **built, expr.owner_module, core::view_facts_of(program));
   if (!lowered.has_value()) {
     log_core("fail", "expression", key, "lowering: " + lowered.error().kind);
     return unsupported(std::format("the expression cannot be lowered: {}",
@@ -536,7 +538,7 @@ auto compile_expression(semantic::comptime_program &program,
 }
 
 auto lower_again(const ast::func_decl &decl, const lowered_name &name,
-                           semantic::checked_types &checked,
+                           const core::checked_program &checked,
                            const lookup_memo &memo)
     -> std::expected<hir::ptr<hir::hir_function>, std::string> {
   const auto lookup = core::function_lookup(
@@ -551,7 +553,8 @@ auto lower_again(const ast::func_decl &decl, const lowered_name &name,
     return std::unexpected(describe(built.error()));
   }
   auto lowered =
-      hir::lower_core_comptime_function(**built, name.module, checked);
+      hir::lower_core_comptime_function(**built, name.module,
+                                        checked.facts());
   if (!lowered.has_value()) {
     return std::unexpected(describe(lowered.error()));
   }

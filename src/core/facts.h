@@ -1,0 +1,110 @@
+#pragma once
+
+#include <string>
+#include <unordered_map>
+
+#include "src/parser/ast.h"
+#include "src/semantic/aggregate_shape.h"
+#include "src/semantic/checker_facts.h"
+#include "src/semantic/ids.h"
+#include "src/semantic/type_table.h"
+
+namespace cinder::core {
+
+using semantic::type_id;
+
+/// What the stages after the checker read about the whole program, as
+/// opposed to what one function's core holds. It views tables the checker
+/// owns, so it is cheap to copy and lives no longer than they do. The type
+/// table is mutable: lowering and the storage form intern the types they
+/// make (a reference to a value, a pointer to an element).
+///
+/// The checker's other records are its working state, which only the
+/// adapter reads (`checked_program`).
+class program_facts {
+public:
+  /// The tables a `program_facts` views.
+  struct tables {
+    semantic::type_table *types = nullptr;
+    /// Concrete members of every settled struct and sum instance.
+    const semantic::aggregate_shapes *shapes = nullptr;
+    /// Members of struct and sum types that mention a generic parameter, in
+    /// terms of those parameters; read only to check generic templates.
+    const semantic::aggregate_shapes *open_shapes = nullptr;
+    const std::unordered_map<type_id, semantic::drop_plan> *drop_plans =
+        nullptr;
+    /// Each trait method whose signature settles in its trait's terms.
+    const std::unordered_map<const ast::func_decl *,
+                             semantic::trait_method_signature>
+        *trait_method_signatures = nullptr;
+    /// The trait method each method of a trait impl implements.
+    const std::unordered_map<const ast::func_decl *, const ast::func_decl *>
+        *impl_trait_methods = nullptr;
+    const semantic::type_classes *classes = nullptr;
+    /// The top-level statics stored as globals, by declaration.
+    const std::unordered_map<const ast::static_decl *,
+                             semantic::static_global_def> *static_globals =
+        nullptr;
+    /// Each global's name, to the module that declares it.
+    const std::unordered_map<std::string, std::string> *static_global_owners =
+        nullptr;
+    const semantic::fmt_runtime_types *fmt_types = nullptr;
+  };
+
+  program_facts() = default;
+  explicit program_facts(const tables &viewed) : tables_(viewed) {}
+
+  [[nodiscard]] auto types() const -> semantic::type_table & {
+    return *tables_.types;
+  }
+  [[nodiscard]] auto shapes() const -> const semantic::aggregate_shapes & {
+    return *tables_.shapes;
+  }
+  [[nodiscard]] auto open_shapes() const
+      -> const semantic::aggregate_shapes & {
+    return *tables_.open_shapes;
+  }
+  [[nodiscard]] auto drop_plans() const
+      -> const std::unordered_map<type_id, semantic::drop_plan> & {
+    return *tables_.drop_plans;
+  }
+  [[nodiscard]] auto trait_method_signatures() const
+      -> const std::unordered_map<const ast::func_decl *,
+                                  semantic::trait_method_signature> & {
+    return *tables_.trait_method_signatures;
+  }
+  [[nodiscard]] auto impl_trait_methods() const
+      -> const std::unordered_map<const ast::func_decl *,
+                                  const ast::func_decl *> & {
+    return *tables_.impl_trait_methods;
+  }
+  [[nodiscard]] auto classes() const -> const semantic::type_classes & {
+    return *tables_.classes;
+  }
+  [[nodiscard]] auto static_globals() const
+      -> const std::unordered_map<const ast::static_decl *,
+                                  semantic::static_global_def> & {
+    return *tables_.static_globals;
+  }
+  [[nodiscard]] auto static_global_owners() const
+      -> const std::unordered_map<std::string, std::string> & {
+    return *tables_.static_global_owners;
+  }
+  [[nodiscard]] auto fmt_types() const -> const semantic::fmt_runtime_types & {
+    return *tables_.fmt_types;
+  }
+
+  /// Whether a value of `id` copies rather than moves: `type_table::is_copy`,
+  /// a type parameter bounded by `copy`, or a `copy` sum.
+  [[nodiscard]] auto is_copy(type_id id) const -> bool {
+    return tables_.types->is_copy(id) ||
+           tables_.classes->copy_type_params.contains(id) ||
+           tables_.classes->copy_sum_types.contains(
+               tables_.types->strip_refinement(id));
+  }
+
+private:
+  tables tables_{};
+};
+
+} // namespace cinder::core

@@ -235,6 +235,9 @@ def bump_at() -> int32:
     xs[index_of(1)] += 10
     return xs[1]
 
+type tag = { n: int32 }
+    deriving eq
+
 intrinsic def rt_panic(msg: str) -> never
 
 def main() -> int32:
@@ -248,7 +251,7 @@ struct session {
   std::vector<cinder::semantic::parsed_module> inputs;
   std::vector<bool> file_has_errors;
   cinder::comptime_vm::vm_backend comptime;
-  cinder::semantic::checked_types checked;
+  core::checked_program checked;
   core::adapted_program adapted;
   std::string user_module;
 };
@@ -274,7 +277,7 @@ auto build_session(session &s) -> void {
     add_file(s, source.path, source.text);
   }
   add_file(s, "adapter_test.cn", k_program);
-  s.checked = cinder::semantic::validate_semantics(
+  s.checked = core::validate_program(
       s.inputs, s.diag, s.file_has_errors,
       cinder::semantic::semantic_options{.comptime = &s.comptime});
   if (s.diag.error_count() != 0) {
@@ -483,6 +486,12 @@ auto test_same_module_call(const session &s) -> void {
          "sibling: a bare same-module call names its function");
   expect(called.target.owner_module == s.user_module,
          "sibling: the callee is owned by the current module");
+  const auto &types = s.checked.facts().types();
+  expect(called.target.declared.has_value() &&
+             called.target.declared->params.size() == 1 &&
+             types.display(called.target.declared->params[0]) == "int32" &&
+             types.display(called.target.declared->result) == "bool",
+         "sibling: the callee carries `is_odd`'s declared signature");
 }
 
 auto test_call_through_value(const session &s) -> void {
@@ -670,14 +679,27 @@ auto test_generic_lambda(const session &s) -> void {
   const auto &second = lambda_in(f, 1);
   expect(first.type != second.type,
          "twice_both: one closure per copy, each at its own type");
+  // Each copy names the lambda it was copied from, and the second points
+  // back at the use that made the first.
+  expect(first.copy_of.has_value() && second.copy_of.has_value() &&
+             first.copy_of->generic != nullptr &&
+             first.copy_of->generic == second.copy_of->generic,
+         "twice_both: both copies name the written generic lambda");
+  expect(first.copy_of->name == "twice" && second.copy_of->name == "twice",
+         "twice_both: each copy records the name it is called by");
+  expect(!first.copy_of->previous_use.has_value() &&
+             second.copy_of->previous_use == first.copy_of->use,
+         "twice_both: the second copy records the first copy's use");
+  expect(!lambda_in(function_named(s, "add_n"), 0).copy_of.has_value(),
+         "add_n: an ordinary lambda is no copy");
 }
 
 auto test_generator(const session &s) -> void {
   const auto &f = function_named(s, "count_up");
   expect(f.coroutine == core::coroutine_kind::generator,
          "count_up: a generator coroutine");
-  expect(s.checked.types.display(f.yield_type) == "int32" &&
-             s.checked.types.display(f.body_type) == "unit",
+  expect(s.checked.facts().types().display(f.yield_type) == "int32" &&
+             s.checked.facts().types().display(f.body_type) == "unit",
          "count_up: yields `int32`, returns `unit` in its body");
   const auto &loop = as<core::while_loop>(f.body->statements.at(1).get(),
                                           node_kind::while_loop, "count_up");
@@ -688,8 +710,8 @@ auto test_generator(const session &s) -> void {
 auto test_async(const session &s) -> void {
   const auto &f = function_named(s, "later");
   expect(f.coroutine == core::coroutine_kind::task, "later: a task");
-  expect(s.checked.types.display(f.return_type) == "task[int32, never, io]" &&
-             s.checked.types.display(f.body_type) == "int32",
+  expect(s.checked.facts().types().display(f.return_type) == "task[int32, never, io]" &&
+             s.checked.facts().types().display(f.body_type) == "int32",
          "later: callers see `task[int32, never, io]`, the body `int32`");
   const auto &sum = as<core::primitive>(&returned(function_named(s, "chain"), 0),
                                         node_kind::primitive, "chain");
@@ -969,7 +991,7 @@ auto test_tasks(const session &s) -> void {
 auto test_generic_template(const session &s) -> void {
   const auto &tmpl = function_named(s, "left_of");
   expect(tmpl.generic_params.size() == 1 &&
-             s.checked.types.entry(tmpl.generic_params[0]).name == "T",
+             s.checked.facts().types().entry(tmpl.generic_params[0]).name == "T",
          "left_of: the template lists its type parameter `T`");
   const auto &read = as<core::use>(&returned(tmpl, 0), node_kind::use,
                                    "left_of: `p.left`");
@@ -988,6 +1010,44 @@ auto test_generic_template(const session &s) -> void {
   expect(instance != nullptr, "left_of: an instance is built");
   expect(instance->generic_params.empty() && instance->instance_of == &tmpl,
          std::format("{}: the instance points at its template", instance->name));
+  expect(instance->template_decl != nullptr &&
+             instance->template_decl == tmpl.decl,
+         std::format("{}: the instance names its template's declaration",
+                     instance->name));
+  expect(tmpl.template_decl == nullptr,
+         "left_of: the template is no instance");
+  // A call to an instance carries the template's declared signature, in the
+  // template's own terms.
+  const auto &types = s.checked.facts().types();
+  const auto &call = as<core::call>(&returned(function_named(s, "use_left"), 0),
+                                    node_kind::call, "use_left: `left_of(..)`");
+  expect(call.target.declared.has_value() &&
+             call.target.declared->params.size() == 1 &&
+             types.display(call.target.declared->params[0]) == "pair[T]" &&
+             types.display(call.target.declared->result) == "T",
+         "use_left: the call carries `left_of`'s declared signature");
+}
+
+auto test_derived_impl(const session &s) -> void {
+  auto derived = std::size_t{0};
+  for (const auto &m : s.adapted.modules) {
+    if (m->name != s.user_module) {
+      continue;
+    }
+    for (const auto &f : m->functions) {
+      if (f->derived_from.has_value()) {
+        ++derived;
+        expect(f->name.starts_with("tag::"),
+               std::format("{}: only `tag`'s derived methods carry a "
+                           "`deriving` span",
+                           f->name));
+      }
+    }
+  }
+  expect(derived > 0, "tag: the derived `eq` methods carry their `deriving` "
+                      "span");
+  expect(!function_named(s, "add").derived_from.has_value(),
+         "add: a written function carries no `deriving` span");
 }
 
 auto test_intrinsic_decl(const session &s) -> void {
@@ -1000,7 +1060,7 @@ auto test_intrinsic_decl(const session &s) -> void {
     expect(found != m->intrinsics.end(),
            "the user module lists its `intrinsic def rt_panic`");
     expect(!found->generic &&
-               s.checked.types.entry(found->signature).kind ==
+               s.checked.facts().types().entry(found->signature).kind ==
                    cinder::semantic::type_kind::fn_kind,
            "rt_panic: the declaration carries its `fn` signature");
     return;
@@ -1015,7 +1075,7 @@ auto test_verifier_accepts(const session &s) -> void {
       program.push_back(m.get());
     }
   }
-  const auto violations = core::verify(program, s.checked);
+  const auto violations = core::verify(program, s.checked.facts());
   for (const auto &v : violations) {
     std::cerr << v.rule << ' ' << v.function << ": " << v.message << '\n';
   }
@@ -1062,6 +1122,7 @@ auto main() -> int {
   test_uninit_len(s);
   test_tasks(s);
   test_generic_template(s);
+  test_derived_impl(s);
   test_intrinsic_decl(s);
   test_verifier_accepts(s);
   std::cout << "adapter_test: ok\n";

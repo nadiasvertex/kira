@@ -863,7 +863,7 @@ private:
     }
     const auto &found = **layout;
     const auto &entry = types().entry(types().strip_refinement(object.type));
-    auto &table = env_.checked.types;
+    auto &table = env_.facts.types();
     auto view = container_view{};
     if (found.kind == runtime::value_layout_kind::descriptor) {
       view.element =
@@ -999,7 +999,7 @@ private:
         checked_word(compute_kind::checked_end, std::move(*start),
                      read_of(whole(last), false), index.span);
     const auto &dest_entry = types().entry(types().strip_refinement(dest.type));
-    const auto data_type = env_.checked.types.ptr_to(
+    const auto data_type = env_.facts.types().ptr_to(
         found.element, dest_entry.name == "slice_mut");
     auto data = storage_op{.kind = op_kind::compute};
     data.dest = descriptor_part(dest, projection_kind::data, data_type);
@@ -1072,7 +1072,7 @@ private:
   /// type, since every raw pointer has the same representation.
   [[nodiscard]] auto retyped(place where, const hir_expr &expr)
       -> std::expected<std::optional<place>, storage_lower_error> {
-    const auto &types = env_.checked.types;
+    const auto &types = env_.facts.types();
     const auto is_pointer = [&](type_id id) {
       return types.entry(types.strip_refinement(id)).kind ==
              semantic::type_kind::ptr_kind;
@@ -2354,7 +2354,7 @@ private:
       item_type =
           types().entry(object_entry.args[1]).name == "never"
               ? object_entry.args[0]
-              : env_.checked.types.builtin_generic(
+              : env_.facts.types().builtin_generic(
                     "result", {object_entry.args[0], object_entry.args[1]});
     }
     const auto item = new_temp(item_type, yield.value->span);
@@ -2721,7 +2721,7 @@ private:
     }
     if (plan->own_drop.has_value()) {
       const auto &resolved = *plan->own_drop;
-      const auto receiver = env_.checked.types.ref_to(where.type, true);
+      const auto receiver = env_.facts.types().ref_to(where.type, true);
       auto signature = classify_signature(
           env_.layouts, std::vector<type_id>{receiver}, unit_type());
       if (!signature.has_value()) {
@@ -2986,7 +2986,7 @@ private:
           return refuse(arg.span,
                         "a borrowed task capture that is not a place");
         }
-        const auto reference_type = env_.checked.types.ref_to(arg.type, false);
+        const auto reference_type = env_.facts.types().ref_to(arg.type, false);
         const auto reference = new_temp(reference_type, arg.span);
         auto address = storage_op{.kind = op_kind::compute};
         address.dest = whole(reference);
@@ -4959,7 +4959,7 @@ auto lower_to_storage(const hir_module &module, storage_env &env,
     static const auto no_params = std::vector<hir_param>{};
     auto shape = body_shape{.name = std::string{k_static_init_name},
                             .params = &no_params,
-                            .return_type = env.checked.types.builtin("unit"),
+                            .return_type = env.facts.types().builtin("unit"),
                             .span = module.span,
                             .statics = &module.statics};
     for (const auto &global : module.statics) {

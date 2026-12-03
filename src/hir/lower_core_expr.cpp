@@ -12,12 +12,12 @@ namespace cinder::hir {
 using semantic::type_kind;
 
 auto core_lowerer::hir_type(type_id type) const -> type_id {
-  const auto &entry = checked_.types.entry(type);
+  const auto &entry = facts_.types().entry(type);
   return entry.kind == type_kind::existential_kind ? entry.result : type;
 }
 
 auto core_lowerer::hir_type_in_statement(type_id type) const -> type_id {
-  return checked_.types.is_unit(type) ? k_unknown_type : hir_type(type);
+  return facts_.types().is_unit(type) ? k_unknown_type : hir_type(type);
 }
 
 auto core_lowerer::expr(const core::expr &source)
@@ -268,7 +268,7 @@ auto core_lowerer::use(const core::use &source) -> core_result<ptr<hir_expr>> {
 
 auto core_lowerer::borrow(const core::borrow &source)
     -> core_result<ptr<hir_expr>> {
-  if (checked_.types.entry(source.type).kind != type_kind::ref_kind) {
+  if (facts_.types().entry(source.type).kind != type_kind::ref_kind) {
     return refuse("borrow as a view", source.span);
   }
   auto of = place(source.of, source.span);
@@ -280,7 +280,7 @@ auto core_lowerer::borrow(const core::borrow &source)
   if (source.inserted && (*of)->kind == hir_node_kind::hir_unary) {
     auto &deref = dynamic_cast<hir_unary &>(**of);
     if (deref.op == ast::unary_op::deref &&
-        checked_.types.entry(deref.operand->type).kind == type_kind::ref_kind) {
+        facts_.types().entry(deref.operand->type).kind == type_kind::ref_kind) {
       return std::move(deref.operand);
     }
   }
@@ -451,7 +451,7 @@ auto core_lowerer::intrinsic_call(const core::call &source)
     if (wrong_operands(0, 1)) {
       return refuse_operands();
     }
-    const auto drops = checked_.drop.drop_plans.contains(type_operand());
+    const auto drops = facts_.drop_plans().contains(type_operand());
     return ptr<hir_expr>(hir::make<hir_literal>(
         source.span, type, drops ? token_kind::kw_true : token_kind::kw_false,
         drops ? "true" : "false"));
@@ -461,7 +461,7 @@ auto core_lowerer::intrinsic_call(const core::call &source)
       return refuse_operands();
     }
     const auto count = runtime::uninit_slot_count(
-        checked_.types, checked_.types.entry(type_operand()));
+        facts_.types(), facts_.types().entry(type_operand()));
     if (!count.has_value()) {
       return refuse("an `uninit` buffer with no slot count", source.span);
     }
@@ -531,7 +531,7 @@ auto core_lowerer::intrinsic_call(const core::call &source)
     if (!offset.has_value()) {
       return offset;
     }
-    const auto &pointer_entry = checked_.types.entry(source.type);
+    const auto &pointer_entry = facts_.types().entry(source.type);
     auto element = hir::make<hir_index>(source.span,
                                         hir_type(type_operand()),
                                         std::move(*pointer), std::move(*offset));
@@ -662,8 +662,8 @@ auto core_lowerer::cast(const core::cast &source)
   }
   // `*mut T` to `*T` changes no bits: the pointer passes through, as the
   // old lowerer leaves it, since no tier has a cast between pointers.
-  const auto &to = checked_.types.entry(source.type);
-  const auto &from = checked_.types.entry(source.operand->type);
+  const auto &to = facts_.types().entry(source.type);
+  const auto &from = facts_.types().entry(source.operand->type);
   if (to.kind == type_kind::ptr_kind && from.kind == type_kind::ptr_kind &&
       to.result == from.result) {
     return operand;
@@ -699,7 +699,7 @@ auto core_lowerer::aggregate(const core::aggregate_init &source)
     }
     // The fill form `[v; n]`: the backends repeat the value.
     auto count = hir::make<hir_literal>(source.span,
-                                        checked_.types.usize_type(),
+                                        facts_.types().usize_type(),
                                         token_kind::int_lit,
                                         std::to_string(*source.repeat));
     return ptr<hir_expr>(hir::make<hir_array_init>(
@@ -707,8 +707,8 @@ auto core_lowerer::aggregate(const core::aggregate_init &source)
         std::move(count)));
   }
   case core::node_kind::struct_init: {
-    const auto shape = checked_.shapes.find(source.type);
-    if (shape == checked_.shapes.end()) {
+    const auto shape = facts_.shapes().find(source.type);
+    if (shape == facts_.shapes().end()) {
       return refuse("struct_init with no shape", source.span);
     }
     auto fields = std::vector<hir_struct_init_field>{};

@@ -49,7 +49,6 @@
 #include "src/runtime/scheduler.h"
 #include "src/runtime/value_layout.h"
 #include "src/semantic/analysis.h"
-#include "src/semantic/check.h"
 #include "src/testing/stdlib_fixtures.h"
 #include "src/testing/test_assert.h"
 #include "src/testing/test_data.h"
@@ -243,7 +242,7 @@ struct program {
   cinder::diagnostic_bag diag{};
   cinder::testing::parsed_stdlib stdlib;
   cinder::ast::ptr<cinder::ast::file> ast_file;
-  semantic::checked_types checked;
+  core::checked_program checked;
   hir::ptr_vec<hir::hir_module> modules;
   std::vector<const hir::hir_module *> reached;
   std::unique_ptr<cinder::runtime::value_layouts> layouts;
@@ -261,7 +260,7 @@ auto inlined_call_sites = size_t{0};
 /// with the reason in `why`, when a module cannot be lowered.
 auto lower(core::adapted_program adapted,
            std::span<const semantic::parsed_module> parsed,
-           semantic::checked_types &checked, file_id_type file_id,
+           const core::program_facts &facts, file_id_type file_id,
            const std::string &name, std::string &why)
     -> hir::ptr_vec<hir::hir_module> {
   auto names = std::unordered_map<file_id_type, std::string>{};
@@ -272,7 +271,7 @@ auto lower(core::adapted_program adapted,
                       : cinder::testing::module_name_of(*file.ast_file));
   }
   auto lowered =
-      hir::lower_adapted_program(std::move(adapted), checked, std::move(names));
+      hir::lower_adapted_program(std::move(adapted), facts, std::move(names));
   if (!lowered.hir.failures.empty()) {
     const auto &first = lowered.hir.failures.front();
     why = std::format("HIR: `{}` in `{}`: {}", first.item, first.module,
@@ -314,7 +313,7 @@ auto load(const fs::path &path, const std::string &text, std::string &why,
                                            .ast_file = out->ast_file.get()});
   auto comptime = cinder::comptime_vm::vm_backend{};
   out->checked =
-      semantic::check_program(parsed, out->diag, file_has_errors, &comptime);
+      core::check_program(parsed, out->diag, file_has_errors, &comptime);
   if (out->diag.error_count() != 0) {
     why = "does not check";
     return nullptr;
@@ -326,20 +325,23 @@ auto load(const fs::path &path, const std::string &text, std::string &why,
   // The driver holds every program to the ownership rules (ch. 14), and the
   // storage form's drops rely on them, so a corpus program is checked too.
   auto adapted = core::adapt_program(parsed, file_has_errors, out->checked);
-  core::check_ownership(adapted, out->checked, out->diag, file_has_errors,
+  core::check_ownership(adapted, out->checked.facts(), out->diag,
+                        file_has_errors,
                         std::numeric_limits<unsigned>::max());
   if (out->diag.error_count() != 0) {
     why = "ownership: " + out->diag.diagnostics().front().message;
     return nullptr;
   }
-  out->modules = lower(std::move(adapted), parsed, out->checked, *file_id,
+  out->modules = lower(std::move(adapted), parsed, out->checked.facts(),
+                       *file_id,
                        name, why);
   if (out->modules.empty()) {
     return nullptr;
   }
   if (inline_calls) {
     inlined_call_sites +=
-        hir::inline_small_calls(out->modules, out->checked.types).call_sites;
+        hir::inline_small_calls(out->modules, out->checked.facts().types())
+            .call_sites;
   }
   out->reached =
       hir::find_reachable_modules(*out->modules.front(), out->modules);
@@ -353,9 +355,9 @@ auto load(const fs::path &path, const std::string &text, std::string &why,
     return nullptr;
   }
   out->layouts = std::make_unique<cinder::runtime::value_layouts>(
-      out->checked.types, out->checked.shapes);
+      out->checked.facts().types(), out->checked.facts().shapes());
   out->env = std::make_unique<hir::storage_env>(
-      hir::storage_env{out->checked, *out->layouts});
+      hir::storage_env{out->checked.facts(), *out->layouts});
   return out;
 }
 
@@ -363,7 +365,7 @@ auto load(const fs::path &path, const std::string &text, std::string &why,
 /// `at`, as text; none for any other type.
 auto render_inline(program &p, semantic::type_id type, const std::byte *at)
     -> std::optional<std::string> {
-  const auto &types = p.checked.types;
+  const auto &types = p.checked.facts().types();
   const auto id = types.strip_refinement(type);
   const auto layout = p.layouts->layout(id);
   if (!layout.has_value()) {
@@ -482,7 +484,7 @@ auto llvm_tier(program &p, std::span<const hir::storage_module *const> modules,
     }
     return {true, "passed"};
   }
-  const auto &types = p.checked.types;
+  const auto &types = p.checked.facts().types();
   const auto kind = bc::numeric_kind_of(types, p.main_fn->return_type);
   const auto got =
       !ran.has_value()
@@ -511,7 +513,7 @@ auto survey(const fs::path &path, bool inline_calls) -> verdict {
   if (p == nullptr) {
     return {.status = why};
   }
-  const auto &types = p->checked.types;
+  const auto &types = p->checked.facts().types();
   const auto is_unit = types.is_unit(p->main_fn->return_type);
   const auto kind = bc::numeric_kind_of(types, p->main_fn->return_type);
   const auto aggregate = !is_unit && !kind.has_value();
@@ -554,7 +556,7 @@ auto survey(const fs::path &path, bool inline_calls) -> verdict {
       if (std::getenv("CINDER_STORAGE_DUMP") != nullptr) {
         for (const auto &function : module->functions) {
           if (function.name == checked.error().function) {
-            std::println(stderr, "{}", hir::dump(function, p->checked.types));
+            std::println(stderr, "{}", hir::dump(function, p->checked.facts().types()));
           }
         }
       }
@@ -572,7 +574,7 @@ auto survey(const fs::path &path, bool inline_calls) -> verdict {
         for (const auto &function : module->functions) {
           if (compiled.error().message.contains(
                   std::format("in `{}.{}`:", module->name, function.name))) {
-            std::println(stderr, "{}", hir::dump(function, p->checked.types));
+            std::println(stderr, "{}", hir::dump(function, p->checked.facts().types()));
           }
         }
       }
