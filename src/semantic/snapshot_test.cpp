@@ -33,7 +33,7 @@
 #include <vector>
 
 #include "src/comptime_vm/backend.h"
-#include "src/core/adapter.h"
+#include "src/semantic/emit.h"
 #include "src/core/print.h"
 #include "src/parser/diagnostic.h"
 #include "src/parser/lexer.h"

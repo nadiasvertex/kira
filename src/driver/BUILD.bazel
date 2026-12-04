@@ -44,7 +44,6 @@ cc_library(
       "//src/comptime:comptime",
       "//src/comptime_vm",
       "//src/core",
-      "//src/core:adapter",
       "//src/core:ownership",
       "//src/core:verify",
       "//src/hir:hir",
@@ -56,6 +55,7 @@ cc_library(
       "//src/parser:parser",
       "//src/util:util",
       "//src:version",
+      "//src/llvm_codegen:codegen",
     ],
     visibility = ["//visibility:public"],
 )

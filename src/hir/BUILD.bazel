@@ -53,6 +53,7 @@ cc_library(
         # `uninit[T, N]` slot counts, the scheduler pools, and the storage
         # form's `runtime::value_layouts`.
         "//src/runtime:runtime",
+        "//src/semantic:base",
         "//src/semantic:semantic",
         "//src/util",
     ],
@@ -79,13 +80,12 @@ cc_library(
     deps = [
         ":hir",
         "//src/core",
-        # `core::gap`.
-        "//src/core:adapter",
         "//src/core:ownership",
         # `is_compiler_operation`.
         "//src/core:verify",
         "//src/parser:parser",
         "//src/runtime:runtime",
+        # `core::gap` (`emit.h`).
         "//src/semantic:semantic",
     ],
     visibility = ["//visibility:public"],
@@ -108,6 +108,7 @@ cc_test(
         "//src/parser:parser",
         "//src/semantic:semantic",
         "//src/testing",
+        "//src/semantic:base",
     ],
 )
 
@@ -147,6 +148,7 @@ cc_test(
         "//src/testing",
         "//src/testing:stdlib_fixtures",
         "//src/testing:storage_fixtures",
+        "//src/runtime",
     ],
 )
 

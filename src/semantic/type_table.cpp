@@ -6,8 +6,6 @@
 #include <format>
 #include <utility>
 
-#include "src/semantic/module_index.h"
-
 namespace cinder::semantic {
 namespace {
 

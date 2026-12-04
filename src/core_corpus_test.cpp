@@ -27,7 +27,7 @@
 #include <tuple>
 #include <vector>
 
-// Builds the typed core (`src/core/adapter.h`) for every program of
+// Builds the typed core (`src/semantic/emit.h`) for every program of
 // `src/testdata/codegen_stress/`, with the stdlib prelude, and runs the core
 // verifier over it (`spec/unified-checker-plan.md`, phase 2).
 //

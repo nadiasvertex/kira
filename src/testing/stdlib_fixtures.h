@@ -27,7 +27,7 @@
 #include <system_error>
 #include <vector>
 
-#include "src/core/adapter.h"
+#include "src/semantic/emit.h"
 #include "src/core/ownership.h"
 #include "src/hir/lower_core.h"
 #include "src/hir/nodes.h"

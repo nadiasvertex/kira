@@ -13,7 +13,7 @@
 #include <utility>
 
 #include "src/bytecode_compiler/storage_compile.h"
-#include "src/core/adapter.h"
+#include "src/semantic/emit.h"
 #include "src/core/verify.h"
 #include "src/hir/lower_core.h"
 #include "src/hir/traversal.h"

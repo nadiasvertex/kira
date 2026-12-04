@@ -20,7 +20,6 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":testing",
-        "//src/core:adapter",
         "//src/core:ownership",
         "//src/hir",
         "//src/hir:lower_core",
@@ -53,7 +52,6 @@ cc_library(
         ":testing",
         "//src/bytecode",
         "//src/comptime_vm",
-        "//src/core:adapter",
         "//src/hir",
         "//src/hir:lower_core",
         "//src/parser",

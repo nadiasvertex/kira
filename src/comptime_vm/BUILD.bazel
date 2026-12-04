@@ -22,7 +22,6 @@ cc_library(
         "//src/bytecode_compiler",
         "//src/comptime",
         "//src/core",
-        "//src/core:adapter",
         "//src/core:verify",
         "//src/hir",
         "//src/hir:lower_core",

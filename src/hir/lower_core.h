@@ -8,7 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "src/core/adapter.h"
+#include "src/semantic/emit.h"
 #include "src/core/facts.h"
 #include "src/core/nodes.h"
 #include "src/hir/lower.h"

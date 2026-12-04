@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "src/bytecode/chunk.h"
-#include "src/core/adapter.h"
+#include "src/semantic/emit.h"
 #include "src/hir/nodes.h"
 #include "src/hir/storage_program.h"
 #include "src/semantic/comptime_backend.h"

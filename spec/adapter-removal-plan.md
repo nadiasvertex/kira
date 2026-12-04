@@ -1,6 +1,6 @@
 # Adapter removal plan (phase 13)
 
-Status: in progress. S0, S1 and S2 done (S1 and S2 on 2026-12-02). Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
+Status: in progress. S0, S1, S2 and S3a done (S1 and S2 on 2026-12-02, S3a on 2026-12-03). Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
 
 Phase 13 removes the adapter, `checked_types` and the lowering view. The checker will settle
 each function and emit its core itself, inside its own lifetime, so compile-time code and the
@@ -23,7 +23,7 @@ newly built templates reject.
 The checker hands a session-wide bundle of AST-keyed tables to an adapter, and compile-time
 code reads a second copy of them. Three facts shape this phase.
 
-- **Size.** The adapter (`src/core/adapter*.cpp`) is about 9,700 lines. The lowering view
+- **Size.** The adapter (`src/semantic/emit_*.cpp` since S3a) is about 9,700 lines. The lowering view
   (`src/semantic/check_lowering_view.cpp`) is about 1,500. Outside the checker and the
   adapter, about 35 source files and 15 tests take `checked_types`. Most of them read only the
   type table, shapes, drop plans and the ownership type classes.
@@ -265,6 +265,31 @@ libraries. Todo item 85 is resolved. Notes from the work:
 
 S3a lets the checker call the emitter without a dependency cycle.
 
+**Status: done, 2026-12-03.** `//src/semantic:base` holds the type table, the ids, aggregate
+shapes, linear polynomials and `checker_facts.h`. `//src/core:core`, `:verify` and `:print`
+depend on it and not on the checker. The adapter's sources are in `//src/semantic:semantic` as
+`emit.h`, `emit_builder.h` and `emit_*.cpp` (`adapter.cpp` is `emit_program.cpp`), with the
+same namespace and functions, and `adapter_test` is `//src/semantic:emit_test`. Both goldens
+are unchanged. Notes from the work:
+
+- `layering_check` is on for every target in the repository (`REPO.bazel`). Enabling it
+  needed about 35 direct dependencies that were missing, all in BUILD files. With it, and
+  `:checker_results` visible only to `src/semantic`, no target outside the checker can
+  include `checker_results.h`, even through a dependency on `//src/semantic`.
+  `just compile-commands` runs its query with `--features=-layering_check`: the check's
+  module maps name the toolchain's libc++ by path, and clang-tidy, which reads the SDK's,
+  would otherwise fail on every system include.
+- `//src/core:core_layering_test` reads `genquery` lists of the transitive dependencies of
+  `:core`, `:verify` and `:print`, and fails if one reaches `//src/semantic:semantic` or
+  `:checker_results`. It was seen to fail with `//src/semantic:semantic` added to `:core`.
+- `type_table.h` no longer includes `analysis.h`, and `type_table.cpp` no longer includes
+  `module_index.h`; neither used them.
+- `type_table.h`, `checker_facts.h` and `core/nodes.h` still include `parser/ast.h`, for the
+  declaration pointers they hold, so `src/hir` and `src/core/ownership.cpp` still reach the AST
+  through `:base`.
+- The compile-time VM, the driver, the HIR and test targets that used `//src/core:adapter`
+  depend on `//src/semantic` instead.
+
 - **Scope.** Split `//src/semantic` into a base target (type table, ids, aggregate shapes,
   reified values) and the checker. `//src/core:core` depends on the base only. The adapter's
   sources move into the checker's library under `src/semantic/emit_*.cpp` with no change in
@@ -296,7 +321,7 @@ S3b is the stage that removes the adapter as a separate step, the lowering view 
   `comptime_backend.h`, `checker.h`, the `emit_*.cpp` files, `src/comptime_vm/program.*` and
   `backend.*`, `src/driver/driver.cpp`, `src/codegen_corpus.cpp`, the fixtures,
   `src/semantic/snapshot*`, and the tests that read tables (`check_test`, `cli_test`,
-  `storage_test`; `adapter_test` becomes `emit_test`).
+  `storage_test`, `emit_test`).
 - **Done when.** `checked_types`, `take_checked_types`, the lowering view, `adapt_program`,
   `adapt_function`, `adapt_expression`, `adapt_static`, `CINDER_COMPTIME_VERIFY` and the
   `checked_types` snapshot are gone. The core golden is unchanged, apart from differences

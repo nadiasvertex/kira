@@ -12,7 +12,7 @@
 #include <utility>
 #include <variant>
 
-#include "src/core/adapter_builder.h"
+#include "src/semantic/emit_builder.h"
 #include "src/parser/text_escape.h"
 
 namespace cinder::core {

@@ -206,6 +206,7 @@ cc_binary(
     deps = [
         "//src/driver:driver",
         ":version",
+        "//src/bytecode",
     ],
     visibility = ["//visibility:public"],
 )
@@ -241,6 +242,7 @@ cc_test(
         "//src/driver:driver",
         "//src/runtime",
         "//src/testing",
+        "//src/parser",
     ],
 )
 
@@ -361,7 +363,6 @@ cc_library(
     hdrs = ["codegen_corpus.h"],
     deps = [
         "//src/comptime_vm",
-        "//src/core:adapter",
         "//src/core:ownership",
         "//src/bytecode:bytecode",
         "//src/bytecode:vm",

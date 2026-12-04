@@ -1,4 +1,4 @@
-#include "src/core/adapter.h"
+#include "src/semantic/emit.h"
 
 #include <algorithm>
 #include <expected>
@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-#include "src/core/adapter_builder.h"
+#include "src/semantic/emit_builder.h"
 #include "src/parser/ast_traversal.h"
 #include "src/semantic/analysis.h"
 #include "src/semantic/check.h"

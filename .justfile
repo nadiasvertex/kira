@@ -276,7 +276,12 @@ demo: build
 
 # Generate compile_commands.json
 compile-commands:
-    bazelisk run @wolfd_bazel_compile_commands//:generate_compile_commands -- //src:cinder
+    # Without `layering_check` (REPO.bazel) for the query: its module-map
+    # flags name the toolchain's libc++ by absolute path, and clang-tidy
+    # finds the SDK's libc++ instead, so every system include would fail the
+    # strict `use` check.
+    bazelisk run @wolfd_bazel_compile_commands//:generate_compile_commands -- \
+      --extra_aquery_arg=--features=-layering_check //src:cinder
 
 format: compile-commands
     find ./src -type f \( -name "*.cpp" -o -name "*.hpp" -o -name "*.h" \) -print0 \

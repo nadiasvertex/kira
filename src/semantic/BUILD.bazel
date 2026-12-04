@@ -1,8 +1,32 @@
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 
+# What the checker hands to the stages after it, with no checker code: the
+# type table, the ids, aggregate shapes, reified values and the other facts
+# structs. `//src/core:core` depends on this target and not on `:semantic`,
+# so the checker can build the core without a dependency cycle.
+cc_library(
+    name = "base",
+    srcs = [
+        "linear_poly.cpp",
+        "type_table.cpp",
+    ],
+    hdrs = [
+        "aggregate_shape.h",
+        "checker_facts.h",
+        "ids.h",
+        "linear_poly.h",
+        "type_table.h",
+    ],
+    deps = [
+        "//src/comptime",
+        "//src/parser:parser",
+    ],
+    visibility = ["//visibility:public"],
+)
+
 # The checker's records and the headers that expose them: its working state,
-# which only the checker and the adapter (`//src/core:adapter`) read. The
-# stages after the checker read `checker_facts.h` through
+# which only the checker (including its emitter, `emit_*.cpp`) and its tests
+# read. The stages after the checker read `checker_facts.h` through
 # `core::program_facts` instead, and run the checker through
 # `core::check_program`. Header-only, with no deps, so `:semantic` can depend
 # on it without a cycle.
@@ -14,12 +38,11 @@ cc_library(
         "instance_substitution.h",
         "snapshot.h",
     ],
-    visibility = [
-        "//src/core:__pkg__",
-        "//src/semantic:__pkg__",
-    ],
+    visibility = ["//src/semantic:__pkg__"],
 )
 
+# The checker, and the emitter that builds the typed core from its records
+# (`emit.h`).
 cc_library(
     name = "semantic",
     srcs = [
@@ -45,6 +68,17 @@ cc_library(
         "check_stmt.cpp",
         "check_type_resolution.cpp",
         "check_ufcs.cpp",
+        "emit_builder.h",
+        "emit_contract.cpp",
+        "emit_expr.cpp",
+        "emit_interp.cpp",
+        "emit_lambda.cpp",
+        "emit_loop.cpp",
+        "emit_pattern.cpp",
+        "emit_program.cpp",
+        "emit_static.cpp",
+        "emit_stmt.cpp",
+        "emit_task.cpp",
         "infer/blame.cpp",
         "infer/infer_ctxt.cpp",
         "infer/obligations.cpp",
@@ -53,7 +87,6 @@ cc_library(
         "infer/value_solver.cpp",
         "instance_queue.cpp",
         "instance_substitution.cpp",
-        "linear_poly.cpp",
         "method_instances.cpp",
         "method_resolution.cpp",
         "module_index.cpp",
@@ -67,7 +100,6 @@ cc_library(
         "session.cpp",
         "snapshot.cpp",
         "symbols.cpp",
-        "type_table.cpp",
         "program_index.cpp",
         "check_helpers.h",
         "checker.h",
@@ -76,7 +108,7 @@ cc_library(
         "analysis.h",
         "binding_walk.h",
         "comptime_backend.h",
-        "ids.h",
+        "emit.h",
         "infer/infer_ctxt.h",
         "infer/blame.h",
         "infer/obligations.h",
@@ -84,7 +116,6 @@ cc_library(
         "infer/unify.h",
         "infer/value_solver.h",
         "instance_queue.h",
-        "linear_poly.h",
         "method_instances.h",
         "method_resolution.h",
         "module_index.h",
@@ -98,15 +129,14 @@ cc_library(
         "scopes.h",
         "session.h",
         "symbols.h",
-        "type_table.h",
-        "aggregate_shape.h",
-        "checker_facts.h",
         "program_index.h",
     ],
     deps = [
+        ":base",
         ":checker_results",
         "//src:intrinsics",
         "//src/comptime",
+        "//src/core",
         "//src/parser:ast_clone",
         "//src/parser:parser",
         "//src/util",
@@ -125,6 +155,7 @@ cc_test(
         ":semantic",
         "//src/parser:parser",
         "//src/testing",
+        ":checker_results",
     ],
 )
 
@@ -138,12 +169,12 @@ cc_test(
     ],
     deps = [
         "//src/comptime_vm",
-        "//src/core:adapter",
         "//src/core:ownership",
         ":semantic",
         "//src/parser:parser",
         "//src/testing",
         "//src/testing:stdlib_fixtures",
+        ":checker_results",
     ],
 )
 
@@ -159,6 +190,7 @@ cc_test(
         ":semantic",
         "//src/parser:parser",
         "//src/testing",
+        "//src/core:ownership",
     ],
 )
 
@@ -187,12 +219,12 @@ cc_test(
     ],
     deps = [
         "//src/comptime_vm",
-        "//src/core:adapter",
         "//src/core:print",
         ":semantic",
         "//src/parser:parser",
         "//src/testing",
         "//src/testing:stdlib_fixtures",
+        ":checker_results",
     ],
 )
 
@@ -202,6 +234,7 @@ cc_test(
     deps = [
         ":semantic",
         "//src/testing",
+        ":base",
     ],
 )
 
@@ -211,6 +244,8 @@ cc_test(
     deps = [
         ":semantic",
         "//src/testing",
+        "//src/parser",
+        ":base",
     ],
 )
 
@@ -220,6 +255,7 @@ cc_test(
     deps = [
         ":semantic",
         "//src/testing",
+        ":base",
     ],
 )
 
@@ -230,6 +266,8 @@ cc_test(
     deps = [
         ":semantic",
         "//src/testing",
+        "//src/parser",
+        ":base",
     ],
 )
 
@@ -240,6 +278,7 @@ cc_test(
     deps = [
         ":semantic",
         "//src/testing",
+        ":base",
     ],
 )
 
@@ -249,6 +288,8 @@ cc_test(
     deps = [
         ":semantic",
         "//src/testing",
+        "//src/parser",
+        ":base",
     ],
 )
 
@@ -259,6 +300,7 @@ cc_test(
         ":semantic",
         "//src/parser:parser",
         "//src/testing",
+        ":base",
     ],
 )
 
@@ -269,6 +311,7 @@ cc_test(
         ":semantic",
         "//src/parser:parser",
         "//src/testing",
+        ":base",
     ],
 )
 
@@ -289,6 +332,7 @@ cc_test(
         ":semantic",
         "//src/parser:parser",
         "//src/testing",
+        ":checker_results",
     ],
 )
 
@@ -319,6 +363,7 @@ cc_test(
         ":semantic",
         "//src/parser:parser",
         "//src/testing",
+        ":base",
     ],
 )
 
@@ -328,5 +373,23 @@ cc_test(
     deps = [
         ":semantic",
         "//src/testing",
+        ":base",
+    ],
+)
+
+# Checks the shape of the core the emitter builds for each mapping rule.
+cc_test(
+    name = "emit_test",
+    size = "medium",
+    srcs = ["emit_test.cpp"],
+    data = ["//src:std_sources"],
+    deps = [
+        ":semantic",
+        "//src/comptime_vm",
+        "//src/core",
+        "//src/core:verify",
+        "//src/parser:parser",
+        "//src/testing",
+        "//src/testing:stdlib_fixtures",
     ],
 )

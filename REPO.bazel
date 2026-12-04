@@ -1,0 +1,5 @@
+# Every target in this repository must depend directly on each target whose
+# headers it includes (`layering_check`). Without it a header reached through
+# another target's dependency could be included, so visibility could not keep
+# the checker's records (`//src/semantic:checker_results`) inside the checker.
+repo(features = ["layering_check"])

@@ -3,7 +3,7 @@
 #include <utility>
 #include <vector>
 
-#include "src/core/adapter_builder.h"
+#include "src/semantic/emit_builder.h"
 #include "src/parser/ast_traversal.h"
 #include "src/parser/operators.h"
 

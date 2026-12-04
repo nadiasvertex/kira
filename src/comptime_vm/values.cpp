@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "src/core/adapter.h"
+#include "src/semantic/emit.h"
 #include "src/runtime/allocator.h"
 #include "src/runtime/value_layout.h"
 

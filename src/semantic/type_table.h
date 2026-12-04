@@ -12,7 +12,6 @@
 #include "src/comptime/value.h"
 #include "src/parser/ast.h"
 #include "src/parser/source_location.h"
-#include "src/semantic/analysis.h"
 #include "src/semantic/linear_poly.h"
 
 namespace cinder::semantic {

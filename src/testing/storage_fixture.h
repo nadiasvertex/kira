@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "src/comptime_vm/backend.h"
-#include "src/core/adapter.h"
+#include "src/semantic/emit.h"
 #include "src/hir/link.h"
 #include "src/hir/lower_core.h"
 #include "src/hir/storage.h"

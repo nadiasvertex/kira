@@ -10,7 +10,7 @@
 #include "interpret.h"
 #include "lower.h"
 #include "module_metadata.h"
-#include "src/core/adapter.h"
+#include "src/semantic/emit.h"
 #include "src/core/verify.h"
 #include "src/hir/lower_core.h"
 
@@ -95,7 +95,7 @@ struct cli_config {
                           ///< (`test_discovery.h`).
   bool core_check =
       false; ///< After the ownership check, build the typed core with the
-             ///< adapter (`src/core/adapter.h`) and run the core verifier
+             ///< adapter (`src/semantic/emit.h`) and run the core verifier
              ///< over it, reporting the result in `compile_report::core`.
              ///< Only when checking found no errors. The environment
              ///< variable `CINDER_CORE_VERIFY` turns it on as well.

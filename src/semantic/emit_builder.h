@@ -12,16 +12,16 @@
 #include <utility>
 #include <vector>
 
-#include "src/core/adapter.h"
+#include "src/semantic/emit.h"
 #include "src/core/nodes.h"
 #include "src/parser/ast.h"
 #include "src/semantic/checker_results.h"
 
-/// Internal to the adapter (`adapter.h`): the per-function builder that turns
+/// Internal to the adapter (`emit.h`): the per-function builder that turns
 /// one declaration's AST and the checker's side tables into a core function.
-/// Split across `adapter_expr.cpp` (expressions, places, calls),
-/// `adapter_stmt.cpp` (statements, blocks, functions, statics) and
-/// `adapter_pattern.cpp` (patterns and the forms that elaborate to `match`).
+/// Split across `emit_expr.cpp` (expressions, places, calls),
+/// `emit_stmt.cpp` (statements, blocks, functions, statics) and
+/// `emit_pattern.cpp` (patterns and the forms that elaborate to `match`).
 namespace cinder::core {
 
 /// Why a construct could not be built. Becomes a `gap`.
@@ -159,7 +159,7 @@ public:
   [[nodiscard]] auto reified(const semantic::reified_value &value,
                              source_span span) -> result<ptr<expr>>;
 
-  // ---- types (adapter_expr.cpp) -----------------------------------------
+  // ---- types (emit_expr.cpp) --------------------------------------------
   [[nodiscard]] auto settle(type_id type, source_span span) -> result<type_id>;
   [[nodiscard]] auto type_of(const ast::node &node) -> result<type_id>;
   [[nodiscard]] auto signature_of(const ast::func_decl &decl)
@@ -171,7 +171,7 @@ public:
   [[nodiscard]] auto unit_type() -> type_id;
   [[nodiscard]] auto is_ref(type_id type) const -> bool;
 
-  // ---- places and values (adapter_expr.cpp) ------------------------------
+  // ---- places and values (emit_expr.cpp) ---------------------------------
   [[nodiscard]] auto place_of(const ast::expr &source,
                               place_access access = place_access::read)
       -> result<place>;
@@ -198,7 +198,7 @@ public:
   [[nodiscard]] auto place_from_value(ptr<expr> value) -> place;
   auto add_deref(place &p) -> void;
 
-  // ---- calls (adapter_expr.cpp) ------------------------------------------
+  // ---- calls (emit_expr.cpp) ---------------------------------------------
   [[nodiscard]] auto callee_of(const semantic::resolved_callee &resolved,
                                source_span span) -> result<callee>;
   /// A call through a bound (`resolved_callee::bound`): the `trait_method`
@@ -245,7 +245,7 @@ public:
                                            &steps,
                                        source_span span) -> result<place>;
 
-  // ---- expressions (adapter_expr.cpp) ------------------------------------
+  // ---- expressions (emit_expr.cpp) ---------------------------------------
   [[nodiscard]] auto literal_of(const ast::literal_expr &lit)
       -> result<ptr<expr>>;
   [[nodiscard]] auto ident_value(const ast::ident_expr &ident)
@@ -260,7 +260,7 @@ public:
   /// The fresh value of the reified static `name` (`static_global_defs`).
   [[nodiscard]] auto static_global_value(const std::string &name,
                                          source_span span) -> result<ptr<expr>>;
-  // ---- compile-time syntax (adapter_expr.cpp) ----------------------------
+  // ---- compile-time syntax (emit_expr.cpp) -------------------------------
   /// A `host_call` building syntax, in compile-time code; a gap elsewhere.
   [[nodiscard]] auto host_call_of(std::string operation, const void *subject,
                                   ptr_vec<expr> args, type_id type,
@@ -281,7 +281,7 @@ public:
   [[nodiscard]] auto binary_of(const ast::binary_expr &bin)
       -> result<ptr<expr>>;
   [[nodiscard]] auto unary_of(const ast::unary_expr &un) -> result<ptr<expr>>;
-  // ---- interpolation (adapter_interp.cpp) ------------------------------
+  // ---- interpolation (emit_interp.cpp) ---------------------------------
   /// `"...{x:spec}..."`: each segment rendered by its `interp_dispatches`
   /// entry through `std.fmt`'s helpers, then joined with `rt_str_concat`,
   /// as lowering builds it.
@@ -337,7 +337,7 @@ public:
                                    source_span span) -> result<std::size_t>;
   [[nodiscard]] auto bool_literal(bool value, source_span span) -> ptr<expr>;
 
-  // ---- statements (adapter_stmt.cpp) -------------------------------------
+  // ---- statements (emit_stmt.cpp) ----------------------------------------
   /// `stmts` as a block of type `type`. A non-unit block takes its last
   /// expression statement, or a trailing `if`/`match`, as its result.
   /// The block's key is `key_of(&stmts)`, the key of its scope.
@@ -371,7 +371,7 @@ public:
   /// Whether `let` needs a `match` (a destructuring pattern or an `else`).
   [[nodiscard]] static auto is_pattern_let(const ast::node &node) -> bool;
 
-  // ---- patterns (adapter_pattern.cpp) ------------------------------------
+  // ---- patterns (emit_pattern.cpp) ---------------------------------------
   [[nodiscard]] auto match_of(const ast::expr &subject,
                               const std::vector<ast::match_arm> &arms,
                               source_span span, type_id type)
@@ -475,7 +475,7 @@ public:
   /// Declares `bindings` in the current scope.
   auto bind_all(const std::vector<pattern_binding> &bindings) -> void;
 
-  // ---- loops (adapter_loop.cpp) ------------------------------------------
+  // ---- loops (emit_loop.cpp) ---------------------------------------------
   /// Builds a loop body in the scope of the loop variables' bindings.
   using loop_body = std::function<result<ptr<block>>()>;
   /// A `let` of a synthesized local, declared in the current scope.
@@ -542,7 +542,7 @@ public:
                                      const semantic::comprehension_dispatch
                                          &dispatch) -> result<ptr<expr>>;
 
-  // ---- contracts and invariants (adapter_contract.cpp) --------------------
+  // ---- contracts and invariants (emit_contract.cpp) -----------------------
   [[nodiscard]] auto contract_check_of(const ast::expr &condition,
                                        std::string message, source_span span,
                                        contract_check::clause kind)
@@ -575,7 +575,7 @@ public:
   auto field_write_checks_into(const place &target, source_span span,
                                ptr_vec<stmt> &out) -> result<void>;
 
-  // ---- node keys (adapter_stmt.cpp) ---------------------------------------
+  // ---- node keys (emit_stmt.cpp) ------------------------------------------
   /// The key of the core node built for AST node `source` (`node::key`);
   /// `none` for null. Each AST node has one key in a function, so the nodes
   /// that play its role for drops share it, except inside an unrolled
@@ -585,7 +585,7 @@ public:
   /// A key for a node no AST node stands for (a task block's capture).
   [[nodiscard]] auto fresh_key() -> node_key;
 
-  // ---- static if / static for (adapter_static.cpp) ------------------------
+  // ---- static if / static for (emit_static.cpp) ---------------------------
   /// The value the checker folded `source` to in the current `static for`
   /// iteration, unless a local shadows the binding it reads.
   [[nodiscard]] auto static_fold(const ast::expr &source) const
@@ -637,7 +637,7 @@ public:
       -> std::optional<local_info>;
   [[nodiscard]] auto mint() -> symbol_id { return next_symbol_++; }
 
-  // ---- concurrency (adapter_task.cpp) ------------------------------------
+  // ---- concurrency (emit_task.cpp) ---------------------------------------
   /// A crew whose body is being built: `crew_end` runs on every exit from it.
   struct open_crew {
     symbol_id symbol = 0;
@@ -677,7 +677,7 @@ public:
   std::vector<open_crew> open_crews_;
   std::size_t crews_outside_loop_ = 0;
 
-  // ---- lambdas (adapter_lambda.cpp) --------------------------------------
+  // ---- lambdas (emit_lambda.cpp) -----------------------------------------
   /// A lambda being built: where its scopes start, and the captures made so
   /// far. A name looked up from inside it and found below `scope_base` is
   /// captured, with a fresh symbol, the first time it is used (rule E10).

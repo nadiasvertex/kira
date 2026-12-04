@@ -30,7 +30,7 @@
 #include "src/bytecode/vm.h"
 #include "src/bytecode_compiler/storage_compile.h"
 #include "src/comptime_vm/backend.h"
-#include "src/core/adapter.h"
+#include "src/semantic/emit.h"
 #include "src/core/ownership.h"
 #include "src/hir/inline.h"
 #include "src/hir/link.h"

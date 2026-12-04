@@ -41,6 +41,7 @@ cc_library(
         "//src/parser:parser",
         "//src/semantic:semantic",
         "//src/utf8",
+        "//src/semantic:base",
     ],
     visibility = ["//visibility:public"],
 )
@@ -104,11 +105,11 @@ cc_test(
     ],
     deps = [
         "//src/comptime_vm",
-        "//src/core:adapter",
         ":runtime",
         "//src/parser:parser",
         "//src/semantic:semantic",
         "//src/testing",
+        "//src/semantic:base",
     ],
 )
 

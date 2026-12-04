@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "analysis.h"
-#include "src/core/adapter.h"
+#include "src/semantic/emit.h"
 #include "src/core/ownership.h"
 #include "src/comptime_vm/backend.h"
 #include "src/parser/parser.h"

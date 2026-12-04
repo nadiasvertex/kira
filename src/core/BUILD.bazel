@@ -1,6 +1,9 @@
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 
 # The typed core: the checker's single output (spec/unified-checker-plan.md).
+# It depends on the checker's base (`//src/semantic:base`) and never on the
+# checker itself (`//src/semantic`), which builds it; `core_layering_test`
+# checks this.
 cc_library(
     name = "core",
     hdrs = [
@@ -9,7 +12,7 @@ cc_library(
     ],
     deps = [
         "//src/parser:parser",
-        "//src/semantic:semantic",
+        "//src/semantic:base",
     ],
     visibility = ["//visibility:public"],
 )
@@ -28,7 +31,7 @@ cc_library(
     deps = [
         ":core",
         "//src/parser:parser",
-        "//src/semantic:semantic",
+        "//src/semantic:base",
     ],
     visibility = ["//visibility:public"],
 )
@@ -41,37 +44,7 @@ cc_library(
     deps = [
         ":core",
         "//src/parser:parser",
-        "//src/semantic:semantic",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-# Builds the core from the AST and the checker's side tables. Temporary:
-# removed when the checker emits the core directly (plan phase 12).
-cc_library(
-    name = "adapter",
-    srcs = [
-        "adapter.cpp",
-        "adapter_builder.h",
-        "adapter_contract.cpp",
-        "adapter_expr.cpp",
-        "adapter_interp.cpp",
-        "adapter_lambda.cpp",
-        "adapter_loop.cpp",
-        "adapter_pattern.cpp",
-        "adapter_static.cpp",
-        "adapter_task.cpp",
-        "adapter_stmt.cpp",
-    ],
-    hdrs = ["adapter.h"],
-    deps = [
-        ":core",
-        "//src/semantic:checker_results",
-        # `fragment_builder`: which splices a quote resolves, and the builders.
-        "//src/comptime",
-        "//src/parser:parser",
-        "//src/semantic:semantic",
-        "//src/util",
+        "//src/semantic:base",
     ],
     visibility = ["//visibility:public"],
 )
@@ -83,7 +56,6 @@ cc_library(
     srcs = ["ownership.cpp"],
     hdrs = ["ownership.h"],
     deps = [
-        ":adapter",
         ":core",
         "//src/parser:parser",
         "//src/semantic:semantic",
@@ -107,22 +79,44 @@ cc_test(
         ":core",
         ":verify",
         "//src/testing",
+        "//src/semantic:base",
     ],
 )
 
+# The transitive dependencies of the core libraries, for `core_layering_test`.
+genquery(
+    name = "core_deps",
+    expression = "deps(//src/core:core)",
+    scope = ["//src/core:core"],
+)
+
+genquery(
+    name = "verify_deps",
+    expression = "deps(//src/core:verify)",
+    scope = ["//src/core:verify"],
+)
+
+genquery(
+    name = "print_deps",
+    expression = "deps(//src/core:print)",
+    scope = ["//src/core:print"],
+)
+
+# The core, the verifier and the printer depend on the checker's base and
+# not on the checker, which builds the core.
 cc_test(
-    name = "adapter_test",
-    size = "medium",
-    srcs = ["adapter_test.cpp"],
-    data = ["//src:std_sources"],
-    deps = [
-        ":adapter",
-        ":core",
-        ":verify",
-        "//src/comptime_vm",
-        "//src/parser:parser",
-        "//src/semantic:semantic",
-        "//src/testing",
-        "//src/testing:stdlib_fixtures",
+    name = "core_layering_test",
+    size = "small",
+    srcs = ["core_layering_test.cpp"],
+    args = [
+        "$(rootpath :core_deps)",
+        "$(rootpath :verify_deps)",
+        "$(rootpath :print_deps)",
     ],
+    data = [
+        ":core_deps",
+        ":print_deps",
+        ":verify_deps",
+    ],
+    deps = ["//src/testing"],
 )

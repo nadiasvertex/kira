@@ -16,6 +16,8 @@ cc_library(
     deps = [
         "//src/runtime",
         "//src/semantic:semantic",
+        "//src/parser",
+        "//src/semantic:base",
     ],
     visibility = ["//visibility:public"],
 )
@@ -29,6 +31,7 @@ cc_library(
         "//src:intrinsics",
         "//src/runtime",
         "//src/utf8",
+        "//src/runtime:string_ops",
     ],
     visibility = ["//visibility:public"],
 )
@@ -40,6 +43,7 @@ cc_test(
         ":bytecode",
         "//src/semantic:semantic",
         "//src/testing",
+        "//src/semantic:base",
     ],
 )
 

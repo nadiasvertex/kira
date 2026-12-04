@@ -19,7 +19,7 @@
 #include "src/hir/inline.h"
 #include "src/hir/reference_check.h"
 #include "src/semantic/analysis.h"
-#include "src/core/adapter.h"
+#include "src/semantic/emit.h"
 #include "src/core/ownership.h"
 #include "src/util/path.h"
 #include "src/util/str.h"

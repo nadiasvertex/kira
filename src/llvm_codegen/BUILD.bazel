@@ -51,6 +51,7 @@ cc_library(
         "//src/hir:hir",
         "//src/runtime",
         "@llvm//:llvm",
+        "//src:intrinsics",
     ],
     visibility = ["//visibility:public"],
 )
@@ -120,6 +121,7 @@ cc_test(
         "//src/parser:parser",
         "//src/semantic:semantic",
         "//src/testing",
+        "//src/semantic:base",
     ],
 )
 
@@ -144,6 +146,7 @@ cc_test(
         "//src/semantic:semantic",
         "//src/testing",
         "//src/testing:stdlib_fixtures",
+        "@llvm//:llvm",
     ],
 )
 
@@ -173,6 +176,7 @@ cc_test(
         "//src/testing",
         "//src/testing:stdlib_fixtures",
         "//src/testing:storage_fixtures",
+        "@llvm//:llvm",
     ],
 )
 

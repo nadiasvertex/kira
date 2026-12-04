@@ -1,4 +1,4 @@
-#include "src/core/adapter.h"
+#include "src/semantic/emit.h"
 
 #include <algorithm>
 #include <format>

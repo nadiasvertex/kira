@@ -17,7 +17,7 @@
 #include <unordered_map>
 #include <utility>
 
-#include "src/core/adapter_builder.h"
+#include "src/semantic/emit_builder.h"
 #include "src/parser/ast_traversal.h"
 
 namespace cinder::core {
