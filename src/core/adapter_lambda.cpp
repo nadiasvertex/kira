@@ -323,6 +323,9 @@ auto body_builder::capture_into(lambda_frame &frame, const std::string &name,
   made.from.root.symbol = outer.symbol;
   made.from.root.name = name;
   made.from.root.type = outer.type;
+  if (frame.source == nullptr) {
+    made.key = fresh_key();
+  }
   const auto info = local_info{
       .symbol = made.symbol,
       .type = outer.type,
@@ -334,7 +337,7 @@ auto body_builder::capture_into(lambda_frame &frame, const std::string &name,
   return info;
 }
 
-auto body_builder::generic_copy_of(const ast::lambda_expr &lambda) const
+auto body_builder::generic_copy_of(const ast::lambda_expr &lambda)
     -> std::optional<semantic::generic_lambda_copy> {
   const auto &records = checked_.ownership;
   for (const auto &[written, copies] : records.generic_lambda_instances) {
@@ -342,7 +345,7 @@ auto body_builder::generic_copy_of(const ast::lambda_expr &lambda) const
     if (at == copies.end()) {
       continue;
     }
-    auto out = semantic::generic_lambda_copy{.generic = written,
+    auto out = semantic::generic_lambda_copy{.generic = key_of(written),
                                              .name = {},
                                              .use = source_span::dummy(),
                                              .previous_use = std::nullopt};
@@ -381,8 +384,7 @@ auto body_builder::lambda_of(const ast::lambda_expr &lambda)
   auto made = make_node<core::lambda>(lambda.span, type);
   made->return_type = return_type;
   made->capture_list = lambda.captures.has_value();
-  made->closure_origin = &lambda;
-  made->written = &lambda;
+  made->closure_key = key_of(&lambda);
   made->copy_of = generic_copy_of(lambda);
 
   // A written list's entries are captured where the lambda is made, in
@@ -446,7 +448,7 @@ auto body_builder::lambda_of(const ast::lambda_expr &lambda)
     made->params.push_back(param{.symbol = declare(name, params[i], true),
                                  .name = name,
                                  .type = params[i],
-                                 .origin = pattern,
+                                 .key = key_of(pattern),
                                  .span = pattern != nullptr
                                              ? pattern->span
                                              : lambda.span});
@@ -474,6 +476,17 @@ auto body_builder::lambda_of(const ast::lambda_expr &lambda)
                 lambda.span);
   }
   made->captures = std::move(frame.captures);
+  if (lambda.captures.has_value()) {
+    for (auto &c : made->captures) {
+      const auto &name = c.from.root.name;
+      const auto base = std::string_view(name).substr(0, name.find('#'));
+      c.escape_rule = std::ranges::any_of(
+          *lambda.captures, [&](const ast::lambda_capture &entry) {
+            return entry.name == base &&
+                   entry.mode == ast::capture_mode::by_value;
+          });
+    }
+  }
   made->body = std::move(*body);
   // An implicit capture, or a bare `name` in a capture list, follows the
   // borrow-or-move rule unless the lambda is `move` (ch. 16).
@@ -507,7 +520,7 @@ auto body_builder::generic_lambda_let(const ast::let_stmt &let,
     bound->symbol = declare(name, type);
     // The ownership check declares each copy as a binding of its own,
     // named by the copy.
-    bound->binding_origin = copy;
+    bound->binding_key = key_of(copy);
     names.push_back(std::move(name));
     out.push_back(std::move(bound));
   }

@@ -1,6 +1,6 @@
 # Adapter removal plan (phase 13)
 
-Status: in progress. S0 and S1 done (S1 on 2026-12-02). Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
+Status: in progress. S0, S1 and S2 done (S1 and S2 on 2026-12-02). Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
 
 Phase 13 removes the adapter, `checked_types` and the lowering view. The checker will settle
 each function and emit its core itself, inside its own lifetime, so compile-time code and the
@@ -205,6 +205,37 @@ the core; the core golden and the inference snapshot are unchanged. Notes from t
 ### S2. Drop and ownership keys owned by the core
 
 S2 removes the AST from the drop schedule and the ownership graph.
+
+**Status: done, 2026-12-02.** Core nodes carry `semantic::node_key` keys, given by the
+adapter as it builds them, and the ownership graph, the drop schedule, HIR lowering and
+`hir_node::key` use them. `src/hir` and `src/core/ownership.cpp` include no `parser/ast.h`
+directly; they still reach it through `type_table.h` and `adapter.h` until S3a splits the
+libraries. Todo item 85 is resolved. Notes from the work:
+
+- Each unrolled `static for` iteration is built in a key frame of its own
+  (`body_builder::key_of`), which replaces rekeying a finished iteration.
+- The facts the ownership check read from AST patterns and lambdas are core fields:
+  `match_arm::disjoint`, `pattern_test::disjoint`, `pattern_test::leaves` and
+  `named_fields`, `capture::escape_rule`, and `function::machine`. A task block's owned
+  capture has `capture::key`. The parameters' scope is `function::key`, not the declaration.
+  The printer prints all of them, and `lambda::copy_of`, so a later stage that changes them
+  changes the golden. Adding them only added lines: `parameters_scope=` is printed after the
+  body, and the one function with a `copy_of` line had its later keys renumbered. The golden's
+  programs have no task block, no capture list with `&`, no `as` alias and no struct `..`
+  pattern, so those fields print only their defaults there; `adapter_test` checks them.
+- `hir_call::self_receiver` replaces reading the callee declaration's first parameter in
+  `make_references_explicit`. The storage form names a type's own `drop` without reading
+  its declaration.
+- `host_call::subject` stays a pointer to the quoted syntax. It is a handle the
+  compile-time host reads, not a key.
+- The core golden changed in three ways and no key identity changed: the `written=` field
+  and the `unrolled_key` lines are gone, an unrolled function's later keys are renumbered
+  because a lambda's `written=` key used to take a number, and the two quote `host_call`s
+  in `std.derive` print their subject with a number of its own, where it used to share the
+  number of the node's key.
+- Todo items 86 and 87 record two gaps found while writing corpus 293: a `static if` on
+  a part of an aggregate loop variable, and every iteration building every copy of a
+  generic lambda.
 
 - **Scope.** Each core node that the drop schedule or the ownership graph names gets a dense
   per-function key, assigned when the node is built: blocks, bindings, parameters, jumps,

@@ -347,7 +347,7 @@ private:
   std::vector<forward_state> in_;
   std::set<local_id> reported_moves_;
   std::set<std::pair<local_id, loan_id>> reported_conflicts_;
-  std::set<const void *> escaping_;
+  std::set<node_key> escaping_;
 
   [[nodiscard]] auto local_count() const -> std::size_t {
     return cfg_.locals.size();
@@ -864,7 +864,7 @@ private:
         return;
       }
       if (loan.origin == loan_origin::capture && loan.implicit &&
-          loan.closure != nullptr &&
+          loan.closure != node_key::none &&
           (role != local_role::binding ||
            may_hold_closure(cfg_.locals[holder].type))) {
         // The closure outlives what it borrows by the borrow-or-move rule:

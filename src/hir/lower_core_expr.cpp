@@ -105,7 +105,7 @@ auto core_lowerer::expr(const core::expr &source)
       if (matched.form == f::try_operator || matched.tail_statement) {
         return lower();
       }
-      if (source.origin != nullptr && branch_value_suspends(source, type)) {
+      if (source.key != node_key::none && branch_value_suspends(source, type)) {
         return suspending_branch_value(source.span, type, lower);
       }
       ++value_branch_depth_;
@@ -138,7 +138,7 @@ auto core_lowerer::expr(const core::expr &source)
       if (static_cast<const core::if_expr &>(source).tail_statement) {
         return lower();
       }
-      if (source.origin != nullptr && branch_value_suspends(source, type)) {
+      if (source.key != node_key::none && branch_value_suspends(source, type)) {
         return suspending_branch_value(source.span, type, lower);
       }
       ++value_branch_depth_;
@@ -150,14 +150,14 @@ auto core_lowerer::expr(const core::expr &source)
       return refuse(source);
     }
   }();
-  if (!lowered.has_value() || source.origin == nullptr) {
+  if (!lowered.has_value() || source.key == node_key::none) {
     return lowered;
   }
-  if ((*lowered)->origin == nullptr) {
-    (*lowered)->origin = source.origin;
+  if ((*lowered)->key == node_key::none) {
+    (*lowered)->key = source.key;
   }
   // What evaluating it moves no longer owns its value: clear its drop flag.
-  auto cleared = drops_.clear_moved(source.origin, std::move(*lowered));
+  auto cleared = drops_.clear_moved(source.key, std::move(*lowered));
   if (!cleared.has_value()) {
     return refuse_drop(cleared.error());
   }
@@ -358,8 +358,8 @@ auto core_lowerer::call(const core::call &source)
   const auto consumes = target.receiver == core::receiver_mode::consuming;
   // A call the elaboration made (a `for` loop's adapter) has no record;
   // the `let` holding it marks it.
-  if (consumes && (source.origin != nullptr || &source != for_adapter_) &&
-      !drops_.schedule().consuming_calls.contains(source.origin)) {
+  if (consumes && (source.key != node_key::none || &source != for_adapter_) &&
+      !drops_.schedule().consuming_calls.contains(source.key)) {
     return refuse("consuming receiver with no ownership record", source.span);
   }
   auto args = ptr_vec<hir_expr>{};
@@ -376,7 +376,8 @@ auto core_lowerer::call(const core::call &source)
                              std::move(args));
   made->target = target.decl;
   made->target_signature = target.signature;
-  if (consumes && source.origin != nullptr) {
+  made->self_receiver = target.receiver != core::receiver_mode::none;
+  if (consumes && source.key != node_key::none) {
     // The callee owns its receiver, so the storage form moves it in.
     made->consumes_receiver = true;
     made->receiver_by_value = true;
@@ -590,6 +591,8 @@ auto core_lowerer::intrinsic_call(const core::call &source)
                                       std::move(args));
       made->target = source.target.decl;
       made->target_signature = source.target.signature;
+      made->self_receiver =
+          source.target.receiver != core::receiver_mode::none;
       return ptr<hir_expr>(std::move(made));
     }
     auto callee = hir::make<hir_local_ref>(source.span, k_unknown_type,

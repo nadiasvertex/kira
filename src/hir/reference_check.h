@@ -57,12 +57,12 @@ struct temporary {
 using drop_temporary_fn =
     std::function<void(const temporary &, ptr_vec<hir_node> &)>;
 
-/// The node of the statement or full expression that ends the temporary
-/// holding the value lowered from `origin` (`hir_node::origin`), as the
-/// ownership checker decided (`function_cfg::temporary_ends`); nothing when
-/// the checker made no such temporary.
+/// The key of the statement or full expression that ends the temporary
+/// holding the value lowered from the node keyed `value` (`hir_node::key`),
+/// as the ownership checker decided (`function_cfg::temporary_ends`);
+/// nothing when the checker made no such temporary.
 using temporary_end_fn =
-    std::function<std::optional<const void *>(const void *origin)>;
+    std::function<std::optional<node_key>(node_key value)>;
 
 /// Makes every implicit reference conversion in `function` explicit, the
 /// ones `find_implicit_references` reports: a projection through a

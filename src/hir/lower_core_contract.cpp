@@ -49,7 +49,7 @@ auto core_lowerer::exit_block(const core::node *node) -> const core::block * {
     return nullptr;
   }
   const auto &exit = static_cast<const core::block &>(*node);
-  if (exit.origin != nullptr || exit.result != nullptr ||
+  if (exit.key != node_key::none || exit.result != nullptr ||
       exit.statements.size() < 2 ||
       exit.statements.back()->kind != core::node_kind::return_stmt) {
     return nullptr;
@@ -114,11 +114,11 @@ auto core_lowerer::exit_into(const core::block &exit, ptr_vec<hir_node> &out,
         }
       }
     }
-    if (leave.origin == nullptr) {
+    if (leave.key == node_key::none) {
       return {};
     }
     auto dropped =
-        drops_.emit_jump_drops(leave.origin, jump_exit::function, leave.span,
+        drops_.emit_jump_drops(leave.key, jump_exit::function, leave.span,
                                out);
     if (!dropped.has_value()) {
       return refuse_drop(dropped.error());
@@ -141,8 +141,8 @@ auto core_lowerer::exit_into(const core::block &exit, ptr_vec<hir_node> &out,
     out.push_back(hir::make<hir_return>(leave.span, nullptr));
     return {};
   }
-  const auto scheduled = leave.origin != nullptr
-                             ? drops_.schedule().exits.find(leave.origin)
+  const auto scheduled = leave.key != node_key::none
+                             ? drops_.schedule().exits.find(leave.key)
                              : drops_.schedule().exits.end();
   const auto has_drops = scheduled != drops_.schedule().exits.end() &&
                          !scheduled->second.empty();
@@ -163,7 +163,7 @@ auto core_lowerer::exit_into(const core::block &exit, ptr_vec<hir_node> &out,
     }
     value = hir::make<hir_local_ref>(source_span::dummy(), value_type, temp,
                                      temp_name);
-  } else if (leave.origin != nullptr) {
+  } else if (leave.key != node_key::none) {
     if (auto dropped = exit_drops(); !dropped) {
       return dropped;
     }
@@ -250,8 +250,8 @@ auto core_lowerer::tail_contracts(const core::block &source)
   }
   if (const auto *exit = exit_block(source.statements.back().get());
       exit != nullptr &&
-      static_cast<const core::jump &>(*exit->statements.back()).origin ==
-          nullptr &&
+      static_cast<const core::jump &>(*exit->statements.back()).key ==
+          node_key::none &&
       exit->statements.front()->kind == core::node_kind::let) {
     tail_exit_ = exit;
     return count - 1;
@@ -272,7 +272,7 @@ auto core_lowerer::invariant_block(const core::expr &value)
     return nullptr;
   }
   const auto &checked = static_cast<const core::block &>(value);
-  if (checked.origin != nullptr || checked.result != nullptr ||
+  if (checked.key != node_key::none || checked.result != nullptr ||
       checked.statements.empty() ||
       checked.statements.back()->kind != core::node_kind::contract_check ||
       static_cast<const core::contract_check &>(*checked.statements.back())

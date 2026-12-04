@@ -72,16 +72,16 @@ auto core_lowerer::lambda(const core::lambda &source)
     const auto symbol = declare(param.symbol, param.name);
     params.push_back(hir_param{
         .symbol = symbol, .name = param.name, .type = hir_type(param.type)});
-    if (param.origin != nullptr) {
-      own(param.origin, symbol);
-      drops_.declare_flags(param.origin, source.span, prelude);
+    if (param.key != node_key::none) {
+      own(param.key, symbol);
+      drops_.declare_flags(param.key, source.span, prelude);
     }
   }
   auto body = [&]() -> core_result<ptr<hir_block>> {
     // A destructuring parameter's bindings come first, in the parameters'
     // scope: each is a pattern `let` of the parameter holding the rest.
     const auto *rest = source.body.get();
-    while (rest->origin == nullptr && rest->statements.empty() &&
+    while (rest->key == node_key::none && rest->statements.empty() &&
            rest->result != nullptr &&
            rest->result->kind == core::node_kind::match_expr &&
            static_cast<const core::match_expr &>(*rest->result).form ==
@@ -95,7 +95,7 @@ auto core_lowerer::lambda(const core::lambda &source)
     }
     const auto &written = *rest;
     // `=> value`: the body returns the value.
-    if (written.origin == nullptr && written.statements.empty() &&
+    if (written.key == node_key::none && written.statements.empty() &&
         written.result != nullptr) {
       auto value = expr(*written.result);
       if (!value.has_value()) {
@@ -176,8 +176,8 @@ auto core_lowerer::drop_glue(const core::lambda &source,
                              const hir_lambda &closure)
     -> core_result<ptr<hir_lambda>> {
   const auto owned =
-      drops_.schedule().owned_captures.find(source.closure_origin);
-  if (source.closure_origin == nullptr ||
+      drops_.schedule().owned_captures.find(source.closure_key);
+  if (source.closure_key == node_key::none ||
       owned == drops_.schedule().owned_captures.end()) {
     return ptr<hir_lambda>{};
   }

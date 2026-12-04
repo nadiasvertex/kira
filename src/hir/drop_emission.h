@@ -16,9 +16,9 @@
 /// The HIR drops a function's drop schedule (`drop_schedule.h`) asks for:
 /// the calls that drop one value, the drops at a scope's end and before a
 /// jump, an assignment's drop of the value it overwrites, and the drop flags
-/// that guard drops of values moved on some paths only. Both HIR lowerings
-/// call it, the AST-reading `lowerer` (`lower.cpp`) and the one from the
-/// core (`lower_core.h`); each says how to mint a symbol and find a local.
+/// that guard drops of values moved on some paths only. HIR lowering from the
+/// core (`lower_core_lowerer.h`) calls it and says how to mint a symbol and
+/// find a local.
 namespace cinder::hir {
 
 /// Whether control never leaves `node` normally: a jump, or a block, `if`
@@ -55,7 +55,7 @@ public:
     std::function<symbol_id()> mint;
     /// The innermost local in scope that `node` (a `pending_drop::node`)
     /// declares whole.
-    std::function<std::optional<symbol_id>(const void *node)> whole_local;
+    std::function<std::optional<symbol_id>(node_key node)> whole_local;
     /// The symbol a call names the function `name` by.
     std::function<symbol_id(std::string_view name)> function_symbol;
   };
@@ -77,7 +77,7 @@ public:
                                bool value, source_span span,
                                ptr_vec<hir_node> &out) -> outcome<void>;
   /// Declares, set, the drop flags of the binding `node` makes.
-  auto declare_flags(const void *node, source_span span,
+  auto declare_flags(node_key node, source_span span,
                      ptr_vec<hir_node> &out) -> void;
   /// `body` under one `if flag` per flag, the last innermost.
   [[nodiscard]] auto guarded(const std::vector<std::size_t> &flags,
@@ -85,7 +85,7 @@ public:
       -> outcome<ptr_vec<hir_node>>;
   /// `lowered`, the value of the expression `key`, as `{flag = false;
   /// value}` for each flag that a move by `key` clears; unchanged when none.
-  [[nodiscard]] auto clear_moved(const void *key, ptr<hir_expr> lowered)
+  [[nodiscard]] auto clear_moved(node_key key, ptr<hir_expr> lowered)
       -> outcome<ptr<hir_expr>>;
 
   // ---- drops ---------------------------------------------------------------
@@ -100,34 +100,35 @@ public:
   [[nodiscard]] auto emit_one_drop(const pending_drop &drop,
                                    ptr_vec<hir_node> &stmts) -> outcome<void>;
   /// Appends the drops `schedule().exits[key]` lists.
-  [[nodiscard]] auto emit_scope_exit_drops(const void *key,
+  [[nodiscard]] auto emit_scope_exit_drops(node_key key,
                                            ptr_vec<hir_node> &stmts)
       -> outcome<void>;
   /// `emit_scope_exit_drops` for a scope whose last statement is its value:
   /// the value goes to a temporary first, the drops run, and the temporary
   /// is the tail again.
-  [[nodiscard]] auto emit_tail_scope_exit_drops(const void *key,
+  [[nodiscard]] auto emit_tail_scope_exit_drops(node_key key,
                                                 ptr_vec<hir_node> &stmts)
       -> outcome<void>;
   /// Before a jump keyed by `key` that leaves the function or loop
   /// (`kind`): the placeholder `make_references_explicit` fills with the
   /// temporaries the jump leaves, then the scheduled drops.
-  [[nodiscard]] auto emit_jump_drops(const void *key, jump_exit kind,
+  [[nodiscard]] auto emit_jump_drops(node_key key, jump_exit kind,
                                      source_span span, ptr_vec<hir_node> &stmts)
       -> outcome<void>;
   /// Appends `target op= value` for the assignment `key`: when the schedule
   /// says to, the new value goes to a temporary and the old one drops
   /// first, and afterwards the target's drop flags are set again.
-  [[nodiscard]] auto assignment(const void *key, ast::assign_op op,
+  [[nodiscard]] auto assignment(node_key key, ast::assign_op op,
                                 ptr<hir_expr> target, ptr<hir_expr> value,
                                 source_span span, ptr_vec<hir_node> &stmts)
       -> outcome<void>;
   /// The drops of a temporary `make_references_explicit` made.
   [[nodiscard]] auto drop_temporary(const temporary &temp,
                                     ptr_vec<hir_node> &out) -> outcome<void>;
-  /// Where the temporary holding the value of the expression `origin` ends.
-  [[nodiscard]] auto temporary_end(const void *origin) const
-      -> std::optional<const void *>;
+  /// Where the temporary holding the value of the expression keyed `value`
+  /// ends.
+  [[nodiscard]] auto temporary_end(node_key value) const
+      -> std::optional<node_key>;
 
 private:
   [[nodiscard]] auto build_array_drop(const place_fn &make_receiver,

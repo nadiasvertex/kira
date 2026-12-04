@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <format>
 #include <string>
 #include <utility>
@@ -5,6 +6,7 @@
 
 #include "src/core/adapter_builder.h"
 #include "src/parser/ast_traversal.h"
+#include "src/semantic/binding_walk.h"
 
 /// Patterns and the forms that elaborate to `match`: `match`, `if let`,
 /// `while let`, `let ... else`, a destructuring `let`, `or else` and `?`.
@@ -111,7 +113,7 @@ auto body_builder::binding_of(const std::string &name, const void *key,
   made.type = type;
   made.path = copy_path(path);
   made.span = span;
-  made.origin = key;
+  made.key = key_of(key);
   // Rule A2 decides: a part that could not be moved out of the subject is
   // the part itself; otherwise the binding copies or moves it.
   auto access = context.subject_access;
@@ -185,9 +187,13 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
     return settle(found->second, part.span);
   };
   auto test = any_test(type, pattern.span);
-  test.origin = &pattern;
+  test.key = key_of(&pattern);
+  const auto *written = ast::as<const ast::pattern>(&pattern);
+  test.disjoint =
+      written == nullptr || semantic::pattern_bindings_are_disjoint(*written);
   switch (pattern.kind) {
   case ast::node_kind::wildcard_pattern:
+    test.leaves = pattern_test::unbound::whole;
     return test;
   case ast::node_kind::binding_pattern: {
     const auto &binding = ast::cast<const ast::binding_pattern>(pattern);
@@ -322,6 +328,14 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
                   pattern.span);
     }
     test.kind = pattern_test::form::record;
+    if (std::ranges::any_of(record.fields, &ast::field_pattern::is_rest)) {
+      test.leaves = pattern_test::unbound::unnamed_fields;
+      for (const auto &field : record.fields) {
+        if (!field.is_rest) {
+          test.named_fields.push_back(field.name);
+        }
+      }
+    }
     for (const auto &field : record.fields) {
       if (field.is_rest || field.name.empty()) {
         continue;
@@ -443,11 +457,14 @@ auto body_builder::subject_of(const ast::expr &subject,
 auto body_builder::arm_of(std::vector<pattern_alternative> alternatives,
                           const ast::expr *guard,
                           const std::function<result<ptr<block>>()> &body,
-                          source_span span, const void *origin)
+                          source_span span, const ast::node *pattern)
     -> result<match_arm> {
   auto arm = match_arm{};
   arm.span = span;
-  arm.origin = origin;
+  arm.key = key_of(pattern);
+  if (const auto *written = ast::as<const ast::pattern>(pattern)) {
+    arm.disjoint = semantic::pattern_bindings_are_disjoint(*written);
+  }
   push_scope();
   if (!alternatives.empty()) {
     bind_all(alternatives.front().bindings);
@@ -575,7 +592,7 @@ auto body_builder::match_of(const ast::expr &subject,
   const auto subject_type = subject_place.type();
   auto made = make_node<match_expr>(span, type);
   made->subject = std::move(subject_place);
-  made->subject_origin = &subject;
+  made->subject_key = key_of(&subject);
   made->subject_derefs = context.subject_derefs;
   for (const auto &arm_ast : arms) {
     if (arm_ast.has_error || arm_ast.pattern == nullptr) {
@@ -594,7 +611,7 @@ auto body_builder::match_of(const ast::expr &subject,
                           // The arm's scope is keyed as if its value were
                           // its one statement.
                           auto body = make_node<block>(arm_ast.span, type);
-                          body->origin = &arm_ast.body_stmts;
+                          body->key = key_of(&arm_ast.body_stmts);
                           if (checked_.types.is_unit(type)) {
                             CORE_TRY(value, value_of(*arm_ast.body_expr));
                             body->statements.push_back(
@@ -629,7 +646,7 @@ auto body_builder::if_let_of(const std::vector<ast::if_branch> &branches,
   auto made = make_node<match_expr>(span, type);
   made->subject = std::move(subject_place);
   made->form = match_form::if_let;
-  made->subject_origin = branch.let_expr.get();
+  made->subject_key = key_of(branch.let_expr.get());
   made->subject_derefs = context.subject_derefs;
   CORE_TRY(alternatives,
            alternatives_of(*branch.let_pattern, subject_type, context, branch.span));
@@ -667,7 +684,7 @@ auto body_builder::while_let_of(const ast::while_stmt &loop)
   auto matched = make_node<match_expr>(loop.span, unit);
   matched->subject = std::move(subject_place);
   matched->form = match_form::while_let;
-  matched->subject_origin = loop.let_expr.get();
+  matched->subject_key = key_of(loop.let_expr.get());
   matched->subject_derefs = context.subject_derefs;
   CORE_TRY(alternatives,
            alternatives_of(*loop.let_pattern, subject_type, context, loop.span));
@@ -699,7 +716,7 @@ auto body_builder::let_pattern_of(const ast::let_stmt &let_ast,
   auto made = make_node<match_expr>(let_ast.span, block_type);
   made->subject = std::move(subject_place);
   made->form = match_form::let_pattern;
-  made->subject_origin = let_ast.initializer.get();
+  made->subject_key = key_of(let_ast.initializer.get());
   made->subject_derefs = context.subject_derefs;
   CORE_TRY(alternatives,
            alternatives_of(*let_ast.pattern, subject_type, context, let_ast.span));
@@ -772,7 +789,7 @@ auto body_builder::or_else_of(const ast::or_else_expr &or_else)
   auto made = make_node<match_expr>(or_else.span, type);
   made->subject = std::move(subject_place);
   made->form = match_form::or_else;
-  made->subject_origin = or_else.operand.get();
+  made->subject_key = key_of(or_else.operand.get());
   made->subject_derefs = context.subject_derefs;
 
   auto step = step_of(projection::step::variant_payload, payload.front());
@@ -842,7 +859,7 @@ auto body_builder::try_of(const ast::try_expr &try_expr) -> result<ptr<expr>> {
   auto made = make_node<match_expr>(try_expr.span, type);
   made->subject = std::move(subject_place);
   made->form = match_form::try_operator;
-  made->subject_origin = try_expr.operand.get();
+  made->subject_key = key_of(try_expr.operand.get());
   made->subject_derefs = context.subject_derefs;
 
   // `@ok(v)` / `@some(v)` => v

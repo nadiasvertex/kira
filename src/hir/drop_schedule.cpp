@@ -58,14 +58,14 @@ public:
     for (const auto &block : cfg.blocks) {
       for (const auto &e : block.events) {
         const auto *a = std::get_if<semantic::ownership::access_event>(&e);
-        if (moves_whole(a) && a->node == nullptr) {
+        if (moves_whole(a) && a->node == node_key::none) {
           unclearable.insert(a->local);
         }
       }
     }
     const auto want = [&](local_id local) -> void {
       if (!unclearable.contains(local) &&
-          cfg.locals[root_of(cfg, local)].node != nullptr) {
+          cfg.locals[root_of(cfg, local)].node != node_key::none) {
         wanted_.insert(local);
       }
     };
@@ -222,7 +222,7 @@ auto compute_drop_schedule(
     plan.assign(schedule);
 
     for (const auto &local : cfg.locals) {
-      if (local.whole && local.node != nullptr) {
+      if (local.whole && local.node != node_key::none) {
         schedule.owned_bindings.insert(local.node);
       }
     }

@@ -8,10 +8,14 @@
 #include <vector>
 
 #include "src/hir/ids.h"
-#include "src/parser/ast.h"
+#include "src/parser/op_kinds.h"
 #include "src/parser/source_location.h"
 #include "src/parser/token.h"
 #include "src/semantic/type_table.h"
+
+namespace cinder::ast {
+struct func_decl;
+} // namespace cinder::ast
 
 namespace cinder::hir {
 
@@ -121,12 +125,12 @@ struct hir_node {
   /// makes are dropped after the last of them
   /// (`make_references_explicit`).
   bool continues_statement = false;
-  /// The AST node lowering produced this node from: the outermost
-  /// `ast::expr` for an expression, the `ast::node` for a statement's first
-  /// node. Null for a node lowering synthesized. The ownership checker's
-  /// records are keyed by AST node, and this is how passes over HIR find
-  /// them (`make_references_explicit`).
-  const void *origin = nullptr;
+  /// The key of the core node lowering produced this node from
+  /// (`core::node::key`): the outermost expression for an expression, a
+  /// statement's for its first node. `none` for a node lowering synthesized.
+  /// The ownership checker's records are keyed by it, and this is how passes
+  /// over HIR find them (`make_references_explicit`).
+  semantic::node_key key = semantic::node_key::none;
 
   explicit hir_node(hir_node_kind k, source_span s, type_id t = k_unknown_type)
       : kind(k), span(s), type(t) {}
@@ -333,6 +337,9 @@ struct hir_call : hir_expr {
   /// `make_references_explicit` reads the parameter types from to make an
   /// argument's borrow or deref explicit.
   type_id target_signature = k_unknown_type;
+  /// With `target`: the callee's first parameter is its `self` receiver
+  /// (`core::callee::receiver`).
+  bool self_receiver = false;
   /// The callee takes ownership of the value its `self` receiver refers to
   /// (`into_iterator`'s `into_iter`, the one consuming `self`), though it
   /// receives it by reference like every `self`: a receiver stored in a

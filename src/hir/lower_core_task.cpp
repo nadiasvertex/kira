@@ -120,7 +120,7 @@ auto may_suspend(const core::node &node) -> bool {
   case k::break_stmt:
   case k::continue_stmt:
     // A jump the elaboration made up (a loop's exit) is no source jump.
-    return node.origin != nullptr;
+    return node.key != node_key::none;
   case k::lambda:
     return false;
   case k::literal:
@@ -243,7 +243,7 @@ auto may_suspend(const core::node &node) -> bool {
 
 } // namespace
 
-auto core_lowerer::cancel_check(const void *key, source_span span,
+auto core_lowerer::cancel_check(node_key key, source_span span,
                                 ptr_vec<hir_expr> awaited,
                                 ptr_vec<hir_node> drops)
     -> core_result<ptr<hir_node>> {
@@ -361,7 +361,7 @@ namespace {
 } // namespace
 
 auto core_lowerer::task_wait_into(ptr_vec<hir_node> &stmts, ptr<hir_expr> task,
-                                  const void *key, source_span span, bool all,
+                                  node_key key, source_span span, bool all,
                                   ptr_vec<hir_expr> awaited)
     -> core_result<void> {
   stmts.push_back(hir::make<hir_yield>(span, std::move(task),
@@ -391,7 +391,7 @@ auto core_lowerer::read_then_drop_tasks(ptr_vec<hir_node> &stmts,
   return hir::make<hir_local_ref>(span, type, result, "<await result>");
 }
 
-auto core_lowerer::task_read(const void *key, source_span span,
+auto core_lowerer::task_read(node_key key, source_span span,
                              source_span task_span, type_id type,
                              type_id task_type, ptr<hir_expr> task,
                              bool consumes) -> core_result<ptr<hir_expr>> {
@@ -530,20 +530,20 @@ auto core_lowerer::await_value(const core::await_expr &source)
       return made;
     }
     return spawn_and_wait(std::move(*made), hir_type(sender.type),
-                          static_cast<std::size_t>(where), type, source.origin,
+                          static_cast<std::size_t>(where), type, source.key,
                           source.span);
   }
   auto lowered = expr(task);
   if (!lowered.has_value()) {
     return lowered;
   }
-  return task_read(source.origin, source.span, task.span, type,
+  return task_read(source.key, source.span, task.span, type,
                    hir_type(task.type), std::move(*lowered), /*consumes=*/true);
 }
 
 auto core_lowerer::spawn_and_wait(ptr<hir_expr> made, type_id task_type,
                                   std::size_t pool, type_id type,
-                                  const void *wait_key, source_span span)
+                                  node_key wait_key, source_span span)
     -> core_result<ptr<hir_expr>> {
   const auto in_task = in_task_body_;
   auto local_setup = ptr_vec<hir_node>{};
@@ -661,7 +661,7 @@ auto core_lowerer::await_group(const core::call &source)
     }
     if (auto waited = task_wait_into(
             setup, hir::make<hir_local_ref>(span, group_type, group, group_name),
-            source.origin, span, /*all=*/is_par, std::move(held));
+            source.key, span, /*all=*/is_par, std::move(held));
         !waited.has_value()) {
       return std::unexpected(waited.error());
     }
@@ -760,7 +760,7 @@ auto core_lowerer::explicit_references(hir_function &made)
           temporary_drop = refuse_drop(dropped.error()).error();
         }
       },
-      [this](const void *origin) -> std::optional<const void *> {
+      [this](node_key origin) -> std::optional<node_key> {
         return drops_.temporary_end(origin);
       });
   if (temporary_drop.has_value()) {
@@ -770,7 +770,7 @@ auto core_lowerer::explicit_references(hir_function &made)
 }
 
 auto core_lowerer::task_function(
-    const void *key, const void *start_key, std::string name,
+    node_key key, node_key start_key, std::string name,
     const std::function<core_result<ptr<hir_block>>()> &lower_body,
     type_id declared, type_id task_type, source_span span,
     const std::vector<hir_param> &outer, ptr_vec<hir_expr> carried)
@@ -926,8 +926,8 @@ auto core_lowerer::task_block(const core::call &source)
     return refuse("task_block without its body", source.span);
   }
   const auto &body = static_cast<const core::lambda &>(*source.args.front());
-  const auto *key = body.origin;
-  if (key == nullptr || body.body == nullptr) {
+  const auto key = body.key;
+  if (key == node_key::none || body.body == nullptr) {
     return refuse("task_block without its block", source.span);
   }
   // Inside the body a capture is the outer local itself.
@@ -951,7 +951,7 @@ auto core_lowerer::task_block(const core::call &source)
                               .type = hir_type(root.type)});
   }
   const auto declared = hir_type(body.return_type);
-  if (body.task_start == nullptr) {
+  if (body.task_start == node_key::none) {
     return refuse("task_block without its start key", source.span);
   }
   return task_function(
@@ -964,7 +964,7 @@ auto core_lowerer::task_block(const core::call &source)
 auto core_lowerer::on_task(const core::call &source)
     -> core_result<ptr<hir_expr>> {
   const auto span = source.span;
-  if (source.args.size() != 1 || source.origin == nullptr) {
+  if (source.args.size() != 1 || source.key == node_key::none) {
     return refuse("on with no task", span);
   }
   const auto where = source.target.name == "on_io"
@@ -987,8 +987,8 @@ auto core_lowerer::on_task(const core::call &source)
   const auto held = mint();
   names_.insert_or_assign(held, "<on task>");
   // The drop schedule names the wrapper by the `on(...)`'s context.
-  const auto *key = source.context_origin;
-  if (key == nullptr) {
+  const auto key = source.context_key;
+  if (key == node_key::none) {
     return refuse("on with no context key", span);
   }
   auto carried = ptr_vec<hir_expr>{};
@@ -1151,7 +1151,7 @@ auto core_lowerer::crew_into(const core::block &source, type_id type,
       }
     }
     auto cancel =
-        cancel_check(source.origin, span, std::move(held), std::move(drops));
+        cancel_check(source.key, span, std::move(held), std::move(drops));
     if (!cancel.has_value()) {
       return std::unexpected(cancel.error());
     }
@@ -1256,7 +1256,7 @@ auto core_lowerer::crew_errors(const core::call &source)
         hir::make<hir_let>(span, crew_symbol, crew_name, std::move(*crew_value)));
   }
   if (in_task) {
-    if (auto waited = task_wait_into(prologue, crew_ref(), source.origin, span,
+    if (auto waited = task_wait_into(prologue, crew_ref(), source.key, span,
                                      /*all=*/false, {});
         !waited.has_value()) {
       return std::unexpected(waited.error());
@@ -1276,6 +1276,7 @@ auto core_lowerer::crew_errors(const core::call &source)
                                     std::move(args));
     made->target = target.decl;
     made->target_signature = target.signature;
+    made->self_receiver = target.receiver != core::receiver_mode::none;
     return made;
   };
   const auto local = [&](symbol_id symbol, type_id local_type,
@@ -1400,7 +1401,7 @@ auto core_lowerer::task_yield(const core::call &source)
     return refuse_feature("await where it cannot go ahead of its statement",
                           k_conditional_await_message, span);
   }
-  if (auto waited = task_wait_into(*hoist_, nullptr, source.origin, span,
+  if (auto waited = task_wait_into(*hoist_, nullptr, source.key, span,
                                    /*all=*/false, {});
       !waited.has_value()) {
     return std::unexpected(waited.error());
@@ -1440,7 +1441,7 @@ auto core_lowerer::task_intrinsic(const core::call &source)
       while (facts_.types().entry(task_type).kind == type_kind::ref_kind) {
         task_type = facts_.types().entry(task_type).result;
       }
-      return task_read(source.origin, source.span, source.args.front()->span,
+      return task_read(source.key, source.span, source.args.front()->span,
                        type, task_type, std::move(*object),
                        /*consumes=*/false);
     }

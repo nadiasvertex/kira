@@ -124,8 +124,8 @@ auto core_lowerer::function(const core::function &source)
     }
     params.push_back(
         hir_param{.symbol = symbol, .name = param.name, .type = type});
-    own(param.origin, symbol);
-    drops_.declare_flags(param.origin, param.span, prelude);
+    own(param.key, symbol);
+    drops_.declare_flags(param.key, param.span, prelude);
   }
   // What the caller sees (the generator or the task), and what the body
   // returns. A generator's body has no value: a trailing `if` or `match`
@@ -148,8 +148,8 @@ auto core_lowerer::function(const core::function &source)
   auto &stmts = (*body)->stmts;
   // A coroutine dropped before its body first runs returns at once: the
   // check follows the parameters' flags and the preconditions.
-  if ((is_generator || is_task) && source.body->origin != nullptr) {
-    if (source.start == nullptr) {
+  if ((is_generator || is_task) && source.body->key != node_key::none) {
+    if (source.start == node_key::none) {
       pop_scope();
       return refuse("coroutine with no start key", source.span);
     }
@@ -190,8 +190,8 @@ auto core_lowerer::function(const core::function &source)
                              !facts_.types().is_unit(body_type);
     auto dropped =
         value_typed
-            ? drops_.emit_tail_scope_exit_drops(source.decl, stmts)
-            : drops_.emit_scope_exit_drops(source.decl, stmts);
+            ? drops_.emit_tail_scope_exit_drops(source.key, stmts)
+            : drops_.emit_scope_exit_drops(source.key, stmts);
     if (!dropped.has_value()) {
       pop_scope();
       return refuse_drop(dropped.error());

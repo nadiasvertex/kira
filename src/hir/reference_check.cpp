@@ -322,7 +322,7 @@ private:
     /// The AST node of the statement or full expression the frame is, which
     /// the ownership checker names as a temporary's end. Null for a frame
     /// with no source construct.
-    const void *origin = nullptr;
+    node_key key = node_key::none;
     /// A frame whose temporaries are never dropped: the receiver a call
     /// consumes.
     bool discard = false;
@@ -378,13 +378,13 @@ private:
   /// record and ends with the innermost frame.
   [[nodiscard]] auto end_frame(const hir_expr &value) const -> std::size_t {
     const auto innermost = frames_.size() - 1;
-    if (frames_.back().discard || value.origin == nullptr ||
+    if (frames_.back().discard || value.key == node_key::none ||
         end_of_ == nullptr) {
       return innermost;
     }
-    if (const auto end = end_of_(value.origin); end.has_value()) {
+    if (const auto end = end_of_(value.key); end.has_value()) {
       for (auto i = frames_.size(); i > 0; --i) {
-        if (frames_[i - 1].origin == *end) {
+        if (frames_[i - 1].key == *end) {
           return i - 1;
         }
       }
@@ -631,7 +631,7 @@ private:
     }
     frames_.push_back(frame{.temps = {},
                             .flag_all = false,
-                            .origin = slot->origin,
+                            .key = slot->key,
                             .discard = false});
     visit(*slot);
     close_into(slot);
@@ -679,7 +679,7 @@ private:
       }
       frames_.push_back(frame{.temps = {},
                               .flag_all = false,
-                              .origin = stmts[i]->origin,
+                              .key = stmts[i]->key,
                               .discard = false});
       auto value_tail = false;
       auto after = std::vector<ptr_vec<hir_node>>(end - i);
@@ -922,13 +922,8 @@ private:
       out.assign(signature.args.begin(), signature.args.end());
       // A `self` taken by value is still passed by reference (`hir_call::
       // consumes_receiver`), unless it is `copy`.
-      const auto *first =
-          call.target->params.empty()
-              ? nullptr
-              : dynamic_cast<const ast::binding_pattern *>(
-                    call.target->params.front().pattern.get());
-      if (!out.empty() && first != nullptr && first->name == "self" &&
-          !is_ref(out.front()) && !types_.is_copy(out.front())) {
+      if (!out.empty() && call.self_receiver && !is_ref(out.front()) &&
+          !types_.is_copy(out.front())) {
         out.front() =
             const_cast<semantic::type_table &>(types_).ref_to(out.front(), false);
       }
@@ -1036,7 +1031,7 @@ private:
       frames_.push_back(
           frame{.temps = {},
                 .flag_all = false,
-                .origin = value != nullptr ? value->origin : nullptr,
+                .key = value != nullptr ? value->key : node_key::none,
                 .discard = false});
       if (value != nullptr) {
         visit(*value);
@@ -1084,8 +1079,8 @@ private:
     }
     case hir_node_kind::hir_while_let: {
       auto &loop = dynamic_cast<hir_while_let &>(node);
-      const auto *subject_origin =
-          loop.subject != nullptr ? loop.subject->origin : nullptr;
+      const auto subject_key =
+          loop.subject != nullptr ? loop.subject->key : node_key::none;
       match_through(node, loop.subject, loop.subject_symbol);
       // The subject's temporaries last one iteration: they are dropped
       // after the body, when the pattern fails, and by a jump out of the
@@ -1093,7 +1088,7 @@ private:
       loop_bases_.push_back(frames_.size());
       frames_.push_back(frame{.temps = {},
                               .flag_all = true,
-                              .origin = subject_origin,
+                              .key = subject_key,
                               .discard = false});
       if (loop.subject != nullptr) {
         visit(*loop.subject);
@@ -1210,7 +1205,7 @@ private:
             // not dropped here.
             frames_.push_back(frame{.temps = {},
                                     .flag_all = false,
-                                    .origin = nullptr,
+                                    .key = node_key::none,
                                     .discard = true});
             coerce(call.args[i], params[i]);
             frames_.pop_back();

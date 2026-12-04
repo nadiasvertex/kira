@@ -225,7 +225,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
     -> result<ptr<expr>> {
   push_scope();
   auto made = make_node<block>(span, unit_type());
-  made->origin = handle_key;
+  made->key = key_of(handle_key);
   auto built = [&]() -> result<void> {
     // A range: `let start; let end; let mut i = start; while i < end`.
     if (iterable.kind == ast::node_kind::binary_expr) {
@@ -254,7 +254,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
         made->statements.push_back(std::move(start_let));
         made->statements.push_back(std::move(end_let));
         made->statements.push_back(std::move(index_let));
-        loop->origin = loop_key;
+        loop->key = key_of(loop_key);
         made->statements.push_back(std::move(loop));
         return {};
       }
@@ -295,7 +295,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
       auto matched = make_node<match_expr>(span, unit_type());
       matched->subject = std::move(subject);
       matched->form = match_form::for_option;
-      matched->subject_origin = &iterable;
+      matched->subject_key = key_of(&iterable);
       matched->arms.push_back(std::move(arm));
       matched->arms.push_back(
           fallback_arm(iterable_type, make_node<block>(span, unit_type()), span));
@@ -310,7 +310,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
       CORE_TRY(handle, value_of(iterable));
       auto handle_let =
           let_of("<for iterator>", iterable_type, true, std::move(handle), span);
-      handle_let->binding_origin = handle_key;
+      handle_let->binding_key = key_of(handle_key);
       // The checker never names `option[T]` for a loop over a generator,
       // so it may have no shape yet. The shape of an `option` is fixed by
       // the language: `some(T)`, then `none`.
@@ -334,7 +334,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
       CORE_TRY(loop, next_loop(std::move(next), entry.args[0], patterns, body,
                                span));
       made->statements.push_back(std::move(handle_let));
-      loop->origin = loop_key;
+      loop->key = key_of(loop_key);
       made->statements.push_back(std::move(loop));
       return {};
     }
@@ -370,7 +370,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
       const auto handle_type = handle->type;
       auto handle_let =
           let_of("<for iterator>", handle_type, true, std::move(handle), span);
-      handle_let->binding_origin = handle_key;
+      handle_let->binding_key = key_of(handle_key);
       CORE_TRY(next_target,
                callee_of(semantic::resolved_callee{
                              .decl = dispatch->decl,
@@ -391,7 +391,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
       CORE_TRY(loop, next_loop(std::move(next), element_type, patterns, body,
                                span, dispatch->copy_elements));
       made->statements.push_back(std::move(handle_let));
-      loop->origin = loop_key;
+      loop->key = key_of(loop_key);
       made->statements.push_back(std::move(loop));
       return {};
     }
@@ -448,7 +448,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
       loop->step->statements.push_back(std::move(advance));
       made->statements.push_back(std::move(container_let));
       made->statements.push_back(std::move(cursor_let));
-      loop->origin = loop_key;
+      loop->key = key_of(loop_key);
       made->statements.push_back(std::move(loop));
       return {};
     }
@@ -490,7 +490,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
                               std::move(loop_body_block), span);
     made->statements.push_back(std::move(container_let));
     made->statements.push_back(std::move(index_let));
-    loop->origin = loop_key;
+    loop->key = key_of(loop_key);
     made->statements.push_back(std::move(loop));
     return {};
   }();
@@ -515,7 +515,7 @@ auto body_builder::guarded_body(const ast::expr *guard,
   auto made = make_node<block>(span, unit_type());
   // The loop variable's scope, keyed apart from the body's own block: what
   // it binds drops here whether the guard keeps the element or skips it.
-  made->origin = guard;
+  made->key = key_of(guard);
   made->statements.push_back(expr_stmt_of(std::move(check), span));
   return made;
 }
@@ -644,7 +644,7 @@ auto body_builder::comprehension_of(const ast::for_expr &comprehension)
       const auto scoped_body = [&]() -> result<ptr<block>> {
         CORE_TRY(inner, clause_body(index + 1));
         auto scoped = make_node<block>(span, unit_type());
-        scoped->origin = &clause;
+        scoped->key = key_of(&clause);
         scoped->statements = std::move(inner->statements);
         return scoped;
       };

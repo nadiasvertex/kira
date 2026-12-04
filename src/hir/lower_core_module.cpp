@@ -103,6 +103,7 @@ auto static_value(const core::expr &value)
         std::move(*args));
     call->target = made.target.decl;
     call->target_signature = made.target.signature;
+    call->self_receiver = made.target.receiver != core::receiver_mode::none;
     return ptr<hir_expr>(std::move(call));
   }
   default:

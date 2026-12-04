@@ -10,7 +10,7 @@
 #include "src/core/facts.h"
 #include "src/hir/abi.h"
 #include "src/hir/ids.h"
-#include "src/parser/ast.h"
+#include "src/parser/op_kinds.h"
 #include "src/parser/source_location.h"
 #include "src/parser/token.h"
 #include "src/runtime/value_layout.h"

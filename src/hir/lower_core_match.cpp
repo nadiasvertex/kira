@@ -50,7 +50,7 @@ namespace {
 /// (`leftover_drops`).
 [[nodiscard]] auto leaves_parts(const core::pattern_test &test,
                                 const drop_schedule &schedule) -> bool {
-  if (test.origin != nullptr && schedule.leftover_drops.contains(test.origin)) {
+  if (test.key != node_key::none && schedule.leftover_drops.contains(test.key)) {
     return true;
   }
   for (const auto &part : test.parts) {
@@ -63,7 +63,7 @@ namespace {
 
 /// The arm an elaboration made up for "anything else".
 [[nodiscard]] auto is_fallback(const core::match_arm &arm) -> bool {
-  return arm.origin == nullptr && arm.alternatives.size() == 1 &&
+  return arm.key == node_key::none && arm.alternatives.size() == 1 &&
          arm.alternatives.front().test.kind == core::pattern_test::form::any &&
          arm.alternatives.front().bindings.empty() && arm.guard == nullptr;
 }
@@ -90,19 +90,19 @@ auto core_lowerer::subject_value(const core::match_expr &source)
     }
     made = std::move(deref->operand);
   }
-  if (source.subject_origin == nullptr) {
+  if (source.subject_key == node_key::none) {
     return made;
   }
-  // A temporary subject was read by `expr`, keyed by its own origin.
+  // A temporary subject was read by `expr`, keyed by its own key.
   const auto &root = source.subject.root;
   if (root.kind == core::place_root::origin::temporary &&
-      root.value != nullptr && root.value->origin == source.subject_origin) {
+      root.value != nullptr && root.value->key == source.subject_key) {
     return made;
   }
-  if ((*made)->origin == nullptr) {
-    (*made)->origin = source.subject_origin;
+  if ((*made)->key == node_key::none) {
+    (*made)->key = source.subject_key;
   }
-  auto cleared = drops_.clear_moved(source.subject_origin, std::move(*made));
+  auto cleared = drops_.clear_moved(source.subject_key, std::move(*made));
   if (!cleared.has_value()) {
     return refuse_drop(cleared.error());
   }
@@ -148,8 +148,8 @@ auto core_lowerer::pattern(const core::pattern_test &test,
   switch (test.kind) {
   case form::any:
     // `_` binds nothing, so nothing else would drop this part.
-    if (test.origin != nullptr &&
-        drops_.schedule().leftover_drops.contains(test.origin)) {
+    if (test.key != node_key::none &&
+        drops_.schedule().leftover_drops.contains(test.key)) {
       auto dropped = drops_.build_drop_calls(part, hir_type(test.subject_type),
                                              span, pending);
       if (!dropped.has_value()) {
@@ -255,7 +255,7 @@ auto core_lowerer::pattern(const core::pattern_test &test,
     auto fields = std::vector<hir_struct_pattern_field>{};
     for (std::size_t i = 0; i < lowered->size(); ++i) {
       // A shorthand `{x}` field has no pattern of its own.
-      if (test.parts[i].origin != nullptr) {
+      if (test.parts[i].key != node_key::none) {
         (*lowered)[i]->subject_type = hir_type(test.parts[i].subject_type);
       }
       fields.push_back(hir_struct_pattern_field{
@@ -263,8 +263,8 @@ auto core_lowerer::pattern(const core::pattern_test &test,
     }
     // `..` binds nothing, so the fields it skips would never be dropped.
     const auto struct_type = hir_type(test.subject_type);
-    if (test.origin != nullptr &&
-        drops_.schedule().leftover_drops.contains(test.origin)) {
+    if (test.key != node_key::none &&
+        drops_.schedule().leftover_drops.contains(test.key)) {
       if (const auto plan = facts_.drop_plans().find(struct_type);
           plan != facts_.drop_plans().end()) {
         for (const auto &[field_name, field_type] :
@@ -325,7 +325,7 @@ auto core_lowerer::pattern(const core::pattern_test &test,
   const auto &bindings = alternative.bindings;
   while (next_binding < bindings.size() && at_path(bindings[next_binding])) {
     const auto &binding = bindings[next_binding++];
-    if (binding.origin == nullptr) {
+    if (binding.key == node_key::none) {
       // A name the elaboration made up: the part itself.
       aliases_.insert_or_assign(binding.symbol, part);
       continue;
@@ -334,9 +334,9 @@ auto core_lowerer::pattern(const core::pattern_test &test,
     pending.push_back(
         hir::make<hir_let>(binding.span, symbol, binding.name, part()));
     if (own_bindings &&
-        drops_.schedule().owned_bindings.contains(binding.origin)) {
-      own(binding.origin, symbol);
-      drops_.declare_flags(binding.origin, binding.span, pending);
+        drops_.schedule().owned_bindings.contains(binding.key)) {
+      own(binding.key, symbol);
+      drops_.declare_flags(binding.key, binding.span, pending);
     }
   }
   return made;
@@ -378,14 +378,14 @@ auto core_lowerer::arm_into(const core::match_expr &source,
       auto pending = ptr_vec<hir_node>{};
       // The arm owns the whole subject: a `<subject>` local drops it with
       // the arm's scope.
-      if (arm.origin != nullptr &&
-          drops_.schedule().owning_subjects.contains(arm.origin)) {
+      if (arm.key != node_key::none &&
+          drops_.schedule().owning_subjects.contains(arm.key)) {
         const auto symbol = mint();
         names_.insert_or_assign(symbol, "<subject>");
         pending.push_back(
             hir::make<hir_let>(arm.span, symbol, "<subject>", subject()));
-        own(arm.origin, symbol);
-        drops_.declare_flags(arm.origin, arm.span, pending);
+        own(arm.key, symbol);
+        drops_.declare_flags(arm.key, arm.span, pending);
       }
       auto patterns = ptr_vec<hir_pattern>{};
       for (const auto &alternative : alternatives) {
@@ -560,9 +560,9 @@ auto core_lowerer::match(const core::match_expr &source, type_id type)
           return std::unexpected(made.error());
         }
         auto stmts = ptr_vec<hir_node>{};
-        if (leave.origin != nullptr) {
+        if (leave.key != node_key::none) {
           auto dropped = drops_.emit_jump_drops(
-              leave.origin, jump_exit::function, leave.span, stmts);
+              leave.key, jump_exit::function, leave.span, stmts);
           if (!dropped.has_value()) {
             return refuse_drop(dropped.error());
           }
@@ -629,9 +629,9 @@ auto core_lowerer::match(const core::match_expr &source, type_id type)
       body = std::move(*lowered);
     }
     // The subject was moved into the test and nothing bound it.
-    const auto *key = source.form == f::or_else ? source.origin
-                                                : source.arms.front().origin;
-    if (key != nullptr && drops_.schedule().unmatched_drops.contains(key)) {
+    const auto key = source.form == f::or_else ? source.key
+                                                : source.arms.front().key;
+    if (key != node_key::none && drops_.schedule().unmatched_drops.contains(key)) {
       auto drops = ptr_vec<hir_node>{};
       auto dropped = drops_.build_drop_calls(subject, stype, source.span, drops);
       if (!dropped.has_value()) {
@@ -670,13 +670,13 @@ auto core_lowerer::let_pattern_into(const core::match_expr &source,
   };
   // The bindings live in the enclosing block's scope.
   auto pending = ptr_vec<hir_node>{};
-  if (arm.origin != nullptr &&
-      drops_.schedule().owning_subjects.contains(arm.origin)) {
+  if (arm.key != node_key::none &&
+      drops_.schedule().owning_subjects.contains(arm.key)) {
     const auto whole = mint();
     names_.insert_or_assign(whole, "<subject>");
     pending.push_back(hir::make<hir_let>(span, whole, "<subject>", subject()));
-    own(arm.origin, whole);
-    drops_.declare_flags(arm.origin, span, pending);
+    own(arm.key, whole);
+    drops_.declare_flags(arm.key, span, pending);
   }
   auto made =
       alternative_pattern(arm.alternatives.front(), subject, true, pending);
@@ -690,8 +690,8 @@ auto core_lowerer::let_pattern_into(const core::match_expr &source,
     if (!otherwise.has_value()) {
       return std::unexpected(otherwise.error());
     }
-    if (arm.origin != nullptr &&
-        drops_.schedule().unmatched_drops.contains(arm.origin)) {
+    if (arm.key != node_key::none &&
+        drops_.schedule().unmatched_drops.contains(arm.key)) {
       auto drops = ptr_vec<hir_node>{};
       auto dropped = drops_.build_drop_calls(subject, stype, span, drops);
       if (!dropped.has_value()) {
@@ -724,16 +724,16 @@ auto core_lowerer::loop_body_into(const core::match_arm &arm,
   const auto plain = head.kind == core::pattern_test::form::any &&
                      bindings.size() == 1 &&
                      bindings.front().path.size() == prefix.size() &&
-                     bindings.front().origin != nullptr &&
-                     !drops_.schedule().leftover_drops.contains(head.origin);
+                     bindings.front().key != node_key::none &&
+                     !drops_.schedule().leftover_drops.contains(head.key);
   if (plain) {
     const auto &binding = bindings.front();
     const auto symbol = declare(binding.symbol, binding.name);
     out.push_back(hir::make<hir_let>(span, symbol, binding.name, element()));
     if (own_plain &&
-        drops_.schedule().owned_bindings.contains(binding.origin)) {
-      own(binding.origin, symbol);
-      drops_.declare_flags(binding.origin, span, out);
+        drops_.schedule().owned_bindings.contains(binding.key)) {
+      own(binding.key, symbol);
+      drops_.declare_flags(binding.key, span, out);
     }
   } else {
     // A destructuring head binds the element once, then reads the names
@@ -758,7 +758,7 @@ auto core_lowerer::loop_body_into(const core::match_arm &arm,
     }
   }
   // The body's own block, spliced; a guard wraps it in an `if`.
-  if (arm.body->origin != nullptr) {
+  if (arm.body->key != node_key::none) {
     auto body = block(*arm.body, k_unknown_type);
     if (!body.has_value()) {
       return std::unexpected(body.error());
@@ -884,7 +884,7 @@ auto core_lowerer::while_let_into(const core::match_expr &source,
     return refuse("while let with binding alternatives", span);
   }
   const auto drops_unmatched =
-      drops_.schedule().unmatched_drops.contains(arm.origin);
+      drops_.schedule().unmatched_drops.contains(arm.key);
   if (!drops_unmatched && hoisted.empty()) {
     out.push_back(hir::make<hir_while_let>(span, std::move(*value), symbol,
                                            std::move(arms[0].pattern),

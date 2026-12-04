@@ -40,9 +40,9 @@ auto body_builder::task_block_of(const void *key,
   auto made = make_node<core::lambda>(span, fn_type);
   made->return_type = declared;
   // The drop schedule names the task's captures and its drops by the block.
-  made->origin = key;
+  made->key = key_of(key);
   // The span's address is a key no other exit uses.
-  made->task_start = &static_cast<const ast::expr *>(key)->span;
+  made->task_start = key_of(&static_cast<const ast::expr *>(key)->span);
 
   push_scope();
   lambdas_.push_back(lambda_frame{.source = nullptr,
@@ -118,7 +118,7 @@ auto body_builder::on_task_of(const ast::on_expr &on, type_id declared,
   auto called = intrinsic_call(target == "io" ? "on_io" : "on_cpu", task_type,
                                std::move(args), {}, on.span);
   if (called->kind == node_kind::call) {
-    static_cast<call &>(*called).context_origin = &on.context_type;
+    static_cast<call &>(*called).context_key = key_of(&on.context_type);
   }
   return called;
 }
@@ -174,7 +174,7 @@ auto body_builder::crew_of(const void *key, const std::string &name,
   auto made = make_node<block>(span, type);
   // The crew statement or expression: the drop schedule's key for what a
   // task cancelled while it waits for the crew drops.
-  made->origin = key;
+  made->key = key_of(key);
   auto built = [&]() -> result<void> {
     auto bound = let_of(name, crew_type, false,
                         intrinsic_call("crew_new", crew_type, {}, {}, span),

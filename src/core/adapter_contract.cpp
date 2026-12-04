@@ -64,7 +64,7 @@ auto body_builder::return_of(ptr<expr> value, source_span span,
                              const void *origin) -> result<ptr<stmt>> {
   if (post_contracts_.empty() && open_crews_.empty()) {
     auto made = make_node<jump>(node_kind::return_stmt, span);
-    made->origin = origin;
+    made->key = key_of(origin);
     made->value = std::move(value);
     return ptr<stmt>(std::move(made));
   }
@@ -73,7 +73,7 @@ auto body_builder::return_of(ptr<expr> value, source_span span,
   auto exit = make_node<block>(span, unit_type());
   auto built = [&]() -> result<void> {
     auto leave = make_node<jump>(node_kind::return_stmt, span);
-    leave->origin = origin;
+    leave->key = key_of(origin);
     if (value != nullptr) {
       const auto type = value->type;
       auto bound = let_of("return", type, false, std::move(value), span);

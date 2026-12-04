@@ -176,6 +176,35 @@ def unrolled() -> int32:
         total = total + i
     return total
 
+def unrolled_match(x: option[int32]) -> int32:
+    var total: int32 = 0
+    static for i in 0..2:
+        match x:
+            @some(v) =>:
+                total = total + v + i
+            @none =>:
+                total = total + i
+    return total
+
+type two_lists = { a: list[int32], b: list[int32] }
+
+def pattern_facts(t: two_lists, o: option[int32]) -> int32:
+    var n: int32 = 0
+    match o:
+        @some(_) as whole =>:
+            n = 1
+        _ =>:
+            n = 0
+    let {a: x, ..} = t
+    return x.len() as int32 + n
+
+def capture_rules() -> int32:
+    let n: int32 = 5
+    let listed = [&n] () => n
+    let bare = [n] () => n
+    let implicit = () => n
+    return listed() + bare() + implicit()
+
 def pick[T]() -> int32:
     static if T.name() == "int8":
         return 1
@@ -682,7 +711,7 @@ auto test_generic_lambda(const session &s) -> void {
   // Each copy names the lambda it was copied from, and the second points
   // back at the use that made the first.
   expect(first.copy_of.has_value() && second.copy_of.has_value() &&
-             first.copy_of->generic != nullptr &&
+             first.copy_of->generic != core::node_key::none &&
              first.copy_of->generic == second.copy_of->generic,
          "twice_both: both copies name the written generic lambda");
   expect(first.copy_of->name == "twice" && second.copy_of->name == "twice",
@@ -728,6 +757,8 @@ struct tree_facts {
   std::size_t contract_checks = 0;
   std::vector<const core::lambda *> lambdas;
   std::vector<const core::call *> calls;
+  std::vector<const core::match_expr *> matches;
+  std::vector<const core::assign *> assigns;
 };
 
 auto collect(const core::expr *e, tree_facts &facts) -> void;
@@ -812,6 +843,7 @@ auto collect(const core::expr *e, tree_facts &facts) -> void {
   }
   case node_kind::match_expr: {
     const auto &m = static_cast<const core::match_expr &>(*e);
+    facts.matches.push_back(&m);
     collect(m.subject, facts);
     for (const auto &arm : m.arms) {
       collect(arm.guard.get(), facts);
@@ -837,6 +869,7 @@ auto collect(const core::stmt *s, tree_facts &facts) -> void {
     return;
   case node_kind::assign: {
     const auto &a = static_cast<const core::assign &>(*s);
+    facts.assigns.push_back(&a);
     collect(a.target, facts);
     collect(a.value.get(), facts);
     return;
@@ -917,7 +950,8 @@ auto test_compound_assign(const session &s) -> void {
   expect(assign != stmts.end(), "bump_at: an assignment");
   expect((*assign)->continues_statement,
          "bump_at: the assignment continues the subscript's `let`");
-  expect((*assign)->origin != nullptr, "bump_at: the assignment has an origin");
+  expect((*assign)->key != core::node_key::none,
+         "bump_at: the assignment has a key");
   const auto &held = *assign[-1];
   expect(held.kind == node_kind::let && !held.continues_statement,
          "bump_at: a `let` of the subscript starts the statement");
@@ -938,6 +972,46 @@ auto test_static_for(const session &s) -> void {
                                       "unrolled: `i` is a literal");
   expect(two.spelling == "2", "unrolled: the third iteration binds `i = 2`");
 
+  // Each iteration is a copy of one AST body with keys of its own: the
+  // iteration blocks, and the assignment each holds, have three keys.
+  const auto unrolled_facts = facts_of(f);
+  expect(unrolled_facts.assigns.size() == 3,
+         "unrolled: one assignment per iteration");
+  auto assign_keys = std::vector<core::node_key>{};
+  for (const auto *a : unrolled_facts.assigns) {
+    expect(a->key != core::node_key::none, "unrolled: the assignment has a key");
+    assign_keys.push_back(a->key);
+  }
+  std::ranges::sort(assign_keys);
+  expect(std::ranges::adjacent_find(assign_keys) == assign_keys.end(),
+         "unrolled: each iteration's assignment has a key of its own");
+
+  // A match in an unrolled body: its arm, test and binding keys are each
+  // copy's own (todo item 85).
+  const auto matched = facts_of(function_named(s, "unrolled_match"));
+  expect(matched.matches.size() == 2,
+         "unrolled_match: one match per iteration");
+  const auto &first = *matched.matches[0];
+  const auto &second = *matched.matches[1];
+  const auto &first_some = first.arms.at(0);
+  const auto &second_some = second.arms.at(0);
+  expect(first_some.key != core::node_key::none &&
+             second_some.key != core::node_key::none &&
+             first_some.key != second_some.key,
+         "unrolled_match: each copy's arm has a key of its own");
+  expect(first.arms.at(1).key != second.arms.at(1).key,
+         "unrolled_match: each copy's `@none` arm has a key of its own");
+  const auto &first_test = first_some.alternatives.at(0).test;
+  const auto &second_test = second_some.alternatives.at(0).test;
+  expect(first_test.key != core::node_key::none &&
+             first_test.key != second_test.key,
+         "unrolled_match: each copy's pattern test has a key of its own");
+  expect(first_some.alternatives.at(0).bindings.at(0).key !=
+             second_some.alternatives.at(0).bindings.at(0).key,
+         "unrolled_match: each copy's binding has a key of its own");
+  expect(first.subject_key != second.subject_key,
+         "unrolled_match: each copy's subject has a key of its own");
+
   const auto inline_facts = facts_of(function_named(s, "squares_static"));
   auto pushes = std::size_t{0};
   for (const auto *c : inline_facts.calls) {
@@ -946,6 +1020,52 @@ auto test_static_for(const session &s) -> void {
     }
   }
   expect(pushes == 3, "squares_static: the inline form pushes each element");
+}
+
+/// The facts the ownership check once read from AST patterns, lambdas and
+/// declarations are fields of the core.
+auto test_ownership_facts(const session &s) -> void {
+  const auto facts = facts_of(function_named(s, "pattern_facts"));
+  expect(facts.matches.size() == 2,
+         "pattern_facts: a match and a destructuring `let`");
+  const auto &alias = *facts.matches[0];
+  expect(!alias.arms.at(0).disjoint,
+         "pattern_facts: an `as` alias arm's bindings are not disjoint");
+  expect(alias.arms.at(0).alternatives.at(0).test.leaves ==
+             core::pattern_test::unbound::none,
+         "pattern_facts: `@some(_) as whole` binds the whole value");
+  expect(alias.arms.at(1).disjoint,
+         "pattern_facts: a `_` arm's bindings are disjoint");
+  expect(alias.arms.at(1).alternatives.at(0).test.leaves ==
+             core::pattern_test::unbound::whole,
+         "pattern_facts: `_` leaves the whole part unbound");
+  const auto &rest = *facts.matches[1];
+  expect(rest.form == core::match_form::let_pattern,
+         "pattern_facts: the destructuring `let` is a pattern match");
+  const auto &record = rest.arms.at(0).alternatives.at(0).test;
+  expect(record.kind == core::pattern_test::form::record &&
+             record.leaves == core::pattern_test::unbound::unnamed_fields &&
+             record.named_fields == std::vector<std::string>{"a"},
+         "pattern_facts: `{a: x, ..}` names `a` and leaves the rest");
+  expect(rest.arms.at(0).disjoint,
+         "pattern_facts: `{a: x, ..}` binds disjoint parts");
+
+  const auto &f = function_named(s, "capture_rules");
+  const auto &listed = lambda_in(f, 1);
+  const auto &bare = lambda_in(f, 2);
+  const auto &implicit = lambda_in(f, 3);
+  expect(listed.captures.size() == 1 && !listed.captures[0].escape_rule,
+         "capture_rules: `[&n]` does not follow the borrow-or-move rule");
+  expect(bare.captures.size() == 1 && bare.captures[0].escape_rule,
+         "capture_rules: a bare `[n]` follows the borrow-or-move rule");
+  expect(implicit.captures.size() == 1 && implicit.captures[0].escape_rule,
+         "capture_rules: an implicit capture follows the borrow-or-move rule");
+
+  expect(function_named(s, "buffer_len").machine,
+         "buffer_len: a `machine` function");
+  expect(!function_named(s, "add").machine, "add: not a `machine` function");
+  expect(function_named(s, "add").key != core::node_key::none,
+         "add: the parameters' scope has a key");
 }
 
 auto test_static_if(const session &s) -> void {
@@ -1117,6 +1237,7 @@ auto main() -> int {
   test_interpolation(s);
   test_compound_assign(s);
   test_static_for(s);
+  test_ownership_facts(s);
   test_static_if(s);
   test_contracts(s);
   test_uninit_len(s);

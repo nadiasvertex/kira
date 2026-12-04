@@ -157,7 +157,7 @@ auto drop_emitter::start(drop_schedule schedule) -> void {
   flag_symbols_.assign(schedule_.flag_count, k_invalid_symbol_id);
 }
 
-auto drop_emitter::clear_moved(const void *key, ptr<hir_expr> lowered)
+auto drop_emitter::clear_moved(node_key key, ptr<hir_expr> lowered)
     -> outcome<ptr<hir_expr>> {
   const auto clears = schedule_.move_clears.find(key);
   if (clears == schedule_.move_clears.end()) {
@@ -174,11 +174,11 @@ auto drop_emitter::clear_moved(const void *key, ptr<hir_expr> lowered)
   }
   stmts.push_back(ptr<hir_node>(make<hir_expr_stmt>(span, std::move(lowered))));
   auto block = make<hir_block>(span, type, std::move(stmts));
-  block->origin = key;
+  block->key = key;
   return ptr<hir_expr>(std::move(block));
 }
 
-auto drop_emitter::emit_jump_drops(const void *key, jump_exit kind,
+auto drop_emitter::emit_jump_drops(node_key key, jump_exit kind,
                                    source_span span, ptr_vec<hir_node> &stmts)
     -> outcome<void> {
   // The temporaries the jump leaves alive drop first, innermost; the rewriter
@@ -190,7 +190,7 @@ auto drop_emitter::emit_jump_drops(const void *key, jump_exit kind,
   return emit_scope_exit_drops(key, stmts);
 }
 
-auto drop_emitter::assignment(const void *key, ast::assign_op op,
+auto drop_emitter::assignment(node_key key, ast::assign_op op,
                               ptr<hir_expr> target, ptr<hir_expr> value,
                               source_span span, ptr_vec<hir_node> &stmts)
     -> outcome<void> {
@@ -254,9 +254,9 @@ auto drop_emitter::drop_temporary(const temporary &temp,
   return build_drop_calls(place, type, source_span::dummy(), out, moved);
 }
 
-auto drop_emitter::temporary_end(const void *origin) const
-    -> std::optional<const void *> {
-  const auto found = schedule_.temporary_ends.find(origin);
+auto drop_emitter::temporary_end(node_key value) const
+    -> std::optional<node_key> {
+  const auto found = schedule_.temporary_ends.find(value);
   if (found == schedule_.temporary_ends.end()) {
     return std::nullopt;
   }
@@ -367,6 +367,7 @@ auto drop_emitter::build_drop_calls(const place_fn &make_receiver, type_id type,
     // `drop(mut self)` takes the value by `&mut`.
     own_drop->target_signature =
         types.fn_of({types.ref_to(type, true)}, result_type);
+    own_drop->self_receiver = true;
     own_drop->is_drop = true;
     out.push_back(ptr<hir_node>(
         make<hir_expr_stmt>(span, ptr<hir_expr>(std::move(own_drop)))));
@@ -525,7 +526,7 @@ auto drop_emitter::emit_one_drop(const pending_drop &drop, ptr_vec<hir_node> &st
   return {};
 }
 
-auto drop_emitter::emit_scope_exit_drops(const void *key, ptr_vec<hir_node> &stmts)
+auto drop_emitter::emit_scope_exit_drops(node_key key, ptr_vec<hir_node> &stmts)
     -> outcome<void> {
   const auto found = schedule_.exits.find(key);
   if (found == schedule_.exits.end()) {
@@ -539,7 +540,7 @@ auto drop_emitter::emit_scope_exit_drops(const void *key, ptr_vec<hir_node> &stm
   return {};
 }
 
-auto drop_emitter::emit_tail_scope_exit_drops(const void *key,
+auto drop_emitter::emit_tail_scope_exit_drops(node_key key,
                                          ptr_vec<hir_node> &stmts)
     -> outcome<void> {
   const auto scheduled = schedule_.exits.find(key);
@@ -604,7 +605,7 @@ auto drop_emitter::set_flags(const std::vector<std::size_t> &flags, bool value,
   return {};
 }
 
-auto drop_emitter::declare_flags(const void *node, source_span span,
+auto drop_emitter::declare_flags(node_key node, source_span span,
                             ptr_vec<hir_node> &out) -> void {
   const auto found = schedule_.binding_flags.find(node);
   if (found == schedule_.binding_flags.end()) {

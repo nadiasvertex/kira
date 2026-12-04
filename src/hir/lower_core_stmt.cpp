@@ -31,7 +31,7 @@ namespace {
   }
   const auto &last = *source.statements.back();
   if (last.kind == core::node_kind::while_loop) {
-    return last.origin != nullptr;
+    return last.key != node_key::none;
   }
   if (last.kind != core::node_kind::expr_stmt) {
     return false;
@@ -67,11 +67,11 @@ namespace {
 } // namespace
 
 /// The key the drop schedule names the local a core `let` declares by.
-[[nodiscard]] auto binding_key(const core::let &source) -> const void * {
-  return source.binding_origin;
+[[nodiscard]] auto binding_key(const core::let &source) -> node_key {
+  return source.binding_key;
 }
 
-auto core_lowerer::whole_local(const void *key) const
+auto core_lowerer::whole_local(node_key key) const
     -> std::optional<symbol_id> {
   for (auto scope = scopes_.rbegin(); scope != scopes_.rend(); ++scope) {
     for (auto bound = scope->rbegin(); bound != scope->rend(); ++bound) {
@@ -107,13 +107,13 @@ auto core_lowerer::block_in_scope(const core::block &source, type_id type)
   }
   // The drops of this scope's bindings, unless it never ends normally. A
   // valued tail is held in a temporary across them.
-  if (source.origin != nullptr &&
+  if (source.key != node_key::none &&
       (stmts.empty() || !always_exits(*stmts.back()))) {
     const auto value_typed =
         type != k_unknown_type && !facts_.types().is_unit(type);
     auto dropped =
-        value_typed ? drops_.emit_tail_scope_exit_drops(source.origin, stmts)
-                    : drops_.emit_scope_exit_drops(source.origin, stmts);
+        value_typed ? drops_.emit_tail_scope_exit_drops(source.key, stmts)
+                    : drops_.emit_scope_exit_drops(source.key, stmts);
     if (!dropped.has_value()) {
       return refuse_drop(dropped.error());
     }
@@ -138,8 +138,8 @@ auto core_lowerer::statements_into(const core::block &source, type_id type,
     for (auto i = first; i < stmts.size(); ++i) {
       stmts[i]->continues_statement = i > first;
     }
-    if (first < stmts.size() && stmts[first]->origin == nullptr) {
-      stmts[first]->origin = statement.origin;
+    if (first < stmts.size() && stmts[first]->key == node_key::none) {
+      stmts[first]->key = statement.key;
     }
     // The rest of the function's body is still the function's body.
     if (&source == function_body_) {
@@ -173,8 +173,8 @@ auto core_lowerer::statements_into(const core::block &source, type_id type,
     } else {
       stmts[first]->continues_statement = true;
     }
-    if (stmts[group]->origin == nullptr && statement.origin != nullptr) {
-      stmts[group]->origin = statement.origin;
+    if (stmts[group]->key == node_key::none && statement.key != node_key::none) {
+      stmts[group]->key = statement.key;
     }
   }
   // A value as the block's last statement, after what it waits for.
@@ -222,8 +222,8 @@ auto core_lowerer::for_block_into(const core::block &source,
       }
     }
     // The iterator the loop holds drops after it.
-    if (source.origin != nullptr) {
-      auto dropped = drops_.emit_scope_exit_drops(source.origin, out);
+    if (source.key != node_key::none) {
+      auto dropped = drops_.emit_scope_exit_drops(source.key, out);
       if (!dropped.has_value()) {
         return refuse_drop(dropped.error());
       }
@@ -273,7 +273,7 @@ auto core_lowerer::if_expr(const core::if_expr &source, type_id type)
       break;
     }
     const auto *chained = [&]() -> const core::if_expr * {
-      if (next->origin != nullptr) {
+      if (next->key != node_key::none) {
         return nullptr;
       }
       if (next->result != nullptr && next->statements.empty() &&
@@ -408,9 +408,9 @@ auto core_lowerer::let_into(const core::let &source, ptr_vec<hir_node> &out)
   const auto symbol = declare(source.symbol, source.name);
   // A `for` loop's adapter (`into_iter`, `iter`) hands the collection to
   // the iterator, which the old lowerer marks as consuming its receiver.
-  if (source.binding_origin != nullptr && source.name == "<for iterator>" &&
+  if (source.binding_key != node_key::none && source.name == "<for iterator>" &&
       source.value->kind == core::node_kind::call &&
-      source.value->origin == nullptr &&
+      source.value->key == node_key::none &&
       (*value)->kind == hir_node_kind::hir_call) {
     auto &adapter = dynamic_cast<hir_call &>(**value);
     const auto &target = static_cast<const core::call &>(*source.value).target;
@@ -420,7 +420,7 @@ auto core_lowerer::let_into(const core::let &source, ptr_vec<hir_node> &out)
   }
   out.push_back(hir::make<hir_let>(source.span, symbol, source.name,
                               std::move(*value), source.is_mut));
-  if (const auto *key = binding_key(source)) {
+  if (const auto key = binding_key(source); key != node_key::none) {
     binding_keys_.insert_or_assign(source.symbol, key);
     own(key, symbol);
     drops_.declare_flags(key, source.span, out);
@@ -448,7 +448,7 @@ auto core_lowerer::assign_into(const core::assign &source,
   // The old value drops after the new one is computed, and the target's
   // drop flags are set again after the write.
   auto assigned =
-      drops_.assignment(source.origin, ast::assign_op::assign,
+      drops_.assignment(source.key, ast::assign_op::assign,
                         std::move(*target), std::move(*value), source.span, out);
   if (!assigned.has_value()) {
     return refuse_drop(assigned.error());
@@ -488,7 +488,7 @@ auto core_lowerer::expr_stmt_into(const core::expr_stmt &source,
     if (!made.has_value()) {
       return std::unexpected(made.error());
     }
-    (*made)->origin = value.origin;
+    (*made)->key = value.key;
     if (tail_type.has_value()) {
       out.push_back(hir::make<hir_expr_stmt>(source.span, std::move(*made)));
     } else {
@@ -510,8 +510,8 @@ auto core_lowerer::expr_stmt_into(const core::expr_stmt &source,
       if (!made.has_value()) {
         return std::unexpected(made.error());
       }
-      if ((*made)->origin == nullptr) {
-        (*made)->origin = value.origin;
+      if ((*made)->key == node_key::none) {
+        (*made)->key = value.key;
       }
       // A `match` or `if let` statement stands alone, as an `if` does,
       // unless it is the block's tail.
@@ -529,7 +529,7 @@ auto core_lowerer::expr_stmt_into(const core::expr_stmt &source,
       facts_.types().is_unit(value.type)) {
     const auto *loop = static_cast<const core::block *>(&value);
     // A comprehension clause wraps its loop in a block of its own.
-    if (loop->origin == nullptr && loop->result == nullptr &&
+    if (loop->key == node_key::none && loop->result == nullptr &&
         loop->statements.size() == 1 &&
         loop->statements[0]->kind == core::node_kind::expr_stmt) {
       const auto *inner =
@@ -672,14 +672,14 @@ auto core_lowerer::jump_into(const core::jump &source, ptr_vec<hir_node> &out)
   // scopes it leaves. A `return` of a value with nothing scheduled drops its
   // temporaries as part of its own full expression.
   const auto exit_drops = [&](jump_exit exit) -> core_result<void> {
-    if (source.origin == nullptr) {
+    if (source.key == node_key::none) {
       auto made = hir::make<hir_block>(source.span, k_unknown_type,
                                        ptr_vec<hir_node>{});
       made->exit = exit;
       out.push_back(hir::make<hir_expr_stmt>(source.span, std::move(made)));
       return {};
     }
-    auto dropped = drops_.emit_jump_drops(source.origin, exit, source.span, out);
+    auto dropped = drops_.emit_jump_drops(source.key, exit, source.span, out);
     if (!dropped.has_value()) {
       return refuse_drop(dropped.error());
     }
@@ -700,8 +700,8 @@ auto core_lowerer::jump_into(const core::jump &source, ptr_vec<hir_node> &out)
     }
     // With drops scheduled, the value is read into a temporary first: the
     // drops run after the read, and the return yields the temporary.
-    const auto scheduled = drops_.schedule().exits.find(source.origin);
-    if (source.origin != nullptr &&
+    const auto scheduled = drops_.schedule().exits.find(source.key);
+    if (source.key != node_key::none &&
         scheduled != drops_.schedule().exits.end() &&
         !scheduled->second.empty() && (*value)->type != k_unknown_type) {
       const auto value_type = (*value)->type;

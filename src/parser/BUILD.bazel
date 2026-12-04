@@ -13,6 +13,7 @@ cc_library(
         "diagnostic.h",
         "interp_string.h",
         "lexer.h",
+        "op_kinds.h",
         "operators.h",
         "parser.h",
         "source_location.h",

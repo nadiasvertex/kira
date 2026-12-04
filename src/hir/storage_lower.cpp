@@ -2729,10 +2729,7 @@ private:
       }
       auto call = storage_op{.kind = op_kind::call_into};
       call.is_drop = true;
-      call.callee.name =
-          resolved.impl_target_type.empty()
-              ? resolved.decl->name
-              : resolved.impl_target_type + "::" + resolved.decl->name;
+      call.callee.name = plan->own_drop_name;
       call.callee.owner_module = resolved.owner_module;
       call.args.push_back(
           call_argument{.source_index = 0,

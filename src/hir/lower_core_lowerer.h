@@ -67,7 +67,7 @@ public:
         drops_(facts,
                drop_emitter::environment{
                    .mint = [this]() -> symbol_id { return mint(); },
-                   .whole_local = [this](const void *node)
+                   .whole_local = [this](node_key node)
                        -> std::optional<symbol_id> {
                      return whole_local(node);
                    },
@@ -136,7 +136,7 @@ public:
   [[nodiscard]] auto match(const core::match_expr &source, type_id type)
       -> core_result<ptr<hir_match>>;
   /// The subject as the source wrote it: the place without the `deref`s
-  /// the elaboration added, read with its origin and drop flags.
+  /// the elaboration added, read with its key and drop flags.
   [[nodiscard]] auto subject_value(const core::match_expr &source)
       -> core_result<ptr<hir_expr>>;
   /// The type of the subject as the source wrote it.
@@ -229,10 +229,10 @@ public:
   auto pop_scope() -> void { scopes_.pop_back(); }
   /// Records `symbol` as the local the binding `key` declares whole, which
   /// is how a scheduled drop names it (`pending_drop::node`).
-  auto own(const void *key, symbol_id symbol) -> void {
+  auto own(node_key key, symbol_id symbol) -> void {
     scopes_.back().emplace_back(key, symbol);
   }
-  [[nodiscard]] auto whole_local(const void *key) const
+  [[nodiscard]] auto whole_local(node_key key) const
       -> std::optional<symbol_id>;
   /// The symbol calls name the function `name` by: one per name.
   [[nodiscard]] auto callee_symbol(std::string_view name) -> symbol_id;
@@ -288,7 +288,7 @@ public:
   /// `if <cancelled> { cancel awaited; drops; <scheduled drops of key>;
   /// return }`: what a coroutine resumed only to be dropped runs where it
   /// was suspended (`key`, a drop schedule key) or before its body.
-  [[nodiscard]] auto cancel_check(const void *key, source_span span,
+  [[nodiscard]] auto cancel_check(node_key key, source_span span,
                                   ptr_vec<hir_expr> awaited = {},
                                   ptr_vec<hir_node> drops = {})
       -> core_result<ptr<hir_node>>;
@@ -337,11 +337,11 @@ public:
   /// The statements that wait for `task` in a task body: the suspension,
   /// then a cancel check releasing `awaited`.
   auto task_wait_into(ptr_vec<hir_node> &stmts, ptr<hir_expr> task,
-                      const void *key, source_span span, bool all,
+                      node_key key, source_span span, bool all,
                       ptr_vec<hir_expr> awaited) -> core_result<void>;
   /// Waits for `task` and reads its result: `await` (which `consumes` the
   /// task) and `get()`.
-  [[nodiscard]] auto task_read(const void *key, source_span span,
+  [[nodiscard]] auto task_read(node_key key, source_span span,
                                source_span task_span, type_id type,
                                type_id task_type, ptr<hir_expr> task,
                                bool consumes) -> core_result<ptr<hir_expr>>;
@@ -357,7 +357,7 @@ public:
   /// `await on(...)`: spawns the task `on` holds on its pool and waits.
   [[nodiscard]] auto spawn_and_wait(ptr<hir_expr> made, type_id task_type,
                                     std::size_t pool, type_id type,
-                                    const void *wait_key, source_span span)
+                                    node_key wait_key, source_span span)
       -> core_result<ptr<hir_expr>>;
   /// `on(ctx, ...)` not awaited: a task that awaits the one it holds.
   [[nodiscard]] auto on_task(const core::call &source)
@@ -370,7 +370,7 @@ public:
   /// task dropped before it runs; `carried` are tasks it owns that the
   /// schedule does not know of.
   [[nodiscard]] auto task_function(
-      const void *key, const void *start_key, std::string name,
+      node_key key, node_key start_key, std::string name,
       const std::function<core_result<ptr<hir_block>>()> &lower_body,
       type_id declared, type_id task_type, source_span span,
       const std::vector<hir_param> &outer, ptr_vec<hir_expr> carried = {})
@@ -458,8 +458,8 @@ private:
   /// Each local's name, for the references to it (diagnostics only).
   std::unordered_map<symbol_id, std::string> names_;
   /// The schedule key of each core local a `let` declares
-  /// (`let::binding_origin`).
-  std::unordered_map<symbol_id, const void *> binding_keys_;
+  /// (`let::binding_key`).
+  std::unordered_map<symbol_id, node_key> binding_keys_;
   /// The core locals that stand for a part of a match subject (a binding
   /// the elaboration made up): a place rooted at one reads the part.
   std::unordered_map<symbol_id, place_fn> aliases_;
@@ -505,7 +505,7 @@ private:
   std::unordered_map<std::string, symbol_id> callee_symbols_;
   symbol_id next_symbol_ = 1;
   /// The bindings each open scope declares whole, by their schedule key.
-  std::vector<std::vector<std::pair<const void *, symbol_id>>> scopes_;
+  std::vector<std::vector<std::pair<node_key, symbol_id>>> scopes_;
   drop_emitter drops_;
 };
 

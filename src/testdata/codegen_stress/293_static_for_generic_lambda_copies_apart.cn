@@ -1,0 +1,45 @@
+module codegen_stress.static_for_generic_lambda_copies_apart
+
+# expect: 19
+# max-live-blocks: 0
+
+# A generic lambda in an unrolled `static for` is one generic lambda per
+# copy of the body, and the copy the checker made for its use belongs to
+# that iteration alone.
+#
+# `f` moves the iteration's list in, so each iteration's closure owns and
+# drops its own list.
+#
+# `g` has no capture list, so it borrows its iteration's list `r` unless it
+# escapes. Its one use, `h`, makes one closure per iteration. The first
+# iteration's escapes into `keep`, which outlives the iteration, so it moves
+# that iteration's list in. The second iteration's does not escape: it
+# borrows, and the list is read again after it is made. When the iterations
+# shared the generic lambda's key, the first iteration's escape made the
+# second iteration's closure move its list too, and the read after it was
+# refused as a use of a moved value.
+#
+# Per round: f gives 3 * 2 + 2 * 2 = 10; keep(1) gives 3; the second
+# iteration's h(2) + r.len() gives 4 + 2 = 6.
+
+static let rows: list[list[int32]] = [[1, 2, 3], [4, 5]]
+
+def main() -> int32:
+    var total: int32 = 0
+    var round: int32 = 0
+    while round < 10:
+        static for r in rows:
+            let f = move (k) => r.len() as int32 * k
+            total = total + f(2)
+        var keep: fn(int32) -> int32 = (k: int32) => 0
+        static for first in [true, false]:
+            let r: list[int32] = if first: [1, 2, 3] else: [4, 5]
+            let g = (k) => r.len() as int32 * k
+            let h: fn(int32) -> int32 = g
+            static if first:
+                keep = h
+            else:
+                total = total + h(2) + r.len() as int32
+        total = total + keep(1)
+        round = round + 1
+    return total / 10

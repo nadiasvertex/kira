@@ -122,6 +122,15 @@ auto capture_mode_name(capture::mode m) -> std::string_view {
   return "?";
 }
 
+auto unbound_name(pattern_test::unbound u) -> std::string_view {
+  switch (u) {
+  case pattern_test::unbound::none: return "none";
+  case pattern_test::unbound::whole: return "whole";
+  case pattern_test::unbound::unnamed_fields: return "unnamed_fields";
+  }
+  return "?";
+}
+
 auto test_form_name(pattern_test::form f) -> std::string_view {
   switch (f) {
   case pattern_test::form::any: return "any";
@@ -177,6 +186,8 @@ public:
     out_.clear();
     symbols_.clear();
     keys_.clear();
+    handles_.clear();
+    next_key_ = 1;
     line(0, "function {}.{}", f.module, f.name);
     line(1, "declared_name={} decl={} instance_of={}", f.declared_name,
          present(f.decl),
@@ -192,6 +203,7 @@ public:
     line(1, "generated={} compile_time={} expression_body={} start={}",
          flag(f.generated), flag(f.compile_time), flag(f.expression_body),
          key(f.start));
+    line(1, "machine={}", flag(f.machine));
     for (const auto &p : f.params) {
       line(1, "param {}", param_text(p));
     }
@@ -201,15 +213,9 @@ public:
     } else {
       line(1, "body none");
     }
-    // Each entry is itself the key that replaced `stands_for` in iteration
-    // `iteration`, so its own name is the one the body prints.
-    for (const auto &entry : f.unrolled_keys) {
-      const auto self = key(&entry);
-      const auto iteration = key(entry.first);
-      const auto stands_for = key(entry.second);
-      line(1, "unrolled_key {} iteration={} stands_for={}", self, iteration,
-           stands_for);
-    }
+    // The parameters' scope (`function::key`), printed after the body so the
+    // body's keys keep the numbers they had before it was printed.
+    line(1, "parameters_scope={}", key(f.key));
     return stable(std::move(out_));
   }
 
@@ -217,6 +223,8 @@ public:
     out_.clear();
     symbols_.clear();
     keys_.clear();
+    handles_.clear();
+    next_key_ = 1;
     line(0, "static {}.{} type={}", s.module, s.name, type(s.type));
     if (s.value) {
       node_text(*s.value, 1);
@@ -247,10 +255,13 @@ private:
   const semantic::type_table &types_;
   std::string out_;
   std::map<semantic::symbol_id, std::size_t> symbols_;
-  /// Pointer-valued keys (`origin` and its relatives), numbered per function
-  /// by first appearance. One numbering covers every kind of key, so the
-  /// text shows which keys are the same address, not only which are set.
-  std::map<const void *, std::size_t> keys_;
+  /// Node keys (`node::key` and its relatives) and host call subjects,
+  /// numbered per function by first appearance. One numbering covers every
+  /// kind of key, so the text shows which keys are the same, not only which
+  /// are set; the numbers do not depend on the values the adapter gave.
+  std::map<node_key, std::size_t> keys_;
+  std::map<const void *, std::size_t> handles_;
+  std::size_t next_key_ = 1;
 
   template <typename... Args>
   auto line(int depth, std::format_string<Args...> fmt, Args &&...args)
@@ -289,17 +300,28 @@ private:
   /// `k1`, `k2`, ... by first appearance in the function; `-` for null.
   /// Callers that print several keys in one line compute them first, in
   /// order, since argument evaluation order is unspecified.
-  auto key(const void *k) -> std::string {
-    if (k == nullptr) {
+  auto key(node_key k) -> std::string {
+    if (k == node_key::none) {
       return "-";
     }
-    const auto [it, inserted] = keys_.try_emplace(k, keys_.size() + 1);
+    const auto [it, inserted] = keys_.try_emplace(k, next_key_);
+    next_key_ += inserted ? 1 : 0;
+    return std::format("k{}", it->second);
+  }
+
+  /// A host call's subject, numbered with the keys.
+  auto handle(const void *h) -> std::string {
+    if (h == nullptr) {
+      return "-";
+    }
+    const auto [it, inserted] = handles_.try_emplace(h, next_key_);
+    next_key_ += inserted ? 1 : 0;
     return std::format("k{}", it->second);
   }
 
   auto param_text(const param &p) -> std::string {
     const auto symbol = sym(p.symbol);
-    const auto origin = key(p.origin);
+    const auto origin = key(p.key);
     return std::format("{} {}: {} origin={}", symbol, p.name, type(p.type),
                        origin);
   }
@@ -358,7 +380,9 @@ private:
     line(depth, "test {} subject_type={} high_inclusive={} variant_index={} "
                 "field_indices=[{}] origin={}",
          test_form_name(t.kind), type(t.subject_type), flag(t.high_inclusive),
-         t.variant_index, join_indices(t.field_indices), key(t.origin));
+         t.variant_index, join_indices(t.field_indices), key(t.key));
+    line(depth + 1, "disjoint={} leaves={} named_fields=[{}]", flag(t.disjoint),
+         unbound_name(t.leaves), join_names(t.named_fields));
     if (t.low) {
       line(depth + 1, "low");
       node_text(*t.low, depth + 2);
@@ -383,6 +407,17 @@ private:
     return s;
   }
 
+  static auto join_names(const std::vector<std::string> &v) -> std::string {
+    auto s = std::string{};
+    for (const auto &name : v) {
+      if (!s.empty()) {
+        s += ", ";
+      }
+      s += name;
+    }
+    return s;
+  }
+
   auto block_text(const block &b, int depth) -> void { node_text(b, depth); }
 
   auto exprs(const ptr_vec<expr> &v, std::string_view label, int depth)
@@ -398,7 +433,7 @@ private:
                                               : static_cast<const expr *>(&n);
     line(depth, "{}{} origin={} continues={}{}", kind_name(n.kind),
          e != nullptr ? std::format(" : {}", type(e->type)) : std::string{},
-         key(n.origin), flag(n.continues_statement),
+         key(n.key), flag(n.continues_statement),
          n.expansion ? " expansion=yes" : "");
     const auto d = depth + 1;
     switch (n.kind) {
@@ -422,7 +457,7 @@ private:
     }
     case node_kind::call: {
       const auto &x = static_cast<const call &>(n);
-      line(d, "context_origin={}", key(x.context_origin));
+      line(d, "context_origin={}", key(x.context_key));
       callee_text(x.target, d);
       exprs(x.args, "arg", d);
       break;
@@ -465,19 +500,24 @@ private:
     }
     case node_kind::lambda: {
       const auto &x = static_cast<const lambda &>(n);
-      const auto closure_origin = key(x.closure_origin);
-      const auto written = key(x.written);
+      const auto closure_origin = key(x.closure_key);
       const auto task_start = key(x.task_start);
-      line(d, "return_type={} capture_list={} closure_origin={} written={} "
+      line(d, "return_type={} capture_list={} closure_origin={} "
               "task_start={}",
-           type(x.return_type), flag(x.capture_list), closure_origin, written,
+           type(x.return_type), flag(x.capture_list), closure_origin,
            task_start);
+      if (x.copy_of.has_value()) {
+        const auto generic = key(x.copy_of->generic);
+        line(d, "copy_of generic={} name={} previous_use={}", generic,
+             x.copy_of->name, flag(x.copy_of->previous_use.has_value()));
+      }
       for (const auto &p : x.params) {
         line(d, "param {}", param_text(p));
       }
       for (const auto &c : x.captures) {
         line(d, "capture {} mode={} type={} escapes={}", sym(c.symbol),
              capture_mode_name(c.how), type(c.type), flag(c.escapes));
+        line(d + 1, "escape_rule={} key={}", flag(c.escape_rule), key(c.key));
         place_text(c.from, d + 1);
       }
       if (x.body) {
@@ -513,18 +553,19 @@ private:
     case node_kind::match_expr: {
       const auto &x = static_cast<const match_expr &>(n);
       line(d, "form={} subject_origin={} subject_derefs={} tail_statement={}",
-           match_form_name(x.form), key(x.subject_origin),
+           match_form_name(x.form), key(x.subject_key),
            x.subject_derefs, flag(x.tail_statement));
       line(d, "subject");
       place_text(x.subject, d + 1);
       for (const auto &arm : x.arms) {
-        line(d, "arm origin={}", key(arm.origin));
+        line(d, "arm origin={}", key(arm.key));
+        line(d + 1, "disjoint={}", flag(arm.disjoint));
         for (const auto &alt : arm.alternatives) {
           line(d + 1, "alternative");
           test_text(alt.test, d + 2);
           for (const auto &b : alt.bindings) {
             const auto symbol = sym(b.symbol);
-            const auto origin = key(b.origin);
+            const auto origin = key(b.key);
             line(d + 2, "binding {} {}: {} mode={} writable={} origin={}",
                  symbol, b.name, type(b.type), binding_mode_name(b.how),
                  flag(b.writable), origin);
@@ -546,14 +587,14 @@ private:
     }
     case node_kind::host_call: {
       const auto &x = static_cast<const host_call &>(n);
-      line(d, "operation={} subject={}", x.operation, key(x.subject));
+      line(d, "operation={} subject={}", x.operation, handle(x.subject));
       exprs(x.args, "arg", d);
       break;
     }
     case node_kind::let: {
       const auto &x = static_cast<const let &>(n);
       const auto symbol = sym(x.symbol);
-      const auto binding_origin = key(x.binding_origin);
+      const auto binding_origin = key(x.binding_key);
       line(d, "{} {}: {} is_mut={} binding_origin={}", symbol, x.name,
            type(x.type), flag(x.is_mut), binding_origin);
       if (x.value) {

@@ -1,14 +1,13 @@
 #pragma once
 
 #include <cstdint>
-#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "src/parser/ast.h"
+#include "src/parser/op_kinds.h"
 #include "src/parser/source_location.h"
 #include "src/parser/token.h"
 #include "src/semantic/checker_facts.h"
@@ -34,9 +33,14 @@
 /// Two checks read the core and nothing else: the core verifier
 /// (`src/core/verify.h`), which re-checks every rule above without inference,
 /// and the ownership check.
+namespace cinder::ast {
+struct func_decl;
+} // namespace cinder::ast
+
 namespace cinder::core {
 
 using semantic::k_unknown_type;
+using semantic::node_key;
 using semantic::symbol_id;
 using semantic::type_id;
 
@@ -74,23 +78,24 @@ enum class node_kind : std::uint8_t {
   contract_check,
 };
 
-/// Common base. `span` is the source the node came from. Generated code keeps
-/// the span of the quote in `span` and the splice that produced it in
-/// `expansion`, so a diagnostic can name both.
+/// Common base. `span` is the source the node came from, which diagnostics
+/// name. Generated code keeps the span of the quote in `span` and the splice
+/// that produced it in `expansion`, so a diagnostic can name both.
 struct node {
   node_kind kind;
   source_span span;
   std::optional<source_span> expansion;
-  /// The AST node this was elaborated from; null for a synthesized node.
-  /// Present only while the adapter builds the core from the checker's side
-  /// tables (plan phases 2 to 11). The drop schedule is keyed by AST node, so
-  /// every block, statement, assignment, call and jump elaborated from one
-  /// names it here. When one AST node becomes several core nodes, the one
-  /// that plays its role for drops carries it: the block that is its scope,
-  /// the statement that ends it. A block's key is not a node: it is the
-  /// address of the AST statement vector the block was built from, which is
-  /// what the ownership check names a scope by (`scope_exit_event::key`).
-  const void *origin = nullptr;
+  /// The name the ownership graph and the drop schedule know this node by
+  /// (`semantic::node_key`), given when the node is built; `none` for a node
+  /// they do not name. A block that is a scope, a statement (the end of its
+  /// temporaries), an assignment, a jump, a call and an expression that moves
+  /// a value each have one. When one source construct becomes several core
+  /// nodes, they share a key where they play one role for drops: the block a
+  /// destructuring `let`'s arm holds is the scope of the block the `let` is
+  /// in, so it has that block's key. Every copy of a body (an unrolled
+  /// `static for` iteration, a copy of a generic lambda) is built anew, so
+  /// its keys are its own.
+  node_key key = node_key::none;
   /// Statements only. Set on every statement after the first that came from
   /// one source statement (a `for` loop's state `let` and its loop, the
   /// `let`s that hold the parts of a compound assignment's place). A
@@ -306,7 +311,7 @@ struct call : expr {
   ptr_vec<expr> args;
   /// `on_cpu`/`on_io` only: the drop schedule's key for the wrapper task
   /// that runs the sender on the pool (the `on` expression's context).
-  const void *context_origin = nullptr;
+  node_key context_key = node_key::none;
   call(source_span s, type_id t) : expr(node_kind::call, s, t) {}
 };
 
@@ -364,9 +369,9 @@ struct param {
   symbol_id symbol = semantic::k_invalid_symbol_id;
   std::string name{};
   type_id type = k_unknown_type;
-  /// The AST pattern that binds the parameter: the drop schedule's key for
-  /// it (`pending_drop::node`, drop flags), as `node::origin` is for a node.
-  const void *origin = nullptr;
+  /// The drop schedule's key for the parameter (`pending_drop::node`, drop
+  /// flags), as `node::key` is for a node.
+  node_key key = node_key::none;
   /// Where the parameter is written; the function's span when synthesized.
   source_span span{};
 };
@@ -387,6 +392,13 @@ struct capture {
   /// so it moves (ch. 16): set by the ownership check
   /// (`core::check_ownership`), which finds the escape.
   bool escapes = false;
+  /// The capture follows the borrow-or-move rule (ch. 16): the lambda has no
+  /// capture list, or its list names the value bare (`[x]`, not `[&x]`). A
+  /// borrowed capture that follows it moves when the closure escapes.
+  bool escape_rule = true;
+  /// A task block's capture only: the drop schedule's key for the local the
+  /// task owns a moved capture as (`task_capture::node`).
+  node_key key = node_key::none;
 };
 
 struct lambda : expr {
@@ -394,27 +406,24 @@ struct lambda : expr {
   std::vector<capture> captures;
   type_id return_type = k_unknown_type;
   /// The body. A lambda written `=> value` has a body with no statements
-  /// and no `origin`, whose result is the value.
+  /// and no `key`, whose result is the value.
   ptr<block> body;
   /// `captures` are the source's capture list, in its order (a generic
   /// lambda's name in it stands for one capture per copy). Otherwise they
   /// are what the body uses, in the order it first uses them.
   bool capture_list = false;
-  /// The AST lambda the drop schedule names this closure by: what its
-  /// drop glue drops (`owned_captures`). The same as `origin`, except for a copy of a
-  /// generic lambda, which has no `origin` of its own.
-  const void *closure_origin = nullptr;
-  /// The AST lambda this was elaborated from, read for its capture list and
-  /// to find the other copies of a generic lambda. The same as
-  /// `closure_origin`, except in an unrolled `static for` iteration, whose
-  /// copy has a key of its own (`function::unrolled_keys`).
-  const ast::lambda_expr *written = nullptr;
-  /// A copy of a generic lambda: the lambda as written, and the uses that
-  /// asked for this copy and the one before it.
+  /// The key the drop schedule names this closure by: what its drop glue
+  /// drops (`owned_captures`), and the scope of its parameters. The same as
+  /// `key`, except for a copy of a generic lambda, which has no `key` of its
+  /// own.
+  node_key closure_key = node_key::none;
+  /// A copy of a generic lambda: the key of the lambda as written, which
+  /// every copy made for it in one body shares, and the uses that asked for
+  /// this copy and the one before it.
   std::optional<semantic::generic_lambda_copy> copy_of;
   /// A task block's body only: the drop schedule's key for the check that a
   /// task dropped before its body first runs returns at once.
-  const void *task_start = nullptr;
+  node_key task_start = node_key::none;
   lambda(source_span s, type_id t) : expr(node_kind::lambda, s, t) {}
 };
 
@@ -452,11 +461,22 @@ struct pattern_test {
   std::size_t variant_index = 0;
   std::vector<std::size_t> field_indices;
   std::vector<pattern_test> parts;
-  /// The AST pattern this test was elaborated from; null for a test the
+  /// The key of a test written in the source; `none` for a test the
   /// elaboration made up (`or else`, `?`, a `for` loop's `@some`). The drop
   /// schedule names a `_` or a `..` that leaves a part to drop by it
-  /// (`leftover_drops`), as `node::origin` names a node.
-  const void *origin = nullptr;
+  /// (`leftover_drops`), as `node::key` names a node.
+  node_key key = node_key::none;
+  /// A written test only: the names its pattern binds are disjoint parts of
+  /// the subject (no `as` alias, `|`, `&` or array pattern inside it). A
+  /// made-up test's bindings are disjoint when its parts' are.
+  bool disjoint = true;
+  /// What a written pattern leaves unbound, which the drop of an owned
+  /// subject still drops: the whole part (`_`), or the fields a struct
+  /// pattern's `..` skips (those not in `named_fields`).
+  enum class unbound : std::uint8_t { none, whole, unnamed_fields };
+  unbound leaves = unbound::none;
+  /// `unnamed_fields` only: the fields the struct pattern names.
+  std::vector<std::string> named_fields;
 };
 
 /// One name a pattern binds: a part of the subject's place. `type` is the
@@ -481,9 +501,9 @@ struct pattern_binding {
   /// part reached through `&mut`.
   bool writable = false;
   source_span span;
-  /// The AST pattern that binds the name: the drop schedule's key for the
-  /// binding, as `node::origin` is for a node.
-  const void *origin = nullptr;
+  /// The drop schedule's key for the binding, as `node::key` is for a node.
+  /// Bindings of one name in the alternatives of a `|` share it.
+  node_key key = node_key::none;
 };
 
 /// One way an arm can match. An or-pattern has several; each binds the same
@@ -498,13 +518,17 @@ struct match_arm {
   ptr<expr> guard; ///< Null when there is none.
   ptr<block> body;
   source_span span;
-  /// The AST pattern the arm matches, as written (a whole `|` pattern): of
-  /// a `match` arm, an `if let`, a `while let` or a pattern `let`. The drop
-  /// schedule names by it whether the arm owns the subject
+  /// The key of an arm whose pattern is written in the source (a whole `|`
+  /// pattern): of a `match` arm, an `if let`, a `while let` or a pattern
+  /// `let`. The drop schedule names by it whether the arm owns the subject
   /// (`owning_subjects`) and whether a miss still owns it
-  /// (`unmatched_drops`). Null for an arm the elaboration made up: the
+  /// (`unmatched_drops`). `none` for an arm the elaboration made up: the
   /// `else` of those forms, and the arms of `or else`, `?` and `for`.
-  const void *origin = nullptr;
+  node_key key = node_key::none;
+  /// An arm with a `key` only: the names its written pattern binds are
+  /// disjoint parts of the subject, as `pattern_test::disjoint`. A made-up
+  /// arm's bindings are disjoint when its tests' are.
+  bool disjoint = true;
 };
 
 /// The source form a `match_expr` was elaborated from. No rule of the core
@@ -517,7 +541,7 @@ enum class match_form : std::uint8_t {
   /// loop's body, whose second arm is a `break`.
   while_let,
   /// A destructuring `let` or a `let ... else`. The first arm's body is the
-  /// rest of the enclosing block, the same scope (its `origin` is that
+  /// rest of the enclosing block, the same scope (its `key` is that
   /// block's); the second, if any, is the `else`.
   let_pattern,
   or_else,
@@ -537,10 +561,11 @@ struct match_expr : expr {
   place subject;
   std::vector<match_arm> arms;
   match_form form = match_form::match;
-  /// The AST expression the subject was elaborated from (`node::origin`):
-  /// the drop schedule's key for a move of the subject and for the end of
-  /// its temporaries. Null for a subject the elaboration made up.
-  const void *subject_origin = nullptr;
+  /// The key of the subject expression as written: the drop schedule's key
+  /// for a move of the subject and for the end of its temporaries. A subject
+  /// that is a temporary has it as its value's `key`. `none` for a subject
+  /// the elaboration made up.
+  node_key subject_key = node_key::none;
   /// How many `deref` steps at the end of `subject` the elaboration added
   /// to reach a value that is not a reference: the source subject is the
   /// place without them.
@@ -562,7 +587,9 @@ struct await_expr : expr {
 /// holds), or `expr.<builder>` (a fragment builder, whose `args` are the
 /// call's arguments). `subject` is the syntax the operation is about: the
 /// quote, or the static's fragment; null for a builder. It is an opaque
-/// key the host reads, as `origin` is.
+/// handle the host reads, not a key: every copy of a body that holds a
+/// quote names the same syntax, and what differs between copies is in
+/// `args`.
 struct host_call : expr {
   std::string operation;
   const void *subject = nullptr;
@@ -582,11 +609,10 @@ struct let : stmt {
   type_id type = k_unknown_type;
   bool is_mut = false;
   ptr<expr> value; ///< Null for a declaration assigned later.
-  /// The drop schedule's key for the local (`pending_drop::node`), while the
-  /// adapter exists: the AST binding pattern of a `let`, the `var`
-  /// statement, or a `for` loop's `iterable` member for the iterator the
-  /// loop holds. Null for a local the schedule does not name.
-  const void *binding_origin = nullptr;
+  /// The drop schedule's key for the local (`pending_drop::node`): the
+  /// binding of a `let` or `var`, or the iterator a `for` loop holds. `none`
+  /// for a local the schedule does not name.
+  node_key binding_key = node_key::none;
   explicit let(source_span s) : stmt(node_kind::let, s) {}
 };
 
@@ -612,11 +638,9 @@ struct expr_stmt : stmt {
 /// Every loop. A `for` over a range, a collection or an iterator is a `let`
 /// of its state followed by this.
 ///
-/// The `while_loop` of a `for` carries the `for` statement (or comprehension
-/// clause) as its `origin`: the drop schedule's key for whether the loop
-/// variables own the elements (`owning_loops`). The block holding the loop
-/// state and the loop has the loop's `iterable` member as its `origin`: the
-/// scope the iterator the loop holds is dropped at the end of.
+/// The block holding a `for` loop's state and its `while_loop` has a key of
+/// its own: the scope the iterator the loop holds is dropped at the end of,
+/// which the iterator's `let` names as its `binding_key` too.
 struct while_loop : stmt {
   ptr<expr> condition; ///< Null for an unconditional loop.
   ptr<block> body;
@@ -626,10 +650,10 @@ struct while_loop : stmt {
 
 struct jump : stmt {
   ptr<expr> value; ///< `return`'s and `yield`'s value; null otherwise.
-  /// `yield_stmt` only: the AST `yield` expression, the drop schedule's key
-  /// for what a generator dropped while suspended there drops before it
-  /// returns (`exits`). `origin` is the statement, as for any statement.
-  const void *suspension = nullptr;
+  /// `yield_stmt` only: the drop schedule's key for what a generator dropped
+  /// while suspended there drops before it returns (`exits`). `key` is the
+  /// statement's, as for any statement.
+  node_key suspension = node_key::none;
   jump(node_kind k, source_span s) : stmt(k, s) {}
 };
 
@@ -695,16 +719,16 @@ struct function {
   /// The body is written as an expression (`def f() -> T: value`): the
   /// function returns it with no drops of its parameters.
   bool expression_body = false;
+  /// Declared `machine`: the body moves memory through raw pointers, which
+  /// the ownership graph does not follow.
+  bool machine = false;
+  /// The drop schedule's key for the scope of the parameters, which ends
+  /// after the body's own.
+  node_key key = node_key::none;
   /// A coroutine only: the drop schedule's key for the check that a
   /// coroutine dropped before its body first runs returns at once.
-  const void *start = nullptr;
+  node_key start = node_key::none;
   ptr<block> body;
-  /// The drop schedule keys of the nodes in each unrolled `static for`
-  /// iteration. Every iteration is a copy of one AST body, so each key an AST
-  /// node gives (`origin` and the other keys above) is replaced by one of
-  /// these per iteration: the pair is the iteration and the key it stands
-  /// for. Held here so the keys live as long as the core.
-  std::deque<std::pair<const void *, const void *>> unrolled_keys;
 };
 
 struct static_global {

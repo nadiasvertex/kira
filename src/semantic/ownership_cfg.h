@@ -98,12 +98,11 @@ struct local_info {
   /// The declaration that binds it — a `let`/`var` binding pattern, a `var`
   /// statement, or a single-name parameter's pattern — where lowering can
   /// set its drop flag (`hir::compute_drop_schedule`) and find the local
-  /// again (`hir::lowerer` declares the same node). A pattern binding is
-  /// declared by its pattern, shorthand field or aliased group
-  /// (`pattern_binding::key`), a `<for iterator>` by the loop's `iterable`,
-  /// a `<subject>` by its pattern. Null for a temporary or a `field_path`
-  /// local.
-  const void *node = nullptr;
+  /// again (`hir::lowerer` declares the same key). A pattern binding is
+  /// declared by `pattern_binding::key`, a `<for iterator>` by its `let`'s
+  /// `binding_key`, a `<subject>` by its arm's key. `none` for a temporary
+  /// or a `field_path` local.
+  node_key node = node_key::none;
   /// Bound with `let`, so nothing may change it in place: no `&mut` of it
   /// and no `mut self` call on it, unless the change lands behind a
   /// reference or pointer it holds (ch. 3).
@@ -138,9 +137,9 @@ struct loan_info {
   /// capture list, or a bare `name` entry, rather than `&name`/`&mut name`.
   /// When the closure escapes, the capture moves instead.
   bool implicit = false;
-  /// A `capture` loan only: the closure it was taken for, by its
-  /// `ast::lambda_expr` (`lambda::closure_origin`).
-  const void *closure = nullptr;
+  /// A `capture` loan only: the closure it was taken for
+  /// (`core::lambda::closure_key`).
+  node_key closure = node_key::none;
   source_span span = source_span::dummy();
   /// A `capture` loan only: the name of the closure the capture was made
   /// for, when a `let` binds it. A value that later carries the loan (the
@@ -189,7 +188,7 @@ struct access_event {
   /// For a move, the expression whose evaluation moves the value (the
   /// place expression, a struct literal's shorthand field, or the lambda
   /// that captures it): where lowering clears a drop flag.
-  const void *node = nullptr;
+  node_key node = node_key::none;
   /// A move into a copy of a generic lambda: the copy, which names the uses
   /// that made it and the copy before it.
   const generic_lambda_copy *generic_copy = nullptr;
@@ -258,13 +257,13 @@ struct use_event {
 
 /// A point where scopes end, just before their locals' `storage_dead`
 /// accesses — what drop scheduling (`hir::compute_drop_schedule`) reads.
-/// `key` names the exit the way `hir::lowerer` does: the address of the
-/// statement vector whose scope closes normally, or of the
+/// `key` names the exit the way `hir::lowerer` does: the key of the block
+/// (or function) whose scope closes normally, or of the
 /// `return`/`break`/`continue` that leaves early. `groups` holds, per scope
 /// ended (innermost first), its `whole` locals that own storage, in reverse
 /// declaration order. The checker ignores it.
 struct scope_exit_event {
-  const void *key = nullptr;
+  node_key key = node_key::none;
   std::vector<std::vector<local_id>> groups;
 };
 
@@ -273,9 +272,9 @@ struct scope_exit_event {
 /// old value must be dropped first. `local` is the target's local or
 /// `field_path` local, or `k_no_local` for a place reached through a borrow
 /// (`self.f`, `r.f`, `*r`), which always holds a value. `key` is the
-/// `ast::assign_stmt`. The checker ignores it.
+/// assignment's. The checker ignores it.
 struct assign_event {
-  const void *key = nullptr;
+  node_key key = node_key::none;
   local_id local = k_no_local;
 };
 
@@ -350,8 +349,8 @@ struct basic_block {
 struct owned_capture {
   std::string name;
   type_id type = k_unknown_type;
-  /// Unused: null.
-  const void *node = nullptr;
+  /// Unused: `none`.
+  node_key node = node_key::none;
 };
 
 /// A value an `async:` or `on(...)` block captures from the enclosing
@@ -365,7 +364,7 @@ struct task_capture {
   std::string name;
   type_id type = k_unknown_type;
   bool moved = false;
-  const void *node = nullptr;
+  node_key node = node_key::none;
   /// The task block.
   source_span span = source_span::dummy();
 };
@@ -446,30 +445,30 @@ struct function_cfg {
   /// Where a lambda's captures move because the closure escapes (ch. 16):
   /// the lambda's span, for the note on a later use of a moved value.
   std::vector<source_span> escaping_lambdas;
-  /// The `match` arms (by `match_arm::origin`) whose bindings overlap, so
+  /// The `match` arms (by `match_arm::key`) whose bindings overlap, so
   /// the arm owns the whole subject as a `<subject>` local.
-  std::set<const void *> owning_subjects;
+  std::set<node_key> owning_subjects;
   /// Where an owning pattern leaves a droppable part unbound: its `_`
   /// patterns, and its struct patterns whose `..` skips a droppable field.
-  std::set<const void *> leftover_drops;
+  std::set<node_key> leftover_drops;
   /// Where each temporary ends: the expression whose value was stored in
   /// one (borrowed while not a place, read a field from, or computed and
-  /// discarded), mapped to the node of the statement or full expression it
-  /// ends with. Null when it ends with no statement of this body.
+  /// discarded), mapped to the key of the statement or full expression it
+  /// ends with; `none` when it ends with no statement of this body.
   /// `hir::make_references_explicit` drops it there, finding both through
-  /// `hir_node::origin`.
-  std::map<const void *, const void *> temporary_ends;
+  /// `hir_node::key`.
+  std::map<node_key, node_key> temporary_ends;
   /// The top-level owning patterns whose subject is still owned by the path
   /// where the pattern misses (`let else`, `if let`, `while let`).
-  std::set<const void *> unmatched_drops;
+  std::set<node_key> unmatched_drops;
   /// The calls whose receiver is consumed by `into_iter`.
-  std::set<const void *> consuming_calls;
+  std::set<node_key> consuming_calls;
   /// The droppable values each lambda moves into its environment, in
-  /// capture order, keyed by the `ast::lambda_expr`.
-  std::map<const void *, std::vector<owned_capture>> owned_captures;
+  /// capture order, keyed by `core::lambda::closure_key`.
+  std::map<node_key, std::vector<owned_capture>> owned_captures;
   /// What each `async:` or `on(...)` block captures, in first-reference
   /// order, keyed by the block's expression.
-  std::map<const void *, std::vector<task_capture>> task_captures;
+  std::map<node_key, std::vector<task_capture>> task_captures;
   std::vector<local_info> locals;
   std::vector<loan_info> loans;
   std::vector<basic_block> blocks; ///< `blocks[0]` is the entry.

@@ -179,9 +179,9 @@ public:
   [[nodiscard]] auto receiver_place(const ast::expr &source,
                                     place_access access = place_access::read)
       -> result<place>;
-  /// The value of `source`, its `origin` set to `source` unless an inner
-  /// expression it stands for (a parenthesized one, a splice) already set
-  /// it: the ownership check names the innermost.
+  /// The value of `source`, keyed by `source` unless an inner expression it
+  /// stands for (a parenthesized one, a splice) already keyed it: the
+  /// ownership check names the innermost.
   [[nodiscard]] auto value_of(const ast::expr &source) -> result<ptr<expr>>;
   [[nodiscard]] auto value_of_node(const ast::expr &source)
       -> result<ptr<expr>>;
@@ -340,7 +340,7 @@ public:
   // ---- statements (adapter_stmt.cpp) -------------------------------------
   /// `stmts` as a block of type `type`. A non-unit block takes its last
   /// expression statement, or a trailing `if`/`match`, as its result.
-  /// The block's `origin` is `&stmts`, the key of its scope.
+  /// The block's key is `key_of(&stmts)`, the key of its scope.
   [[nodiscard]] auto block_of(const std::vector<ast::ptr<ast::node>> &stmts,
                               source_span span, type_id type)
       -> result<ptr<block>>;
@@ -443,13 +443,14 @@ public:
   [[nodiscard]] auto subject_of(const ast::expr &subject,
                                 binding_context &context) -> result<place>;
   /// An arm for `alternatives`, with `body` built in a scope holding their
-  /// bindings. `origin` is the AST pattern the arm matches
-  /// (`match_arm::origin`).
+  /// bindings. `pattern` is the AST pattern the arm matches, which gives
+  /// the arm its key (`match_arm::key`) and its `disjoint` fact; null for
+  /// an arm the elaboration made up.
   [[nodiscard]] auto
   arm_of(std::vector<pattern_alternative> alternatives,
          const ast::expr *guard,
          const std::function<result<ptr<block>>()> &body, source_span span,
-         const void *origin) -> result<match_arm>;
+         const ast::node *pattern) -> result<match_arm>;
   /// An arm that matches anything and runs `body`.
   [[nodiscard]] auto fallback_arm(type_id subject, ptr<block> body,
                                   source_span span) -> match_arm;
@@ -516,7 +517,7 @@ public:
   /// the loop state and the `while_loop`. `dispatch` is the iterator record
   /// when the checker left one. `handle_key` (the loop's `iterable` member)
   /// keys the block and the iterator the loop holds; `loop_key` (the `for`
-  /// statement or comprehension clause) is the `while_loop`'s origin.
+  /// statement or comprehension clause) keys the `while_loop`.
   [[nodiscard]] auto loop_of(const ast::expr &iterable,
                              std::span<const ast::node *const> patterns,
                              const semantic::iterator_loop_dispatch *dispatch,
@@ -550,7 +551,7 @@ public:
   auto post_checks_into(ptr_vec<stmt> &out) -> result<void>;
   /// `return value`, through the postconditions when there are any:
   /// `{ let return = value; <checks>; return return }`.
-  /// `origin` is the AST node the `return` jump carries.
+  /// `origin` is the AST node whose key the `return` jump carries.
   [[nodiscard]] auto return_of(ptr<expr> value, source_span span,
                                const void *origin = nullptr)
       -> result<ptr<stmt>>;
@@ -574,6 +575,16 @@ public:
   auto field_write_checks_into(const place &target, source_span span,
                                ptr_vec<stmt> &out) -> result<void>;
 
+  // ---- node keys (adapter_stmt.cpp) ---------------------------------------
+  /// The key of the core node built for AST node `source` (`node::key`);
+  /// `none` for null. Each AST node has one key in a function, so the nodes
+  /// that play its role for drops share it, except inside an unrolled
+  /// `static for` iteration: the iteration's frame gives each node it has
+  /// not met outside the iteration a key of the iteration's own.
+  [[nodiscard]] auto key_of(const void *source) -> node_key;
+  /// A key for a node no AST node stands for (a task block's capture).
+  [[nodiscard]] auto fresh_key() -> node_key;
+
   // ---- static if / static for (adapter_static.cpp) ------------------------
   /// The value the checker folded `source` to in the current `static for`
   /// iteration, unless a local shadows the binding it reads.
@@ -584,10 +595,9 @@ public:
   [[nodiscard]] auto static_if_taken(const ast::static_decl &decl)
       -> result<bool>;
   /// One unrolled iteration: a block of a `let` per binding with a run-time
-  /// form, then `body` built with the iteration's folds and decisions.
-  /// Gives every drop schedule key in `made`, one unrolled iteration, a key
-  /// of the iteration's own, so the copies of one body do not share keys.
-  auto rekey_iteration(block &made, const void *iteration) -> void;
+  /// form, then `body` built with the iteration's folds and decisions. The
+  /// iteration is built in a key frame of its own (`key_of`), so the copies
+  /// of one body do not share keys.
   [[nodiscard]] auto
   iteration_of(const semantic::static_for_iteration &iteration,
                source_span span,
@@ -681,7 +691,7 @@ public:
     std::optional<std::string> unlisted;
   };
   /// What makes `lambda` a copy of a generic lambda, if it is one.
-  [[nodiscard]] auto generic_copy_of(const ast::lambda_expr &lambda) const
+  [[nodiscard]] auto generic_copy_of(const ast::lambda_expr &lambda)
       -> std::optional<semantic::generic_lambda_copy>;
   [[nodiscard]] auto lambda_of(const ast::lambda_expr &lambda)
       -> result<ptr<expr>>;
@@ -734,9 +744,11 @@ public:
   std::vector<const semantic::static_for_iteration *> static_frames_;
   const std::unordered_map<const ast::expr *, semantic::reified_value>
       *static_folds_ = nullptr;
-  /// The keys `rekey_iteration` made, moved into the function when it is
-  /// built (`function::unrolled_keys`).
-  std::deque<std::pair<const void *, const void *>> unrolled_keys_;
+  /// The keys given so far (`key_of`), by the AST node each was given for:
+  /// the function's, then one frame per unrolled `static for` iteration
+  /// being built, innermost last.
+  std::vector<std::unordered_map<const void *, node_key>> key_frames_{1};
+  std::uint32_t next_key_ = 1;
   /// The run-time postconditions of the function being built; empty
   /// inside a lambda.
   std::vector<const ast::contract_clause *> post_contracts_;

@@ -8,9 +8,9 @@
 // documents; this file only says which core construct makes which event.
 //
 // Keys. Drop scheduling and HIR lowering name scopes, bindings, moves and
-// temporaries by the AST node a core node was elaborated from
-// (`node::origin`), so every key recorded here is an origin read off the
-// core. A task's moved capture is keyed by its `core::capture`.
+// temporaries by the key the core gives each node (`node::key` and its
+// relatives, `semantic::node_key`), so every key recorded here is read off
+// the core. A task's moved capture is keyed by `capture::key`.
 
 #include "src/core/ownership.h"
 
@@ -29,9 +29,7 @@
 #include <utility>
 #include <vector>
 
-#include "src/parser/ast.h"
-#include "src/parser/ast_traversal.h"
-#include "src/semantic/binding_walk.h"
+#include "src/parser/op_kinds.h"
 #include "src/semantic/ownership_check.h"
 
 namespace cinder::core {
@@ -179,19 +177,8 @@ struct capture_info {
 
 /// Whether a capture of `made` follows the borrow-or-move rule (ch. 16):
 /// the lambda has no capture list, or names it bare, not `&`/`&mut`.
-[[nodiscard]] auto follows_escape_rule(const lambda &made, const capture &c)
-    -> bool {
-  if (!made.capture_list) {
-    return true;
-  }
-  const auto *source = made.written;
-  if (source == nullptr || !source->captures.has_value()) {
-    return false;
-  }
-  const auto name = base_name(c.from.root.name);
-  return std::ranges::any_of(*source->captures, [&](const auto &entry) {
-    return entry.name == name && entry.mode == ast::capture_mode::by_value;
-  });
+[[nodiscard]] auto follows_escape_rule(const capture &c) -> bool {
+  return c.escape_rule;
 }
 
 class graph_builder {
@@ -227,16 +214,16 @@ public:
   }
 
   auto build_function(const function &fn) -> void {
-    begin(fn.decl);
+    begin(fn.key);
     for (const auto &p : fn.params) {
       cfg_.parameters.push_back(
           declare_param(p, static_cast<std::uint32_t>(cfg_.parameters.size())));
     }
     cfg_.coroutine = fn.coroutine != coroutine_kind::none;
     cfg_.is_function = true;
-    machine_ = fn.decl != nullptr && fn.decl->modifiers.is_machine;
+    machine_ = fn.machine;
     in_task_ = fn.coroutine == coroutine_kind::task;
-    if (fn.coroutine != coroutine_kind::none && fn.start != nullptr) {
+    if (fn.coroutine != coroutine_kind::none && fn.start != node_key::none) {
       // A generator or task dropped before it first runs returns at once.
       cancel_point(fn.start);
     }
@@ -245,7 +232,7 @@ public:
 
   auto build_lambda(const lambda &made, bool report_captures) -> void {
     report_captures_ = report_captures;
-    begin(made.closure_origin);
+    begin(made.closure_key);
     for (const auto &c : made.captures) {
       auto info = capture_of(c, made);
       if ((c.how == capture::mode::copy || c.how == capture::mode::move) &&
@@ -277,12 +264,12 @@ public:
     report_captures_ = report_captures;
     task_block_ = true;
     in_task_ = true;
-    begin(made.origin);
+    begin(made.key);
     for (const auto &c : made.captures) {
       if (c.how == capture::mode::move) {
         // The task owns it, and is given it as a function is a parameter.
         const auto local =
-            declare(c.from.root.name, c.type, made.span, /*whole=*/true, &c);
+            declare(c.from.root.name, c.type, made.span, /*whole=*/true, c.key);
         cfg_.captures.push_back(give_tokens(local, c.from.root.name, c.type,
                                             made.span, k_no_param,
                                             /*capture=*/true));
@@ -297,7 +284,7 @@ public:
                                               .alias = {},
                                               .capture = capture_of(c, made)});
     }
-    if (made.task_start != nullptr) {
+    if (made.task_start != node_key::none) {
       // A task dropped before it first runs returns at once.
       cancel_point(made.task_start);
     }
@@ -314,7 +301,7 @@ private:
   };
 
   struct scope {
-    const void *key = nullptr;
+    node_key key = node_key::none;
     std::vector<local_id> owned{};
     bool is_loop = false;
     block_id continue_target = 0;
@@ -323,7 +310,7 @@ private:
   };
 
   struct temporary_frame {
-    const void *key = nullptr;
+    node_key key = node_key::none;
     std::vector<local_id> temps;
   };
 
@@ -362,8 +349,7 @@ private:
   std::unordered_map<symbol_id, local_id> crews_;
   /// For each generic lambda already bound in this graph, the loans its
   /// first copy took: the later copies carry them instead of borrowing again.
-  std::unordered_map<const ast::lambda_expr *, std::vector<loan_id>>
-      generic_loans_;
+  std::unordered_map<node_key, std::vector<loan_id>> generic_loans_;
   /// The temporary that holds each `user index/deref` result root.
   /// While an `index_set` call's receiver is checked.
   bool storing_ = false;
@@ -381,7 +367,7 @@ private:
   //  Graph primitives.
   // ------------------------------------------------------------------
 
-  auto begin(const void *key) -> void {
+  auto begin(node_key key) -> void {
     current_ = new_block();
     exit_ = new_block();
     return_slot_ = new_local("the returned value", local_role::return_slot,
@@ -394,8 +380,8 @@ private:
   auto finish(const block &body) -> void {
     // The body is a scope of its own inside the parameters' scope, keyed as
     // lowering keys the body block.
-    if (body.origin != nullptr && body.origin != scopes_.back().key) {
-      push_scope(body.origin);
+    if (body.key != node_key::none && body.key != scopes_.back().key) {
+      push_scope(body.key);
     }
     auto tail = eval_block(body);
     flow(return_slot_, tail, /*replace=*/true);
@@ -419,7 +405,7 @@ private:
     out_.push_back(std::move(cfg_));
   }
 
-  auto cancel_point(const void *key) -> void {
+  auto cancel_point(node_key key) -> void {
     const auto early = new_block();
     const auto rest = new_block();
     fork(rest, early);
@@ -474,7 +460,7 @@ private:
 
   auto access(local_id local, access_kind kind, source_span span,
               loan_id exempt = k_no_loan, bool projected = false,
-              const void *node = nullptr,
+              node_key node = node_key::none,
               const semantic::generic_lambda_copy *generic_copy = nullptr)
       -> void {
     emit(access_event{.local = local,
@@ -748,7 +734,7 @@ private:
   //  Scopes and names.
   // ------------------------------------------------------------------
 
-  auto push_scope(const void *key) -> void {
+  auto push_scope(node_key key) -> void {
     scopes_.push_back(scope{.key = key});
   }
 
@@ -771,12 +757,12 @@ private:
   }
 
   auto mark_scope_exit(const scope &s) -> void {
-    if (s.key != nullptr) {
+    if (s.key != node_key::none) {
       emit(scope_exit_event{.key = s.key, .groups = {exit_group(s)}});
     }
   }
 
-  auto mark_jump(const void *jump, std::size_t depth) -> void {
+  auto mark_jump(node_key jump, std::size_t depth) -> void {
     auto event = scope_exit_event{.key = jump, .groups = {}};
     for (auto i = scopes_.size(); i > depth; --i) {
       event.groups.push_back(exit_group(scopes_[i - 1]));
@@ -793,7 +779,7 @@ private:
   /// Declares a local. A `whole` one owns its value outright and is
   /// dropped with its scope; `node` is its drop schedule key.
   auto declare(std::string_view name, type_id type, source_span span,
-               bool whole, const void *node, bool owned_binding = false)
+               bool whole, node_key node, bool owned_binding = false)
       -> local_id {
     const auto spelled = base_name(name);
     const auto local =
@@ -811,7 +797,7 @@ private:
 
   auto declare_param(const param &p, std::uint32_t index) -> parameter_tokens {
     const auto local = declare(p.name, p.type, p.span, /*whole=*/true,
-                               p.origin);
+                               p.key);
     symbols_.insert_or_assign(p.symbol, sym{.kind = sym::form::local,
                                             .local = local,
                                             .alias = {},
@@ -1034,7 +1020,7 @@ private:
         out.kind = resolved_place::root::local;
         out.root_type = p.root.type;
         out.local = declare(p.root.name, p.root.type, source_span::dummy(),
-                            false, nullptr);
+                            false, node_key::none);
         symbols_.insert_or_assign(p.root.symbol,
                                   sym{.kind = sym::form::local,
                                       .local = out.local,
@@ -1292,13 +1278,13 @@ private:
       temporaries_.emplace_back();
     }
     temporaries_.back().temps.push_back(temp);
-    if (held_expr.origin != nullptr) {
-      cfg_.temporary_ends[held_expr.origin] = temporaries_.back().key;
+    if (held_expr.key != node_key::none) {
+      cfg_.temporary_ends[held_expr.key] = temporaries_.back().key;
     }
     return temp;
   }
 
-  auto open_temporaries(const void *key) -> void {
+  auto open_temporaries(node_key key) -> void {
     temporaries_.push_back(temporary_frame{.key = key, .temps = {}});
   }
 
@@ -1325,7 +1311,7 @@ private:
   }
 
   auto eval_full(const expr &e) -> value {
-    open_temporaries(e.origin);
+    open_temporaries(e.key);
     return close_temporaries(eval(e));
   }
 
@@ -1358,7 +1344,7 @@ private:
   /// its own `field_path` local; any other part is a projected access to
   /// the deepest one. The root stays live, since it holds the borrows.
   auto access_place(const resolved_place &r, access_kind kind,
-                    source_span span, const void *node = nullptr,
+                    source_span span, node_key node = node_key::none,
                     loan_id exempt = k_no_loan,
                     const semantic::generic_lambda_copy *generic_copy =
                         nullptr) -> local_id {
@@ -1508,7 +1494,7 @@ private:
   /// Reads or moves the place `p` by value. A move of a part that may not
   /// move is reported and read instead.
   auto use_place(const place &p, bool moving, source_span span,
-                 const void *node) -> value {
+                 node_key node) -> value {
     auto r = resolve(p);
     moving = moving && movable(r.type());
     if (r.kind == resolved_place::root::global) {
@@ -1819,7 +1805,7 @@ private:
       return {};
     case node_kind::use: {
       const auto &u = static_cast<const use &>(e);
-      return use_place(u.from, u.how == use::mode::move, e.span, e.origin);
+      return use_place(u.from, u.how == use::mode::move, e.span, e.key);
     }
     case node_kind::borrow:
       return eval_borrow(static_cast<const borrow &>(e), loan_origin::borrow);
@@ -1872,15 +1858,15 @@ private:
       return eval_lambda(static_cast<const lambda &>(e), nullptr);
     case node_kind::block: {
       const auto &b = static_cast<const block &>(e);
-      push_scope(b.origin);
+      push_scope(b.key);
       auto tail = eval_block(b);
       const auto join = new_temp(local_role::join_temp);
       flow(join, tail, /*replace=*/true);
       pop_scope();
-      if (in_task_ && b.origin != nullptr && is_crew_block(b)) {
+      if (in_task_ && b.key != node_key::none && is_crew_block(b)) {
         // A task waits for the crew's tasks after its body, and may be
         // cancelled while it does; lowering keys that check by the block.
-        cancel_point(b.origin);
+        cancel_point(b.key);
       }
       return value::from_holder(join);
     }
@@ -1891,9 +1877,9 @@ private:
     case node_kind::await_expr: {
       const auto &a = static_cast<const await_expr &>(e);
       auto result = eval_opt(a.task.get());
-      if (in_task_ && e.origin != nullptr) {
+      if (in_task_ && e.key != node_key::none) {
         // Dropping the task while it waits here resumes it only to return.
-        cancel_point(e.origin);
+        cancel_point(e.key);
       }
       return result;
     }
@@ -1964,7 +1950,7 @@ private:
         is_mut                       ? access_kind::borrow_mut
         : std::exchange(index_read_, false) ? access_kind::read
                                      : access_kind::borrow_shared,
-        b.span, nullptr, exempt);
+        b.span, node_key::none, exempt);
     auto result = value{};
     const auto loan = new_loan(target, is_mut, origin, b.span);
     cfg_.loans[loan].reserved_mut = reserve;
@@ -2344,8 +2330,8 @@ private:
       hold(0, eval(*c.target.value));
     }
     if (c.target.receiver == receiver_mode::consuming &&
-        c.target.trait_name == "into_iterator" && c.origin != nullptr) {
-      cfg_.consuming_calls.insert(c.origin);
+        c.target.trait_name == "into_iterator" && c.key != node_key::none) {
+      cfg_.consuming_calls.insert(c.key);
     }
     const auto crew = intrinsic_named(c, "crew_spawn") ? crew_symbol(c)
                                                        : std::nullopt;
@@ -2411,7 +2397,7 @@ private:
         const auto target = access_place(
             r,
             pending->stores ? access_kind::write_part : access_kind::borrow_mut,
-            pending->receiver->span, nullptr, pending->reservation);
+            pending->receiver->span, node_key::none, pending->reservation);
         auto activated = value{};
         activated.own = new_loan(target, true, loan_origin::receiver,
                                  pending->receiver->span);
@@ -2467,12 +2453,12 @@ private:
         }
       }
     }
-    if (in_task_ && c.origin != nullptr &&
+    if (in_task_ && c.key != node_key::none &&
         (intrinsic_named(c, "task_get") || intrinsic_named(c, "task_yield") ||
          intrinsic_named(c, "crew_errors") || intrinsic_named(c, "await_par") ||
          intrinsic_named(c, "await_race"))) {
       // A task waits here, and may be cancelled while it does.
-      cancel_point(c.origin);
+      cancel_point(c.key);
     }
     return compound_result(c, result);
   }
@@ -2600,12 +2586,12 @@ private:
   /// recorded for its drop glue. A later copy of a generic lambda carries
   /// the first copy's loans instead of borrowing again.
   auto eval_lambda(const lambda &made, const std::string *bound_to) -> value {
-    const auto *generic =
-        made.copy_of.has_value() ? made.copy_of->generic : nullptr;
+    const auto generic =
+        made.copy_of.has_value() ? made.copy_of->generic : node_key::none;
     const auto later_copy =
-        generic != nullptr && generic_loans_.contains(generic);
-    if (made.closure_origin != nullptr) {
-      context_.lambdas.insert_or_assign(made.closure_origin, &made);
+        generic != node_key::none && generic_loans_.contains(generic);
+    if (made.closure_key != node_key::none) {
+      context_.lambdas.insert_or_assign(made.closure_key, &made);
     }
     {
       auto nested = graph_builder(facts_, out_, this, context_);
@@ -2640,14 +2626,15 @@ private:
           break;
         }
         access_place(r, movable(c.type) ? access_kind::move : access_kind::read,
-                     span, made.closure_origin, k_no_loan,
+                     span, made.closure_key, k_no_loan,
                      made.copy_of.has_value() ? &*made.copy_of : nullptr);
         if (c.escapes) {
           cfg_.escaping_lambdas.push_back(span);
         }
         if (movable(c.type) && droppable(c.type)) {
-          cfg_.owned_captures[made.closure_origin].push_back(owned_capture{
-              .name = c.from.root.name, .type = c.type, .node = nullptr});
+          cfg_.owned_captures[made.closure_key].push_back(owned_capture{
+              .name = c.from.root.name, .type = c.type,
+              .node = node_key::none});
         }
         if (bears(c.type)) {
           result.sources.push_back(r.local);
@@ -2672,8 +2659,8 @@ private:
                                    : access_kind::borrow_shared,
                          span);
         const auto loan = new_loan(target, is_mut, loan_origin::capture, span);
-        cfg_.loans[loan].implicit = follows_escape_rule(made, c);
-        cfg_.loans[loan].closure = made.closure_origin;
+        cfg_.loans[loan].implicit = follows_escape_rule(c);
+        cfg_.loans[loan].closure = made.closure_key;
         if (bound_to != nullptr) {
           cfg_.loans[loan].carrier = *bound_to;
         }
@@ -2685,7 +2672,7 @@ private:
       }
       }
     }
-    if (generic != nullptr) {
+    if (generic != node_key::none) {
       if (later_copy) {
         const auto &first = generic_loans_.at(generic);
         loans.insert(loans.end(), first.begin(), first.end());
@@ -2712,13 +2699,13 @@ private:
       records.push_back(task_capture{.name = c.from.root.name,
                                      .type = c.type,
                                      .moved = c.how == capture::mode::move,
-                                     .node = &c,
+                                     .node = c.key,
                                      .span = made.span});
       if (r.kind != resolved_place::root::local) {
         continue;
       }
       if (c.how == capture::mode::move) {
-        access_place(r, access_kind::move, made.span, made.origin);
+        access_place(r, access_kind::move, made.span, made.key);
       } else if (movable(c.type)) {
         const auto target =
             access_place(r, access_kind::borrow_shared, made.span);
@@ -2731,8 +2718,8 @@ private:
         result.sources.push_back(r.local);
       }
     }
-    if (made.origin != nullptr) {
-      cfg_.task_captures[made.origin] = std::move(records);
+    if (made.key != node_key::none) {
+      cfg_.task_captures[made.key] = std::move(records);
     }
     if (result.empty()) {
       return result;
@@ -2753,9 +2740,9 @@ private:
   //  Control flow.
   // ------------------------------------------------------------------
 
-  auto emit_return(const value &returned, const void *jump) -> void {
+  auto emit_return(const value &returned, node_key jump) -> void {
     flow(return_slot_, returned, /*replace=*/true);
-    if (jump != nullptr) {
+    if (jump != node_key::none) {
       mark_jump(jump, 0);
     }
     end_temporaries(0);
@@ -2785,7 +2772,7 @@ private:
   }
 
   auto eval_branch(const block &b) -> value {
-    push_scope(b.origin);
+    push_scope(b.key);
     auto tail = eval_block(b);
     const auto join = new_temp(local_role::join_temp);
     flow(join, tail, /*replace=*/true);
@@ -2793,27 +2780,20 @@ private:
     return value::from_holder(join);
   }
 
-  /// Whether `pattern`'s bindings are disjoint parts of the subject, as
+  /// Whether an arm's bindings are disjoint parts of the subject, as
   /// written: no `as` alias, `|`, `&` or array pattern.
   [[nodiscard]] static auto disjoint(const match_arm &arm) -> bool {
-    if (arm.origin == nullptr) {
-      return std::ranges::all_of(arm.alternatives, [](const auto &alt) {
-        return disjoint_test(alt.test);
-      });
+    if (arm.key != node_key::none) {
+      return arm.disjoint;
     }
-    const auto *pattern =
-        ast::as<const ast::pattern>(static_cast<const ast::node *>(arm.origin));
-    return pattern == nullptr ||
-           semantic::pattern_bindings_are_disjoint(*pattern);
+    return std::ranges::all_of(arm.alternatives, [](const auto &alt) {
+      return disjoint_test(alt.test);
+    });
   }
 
   [[nodiscard]] static auto disjoint_test(const pattern_test &test) -> bool {
-    if (test.origin != nullptr) {
-      const auto *pattern = ast::as<const ast::pattern>(
-          static_cast<const ast::node *>(test.origin));
-      if (pattern != nullptr) {
-        return semantic::pattern_bindings_are_disjoint(*pattern);
-      }
+    if (test.key != node_key::none) {
+      return test.disjoint;
     }
     return std::ranges::all_of(test.parts, &disjoint_test);
   }
@@ -2825,37 +2805,30 @@ private:
     for (const auto &part : test.parts) {
       record_leftovers(part);
     }
-    if (test.origin == nullptr) {
+    if (test.key == node_key::none) {
       return;
     }
-    const auto *node = static_cast<const ast::node *>(test.origin);
-    switch (node->kind) {
-    case ast::node_kind::wildcard_pattern:
+    switch (test.leaves) {
+    case pattern_test::unbound::none:
+      return;
+    case pattern_test::unbound::whole:
       if (droppable(test.subject_type)) {
-        cfg_.leftover_drops.insert(test.origin);
+        cfg_.leftover_drops.insert(test.key);
       }
       return;
-    case ast::node_kind::struct_pattern: {
-      const auto &fields = ast::cast<ast::struct_pattern>(*node).fields;
-      if (!std::ranges::any_of(fields, &ast::field_pattern::is_rest)) {
-        return;
-      }
+    case pattern_test::unbound::unnamed_fields: {
       const auto plan = facts_.drop_plans().find(test.subject_type);
       if (plan == facts_.drop_plans().end()) {
         return;
       }
       for (const auto &[name, type] : plan->second.droppable_fields) {
-        if (!std::ranges::any_of(fields, [&](const auto &f) -> bool {
-              return !f.is_rest && f.name == name;
-            })) {
-          cfg_.leftover_drops.insert(test.origin);
+        if (!std::ranges::contains(test.named_fields, name)) {
+          cfg_.leftover_drops.insert(test.key);
           return;
         }
       }
       return;
     }
-    default:
-      return;
     }
   }
 
@@ -2908,7 +2881,7 @@ private:
     // the rest of the block its arm holds.
     const auto let_like = m.form == match_form::let_pattern;
     if (let_like) {
-      open_temporaries(temporaries_.empty() ? nullptr
+      open_temporaries(temporaries_.empty() ? node_key::none
                                             : temporaries_.back().key);
     }
     auto subject = resolve(m.subject, /*hold_root_temporary=*/false);
@@ -2924,7 +2897,7 @@ private:
                    movable_subject && field_prefix(subject) == subject.steps.size()
                        ? access_kind::move
                        : access_kind::read,
-                   m.span, m.subject_origin);
+                   m.span, m.subject_key);
       if (bears(subject.type())) {
         subject_value.sources.push_back(subject.local);
       }
@@ -2968,7 +2941,7 @@ private:
       // match is built, so an `else` arm, which runs without them, does
       // not see them.
       const auto let_arm = let_like && i == 0;
-      push_scope(let_arm ? nullptr : arm.body->origin);
+      push_scope(let_arm ? node_key::none : arm.body->key);
       bind_arm(m, arm, subject, held, owns);
       if (arm.guard != nullptr) {
         static_cast<void>(eval_full(*arm.guard));
@@ -2996,9 +2969,9 @@ private:
       owner.insert(owner.end(), let_owned.begin(), let_owned.end());
     }
     // `or else`: the failure path drops what the operand held there.
-    if (m.form == match_form::or_else && m.origin != nullptr &&
+    if (m.form == match_form::or_else && m.key != node_key::none &&
         droppable(source_subject_type(m))) {
-      cfg_.unmatched_drops.insert(m.origin);
+      cfg_.unmatched_drops.insert(m.key);
     }
     return value::from_holder(join);
   }
@@ -3006,7 +2979,7 @@ private:
   /// An arm body: its statements in the arm's scope, and a value written
   /// as an expression is a full expression of its own.
   auto eval_arm_body(const block &b) -> value {
-    if (b.statements.empty() && b.result != nullptr && b.origin == nullptr) {
+    if (b.statements.empty() && b.result != nullptr && b.key == node_key::none) {
       return eval_full(*b.result);
     }
     return eval_block(b);
@@ -3029,8 +3002,8 @@ private:
       for (const auto &a : arm.alternatives) {
         record_leftovers(a.test);
       }
-      if (arm.origin != nullptr && droppable(source_subject_type(m))) {
-        cfg_.unmatched_drops.insert(arm.origin);
+      if (arm.key != node_key::none && droppable(source_subject_type(m))) {
+        cfg_.unmatched_drops.insert(arm.key);
       }
     }
     // An alias of the whole value (`@some(_) as whole`) owns it; without
@@ -3042,11 +3015,11 @@ private:
     const auto has_owner = std::ranges::any_of(alt.bindings, is_owner);
     const auto owns_whole = owns && !is_disjoint && !has_owner &&
                             droppable(source_subject_type(m)) &&
-                            arm.origin != nullptr;
+                            arm.key != node_key::none;
     if (owns_whole) {
-      cfg_.owning_subjects.insert(arm.origin);
+      cfg_.owning_subjects.insert(arm.key);
       const auto whole = declare("<subject>", source_subject_type(m), arm.span,
-                                 /*whole=*/true, arm.origin);
+                                 /*whole=*/true, arm.key);
       bind_value(whole, value::from_holder(held));
     }
     for (const auto &b : alt.bindings) {
@@ -3076,7 +3049,7 @@ private:
       }
       const auto whole = (owned && droppable(b.type)) || (owns && is_owner(b));
       const auto local =
-          declare(b.name, b.type, b.span, whole, b.origin, owned);
+          declare(b.name, b.type, b.span, whole, b.key, owned);
       cfg_.locals[local].immutable = !b.writable;
       cfg_.locals[local].by_pattern = by_pattern;
       symbols_.insert_or_assign(b.symbol, sym{.kind = sym::form::local,
@@ -3106,7 +3079,7 @@ private:
     }
     current_ = body;
     const auto step = loop.step != nullptr ? new_block() : head;
-    scopes_.push_back(scope{.key = loop.body->origin,
+    scopes_.push_back(scope{.key = loop.body->key,
                             .owned = {},
                             .is_loop = true,
                             .continue_target = step,
@@ -3117,7 +3090,7 @@ private:
     if (loop.step != nullptr) {
       goto_block(step);
       current_ = step;
-      push_scope(loop.step->origin);
+      push_scope(loop.step->key);
       static_cast<void>(eval_block(*loop.step));
       pop_scope();
     }
@@ -3137,7 +3110,7 @@ private:
         if (open) {
           static_cast<void>(close_temporaries());
         }
-        open_temporaries(s->origin);
+        open_temporaries(s->key);
         open = true;
       }
       eval_stmt(*s);
@@ -3176,7 +3149,7 @@ private:
     case node_kind::return_stmt: {
       const auto &j = static_cast<const jump &>(s);
       auto v = j.value != nullptr ? eval_full(*j.value) : value{};
-      emit_return(v, s.origin);
+      emit_return(v, s.key);
       start_unreachable();
       return;
     }
@@ -3185,8 +3158,8 @@ private:
       const auto is_break = s.kind == node_kind::break_stmt;
       for (auto i = scopes_.size(); i > 0; --i) {
         if (scopes_[i - 1].is_loop) {
-          if (s.origin != nullptr) {
-            mark_jump(s.origin, i - 1);
+          if (s.key != node_key::none) {
+            mark_jump(s.key, i - 1);
           }
           end_temporaries(scopes_[i - 1].temporary_depth);
           end_scopes(i - 1);
@@ -3210,7 +3183,7 @@ private:
         }
         flow(yield_slot_, yielded, /*replace=*/false);
       }
-      if (j.suspension != nullptr) {
+      if (j.suspension != node_key::none) {
         // Dropping the generator while it is suspended here resumes it
         // only to return.
         cancel_point(j.suspension);
@@ -3240,7 +3213,7 @@ private:
       }
     }
     const auto local = declare(l.name, l.type, l.span, /*whole=*/true,
-                               l.binding_origin);
+                               l.binding_key);
     cfg_.locals[local].immutable = !l.is_mut;
     if (spelled == "<for iterator>") {
       // What a `for` loop iterates, held for the whole loop.
@@ -3271,7 +3244,7 @@ private:
       return;
     }
     if (r.steps.empty()) {
-      emit(assign_event{.key = a.origin, .local = r.local});
+      emit(assign_event{.key = a.key, .local = r.local});
       access(r.local, access_kind::write_whole, a.span);
       bind_value(r.local, v);
       return;
@@ -3287,7 +3260,7 @@ private:
                  kind_of(type_before(r, i)) == type_kind::ptr_kind;
         });
     if (!a.compound && through_ref) {
-      emit(assign_event{.key = a.origin,
+      emit(assign_event{.key = a.key,
                         .local = fields_only && cfg_.locals[r.local].owns
                                      ? target_of(r)
                                      : k_no_local});
@@ -3436,7 +3409,7 @@ auto declared_summary(const function &fn, const program_facts &facts,
 /// graph (`raw_store`), whatever bound call made it.
 auto inferred_summary(const unit &u, function_summary out,
                       const program_facts &facts) -> function_summary {
-  if (u.fn->decl != nullptr && u.fn->decl->modifiers.is_machine) {
+  if (u.fn->machine) {
     join_summary(out, declared_summary(*u.fn, facts, /*rigid=*/true));
   }
   return out;
@@ -3447,7 +3420,7 @@ auto inferred_summary(const unit &u, function_summary out,
 /// at the fixed point these are what the final summaries give.
 struct unit_outcome {
   diagnostic_bag diagnostics = diagnostic_bag();
-  std::set<const void *> escaping;
+  std::set<node_key> escaping;
 };
 
 /// Infers every unit's summary: the least fixed point, starting from
@@ -3641,14 +3614,12 @@ private:
 /// (ch. 16), and of every other copy of a generic lambda it is a copy of.
 /// The core is the program's own, which `check_ownership` may change;
 /// lowering reads the new modes. Returns whether any capture changed.
-auto move_escaping_captures(const std::set<const void *> &escaping,
+auto move_escaping_captures(const std::set<node_key> &escaping,
                             const graph_context &context) -> bool {
-  // The generic lambdas an escaping closure is a copy of. A copy in an
-  // unrolled `static for` iteration has a key of its own, so the copies are
-  // found through `lambda::copy_of`; a copy in another iteration is changed
-  // too.
-  auto escaping_generics = std::set<const ast::lambda_expr *>{};
-  for (const auto *closure : escaping) {
+  // The generic lambdas an escaping closure is a copy of, by the key of the
+  // lambda as written (`lambda::copy_of`), which its copies share.
+  auto escaping_generics = std::set<node_key>{};
+  for (const auto closure : escaping) {
     if (const auto found = context.lambdas.find(closure);
         found != context.lambdas.end() && found->second->copy_of.has_value()) {
       escaping_generics.insert(found->second->copy_of->generic);
@@ -3667,7 +3638,7 @@ auto move_escaping_captures(const std::set<const void *> &escaping,
     for (auto &c : made.captures) {
       if ((c.how == capture::mode::borrow ||
            c.how == capture::mode::borrow_mut) &&
-          follows_escape_rule(made, c)) {
+          follows_escape_rule(c)) {
         c.how = capture::mode::move;
         c.escapes = true;
         changed = true;

@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "src/core/facts.h"
-#include "src/parser/ast.h"
+#include "src/hir/ids.h"
 #include "src/semantic/ownership_cfg.h"
 
 namespace cinder::hir {
@@ -23,16 +23,17 @@ struct moved_path {
 };
 
 /// One local binding that needs a drop call inserted where it goes out of
-/// scope — by the AST node that declares it (not `semantic::symbol_id`: this
-/// pass runs over the raw AST, before `lowerer` mints its own per-function
-/// symbol ids) and type (the key into `core::program_facts::drop_plans`,
-/// which says what calling drop actually looks like). `name` is only the
-/// spelling, for the reference the drop call is made on.
+/// scope — by the key of the core node that declares it (not
+/// `semantic::symbol_id`: the schedule is computed before lowering mints its
+/// own per-function symbol ids) and type (the key into
+/// `core::program_facts::drop_plans`, which says what calling drop actually
+/// looks like). `name` is only the spelling, for the reference the drop call
+/// is made on.
 struct pending_drop {
-  /// What declares the binding: a `let`/`var` pattern, a pattern binding, a
-  /// parameter's pattern, a loop's `iterable` for its `<for iterator>`, ...
+  /// What declares the binding: a `let` or `var`, a pattern binding, a
+  /// parameter, the `let` of a loop's `<for iterator>`, ...
   /// (`semantic::ownership::local_info::node`).
-  const void *node = nullptr;
+  node_key node = node_key::none;
   std::string name;
   semantic::type_id type = 0;
   /// Set when the binding was moved on some paths to this exit only: the
@@ -61,48 +62,46 @@ struct assignment_drop {
 /// computed once (`compute_drop_schedule`) before `lowerer` walks the same
 /// tree for real.
 ///
-/// `exits` is keyed by what `lowerer` already has in hand where it emits the
-/// drops: the address of the statement vector whose scope closes normally
-/// (the same vector `lower_block` receives by reference: `&decl.body_stmts`,
-/// `&if_branch.body`, `&match_arm.body_stmts`, ...), the `func_decl` itself
-/// for its parameters' scope, or the `return_stmt`/`break_stmt`/
-/// `continue_stmt` node that leaves early. Each entry lists the bindings
+/// `exits` is keyed by the core node lowering has in hand where it emits the
+/// drops: the block whose scope closes normally, the function
+/// (`core::function::key`) for its parameters' scope, or the `return`,
+/// `break` or `continue` that leaves early. Each entry lists the bindings
 /// still owned there, in the order they drop: innermost scope first, each
 /// scope in reverse declaration order.
 ///
 /// A value moved on some paths to a drop and not on others has a run-time
 /// drop flag (ch. 17, When drops run), numbered `0..flag_count`. Lowering
 /// declares it set where the binding is made (`binding_flags`, keyed by the
-/// `let`/`var` binding pattern, the `var` statement, or the parameter's
-/// pattern), clears it where an expression moves the value
+/// binding's `let`, pattern binding or parameter), clears it where an
+/// expression moves the value
 /// (`move_clears`, keyed by that expression), and sets it again where an
 /// assignment fills it (`assignment_drop::sets`).
 struct drop_schedule {
-  std::unordered_map<const void *, std::vector<pending_drop>> exits;
-  /// Keyed by the `ast::assign_stmt`.
-  std::unordered_map<const void *, assignment_drop> assignments;
-  std::unordered_map<const void *, std::vector<std::size_t>> binding_flags;
-  std::unordered_map<const void *, std::vector<std::size_t>> move_clears;
+  std::unordered_map<node_key, std::vector<pending_drop>> exits;
+  /// Keyed by the `core::assign`.
+  std::unordered_map<node_key, assignment_drop> assignments;
+  std::unordered_map<node_key, std::vector<std::size_t>> binding_flags;
+  std::unordered_map<node_key, std::vector<std::size_t>> move_clears;
   std::size_t flag_count = 0;
   /// The nodes that declare a `whole` local (`local_info::node`).
-  std::unordered_set<const void *> owned_bindings;
+  std::unordered_set<node_key> owned_bindings;
   /// The `match` arm, `let` and `if let`/`while let` patterns whose bindings
   /// overlap, so the arm owns the whole subject as a `<subject>` local.
-  std::unordered_set<const void *> owning_subjects;
+  std::unordered_set<node_key> owning_subjects;
   /// `function_cfg::leftover_drops` and `unmatched_drops`.
-  std::unordered_set<const void *> leftover_drops;
-  std::unordered_set<const void *> unmatched_drops;
+  std::unordered_set<node_key> leftover_drops;
+  std::unordered_set<node_key> unmatched_drops;
   /// `function_cfg::consuming_calls`.
-  std::unordered_set<const void *> consuming_calls;
+  std::unordered_set<node_key> consuming_calls;
   /// `function_cfg::temporary_ends`.
-  std::unordered_map<const void *, const void *> temporary_ends;
+  std::unordered_map<node_key, node_key> temporary_ends;
   /// `function_cfg::owned_captures`: what each lambda's drop glue drops.
-  std::unordered_map<const void *,
+  std::unordered_map<node_key,
                      std::vector<semantic::ownership::owned_capture>>
       owned_captures;
   /// `function_cfg::task_captures`: what each `async:` or `on(...)` block's
   /// task captures, and which captures it owns.
-  std::unordered_map<const void *,
+  std::unordered_map<node_key,
                      std::vector<semantic::ownership::task_capture>>
       task_captures;
 };

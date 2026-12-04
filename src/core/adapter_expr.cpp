@@ -1039,7 +1039,7 @@ auto body_builder::literal_of(const ast::literal_expr &lit)
   auto made = make_node<literal>(lit.span, type);
   made->token = lit.lit_kind;
   made->spelling = lit.value;
-  made->origin = &lit;
+  made->key = key_of(&lit);
   return ptr<expr>(std::move(made));
 }
 
@@ -1731,7 +1731,7 @@ auto body_builder::where_of(const ast::where_expr &where) -> result<ptr<expr>> {
     bound->value = std::move(*value);
     bound->symbol = declare(binding.name, bound->type);
     // The drop schedule names a `where` binding by the binding.
-    bound->binding_origin = &binding;
+    bound->binding_key = key_of(&binding);
     made->statements.push_back(std::move(bound));
   }
   auto inner = value_as(*where.inner, type);
@@ -1745,8 +1745,8 @@ auto body_builder::where_of(const ast::where_expr &where) -> result<ptr<expr>> {
 
 auto body_builder::value_of(const ast::expr &source) -> result<ptr<expr>> {
   auto made = value_of_node(source);
-  if (made.has_value() && (*made)->origin == nullptr) {
-    (*made)->origin = &source;
+  if (made.has_value() && (*made)->key == node_key::none) {
+    (*made)->key = key_of(&source);
   }
   return made;
 }
@@ -2168,10 +2168,10 @@ auto body_builder::argument(const ast::expr &arg, type_id param,
   // An inserted borrow of the argument's place is the one node made from
   // it; anything else came from `value_of`, which named it already.
   auto made = argument_of(arg, param, passing);
-  if (made.has_value() && (*made)->origin == nullptr &&
+  if (made.has_value() && (*made)->key == node_key::none &&
       (*made)->kind == node_kind::borrow &&
       static_cast<const borrow &>(**made).inserted) {
-    (*made)->origin = &arg;
+    (*made)->key = key_of(&arg);
   }
   return made;
 }
@@ -2554,7 +2554,7 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
                                        : place_access::read));
     CORE_TRY(p, lent_str_place(std::move(owner), params[0], receiver_ast->span));
     args.push_back(receiver_argument(std::move(p), params[0], receiver_ast->span));
-    args.back()->origin = receiver_ast;
+    args.back()->key = key_of(receiver_ast);
     offset = 1;
   }
   if (const auto mapping = checked_.call_argument_mappings.find(&call);

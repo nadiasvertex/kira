@@ -13,4 +13,7 @@ using symbol_id = semantic::symbol_id;
 /// Sentinel meaning "no symbol" — mirrors `semantic::k_invalid_symbol_id`.
 inline constexpr symbol_id k_invalid_symbol_id = semantic::k_invalid_symbol_id;
 
+/// The key of the core node a HIR node was lowered from (`hir_node::key`).
+using node_key = semantic::node_key;
+
 } // namespace cinder::hir

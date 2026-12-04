@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <format>
 #include <functional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -81,9 +82,9 @@ namespace {
 
 /// Marks the core statements `out[first..]`, made from the one AST
 /// statement `node`: every one after the first continues it, and the one
-/// that plays its role for drops carries it as `origin` (a jump, the
+/// that plays its role for drops carries `key`, the statement's (a jump, the
 /// assignment of an `assign_stmt`, else the first).
-auto stamp_statement(const ast::node &node, ptr_vec<stmt> &out,
+auto stamp_statement(const ast::node &node, node_key key, ptr_vec<stmt> &out,
                      std::size_t first) -> void {
   if (first >= out.size()) {
     return;
@@ -109,19 +110,37 @@ auto stamp_statement(const ast::node &node, ptr_vec<stmt> &out,
       }
     }
   }
-  if (carrier->origin == nullptr) {
-    carrier->origin = &node;
+  if (carrier->key == node_key::none) {
+    carrier->key = key;
   }
 }
 
 } // namespace
+
+auto body_builder::key_of(const void *source) -> node_key {
+  if (source == nullptr) {
+    return node_key::none;
+  }
+  for (const auto &frame : key_frames_ | std::views::reverse) {
+    if (const auto found = frame.find(source); found != frame.end()) {
+      return found->second;
+    }
+  }
+  const auto key = fresh_key();
+  key_frames_.back().emplace(source, key);
+  return key;
+}
+
+auto body_builder::fresh_key() -> node_key {
+  return static_cast<node_key>(next_key_++);
+}
 
 auto body_builder::block_from(std::span<const ast::ptr<ast::node>> stmts,
                               source_span span, type_id type, const void *key)
     -> result<ptr<block>> {
   push_scope();
   auto made = make_node<block>(span, type);
-  made->origin = key;
+  made->key = key_of(key);
   const auto valued = !checked_.types.is_unit(type);
   auto last = std::optional<std::size_t>{};
   for (std::size_t i = stmts.size(); i-- > 0;) {
@@ -147,13 +166,13 @@ auto body_builder::block_from(std::span<const ast::ptr<ast::node>> stmts,
                  let_pattern_of(ast::cast<const ast::let_stmt>(node), rest,
                                 span, type, key));
         if (valued) {
-          if (matched->origin == nullptr) {
-            matched->origin = &node;
+          if (matched->key == node_key::none) {
+            matched->key = key_of(&node);
           }
           made->result = std::move(matched);
         } else {
           made->statements.push_back(expr_stmt_of(std::move(matched), node.span));
-          made->statements.back()->origin = &node;
+          made->statements.back()->key = key_of(&node);
         }
         return {};
       }
@@ -174,7 +193,7 @@ auto body_builder::block_from(std::span<const ast::ptr<ast::node>> stmts,
           }
           CORE_TRY(value,
                    if_of(tail.branches, tail.else_body, 0, node.span, type));
-          value->origin = &node;
+          value->key = key_of(&node);
           mark_tail_statement(*value);
           made->result = std::move(value);
           return {};
@@ -193,7 +212,7 @@ auto body_builder::block_from(std::span<const ast::ptr<ast::node>> stmts,
             return fail("match_stmt", "no subject", node.span);
           }
           CORE_TRY(value, match_of(*tail.subject, tail.arms, node.span, type));
-          value->origin = &node;
+          value->key = key_of(&node);
           mark_tail_statement(*value);
           made->result = std::move(value);
           return {};
@@ -201,7 +220,7 @@ auto body_builder::block_from(std::span<const ast::ptr<ast::node>> stmts,
       }
       const auto first = made->statements.size();
       CORE_CHECK(stmt_into(node, made->statements));
-      stamp_statement(node, made->statements, first);
+      stamp_statement(node, key_of(&node), made->statements, first);
     }
     return {};
   }();
@@ -452,8 +471,8 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
     made->is_mut = binding.is_mut;
     made->value = std::move(value);
     made->symbol = declare(binding.name, type, binding.is_mut);
-    made->origin = &node;
-    made->binding_origin = let_ast.pattern.get();
+    made->key = key_of(&node);
+    made->binding_key = key_of(let_ast.pattern.get());
     out.push_back(std::move(made));
     return {};
   }
@@ -480,8 +499,8 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
     made->is_mut = true;
     made->value = std::move(value);
     made->symbol = declare(var.name, type, true);
-    made->origin = &node;
-    made->binding_origin = &node;
+    made->key = key_of(&node);
+    made->binding_key = key_of(&node);
     out.push_back(std::move(made));
     return {};
   }
@@ -494,7 +513,7 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
             ast::as<const ast::yield_expr>(statement.expr.get());
         yielded != nullptr && yielded->value != nullptr) {
       auto made = make_node<jump>(node_kind::yield_stmt, node.span);
-      made->suspension = yielded;
+      made->suspension = key_of(yielded);
       CORE_TRY(value, value_as(*yielded->value, yield_type_));
       made->value = std::move(value);
       out.push_back(std::move(made));
@@ -522,12 +541,12 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
   case ast::node_kind::break_stmt:
     crew_exits_into(true, node.span, out);
     out.push_back(make_node<jump>(node_kind::break_stmt, node.span));
-    out.back()->origin = &node;
+    out.back()->key = key_of(&node);
     return {};
   case ast::node_kind::continue_stmt:
     crew_exits_into(true, node.span, out);
     out.push_back(make_node<jump>(node_kind::continue_stmt, node.span));
-    out.back()->origin = &node;
+    out.back()->key = key_of(&node);
     return {};
   case ast::node_kind::crew_stmt: {
     const auto &crew = ast::cast<const ast::crew_stmt>(node);
@@ -683,9 +702,11 @@ auto body_builder::function_of(const ast::func_decl &decl, std::string name,
   made->declared_name = decl.name;
   made->decl = &decl;
   made->expression_body = decl.body_expr != nullptr;
+  made->machine = decl.modifiers.is_machine;
+  made->key = key_of(&decl);
   if (sig.coroutine != coroutine_kind::none) {
     // The modifiers' address is a key no other exit uses.
-    made->start = &decl.modifiers;
+    made->start = key_of(&decl.modifiers);
   }
   made->return_type = sig.result;
   made->body_type = sig.body;
@@ -721,7 +742,7 @@ auto body_builder::function_of(const ast::func_decl &decl, std::string name,
     made->params.push_back(param{.symbol = declare(param_name, sig.params[i], true),
                                  .name = param_name,
                                  .type = sig.params[i],
-                                 .origin = pattern,
+                                 .key = key_of(pattern),
                                  .span = decl.params[i].span});
   }
   const auto plain_body = [&]() -> result<ptr<block>> {
@@ -752,7 +773,6 @@ auto body_builder::function_of(const ast::func_decl &decl, std::string name,
     return std::unexpected(body.error());
   }
   made->body = std::move(*body);
-  made->unrolled_keys = std::move(unrolled_keys_);
   return made;
 }
 
@@ -793,7 +813,7 @@ auto body_builder::destructured_body(
   matched->form = match_form::let_pattern;
   // The rest of the body is still the body's scope.
   auto outer = make_node<block>(arm.body->span, body_type);
-  outer->origin = arm.body->origin;
+  outer->key = arm.body->key;
   matched->arms.push_back(std::move(arm));
   if (checked_.types.is_unit(body_type)) {
     outer->statements.push_back(expr_stmt_of(std::move(matched), span));
@@ -991,7 +1011,7 @@ auto build_expression_function(semantic::checked_types &checked,
         param{.symbol = builder.declare(capture.name, param_type, true),
               .name = capture.name,
               .type = param_type,
-              .origin = nullptr,
+              .key = node_key::none,
               .span = expr.span});
   }
   auto value = builder.value_as(expr, type);
@@ -1002,7 +1022,6 @@ auto build_expression_function(semantic::checked_types &checked,
   auto body = make_node<block>(expr.span, type);
   body->result = std::move(*value);
   made->body = std::move(body);
-  made->unrolled_keys = std::move(builder.unrolled_keys_);
   return made;
 }
 

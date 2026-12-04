@@ -33,8 +33,8 @@ struct graph_context {
   const semantic::ownership::summary_table *summaries = nullptr;
   /// The functions whose inferred summaries the graphs read.
   std::set<const ast::func_decl *> consulted;
-  /// Every lambda built, by its `closure_origin`.
-  std::unordered_map<const void *, const lambda *> lambdas;
+  /// Every lambda built, by its `closure_key`.
+  std::unordered_map<node_key, const lambda *> lambdas;
   /// Called with a callee before its summary is read, so the fixed point
   /// can infer callees before their callers.
   std::function<void(const ast::func_decl *)> ensure;

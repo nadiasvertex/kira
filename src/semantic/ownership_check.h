@@ -58,10 +58,10 @@ struct graph_result {
   /// For a function's own graph, what it does with its arguments' borrows,
   /// read off the state at its exit (`function_cfg::parameters`).
   function_summary summary;
-  /// The closures, by `ast::lambda_expr`, that borrow a value by the
+  /// The closures, by `core::lambda::closure_key`, that borrow a value by the
   /// borrow-or-move rule and outlive it: they escape, so they move it
   /// instead (ch. 16).
-  std::set<const void *> escaping;
+  std::set<node_key> escaping;
 };
 
 auto check_graph(const function_cfg &cfg, const type_table &types,
@@ -92,7 +92,7 @@ struct owned_local {
 /// One `scope_exit_event` some path reaches, with the state of each local
 /// it ends: what is still owned there, and so what must be dropped.
 struct scope_exit_owned {
-  const void *key = nullptr;
+  node_key key = node_key::none;
   std::vector<std::vector<owned_local>> groups;
 };
 
@@ -101,7 +101,7 @@ struct scope_exit_owned {
 /// below it that may have been moved out. `local` is `k_no_local` for a
 /// place reached through a borrow, which always holds a value.
 struct assign_owned {
-  const void *key = nullptr;
+  node_key key = node_key::none;
   local_id local = k_no_local;
   move_state state = move_state::owned;
   std::vector<moved_part> moved_parts;

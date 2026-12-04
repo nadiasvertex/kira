@@ -74,200 +74,16 @@ auto body_builder::static_if_taken(const ast::static_decl &decl)
   return taken->second;
 }
 
-namespace {
-
-/// Replaces each drop schedule key in a tree with the key `fresh` gives it.
-/// The keys that the ownership check reads back as AST nodes are kept: an
-/// arm's and a test's pattern, and a host call's subject. They name facts
-/// about the written code (whether a pattern is disjoint, which `_` leaves a
-/// part to drop), which every copy shares. A lambda's `closure_origin` is
-/// replaced, since its captures are each copy's own; `lambda::written`
-/// keeps the AST lambda.
-class rekeyer {
-public:
-  explicit rekeyer(std::function<const void *(const void *)> fresh)
-      : fresh_(std::move(fresh)) {}
-
-  auto key(const void *&k) -> void {
-    if (k != nullptr) {
-      k = fresh_(k);
-    }
-  }
-
-  auto node(core::node &n) -> void {
-    key(n.origin);
-    using k = core::node_kind;
-    switch (n.kind) {
-    case k::literal:
-    case k::function_ref:
-    case k::break_stmt:
-    case k::continue_stmt:
-      return;
-    case k::use:
-      place(static_cast<core::use &>(n).from);
-      return;
-    case k::borrow:
-      place(static_cast<core::borrow &>(n).of);
-      return;
-    case k::call: {
-      auto &c = static_cast<core::call &>(n);
-      key(c.context_origin);
-      child(c.target.value);
-      children(c.args);
-      return;
-    }
-    case k::primitive:
-      children(static_cast<core::primitive &>(n).operands);
-      return;
-    case k::cast:
-      child(static_cast<core::cast &>(n).operand);
-      return;
-    case k::tuple_init:
-    case k::array_init:
-    case k::struct_init:
-      children(static_cast<core::aggregate_init &>(n).elements);
-      return;
-    case k::variant_init:
-      children(static_cast<core::variant_init &>(n).payload);
-      return;
-    case k::lambda: {
-      auto &l = static_cast<core::lambda &>(n);
-      for (auto &p : l.params) {
-        key(p.origin);
-      }
-      for (auto &c : l.captures) {
-        place(c.from);
-      }
-      key(l.closure_origin);
-      key(l.task_start);
-      child(l.body);
-      return;
-    }
-    case k::block: {
-      auto &b = static_cast<core::block &>(n);
-      children(b.statements);
-      child(b.result);
-      return;
-    }
-    case k::if_expr: {
-      auto &i = static_cast<core::if_expr &>(n);
-      child(i.condition);
-      child(i.then_branch);
-      child(i.else_branch);
-      return;
-    }
-    case k::match_expr: {
-      auto &m = static_cast<core::match_expr &>(n);
-      place(m.subject);
-      key(m.subject_origin);
-      for (auto &arm : m.arms) {
-        for (auto &alternative : arm.alternatives) {
-          test(alternative.test);
-          for (auto &binding : alternative.bindings) {
-            key(binding.origin);
-            path(binding.path);
-          }
-        }
-        child(arm.guard);
-        child(arm.body);
-      }
-      return;
-    }
-    case k::await_expr:
-      child(static_cast<core::await_expr &>(n).task);
-      return;
-    case k::host_call:
-      children(static_cast<core::host_call &>(n).args);
-      return;
-    case k::let: {
-      auto &l = static_cast<core::let &>(n);
-      key(l.binding_origin);
-      child(l.value);
-      return;
-    }
-    case k::assign: {
-      auto &a = static_cast<core::assign &>(n);
-      place(a.target);
-      child(a.value);
-      return;
-    }
-    case k::expr_stmt:
-      child(static_cast<core::expr_stmt &>(n).value);
-      return;
-    case k::while_loop: {
-      auto &w = static_cast<core::while_loop &>(n);
-      child(w.condition);
-      child(w.body);
-      child(w.step);
-      return;
-    }
-    case k::return_stmt:
-    case k::yield_stmt: {
-      auto &j = static_cast<core::jump &>(n);
-      key(j.suspension);
-      child(j.value);
-      return;
-    }
-    case k::contract_check:
-      child(static_cast<core::contract_check &>(n).condition);
-      return;
-    }
-  }
-
-private:
-  template <typename T> auto child(core::ptr<T> &n) -> void {
-    if (n != nullptr) {
-      node(*n);
-    }
-  }
-  template <typename T> auto children(core::ptr_vec<T> &ns) -> void {
-    for (auto &n : ns) {
-      child(n);
-    }
-  }
-  auto path(std::vector<core::projection> &steps) -> void {
-    for (auto &step : steps) {
-      child(step.subscript);
-    }
-  }
-  auto place(core::place &p) -> void {
-    child(p.root.value);
-    path(p.path);
-  }
-  auto test(core::pattern_test &t) -> void {
-    child(t.low);
-    child(t.high);
-    for (auto &part : t.parts) {
-      test(part);
-    }
-  }
-
-  std::function<const void *(const void *)> fresh_;
-};
-
-} // namespace
-
-auto body_builder::rekey_iteration(block &made, const void *iteration)
-    -> void {
-  auto fresh = std::unordered_map<const void *, const void *>{};
-  auto walker = rekeyer([&](const void *key) -> const void * {
-    const auto [found, added] = fresh.try_emplace(key, nullptr);
-    if (added) {
-      found->second = &unrolled_keys_.emplace_back(iteration, key);
-    }
-    return found->second;
-  });
-  walker.node(made);
-}
-
 auto body_builder::iteration_of(
     const semantic::static_for_iteration &iteration, source_span span,
     const std::function<result<ptr<expr>>()> &body) -> result<ptr<expr>> {
   push_scope();
+  // Every iteration is a copy of one body: a frame of its own gives the
+  // nodes built from that body keys the other copies do not have.
+  key_frames_.emplace_back();
   auto made = make_node<block>(span, unit_type());
-  // The iteration is the scope of its bindings, so the drop schedule
-  // names the scope by the iteration.
-  made->origin = &iteration;
+  // The iteration is the scope of its bindings.
+  made->key = key_of(&iteration);
   auto built = [&]() -> result<void> {
     for (const auto &binding : iteration.bindings) {
       CORE_TRY(value, reified(binding.second, span));
@@ -275,7 +91,7 @@ auto body_builder::iteration_of(
       auto bound = let_of(binding.first, type, false, std::move(value), span);
       // The drop schedule names a binding that owns a value (a list, a
       // struct holding one) by its entry in the iteration.
-      bound->binding_origin = &binding;
+      bound->binding_key = key_of(&binding);
       made->statements.push_back(std::move(bound));
     }
     const auto *saved_folds = std::exchange(static_folds_, &iteration.folded);
@@ -290,11 +106,11 @@ auto body_builder::iteration_of(
     made->result = std::move(*value);
     return {};
   }();
+  key_frames_.pop_back();
   pop_scope();
   if (!built.has_value()) {
     return std::unexpected(built.error());
   }
-  rekey_iteration(*made, &iteration);
   return ptr<expr>(std::move(made));
 }
 

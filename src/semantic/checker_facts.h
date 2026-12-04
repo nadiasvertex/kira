@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "src/parser/ast.h"
+#include "src/semantic/ids.h"
 #include "src/semantic/type_table.h"
 
 /// The checker's results that the stages after it read about the whole
@@ -183,7 +184,9 @@ struct static_global_def {
 /// it for that use's types. The ownership check names the uses when two
 /// copies each move the same capture.
 struct generic_lambda_copy {
-  const ast::lambda_expr *generic = nullptr; ///< The lambda as written.
+  /// The lambda as written, by its key in the core of the function that
+  /// holds the copies (`core::lambda::copy_of`).
+  node_key generic = node_key::none;
   std::string name;                          ///< The name it is bound to.
   source_span use;                           ///< The use that made this copy.
   /// The use that made the copy before this one; absent for the first.
