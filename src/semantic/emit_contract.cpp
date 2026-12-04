@@ -41,7 +41,7 @@ auto body_builder::contract_check_of(const ast::expr &condition,
                                      std::string message, source_span span,
                                      contract_check::clause kind)
     -> result<ptr<stmt>> {
-  CORE_TRY(value, value_as(condition, checked_.types.bool_type()));
+  CORE_TRY(value, value_as(condition, src_.types.bool_type()));
   auto made = make_node<contract_check>(span);
   made->condition = std::move(value);
   made->message = std::move(message);
@@ -105,7 +105,7 @@ auto body_builder::contracts_into(const ast::func_decl &decl, block &body)
   auto pre = ptr_vec<stmt>{};
   for (const auto &contract : decl.contracts) {
     if (contract.condition == nullptr ||
-        checked_.lowering.elided_contracts.contains(&contract)) {
+        src_.elided_contracts.contains(&contract)) {
       continue;
     }
     if (contract.condition->has_error) {
@@ -148,7 +148,7 @@ auto body_builder::invariant_of(type_id type) const -> const ast::expr * {
   if (!contract_checks_) {
     return nullptr;
   }
-  const auto &entry = checked_.types.entry(type);
+  const auto &entry = src_.types.entry(type);
   if (entry.decl == nullptr || entry.decl->invariant == nullptr ||
       entry.decl->invariant->has_error) {
     return nullptr;
@@ -244,7 +244,7 @@ auto body_builder::field_write_checks_into(const place &target,
   CORE_TRY(object, clone_place(target, span));
   object.path.pop_back();
   // `self` is a shared borrow of the object written, as lowering binds it.
-  auto lent = make_node<borrow>(span, checked_.types.ref_to(object.type(), false));
+  auto lent = make_node<borrow>(span, src_.types.ref_to(object.type(), false));
   lent->of = std::move(object);
   push_scope();
   auto checked = make_node<block>(span, unit_type());

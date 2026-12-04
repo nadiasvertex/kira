@@ -45,7 +45,7 @@ auto body_builder::capture_mode_of(const lambda_frame &frame,
   // A `copy` value is copied. Any other is moved for now: a task block, or
   // a lambda that is not `move`, settles it once its body is built
   // (`settle_captures`).
-  return checked_.is_copy(type) ? capture::mode::copy : capture::mode::move;
+  return src_.is_copy(type) ? capture::mode::copy : capture::mode::move;
 }
 
 namespace {
@@ -269,7 +269,7 @@ private:
 
 auto body_builder::settle_captures(lambda &made, bool task) const -> void {
   for (auto &c : made.captures) {
-    if (c.how != capture::mode::move || checked_.is_copy(c.type)) {
+    if (c.how != capture::mode::move || src_.is_copy(c.type)) {
       continue;
     }
     auto scan = capture_scan(c.symbol);
@@ -283,9 +283,9 @@ auto body_builder::settle_captures(lambda &made, bool task) const -> void {
     // A task that writes through a captured `&mut` takes the reference:
     // borrowing it would leave the owner reading what the task writes.
     const auto mut_ref =
-        !checked_.types.is_unknown(c.type) &&
-        checked_.types.entry(c.type).kind == semantic::type_kind::ref_kind &&
-        checked_.types.entry(c.type).is_mut;
+        !src_.types.is_unknown(c.type) &&
+        src_.types.entry(c.type).kind == semantic::type_kind::ref_kind &&
+        src_.types.entry(c.type).is_mut;
     if (task && (effects.consumed || (effects.written && mut_ref))) {
       continue;
     }
@@ -339,7 +339,7 @@ auto body_builder::capture_into(lambda_frame &frame, const std::string &name,
 
 auto body_builder::generic_copy_of(const ast::lambda_expr &lambda)
     -> std::optional<semantic::generic_lambda_copy> {
-  const auto &records = checked_.ownership;
+  const auto &records = src_;
   for (const auto &[written, copies] : records.generic_lambda_instances) {
     const auto at = std::ranges::find(copies, &lambda);
     if (at == copies.end()) {
@@ -349,15 +349,15 @@ auto body_builder::generic_copy_of(const ast::lambda_expr &lambda)
                                              .name = {},
                                              .use = source_span::dummy(),
                                              .previous_use = std::nullopt};
-    if (const auto use = records.generic_lambda_uses.find(&lambda);
-        use != records.generic_lambda_uses.end()) {
-      out.name = use->second.name;
-      out.use = use->second.span;
+    if (const auto use = src_.settled(records.generic_lambda_uses, &lambda);
+        use.has_value()) {
+      out.name = (*use).name;
+      out.use = (*use).span;
     }
     if (at != copies.begin()) {
-      if (const auto prior = records.generic_lambda_uses.find(*(at - 1));
-          prior != records.generic_lambda_uses.end()) {
-        out.previous_use = prior->second.span;
+      if (const auto prior = src_.settled(records.generic_lambda_uses, *(at - 1));
+          prior.has_value()) {
+        out.previous_use = (*prior).span;
       }
     }
     return out;
@@ -368,11 +368,11 @@ auto body_builder::generic_copy_of(const ast::lambda_expr &lambda)
 auto body_builder::lambda_of(const ast::lambda_expr &lambda)
     -> result<ptr<expr>> {
   CORE_TRY(type, type_of(lambda));
-  const auto &entry = checked_.types.entry(type);
+  const auto &entry = src_.types.entry(type);
   if (entry.kind != type_kind::fn_kind) {
     return fail("lambda_expr",
                 std::format("a lambda typed `{}`, which is not `fn`",
-                            checked_.types.display(type)),
+                            src_.types.display(type)),
                 lambda.span);
   }
   if (entry.args.size() != lambda.params.size()) {
@@ -508,8 +508,9 @@ auto body_builder::generic_lambda_let(const ast::let_stmt &let,
                 let.span);
   }
   auto names = std::vector<std::string>{};
-  for (const auto *copy :
-       checked_.ownership.generic_lambda_instances.at(&written)) {
+  // A copy: building a lambda can check a callee, which writes the tables.
+  const auto copies = src_.generic_lambda_instances.at(&written);
+  for (const auto *copy : copies) {
     CORE_TRY(closure, lambda_of(*copy));
     auto name = copy_name(binding->name, *copy);
     const auto type = closure->type;

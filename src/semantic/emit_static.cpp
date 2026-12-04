@@ -66,12 +66,12 @@ auto body_builder::static_if_taken(const ast::static_decl &decl)
       return found->second;
     }
   }
-  const auto taken = checked_.lowering.static_if_taken_branch.find(&decl);
-  if (taken == checked_.lowering.static_if_taken_branch.end()) {
+  const auto taken = src_.settled(src_.static_if_taken_branch, &decl);
+  if (!taken.has_value()) {
     return fail("missing record: static_if_taken_branch",
                 "an unresolved `static if`", decl.span);
   }
-  return taken->second;
+  return (*taken);
 }
 
 auto body_builder::iteration_of(
@@ -118,16 +118,20 @@ auto body_builder::static_for_block_into(const ast::static_decl &decl,
                                          ptr_vec<stmt> &out) -> result<void> {
   // A loop inside another was unrolled with the enclosing iteration.
   const std::vector<semantic::static_for_iteration> *iterations = nullptr;
+  // Settled copy of the outermost loop's record; the nested ones point
+  // into it while the body is built.
+  auto outermost = std::optional<std::vector<semantic::static_for_iteration>>{};
   if (!static_frames_.empty()) {
     for (const auto &[nested, unrolled] : static_frames_.back()->nested) {
       if (nested == &decl) {
         iterations = &unrolled;
       }
     }
-  } else if (const auto found =
-                 checked_.lowering.static_for_iterations.find(&decl);
-             found != checked_.lowering.static_for_iterations.end()) {
-    iterations = &found->second;
+  } else {
+    outermost = src_.settled(src_.static_for_iterations, &decl);
+    if (outermost.has_value()) {
+      iterations = &*outermost;
+    }
   }
   if (iterations == nullptr) {
     return fail_feature("missing record: static_for_iterations",
@@ -151,40 +155,40 @@ auto body_builder::static_for_block_into(const ast::static_decl &decl,
 
 auto body_builder::static_for_inline_of(const ast::static_decl &decl)
     -> result<ptr<expr>> {
-  const auto elements = checked_.lowering.static_for_elements.find(&decl);
-  const auto iterations = checked_.lowering.static_for_iterations.find(&decl);
-  const auto dispatch = checked_.lowering.static_for_dispatches.find(&decl);
-  if ((elements == checked_.lowering.static_for_elements.end() &&
-       iterations == checked_.lowering.static_for_iterations.end()) ||
-      dispatch == checked_.lowering.static_for_dispatches.end() ||
+  const auto elements = src_.settled(src_.static_for_elements, &decl);
+  const auto iterations = src_.settled(src_.static_for_iterations, &decl);
+  const auto dispatch = src_.settled(src_.static_for_dispatches, &decl);
+  if ((!elements.has_value() &&
+       !iterations.has_value()) ||
+      !dispatch.has_value() ||
       decl.for_yield == nullptr) {
     return fail_feature("missing record: static_for_iterations",
                         "this `static for` was not unrolled during checking",
                         decl.span);
   }
   const auto span = decl.span;
-  CORE_TRY(list_type, settle(dispatch->second.list_type, span));
+  CORE_TRY(list_type, settle((*dispatch).list_type, span));
   push_scope();
   auto made = make_node<block>(span, list_type);
   auto built = [&]() -> result<void> {
-    CORE_TRY(fresh, list_builder_call(dispatch->second.new_callee, {}, span));
+    CORE_TRY(fresh, list_builder_call((*dispatch).new_callee, {}, span));
     auto acc = let_of("<static for result>", fresh->type, true,
                       std::move(fresh), span);
     auto pushes = ptr_vec<stmt>{};
-    if (elements != checked_.lowering.static_for_elements.end()) {
-      for (const auto &element : elements->second) {
+    if (elements.has_value()) {
+      for (const auto &element : (*elements)) {
         CORE_TRY(value, reified(element, span));
         CORE_TRY(push,
-                 push_onto(*acc, dispatch->second, std::move(value), span));
+                 push_onto(*acc, (*dispatch), std::move(value), span));
         pushes.push_back(std::move(push));
       }
     } else {
-      for (const auto &iteration : iterations->second) {
+      for (const auto &iteration : (*iterations)) {
         CORE_TRY(value, iteration_of(iteration, span, [&]() {
                    return value_of(*decl.for_yield);
                  }));
         CORE_TRY(push,
-                 push_onto(*acc, dispatch->second, std::move(value), span));
+                 push_onto(*acc, (*dispatch), std::move(value), span));
         pushes.push_back(std::move(push));
       }
     }

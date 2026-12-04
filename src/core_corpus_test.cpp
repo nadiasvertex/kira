@@ -43,7 +43,7 @@
 // `forget` and `*` covers every name.
 //
 // Each program compiles in its own child process (`--child <file> <result
-// file> <scratch dir>`), as in `known_gaps_test`, so a crash in the adapter or
+// file> <scratch dir>`), as in `known_gaps_test`, so a crash in the emitter or
 // the verifier is an observation instead of the end of the test.
 
 extern char **environ; // NOLINT
@@ -54,7 +54,7 @@ namespace fs = std::filesystem;
 using cinder::testing::expect;
 using cinder::testing::fail;
 
-/// Raise this as the adapter covers more of the corpus.
+/// Raise this as the emitter covers more of the corpus.
 constexpr auto k_built_floor = std::size_t{2301};
 
 struct temp_dir {

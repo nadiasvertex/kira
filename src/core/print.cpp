@@ -258,7 +258,7 @@ private:
   /// Node keys (`node::key` and its relatives) and host call subjects,
   /// numbered per function by first appearance. One numbering covers every
   /// kind of key, so the text shows which keys are the same, not only which
-  /// are set; the numbers do not depend on the values the adapter gave.
+  /// are set; the numbers do not depend on the values the emitter gave.
   std::map<node_key, std::size_t> keys_;
   std::map<const void *, std::size_t> handles_;
   std::size_t next_key_ = 1;
@@ -689,6 +689,11 @@ auto module_text(const module &m, const semantic::type_table &types)
 }
 
 } // namespace
+
+auto print_function(const function &f, const semantic::type_table &types)
+    -> std::string {
+  return printer(types).function_text(f);
+}
 
 auto print_modules(std::span<const ptr<module>> modules,
                    const semantic::type_table &types) -> std::string {

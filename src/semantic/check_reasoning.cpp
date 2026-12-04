@@ -164,7 +164,7 @@ auto checker::invalidate_facts(std::string_view name) -> void {
 /// an *obligation* at every call site and a *fact* inside the callee — that
 /// duality is the whole of contract reasoning, and this is the half of it
 /// that assumes. A `pre` that follows from what is already known needs no
-/// run-time check (`checked_types::elided_contracts`).
+/// run-time check (`core::emit_source::elided_contracts`).
 auto checker::collect_function_facts(const ast::func_decl &decl) -> void {
   auto engine = fact_engine();
   for (const auto &param : decl.type_params) {

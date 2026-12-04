@@ -16,7 +16,7 @@ namespace cinder::semantic {
 //  Layout needs the types of one *instance* (`pair[int32, str]`), with every
 //  parameter substituted and every alias, qualified path, and refinement
 //  resolved. The checker is the only pass that can do that substitution, so it
-//  records the result per interned type and hands it on in `checked_types`.
+//  records the result per interned type and hands it on in `checker_output`.
 // ==========================================================================
 
 /// One struct field of a concrete instance: its name and substituted type.

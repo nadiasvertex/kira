@@ -21,9 +21,7 @@
 /// What it may read:
 ///   * the core program;
 ///   * from `core::program_facts`: types, shapes, drop plans, and the type
-///     classes the ownership graphs the drop schedule is computed from use;
-///   * a core node's `origin`, only as the key the checker's ownership and
-///     drop records are stored under, while the adapter exists.
+///     classes the ownership graphs the drop schedule is computed from use.
 ///
 /// What it may not do: read the AST for meaning, or make a decision the core
 /// already made (no inference, name lookup or dispatch). When it needs
@@ -45,8 +43,8 @@ struct unsupported {
   std::string message{};
 };
 
-/// Lowers a function the adapter built on demand for compile-time code
-/// (`core::adapt_function`, `core::adapt_expression`) as a function of the
+/// Lowers a function the checker emitted on demand for compile-time code
+/// (`comptime_program::emit`, `emit_expression`) as a function of the
 /// module `module`, with `lowering_options::compile_time`. A function with
 /// no declaration is a compile-time expression's: its captures are its parameters, it returns
 /// the body's value, and it drops nothing.
@@ -64,7 +62,7 @@ struct core_lowering_input {
   std::unordered_map<file_id_type, std::string> file_module_names;
 };
 
-/// Why lowering could not make one module: a function the adapter left out,
+/// Why lowering could not make one module: a function the emitter left out,
 /// or a construct lowering refused.
 struct core_module_failure {
   /// The HIR name of the module.
@@ -90,9 +88,9 @@ struct core_program_lowering {
 
 /// Lowers every module of `input.modules`: each file's module, its inline
 /// submodules, and each functor instantiation. A module holds its functions
-/// in the adapter's order, each followed after the rest by the functions its
+/// in the emitter's order, each followed after the rest by the functions its
 /// task blocks made, and its statics. A generic template is not lowered. A
-/// module with a function the adapter left out (`gaps`, other than a
+/// module with a function the emitter left out (`gaps`, other than a
 /// template's or an `intrinsic def`'s) or one lowering refuses is not made;
 /// its failure is reported instead.
 [[nodiscard]] auto lower_core_program(const core_lowering_input &input,
@@ -106,29 +104,27 @@ struct core_program_lowering {
 [[nodiscard]] auto lower_core_static(const core::static_global &global)
     -> std::expected<hir_static_global, unsupported>;
 
-/// A whole program lowered: the core the adapter built, and its HIR.
+/// A whole program lowered: the core the checker emitted, and its HIR.
 struct lowered_program {
-  core::adapted_program core;
+  const core::adapted_program *core = nullptr;
   core_program_lowering hir;
 };
 
-/// Builds the core of `inputs` (`core::adapt_program`) and lowers every
-/// module of it (`lower_core_program`): what the driver, the corpus runners
-/// and the test fixtures run to get HIR for a checked program.
-/// `file_module_names` names the HIR module of each file with no `module`
-/// declaration (the driver uses the file's stem).
+/// Lowers every module of the core the checker emitted for `checked`
+/// (`lower_core_program`): what the corpus runners and the test fixtures run
+/// to get HIR for a checked program. `file_module_names` names the HIR
+/// module of each file with no `module` declaration (the driver uses the
+/// file's stem).
 [[nodiscard]] auto
-lower_program(std::span<const semantic::parsed_module> inputs,
-              const std::vector<bool> &file_has_errors,
-              const core::checked_program &checked,
+lower_program(const core::checked_program &checked,
               std::unordered_map<file_id_type, std::string> file_module_names,
               const lowering_options &options = {}) -> lowered_program;
 
-/// Lowers a core the adapter already built (`core::adapt_program`), as
-/// `lower_program` lowers the one it builds: for a caller that checks the
-/// core first (`core::check_ownership`).
+/// Lowers `core`, as `lower_program` lowers a checked program's: for a
+/// caller that checks the core first (`core::check_ownership`). `core` must
+/// outlive the result.
 [[nodiscard]] auto
-lower_adapted_program(core::adapted_program core,
+lower_adapted_program(const core::adapted_program &core,
                       const core::program_facts &facts,
                       std::unordered_map<file_id_type, std::string>
                           file_module_names,

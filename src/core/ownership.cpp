@@ -507,8 +507,7 @@ private:
     return facts_.types().entry(type).kind;
   }
 
-  /// The checker classified `type` (`ownership_results::
-  /// classified_types`).
+  /// The checker classified `type` (`type_classes::classified_types`).
   [[nodiscard]] auto classified(type_id type) const -> bool {
     return static_cast<std::size_t>(type) <
            facts_.classes().classified_types;
@@ -517,8 +516,8 @@ private:
   enum class bearing : std::uint8_t { any, own, mut };
 
   /// Whether `type` bears in the sense of `which` (the sets in
-  /// `ownership_results`). A type interned after the checker classified
-  /// the table (the adapter makes `&fn(T) -> U` for a call through a held
+  /// `type_classes`). A type interned after the checker classified
+  /// the table (the emitter makes `&fn(T) -> U` for a call through a held
   /// closure) is read from its structure; a struct or sum among them is
   /// held to bear, since its fields need the checker's substitution.
   [[nodiscard]] auto bears_as(type_id type, bearing which) const -> bool {
@@ -669,7 +668,7 @@ private:
   }
 
   /// Whether a value of `holder` may hold a borrow of a place of type
-  /// `place` or of a part of one (`ownership_results::pointee_types`).
+  /// `place` or of a part of one (`type_classes::pointee_types`).
   [[nodiscard]] auto may_point_into(type_id holder, type_id place) const
       -> bool {
     if (is_type_variable(holder)) {
@@ -3575,7 +3574,7 @@ private:
     }
     known = std::move(grown);
     auto grew = std::vector<const ast::func_decl *>{u.fn->decl};
-    // An instance of a template the adapter did not build stands for it: a
+    // An instance of a template the emitter did not build stands for it: a
     // call in another template names the template.
     if (const auto *tmpl = u.fn->template_decl;
         tmpl != nullptr && !unit_of_.contains(tmpl)) {

@@ -300,7 +300,7 @@ public:
   [[nodiscard]] auto mutable_entry(type_id id) -> type_entry &;
   /// The number of interned entries, so a caller can enumerate every live
   /// `type_id` as `[0, count())`. Used by `check_program` to precompute which
-  /// interned types can carry a borrow (`checked_types::
+  /// interned types can carry a borrow (`type_classes::
   /// borrow_bearing_types`). Ids are dense and never reused, so a snapshot of
   /// this taken before an enumeration stays a valid upper bound even if the
   /// walk interns further types (`std::deque` keeps existing entries stable).

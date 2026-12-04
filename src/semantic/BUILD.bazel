@@ -28,16 +28,18 @@ cc_library(
 # which only the checker (including its emitter, `emit_*.cpp`) and its tests
 # read. The stages after the checker read `checker_facts.h` through
 # `core::program_facts` instead, and run the checker through
-# `core::check_program`. Header-only, with no deps, so `:semantic` can depend
-# on it without a cycle.
+# `core::check_program`. Header-only, and its one dep (the core, which holds
+# the compile-time cache) does not reach `:semantic`, so `:semantic` can
+# depend on it without a cycle.
 cc_library(
     name = "checker_results",
     hdrs = [
         "check.h",
         "checker_results.h",
+        "emit_source.h",
         "instance_substitution.h",
-        "snapshot.h",
     ],
+    deps = ["//src/core"],
     visibility = ["//src/semantic:__pkg__"],
 )
 
@@ -57,7 +59,7 @@ cc_library(
         "check_diagnostics.cpp",
         "check_expr.cpp",
         "check_generic_calls.cpp",
-        "check_lowering_view.cpp",
+        "check_comptime_vm.cpp",
         "check_helpers.cpp",
         "check_instances.cpp",
         "check_methods.cpp",
@@ -76,6 +78,7 @@ cc_library(
         "emit_loop.cpp",
         "emit_pattern.cpp",
         "emit_program.cpp",
+        "emit_source.cpp",
         "emit_static.cpp",
         "emit_stmt.cpp",
         "emit_task.cpp",
@@ -98,7 +101,6 @@ cc_library(
         "resolution.cpp",
         "scopes.cpp",
         "session.cpp",
-        "snapshot.cpp",
         "symbols.cpp",
         "program_index.cpp",
         "check_helpers.h",
@@ -137,6 +139,7 @@ cc_library(
         "//src:intrinsics",
         "//src/comptime",
         "//src/core",
+        "//src/core:print",
         "//src/parser:ast_clone",
         "//src/parser:parser",
         "//src/util",
@@ -224,7 +227,6 @@ cc_test(
         "//src/parser:parser",
         "//src/testing",
         "//src/testing:stdlib_fixtures",
-        ":checker_results",
     ],
 )
 

@@ -16,7 +16,7 @@
 /// program, through `core::program_facts`: trait method signatures, drop
 /// plans, static values, the `std.fmt` types, and the ownership type
 /// classes. The rest of what the checker records is in `checker_results.h`,
-/// which only the checker and the adapter read.
+/// which only the checker and the emitter read.
 namespace cinder::semantic {
 
 /// How a trait method takes its receiver, as the trait declares it.
@@ -88,7 +88,7 @@ struct resolved_callee {
   /// A call through a bound (`x.next()` with `I: iterator[T]`, `T.zero()`):
   /// `decl` is the trait's method, `template_args` the method's own
   /// arguments, and the trait's signature for it is in
-  /// `checked_types::trait_method_signatures`. Only inside a template;
+  /// `checker_output::trait_method_signatures`. Only inside a template;
   /// each instance's record names the impl's method instead.
   std::optional<bound_call> bound{};
 };
@@ -104,7 +104,8 @@ struct resolved_callee {
 /// `structure`'s field names (parallel to `parts`) or a `variant`'s tag (its
 /// only entry). A `collection` is built by handing an array of `parts` to
 /// `from_array`: `conversion` is the synthesized literal whose
-/// `checked_types::array_literal_conversions` entry names that constructor.
+/// `array_literal_conversions` entry (`core::emit_source`) names that
+/// constructor.
 struct reified_value {
   enum class shape : uint8_t {
     scalar,
@@ -132,7 +133,7 @@ struct reified_value {
 /// variant with a droppable payload slot, that variant's arity and the
 /// droppable slots, so lowering can match on the active variant and drop
 /// only that variant's payload. A `type_id` absent from
-/// `checked_types::drop_plans` is not droppable at all; that absence is the
+/// `checker_output::drop_plans` is not droppable at all; that absence is the
 /// scope-exit drop pass's only "should I even look at this local" test.
 struct variant_drop {
   std::string variant{};
@@ -252,7 +253,7 @@ struct type_classes {
   /// these.
   std::unordered_set<type_id> mut_bearing_types;
   /// The table size the three sets above were computed at. A type interned
-  /// later (the adapter makes `&fn(T) -> U` for a call through a held
+  /// later (the emitter makes `&fn(T) -> U` for a call through a held
   /// closure) is in none of them, which says nothing about it.
   std::size_t classified_types = 0;
   /// For each type in `own_borrow_bearing_types`, what the references and

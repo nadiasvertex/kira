@@ -35,7 +35,7 @@ auto body_builder::task_block_of(const void *key,
                                  const std::vector<ast::ptr<ast::node>> &body,
                                  type_id declared, source_span span)
     -> result<ptr<expr>> {
-  auto &types = checked_.types;
+  auto &types = src_.types;
   const auto fn_type = types.fn_of({}, declared);
   auto made = make_node<core::lambda>(span, fn_type);
   made->return_type = declared;
@@ -79,17 +79,17 @@ auto body_builder::task_block_of(const void *key,
 
 auto body_builder::task_result_type(type_id task_type, source_span span)
     -> result<type_id> {
-  const auto &task = checked_.types.entry(task_type);
+  const auto &task = src_.types.entry(task_type);
   if (task.kind != type_kind::builtin_generic_kind || task.name != "task" ||
       task.args.size() < 2) {
     return fail_feature(
         "missing record: types",
         std::format("this did not resolve to a task type (it is typed `{}`)",
-                    checked_.types.display(task_type)),
+                    src_.types.display(task_type)),
         span);
   }
-  const auto fallible = checked_.types.entry(task.args[1]).name != "never";
-  return fallible ? checked_.types.builtin_generic(
+  const auto fallible = src_.types.entry(task.args[1]).name != "never";
+  return fallible ? src_.types.builtin_generic(
                         "result", {task.args[0], task.args[1]})
                   : task.args[0];
 }
@@ -167,7 +167,7 @@ auto body_builder::crew_of(const void *key, const std::string &name,
                            const std::vector<ast::ptr<ast::node>> &body,
                            source_span span, type_id type)
     -> result<ptr<expr>> {
-  const auto crew_type = checked_.types.builtin_generic("crew", {});
+  const auto crew_type = src_.types.builtin_generic("crew", {});
   const auto unit = unit_type();
   const auto has_value = type != unit;
   push_scope();
@@ -222,7 +222,7 @@ auto body_builder::crew_end_of(const open_crew &crew, source_span span)
   read.root.kind = place_root::origin::local;
   read.root.symbol = crew.symbol;
   read.root.name = crew.name;
-  read.root.type = checked_.types.builtin_generic("crew", {});
+  read.root.type = src_.types.builtin_generic("crew", {});
   auto args = ptr_vec<expr>{};
   args.push_back(use_of(std::move(read), span));
   return expr_stmt_of(
@@ -248,7 +248,7 @@ auto body_builder::task_method(const ast::call_expr &call,
   if (!object_type.has_value()) {
     return std::unexpected(object_type.error());
   }
-  const auto &entry = checked_.types.entry(strip_refs(*object_type));
+  const auto &entry = src_.types.entry(strip_refs(*object_type));
   if (entry.kind != type_kind::builtin_generic_kind ||
       (entry.name != "task" && entry.name != "crew")) {
     return std::nullopt;
@@ -262,7 +262,7 @@ auto body_builder::task_method(const ast::call_expr &call,
     while (is_ref(p.type())) {
       add_deref(p);
     }
-    const auto param = checked_.types.ref_to(p.type(), false);
+    const auto param = src_.types.ref_to(p.type(), false);
     auto args = ptr_vec<expr>{};
     args.push_back(receiver_argument(std::move(p), param, field.span));
     if (is_task && call.args.empty()) {
@@ -277,25 +277,25 @@ auto body_builder::task_method(const ast::call_expr &call,
     }
     if (!is_task && name == "errors" && call.args.empty()) {
       const auto dispatch =
-          checked_.lowering.crew_error_dispatches.find(&call);
+          src_.settled(src_.crew_error_dispatches, &call);
       const auto task_type =
-          checked_.lowering.crew_error_task_types.find(&call);
-      if (dispatch == checked_.lowering.crew_error_dispatches.end() ||
-          task_type == checked_.lowering.crew_error_task_types.end()) {
+          src_.settled(src_.crew_error_task_types, &call);
+      if (!dispatch.has_value() ||
+          !task_type.has_value()) {
         return fail("missing record: crew_error_dispatches",
                     "`errors()` on a crew", call.span);
       }
       // The list it builds is made and filled by the functions the checker
       // chose, and every task in the crew has the one type it recorded.
       for (const auto *resolved :
-           {&dispatch->second.new_callee, &dispatch->second.push_callee}) {
+           {&(*dispatch).new_callee, &(*dispatch).push_callee}) {
         CORE_TRY(target, callee_of(*resolved, call.span));
         auto named = make_node<function_ref>(call.span, target.signature);
         named->target = std::move(target);
         args.push_back(std::move(named));
       }
       return intrinsic_call("crew_errors", type, std::move(args),
-                            {task_type->second}, call.span);
+                            {(*task_type)}, call.span);
     }
     return fail("task operation", std::format("`.{}()` on a {}", name,
                                               entry.name),

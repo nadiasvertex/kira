@@ -103,7 +103,7 @@ struct cli_config {
 
 /// What building and verifying the typed core found (`cli_config::core_check`).
 struct core_report {
-  /// The functions the adapter built, as (module, function) pairs.
+  /// The functions the emitter built, as (module, function) pairs.
   std::vector<std::pair<std::string, std::string>> built;
   /// The subset of `built` that are generic templates.
   std::vector<std::pair<std::string, std::string>> templates;

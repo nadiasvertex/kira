@@ -8,14 +8,14 @@
 #include <vector>
 
 #include "src/comptime/value.h"
+#include "src/core/facts.h"
+#include "src/core/nodes.h"
 #include "src/parser/ast.h"
 #include "src/parser/source_location.h"
 #include "src/semantic/checker_facts.h"
 #include "src/semantic/type_table.h"
 
 namespace cinder::semantic {
-
-struct checked_types;
 
 // ==========================================================================
 //  Compile-time execution on the VM
@@ -49,8 +49,22 @@ struct comptime_expression {
   std::vector<std::pair<std::string, type_id>> captures;
 };
 
-/// The checker's side of a compile-time call: the checked functions it can
-/// make ready for lowering.
+/// Why the checker could not hand out the core of a function (or an
+/// expression, or a static's value) for compile-time code.
+struct comptime_emit_failure {
+  /// The function is not ready to emit yet: a generic template, a body not
+  /// checked yet, a type still open. It may be ready later. Otherwise the
+  /// emitter refused a construct in it.
+  bool not_ready = false;
+  /// Why, in the words the user sees.
+  std::string message;
+  /// For `CINDER_COMPTIME_CORE_LOG`: what the emitter stopped at.
+  std::string log;
+};
+
+/// The checker's side of a compile-time call: the core of the functions
+/// compile-time code runs, emitted from the checker's records as they are
+/// needed.
 class comptime_program {
 public:
   comptime_program() = default;
@@ -60,36 +74,45 @@ public:
   auto operator=(comptime_program &&) -> comptime_program & = delete;
   virtual ~comptime_program() = default;
 
-  /// The records lowering reads, for every function `prepare` has made
-  /// ready. Types are settled and refinements erased, as after checking.
-  [[nodiscard]] virtual auto view() const -> const checked_types & = 0;
+  /// The facts the emitted core is lowered with. The type table is the
+  /// checker's own, so the two never disagree about a `type_id`.
+  [[nodiscard]] virtual auto facts() -> core::program_facts = 0;
 
-  /// `view()`, for a lowering that interns the types it needs (a reference
-  /// to a value it passes by address). The type table is the checker's own.
-  [[nodiscard]] virtual auto records() -> checked_types & = 0;
+  /// Brings the aggregate shapes in `facts()` up to date with the types
+  /// interned so far: values are laid out from them.
+  virtual auto refresh_shapes() -> void = 0;
 
-  /// Makes `fn` ready to lower: checked, with every type it records settled,
-  /// and its records copied into `view()`. The error says why it is not
-  /// ready (a generic template, a body not checked yet, a type still open).
-  [[nodiscard]] virtual auto prepare(const ast::func_decl &fn)
-      -> std::expected<void, std::string> = 0;
+  /// The core of `fn`, emitted in compile-time mode. Each function is
+  /// emitted once and kept in `compile_time_modules()`.
+  [[nodiscard]] virtual auto emit(const comptime_function &fn)
+      -> std::expected<const core::function *, comptime_emit_failure> = 0;
 
-  /// Makes the expression `expr` ready to lower, as `prepare` does a
-  /// function's body.
-  [[nodiscard]] virtual auto prepare_expression(const ast::expr &expr)
-      -> std::expected<void, std::string> = 0;
+  /// The core of the expression `expr`, as a function of its own named
+  /// `name`, emitted for one run and not kept.
+  [[nodiscard]] virtual auto emit_expression(const comptime_expression &expr,
+                                             std::string name)
+      -> std::expected<core::ptr<core::function>, comptime_emit_failure> = 0;
+
+  /// The core of the reified `static let` global lowered code reads as
+  /// `name`, kept in `compile_time_modules()` under the module that owns it.
+  [[nodiscard]] virtual auto emit_static(std::string_view name)
+      -> std::expected<const core::static_global *, comptime_emit_failure> = 0;
+
+  /// Adds the declared signature of the `intrinsic def` that lowered code
+  /// calls as `name` in `module`, if it is one, to `compile_time_modules()`
+  /// (the verifier looks calls to one up there).
+  virtual auto emit_intrinsic(std::string_view module, std::string_view name)
+      -> void = 0;
+
+  /// Everything emitted for compile-time code so far, one module per module.
+  [[nodiscard]] virtual auto compile_time_modules()
+      -> std::vector<const core::module *> = 0;
 
   /// The function lowered code calls as `hir_name` in `owner_module`, or
   /// `nullopt` if no checked function has that name.
   [[nodiscard]] virtual auto find_function(std::string_view owner_module,
                                            std::string_view hir_name)
       -> std::optional<comptime_function> = 0;
-
-  /// The reified `static let` global lowered code reads as `name`, with the
-  /// records building its value copied into `view()`; null if none has that
-  /// name.
-  [[nodiscard]] virtual auto static_global(std::string_view name)
-      -> const static_global_def * = 0;
 
   /// Performs `operation` for compile-time code (`hir_host_call`): builds
   /// the syntax a quote (`subject`) or an `expr.*` builder evaluates to,
@@ -105,7 +128,7 @@ public:
 
   /// The fields of struct type `id` in declaration order, each with its
   /// type in this instance (`T` substituted); `nullopt` if `id` is not a
-  /// struct. Types are settled, as in `view()`.
+  /// struct. Types are settled.
   [[nodiscard]] virtual auto struct_fields(type_id id)
       -> std::optional<std::vector<std::pair<std::string, type_id>>> = 0;
 

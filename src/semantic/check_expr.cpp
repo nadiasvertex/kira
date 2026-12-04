@@ -2205,11 +2205,10 @@ auto checker::element_type_of(type_id iterable, source_span span) -> type_id {
 /// returns it unchanged, so a call site can wrap its result in one expression.
 auto checker::record_expr_type(const ast::node &node, type_id type) -> type_id {
   session_.node_types_[&node] = type;
-  // Where this node was checked, for `semantic::render_snapshot` — see
-  // `checked_types::node_files`. `file_.file_id_` is the file the checker is
-  // standing in, which for a per-call method instance is the method's own
-  // file rather than the caller's (`method_entry::file_id`), and that is
-  // the answer a reader of the snapshot wants.
+  // Where this node was checked — see `session_.node_files_`.
+  // `file_.file_id_` is the file the checker is standing in, which for a
+  // per-call method instance is the method's own file rather than the
+  // caller's (`method_entry::file_id`).
   session_.node_files_[&node] = file_.file_id_;
   return type;
 }
@@ -3435,7 +3434,7 @@ auto checker::infer_array(const ast::array_expr &array, type_id expected)
     // `[v; n]` for a runtime `n` has no `array[T, n]` to be: `from_array`
     // takes one, and there is no compile-time length to give it. Fill by
     // repeated appending instead, the same way a comprehension builds its
-    // result — see `checked_types::runtime_fill_dispatches`.
+    // result — see `session_.runtime_fill_dispatches_`.
     if (array.fill_value != nullptr && !count.has_value()) {
       session_.array_literal_conversions_.erase(&array);
       // An open target (`[[1], [0; n]]`) cannot name its `new`/`push` yet;

@@ -166,12 +166,10 @@ auto analyze_sources(const std::vector<source_fixture> &extra_fixtures)
       parsed_modules, diag, file_has_errors,
       cinder::semantic::semantic_options{.comptime = &comptime});
 
-  // Mirror the driver: the core is built from the checked result and one
-  // ownership pass runs over it, only over the user's own files
-  // (`stdlib_boundary` skips the injected prelude).
-  auto adapted =
-      cinder::core::adapt_program(parsed_modules, file_has_errors, checked);
-  cinder::core::check_ownership(adapted, checked.facts(), diag,
+  // Mirror the driver: one ownership pass runs over the core the checker
+  // emitted, only over the user's own files (`stdlib_boundary` skips the
+  // injected prelude).
+  cinder::core::check_ownership(checked.core(), checked.facts(), diag,
                                 file_has_errors,
                                 static_cast<unsigned>(stdlib_boundary));
 

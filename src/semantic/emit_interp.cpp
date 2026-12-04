@@ -58,7 +58,7 @@ auto body_builder::fmt_call(std::string_view name, ptr_vec<expr> args,
                                                        .receiver = nullptr,
                                                        .trait_name = {}},
                              span));
-  const auto params = checked_.types.entry(target.signature).args;
+  const auto params = src_.types.entry(target.signature).args;
   if (params.size() != args.size()) {
     return fail("interpolated_string_expr",
                 std::format("`std.fmt.{}` takes {} arguments", name,
@@ -74,8 +74,8 @@ auto body_builder::fmt_call(std::string_view name, ptr_vec<expr> args,
 
 auto body_builder::format_spec_of(const ast::interp_segment &seg,
                                   source_span span) -> result<ptr<expr>> {
-  const auto &fmt = checked_.lowering.fmt_types;
-  const auto usize = checked_.types.usize_type();
+  const auto &fmt = src_.fmt_types;
+  const auto usize = src_.types.usize_type();
   const auto variant = [&](type_id type, std::string_view name,
                            ptr<expr> payload) -> result<ptr<expr>> {
     CORE_TRY(index, variant_index(type, name, span));
@@ -109,7 +109,7 @@ auto body_builder::format_spec_of(const ast::interp_segment &seg,
     names.push_back(std::move(name));
     values.push_back(std::move(value));
   };
-  auto fill = make_node<literal>(span, checked_.types.char_type());
+  auto fill = make_node<literal>(span, src_.types.char_type());
   fill->token = token_kind::char_lit;
   fill->spelling = quote_char(has ? seg.spec.fill : ' ');
   add("fill", std::move(fill));
@@ -138,7 +138,7 @@ auto body_builder::format_spec_of(const ast::interp_segment &seg,
   CORE_TRY(precision, slot(has ? seg.spec.precision : none));
   add("precision", std::move(precision));
 
-  const auto *shape = find_shape(checked_, fmt.format_spec);
+  const auto *shape = find_shape(src_, fmt.format_spec);
   if (shape == nullptr) {
     return fail("missing record: shapes", "no shape for `format_spec`", span);
   }
@@ -169,7 +169,7 @@ auto body_builder::format_spec_of(const ast::interp_segment &seg,
 
 auto body_builder::interpolation_of(const ast::interpolated_string_expr &node)
     -> result<ptr<expr>> {
-  const auto &fmt = checked_.lowering.fmt_types;
+  const auto &fmt = src_.fmt_types;
   const auto span = node.span;
   if (fmt.format_spec == 0) {
     return fail("missing record: fmt_types", "`std.fmt` is not compiled",
@@ -203,16 +203,16 @@ auto body_builder::interpolation_of(const ast::interpolated_string_expr &node)
     if (seg.self_doc) {
       pieces.push_back(text(seg.source_text + "="));
     }
-    const auto found = checked_.lowering.interp_dispatches.find(seg.value.get());
-    if (found == checked_.lowering.interp_dispatches.end()) {
+    const auto found = src_.settled(src_.interp_dispatches, seg.value.get());
+    if (!found.has_value()) {
       return fail("missing record: interp_dispatches",
                   "an interpolated expression", seg.value->span);
     }
-    const auto &dispatch = found->second;
+    const auto &dispatch = (*found);
     using kind = semantic::interp_dispatch::kind_t;
     CORE_TRY(spec, format_spec_of(seg, seg.value->span));
     CORE_TRY(value_type, settle(dispatch.value_type, seg.value->span));
-    const auto &entry = checked_.types.entry(value_type);
+    const auto &entry = src_.types.entry(value_type);
     const auto is_signed =
         entry.name.starts_with("int") || entry.name == "isize";
     const auto is_wide = entry.kind == type_kind::builtin_kind &&
@@ -250,7 +250,7 @@ auto body_builder::interpolation_of(const ast::interpolated_string_expr &node)
     } else {
       CORE_TRY(value, value_as(*seg.value, value_type));
       const auto precision = [&](std::uint64_t fallback) -> result<ptr<expr>> {
-        const auto usize = checked_.types.usize_type();
+        const auto usize = src_.types.usize_type();
         if (seg.has_spec) {
           if (const auto *literal = std::get_if<size_t>(&seg.spec.precision)) {
             return int_literal(*literal, usize, span);
@@ -270,7 +270,7 @@ auto body_builder::interpolation_of(const ast::interpolated_string_expr &node)
         if (entry.kind == type_kind::builtin_kind && entry.name == "str") {
           helper = debug ? "fmt_debug_str" : "fmt_show_str";
           args.push_back(std::move(value));
-        } else if (checked_.types.is_boolean(value_type)) {
+        } else if (src_.types.is_boolean(value_type)) {
           helper = "fmt_show_bool";
           args.push_back(std::move(value));
         } else if (entry.kind == type_kind::builtin_kind &&
@@ -280,18 +280,18 @@ auto body_builder::interpolation_of(const ast::interpolated_string_expr &node)
         } else if (is_wide) {
           helper = is_signed ? "fmt_show_i128" : "fmt_show_u128";
           args.push_back(std::move(value));
-        } else if (checked_.types.is_integer(value_type)) {
+        } else if (src_.types.is_integer(value_type)) {
           helper = is_signed ? "fmt_show_i64" : "fmt_show_u64";
           args.push_back(as_type(std::move(value),
                                  is_signed ? fmt.int64_type : fmt.uint64_type));
-        } else if (checked_.types.is_float(value_type)) {
+        } else if (src_.types.is_float(value_type)) {
           helper = "fmt_float_general";
           args.push_back(as_type(std::move(value), fmt.float64_type));
-          args.push_back(int_literal(6, checked_.types.usize_type(), span));
+          args.push_back(int_literal(6, src_.types.usize_type(), span));
         } else {
           return fail("interpolated_string_expr",
                       std::format("no builtin rendering of `{}`",
-                                  checked_.types.display(value_type)),
+                                  src_.types.display(value_type)),
                       seg.value->span);
         }
         break;

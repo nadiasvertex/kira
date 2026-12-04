@@ -17,7 +17,7 @@ namespace cinder::hir {
 
 namespace {
 
-/// A reified static's value (`build_static_value` in the adapter):
+/// A reified static's value (`build_static_value` in the emitter):
 /// literals, aggregates, variants, and the `from_array` call that makes a
 /// collection.
 auto static_value(const core::expr &value)
@@ -177,7 +177,7 @@ auto lower_core_program(const core_lowering_input &input,
                               .construct = std::move(construct)});
       failed = true;
     };
-    // What the adapter left out of this module: a template is not lowered,
+    // What the emitter left out of this module: a template is not lowered,
     // and an `intrinsic def` has no body to lower.
     for (const auto &gap : gaps) {
       if (gap.module != module->name || gap.in_template ||
@@ -231,34 +231,29 @@ auto lower_core_program(const core_lowering_input &input,
   return result;
 }
 
-auto lower_program(std::span<const semantic::parsed_module> inputs,
-                   const std::vector<bool> &file_has_errors,
-                   const core::checked_program &checked,
+auto lower_program(const core::checked_program &checked,
                    std::unordered_map<file_id_type, std::string>
                        file_module_names,
                    const lowering_options &options) -> lowered_program {
-  return lower_adapted_program(
-      core::adapt_program(
-          inputs, file_has_errors, checked,
-          core::adapt_options{.contract_checks = options.contract_checks}),
-      checked.facts(), std::move(file_module_names), options);
+  return lower_adapted_program(checked.core(), checked.facts(),
+                               std::move(file_module_names), options);
 }
 
-auto lower_adapted_program(core::adapted_program core,
+auto lower_adapted_program(const core::adapted_program &core,
                            const core::program_facts &facts,
                            std::unordered_map<file_id_type, std::string>
                                file_module_names,
                            const lowering_options &options)
     -> lowered_program {
-  auto out = lowered_program{.core = std::move(core), .hir = {}};
+  auto out = lowered_program{.core = &core, .hir = {}};
   auto program = std::vector<const core::module *>{};
-  program.reserve(out.core.modules.size());
-  for (const auto &module : out.core.modules) {
+  program.reserve(core.modules.size());
+  for (const auto &module : core.modules) {
     program.push_back(module.get());
   }
   const auto input = core_lowering_input{
       .modules = program, .file_module_names = std::move(file_module_names)};
-  out.hir = lower_core_program(input, out.core.gaps, facts, options);
+  out.hir = lower_core_program(input, core.gaps, facts, options);
   // `CINDER_CORE_VERIFY`, set by every test that compiles programs: a core
   // that breaks a verifier rule is an internal compiler error. The known
   // violations are skipped. Each names the todo item that removes it.

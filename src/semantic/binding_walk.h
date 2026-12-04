@@ -15,10 +15,10 @@ struct pattern_binding {
   /// shorthand field (`{x}`, `ast::field_pattern.pattern == nullptr`) and a
   /// group pattern's alias (`(inner) as x`) — neither has a dedicated
   /// pattern node of its own to key a later lookup (e.g. into
-  /// `checked_types::node_types`) against.
+  /// `core::emit_source::node_types`) against.
   const ast::pattern *node = nullptr;
   /// The shorthand field (`{x}`) that declares the binding, if it is one.
-  /// Its type is in `checked_types::struct_pattern_field_types`.
+  /// Its type is in `core::emit_source::struct_pattern_field_types`.
   const ast::field_pattern *field = nullptr;
   /// The group pattern whose alias (`(inner) as x`) the binding is, if it is
   /// one. The alias has the group pattern's type.

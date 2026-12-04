@@ -986,8 +986,8 @@ auto checker::ensure_static_binding_evaluated(const ast::static_decl &decl,
 }
 
 /// Records that `reference` names `decl` — a module-level function used as
-/// a plain value rather than called. Lowering reads this back (see
-/// `checked_types::resolved_fn_values`) to build the reference's
+/// a plain value rather than called. The emitter reads this back
+/// (`core::emit_source::resolved_fn_values`) to build the reference's
 /// `hir_local_ref` with the *declaring* module as its `owner_module`, which
 /// is what both backends key their function tables on and what
 /// `hir::find_reachable_modules` walks to decide a module must be compiled
@@ -1154,7 +1154,7 @@ auto checker::reify_value(const comptime::value &value, type_id type,
   case comptime::value_kind::boolean:
   case comptime::value_kind::string: {
     // A number whose literal leaf is still open keeps the leaf, which is
-    // solved or defaulted before checking ends (see `take_checked_types`).
+    // solved or defaulted before checking ends (see `checker::finish`).
     const auto open_number = entry.kind == type_kind::type_var_kind &&
                              value.kind != comptime::value_kind::string;
     // A `string` is its text: each run-time read builds a new one from the

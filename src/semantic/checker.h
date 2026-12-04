@@ -32,6 +32,7 @@
 #include "src/semantic/binding_walk.h"
 #include "src/semantic/checker_results.h"
 #include "src/semantic/comptime_backend.h"
+#include "src/semantic/emit_source.h"
 #include "src/semantic/infer/blame.h"
 #include "src/semantic/infer/infer_ctxt.h"
 #include "src/semantic/infer/obligations.h"
@@ -311,7 +312,15 @@ public:
                         const semantic_resolution_index &semantic_index)
       -> void;
 
-  auto take_checked_types() -> checked_types;
+  /// Finishes checking, emits the core of the program when checking found
+  /// no error, and hands over what the stages after the checker read. Call
+  /// once, after `run`.
+  auto finish(const std::vector<parsed_module> &inputs,
+              const semantic_options &options) -> checker_output;
+
+  /// Reports the emitter's feature gaps as errors at their constructs.
+  auto report_feature_gaps(std::span<const core::gap> gaps,
+                           const std::vector<parsed_module> &inputs) -> void;
 
   auto resolve_fmt_runtime_types() -> fmt_runtime_types;
 
@@ -340,15 +349,8 @@ private:
     /// spans it points at — see `emit_diag`, which is why this exists.
     std::unordered_set<std::string> emitted_diagnostics_;
 
-    /// The records lowering reads for the functions compile-time code runs
-    /// on the VM, projected out of the tables below as each function is
-    /// needed (`prepare_for_lowering`), with every type settled and its
-    /// refinements erased. Its `types` is the session's type table itself,
-    /// so the view and the checker always agree on what a `type_id` means.
-    checked_types lowering_view_;
-
-    /// The session's type table, which lives in `lowering_view_`.
-    type_table &types_ = lowering_view_.types;
+    /// The session's type table.
+    type_table types_{};
 
     /// Resolved type of every expression node visited by `infer_expr`
     /// (recorded there — see its wrapper — plus every pattern node visited by
@@ -361,19 +363,22 @@ private:
     /// callee resolved as a real function reference (a scope binding, a
     /// same-module function, or an imported function — the remaining
     /// callee-name branches there are prelude magic forms like `println`/
-    /// `panic` with no real declared type to record). Handed to the caller
-    /// via `take_checked_types`.
+    /// `panic` with no real declared type to record). The emitter reads it
+    /// (`core::emit_source`).
     std::unordered_map<const ast::node *, type_id> node_types_;
 
-    /// Written alongside `session_.node_types_`, read only by the snapshot
-    /// renderer — see `checked_types::node_files`.
+    /// Written alongside `session_.node_types_`, read only by tests. It is the
+    /// file each node in `node_types_` was checked under: a node carries a
+    /// byte span with no file, so a pointer alone cannot say where it came
+    /// from. Recorded in `record_expr_type`, which every typed expression
+    /// passes through.
     std::unordered_map<const ast::node *, file_id_type> node_files_;
 
     /// Resolved type of every non-rest `ast::field_pattern` visited by
     /// `check_pattern`'s `struct_pattern` case — needed for shorthand fields
     /// (`{x}`), which have no sub-pattern node of their own to key
-    /// `session_.node_types_` against. Handed to the caller via
-    /// `take_checked_types`.
+    /// `session_.node_types_` against. The emitter reads it
+    /// (`core::emit_source`).
     std::unordered_map<const ast::field_pattern *, type_id>
         struct_pattern_field_types_;
 
@@ -381,12 +386,15 @@ private:
     /// field (`{x}`, `field.value == nullptr`) visited by
     /// `check_struct_literal` — these read an in-scope value directly rather
     /// than through `infer_expr`, so (like
-    /// `session_.struct_pattern_field_types_`) they need their own map. Handed
-    /// to the caller via `take_checked_types`.
+    /// `session_.struct_pattern_field_types_`) they need their own map. The
+    /// emitter reads it (`core::emit_source`).
     std::unordered_map<const ast::struct_field_init *, type_id>
         struct_literal_field_types_;
 
-    /// See `checked_types::struct_literal_field_expected`.
+    /// Each struct literal field's *declared* type, as the literal's struct
+    /// instance spells it (`list[int32]` for `list_into_iter[int32]`'s `src`).
+    /// The emitter uses it to make a borrow or deref between the value and
+    /// the field explicit.
     std::unordered_map<const ast::struct_field_init *, type_id>
         struct_literal_field_expected_;
 
@@ -394,7 +402,7 @@ private:
     /// `check_call_args_against` — the only place a call is matched against
     /// a real declared parameter list (see `call_argument_mapping`'s doc
     /// comment in types.h for why a bare `fn(...)`-typed callee never gets
-    /// an entry here). Handed to the caller via `take_checked_types`.
+    /// an entry here). The emitter reads it (`core::emit_source`).
     std::unordered_map<const ast::call_expr *, call_argument_mapping>
         call_argument_mappings_;
 
@@ -424,18 +432,19 @@ private:
     std::vector<instantiation_frame> instantiation_sites_;
 
     /// Every module-qualified or type-qualified call resolved by
-    /// `infer_qualified_call`. Handed to the caller via `take_checked_types`.
+    /// `infer_qualified_call`. The emitter reads it (`core::emit_source`).
     std::unordered_map<const ast::call_expr *, resolved_callee>
         resolved_callees_;
 
     /// Every value-position reference to a module-level function, recorded by
-    /// `record_fn_value_reference`. Handed to the caller via
-    /// `take_checked_types` as `checked_types::resolved_fn_values`.
+    /// `record_fn_value_reference`. The emitter reads it
+    /// (`core::emit_source::resolved_fn_values`) because it cannot redo the
+    /// import resolution that finds the declaration and its owning module.
     std::unordered_map<const ast::node *, resolved_callee> resolved_fn_values_;
 
     /// Every arithmetic operator resolved against a user operand's overload
-    /// trait method, recorded by `require_operand_trait`. Handed to the
-    /// caller via `take_checked_types`.
+    /// trait method, recorded by `require_operand_trait`. The emitter reads
+    /// it (`core::emit_source`).
     std::unordered_map<const ast::binary_expr *, resolved_callee>
         operator_dispatches_;
 
@@ -489,24 +498,27 @@ private:
 
     /// Every interpolation segment's resolved rendering dispatch — see
     /// `interp_dispatch`'s doc comment in types.h. Populated by
-    /// `check_interpolated_string`. Handed to the caller via
-    /// `take_checked_types`.
+    /// `check_interpolated_string`. The emitter reads it
+    /// (`core::emit_source`).
     std::unordered_map<const ast::expr *, interp_dispatch> interp_dispatches_;
 
     /// Every `T.name()` reflection call resolved against a type parameter of
     /// the instance currently being checked — see `type_param_reflection` in
-    /// types.h. Populated by `infer_call`'s `lookup_type_param` branch, handed
-    /// to the caller via `take_checked_types`.
+    /// types.h. Populated by `infer_call`'s `lookup_type_param` branch. The
+    /// emitter reads it (`core::emit_source`).
     std::unordered_map<const ast::call_expr *, type_param_reflection>
         type_param_reflections_;
-    /// See `lowering_results::reflection_folds`.
+    /// Every reflection call on a concrete type or module (`T.fields()`,
+    /// `T.kind()`, ...), mapped to its answer. The emitter reads it
+    /// (`core::emit_source::reflection_folds`) and emits the constant in
+    /// place of the call.
     std::unordered_map<const ast::call_expr *, reified_value> reflection_folds_;
 
-    /// Every free, module-level `static def` — see `checked_types::
-    /// comptime_only_functions`'s doc comment, the reason this exists (a
-    /// plain `is_static` check can't tell such a function apart from an
-    /// ordinary static *method*). Populated by `register_static_functions`,
-    /// handed to the caller via `take_checked_types`.
+    /// Every free, module-level `static def`. A plain `is_static` check can't
+    /// tell such a function apart from an ordinary static *method* in an
+    /// `impl`/`extend`/`trait` block, which has a real runtime body and must
+    /// still be lowered. Populated by `register_static_functions`. The
+    /// emitter reads it (`core::emit_source::comptime_only_functions`).
     std::unordered_set<const ast::func_decl *> comptime_only_functions_;
     /// The same functions by name, for `evaluate_derive_call` to find its
     /// `derive_<trait>` function. A later declaration of a name wins.
@@ -515,18 +527,20 @@ private:
 
     /// Every `for` loop over a user `std.iter.iterator[T]` — see
     /// `iterator_loop_dispatch` in types.h. Populated by `check_body_node`'s
-    /// `for_stmt` case, handed to the caller via `take_checked_types`.
+    /// `for_stmt` case. The emitter reads it (`core::emit_source`).
     std::unordered_map<const ast::for_stmt *, iterator_loop_dispatch>
         for_iterator_dispatches_;
 
-    /// Comprehension clauses' iterator dispatches — see
-    /// `checked_types::comprehension_iterator_dispatches`.
+    /// Comprehension clauses' iterator dispatches, keyed by the clause's own
+    /// `iterable` node. A clause reaches the same loop lowering a statement
+    /// `for` does, so it needs the same record. Absent for range, option and
+    /// indexable iterables.
     std::unordered_map<const ast::node *, iterator_loop_dispatch>
         comprehension_iterator_dispatches_;
 
     /// Every struct/sum type found droppable — see `drop_plan` in types.h.
     /// Populated once by `resolve_drop_plans`, after the main per-function
-    /// walk. Handed to the caller via `take_checked_types`.
+    /// walk. Moved into `checker_output` by `finish`.
     std::unordered_map<type_id, drop_plan> drop_plans_;
 
     /// `fn() -> unit`, the type of a closure's drop glue (`drop_plan`).
@@ -538,12 +552,14 @@ private:
     std::unordered_map<const ast::for_expr *, comprehension_dispatch>
         comprehension_dispatches_;
 
-    /// `[v; n]` literals with a runtime repeat count — see
-    /// `checked_types::runtime_fill_dispatches`.
+    /// `[v; n]` literals with a runtime repeat count, with the same
+    /// `list[T]::new`/`push` pair a comprehension uses. A constant count goes
+    /// through `from_array` instead. Keyed by the `ast::array_expr`.
     std::unordered_map<const ast::array_expr *, comprehension_dispatch>
         runtime_fill_dispatches_;
 
-    /// `c.errors()` calls — see `checked_types::crew_error_dispatches`.
+    /// `c.errors()` calls on a crew that collects errors: the `list[E]`
+    /// `new`/`push` pair that builds the result. Keyed by the call node.
     std::unordered_map<const ast::call_expr *, comprehension_dispatch>
         crew_error_dispatches_;
     std::unordered_map<const ast::call_expr *, type_id> crew_error_task_types_;
@@ -564,20 +580,19 @@ private:
     std::unordered_map<std::string, crew_scope> crews_;
 
     /// Every `?` whose operand's error type needed a `from`-conversion to the
-    /// enclosing function's declared error type, recorded by `infer_try`.
-    /// Handed to the caller via `take_checked_types`.
+    /// enclosing function's declared error type, recorded by `infer_try`. The
+    /// emitter reads it (`core::emit_source`).
     std::unordered_map<const ast::try_expr *, resolved_callee> try_conversions_;
 
     /// Paired with `session_.try_conversions_`: the enclosing function's full
     /// declared return type for each entry, needed by `hir::lower_try` to type
-    /// the reconstructed `@err(...)` value. Handed to the caller via
-    /// `take_checked_types`.
+    /// the reconstructed `@err(...)` value. The emitter reads it
+    /// (`core::emit_source`).
     std::unordered_map<const ast::try_expr *, type_id> try_conversion_types_;
 
     /// Owns every trait-default method clone `build_method_table` synthesizes
     /// (see `synthesized_method` in types.h) — lifetime must outlive
-    /// `checked_types`, so both are moved out together in
-    /// `take_checked_types`.
+    /// `checker_output`, so `finish` moves it into the output.
     ast::ptr_vec<ast::func_decl> synthesized_decls_;
 
     std::vector<synthesized_method> synthesized_trait_defaults_;
@@ -641,16 +656,17 @@ private:
     /// same pattern as `session_.synthesized_decls_` above.
     ast::ptr_vec<ast::type_expr> synthesized_types_;
 
-    /// Splice-node -> resolved-fragment mapping — see `checked_types::
-    /// spliced_fragments`'s doc comment in types.h. Populated by the
-    /// `splice_expr` case in `infer_expr_impl` and the `splice_stmt` case in
-    /// `check_body_node`. Handed to the caller via `take_checked_types`.
+    /// Splice-node -> resolved-fragment mapping: each `splice_expr` and
+    /// `splice_stmt` resolved to the AST fragment it is lowered as. Absent
+    /// when the splice never resolved to usable syntax (already diagnosed).
+    /// Populated by the `splice_expr` case in `infer_expr_impl` and the
+    /// `splice_stmt` case in `check_body_node`. The emitter reads it
+    /// (`core::emit_source`).
     std::unordered_map<const ast::node *, const ast::node *> spliced_fragments_;
 
     /// Every item-level splice resolved to an injected `impl` block — see
     /// `synthesized_item_splice` in types.h. Populated by
-    /// `resolve_item_splices`, moved out via `take_checked_types` for
-    /// `hir::lower_module`.
+    /// `resolve_item_splices`. The emitter reads it (`core::emit_source`).
     std::vector<synthesized_item_splice> synthesized_item_splices_;
 
     /// Which `(instantiation, trait)` pairs `ensure_derived_instance_impls`
@@ -691,51 +707,68 @@ private:
     std::unordered_map<const ast::impl_decl *, source_span>
         derived_impl_origin_spans_;
 
-    /// See `checked_types::static_conversion_literals`.
+    /// Owns the array literals that name the `from_array` constructor of each
+    /// collection in a static value. Moved into `checker_output` by `finish`.
     ast::ptr_vec<ast::expr> static_conversion_literals_;
 
-    /// See `checked_types::unreadable_static_refs`'s doc comment.
+    /// Every reference to an evaluated `static let` whose value has no run-time
+    /// form (a list of strings, a variant, ...), mapped to the static's name.
+    /// Recorded rather than reported because compile-time code may read such
+    /// a static; run-time code that reads one is reported when it is emitted.
     std::unordered_map<const ast::node *, std::string> unreadable_static_refs_;
-    /// See `lowering_results::static_fragment_refs`.
+    /// Every reference to a `static let` holding quoted syntax, mapped to the
+    /// static. Compile-time code asks the compiler for its value.
     std::unordered_map<const ast::node *, const ast::static_decl *>
         static_fragment_refs_;
 
-    /// See `checked_types::static_values`. Populated by `record_static_read`
-    /// and `record_const_param_reference`.
+    /// Every read whose value is known while compiling and is written into
+    /// the program where it is read: a `static` that needs no storage of its
+    /// own, a part of a `static`, or a value parameter in a const-generic
+    /// instance. Populated by `record_static_read` and
+    /// `record_const_param_reference`.
     std::unordered_map<const ast::node *, reified_value> static_values_;
 
-    /// See `static_global_defs`'s doc comment. Populated by
-    /// `reify_static_global`.
+    /// The top-level statics stored once as globals (arrays and collections),
+    /// by declaration. Populated by `reify_static_global`. Moved into
+    /// `checker_output` by `finish`.
     std::unordered_map<const ast::static_decl *,
                        static_global_def>
         static_global_defs_;
 
-    /// See `checked_types::static_if_taken_branch`'s doc comment. Populated by
-    /// `check_static_decl`'s `conditional_compilation` case.
+    /// Which side (`true` selects `if_body`) each function-body `static if`
+    /// took, so the emitted branch cannot drift from the checker's. Absent
+    /// where the checker could not resolve it (an un-instantiated template).
+    /// Populated by `check_static_decl`'s `conditional_compilation` case.
     std::unordered_map<const ast::static_decl *, bool> static_if_taken_branch_;
 
-    /// See `checked_types::static_global_refs`'s doc comment. Populated by
-    /// `record_static_read`.
+    /// Every reference to a reified static global, mapped to the global's
+    /// name. Populated by `record_static_read`.
     std::unordered_map<const ast::node *, std::string> static_global_refs_;
 
-    /// See `checked_types::static_refs`'s doc comment. Populated by
-    /// `record_static_read`.
+    /// Every reference to a `static` binding, however its value is lowered,
+    /// mapped to the static's name; the ownership check rejects a write,
+    /// `&mut` or move through one. Populated by `record_static_read`.
     std::unordered_map<const ast::node *, std::string> static_refs_;
 
-    /// See `checked_types::immutable_pattern_bindings`'s doc comment.
-    /// Populated by `check_pattern`.
+    /// The pattern bindings that own what they bind and cannot change, keyed
+    /// by `pattern_binding::key()`, mapped to whether a `let` made them. The
+    /// ownership check rejects a `&mut` or `mut self` call on one. Populated
+    /// by `check_pattern`.
     std::unordered_map<const void *, bool> immutable_pattern_bindings_;
 
-    /// See `checked_types::value_path_types`. Populated by
+    /// Every `module_path_expr` that is field access on a value rather than a
+    /// module reference, mapped to the type after each segment. Populated by
     /// `infer_value_rooted_path`.
     std::unordered_map<const ast::module_path_expr *, std::vector<type_id>>
         value_path_types_;
 
-    /// See `checked_types::deref_adjustments` and `path_deref_adjustments`.
-    /// Populated by `record_deref_steps`.
+    /// Each receiver whose member was found only through `deref`, with the
+    /// steps run on its value before the member is reached; see
+    /// `path_deref_adjustments`. Populated by `record_deref_steps`.
     std::unordered_map<const ast::expr *, std::vector<deref_step>>
         deref_adjustments_;
-    /// See `checked_types::deref_mut_adjustments`.
+    /// The receivers in `deref_adjustments_` whose place is written; they go
+    /// through `deref_mut` instead.
     std::unordered_map<const ast::expr *, std::vector<deref_step>>
         deref_mut_adjustments_;
 
@@ -778,8 +811,9 @@ private:
     /// Empty outside a functor body.
     std::string functor_owner_module_;
 
-    /// See `checked_types::folded_comptime_calls`. Populated by
-    /// `fold_static_call`.
+    /// Every ordinary-code call to a comptime-only `static def` instance that
+    /// `fold_static_call` ran while compiling, mapped to its result. The call
+    /// names a function that is never lowered, so the value replaces it.
     std::unordered_map<const ast::call_expr *, reified_value>
         folded_comptime_calls_;
 
@@ -791,11 +825,17 @@ private:
     std::unordered_map<const ast::call_expr *, type_scope>
         comptime_call_type_slots_;
 
-    /// See `checked_types::layout_queries`. Populated by
+    /// Every `size_of[T]()`/`align_of[T]()`/`needs_drop[T]()` call, mapped to
+    /// the type and question. The answer is not stored: the storage form
+    /// answers from `runtime::value_layouts`, so it cannot disagree with the
+    /// layout of the same type elsewhere. Populated by
     /// `infer_layout_query_call`.
     std::unordered_map<const ast::call_expr *, layout_query> layout_queries_;
 
-    /// See `checked_types::ptr_casts`. Populated by `infer_ptr_cast_call`.
+    /// Every `ptr_cast[U](p)` call, mapped to the pointer type it produces.
+    /// The cast generates no code, but the retype is the whole operation:
+    /// without it a later `p[i]` would scale by the wrong stride. Populated by
+    /// `infer_ptr_cast_call`.
     std::unordered_map<const ast::call_expr *, type_id> ptr_casts_;
 
     std::unordered_set<const ast::call_expr *> slice_from_raw_parts_calls_;
@@ -806,22 +846,28 @@ private:
     /// mismatch as a second, vaguer error.
     std::unordered_set<const ast::call_expr *> mismatched_argument_calls_;
 
-    /// See `checked_types::stack_buffers`. Populated by `infer_uninit_call`.
+    /// Every `uninit[T, N]()` call, mapped to its element type and slot count.
+    /// The size is not stored; `runtime::value_layouts` lays the buffer out.
+    /// Populated by `infer_uninit_call`.
     std::unordered_map<const ast::call_expr *, stack_buffer_request>
         stack_buffers_;
 
-    /// See `checked_types::static_global_owners`'s doc comment. Populated by
-    /// `reify_static_global`.
+    /// Reified global name -> the module whose `static_decl` it came from, so
+    /// a module reached only through one of its globals is still compiled.
+    /// Populated by `reify_static_global`. Moved into `checker_output` by
+    /// `finish`.
     std::unordered_map<std::string, std::string> static_global_owners_;
 
-    /// See `checked_types::proven_in_bounds`'s doc comment. Populated by
-    /// `check_index_in_bounds`.
+    /// Every `v[i]` the reasoning solver proved in bounds, so the run-time
+    /// bounds check can be omitted. An index absent here is unproven, not
+    /// unsafe. Populated by `check_index_in_bounds`.
     std::unordered_set<const ast::index_expr *> proven_in_bounds_;
 
     /// Owns the desugared body of every `try_from` call — see
-    /// `build_try_from_fragment`. Handed to `checked_types::
-    /// synthesized_fragments` at the end of checking, since `spliced_fragments`
-    /// points into these and `hir::lower` runs after the checker is gone.
+    /// `build_try_from_fragment`. Moved into
+    /// `checker_output::synthesized_fragments` by `finish`, since
+    /// `spliced_fragments` points into these and later stages run after the
+    /// checker is gone.
     ast::ptr_vec<ast::node> proof_fragments_;
     /// The `static if`s and `static for`s a `static def` runs as ordinary
     /// code (`rewrite_call_time_static`), kept alive in case anything still
@@ -836,8 +882,9 @@ private:
     std::map<std::pair<std::size_t, std::size_t>, const ast::expr *>
         comptime_let_initializers_;
 
-    /// See `checked_types::elided_contracts`'s doc comment. Populated by
-    /// `check_call_preconditions`.
+    /// Every `pre` condition the solver proved from the callee's own
+    /// parameter types, so nothing is emitted for it: the contract holds on
+    /// every call. Populated by `check_call_preconditions`.
     std::unordered_set<const ast::contract_clause *> elided_contracts_;
 
     /// Numbers the compiler-introduced binding each `try_from` desugaring
@@ -896,8 +943,8 @@ private:
     std::unordered_map<std::string, std::string> functor_instances_;
 
     /// One entry per `def` cloned into a materialized functor instantiation,
-    /// each tagged with its synthetic module name — moved into
-    /// `checked_types::functor_instances` for `hir::lower_functor_modules`.
+    /// each tagged with its synthetic module name. The emitter reads it
+    /// (`core::emit_source::functor_instances`).
     std::vector<functor_instance> functor_instance_decls_;
 
     std::vector<pending_functor_body> pending_functor_bodies_;
@@ -1140,8 +1187,11 @@ private:
         std::vector<std::unordered_map<std::string, comptime::value>>>
         static_for_values_;
 
-    /// See `checked_types::static_for_elements`/`static_for_dispatches`/
-    /// `static_for_iterations`.
+    /// Every inline `static for` in a function body, unrolled: the values it
+    /// yields, in iteration order (`static_for_elements_`), the
+    /// `list[T]::new`/`push` pair that builds the list
+    /// (`static_for_dispatches_`), and, when the yield runs at run time, one
+    /// copy of the yield per iteration (`static_for_iterations_`).
     std::unordered_map<const ast::static_decl *, std::vector<reified_value>>
         static_for_elements_;
 
@@ -1564,7 +1614,7 @@ private:
   auto is_copy_concept(const ast::concept_decl &concept_decl) -> bool;
 
   /// The type parameters declared with a `copy` bound (`record_declared_
-  /// facts`), for `checked_types::copy_type_params`.
+  /// facts`), for `type_classes::copy_type_params`.
   std::unordered_set<type_id> copy_type_params_;
 
   auto names_copy(const ast::named_type &named) -> bool;
@@ -2051,7 +2101,7 @@ private:
   auto resolve_drop_plans_from(std::size_t first) -> void;
 
   /// The concrete members of every closed struct and sum instance in the
-  /// type table, for `checked_types::shapes`. Run from `take_checked_types`,
+  /// type table, for `checker_output::shapes`. Run from `checker::finish`,
   /// after the table is settled and before it is moved out.
   [[nodiscard]] auto compute_aggregate_shapes() -> aggregate_shapes;
 
@@ -2066,7 +2116,7 @@ private:
                             bool open = false) -> void;
 
   /// The members of every struct and sum type that mentions a template
-  /// parameter, for `checked_types::open_shapes` (read only by `src/core`).
+  /// parameter, for `checker_output::open_shapes` (read only by `src/core`).
   [[nodiscard]] auto compute_open_aggregate_shapes() -> aggregate_shapes;
 
   auto param_name_of(const ast::param &param) -> std::string;
@@ -2357,7 +2407,7 @@ private:
   /// replay that named an instance of the template's callee named it at the
   /// expected arguments (`instance_generic_args`). A mismatch is a checker
   /// bug, asserted. Consumes the queue; runs at the end of `run_impl` and
-  /// again after `take_checked_types`' flush, which replays more calls.
+  /// again after `checker::finish`'s flush, which replays more calls.
   auto check_replayed_template_args() -> void;
 
   struct replayed_template_call {
@@ -2663,7 +2713,7 @@ private:
   //  change what the lambda means. Each unannotated parameter starts as a
   //  fresh leaf, so the use's arguments and the lambda's own body solve it
   //  together, before any literal is defaulted. Lowering creates one closure
-  //  per copy where the `let` stands (`checked_types::
+  //  per copy where the `let` stands (`core::emit_source::
   //  generic_lambda_instances`), and none for a lambda that is never used.
   // ------------------------------------------------------------------------
 
@@ -2684,8 +2734,7 @@ private:
   std::unordered_map<const void *, const ast::lambda_expr *>
       generic_lambda_refs_;
 
-  std::unordered_map<const ast::lambda_expr *,
-                     ownership_results::generic_lambda_use>
+  std::unordered_map<const ast::lambda_expr *, generic_lambda_origin>
       generic_lambda_uses_;
 
   ast::ptr_vec<ast::expr> synthesized_lambdas_;
@@ -2822,18 +2871,26 @@ private:
   std::unordered_map<const ast::func_decl *, implicit_signature>
       implicit_signatures_;
 
-  /// See `checked_types::instance_templates`.
+  /// Each instance's template: the generic declaration it was made from,
+  /// whose signature still names the type parameters the instance's has
+  /// substituted away.
   std::unordered_map<const ast::func_decl *, const ast::func_decl *>
       instance_templates_;
-  /// See `ownership_results::instance_generic_args`.
+  /// Each `instance_templates_` entry's generic arguments, one per template
+  /// parameter in declaration order (the enclosing block's, then the
+  /// function's own).
   std::unordered_map<const ast::func_decl *, std::vector<type_id>>
       instance_generic_args_;
-  /// See `ownership_results::consuming_receivers`.
+  /// The methods that own the value their `self` refers to: each
+  /// `into_iterator` impl's `into_iter`.
   std::unordered_set<const ast::func_decl *> consuming_receivers_;
-  /// See `checked_types::trait_method_signatures`.
+  /// Each trait method whose declared signature settles in the trait's own
+  /// terms; see `trait_method_signature`. Moved into `checker_output` by
+  /// `finish`.
   std::unordered_map<const ast::func_decl *, trait_method_signature>
       trait_method_signatures_;
-  /// See `checked_types::impl_trait_methods`.
+  /// The trait method each method of a trait impl implements, by the impl
+  /// method's declaration. Moved into `checker_output` by `finish`.
   std::unordered_map<const ast::func_decl *, const ast::func_decl *>
       impl_trait_methods_;
 
@@ -4041,27 +4098,40 @@ private:
   auto infer_value_rooted_path(const ast::module_path_expr &path) -> type_id;
 
   // ==========================================================================
-  //  check_lowering_view.cpp
+  //  check_comptime_vm.cpp
   // ==========================================================================
 
-  /// What `session_.lowering_view_` holds so far, and the name index the VM
-  /// backend resolves calls against.
-  struct lowering_view_state {
-    /// Functions whose whole body has been projected into the view.
-    std::unordered_set<const ast::func_decl *> prepared;
-    /// Functions whose signature (parameter and return-type nodes) has been
-    /// projected — every callee a prepared body reaches.
-    std::unordered_set<const ast::func_decl *> signatures;
-    /// Every node whose records have been projected.
-    std::unordered_set<const ast::node *> visited;
-    /// Why the projection running now cannot be lowered, if it cannot.
+  /// The core emitted for compile-time code, and what emitting it needs.
+  struct comptime_emission {
+    /// Every function, static and `intrinsic def` emitted for compile-time
+    /// code, by module: the compile-time cache. Each function is emitted
+    /// once (`emit_for_comptime`).
+    std::map<std::string, core::module> modules;
+    /// The cached function of each declaration.
+    std::unordered_map<const ast::func_decl *, const core::function *>
+        functions;
+    /// The names of the `intrinsic def`s in `modules`.
+    std::unordered_set<std::string> intrinsics;
+    /// Why the emission running now cannot go ahead, if a type it read is
+    /// still open. Emitting can check an item early, which can run
+    /// compile-time code and emit another function in the middle of this
+    /// one, so each emission saves and restores it.
     std::optional<std::string> problem;
-    /// The nodes and signatures the projection running now added, so a
-    /// failed one can be retried once its types have settled.
-    std::vector<const ast::node *> attempt_nodes;
-    std::vector<const ast::func_decl *> attempt_signatures;
-    /// `types_.count()` when the type-wide sets (`borrow_bearing_types`, ...)
-    /// were last computed.
+    /// How many callee signatures are being read now. A callee's signature
+    /// may be generic (a template whose instance the call names), so an
+    /// open type read there does not stop the emission.
+    int signature_depth = 0;
+    /// The facts compile-time code is lowered with, kept up to date with
+    /// the type table as it grows (`refresh_comptime_facts`).
+    aggregate_shapes shapes;
+    aggregate_shapes open_shapes;
+    std::unordered_map<type_id, drop_plan> drop_plans;
+    type_classes classes;
+    fmt_runtime_types fmt_types;
+    /// The reified statics read so far, settled.
+    std::unordered_map<const ast::static_decl *, static_global_def>
+        static_globals;
+    /// `types_.count()` when the type-wide facts were last computed.
     std::size_t derived_type_count = 0;
     /// Module name -> HIR function name -> declaration. See
     /// `find_lowered_function`.
@@ -4075,59 +4145,75 @@ private:
     /// The sizes of the lists `functions_by_name` was built from, so it is
     /// rebuilt when one grows.
     std::array<std::size_t, 5> indexed_sizes{};
-  } lowering_view_state_;
+  } comptime_;
 
-  /// `id` as lowering reads it: leaves replaced by their solutions and
-  /// refinements erased, the same as `take_checked_types` does at the end.
+  /// `id` as the emitter reads it: leaves replaced by their solutions and
+  /// refinements erased.
   auto lowering_type(type_id id) -> type_id;
 
-  /// Projects `decl`'s body into `session_.lowering_view_` — see
-  /// `comptime_program::prepare`.
-  auto prepare_for_lowering(const ast::func_decl &decl)
+  /// `lowering_type(id)`, recording in `comptime_.problem` why the emission
+  /// running now cannot go ahead when the type is still open (an unsolved
+  /// leaf, or a type parameter).
+  auto comptime_type(type_id id) -> type_id;
+
+  /// The emitter's view of the checker's live tables. With `compile_time`,
+  /// types are read as `comptime_type` does and a callee is checked before
+  /// its signature is read; otherwise they are read as `lowering_type`
+  /// does.
+  auto live_source(bool compile_time) -> core::emit_source;
+
+  /// Whether a value of `id` copies, decided now: what
+  /// `core::program_facts::is_copy` answers once the classes are computed,
+  /// for a type interned after they were.
+  auto copies(type_id id) -> bool;
+
+  /// The derived tables an emission reads beside the records.
+  struct emit_tables {
+    aggregate_shapes &shapes;
+    const aggregate_shapes &open_shapes;
+    const type_classes &classes;
+    const fmt_runtime_types &fmt_types;
+  };
+
+  /// `live_source`, over `tables` instead of the compile-time ones.
+  auto live_source(bool compile_time, const emit_tables &tables)
+      -> core::emit_source;
+
+  /// Makes `decl` ready to emit for compile-time code: checked, with the
+  /// open leaves in it defaulted. The error says why it is not ready.
+  auto prepare_for_comptime(const ast::func_decl &decl)
       -> std::expected<void, std::string>;
 
-  /// Projects the compile-time expression `expr` into the view — see
-  /// `comptime_program::prepare_expression`.
-  auto prepare_expression_for_lowering(const ast::expr &expr)
-      -> std::expected<void, std::string>;
+  /// The core of `fn` for compile-time code, from the cache or emitted now
+  /// (`comptime_program::emit`).
+  auto emit_for_comptime(const comptime_function &fn)
+      -> std::expected<const core::function *, comptime_emit_failure>;
 
-  /// Projects the nodes a call into `decl` reads: its parameters and its
-  /// return type.
-  auto project_signature(const ast::func_decl &decl) -> void;
+  /// The core of the compile-time expression `expr`, emitted for one run.
+  auto emit_expression_for_comptime(const comptime_expression &expr,
+                                    std::string name)
+      -> std::expected<core::ptr<core::function>, comptime_emit_failure>;
 
-  /// Projects every node of `root`'s subtree, following the records that
-  /// point at nodes elsewhere (a splice's fragment, a folded literal, ...).
-  auto project_subtree(const ast::node &root) -> void;
+  /// The core of the reified global `name` (`comptime_program::emit_static`).
+  auto emit_static_for_comptime(std::string_view name)
+      -> std::expected<const core::static_global *, comptime_emit_failure>;
 
-  /// Projects the records keyed by `node` alone.
-  auto project_node(const ast::node &node) -> void;
+  /// Adds the `intrinsic def` `name` of `module` to the cache, if it is one.
+  auto emit_intrinsic_for_comptime(std::string_view module,
+                                   std::string_view name) -> void;
 
-  /// Projects what a call through `callee` reads of its target.
-  auto project_callee(const resolved_callee &callee) -> void;
+  /// Brings the facts in `comptime_` up to date with the type table.
+  auto refresh_comptime_facts() -> void;
 
-  /// Copies a type into the view, recording a problem when it is still open
-  /// (an unsolved leaf or a type parameter).
-  auto view_type(type_id id) -> type_id;
-
-  /// Refreshes the view's records that are not keyed by node: the instance
-  /// lists and the sets computed over the whole type table.
-  auto refresh_lowering_view_tables() -> void;
-
-  /// Copies the reified global `name` (and the records its value is built
-  /// from) into the view — see `comptime_program::static_global`.
-  auto project_static_global(std::string_view name)
-      -> const static_global_def *;
-
-  /// Settles a reified value's types for the view and projects the
-  /// `from_array` conversions it is built with.
-  auto settle_reified(reified_value &value) -> void;
+  /// The facts compile-time code is lowered with.
+  auto comptime_facts() -> core::program_facts;
 
   /// The function lowered code calls as `name` in `module`.
   auto find_lowered_function(std::string_view module, std::string_view name)
       -> std::optional<comptime_function>;
 
-  /// Rebuilds `lowering_view_state_.functions_by_name` when the lists it
-  /// reads have grown.
+  /// Rebuilds `comptime_.functions_by_name` when the lists it reads have
+  /// grown.
   auto refresh_function_index() -> void;
 
   /// Checks the item holding `decl` now — `decl` itself, or the `impl`/

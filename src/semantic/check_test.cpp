@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <exception>
+#include <functional>
 #include <fstream>
 #include <format>
 #include <iostream>
@@ -8,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -89,8 +91,8 @@ auto prelude_fixtures() -> std::vector<source_fixture> {
   return fixtures;
 }
 
-auto analyze_sources(const std::vector<source_fixture> &extra_fixtures)
-    -> analyzed_session {
+auto analyze_sources(const std::vector<source_fixture> &extra_fixtures,
+                     bool report_feature_gaps = false) -> analyzed_session {
   auto fixtures = prelude_fixtures();
   fixtures.insert(fixtures.end(), extra_fixtures.begin(), extra_fixtures.end());
 
@@ -137,7 +139,8 @@ auto analyze_sources(const std::vector<source_fixture> &extra_fixtures)
   auto comptime = cinder::comptime_vm::vm_backend{};
   [[maybe_unused]] const auto checked = cinder::semantic::validate_semantics(
       parsed_modules, diag, file_has_errors,
-      cinder::semantic::semantic_options{.comptime = &comptime});
+      cinder::semantic::semantic_options{
+          .comptime = &comptime, .report_feature_gaps = report_feature_gaps});
 
   return analyzed_session{
       .diagnostics =
@@ -2113,7 +2116,7 @@ auto test_reports_string_interpolation_bad_dynamic_width() -> void {
 }
 
 // ==========================================================================
-//  Persisted checked types (checked_types / check_program)
+//  Persisted checker records (check_program)
 // ==========================================================================
 
 // ==========================================================================
@@ -2228,12 +2231,125 @@ auto test_reports_return_outside_a_postcondition() -> void {
                     "can never constrain anything");
 }
 
+namespace {
+
+/// The checker's records a test reads, copied out at the end of checking
+/// with their types settled (`semantic_options::inspect`), beside what the
+/// checker leaves (`output`, whose `types` the ids are in).
+struct checked_records {
+  cinder::semantic::checker_output output;
+  cinder::semantic::type_table &types = output.types;
+  std::unordered_map<const cinder::ast::node *, cinder::semantic::type_id>
+      node_types;
+  std::unordered_map<const cinder::ast::node *, cinder::file_id_type>
+      node_files;
+  std::unordered_map<const cinder::ast::call_expr *,
+                     cinder::semantic::resolved_callee>
+      resolved_callees;
+  std::unordered_map<const cinder::ast::index_expr *,
+                     cinder::semantic::resolved_callee>
+      index_dispatches;
+  std::unordered_map<const cinder::ast::index_expr *,
+                     cinder::semantic::resolved_callee>
+      index_mut_dispatches;
+  std::unordered_map<const cinder::ast::array_expr *,
+                     cinder::semantic::array_literal_conversion>
+      array_literal_conversions;
+  std::unordered_map<const cinder::ast::for_stmt *,
+                     cinder::semantic::iterator_loop_dispatch>
+      for_iterator_dispatches;
+  std::unordered_map<const cinder::ast::expr *,
+                     std::vector<cinder::semantic::deref_step>>
+      deref_adjustments;
+
+  checked_records() = default;
+  checked_records(const checked_records &) = delete;
+  auto operator=(const checked_records &) -> checked_records & = delete;
+  checked_records(checked_records &&) = delete;
+  auto operator=(checked_records &&) -> checked_records & = delete;
+  ~checked_records() = default;
+};
+
+/// Copies every record `into` holds out of the live records, settled.
+auto copy_records(checked_records &into)
+    -> std::function<void(const cinder::semantic::session_records &)> {
+  return [&into](const cinder::semantic::session_records &records) -> void {
+    const auto &source = records.source;
+    for (const auto &[node, type] : source.node_types) {
+      into.node_types.emplace(node, source.settle(type));
+    }
+    into.node_files = records.node_files;
+    const auto copy = [&source](const auto &from, auto &to) -> void {
+      for (const auto &[key, record] : from) {
+        auto settled = record;
+        source.settle_in_place(settled);
+        to.emplace(key, std::move(settled));
+      }
+    };
+    copy(source.resolved_callees, into.resolved_callees);
+    copy(source.index_dispatches, into.index_dispatches);
+    copy(source.index_mut_dispatches, into.index_mut_dispatches);
+    copy(source.array_literal_conversions, into.array_literal_conversions);
+    copy(source.for_iterator_dispatches, into.for_iterator_dispatches);
+    copy(source.deref_adjustments, into.deref_adjustments);
+  };
+}
+
+/// Checks `parsed_modules` as `semantic::check_program` does, keeping the
+/// records a test reads.
+auto check_keeping_records(
+    const std::vector<cinder::semantic::parsed_module> &parsed_modules,
+    cinder::diagnostic_bag &diag, std::vector<bool> &file_has_errors)
+    -> std::unique_ptr<checked_records> {
+  auto records = std::make_unique<checked_records>();
+  auto comptime = cinder::comptime_vm::vm_backend{};
+  records->output = cinder::semantic::check_program(
+      parsed_modules, diag, file_has_errors,
+      cinder::semantic::semantic_options{.comptime = &comptime,
+                                         .inspect = copy_records(*records)});
+  return records;
+}
+
+} // namespace
+
+/// A function the emitter cannot build because it uses a feature the
+/// compiler does not build yet is reported by checking, at the construct,
+/// when code is wanted (`semantic_options::report_feature_gaps`), and not
+/// otherwise.
+auto test_reports_feature_gap_at_the_construct() -> void {
+  const auto source = source_fixture{.path = "gap.cn", .text = R"(module gap
+
+def main() -> int32:
+    static let x: int32 = 3
+    return 0
+)"};
+  expect_clean(analyze_sources({source}),
+               "expected a check that wants no code to stay quiet about the "
+               "gap");
+  const auto analyzed =
+      analyze_sources({source}, /*report_feature_gaps=*/true);
+  expect(analyzed.error_count == 1,
+         "expected one error for the unbuilt `static let`: " +
+             analyzed.diagnostics);
+  expect_diagnostic(analyzed,
+                    "`main` uses a feature the compiler does not build yet",
+                    "expected the gap reported against `main`");
+  expect_diagnostic(analyzed, "gap.cn:4:5",
+                    "expected the gap reported at the `static let`");
+  expect_diagnostic(analyzed,
+                    "this `static` declaration is not lowered as a "
+                    "function-body statement",
+                    "expected the gap's own message as the label");
+  expect_diagnostic(analyzed,
+                    "the program is valid; the compiler cannot generate code "
+                    "for this construct yet",
+                    "expected the note that the program is valid");
+}
+
 auto test_check_program_persists_expression_types() -> void {
-  // `check_program` used to return `void`, discarding every type it computed
-  // the moment it returned. This confirms the replacement `checked_types` —
-  // the interned `type_table` plus a node -> type_id map — actually carries
-  // a real expression's resolved type back to the caller, not just that the
-  // API compiles.
+  // The checker's record of a real expression's type reaches a reader at
+  // the end of checking (`semantic_options::inspect`), and settles to the
+  // resolved type.
   auto sources = cinder::source_manager{};
   auto diag = cinder::diagnostic_bag{};
   auto file_has_errors = std::vector<bool>{};
@@ -2258,9 +2374,9 @@ auto test_check_program_persists_expression_types() -> void {
       cinder::semantic::parsed_module{.file_id = *file_id,
                                       .ast_file = ast_file.get()},
   };
-  auto comptime = cinder::comptime_vm::vm_backend{};
-  auto checked = cinder::semantic::check_program(parsed_modules, diag,
-                                                 file_has_errors, &comptime);
+  const auto checked_ptr =
+      check_keeping_records(parsed_modules, diag, file_has_errors);
+  const auto &checked = *checked_ptr;
   expect(diag.error_count() == 0, "expected fixture to check cleanly");
 
   const cinder::ast::func_decl *add_decl = nullptr;
@@ -4149,17 +4265,16 @@ auto test_dispatches_index_mut_borrow() -> void {
   expect(sample_file != nullptr, "expected to find the sample fixture's AST");
   const auto &ast_file = *sample_file;
 
-  auto comptime = cinder::comptime_vm::vm_backend{};
-
-  auto checked = cinder::semantic::check_program(parsed_modules, diag,
-                                                 file_has_errors, &comptime);
+  const auto checked_ptr =
+      check_keeping_records(parsed_modules, diag, file_has_errors);
+  const auto &checked = *checked_ptr;
   if (diag.error_count() != 0) {
     std::cerr << cinder::diagnostic_renderer(sources, false).render_all(diag);
   }
   expect(diag.error_count() == 0,
          "expected `&mut w[i]` against an `index_mut` impl to check cleanly");
 
-  expect(!checked.lowering.index_mut_dispatches.empty(),
+  expect(!checked.index_mut_dispatches.empty(),
          "expected `&mut w[0]` to have been recorded as an `index_mut` "
          "dispatch");
 
@@ -5466,7 +5581,7 @@ auto test_rejects_non_task_spawned() -> void {
 }
 
 // ==========================================================================
-//  Checked tables read directly (checked_types)
+//  Checker records read directly
 // ==========================================================================
 
 namespace {
@@ -5476,7 +5591,8 @@ namespace {
 struct checked_session {
   cinder::source_manager sources;
   std::vector<cinder::ast::ptr<cinder::ast::file>> ast_files;
-  cinder::semantic::checked_types checked;
+  std::unique_ptr<checked_records> records;
+  const checked_records &checked() const { return *records; }
   /// The last fixture's file: the test's own, after the prelude.
   cinder::file_id_type last_file{};
 };
@@ -5504,9 +5620,8 @@ auto check_with_prelude(const std::vector<source_fixture> &extra)
         .file_id = *file_id, .ast_file = ast_file.get()});
     session->ast_files.push_back(std::move(ast_file));
   }
-  auto comptime = cinder::comptime_vm::vm_backend{};
-  session->checked = cinder::semantic::check_program(
-      parsed_modules, diag, file_has_errors, &comptime);
+  session->records =
+      check_keeping_records(parsed_modules, diag, file_has_errors);
   if (diag.error_count() != 0) {
     std::cerr << cinder::diagnostic_renderer(session->sources, false)
                      .render_all(diag);
@@ -5516,11 +5631,11 @@ auto check_with_prelude(const std::vector<source_fixture> &extra)
 }
 
 /// The `trait_method_signatures` entry for `trait.method`, or null.
-auto trait_signature(const cinder::semantic::checked_types &checked,
+auto trait_signature(const checked_records &checked,
                      std::string_view module, std::string_view trait,
                      std::string_view method)
     -> const cinder::semantic::trait_method_signature * {
-  for (const auto &[decl, sig] : checked.trait_method_signatures) {
+  for (const auto &[decl, sig] : checked.output.trait_method_signatures) {
     if (decl != nullptr && decl->name == method && sig.trait_name == trait &&
         sig.owner_module == module) {
       return &sig;
@@ -5583,7 +5698,7 @@ trait into_iterator[T]:
 def main() -> int32:
     return 0
 )"}});
-  const auto &checked = session->checked;
+  const auto &checked = session->checked();
   const auto show = [&](cinder::semantic::type_id id) {
     return checked.types.display(id);
   };
@@ -5669,7 +5784,7 @@ def main() -> int32:
     let b = bag[int32] { items: [1, 2] }
     return b.both() as int32
 )"}});
-  const auto &checked = session->checked;
+  const auto &checked = session->checked();
   const auto user_file = session->last_file;
   // Callee name to its recorded arguments, for the user file's calls.
   auto found = std::vector<std::pair<std::string, std::string>>{};
@@ -5757,7 +5872,7 @@ def bumped[C, T](c: C) -> T where C: counter[T]:
 def main() -> int32:
     return 0
 )"}});
-  const auto &checked = session->checked;
+  const auto &checked = session->checked();
   const auto user_file = session->last_file;
   const auto show_args =
       [&](const std::vector<cinder::semantic::type_id> &args) {
@@ -5774,7 +5889,7 @@ def main() -> int32:
   };
 
   auto index = std::string{};
-  for (const auto &[node, record] : checked.lowering.index_dispatches) {
+  for (const auto &[node, record] : checked.index_dispatches) {
     if (in_user_file(node) && record.decl != nullptr) {
       index += std::format(" {}[{}]", record.decl->name,
                            show_args(record.template_args));
@@ -5786,7 +5901,7 @@ def main() -> int32:
 
   auto literal = std::string{};
   for (const auto &[node, conversion] :
-       checked.lowering.array_literal_conversions) {
+       checked.array_literal_conversions) {
     if (in_user_file(node) && conversion.callee.decl != nullptr) {
       literal += std::format(" {}[{}]", conversion.callee.decl->name,
                              show_args(conversion.callee.template_args));
@@ -5903,10 +6018,9 @@ auto expect_settled_expression_types(std::string_view filename) -> void {
         .file_id = *file_id, .ast_file = ast_file.get()});
     ast_files.push_back(std::move(ast_file));
   }
-  auto comptime = cinder::comptime_vm::vm_backend{};
-  const auto checked = cinder::semantic::validate_semantics(
-      parsed_modules, diag, file_has_errors,
-      cinder::semantic::semantic_options{.comptime = &comptime});
+  const auto checked_ptr =
+      check_keeping_records(parsed_modules, diag, file_has_errors);
+  const auto &checked = *checked_ptr;
   if (diag.error_count() != 0) {
     std::cerr << cinder::diagnostic_renderer(sources, false).render_all(diag);
     fail(std::format("expected {} to check cleanly", filename));
@@ -6361,6 +6475,7 @@ auto main() -> int {
       {"test_reports_return_outside_a_postcondition", test_reports_return_outside_a_postcondition},
       {"test_reports_refuted_precondition", test_reports_refuted_precondition},
 
+      {"test_reports_feature_gap_at_the_construct", test_reports_feature_gap_at_the_construct},
       {"test_check_program_persists_expression_types", test_check_program_persists_expression_types},
 
       {"test_bare_literal_never_forces_a_concrete_param_type", test_bare_literal_never_forces_a_concrete_param_type},

@@ -141,7 +141,7 @@ auto body_builder::block_from(std::span<const ast::ptr<ast::node>> stmts,
   push_scope();
   auto made = make_node<block>(span, type);
   made->key = key_of(key);
-  const auto valued = !checked_.types.is_unit(type);
+  const auto valued = !src_.types.is_unit(type);
   auto last = std::optional<std::size_t>{};
   for (std::size_t i = stmts.size(); i-- > 0;) {
     if (stmts[i] != nullptr) {
@@ -242,7 +242,7 @@ auto body_builder::if_of(const std::vector<ast::if_branch> &branches,
   if (branch.condition == nullptr) {
     return fail("if_stmt", "a branch has no condition", branch.span);
   }
-  CORE_TRY(condition, value_as(*branch.condition, checked_.types.bool_type()));
+  CORE_TRY(condition, value_as(*branch.condition, src_.types.bool_type()));
   CORE_TRY(then_branch, block_of(branch.body, branch.span, type));
   auto made = make_node<if_expr>(span, type);
   made->condition = std::move(condition);
@@ -250,7 +250,7 @@ auto body_builder::if_of(const std::vector<ast::if_branch> &branches,
   if (index + 1 < branches.size()) {
     CORE_TRY(rest, if_of(branches, else_body, index + 1, span, type));
     auto wrapper = make_node<block>(span, type);
-    if (checked_.types.is_unit(type)) {
+    if (src_.types.is_unit(type)) {
       wrapper->statements.push_back(expr_stmt_of(std::move(rest), span));
     } else {
       wrapper->result = std::move(rest);
@@ -360,9 +360,9 @@ auto body_builder::assign_into(const ast::assign_stmt &assign,
     // through `at_mut`, below; `v[i] = x` stores through `set_at`.
     const auto compound = assign.op != ast::assign_op::assign;
     const auto in_place =
-        compound && checked_.lowering.index_mut_dispatches.contains(&index);
-    if (const auto found = checked_.lowering.index_set_dispatches.find(&index);
-        found != checked_.lowering.index_set_dispatches.end() && !in_place) {
+        compound && src_.index_mut_dispatches.contains(&index);
+    if (const auto found = src_.settled(src_.index_set_dispatches, &index);
+        found.has_value() && !in_place) {
       if (compound) {
         return fail_feature("compound index_set",
                             "compound assignment through an `index_set` impl "
@@ -373,7 +373,7 @@ auto body_builder::assign_into(const ast::assign_stmt &assign,
         return fail("index_expr", "no object or key", assign.span);
       }
       CORE_TRY(called,
-               dispatch_call(found->second, *index.object,
+               dispatch_call(*found, *index.object,
                              {index.index.get(), assign.value.get()},
                              assign.span));
       out.push_back(expr_stmt_of(std::move(called), assign.span));
@@ -399,12 +399,12 @@ auto body_builder::assign_into(const ast::assign_stmt &assign,
     return {};
   }
   const auto op = compound_operator(assign.op);
-  const auto kind = checked_.types.entry(target_type).kind;
+  const auto kind = src_.types.entry(target_type).kind;
   if (!op.has_value() ||
       (kind != type_kind::builtin_kind && kind != type_kind::ptr_kind)) {
     return fail("compound assignment",
                 std::format("compound assignment to a `{}`",
-                            checked_.types.display(target_type)),
+                            src_.types.display(target_type)),
                 assign.span);
   }
   // `a op= b` is `a = a op b` with `a` evaluated once: each impure part of
@@ -444,7 +444,7 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
     if (const auto *written =
             ast::as<const ast::lambda_expr>(let_ast.initializer.get());
         written != nullptr &&
-        checked_.ownership.generic_lambda_instances.contains(written)) {
+        src_.generic_lambda_instances.contains(written)) {
       return generic_lambda_let(let_ast, *written, out);
     }
     if (is_pattern_let(node)) {
@@ -455,7 +455,7 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
         ast::cast<const ast::binding_pattern>(*let_ast.pattern);
     auto value = ptr<expr>{};
     auto type = k_unknown_type;
-    if (checked_.node_types.contains(let_ast.pattern.get())) {
+    if (src_.node_types.contains(let_ast.pattern.get())) {
       CORE_TRY(declared, type_of(*let_ast.pattern));
       type = declared;
       CORE_TRY(init, value_as(*let_ast.initializer, type));
@@ -483,7 +483,7 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
     }
     auto value = ptr<expr>{};
     auto type = k_unknown_type;
-    if (checked_.node_types.contains(&var)) {
+    if (src_.node_types.contains(&var)) {
       CORE_TRY(declared, type_of(var));
       type = declared;
       CORE_TRY(init, value_as(*var.initializer, type));
@@ -595,7 +595,7 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
     if (loop.condition == nullptr) {
       return fail("while_stmt", "no condition", node.span);
     }
-    CORE_TRY(condition, value_as(*loop.condition, checked_.types.bool_type()));
+    CORE_TRY(condition, value_as(*loop.condition, src_.types.bool_type()));
     const auto outside =
         std::exchange(crews_outside_loop_, open_crews_.size());
     auto body = block_of(loop.body, node.span, unit_type());
@@ -627,20 +627,20 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
     return {};
   }
   case ast::node_kind::splice_stmt: {
-    const auto found = checked_.spliced_fragments.find(&node);
-    if (found == checked_.spliced_fragments.end() || found->second == nullptr) {
+    const auto found = src_.settled(src_.spliced_fragments, &node);
+    if (!found.has_value() || (*found) == nullptr) {
       return fail("missing record: spliced_fragments", "an unresolved splice",
                   node.span);
     }
-    if (const auto *fragment = ast::as<const ast::expr>(found->second)) {
+    if (const auto *fragment = ast::as<const ast::expr>((*found))) {
       CORE_TRY(value, value_of(*fragment));
       out.push_back(expr_stmt_of(std::move(value), node.span));
       return {};
     }
-    if (is_pattern_let(*found->second)) {
+    if (is_pattern_let(*(*found))) {
       return fail("let_stmt", "a spliced destructuring `let`", node.span);
     }
-    return stmt_into(*found->second, out);
+    return stmt_into(**found, out);
   }
   case ast::node_kind::static_decl:
     return static_decl_into(ast::cast<const ast::static_decl>(node), out);
@@ -670,7 +670,7 @@ auto body_builder::function_of(const ast::func_decl &decl, std::string name,
       break;
     }
     if (contract.condition == nullptr ||
-        checked_.lowering.elided_contracts.contains(&contract)) {
+        src_.elided_contracts.contains(&contract)) {
       continue;
     }
     // A generator's `pre` is checked once, at the top of its body, before
@@ -714,9 +714,9 @@ auto body_builder::function_of(const ast::func_decl &decl, std::string name,
   made->coroutine = sig.coroutine;
   made->receiver = sig.receiver;
   if (sig.receiver == receiver_mode::consuming && !decl.params.empty()) {
-    const auto found = checked_.node_types.find(decl.params[0].pattern.get());
-    if (found != checked_.node_types.end()) {
-      made->receiver_type = found->second;
+    const auto found = src_.settled(src_.node_types, decl.params[0].pattern.get());
+    if (found.has_value()) {
+      made->receiver_type = (*found);
     }
   }
   made->generic_params = generic_params_;
@@ -724,7 +724,7 @@ auto body_builder::function_of(const ast::func_decl &decl, std::string name,
   // also marks a static method, which runs like any other function.
   made->compile_time =
       compile_time_ ||
-      checked_.lowering.comptime_only_functions.contains(&decl);
+      src_.comptime_only_functions.contains(&decl);
   body_type_ = sig.body;
   yield_type_ = sig.yield_type;
   push_scope();
@@ -815,7 +815,7 @@ auto body_builder::destructured_body(
   auto outer = make_node<block>(arm.body->span, body_type);
   outer->key = arm.body->key;
   matched->arms.push_back(std::move(arm));
-  if (checked_.types.is_unit(body_type)) {
+  if (src_.types.is_unit(body_type)) {
     outer->statements.push_back(expr_stmt_of(std::move(matched), span));
   } else {
     outer->result = std::move(matched);
@@ -836,8 +836,8 @@ auto body_builder::reified(const semantic::reified_value &value,
   case shape::scalar: {
     // A `string` is built from its text, a `str` literal, by the join
     // interpolation uses: each read gets a block of its own.
-    if (checked_.types.is_owned_string(type)) {
-      const auto str = checked_.lowering.fmt_types.str_type;
+    if (src_.types.is_owned_string(type)) {
+      const auto str = src_.fmt_types.str_type;
       auto args = ptr_vec<expr>{};
       for (const auto &written : {std::string_view(value.leaf.string),
                                   std::string_view{}}) {
@@ -856,13 +856,13 @@ auto body_builder::reified(const semantic::reified_value &value,
       // to the type's width as for any literal. The pattern is 128 bits
       // wide for a 128-bit type and 64 bits otherwise, since the 64-bit
       // paths reject a spelling past `uint64`'s maximum.
-      const auto base = checked_.types.strip_refinement(type);
-      const auto &name = checked_.types.entry(base).name;
+      const auto base = src_.types.strip_refinement(type);
+      const auto &name = src_.types.entry(base).name;
       // An integer of a float type is a literal leaf the program solved as
       // a float after its value was computed (`static for k in [-1, 2]`
       // with `k * 0.5`): it is spelled as the float, since a negative one's
       // bits would read back as a large positive number.
-      if (checked_.types.is_float(base)) {
+      if (src_.types.is_float(base)) {
         lit->token = token_kind::float_lit;
         lit->spelling =
             std::format("{}", static_cast<double>(value.leaf.integer));
@@ -914,10 +914,10 @@ auto body_builder::reified(const semantic::reified_value &value,
     auto made = make_node<aggregate_init>(node_kind::struct_init, span, type);
     made->elements = std::move(parts);
     made->field_names = value.names;
-    const auto *shape = find_shape(checked_, type);
+    const auto *shape = find_shape(src_, type);
     if (shape == nullptr) {
       return fail("missing record: shapes",
-                  std::format("no shape for `{}`", checked_.types.display(type)),
+                  std::format("no shape for `{}`", src_.types.display(type)),
                   span);
     }
     for (const auto &name : value.names) {
@@ -927,7 +927,7 @@ auto body_builder::reified(const semantic::reified_value &value,
       if (field == fields.end()) {
         return fail("missing record: shapes",
                     std::format("`{}` has no field `{}`",
-                                checked_.types.display(type), name),
+                                src_.types.display(type), name),
                     span);
       }
       made->field_indices.push_back(
@@ -951,14 +951,14 @@ auto body_builder::reified(const semantic::reified_value &value,
     break;
   }
   const auto conversion =
-      checked_.lowering.array_literal_conversions.find(value.conversion);
-  if (conversion == checked_.lowering.array_literal_conversions.end()) {
+      src_.settled(src_.array_literal_conversions, value.conversion);
+  if (!conversion.has_value()) {
     return fail("missing record: array_literal_conversions",
                 "a reified collection with no `from_array`", span);
   }
-  CORE_TRY(array_type, settle(conversion->second.array_type, span));
-  CORE_TRY(target, callee_of(conversion->second.callee, span));
-  const auto params = checked_.types.entry(target.signature).args;
+  CORE_TRY(array_type, settle((*conversion).array_type, span));
+  CORE_TRY(target, callee_of((*conversion).callee, span));
+  const auto params = src_.types.entry(target.signature).args;
   if (params.size() != 1) {
     return fail("missing record: array_literal_conversions",
                 "the conversion does not take one parameter", span);
@@ -971,26 +971,26 @@ auto body_builder::reified(const semantic::reified_value &value,
   return direct_call(std::move(target), std::move(args), span);
 }
 
-auto build_function(semantic::checked_types &checked,
+auto build_function(const emit_source &source,
                     const function_lookup &functions,
                     const template_table &templates,
                     const ast::func_decl &decl, std::string name,
                     std::string module, std::vector<type_id> generic_params,
                     const adapt_options &options) -> result<ptr<function>> {
-  auto builder = body_builder(checked, &functions);
+  auto builder = body_builder(source, &functions);
   builder.contract_checks_ = options.contract_checks;
   builder.compile_time_ = options.compile_time;
   builder.open_generic_params(std::move(generic_params), &templates);
   return builder.function_of(decl, std::move(name), std::move(module));
 }
 
-auto build_expression_function(semantic::checked_types &checked,
+auto build_expression_function(const emit_source &source,
                                const function_lookup &functions,
                                const ast::expr &expr,
                                std::span<const expression_capture> captures,
                                std::string name, std::string module)
     -> result<ptr<function>> {
-  auto builder = body_builder(checked, &functions);
+  auto builder = body_builder(source, &functions);
   builder.compile_time_ = true;
   builder.fresh_static_reads_ = true;
   CORE_TRY(type, builder.type_of(expr));
@@ -1025,20 +1025,20 @@ auto build_expression_function(semantic::checked_types &checked,
   return made;
 }
 
-auto build_intrinsic_signature(semantic::checked_types &checked,
+auto build_intrinsic_signature(const emit_source &source,
                                const ast::func_decl &decl,
                                std::vector<type_id> generic_params)
     -> result<type_id> {
-  auto builder = body_builder(checked);
+  auto builder = body_builder(source);
   builder.open_generic_params(std::move(generic_params), nullptr);
   CORE_TRY(sig, builder.signature_of(decl));
   return sig.fn_type;
 }
 
-auto build_static_value(semantic::checked_types &checked,
+auto build_static_value(const emit_source &source,
                         const semantic::reified_value &value, source_span span)
     -> result<ptr<expr>> {
-  auto builder = body_builder(checked);
+  auto builder = body_builder(source);
   return builder.reified(value, span);
 }
 

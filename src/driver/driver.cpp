@@ -375,33 +375,23 @@ auto compile_sources(const cli_config &cfg, bool use_color)
       semantic_inputs, session_diagnostics, file_has_errors,
       semantic::semantic_options{.check_names_and_types =
                                      !effective_cfg.parse_only,
-                                 .comptime = &comptime_backend});
+                                 .comptime = &comptime_backend,
+                                 .contract_checks =
+                                     effective_cfg.contract_checks,
+                                 .report_feature_gaps =
+                                     effective_cfg.run || effective_cfg.build});
   const auto facts = checked.facts();
 
-  // `CINDER_COMPTIME_VERIFY` re-lowers every function compile-time code ran
-  // on the VM from the final results and reports any difference — a check
-  // that the checker's mid-check view held every record lowering reads.
-  if (std::getenv("CINDER_COMPTIME_VERIFY") != nullptr) {
-    for (const auto &difference : comptime_backend.verify(checked)) {
-      session_diagnostics.emit(diagnostic(
-          diagnostic_level::error,
-          std::format("internal compiler error: {}", difference), 0));
-    }
-  }
-
-  // Lowering: the adapter builds the typed core from the checker's side
-  // tables, the ownership check runs over it, and HIR is lowered from it.
-  // Only for a program with no errors.
+  // Lowering: the checker emitted the typed core, the ownership check runs
+  // over it, and HIR is lowered from it. Only for a program with no errors.
   auto lowered = std::optional<hir::lowered_program>{};
   auto summaries = std::optional<semantic::ownership::summary_table>{};
   if (!effective_cfg.parse_only && session_diagnostics.error_count() == 0) {
-    auto adapted = core::adapt_program(
-        semantic_inputs, file_has_errors, checked,
-        core::adapt_options{.contract_checks = effective_cfg.contract_checks});
+    auto &emitted = checked.core();
     // The standard library is held to the same ownership rules as user code
     // (ch. 14): drops rely on no value having two owners.
     static_cast<void>(stdlib_start);
-    summaries = core::check_ownership(adapted, facts, session_diagnostics,
+    summaries = core::check_ownership(emitted, facts, session_diagnostics,
                                       file_has_errors,
                                       std::numeric_limits<unsigned>::max());
     if (session_diagnostics.error_count() == 0) {
@@ -411,7 +401,7 @@ auto compile_sources(const cli_config &cfg, bool use_color)
         file_module_names.try_emplace(parsed.file_id, hir_module_name(parsed));
       }
       lowered = hir::lower_adapted_program(
-          std::move(adapted), facts, std::move(file_module_names),
+          emitted, facts, std::move(file_module_names),
           hir::lowering_options{.contract_checks =
                                     effective_cfg.contract_checks});
     }
@@ -423,7 +413,7 @@ auto compile_sources(const cli_config &cfg, bool use_color)
        std::getenv("CINDER_CORE_VERIFY") != nullptr)) {
     auto program = std::vector<const core::module *>{};
     auto core_result = core_report{};
-    for (const auto &built : lowered->core.modules) {
+    for (const auto &built : lowered->core->modules) {
       program.push_back(built.get());
       for (const auto &function : built->functions) {
         core_result.built.emplace_back(built->name, function->name);
@@ -433,7 +423,7 @@ auto compile_sources(const cli_config &cfg, bool use_color)
       }
     }
     core_result.violations = core::verify(program, facts);
-    core_result.gaps = lowered->core.gaps;
+    core_result.gaps = lowered->core->gaps;
     report.core = std::move(core_result);
   }
 

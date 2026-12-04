@@ -1365,7 +1365,7 @@ auto checker::infer_explicit_generic_call(const ast::call_expr &call)
 /// Recognizes `size_of[T]()`, `align_of[T]()` and `needs_drop[T]()`, the
 /// type queries answered at lowering time, and records which type each asks
 /// about
-/// (`checked_types::layout_queries`) for the storage form to answer
+/// (`core::emit_source::layout_queries`) for the storage form to answer
 /// against `runtime::value_layouts`. Both are prelude names with no
 /// declaration anywhere — `size_of` used to type-check to `usize` here and
 /// then reach lowering with nothing behind it, which is why
@@ -1531,7 +1531,7 @@ auto checker::infer_uninit_call(const ast::call_expr &call)
 /// Recognizes `ptr_cast[U](p)` — reinterprets a raw pointer as pointing
 /// at a different type. Every raw pointer has the same runtime
 /// representation (an address), so this is a type-level operation with no
-/// code behind it; see `checked_types::ptr_casts`.
+/// code behind it; see `core::emit_source::ptr_casts`.
 ///
 /// The result's mutability follows the operand's: a `*mut byte` casts to a
 /// `*mut U` and a `*byte` to a `*U`. There is deliberately no way to gain

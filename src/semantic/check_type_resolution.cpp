@@ -590,7 +590,7 @@ auto checker::variant_payload_types(const type_entry &instance,
   return payload;
 }
 
-/// Whether values of `id` can carry a borrow — see `checked_types::
+/// Whether values of `id` can carry a borrow — see `type_classes::
 /// borrow_bearing_types`: a view, a reference, a callable (a closure may
 /// hold `&`/`&mut` captures), a generator or task (its frame holds its arguments'
 /// borrows), or a type parameter other than one a category bounds to
@@ -676,11 +676,11 @@ auto checker::type_carries_borrow(type_id id,
 }
 
 /// Classifies every interned `type_id` with `type_carries_borrow`, for
-/// `checked_types::borrow_bearing_types`. Snapshots the table size first: a
+/// `type_classes::borrow_bearing_types`. Snapshots the table size first: a
 /// struct/sum query may intern further types via `resolve_type`, but ids are
 /// dense and existing entries are stable, and no expression the ownership
 /// checker queries can have a type minted only during this walk.
-/// With `params_bear` false, computes `checked_types::
+/// With `params_bear` false, computes `type_classes::
 /// own_borrow_bearing_types` instead. `snapshot` is the table size to
 /// classify up to, shared by both sets.
 auto checker::compute_borrow_bearing_types(std::size_t snapshot,
@@ -1019,8 +1019,8 @@ auto checker::resolve_drop_plan(type_id id,
   return plan;
 }
 
-/// Populates `session_.drop_plans_` for `checked_types::drop_plans`. Run once,
-/// over the whole type table, from `take_checked_types` — mirroring `compute_
+/// Populates `session_.drop_plans_` for `checker_output::drop_plans`. Run once,
+/// over the whole type table, from `checker::finish` — mirroring `compute_
 /// borrow_bearing_types` immediately above: a struct/sum type's droppability
 /// depends on its fields' resolved types, which needs the same per-
 /// instance generic substitution `struct_field_type` does, so this can't
@@ -1116,7 +1116,7 @@ auto checker::compute_aggregate_shapes() -> aggregate_shapes {
 
 /// The members of every struct and sum type that mentions a template
 /// parameter and no inference variable (`pair[T]` inside a generic body),
-/// in terms of those parameters, for `checked_types::open_shapes`. Only the
+/// in terms of those parameters, for `checker_output::open_shapes`. Only the
 /// typed core reads them. Run after `compute_aggregate_shapes`.
 auto checker::compute_open_aggregate_shapes() -> aggregate_shapes {
   auto shapes = aggregate_shapes{};

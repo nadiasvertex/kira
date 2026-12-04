@@ -62,11 +62,10 @@ auto vm_backend::call(semantic::comptime_program &program,
     -> std::expected<comptime::value, semantic::comptime_failure> {
   auto found = programs_.find(fn.decl);
   if (found == programs_.end()) {
-    auto compiled = compile_program(program, fn, lowering_, &memo_);
+    auto compiled = compile_program(program, fn, lowering_);
     if (!compiled.has_value()) {
       return std::unexpected(compiled.error());
     }
-    remember(*compiled);
     found =
         programs_
             .emplace(fn.decl,
@@ -88,11 +87,10 @@ auto vm_backend::evaluate(semantic::comptime_program &program,
   }
   auto found = expression_programs_.find(key);
   if (found == expression_programs_.end()) {
-    auto compiled = compile_expression(program, expr, lowering_, &memo_);
+    auto compiled = compile_expression(program, expr, lowering_);
     if (!compiled.has_value()) {
       return std::unexpected(compiled.error());
     }
-    remember(*compiled);
     found =
         expression_programs_
             .emplace(std::move(key),
@@ -256,44 +254,6 @@ auto vm_backend::run(semantic::comptime_program &program,
     return unsupported(value.error());
   }
   return std::move(*value);
-}
-
-auto vm_backend::remember(const compiled_program &compiled) -> void {
-  for (const auto &[decl, fingerprint] : compiled.fingerprints) {
-    fingerprints_.emplace(decl, fingerprint);
-  }
-  for (const auto &[decl, name] : compiled.names) {
-    names_.emplace(decl, name);
-  }
-}
-
-auto vm_backend::verify(const core::checked_program &checked) const
-    -> std::vector<std::string> {
-  auto differences = std::vector<std::string>{};
-  for (const auto &[decl, fingerprint] : fingerprints_) {
-    const auto name = names_.find(decl);
-    if (name == names_.end()) {
-      continue;
-    }
-    auto lowered = lower_again(*decl, name->second, checked, memo_);
-    if (lowered.has_value()) {
-      (*lowered)->name = name->second.name;
-    }
-    if (!lowered.has_value()) {
-      differences.push_back(std::format(
-          "`{}` lowered for compile-time code but not from the final results: "
-          "{}",
-          decl->name, lowered.error()));
-      continue;
-    }
-    if (hir_fingerprint(**lowered) != fingerprint) {
-      differences.push_back(std::format(
-          "`{}` lowered differently for compile-time code than from the final "
-          "results",
-          decl->name));
-    }
-  }
-  return differences;
 }
 
 } // namespace cinder::comptime_vm

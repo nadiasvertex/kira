@@ -9,6 +9,7 @@ cc_library(
     hdrs = [
         "facts.h",
         "nodes.h",
+        "program.h",
     ],
     deps = [
         "//src/parser:parser",

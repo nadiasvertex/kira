@@ -213,10 +213,9 @@ cc_binary(
 
 cc_test(
     name = "cli_test",
-    # Every function compile-time code runs on the VM is re-lowered from the
-    # final checker results and must lower identically (`vm_backend::verify`).
+    # The core of every function the VM runs is verified
+    # (`vm_backend::verify`).
     env = {
-        "CINDER_COMPTIME_VERIFY": "1",
         "CINDER_CORE_VERIFY": "1",
     },
     srcs = ["cli_test.cpp"],
@@ -248,10 +247,9 @@ cc_test(
 
 cc_test(
     name = "driver_stress_test",
-    # Every function compile-time code runs on the VM is re-lowered from the
-    # final checker results and must lower identically (`vm_backend::verify`).
+    # The core of every function the VM runs is verified
+    # (`vm_backend::verify`).
     env = {
-        "CINDER_COMPTIME_VERIFY": "1",
         "CINDER_CORE_VERIFY": "1",
     },
     size = "medium",
@@ -263,10 +261,9 @@ cc_test(
 
 cc_test(
     name = "semantic_stress_test",
-    # Every function compile-time code runs on the VM is re-lowered from the
-    # final checker results and must lower identically (`vm_backend::verify`).
+    # The core of every function the VM runs is verified
+    # (`vm_backend::verify`).
     env = {
-        "CINDER_COMPTIME_VERIFY": "1",
         "CINDER_CORE_VERIFY": "1",
     },
     size = "medium",
@@ -278,10 +275,9 @@ cc_test(
 
 cc_test(
     name = "inference_diagnostics_test",
-    # Every function compile-time code runs on the VM is re-lowered from the
-    # final checker results and must lower identically (`vm_backend::verify`).
+    # The core of every function the VM runs is verified
+    # (`vm_backend::verify`).
     env = {
-        "CINDER_COMPTIME_VERIFY": "1",
         "CINDER_CORE_VERIFY": "1",
     },
     size = "medium",
@@ -296,10 +292,9 @@ cc_test(
 
 cc_test(
     name = "known_gaps_test",
-    # Every function compile-time code runs on the VM is re-lowered from the
-    # final checker results and must lower identically (`vm_backend::verify`).
+    # The core of every function the VM runs is verified
+    # (`vm_backend::verify`).
     env = {
-        "CINDER_COMPTIME_VERIFY": "1",
         "CINDER_CORE_VERIFY": "1",
     },
     size = "medium",
@@ -339,10 +334,9 @@ cc_test(
 
 cc_test(
     name = "std_test",
-    # Every function compile-time code runs on the VM is re-lowered from the
-    # final checker results and must lower identically (`vm_backend::verify`).
+    # The core of every function the VM runs is verified
+    # (`vm_backend::verify`).
     env = {
-        "CINDER_COMPTIME_VERIFY": "1",
         "CINDER_CORE_VERIFY": "1",
     },
     size = "medium",

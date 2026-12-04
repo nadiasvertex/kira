@@ -29,4 +29,9 @@ namespace cinder::core {
                                  const semantic::type_table &types)
     -> std::string;
 
+/// Prints one function, as `print_modules` prints each.
+[[nodiscard]] auto print_function(const function &f,
+                                  const semantic::type_table &types)
+    -> std::string;
+
 } // namespace cinder::core

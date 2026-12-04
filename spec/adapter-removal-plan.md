@@ -305,6 +305,70 @@ are unchanged. Notes from the work:
 S3b is the stage that removes the adapter as a separate step, the lowering view and
 `checked_types`. It is the largest stage.
 
+**Status: done, 2026-12-04.** The checker emits all of the core from its live tables, and
+`checked_types`, `take_checked_types`, the end-of-session sweep, the lowering view,
+`adapt_program` and the transition switch are gone. The core golden is unchanged, the
+`core_corpus_test` counts are unchanged, and the full suite passes with
+`CINDER_CORE_VERIFY=1`. Notes from the work:
+
+- The lowering view is gone. `check_lowering_view.cpp` is `check_comptime_vm.cpp`, and the
+  checker emits compile-time code itself: `checker::emit_for_comptime`,
+  `emit_expression_for_comptime`, `emit_static_for_comptime` and
+  `emit_intrinsic_for_comptime`. Each reads the live tables through `core::emit_source`, whose
+  `settle_type` hook settles every type the emitter reads. An open type (an unsolved leaf, or
+  a type parameter outside a callee's signature) makes the function not ready, with the
+  message the view gave. Functions and statics are kept in a compile-time cache, once each;
+  an expression is emitted for its run and not kept.
+- `comptime_program` has `facts`, `refresh_shapes`, `emit`, `emit_expression`, `emit_static`,
+  `emit_intrinsic` and `compile_time_modules` in place of `view()` and `records()`. The VM
+  lowers what it is given. Its memo, fingerprints and `lower_again` are deleted. With
+  `CINDER_CORE_VERIFY` it verifies the whole cache with each program it assembles and reports
+  violations in the functions that program uses.
+- Run-time code is emitted by `checker::finish`, the checker's last step, from the live
+  tables (`core::emit_program` over `checker::live_source`). The records are no longer settled
+  in place. Two hooks on `emit_source` replace what the sweep provided: `copy_type` answers
+  whether a type is `copy` for types interned after the classes were computed, and
+  `add_shapes` adds the shapes of types interned during emission. The type classes are
+  computed after emission, over every type interned by then. Compile-time emission has the
+  same two hooks over its own tables, and refreshes the compile-time facts after each
+  emission, so the VM lowers with the drop plans and classes of the types emission interned.
+  Without them a function run at compile time that first interns a sum instance by settling
+  a literal leaf (`let a = @yes(7)`) was refused with "no shape for `opt[int32]`" (before
+  S3b the copies were compiled as moves and the storage verifier rejected it). Corpus 294
+  and 295 cover both paths.
+- Run-time code is always emitted again at the end. Only the module-level `static def`s the
+  VM ran are taken from the compile-time cache, for the ownership check. A review re-ran the
+  transition comparison (each cached function emitted again from the final records and the
+  printed core compared) over the full suite: about 2,400 functions, no difference.
+- `finish` returns a `checker_output`: the emitted core and the facts tables, which it owns,
+  plus the synthesized syntax the core points into. `core::checked_program` holds it.
+  `semantic::check_program` and `validate_semantics` return it.
+- Tests that read the checker's records (`check_test`) read them through
+  `semantic_options::inspect`, which is called with the live tables at the end of checking
+  and copies out settled records. The test that every recorded expression type of a program
+  is settled now checks what the emitter reads.
+- Feature gaps are reported by the checker at the construct, with the driver's text
+  (`checker::report_feature_gaps`). They are reported only when code is wanted
+  (`semantic_options::report_feature_gaps`, set by the driver for `--run` and `--build`),
+  as the driver did. Reporting them in every mode was tried: it fails `check_test`, `cli_test`,
+  `semantic_stress_test`, `lower_test` and `snapshot_test`, whose check-only programs use
+  constructs that check but do not build yet (a nested `def` used as
+  a value, a call through a functor alias, a function with no declared return type, the
+  phantom state parameter in `027_dependent_and_refinement_types.cn`; todo items 43, 51, 88
+  and 89). Those are real gaps;
+  reporting them in check-only runs is a separate decision.
+- The transition switch `CINDER_COMPTIME_REEMIT` reported no difference over the full suite
+  with run-time emission on the live tables, and is removed. It replaced
+  `CINDER_COMPTIME_VERIFY`, which is also gone.
+- `adapt_program`, `adapt_function`, `adapt_expression`, `adapt_static`, `adapt_intrinsic` and
+  `core::facts_of` are gone. `contract_checks` reaches the checker through
+  `semantic_options`.
+- The compile-time `static def`s the ownership check reads are taken from the compile-time
+  cache; one the VM did not run is emitted at the end. `adapted_program::compile_time_modules`
+  still holds them for the ownership check.
+- The `checked_types` snapshot (`snapshot.cpp`, `session.snapshot`) is deleted.
+  `snapshot_test` checks the core golden only.
+
 - **Scope.** The checker holds the core program it is building and emits functions as
   described under "How emission works". The emitter reads the live session tables and the
   checker's queries. `comptime_program` returns emitted functions and the facts instead of

@@ -1,16 +1,17 @@
-// Golden snapshots of every elaboration decision `check_program` makes.
+// Golden snapshot of the typed core the checker emits for a session.
 //
-// The safety net for changes to inference. What it protects
-// against is specific: a change to inference that keeps every existing test
-// green while silently resolving one call, index, operator or literal
-// conversion to a different target than before. Nothing else in the suite
-// can see that — the other 28 targets assert diagnostics, computed values,
-// or cross-tier agreement, none of which inspect *which* function a call
-// resolved to out of several that would all run.
+// The safety net for changes to inference and emission. What it protects
+// against is specific: a change that keeps every existing test green while
+// silently resolving one call, index, operator or literal conversion to a
+// different target than before. Nothing else in the suite can see that —
+// the other targets assert diagnostics, computed values, or cross-tier
+// agreement, none of which inspect *which* function a call resolved to out
+// of several that would all run.
 //
 // Each corpus file below is checked in a full session (the whole injected
-// stdlib plus that file), and the entire `checked_types` surface is rendered
-// and compared byte for byte against a checked-in golden. Regenerate with:
+// stdlib plus that file), and the whole core is printed
+// (`core::print_modules`) and compared byte for byte against a checked-in
+// golden. Regenerate with:
 //
 //     CINDER_UPDATE_SNAPSHOTS=1 bazelisk test //src/semantic:snapshot_test
 //
@@ -40,7 +41,6 @@
 #include "src/parser/parser.h"
 #include "src/parser/source_location.h"
 #include "src/semantic/analysis.h"
-#include "src/semantic/snapshot.h"
 #include "src/testing/stdlib_fixtures.h"
 #include "src/testing/test_assert.h"
 #include "src/testing/test_data.h"
@@ -153,27 +153,19 @@ constexpr auto k_inputs = std::array{
                    .filename = "027_dependent_and_refinement_types.cn"},
 };
 
-/// The single golden every fixture above shares.
-constexpr auto k_golden_name = std::string_view("session");
-
-/// The golden of the typed core the adapter builds from the same session
-/// (`core::print_modules`). Stages of `spec/adapter-removal-plan.md` leave
-/// it unchanged unless they say otherwise.
+/// The single golden every fixture above shares: the typed core the
+/// checker emits for the session (`core::print_modules`). Stages of
+/// `spec/adapter-removal-plan.md` leave it unchanged unless they say
+/// otherwise.
 constexpr auto k_core_golden_name = std::string_view("core_session");
-
-/// Both renderings of one session.
-struct rendered_session {
-  std::string checked; ///< `render_snapshot` of the checker's tables.
-  std::string core;    ///< The adapted core, printed.
-};
 
 auto update_requested() -> bool {
   const auto *flag = std::getenv("CINDER_UPDATE_SNAPSHOTS");
   return flag != nullptr && *flag != '\0' && std::string_view(flag) != "0";
 }
 
-/// Checks every fixture in one stdlib session and renders the result.
-auto render_session() -> rendered_session {
+/// Checks every fixture in one stdlib session and prints its core.
+auto render_session() -> std::string {
   auto sources = cinder::source_manager{};
   auto diag = cinder::diagnostic_bag{};
   auto file_has_errors = std::vector<bool>{};
@@ -215,35 +207,28 @@ auto render_session() -> rendered_session {
 
   auto comptime = cinder::comptime_vm::vm_backend{};
 
-  auto checked = cinder::semantic::validate_semantics(
+  auto checked = cinder::core::validate_program(
       parsed_modules, diag, file_has_errors,
-
       cinder::semantic::semantic_options{.comptime = &comptime});
   if (diag.error_count() != 0) {
     std::cerr << cinder::diagnostic_renderer(sources, false).render_all(diag);
     fail("expected the snapshot session to check cleanly");
   }
 
-  auto result = rendered_session{};
-  result.checked = cinder::semantic::render_snapshot(checked, sources);
-
-  // The adapter interns reference and function types, so it runs after the
-  // checker's snapshot is taken.
-  auto adapted = cinder::core::adapt_program(parsed_modules, file_has_errors,
-                                             checked);
-  result.core = cinder::core::print_modules(adapted.modules, checked.types);
-  result.core += "compile-time modules\n";
-  result.core += cinder::core::print_modules(adapted.compile_time_modules,
-                                             checked.types);
+  const auto &core = checked.core();
+  const auto &types = checked.facts().types();
+  auto result = cinder::core::print_modules(core.modules, types);
+  result += "compile-time modules\n";
+  result += cinder::core::print_modules(core.compile_time_modules, types);
   auto gaps = std::vector<std::string>{};
-  for (const auto &g : adapted.gaps) {
+  for (const auto &g : core.gaps) {
     gaps.push_back(std::format("gap {}.{}: {}\n", g.module, g.function,
                                g.construct));
   }
   std::ranges::sort(gaps);
-  result.core += "gaps\n";
+  result += "gaps\n";
   for (const auto &g : gaps) {
-    result.core += g;
+    result += g;
   }
   return result;
 }
@@ -331,9 +316,7 @@ auto check_golden(std::string_view name, const std::string &rendered)
 }
 
 auto test_snapshot_matches() -> void {
-  const auto rendered = render_session();
-  check_golden(k_golden_name, rendered.checked);
-  check_golden(k_core_golden_name, rendered.core);
+  check_golden(k_core_golden_name, render_session());
 }
 
 } // namespace

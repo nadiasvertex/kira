@@ -1,0 +1,99 @@
+#include "src/semantic/emit_source.h"
+
+namespace cinder::core {
+
+auto emit_source::settle_in_place(std::vector<type_id> &ids) const -> void {
+  for (auto &id : ids) {
+    id = settle(id);
+  }
+}
+
+auto emit_source::settle_in_place(semantic::reified_value &value) const
+    -> void {
+  value.type = settle(value.type);
+  for (auto &part : value.parts) {
+    settle_in_place(part);
+  }
+}
+
+auto emit_source::settle_in_place(
+    std::vector<semantic::reified_value> &values) const -> void {
+  for (auto &value : values) {
+    settle_in_place(value);
+  }
+}
+
+auto emit_source::settle_in_place(std::vector<semantic::deref_step> &steps)
+    const -> void {
+  for (auto &step : steps) {
+    step.callee_type = settle(step.callee_type);
+    step.result = settle(step.result);
+  }
+}
+
+auto emit_source::settle_in_place(
+    std::vector<std::vector<semantic::deref_step>> &segments) const -> void {
+  for (auto &steps : segments) {
+    settle_in_place(steps);
+  }
+}
+
+auto emit_source::settle_in_place(
+    semantic::iterator_loop_dispatch &dispatch) const -> void {
+  dispatch.element_type = settle(dispatch.element_type);
+  dispatch.adapter_result_type = settle(dispatch.adapter_result_type);
+}
+
+auto emit_source::settle_in_place(
+    semantic::comprehension_dispatch &dispatch) const -> void {
+  dispatch.list_type = settle(dispatch.list_type);
+}
+
+auto emit_source::settle_in_place(
+    semantic::array_literal_conversion &conversion) const -> void {
+  conversion.array_type = settle(conversion.array_type);
+}
+
+auto emit_source::settle_in_place(semantic::interp_dispatch &dispatch) const
+    -> void {
+  dispatch.value_type = settle(dispatch.value_type);
+}
+
+auto emit_source::settle_in_place(semantic::layout_query &query) const
+    -> void {
+  query.operand = settle(query.operand);
+}
+
+auto emit_source::settle_in_place(semantic::stack_buffer_request &request)
+    const -> void {
+  request.element = settle(request.element);
+}
+
+auto emit_source::settle_in_place(
+    std::vector<semantic::static_for_iteration> &iterations) const -> void {
+  for (auto &iteration : iterations) {
+    for (auto &[name, value] : iteration.bindings) {
+      settle_in_place(value);
+    }
+    for (auto &[read, folded] : iteration.folded) {
+      settle_in_place(folded);
+    }
+    for (auto &[nested, nested_iterations] : iteration.nested) {
+      settle_in_place(nested_iterations);
+    }
+  }
+}
+
+auto emit_source::settle_in_place(semantic::static_global_def &def) const
+    -> void {
+  def.type = settle(def.type);
+  settle_in_place(def.value);
+}
+
+auto emit_source::settle_in_place(semantic::implicit_signature &signature)
+    const -> void {
+  settle_in_place(signature.params);
+  signature.result = settle(signature.result);
+}
+
+} // namespace cinder::core

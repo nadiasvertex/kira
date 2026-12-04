@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -16,8 +17,9 @@
 #include "src/core/nodes.h"
 #include "src/parser/ast.h"
 #include "src/semantic/checker_results.h"
+#include "src/semantic/emit_source.h"
 
-/// Internal to the adapter (`emit.h`): the per-function builder that turns
+/// Internal to the emitter (`emit.h`): the per-function builder that turns
 /// one declaration's AST and the checker's side tables into a core function.
 /// Split across `emit_expr.cpp` (expressions, places, calls),
 /// `emit_stmt.cpp` (statements, blocks, functions, statics) and
@@ -52,11 +54,11 @@ struct signature {
 
 /// The functions a module declares by name: the table `check_ufcs` consults
 /// for a bare call (`program_index` members, plus a functor instance's
-/// clones). `adapt_program` looks names up in it (`function_lookup`).
+/// clones). Run-time emission looks names up in it (`function_lookup`).
 using function_table =
     std::unordered_map<std::string, const ast::func_decl *>;
 
-/// Every generic template of the program the adapter builds, to the type
+/// Every generic template of the program the emitter builds, to the type
 /// ids of its type and value parameters (those of an enclosing generic
 /// `impl`/`extend` first), in the order `function::generic_params` holds.
 using template_table =
@@ -65,16 +67,27 @@ using template_table =
 /// The members of a struct or sum type: `shapes` for a closed type,
 /// `open_shapes` for one that mentions a generic parameter. Null when the
 /// checker recorded neither.
-[[nodiscard]] inline auto find_shape(const semantic::checked_types &checked,
+[[nodiscard]] inline auto find_shape(const emit_source &source,
                                      type_id type)
     -> const semantic::aggregate_shape * {
-  if (const auto found = checked.shapes.find(type);
-      found != checked.shapes.end()) {
+  if (const auto found = source.shapes.find(type);
+      found != source.shapes.end()) {
     return &found->second;
   }
-  if (const auto found = checked.open_shapes.find(type);
-      found != checked.open_shapes.end()) {
+  if (const auto found = source.open_shapes.find(type);
+      found != source.open_shapes.end()) {
     return &found->second;
+  }
+  if (source.add_shapes) {
+    source.add_shapes();
+    if (const auto found = source.shapes.find(type);
+        found != source.shapes.end()) {
+      return &found->second;
+    }
+    if (const auto found = source.open_shapes.find(type);
+        found != source.open_shapes.end()) {
+      return &found->second;
+    }
   }
   return nullptr;
 }
@@ -85,7 +98,7 @@ using template_table =
 /// parameters still open in a template's body (empty for anything else);
 /// `templates` are the program's templates, so a call to another template
 /// from a generic body is known as a decision deferred to the instances.
-[[nodiscard]] auto build_function(semantic::checked_types &checked,
+[[nodiscard]] auto build_function(const emit_source &source,
                                   const function_lookup &functions,
                                   const template_table &templates,
                                   const ast::func_decl &decl, std::string name,
@@ -95,9 +108,9 @@ using template_table =
     -> result<ptr<function>>;
 
 /// Builds the compile-time expression `expr` as a function of its own
-/// (`adapt_expression`).
+/// (`checker::emit_expression_for_comptime`).
 [[nodiscard]] auto
-build_expression_function(semantic::checked_types &checked,
+build_expression_function(const emit_source &source,
                           const function_lookup &functions,
                           const ast::expr &expr,
                           std::span<const expression_capture> captures,
@@ -107,11 +120,22 @@ build_expression_function(semantic::checked_types &checked,
 /// The declared `fn` type of an `intrinsic def`. `generic_params` are the
 /// declaration's own parameters, which the type may mention.
 [[nodiscard]] auto build_intrinsic_signature(
-    semantic::checked_types &checked, const ast::func_decl &decl,
+    const emit_source &source, const ast::func_decl &decl,
     std::vector<type_id> generic_params) -> result<type_id>;
 
+/// The core of the whole program, as `checked_program::core` holds it:
+/// every module's functions, then the module-level `static def`s, which only
+/// the ownership check reads. A `static def` the compile-time VM ran is taken
+/// out of `compile_time_cache` instead of emitted again.
+[[nodiscard]] auto emit_program(const emit_source &source,
+                                std::span<const semantic::parsed_module> inputs,
+                                const std::vector<bool> &file_has_errors,
+                                const adapt_options &options,
+                                std::map<std::string, module> *compile_time_cache)
+    -> adapted_program;
+
 /// Builds a reified `static let`'s value.
-[[nodiscard]] auto build_static_value(semantic::checked_types &checked,
+[[nodiscard]] auto build_static_value(const emit_source &source,
                                       const semantic::reified_value &value,
                                       source_span span) -> result<ptr<expr>>;
 
@@ -128,9 +152,9 @@ enum class place_access : std::uint8_t {
 /// for the AST node it is given and reports a `failure` when one is absent.
 class body_builder {
 public:
-  body_builder(semantic::checked_types &checked,
+  body_builder(const emit_source &source,
                const function_lookup *functions = nullptr)
-      : checked_(checked), functions_(functions) {}
+      : src_(source), functions_(functions) {}
 
   [[nodiscard]] auto function_of(const ast::func_decl &decl, std::string name,
                                  std::string module) -> result<ptr<function>>;
@@ -718,7 +742,7 @@ public:
   /// Whether contracts and invariants are checked at run time
   /// (`adapt_options::contract_checks`).
   bool contract_checks_ = true;
-  semantic::checked_types &checked_;
+  const emit_source &src_;
   /// Finds a module's functions by name; null when nothing is looked up.
   const function_lookup *functions_ = nullptr;
   /// The code runs only while compiling (`adapt_options::compile_time`).

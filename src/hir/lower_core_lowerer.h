@@ -76,7 +76,7 @@ public:
 
   [[nodiscard]] auto function(const core::function &source)
       -> core_result<ptr<hir_function>>;
-  /// A compile-time expression's function (`core::adapt_expression`): no
+  /// A compile-time expression's function (`comptime_program::emit_expression`): no
   /// declaration, its captures as parameters, and the body's result
   /// returned, with nothing dropped.
   [[nodiscard]] auto expression_function(const core::function &source)

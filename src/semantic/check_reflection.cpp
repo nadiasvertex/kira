@@ -4,7 +4,7 @@
 // `T.kind()`, `M.functions()`, ... Each call has a real type (a
 // `std.traits` descriptor struct, a list of them, `type_kind`), and on a
 // concrete type its answer is a constant. The checker computes that constant
-// and records it (`lowering_results::reflection_folds`); lowering emits it in
+// and records it (`core::emit_source::reflection_folds`); lowering emits it in
 // place of the call, so compile-time code that reflects runs on the VM like
 // any other code.
 

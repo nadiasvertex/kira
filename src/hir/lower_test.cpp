@@ -68,7 +68,8 @@ auto expect_checked_cleanly(const cinder::source_manager &sources,
 // in `src/std/*.cn`, so a fixture as plain as `-> list[int32]` does not
 // resolve without them. `stdlib` is held in the fixture because
 // `parsed_module` borrows the ASTs it points at.
-auto check_fixture(const std::string &text) -> checked_fixture {
+auto check_fixture(const std::string &text, bool contract_checks = true)
+    -> checked_fixture {
   auto fixture = checked_fixture{};
   fixture.stdlib = cinder::testing::parse_stdlib(fixture.sources, fixture.diag);
 
@@ -93,7 +94,8 @@ auto check_fixture(const std::string &text) -> checked_fixture {
   fixture.file_id = *file_id;
   auto comptime = cinder::comptime_vm::vm_backend{};
   fixture.checked = cinder::core::check_program(
-      parsed_modules, fixture.diag, file_has_errors, &comptime);
+      parsed_modules, fixture.diag, file_has_errors, &comptime,
+      contract_checks);
   expect_checked_cleanly(fixture.sources, fixture.diag);
   return fixture;
 }
@@ -227,10 +229,7 @@ auto lower_entry_module(multi_checked_fixture &fixture, std::size_t index,
 /// Builds the core and lowers the whole program without failing the test,
 /// for a case that expects lowering to refuse something.
 auto try_lower(checked_fixture &fixture) -> hir::lowered_program {
-  auto no_errors =
-      std::vector<bool>(static_cast<size_t>(fixture.file_id) + 1, false);
-  return hir::lower_program(fixture.parsed, no_errors, fixture.checked,
-                            {{fixture.file_id, "sample"}});
+  return hir::lower_program(fixture.checked, {{fixture.file_id, "sample"}});
 }
 
 /// The failure lowering reported for the function `name`, or none.
@@ -2571,8 +2570,9 @@ auto test_omits_proved_precondition() -> void {
 
 // `--no-contract-checks`: the release elision the spec allows.
 auto test_contract_checks_can_be_disabled() -> void {
-  auto fixture =
-      check_fixture(read_program("contract_checks_can_be_disabled.cn"));
+  auto fixture = check_fixture(
+      read_program("contract_checks_can_be_disabled.cn"),
+      /*contract_checks=*/false);
   const auto &decl = find_func(*fixture.ast_file, "half");
 
   auto result = lower_named(fixture, decl.name,

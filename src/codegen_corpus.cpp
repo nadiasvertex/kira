@@ -258,7 +258,7 @@ auto inlined_call_sites = size_t{0};
 /// Every module, as the driver lowers it (`hir::lower_program`): the
 /// program's own module first, then the rest in the core's order. Empty,
 /// with the reason in `why`, when a module cannot be lowered.
-auto lower(core::adapted_program adapted,
+auto lower(const core::adapted_program &adapted,
            std::span<const semantic::parsed_module> parsed,
            const core::program_facts &facts, file_id_type file_id,
            const std::string &name, std::string &why)
@@ -271,7 +271,7 @@ auto lower(core::adapted_program adapted,
                       : cinder::testing::module_name_of(*file.ast_file));
   }
   auto lowered =
-      hir::lower_adapted_program(std::move(adapted), facts, std::move(names));
+      hir::lower_adapted_program(adapted, facts, std::move(names));
   if (!lowered.hir.failures.empty()) {
     const auto &first = lowered.hir.failures.front();
     why = std::format("HIR: `{}` in `{}`: {}", first.item, first.module,
@@ -324,7 +324,7 @@ auto load(const fs::path &path, const std::string &text, std::string &why,
   }
   // The driver holds every program to the ownership rules (ch. 14), and the
   // storage form's drops rely on them, so a corpus program is checked too.
-  auto adapted = core::adapt_program(parsed, file_has_errors, out->checked);
+  auto &adapted = out->checked.core();
   core::check_ownership(adapted, out->checked.facts(), out->diag,
                         file_has_errors,
                         std::numeric_limits<unsigned>::max());
@@ -332,7 +332,7 @@ auto load(const fs::path &path, const std::string &text, std::string &why,
     why = "ownership: " + out->diag.diagnostics().front().message;
     return nullptr;
   }
-  out->modules = lower(std::move(adapted), parsed, out->checked.facts(),
+  out->modules = lower(adapted, parsed, out->checked.facts(),
                        *file_id,
                        name, why);
   if (out->modules.empty()) {

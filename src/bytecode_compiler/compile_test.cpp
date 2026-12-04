@@ -673,7 +673,7 @@ auto test_calls_an_associated_function_via_a_type_qualified_path() -> void {
 
 // Exercises trait-default-method monomorphization (`semantic::check.cpp`'s
 // `monomorphize_trait_default`) and its cross-module lowering
-// (the adapter's `synthesized_trait_defaults` functions)
+// (the emitter's `synthesized_trait_defaults` functions)
 // end to end through the bytecode compiler and VM — `bump`'s body is never
 // written in `impl bumpable for counter`, only inherited from the trait's
 // default, and `bump` itself dispatches a further `self`-receiver call

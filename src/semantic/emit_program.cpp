@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <expected>
 #include <format>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -22,11 +23,11 @@
 namespace cinder::core {
 
 checked_program::checked_program()
-    : checked_(std::make_unique<semantic::checked_types>()) {}
+    : output_(std::make_unique<semantic::checker_output>()) {}
 
 checked_program::checked_program(
-    std::unique_ptr<semantic::checked_types> checked)
-    : checked_(std::move(checked)) {}
+    std::unique_ptr<semantic::checker_output> output)
+    : output_(std::move(output)) {}
 
 checked_program::checked_program(checked_program &&) noexcept = default;
 
@@ -36,63 +37,31 @@ auto checked_program::operator=(checked_program &&) noexcept
 checked_program::~checked_program() = default;
 
 auto checked_program::facts() const -> program_facts {
-  return facts_of(*checked_);
-}
-
-auto checked_program::records() const -> semantic::checked_types & {
-  return *checked_;
-}
-
-auto validate_program(const std::vector<semantic::parsed_module> &inputs,
-                      diagnostic_bag &diag, std::vector<bool> &file_has_errors,
-                      const semantic::semantic_options &options)
-    -> checked_program {
-  return checked_program(std::make_unique<semantic::checked_types>(
-      semantic::validate_semantics(inputs, diag, file_has_errors, options)));
-}
-
-auto check_program(const std::vector<semantic::parsed_module> &inputs,
-                   diagnostic_bag &diag, std::vector<bool> &file_has_errors,
-                   semantic::comptime_backend *comptime) -> checked_program {
-  return checked_program(std::make_unique<semantic::checked_types>(
-      semantic::check_program(inputs, diag, file_has_errors, comptime)));
-}
-
-auto facts_of(semantic::checked_types &checked) -> program_facts {
+  auto &out = *output_;
   return program_facts(program_facts::tables{
-      .types = &checked.types,
-      .shapes = &checked.shapes,
-      .open_shapes = &checked.open_shapes,
-      .drop_plans = &checked.drop.drop_plans,
-      .trait_method_signatures = &checked.trait_method_signatures,
-      .impl_trait_methods = &checked.impl_trait_methods,
-      .classes = &checked.ownership.classes,
-      .static_globals = &checked.lowering.static_global_defs,
-      .static_global_owners = &checked.lowering.static_global_owners,
-      .fmt_types = &checked.lowering.fmt_types});
+      .types = &out.types,
+      .shapes = &out.shapes,
+      .open_shapes = &out.open_shapes,
+      .drop_plans = &out.drop_plans,
+      .trait_method_signatures = &out.trait_method_signatures,
+      .impl_trait_methods = &out.impl_trait_methods,
+      .classes = &out.classes,
+      .static_globals = &out.static_global_defs,
+      .static_global_owners = &out.static_global_owners,
+      .fmt_types = &out.fmt_types});
 }
 
-auto facts_of(semantic::comptime_program &program) -> program_facts {
-  return facts_of(program.records());
-}
-
-auto view_facts_of(const semantic::comptime_program &program)
-    -> program_facts {
-  // `view()` lends the records read-only, but they are the checker's own
-  // mutable records, and lowering interns the types it makes into them, as
-  // it does for run-time code.
-  return facts_of(const_cast<semantic::checked_types &>(program.view()));
-}
+auto checked_program::core() const -> adapted_program & { return output_->core; }
 
 namespace {
 
 /// The `deriving` clause each derived method came from, by its declaration:
 /// its spans are in the standard library's `deriving.cn`, not the module's
 /// file.
-auto derived_origins(const semantic::checked_types &checked)
+auto derived_origins(const emit_source &source)
     -> std::unordered_map<const ast::func_decl *, source_span> {
   auto out = std::unordered_map<const ast::func_decl *, source_span>{};
-  for (const auto &splice : checked.lowering.synthesized_item_splices) {
+  for (const auto &splice : source.synthesized_item_splices) {
     if (splice.impl == nullptr || !splice.derived_from.has_value()) {
       continue;
     }
@@ -176,8 +145,8 @@ struct module_plan {
 /// VM, which the ownership check reads but run-time lowering never sees.
 class module_planner {
 public:
-  module_planner(const semantic::checked_types &checked, bool compile_time)
-      : checked_(checked), compile_time_(compile_time) {}
+  module_planner(const emit_source &source, bool compile_time)
+      : src_(source), compile_time_(compile_time) {}
 
   auto plan_items(const std::vector<ast::ptr<ast::node>> &items,
                   module_plan &plan) const -> void {
@@ -194,7 +163,7 @@ public:
       switch (item->kind) {
       case ast::node_kind::static_decl: {
         const auto &decl = ast::cast<const ast::static_decl>(*item);
-        if (checked_.lowering.static_global_defs.contains(&decl)) {
+        if (src_.static_global_defs.contains(&decl)) {
           statics.push_back(&decl);
         }
         break;
@@ -215,7 +184,7 @@ public:
           // Compile-time only, generic or not: no runtime body to hold.
           break;
         }
-        if (checked_.lowering.open_param_templates.contains(&decl)) {
+        if (src_.is_open_param_template(decl)) {
           out.push_back({.decl = &decl,
                          .name = decl.name,
                          .generic = template_kind::implicit});
@@ -241,15 +210,15 @@ public:
     auto &out = plan.functions;
     if (compile_time_) {
       // The instances of a generic `static def`, each run on its own.
-      for (const auto &instance : checked_.lowering.const_generic_instances) {
+      for (const auto &instance : src_.const_generic_instances) {
         if (instance.owner_module == module_name && instance.decl != nullptr &&
-            checked_.lowering.comptime_only_functions.contains(instance.decl)) {
+            src_.comptime_only_functions.contains(instance.decl)) {
           out.push_back({.decl = instance.decl, .name = instance.decl->name});
         }
       }
       return;
     }
-    for (const auto &method : checked_.lowering.synthesized_trait_defaults) {
+    for (const auto &method : src_.synthesized_trait_defaults) {
       if (method.owner_module == module_name && method.decl != nullptr) {
         // A generic impl's copy is a template over the impl's parameters,
         // as the impl's written methods are.
@@ -263,14 +232,14 @@ public:
              .block_params = method.block_type_params});
       }
     }
-    for (const auto &instance : checked_.lowering.const_generic_instances) {
+    for (const auto &instance : src_.const_generic_instances) {
       if (instance.owner_module != module_name || instance.decl == nullptr ||
-          checked_.lowering.comptime_only_functions.contains(instance.decl)) {
+          src_.comptime_only_functions.contains(instance.decl)) {
         continue;
       }
       out.push_back({.decl = instance.decl, .name = instance.decl->name});
     }
-    for (const auto &splice : checked_.lowering.synthesized_item_splices) {
+    for (const auto &splice : src_.synthesized_item_splices) {
       if (splice.owner_module == module_name && splice.impl != nullptr) {
         plan_impl(*splice.impl, true, plan);
       }
@@ -289,7 +258,7 @@ private:
       const auto &decl = ast::cast<const ast::func_decl>(*item);
       if (!decl.modifiers.is_static || decl.modifiers.is_intrinsic ||
           decl.name.empty() ||
-          !checked_.lowering.comptime_only_functions.contains(&decl)) {
+          !src_.comptime_only_functions.contains(&decl)) {
         continue;
       }
       plan.functions.push_back(
@@ -321,7 +290,7 @@ private:
         continue;
       }
       auto generic = template_kind::none;
-      if (checked_.lowering.open_param_templates.contains(&decl)) {
+      if (src_.is_open_param_template(decl)) {
         generic = template_kind::implicit;
       } else if (generic_block || !decl.type_params.empty()) {
         generic = template_kind::declared;
@@ -355,16 +324,17 @@ private:
     plan_block(extend.items, extend.type_params, *target, false, plan);
   }
 
-  const semantic::checked_types &checked_;
+  const emit_source &src_;
   bool compile_time_ = false;
 };
 
 class program_adapter {
 public:
-  program_adapter(semantic::checked_types &checked,
+  program_adapter(const emit_source &source,
                   semantic::program_index index, bool contract_checks,
-                  bool compile_time = false)
-      : checked_(checked), planner_(checked, compile_time),
+                  bool compile_time = false,
+                  std::map<std::string, module> *cache = nullptr)
+      : src_(source), planner_(source, compile_time), cache_(cache),
         index_(std::move(index)), contract_checks_(contract_checks),
         compile_time_(compile_time),
         lookup_([this](std::string_view module,
@@ -393,7 +363,7 @@ public:
         it->second.emplace(name, ref.decl);
       }
     }
-    for (const auto &instance : checked_.lowering.functor_instances) {
+    for (const auto &instance : src_.functor_instances) {
       if (instance.owner_module == module_name && instance.decl != nullptr &&
           instance.impl_target.empty()) {
         it->second.insert_or_assign(instance.decl->name, instance.decl);
@@ -410,7 +380,7 @@ public:
     const auto add = [&](const std::vector<ast::type_param> &list) {
       for (const auto &param : list) {
         if (!param.name.empty()) {
-          params.push_back(checked_.types.type_param(
+          params.push_back(src_.types.type_param(
               param.name, param.higher_kinded_arity, &param));
         }
       }
@@ -445,7 +415,7 @@ public:
     plans_.push_back(std::move(plan));
   }
 
-  auto report(const std::string &module, const std::string &function,
+  auto report(const module_plan &plan, const std::string &function,
               const failure &why, bool in_template,
               gap::item_kind item = gap::item_kind::function) -> void {
     auto construct = why.construct;
@@ -456,8 +426,9 @@ public:
         !construct.ends_with("(deferred to instances)")) {
       construct += " (deferred to instances)";
     }
-    result_.gaps.push_back(gap{.module = module,
+    result_.gaps.push_back(gap{.module = plan.name,
                                .function = function,
+                               .file_id = plan.file_id,
                                .span = why.span,
                                .construct = std::move(construct),
                                .detail = why.detail,
@@ -471,10 +442,11 @@ public:
     built->name = plan.name;
     built->file_id = plan.file_id;
     for (const auto *decl : plan.statics) {
-      const auto &def = checked_.lowering.static_global_defs.at(decl);
-      auto value = build_static_value(checked_, def.value, decl->span);
+      auto def = src_.static_global_defs.at(decl);
+      src_.settle_in_place(def);
+      auto value = build_static_value(src_, def.value, decl->span);
       if (!value.has_value()) {
-        report(built->name, def.name, value.error(), false,
+        report(plan, def.name, value.error(), false,
                gap::item_kind::static_global);
         continue;
       }
@@ -487,9 +459,9 @@ public:
       auto params = declared_params(*planned.decl, planned.block_params);
       const auto generic = !params.empty();
       auto signature =
-          build_intrinsic_signature(checked_, *planned.decl, std::move(params));
+          build_intrinsic_signature(src_, *planned.decl, std::move(params));
       if (!signature.has_value()) {
-        report(built->name, planned.name, signature.error(), false,
+        report(plan, planned.name, signature.error(), false,
                gap::item_kind::intrinsic);
         continue;
       }
@@ -502,6 +474,7 @@ public:
         result_.gaps.push_back(gap{
             .module = built->name,
             .function = planned.name,
+            .file_id = plan.file_id,
             .span = planned.decl->span,
             .construct = "implicit generic template",
             .detail = "its unannotated parameters are inference variables "
@@ -510,15 +483,19 @@ public:
             .item = gap::item_kind::function});
         continue;
       }
+      if (auto cached = take_cached(*planned.decl); cached != nullptr) {
+        built->functions.push_back(std::move(cached));
+        continue;
+      }
       auto params = in_template ? templates_.at(planned.decl)
                                 : std::vector<type_id>{};
       auto function = build_function(
-          checked_, lookup_, templates_, *planned.decl, planned.name,
+          src_, lookup_, templates_, *planned.decl, planned.name,
           built->name, std::move(params),
           adapt_options{.contract_checks = contract_checks_,
                         .compile_time = compile_time_});
       if (!function.has_value()) {
-        report(built->name, planned.name, function.error(), in_template);
+        report(plan, planned.name, function.error(), in_template);
         continue;
       }
       (*function)->generated = planned.generated;
@@ -569,7 +546,7 @@ public:
   auto plan_functors() -> void {
     auto order = std::vector<std::string>{};
     auto grouped = std::unordered_map<std::string, module_plan>{};
-    for (const auto &instance : checked_.lowering.functor_instances) {
+    for (const auto &instance : src_.functor_instances) {
       if (instance.decl == nullptr) {
         continue;
       }
@@ -604,19 +581,19 @@ public:
         }
       }
     }
-    const auto origins = derived_origins(checked_);
+    const auto origins = derived_origins(src_);
     for (auto &m : result_.modules) {
       for (auto &f : m->functions) {
         if (const auto origin = origins.find(f->decl);
             origin != origins.end()) {
           f->derived_from = origin->second;
         }
-        const auto tmpl = checked_.ownership.instance_templates.find(f->decl);
-        if (tmpl == checked_.ownership.instance_templates.end()) {
+        const auto tmpl = src_.settled(src_.instance_templates, f->decl);
+        if (!tmpl.has_value()) {
           continue;
         }
-        f->template_decl = tmpl->second;
-        if (const auto found = built_templates.find(tmpl->second);
+        f->template_decl = (*tmpl);
+        if (const auto found = built_templates.find((*tmpl));
             found != built_templates.end()) {
           f->instance_of = found->second;
         }
@@ -627,8 +604,28 @@ public:
   [[nodiscard]] auto take() -> adapted_program { return std::move(result_); }
 
 private:
-  semantic::checked_types &checked_;
+  /// The function the compile-time VM ran for `decl`, taken out of the
+  /// compile-time cache, or null. It was emitted from the records as they
+  /// were then. A record a function reads is final once the function is
+  /// ready (`checker::live_source`), so emitting it again would give the
+  /// same core.
+  [[nodiscard]] auto take_cached(const ast::func_decl &decl) -> ptr<function> {
+    if (cache_ == nullptr) {
+      return nullptr;
+    }
+    for (auto &[name, cached] : *cache_) {
+      for (auto &function : cached.functions) {
+        if (function != nullptr && function->decl == &decl) {
+          return std::move(function);
+        }
+      }
+    }
+    return nullptr;
+  }
+
+  const emit_source &src_;
   module_planner planner_;
+  std::map<std::string, module> *cache_ = nullptr;
   semantic::program_index index_;
   bool contract_checks_ = true;
   /// Builds the compile-time functions (`module_planner`'s `compile_time`).
@@ -640,45 +637,47 @@ private:
   adapted_program result_;
 };
 
+
 } // namespace
 
-auto adapt_program(std::span<const semantic::parsed_module> inputs,
-                   const std::vector<bool> &file_has_errors,
-                   semantic::checked_types &checked,
-                   const adapt_options &options) -> adapted_program {
+auto emit_program(const emit_source &source,
+                  std::span<const semantic::parsed_module> inputs,
+                  const std::vector<bool> &file_has_errors,
+                  const adapt_options &options,
+                  std::map<std::string, module> *compile_time_cache)
+    -> adapted_program {
+  const auto plan = [&](program_adapter &adapter) -> void {
+    for (const auto &input : inputs) {
+      if (input.ast_file == nullptr ||
+          (static_cast<size_t>(input.file_id) < file_has_errors.size() &&
+           file_has_errors[input.file_id])) {
+        continue;
+      }
+      adapter.plan_file(input);
+    }
+  };
   auto adapter = program_adapter(
-      checked,
+      source,
       semantic::build_program_index(std::vector<semantic::parsed_module>(
           inputs.begin(), inputs.end())),
       options.contract_checks);
-  for (const auto &input : inputs) {
-    if (input.ast_file == nullptr ||
-        (static_cast<size_t>(input.file_id) < file_has_errors.size() &&
-         file_has_errors[input.file_id])) {
-      continue;
-    }
-    adapter.plan_file(input);
-  }
+  plan(adapter);
   adapter.plan_functors();
   adapter.build_all();
   auto result = adapter.take();
-  // The module-level `static def`s, which only the compile-time VM runs, are
-  // built as well, so the ownership check holds them to the same rules as
-  // run-time code. Lowering never reads them. One that cannot be built
-  // cannot have run at compile time either, so its gap is not reported.
+  // The module-level `static def`s, which only the compile-time VM runs, so
+  // the ownership check holds them to the same rules as run-time code. One
+  // the VM ran is taken from the compile-time cache, which emitted it with
+  // contracts checked; without them it is emitted again. One that cannot be
+  // built cannot have run at compile time either, so its gap is not
+  // reported.
   auto compile_time = program_adapter(
-      checked,
+      source,
       semantic::build_program_index(std::vector<semantic::parsed_module>(
           inputs.begin(), inputs.end())),
-      options.contract_checks, /*compile_time=*/true);
-  for (const auto &input : inputs) {
-    if (input.ast_file == nullptr ||
-        (static_cast<size_t>(input.file_id) < file_has_errors.size() &&
-         file_has_errors[input.file_id])) {
-      continue;
-    }
-    compile_time.plan_file(input);
-  }
+      options.contract_checks, /*compile_time=*/true,
+      options.contract_checks ? compile_time_cache : nullptr);
+  plan(compile_time);
   compile_time.build_all();
   auto built = compile_time.take();
   result.compile_time_modules = std::move(built.modules);
@@ -686,137 +685,23 @@ auto adapt_program(std::span<const semantic::parsed_module> inputs,
   return result;
 }
 
-auto adapt_program(std::span<const semantic::parsed_module> inputs,
-                   const std::vector<bool> &file_has_errors,
-                   const checked_program &checked,
-                   const adapt_options &options) -> adapted_program {
-  return adapt_program(inputs, file_has_errors, checked.records(), options);
+auto validate_program(const std::vector<semantic::parsed_module> &inputs,
+                      diagnostic_bag &diag, std::vector<bool> &file_has_errors,
+                      const semantic::semantic_options &options)
+    -> checked_program {
+  return checked_program(std::make_unique<semantic::checker_output>(
+      semantic::validate_semantics(inputs, diag, file_has_errors, options)));
 }
 
-namespace {
-
-[[nodiscard]] auto gap_of(const failure &why, const std::string &module,
-                          const std::string &item, gap::item_kind kind) -> gap {
-  return gap{.module = module,
-             .function = item,
-             .span = why.span,
-             .construct = why.construct,
-             .detail = why.detail,
-             .feature = why.feature,
-             .in_template = false,
-             .item = kind};
-}
-
-} // namespace
-
-auto adapt_function(const ast::func_decl &decl, std::string name,
-                    std::string module, semantic::checked_types &checked,
-                    const function_lookup &functions,
-                    const adapt_options &options)
-    -> std::expected<ptr<function>, gap> {
-  // The same per-construct code as `adapt_program`: a body that is not
-  // generic, so no template table is needed.
-  const auto no_templates = template_table{};
-  auto built = build_function(checked, functions, no_templates, decl, name,
-                              module, {}, options);
-  if (!built.has_value()) {
-    return std::unexpected(
-        gap_of(built.error(), module, name, gap::item_kind::function));
-  }
-  return std::move(*built);
-}
-
-auto adapt_function(const ast::func_decl &decl, std::string name,
-                    std::string module, const checked_program &checked,
-                    const function_lookup &functions,
-                    const adapt_options &options)
-    -> std::expected<ptr<function>, gap> {
-  return adapt_function(decl, std::move(name), std::move(module),
-                        checked.records(), functions, options);
-}
-
-auto adapt_function(const ast::func_decl &decl, std::string name,
-                    std::string module, semantic::comptime_program &program,
-                    const function_lookup &functions,
-                    const adapt_options &options)
-    -> std::expected<ptr<function>, gap> {
-  return adapt_function(decl, std::move(name), std::move(module),
-                        program.records(), functions, options);
-}
-
-auto adapt_expression(const ast::expr &expr,
-                      std::span<const expression_capture> captures,
-                      std::string name, std::string module,
-                      semantic::checked_types &checked,
-                      const function_lookup &functions)
-    -> std::expected<ptr<function>, gap> {
-  auto built = build_expression_function(checked, functions, expr, captures,
-                                         name, module);
-  if (!built.has_value()) {
-    return std::unexpected(
-        gap_of(built.error(), module, name, gap::item_kind::function));
-  }
-  return std::move(*built);
-}
-
-auto adapt_expression(const ast::expr &expr,
-                      std::span<const expression_capture> captures,
-                      std::string name, std::string module,
-                      semantic::comptime_program &program,
-                      const function_lookup &functions)
-    -> std::expected<ptr<function>, gap> {
-  return adapt_expression(expr, captures, std::move(name), std::move(module),
-                          program.records(), functions);
-}
-
-auto adapt_static(const semantic::static_global_def &def,
-                  std::string module, semantic::checked_types &checked,
-                  source_span span) -> std::expected<static_global, gap> {
-  auto value = build_static_value(checked, def.value, span);
-  if (!value.has_value()) {
-    return std::unexpected(
-        gap_of(value.error(), module, def.name, gap::item_kind::static_global));
-  }
-  const auto type = (*value)->type;
-  return static_global{.name = def.name,
-                       .module = std::move(module),
-                       .type = type,
-                       .value = std::move(*value)};
-}
-
-auto adapt_static(const semantic::static_global_def &def, std::string module,
-                  semantic::comptime_program &program, source_span span)
-    -> std::expected<static_global, gap> {
-  return adapt_static(def, std::move(module), program.records(), span);
-}
-
-auto adapt_intrinsic(const ast::func_decl &decl, std::string name,
-                     semantic::checked_types &checked)
-    -> std::expected<intrinsic_decl, gap> {
-  // Its own parameters only: an `intrinsic def` in a generic block is
-  // declared with the block's too, which the declaration alone does not
-  // name.
-  auto params = std::vector<type_id>{};
-  for (const auto &param : decl.type_params) {
-    if (!param.name.empty()) {
-      params.push_back(checked.types.type_param(
-          param.name, param.higher_kinded_arity, &param));
-    }
-  }
-  const auto generic = !params.empty();
-  auto signature = build_intrinsic_signature(checked, decl, std::move(params));
-  if (!signature.has_value()) {
-    return std::unexpected(
-        gap_of(signature.error(), "", name, gap::item_kind::intrinsic));
-  }
-  return intrinsic_decl{
-      .name = std::move(name), .signature = *signature, .generic = generic};
-}
-
-auto adapt_intrinsic(const ast::func_decl &decl, std::string name,
-                     semantic::comptime_program &program)
-    -> std::expected<intrinsic_decl, gap> {
-  return adapt_intrinsic(decl, std::move(name), program.records());
+auto check_program(const std::vector<semantic::parsed_module> &inputs,
+                   diagnostic_bag &diag, std::vector<bool> &file_has_errors,
+                   semantic::comptime_backend *comptime, bool contract_checks)
+    -> checked_program {
+  return checked_program(std::make_unique<semantic::checker_output>(
+      semantic::check_program(inputs, diag, file_has_errors,
+                              semantic::semantic_options{
+                                  .comptime = comptime,
+                                  .contract_checks = contract_checks})));
 }
 
 } // namespace cinder::core

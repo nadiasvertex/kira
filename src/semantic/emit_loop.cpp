@@ -61,12 +61,12 @@ auto body_builder::head_test(std::span<const ast::node *const> patterns,
     return test_of(*patterns.front(), type, path, context, bindings);
   }
   // `for k, v in ...`: the patterns test the elements of a tuple.
-  const auto &entry = checked_.types.entry(type);
+  const auto &entry = src_.types.entry(type);
   if (entry.kind != type_kind::tuple_kind ||
       entry.args.size() != patterns.size()) {
     return fail("for_stmt",
                 std::format("{} loop patterns against `{}`", patterns.size(),
-                            checked_.types.display(type)),
+                            src_.types.display(type)),
                 patterns.front()->span);
   }
   auto test = pattern_test{};
@@ -134,7 +134,7 @@ auto body_builder::next_loop(ptr<expr> next, type_id element_type,
   alternative.test.variant_index = some;
   auto step = projection{};
   step.kind = projection::step::variant_payload;
-  step.type = copied ? checked_.types.ref_to(element_type, false)
+  step.type = copied ? src_.types.ref_to(element_type, false)
                      : element_type;
   step.name = "some";
   auto path = std::vector<projection>{};
@@ -182,7 +182,7 @@ auto body_builder::counting_loop(const let &counter, ptr<expr> bound,
                                  bool inclusive, ptr<block> body,
                                  source_span span) -> ptr<stmt> {
   const auto type = counter.type;
-  auto condition = make_node<primitive>(span, checked_.types.bool_type());
+  auto condition = make_node<primitive>(span, src_.types.bool_type());
   condition->binary =
       inclusive ? ast::binary_op::lt_eq : ast::binary_op::lt;
   condition->operands.push_back(read_local(counter, span));
@@ -207,13 +207,13 @@ auto body_builder::container_len(place container, source_span span)
     -> ptr<expr> {
   const auto type = container.type();
   auto args = ptr_vec<expr>{};
-  if (checked_.types.is_view(type) && checked_.is_copy(type)) {
+  if (src_.types.is_view(type) && src_.is_copy(type)) {
     args.push_back(use_of(std::move(container), span));
   } else {
     args.push_back(receiver_argument(std::move(container),
-                                     checked_.types.ref_to(type, false), span));
+                                     src_.types.ref_to(type, false), span));
   }
-  return intrinsic_call("len", checked_.types.usize_type(), std::move(args),
+  return intrinsic_call("len", src_.types.usize_type(), std::move(args),
                         {}, span);
 }
 
@@ -260,7 +260,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
       }
     }
     CORE_TRY(iterable_type, type_of(iterable));
-    const auto &entry = checked_.types.entry(iterable_type);
+    const auto &entry = src_.types.entry(iterable_type);
     const auto generic_named = [&](std::string_view name) {
       return entry.kind == type_kind::builtin_generic_kind && entry.name == name;
     };
@@ -316,18 +316,18 @@ auto body_builder::loop_of(const ast::expr &iterable,
       // the language: `some(T)`, then `none`.
       const auto item_type = entry.args[0];
       const auto option_type =
-          checked_.types.builtin_generic("option", {item_type});
-      if (!checked_.shapes.contains(option_type)) {
+          src_.types.builtin_generic("option", {item_type});
+      if (!src_.shapes.contains(option_type)) {
         auto shape = semantic::aggregate_shape{};
         shape.variants.push_back(
             semantic::variant_shape{.name = "some", .payload = {item_type}});
         shape.variants.push_back(
             semantic::variant_shape{.name = "none", .payload = {}});
-        checked_.shapes.emplace(option_type, std::move(shape));
+        src_.shapes.emplace(option_type, std::move(shape));
       }
       auto args = ptr_vec<expr>{};
       args.push_back(receiver_argument(local_root(*handle_let),
-                                       checked_.types.ref_to(iterable_type, true),
+                                       src_.types.ref_to(iterable_type, true),
                                        span));
       auto next = intrinsic_call("generator_next", option_type, std::move(args),
                                  {}, span);
@@ -354,7 +354,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
                                .template_args =
                                    dispatch->adapter_template_args},
                            span));
-        const auto params = checked_.types.entry(adapter.signature).args;
+        const auto params = src_.types.entry(adapter.signature).args;
         if (params.size() != 1) {
           return fail("missing record: for_iterator_dispatches",
                       "the adapter does not take one parameter", span);
@@ -380,7 +380,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
                              .trait_name = {},
                              .template_args = dispatch->template_args},
                          span));
-      const auto params = checked_.types.entry(next_target.signature).args;
+      const auto params = src_.types.entry(next_target.signature).args;
       if (params.size() != 1) {
         return fail("missing record: for_iterator_dispatches",
                     "`next` does not take one parameter", span);
@@ -401,8 +401,8 @@ auto body_builder::loop_of(const ast::expr &iterable,
     auto container_let = let_of("<for container>", iterable_type, false,
                                 std::move(container), span);
     const auto stripped = strip_refs(iterable_type);
-    const auto &stripped_entry = checked_.types.entry(stripped);
-    const auto usize = checked_.types.usize_type();
+    const auto &stripped_entry = src_.types.entry(stripped);
+    const auto usize = src_.types.usize_type();
     auto container_place = [&]() {
       auto p = local_root(*container_let);
       while (is_ref(p.type())) {
@@ -414,7 +414,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
         stripped_entry.name == "str") {
       auto cursor_let =
           let_of("<for cursor>", usize, true, int_literal(0, usize, span), span);
-      const auto char_type = checked_.types.char_type();
+      const auto char_type = src_.types.char_type();
       const auto str_arg = [&]() { return use_of(container_place(), span); };
       auto decode_args = ptr_vec<expr>{};
       decode_args.push_back(str_arg());
@@ -426,7 +426,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
       auto loop_body_block = make_node<block>(span, unit_type());
       loop_body_block->statements.push_back(
           expr_stmt_of(std::move(matched), span));
-      auto condition = make_node<primitive>(span, checked_.types.bool_type());
+      auto condition = make_node<primitive>(span, src_.types.bool_type());
       condition->binary = ast::binary_op::lt;
       condition->operands.push_back(read_local(*cursor_let, span));
       condition->operands.push_back(container_len(container_place(), span));
@@ -472,7 +472,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
                       "spec/specification/stdlib/algorithms/"
                       "48-iterator-protocol.md) — any user-defined iterable "
                       "is still unsupported (`{}` has no iterator)",
-                      checked_.types.display(iterable_type)),
+                      src_.types.display(iterable_type)),
           span);
     }
     auto index_let =
@@ -507,7 +507,7 @@ auto body_builder::guarded_body(const ast::expr *guard,
   if (guard == nullptr) {
     return block_of(stmts, span, unit_type());
   }
-  CORE_TRY(condition, value_as(*guard, checked_.types.bool_type()));
+  CORE_TRY(condition, value_as(*guard, src_.types.bool_type()));
   CORE_TRY(inner, block_of(stmts, span, unit_type()));
   auto check = make_node<if_expr>(span, unit_type());
   check->condition = std::move(condition);
@@ -532,9 +532,9 @@ auto body_builder::for_of(const ast::for_stmt &loop) -> result<ptr<stmt>> {
     }
     patterns.push_back(pattern.get());
   }
-  const auto found = checked_.for_iterator_dispatches.find(&loop);
+  const auto found = src_.settled(src_.for_iterator_dispatches, &loop);
   const auto *dispatch =
-      found != checked_.for_iterator_dispatches.end() ? &found->second : nullptr;
+      found.has_value() ? &(*found) : nullptr;
   CORE_TRY(made, loop_of(*loop.iterable, patterns, dispatch,
                          [&]() -> result<ptr<block>> {
                            return guarded_body(loop.guard.get(), loop.body,
@@ -548,7 +548,7 @@ auto body_builder::list_builder_call(const semantic::resolved_callee &resolved,
                                      ptr_vec<expr> args, source_span span)
     -> result<ptr<expr>> {
   CORE_TRY(target, callee_of(resolved, span));
-  const auto params = checked_.types.entry(target.signature).args;
+  const auto params = src_.types.entry(target.signature).args;
   if (params.size() != args.size()) {
     return fail("missing record: comprehension_dispatches",
                 std::format("`{}` takes {} parameters, given {}", target.name,
@@ -567,7 +567,7 @@ auto body_builder::push_onto(const let &acc,
                              ptr<expr> value, source_span span)
     -> result<ptr<stmt>> {
   CORE_TRY(target, callee_of(dispatch.push_callee, span));
-  const auto params = checked_.types.entry(target.signature).args;
+  const auto params = src_.types.entry(target.signature).args;
   if (params.size() != 2) {
     return fail("missing record: comprehension_dispatches",
                 "`push` does not take two parameters", span);
@@ -583,15 +583,15 @@ auto body_builder::push_onto(const let &acc,
 auto body_builder::comprehension_of(const ast::for_expr &comprehension)
     -> result<ptr<expr>> {
   const auto found =
-      checked_.lowering.comprehension_dispatches.find(&comprehension);
-  if (found == checked_.lowering.comprehension_dispatches.end()) {
+      src_.settled(src_.comprehension_dispatches, &comprehension);
+  if (!found.has_value()) {
     return fail("missing record: comprehension_dispatches",
                 "a comprehension with no `new`/`push`", comprehension.span);
   }
   if (comprehension.yield_expr == nullptr || comprehension.clauses.empty()) {
     return fail("for_expr", "no yield or no clauses", comprehension.span);
   }
-  const auto &dispatch = found->second;
+  const auto &dispatch = (*found);
   const auto span = comprehension.span;
   CORE_TRY(type, type_of(comprehension));
   push_scope();
@@ -612,7 +612,7 @@ auto body_builder::comprehension_of(const ast::for_expr &comprehension)
           return inner;
         }
         CORE_TRY(condition,
-                 value_as(*comprehension.guard, checked_.types.bool_type()));
+                 value_as(*comprehension.guard, src_.types.bool_type()));
         auto then_branch = make_node<block>(span, unit_type());
         then_branch->statements.push_back(std::move(push));
         auto check = make_node<if_expr>(span, unit_type());
@@ -633,11 +633,11 @@ auto body_builder::comprehension_of(const ast::for_expr &comprehension)
         }
         patterns.push_back(pattern.get());
       }
-      const auto record = checked_.comprehension_iterator_dispatches.find(
+      const auto record = src_.settled(src_.comprehension_iterator_dispatches,
           static_cast<const ast::node *>(clause.iterable.get()));
       const auto *loop_dispatch =
-          record != checked_.comprehension_iterator_dispatches.end()
-              ? &record->second
+          record.has_value()
+              ? &(*record)
               : nullptr;
       // The clause's body is the scope its variables are dropped at the
       // end of, which the drop schedule names by the clause.
@@ -681,7 +681,7 @@ auto body_builder::runtime_fill_of(const ast::array_expr &array,
   }
   const auto span = array.span;
   CORE_TRY(type, type_of(array));
-  const auto usize = checked_.types.usize_type();
+  const auto usize = src_.types.usize_type();
   push_scope();
   auto made = make_node<block>(span, type);
   auto built = [&]() -> result<void> {

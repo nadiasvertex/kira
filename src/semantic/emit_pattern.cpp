@@ -125,12 +125,12 @@ auto body_builder::binding_of(const std::string &name, const void *key,
   if (!access.movable) {
     made.how = pattern_binding::mode::alias;
   } else {
-    made.how = checked_.is_copy(type) ? pattern_binding::mode::copy
+    made.how = src_.is_copy(type) ? pattern_binding::mode::copy
                                       : pattern_binding::mode::move;
   }
   const auto declared_mut =
       context.parameter ||
-      (is_mut && !checked_.immutable_pattern_bindings.contains(key));
+      (is_mut && !src_.immutable_pattern_bindings.contains(key));
   made.writable = made.how == pattern_binding::mode::alias
                       ? access.writable && (declared_mut || access.through_ref)
                       : declared_mut;
@@ -148,15 +148,15 @@ auto body_builder::array_test_of(
       return fail("array_pattern", "a missing element", span);
     }
     const auto &element = *elements[i];
-    const auto found = checked_.node_types.find(&element);
-    if (found == checked_.node_types.end()) {
+    const auto found = src_.settled(src_.node_types, &element);
+    if (!found.has_value()) {
       return fail("missing record: node_types",
                   std::format("no type for a {}", kind_name(element.kind)),
                   element.span);
     }
-    CORE_TRY(element_type, settle(found->second, element.span));
+    CORE_TRY(element_type, settle((*found), element.span));
     auto subscript =
-        make_node<literal>(element.span, checked_.types.usize_type());
+        make_node<literal>(element.span, src_.types.usize_type());
     subscript->token = token_kind::int_lit;
     subscript->spelling = std::to_string(i);
     auto step = step_of(projection::step::element, element_type);
@@ -178,13 +178,13 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
                 pattern.span);
   }
   const auto part_type = [&](const ast::node &part) -> result<type_id> {
-    const auto found = checked_.node_types.find(&part);
-    if (found == checked_.node_types.end()) {
+    const auto found = src_.settled(src_.node_types, &part);
+    if (!found.has_value()) {
       return fail("missing record: node_types",
                   std::format("no type for a {}", kind_name(part.kind)),
                   part.span);
     }
-    return settle(found->second, part.span);
+    return settle((*found), part.span);
   };
   auto test = any_test(type, pattern.span);
   test.key = key_of(&pattern);
@@ -252,7 +252,7 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
     if (ref.inner == nullptr) {
       return fail("ref_pattern", "no inner pattern", pattern.span);
     }
-    const auto &entry = checked_.types.entry(type);
+    const auto &entry = src_.types.entry(type);
     if (entry.kind != type_kind::ref_kind) {
       return test_of(*ref.inner, type, path, context,
                      bindings);
@@ -284,7 +284,7 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
   }
   case ast::node_kind::tuple_pattern: {
     const auto &tuple = ast::cast<const ast::tuple_pattern>(pattern);
-    const auto &entry = checked_.types.entry(type);
+    const auto &entry = src_.types.entry(type);
     // `(a, b)` against an array of that length tests its elements, as an
     // array pattern does.
     if (entry.kind == type_kind::array_kind &&
@@ -296,7 +296,7 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
         entry.args.size() != tuple.elements.size()) {
       return fail("tuple_pattern",
                   std::format("a tuple pattern against `{}`",
-                              checked_.types.display(type)),
+                              src_.types.display(type)),
                   pattern.span);
     }
     test.kind = pattern_test::form::tuple;
@@ -321,10 +321,10 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
   }
   case ast::node_kind::struct_pattern: {
     const auto &record = ast::cast<const ast::struct_pattern>(pattern);
-    const auto *shape = find_shape(checked_, type);
+    const auto *shape = find_shape(src_, type);
     if (shape == nullptr) {
       return fail("missing record: shapes",
-                  std::format("no shape for `{}`", checked_.types.display(type)),
+                  std::format("no shape for `{}`", src_.types.display(type)),
                   pattern.span);
     }
     test.kind = pattern_test::form::record;
@@ -349,7 +349,7 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
       if (!index.has_value()) {
         return fail("missing record: shapes",
                     std::format("`{}` has no field `{}`",
-                                checked_.types.display(type), field.name),
+                                src_.types.display(type), field.name),
                     field.span);
       }
       auto field_type = type_id{k_unknown_type};
@@ -358,13 +358,13 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
         field_type = found;
       } else {
         const auto found =
-            checked_.lowering.struct_pattern_field_types.find(&field);
-        if (found == checked_.lowering.struct_pattern_field_types.end()) {
+            src_.settled(src_.struct_pattern_field_types, &field);
+        if (!found.has_value()) {
           return fail("missing record: struct_pattern_field_types",
                       std::format("no type for the field `{}`", field.name),
                       field.span);
         }
-        CORE_TRY(settled, settle(found->second, field.span));
+        CORE_TRY(settled, settle((*found), field.span));
         field_type = settled;
       }
       auto step = step_of(projection::step::field, field_type);
@@ -441,7 +441,7 @@ auto body_builder::subject_of(const ast::expr &subject,
   // A whole static that is not `copy` is matched as a fresh value of its
   // own, which the match may move out of: the static keeps its value.
   if (p.root.kind == place_root::origin::global && p.path.empty() &&
-      !checked_.is_copy(p.type())) {
+      !src_.is_copy(p.type())) {
     CORE_TRY(value, static_global_value(p.root.name, subject.span));
     p = temporary(std::move(value));
   }
@@ -471,7 +471,7 @@ auto body_builder::arm_of(std::vector<pattern_alternative> alternatives,
   }
   const auto built = [&]() -> result<void> {
     if (guard != nullptr) {
-      CORE_TRY(condition, value_as(*guard, checked_.types.bool_type()));
+      CORE_TRY(condition, value_as(*guard, src_.types.bool_type()));
       arm.guard = std::move(condition);
     }
     CORE_TRY(made, body());
@@ -612,7 +612,7 @@ auto body_builder::match_of(const ast::expr &subject,
                           // its one statement.
                           auto body = make_node<block>(arm_ast.span, type);
                           body->key = key_of(&arm_ast.body_stmts);
-                          if (checked_.types.is_unit(type)) {
+                          if (src_.types.is_unit(type)) {
                             CORE_TRY(value, value_of(*arm_ast.body_expr));
                             body->statements.push_back(
                                 expr_stmt_of(std::move(value), arm_ast.span));
@@ -659,7 +659,7 @@ auto body_builder::if_let_of(const std::vector<ast::if_branch> &branches,
   if (index + 1 < branches.size()) {
     CORE_TRY(rest, if_of(branches, else_body, index + 1, span, type));
     otherwise = make_node<block>(span, type);
-    if (checked_.types.is_unit(type)) {
+    if (src_.types.is_unit(type)) {
       otherwise->statements.push_back(expr_stmt_of(std::move(rest), span));
     } else {
       otherwise->result = std::move(rest);
@@ -773,15 +773,15 @@ auto body_builder::or_else_of(const ast::or_else_expr &or_else)
   auto context = binding_context{};
   CORE_TRY(subject_place, subject_of(*or_else.operand, context));
   const auto subject_type = subject_place.type();
-  const auto wrapper = wrapper_of(checked_.types, subject_type);
+  const auto wrapper = wrapper_of(src_.types, subject_type);
   if (!wrapper.has_value()) {
     return fail("or_else_expr",
                 std::format("`or else` on `{}`",
-                            checked_.types.display(subject_type)),
+                            src_.types.display(subject_type)),
                 or_else.span);
   }
   CORE_TRY(index, variant_index(subject_type, wrapper->success, or_else.span));
-  const auto &payload = find_shape(checked_, subject_type)->variants[index].payload;
+  const auto &payload = find_shape(src_, subject_type)->variants[index].payload;
   if (payload.size() != 1) {
     return fail("or_else_expr", "the success variant has no single payload",
                 or_else.span);
@@ -832,19 +832,19 @@ auto body_builder::try_of(const ast::try_expr &try_expr) -> result<ptr<expr>> {
   auto context = binding_context{};
   CORE_TRY(subject_place, subject_of(*try_expr.operand, context));
   const auto subject_type = subject_place.type();
-  const auto wrapper = wrapper_of(checked_.types, subject_type);
-  const auto returned = wrapper_of(checked_.types, body_type_);
+  const auto wrapper = wrapper_of(src_.types, subject_type);
+  const auto returned = wrapper_of(src_.types, body_type_);
   if (!wrapper.has_value() || !returned.has_value() ||
       wrapper->is_result != returned->is_result) {
     return fail_feature(
         "try_expr",
         std::format("`?` operand did not resolve to a concrete result/option "
                     "type: `?` on `{}` in a function returning `{}`",
-                            checked_.types.display(subject_type),
-                            checked_.types.display(body_type_)),
+                            src_.types.display(subject_type),
+                            src_.types.display(body_type_)),
                 try_expr.span);
   }
-  const auto *variants = find_shape(checked_, subject_type);
+  const auto *variants = find_shape(src_, subject_type);
   if (variants == nullptr) {
     return fail("missing record: shapes", "no shape for the `?` operand",
                 try_expr.span);
@@ -910,7 +910,7 @@ auto body_builder::try_of(const ast::try_expr &try_expr) -> result<ptr<expr>> {
     if (wrapper->is_result) {
       const auto &payload = variants->variants[failure_index].payload;
       const auto &target_payload =
-          find_shape(checked_, body_type_)->variants[returned_failure].payload;
+          find_shape(src_, body_type_)->variants[returned_failure].payload;
       if (payload.size() != 1 || target_payload.size() != 1) {
         return fail("try_expr", "the `err` variant has no single payload",
                     try_expr.span);
@@ -927,10 +927,10 @@ auto body_builder::try_of(const ast::try_expr &try_expr) -> result<ptr<expr>> {
       auto read = use_of(local_place(error), try_expr.span);
       alternative.bindings.push_back(std::move(error));
       if (const auto conversion =
-              checked_.lowering.try_conversions.find(&try_expr);
-          conversion != checked_.lowering.try_conversions.end()) {
-        CORE_TRY(target, callee_of(conversion->second, try_expr.span));
-        const auto params = checked_.types.entry(target.signature).args;
+              src_.settled(src_.try_conversions, &try_expr);
+          conversion.has_value()) {
+        CORE_TRY(target, callee_of((*conversion), try_expr.span));
+        const auto params = src_.types.entry(target.signature).args;
         if (params.size() != 1) {
           return fail("missing record: try_conversions",
                       "the conversion does not take one parameter",

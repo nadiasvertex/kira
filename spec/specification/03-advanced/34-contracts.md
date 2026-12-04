@@ -65,7 +65,7 @@ The `pre x > 0` on `precondition_is_a_fact` is a fact inside its own body, which
 
 ## Lowering
 
-An unproven condition survives past type checking as an `hir_contract_check` node (`src/hir/nodes.h`), tagged with which face of the contract it enforces (`contract_kind`: `pre`/`post`/`invariant`). Both backends lower it to a runtime check: the bytecode compiler (`src/bytecode_compiler/compile.cpp`) and the LLVM backend (`src/llvm_codegen/codegen.cpp`). A condition the checker discharged statically is recorded in `semantic::checked_types::elided_contracts` and never reaches HIR as a check at all.
+An unproven condition survives past type checking as an `hir_contract_check` node (`src/hir/nodes.h`), tagged with which face of the contract it enforces (`contract_kind`: `pre`/`post`/`invariant`). Both backends lower it to a runtime check: the bytecode compiler (`src/bytecode_compiler/compile.cpp`) and the LLVM backend (`src/llvm_codegen/codegen.cpp`). A condition the checker discharged statically is recorded in the checker's `elided_contracts` table and never reaches HIR as a check at all.
 
 ## Implementation status
 

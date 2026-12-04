@@ -1,4 +1,5 @@
 #include "checker.h"
+#include "src/semantic/emit_builder.h"
 #include "src/parser/ast_traversal.h"
 
 namespace cinder::semantic {
@@ -67,8 +68,44 @@ auto checker::set_module_graph(const module_session_index &session_index,
   session_.semantic_index_ = &semantic_index;
 }
 
-auto checker::take_checked_types() -> checked_types {
-  const auto fmt_types = resolve_fmt_runtime_types();
+/// Reports each function the emitter could not build because it uses a
+/// feature the compiler does not build yet. The program is valid, but it
+/// cannot be compiled, so the user hears it from checking, at the construct,
+/// whatever they asked the driver for. A template is not reported: its
+/// instances are, and a template the program never instantiates needs no
+/// code. An `intrinsic def`'s signature is not code either.
+auto checker::report_feature_gaps(std::span<const core::gap> gaps,
+                                  const std::vector<parsed_module> &inputs)
+    -> void {
+  // A functor instance's module has no file of its own; its gap is reported
+  // against the first input, as lowering failures were.
+  const auto fallback =
+      inputs.empty() ? file_id_type{0} : inputs.front().file_id;
+  for (const auto &gap : gaps) {
+    if (!gap.feature || gap.in_template ||
+        gap.item == core::gap::item_kind::intrinsic) {
+      continue;
+    }
+    const auto file = gap.file_id.value_or(fallback);
+    auto diag = diagnostic(diagnostic_level::error,
+                           std::format("`{}` uses a feature the compiler "
+                                       "does not build yet",
+                                       gap.function),
+                           file);
+    diag.with_label(gap.span, gap.detail);
+    diag.with_note("the program is valid; the compiler cannot generate code "
+                   "for this construct yet");
+    emit_diag(diag);
+    if (static_cast<size_t>(file) < file_has_errors_.size()) {
+      file_has_errors_[file] = true;
+    }
+  }
+}
+
+auto checker::finish(const std::vector<parsed_module> &inputs,
+                     const semantic_options &options) -> checker_output {
+  auto out = checker_output{};
+  out.fmt_types = resolve_fmt_runtime_types();
   resolve_drop_plans();
   // Drop resolution runs after `run_impl` has finished, so it is the one
   // requester with no walk left to flush behind it. Without this, every
@@ -76,136 +113,49 @@ auto checker::take_checked_types() -> checked_types {
   // named and then never checked — a function the backends are told to
   // compile and nothing ever compiled, which is the exact defect the phase
   // 0 snapshot was built to catch. It caught it.
-  //
-  // Before the sweeps below, not after, because checking those bodies is
-  // itself a walk: it records types of its own, and any leaf it mints has
-  // to be settled by the same pass that settles every other.
   flush_deferred();
   // That flush replays template calls too (`list[T]::drop` calling
   // `mem::free[T]`), after `run_impl`'s own check ran.
   check_replayed_template_args();
-  // Refinements have done their work by now — every obligation is raised
-  // and discharged during checking, and a predicate has no runtime
-  // existence. Erase them here, once, at the boundary, so no downstream
-  // pass (HIR, layout, either backend) ever has to know they existed. This
-  // is the same trick `resolve_opaque` plays for existential types, applied
-  // one layer earlier because a refinement can hide *inside* a type
-  // (`option[index[n]]`) where an unwrap at the use site wouldn't reach it.
-  // A leaf unknown is recorded at the node that minted it, which is before
-  // anything has said what it is — so the recorded type is the variable and
-  // not the answer, even long after the answer arrived. Substitute the
-  // solutions in here, at the boundary, for the same reason refinements are
-  // erased here: nothing downstream should have to know an inference
-  // variable ever existed. Without it `var out = []` in an annotated
-  // function records `list[_]` and hands a type containing a metavariable
-  // to lowering, which survives only as long as nothing lowers it.
-  //
-  // Guarded on there having been any leaves, since zonking rebuilds a type
-  // through the table's constructors and a session with none must not pay
-  // that on every node it typed.
-  for (auto &[node, type] : session_.node_types_) {
-    type = session_.types_.erase_refinements(settle(type));
-  }
-  // A static value's parts are typed when it is computed, which can be
-  // before a literal leaf among them is solved (`static for k in [1, 5]`).
-  const auto settle_value = [this](this const auto &self,
-                                   reified_value &value) -> void {
-    value.type = session_.types_.erase_refinements(settle(value.type));
-    for (auto &part : value.parts) {
-      self(part);
-    }
+
+  // The records stay as the checker wrote them: a type recorded at the node
+  // that minted a leaf is still the leaf, and a refinement is still there.
+  // The emitter settles each type it reads (`lowering_type`), so nothing
+  // after the checker sees an inference variable or a refinement. Settling
+  // interns the solved types, so the shapes and the copy question are
+  // answered as the emitter meets them, and the type-wide facts below are
+  // computed once it is done.
+  out.shapes = compute_aggregate_shapes();
+  out.open_shapes = compute_open_aggregate_shapes();
+  const auto tables = emit_tables{.shapes = out.shapes,
+                                  .open_shapes = out.open_shapes,
+                                  .classes = out.classes,
+                                  .fmt_types = out.fmt_types};
+  auto source = live_source(/*compile_time=*/false, tables);
+  source.copy_type = [this](type_id id) -> bool { return copies(id); };
+  source.add_shapes = [this, &out]() -> void {
+    add_aggregate_shapes(out.shapes, /*settled_only=*/false);
+    add_aggregate_shapes(out.open_shapes, /*settled_only=*/false,
+                         /*open=*/true);
   };
-  for (auto &[node, value] : session_.static_values_) {
-    settle_value(value);
-  }
-  for (auto &[call, value] : session_.folded_comptime_calls_) {
-    settle_value(value);
-  }
-  for (auto &[call, value] : session_.reflection_folds_) {
-    settle_value(value);
-  }
-  for (auto &[decl, elements] : cache_.static_for_elements_) {
-    for (auto &element : elements) {
-      settle_value(element);
+  if (diag_.error_count() == 0) {
+    out.core = core::emit_program(
+        source, inputs, file_has_errors_,
+        core::adapt_options{.contract_checks = options.contract_checks},
+        &comptime_.modules);
+    if (options.report_feature_gaps) {
+      report_feature_gaps(out.core.gaps, inputs);
     }
   }
-  for (auto &[decl, iterations] : cache_.static_for_iterations_) {
-    for (auto &iteration : iterations) {
-      for (auto &[name, value] : iteration.bindings) {
-        settle_value(value);
-      }
-      for (auto &[expr, value] : iteration.folded) {
-        settle_value(value);
-      }
-    }
+  comptime_.functions.clear();
+  comptime_.modules.clear();
+  if (options.inspect) {
+    options.inspect(session_records{.source = source,
+                                    .node_files = session_.node_files_});
   }
-  auto open_param_templates = std::unordered_set<const ast::func_decl *>{};
-  for (const auto &[decl, open] : open_param_decls_) {
-    if (open) {
-      open_param_templates.insert(decl);
-    }
-  }
-  for (auto &[field, type] : session_.struct_pattern_field_types_) {
-    type = session_.types_.erase_refinements(settle(type));
-  }
-  for (auto &[literal, conversion] : session_.array_literal_conversions_) {
-    conversion.array_type =
-        session_.types_.erase_refinements(settle(conversion.array_type));
-  }
-  for (auto &[field, type] : session_.struct_literal_field_types_) {
-    type = session_.types_.erase_refinements(settle(type));
-  }
-  for (auto &[field, type] : session_.struct_literal_field_expected_) {
-    type = session_.types_.erase_refinements(settle(type));
-  }
-  for (auto &[node, dispatch] : session_.for_iterator_dispatches_) {
-    dispatch.element_type =
-        session_.types_.erase_refinements(settle(dispatch.element_type));
-    dispatch.adapter_result_type =
-        session_.types_.erase_refinements(settle(dispatch.adapter_result_type));
-  }
-  for (auto &[node, dispatch] : session_.comprehension_iterator_dispatches_) {
-    dispatch.element_type =
-        session_.types_.erase_refinements(settle(dispatch.element_type));
-    dispatch.adapter_result_type =
-        session_.types_.erase_refinements(settle(dispatch.adapter_result_type));
-  }
-  for (auto &[path, segment_types] : session_.value_path_types_) {
-    for (auto &type : segment_types) {
-      type = session_.types_.erase_refinements(settle(type));
-    }
-  }
-  const auto settle_steps = [this](std::vector<deref_step> &steps) -> void {
-    for (auto &step : steps) {
-      step.callee_type =
-          session_.types_.erase_refinements(settle(step.callee_type));
-      step.result = session_.types_.erase_refinements(settle(step.result));
-    }
-  };
-  for (auto &[receiver, steps] : session_.deref_adjustments_) {
-    settle_steps(steps);
-  }
-  for (auto &[receiver, steps] : session_.deref_mut_adjustments_) {
-    settle_steps(steps);
-  }
-  for (auto &[path, segments] : session_.path_deref_mut_adjustments_) {
-    for (auto &steps : segments) {
-      settle_steps(steps);
-    }
-  }
-  for (auto &[path, segments] : session_.path_deref_adjustments_) {
-    for (auto &steps : segments) {
-      settle_steps(steps);
-    }
-  }
-  for (auto &[node, dispatch] : session_.interp_dispatches_) {
-    dispatch.value_type =
-        session_.types_.erase_refinements(settle(dispatch.value_type));
-  }
-  // Settling interns the solved types — a generic lambda's copy is typed
-  // `fn(int64) -> int64` only now — after `resolve_drop_plans` ran. A
-  // closure's plan does not depend on its signature, so every `fn` type
-  // gets one here too.
+
+  // A closure's drop plan does not depend on its signature, so every `fn`
+  // type gets one, including those settling interned.
   for (std::size_t raw = 0; raw < session_.types_.count(); ++raw) {
     const auto id = static_cast<type_id>(raw);
     auto scratch = std::unordered_set<type_id>{};
@@ -215,128 +165,44 @@ auto checker::take_checked_types() -> checked_types {
           id, drop_plan{.closure_glue = session_.closure_glue_type_});
     }
   }
-  // Precompute which interned types carry a view, before `session_.types_` is
-  // moved out below — the borrow checker reads this to track view-borrow
-  // lifetimes.
+  source.add_shapes();
+  // Which interned types carry a view, for the ownership check's view-borrow
+  // lifetimes. Computed after emission, so the types it interned are
+  // classified too.
   const auto type_count = session_.types_.count();
-  auto borrow_bearing = compute_borrow_bearing_types(type_count);
   auto own_borrow_bearing =
       compute_borrow_bearing_types(type_count, /*params_bear=*/false);
-  auto mut_bearing = compute_borrow_bearing_types(
-      type_count, /*params_bear=*/true, /*mutable_only=*/true);
   auto reach = type_classes{};
   compute_reach_types(type_count, own_borrow_bearing, reach);
-  auto copy_sum_types = std::unordered_set<type_id>{};
-  for (std::size_t raw = 0; raw < session_.types_.count(); ++raw) {
+  out.classes.borrow_bearing_types = compute_borrow_bearing_types(type_count);
+  out.classes.mut_bearing_types = compute_borrow_bearing_types(
+      type_count, /*params_bear=*/true, /*mutable_only=*/true);
+  out.classes.own_borrow_bearing_types = std::move(own_borrow_bearing);
+  out.classes.classified_types = type_count;
+  out.classes.pointee_types = std::move(reach.pointee_types);
+  out.classes.owned_components = std::move(reach.owned_components);
+  out.classes.copy_type_params = std::move(copy_type_params_);
+  for (std::size_t raw = 0; raw < type_count; ++raw) {
     const auto id = static_cast<type_id>(raw);
     if (is_sum_like(id) && value_is_copy(id)) {
-      copy_sum_types.insert(id);
+      out.classes.copy_sum_types.insert(id);
     }
   }
-  auto shapes = compute_aggregate_shapes();
-  auto open_shapes = compute_open_aggregate_shapes();
-  auto result = checked_types{
-      .types = std::move(session_.types_),
-      .node_types = std::move(session_.node_types_),
-      .node_files = std::move(session_.node_files_),
-      .call_argument_mappings = std::move(session_.call_argument_mappings_),
-      .resolved_callees = std::move(session_.resolved_callees_),
-      .for_iterator_dispatches = std::move(session_.for_iterator_dispatches_),
-      .comprehension_iterator_dispatches =
-          std::move(session_.comprehension_iterator_dispatches_),
-      .inferred_return_types = std::move(inferred_returns_),
-      .spliced_fragments = std::move(session_.spliced_fragments_),
-      .static_global_refs = std::move(session_.static_global_refs_),
-      .static_refs = std::move(session_.static_refs_),
-      .immutable_pattern_bindings =
-          std::move(session_.immutable_pattern_bindings_),
-      .value_path_types = std::move(session_.value_path_types_),
-      .deref_adjustments = std::move(session_.deref_adjustments_),
-      .deref_mut_adjustments = std::move(session_.deref_mut_adjustments_),
-      .path_deref_adjustments = std::move(session_.path_deref_adjustments_),
-      .path_deref_mut_adjustments =
-          std::move(session_.path_deref_mut_adjustments_)};
-  result.lowering = lowering_results{
-      .struct_pattern_field_types =
-          std::move(session_.struct_pattern_field_types_),
-      .struct_literal_field_types =
-          std::move(session_.struct_literal_field_types_),
-      .struct_literal_field_expected =
-          std::move(session_.struct_literal_field_expected_),
-      .resolved_fn_values = std::move(session_.resolved_fn_values_),
-      .operator_dispatches = std::move(session_.operator_dispatches_),
-      .ord_dispatch_result_types =
-          std::move(session_.ord_dispatch_result_types_),
-      .index_dispatches = std::move(session_.index_dispatches_),
-      .index_set_dispatches = std::move(session_.index_set_dispatches_),
-      .index_mut_dispatches = std::move(session_.index_mut_dispatches_),
-      .index_ref_dispatches = std::move(session_.index_ref_dispatches_),
-      .array_literal_conversions =
-          std::move(session_.array_literal_conversions_),
-      .interp_dispatches = std::move(session_.interp_dispatches_),
-      .type_param_reflections = std::move(session_.type_param_reflections_),
-      .reflection_folds = std::move(session_.reflection_folds_),
-      .comprehension_dispatches = std::move(session_.comprehension_dispatches_),
-      .runtime_fill_dispatches = std::move(session_.runtime_fill_dispatches_),
-      .crew_error_dispatches = std::move(session_.crew_error_dispatches_),
-      .crew_error_task_types = std::move(session_.crew_error_task_types_),
-      .static_for_elements = std::move(cache_.static_for_elements_),
-      .static_for_dispatches = std::move(cache_.static_for_dispatches_),
-      .static_for_iterations = std::move(cache_.static_for_iterations_),
-      .try_conversions = std::move(session_.try_conversions_),
-      .try_conversion_types = std::move(session_.try_conversion_types_),
-      .fmt_types = fmt_types,
-      .synthesized_decls = std::move(session_.synthesized_decls_),
-      .synthesized_trait_defaults =
-          std::move(session_.synthesized_trait_defaults_),
-      .const_generic_instances = std::move(session_.const_generic_instances_),
-      .open_param_templates = std::move(open_param_templates),
-      .synthesized_lambdas = std::move(synthesized_lambdas_),
-      .comptime_only_functions = std::move(session_.comptime_only_functions_),
-      .synthesized_functor_nodes = std::move(functor_.synthetic_nodes_),
-      .functor_instances = std::move(functor_.functor_instance_decls_),
-      .synthesized_types = std::move(session_.synthesized_types_),
-      .synthesized_fragments = take_synthesized_fragments(),
-      .synthesized_item_splices = std::move(session_.synthesized_item_splices_),
-      .static_values = std::move(session_.static_values_),
-      .folded_comptime_calls = std::move(session_.folded_comptime_calls_),
-      .layout_queries = std::move(session_.layout_queries_),
-      .ptr_casts = std::move(session_.ptr_casts_),
-      .slice_from_raw_parts_calls =
-          std::move(session_.slice_from_raw_parts_calls_),
-      .stack_buffers = std::move(session_.stack_buffers_),
-      .static_global_defs = std::move(session_.static_global_defs_),
-      .static_if_taken_branch = std::move(session_.static_if_taken_branch_),
-      .static_conversion_literals =
-          std::move(session_.static_conversion_literals_),
-      .unreadable_static_refs = std::move(session_.unreadable_static_refs_),
-      .static_fragment_refs = std::move(session_.static_fragment_refs_),
-      .static_global_owners = std::move(session_.static_global_owners_),
-      .proven_in_bounds = std::move(session_.proven_in_bounds_),
-      .elided_contracts = std::move(session_.elided_contracts_)};
-  result.ownership = ownership_results{
-      .generic_lambda_instances = std::move(generic_lambda_instances_),
-      .generic_lambda_refs = std::move(generic_lambda_refs_),
-      .generic_lambda_uses = std::move(generic_lambda_uses_),
-      .implicit_signatures = std::move(implicit_signatures_),
-      .instance_templates = std::move(instance_templates_),
-      .instance_generic_args = std::move(instance_generic_args_),
-      .consuming_receivers = std::move(consuming_receivers_),
-      .classes = type_classes{
-          .borrow_bearing_types = std::move(borrow_bearing),
-          .own_borrow_bearing_types = std::move(own_borrow_bearing),
-          .mut_bearing_types = std::move(mut_bearing),
-          .classified_types = type_count,
-          .pointee_types = std::move(reach.pointee_types),
-          .owned_components = std::move(reach.owned_components),
-          .copy_type_params = std::move(copy_type_params_),
-          .copy_sum_types = std::move(copy_sum_types)}};
-  result.drop = drop_results{.drop_plans = std::move(session_.drop_plans_)};
-  result.shapes = std::move(shapes);
-  result.open_shapes = std::move(open_shapes);
-  result.trait_method_signatures = std::move(trait_method_signatures_);
-  result.impl_trait_methods = std::move(impl_trait_methods_);
-  return result;
+
+  out.types = std::move(session_.types_);
+  out.drop_plans = std::move(session_.drop_plans_);
+  out.trait_method_signatures = std::move(trait_method_signatures_);
+  out.impl_trait_methods = std::move(impl_trait_methods_);
+  out.static_global_defs = std::move(session_.static_global_defs_);
+  out.static_global_owners = std::move(session_.static_global_owners_);
+  out.synthesized_decls = std::move(session_.synthesized_decls_);
+  out.synthesized_lambdas = std::move(synthesized_lambdas_);
+  out.synthesized_functor_nodes = std::move(functor_.synthetic_nodes_);
+  out.synthesized_types = std::move(session_.synthesized_types_);
+  out.synthesized_fragments = take_synthesized_fragments();
+  out.static_conversion_literals =
+      std::move(session_.static_conversion_literals_);
+  return out;
 }
 
 /// Resolves `std.fmt`'s runtime-support types (`format_spec`, `align_mode`,
@@ -1096,27 +962,34 @@ auto checker::run(const std::vector<parsed_module> &inputs) -> void {
 /// instance over every input file.
 auto check_program(const std::vector<parsed_module> &inputs,
                    diagnostic_bag &diag, std::vector<bool> &file_has_errors,
-                   comptime_backend *comptime) -> checked_types {
+                   comptime_backend *comptime) -> checker_output {
+  return check_program(inputs, diag, file_has_errors,
+                       semantic_options{.comptime = comptime});
+}
+
+auto check_program(const std::vector<parsed_module> &inputs,
+                   diagnostic_bag &diag, std::vector<bool> &file_has_errors,
+                   const semantic_options &options) -> checker_output {
   const auto session_index = build_module_session_index(inputs);
   const auto semantic_index = build_semantic_resolution_index(inputs);
   return check_program(inputs, session_index, semantic_index, diag,
-                       file_has_errors, comptime);
+                       file_has_errors, options);
 }
 
 auto check_program(const std::vector<parsed_module> &inputs,
                    const module_session_index &session_index,
                    const semantic_resolution_index &semantic_index,
                    diagnostic_bag &diag, std::vector<bool> &file_has_errors,
-                   comptime_backend *comptime) -> checked_types {
+                   const semantic_options &options) -> checker_output {
   // Not `const`: `checker::resolve_item_splices` mutates this in place to
   // graft splice-synthesized impls in before method-table/coherence build —
   // see `checker::index_`'s doc comment.
   auto index = build_program_index(inputs);
   auto session_checker = checker(index, diag, file_has_errors);
   session_checker.set_module_graph(session_index, semantic_index);
-  session_checker.set_comptime_backend(comptime);
+  session_checker.set_comptime_backend(options.comptime);
   session_checker.run(inputs);
-  return session_checker.take_checked_types();
+  return session_checker.finish(inputs, options);
 }
 
 } // namespace cinder::semantic

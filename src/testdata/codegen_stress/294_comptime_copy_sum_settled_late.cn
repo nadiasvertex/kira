@@ -1,0 +1,37 @@
+module codegen_stress.comptime_copy_sum_settled_late
+
+# expect: 321
+
+# A function run at compile time makes a value of a generic sum whose
+# payload is an unannotated literal. Nothing fixes the literal's type, so
+# its leaf is defaulted just before the function is emitted, and the
+# instance (`opt[int32]`) is first interned when the emitter settles the
+# leaf, after the compile-time facts were refreshed. Its shape is added as
+# the emitter meets it (`add_shapes`), and the facts are refreshed after
+# emission so the VM lowers it knowing the sum copies: `a` is still readable
+# after `b` and `c` copy it. Without the first the emitter finds no shape
+# for `opt[int32]`; without the second the copies are lowered as moves and
+# the storage verifier rejects the read. Corpus 295 is the same program at
+# run time.
+
+type opt[T] = @yes(T) | @no
+
+static def score() -> int32:
+    let a = @yes(7)
+    let b = a
+    let c = a
+    let x: int32 = match a:
+        @yes(v) => if v > 5: 1 else: 0
+        @no => 50
+    let y: int32 = match b:
+        @yes(v) => if v < 9: 20 else: 0
+        @no => 50
+    let z: int32 = match c:
+        @yes(v) => if v == 7: 300 else: 0
+        @no => 50
+    return x + y + z
+
+static let r: int32 = score()
+
+def main() -> int32:
+    return r

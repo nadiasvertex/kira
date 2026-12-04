@@ -13,7 +13,6 @@
 #include <utility>
 
 #include "src/bytecode_compiler/storage_compile.h"
-#include "src/semantic/emit.h"
 #include "src/core/verify.h"
 #include "src/hir/lower_core.h"
 #include "src/hir/traversal.h"
@@ -36,10 +35,6 @@ namespace {
   return std::format("{}::{}", module, name);
 }
 
-/// How the adapter is told to build compile-time code.
-const auto k_adapt_compile_time =
-    core::adapt_options{.contract_checks = true, .compile_time = true};
-
 /// `CINDER_COMPTIME_CORE_LOG=<file>` appends one line per function,
 /// expression and static built for compile-time code from the core: `ok` or
 /// `fail`, what it is, and for a failure why. It is how the core path's
@@ -54,16 +49,6 @@ auto log_core(std::string_view outcome, std::string_view what,
   out << outcome << '\t' << what << '\t' << name << '\t' << why << '\n';
 }
 
-[[nodiscard]] auto describe(const core::gap &gap) -> std::string {
-  if (gap.feature) {
-    return gap.detail;
-  }
-  return std::format("internal compiler error: the core could not be built "
-                     "for {} ({}) at bytes {}..{}; this is a bug in the "
-                     "compiler, not in your program",
-                     gap.construct, gap.detail, gap.span.start, gap.span.end);
-}
-
 [[nodiscard]] auto describe(const hir::unsupported &why) -> std::string {
   if (!why.message.empty()) {
     return why.message;
@@ -74,139 +59,88 @@ auto log_core(std::string_view outcome, std::string_view what,
                      why.kind, why.span.start, why.span.end);
 }
 
-/// What the core path keeps while it builds one program: the bare names it
-/// looked up, and, when the core is verified, the core it built.
-struct core_build {
-  comptime_lowering mode;
-  core::function_lookup lookup;
-  /// The core program, by module name.
-  std::map<std::string, core::module> modules;
-  /// The names of the `intrinsic def`s already added to `modules`.
-  std::unordered_set<std::string> intrinsics;
-
-  auto module_named(const std::string &name) -> core::module & {
-    auto &module = modules[name];
-    module.name = name;
-    return module;
-  }
+/// `fn`, emitted by the checker and lowered from the core. The error says
+/// why not; `not_ready` is set when the checker could not emit it yet.
+struct lower_failure {
+  bool not_ready = false;
+  std::string message;
 };
 
-[[nodiscard]] auto make_lookup(semantic::comptime_program &program,
-                               lookup_memo *memo) -> core::function_lookup {
-  return [&program, memo](std::string_view module,
-                          std::string_view name) -> const ast::func_decl * {
-    const auto found = program.find_function(module, name);
-    const auto *decl = found.has_value() ? found->decl : nullptr;
-    // A call named by name alone (one the checker ran at compile time, or an
-    // `intrinsic def` in the same module) has no callee record: the callee's
-    // signature reaches the view once it is prepared, which assembling does
-    // next anyway. One that cannot be prepared is reported when lowered.
-    if (decl != nullptr) {
-      static_cast<void>(program.prepare(*decl));
+[[nodiscard]] auto lower_function(semantic::comptime_program &program,
+                                  const semantic::comptime_function &fn)
+    -> std::expected<hir::ptr<hir::hir_function>, lower_failure> {
+  const auto key = key_of(fn.owner_module, fn.hir_name);
+  auto emitted = program.emit(fn);
+  if (!emitted.has_value()) {
+    if (!emitted.error().not_ready) {
+      log_core("fail", "function", key, emitted.error().log);
     }
-    if (memo != nullptr) {
-      memo->insert_or_assign(key_of(module, name), decl);
-    }
-    return decl;
-  };
-}
-
-/// `decl`, named `name` in `module`, built by the adapter and lowered from
-/// the core. The error says why not.
-[[nodiscard]] auto lower_through_core(semantic::comptime_program &program,
-                                      core_build &build,
-                                      const ast::func_decl &decl,
-                                      const std::string &module,
-                                      const std::string &name)
-    -> std::expected<hir::ptr<hir::hir_function>, std::string> {
-  const auto key = key_of(module, name);
-  auto built = core::adapt_function(decl, name, module, program,
-                                    build.lookup, k_adapt_compile_time);
-  if (!built.has_value()) {
-    log_core("fail", "function", key,
-             std::format("{}\t{}\t{}", built.error().construct,
-                         built.error().detail, built.error().span.start));
-    return std::unexpected(describe(built.error()));
+    return std::unexpected(lower_failure{
+        .not_ready = emitted.error().not_ready,
+        .message = std::move(emitted.error().message)});
   }
-  auto lowered =
-      hir::lower_core_comptime_function(**built, module,
-                                        core::view_facts_of(program));
+  auto lowered = hir::lower_core_comptime_function(**emitted, fn.owner_module,
+                                                   program.facts());
   if (!lowered.has_value()) {
     log_core("fail", "function", key, "lowering: " + lowered.error().kind);
-    return std::unexpected(describe(lowered.error()));
+    return std::unexpected(lower_failure{
+        .not_ready = false, .message = describe(lowered.error())});
   }
   log_core("ok", "function", key);
-  if (build.mode.verify_core) {
-    build.module_named(module).functions.push_back(std::move(*built));
-  }
   return std::move(*lowered);
 }
 
-/// The reified static `def`, owned by `module`, built by the adapter and
-/// lowered from the core.
-[[nodiscard]] auto
-static_through_core(semantic::comptime_program &program, core_build &build,
-                    const semantic::static_global_def &def,
-                    const std::string &module)
+/// The reified static `name`, emitted by the checker and lowered from the
+/// core.
+[[nodiscard]] auto lower_static(semantic::comptime_program &program,
+                                const std::string &name)
     -> std::expected<hir::hir_static_global, std::string> {
-  auto built = core::adapt_static(def, module, program, {});
-  if (!built.has_value()) {
-    log_core("fail", "static", def.name, built.error().construct);
-    return std::unexpected(describe(built.error()));
+  auto emitted = program.emit_static(name);
+  if (!emitted.has_value()) {
+    if (!emitted.error().not_ready) {
+      log_core("fail", "static", name, emitted.error().log);
+    }
+    return std::unexpected(std::move(emitted.error().message));
   }
-  auto lowered = hir::lower_core_static(*built);
+  auto lowered = hir::lower_core_static(**emitted);
   if (!lowered.has_value()) {
-    log_core("fail", "static", def.name, "lowering: " + lowered.error().kind);
+    log_core("fail", "static", name, "lowering: " + lowered.error().kind);
     return std::unexpected(describe(lowered.error()));
   }
-  log_core("ok", "static", def.name);
-  if (build.mode.verify_core) {
-    build.module_named(module).statics.push_back(std::move(*built));
-  }
+  log_core("ok", "static", name);
   return std::move(*lowered);
 }
 
-/// Adds the `intrinsic def` lowered code calls as `name` in `module`, if it
-/// is one, to the core program the verifier checks (rule C5 looks calls to
-/// one up there).
-auto add_intrinsic(semantic::comptime_program &program, core_build &build,
-                   const std::string &module, const std::string &name)
-    -> void {
-  if (!build.mode.verify_core || build.intrinsics.contains(name)) {
-    return;
-  }
-  const auto found = program.find_function(module, name);
-  if (!found.has_value() || found->decl == nullptr ||
-      !found->decl->modifiers.is_intrinsic) {
-    return;
-  }
-  build.intrinsics.insert(name);
-  if (auto made = core::adapt_intrinsic(*found->decl, name, program);
-      made.has_value()) {
-    build.module_named(module).intrinsics.push_back(std::move(*made));
-  }
-}
-
-/// The verifier's findings on the core `build` holds, as one message, or
-/// nothing when it is well formed.
-[[nodiscard]] auto verify_core(const core_build &build,
-                               const core::program_facts &facts)
+/// The verifier's findings on the core emitted for compile-time code, for
+/// the functions in `used`, as one message, or nothing when they are well
+/// formed. The whole cache is verified, since a call's rules read the
+/// callee's emitted signature.
+[[nodiscard]] auto
+verify_core(semantic::comptime_program &program,
+            const std::unordered_set<std::string> &used,
+            const core::module *expression)
     -> std::optional<std::string> {
-  auto program = std::vector<const core::module *>{};
-  for (const auto &[name, module] : build.modules) {
-    program.push_back(&module);
+  auto modules = program.compile_time_modules();
+  if (expression != nullptr) {
+    modules.push_back(expression);
   }
-  const auto violations = core::verify(program, facts);
-  if (violations.empty()) {
-    return std::nullopt;
-  }
+  const auto violations = core::verify(modules, program.facts());
   auto message = std::string("the core built for compile-time code is not "
                              "well formed:");
+  auto any = false;
   for (const auto &v : violations) {
+    const auto key = key_of(v.module, v.function);
+    if (!v.function.empty() && !used.contains(key)) {
+      continue;
+    }
+    any = true;
     message += std::format(" [{}] {}.{}: {} (at bytes {}..{});", v.rule,
                            v.module, v.function, v.message, v.span.start,
                            v.span.end);
-    log_core("fail", "verify", key_of(v.module, v.function), v.rule);
+    log_core("fail", "verify", key, v.rule);
+  }
+  if (!any) {
+    return std::nullopt;
   }
   return message;
 }
@@ -218,60 +152,6 @@ auto comptime_lowering::from_environment() -> comptime_lowering {
                                std::getenv("CINDER_CORE_VERIFY") != nullptr};
 }
 
-auto hir_fingerprint(hir::hir_function &fn) -> std::string {
-  auto out = std::string{};
-  for (const auto &param : fn.params) {
-    out += std::format("param {} {};", param.name, param.type);
-  }
-  out += std::format("returns {};", fn.return_type);
-  hir::walk(*fn.body, [&out](hir::hir_node &node) -> void {
-    out += std::format("{}", static_cast<int>(node.kind));
-    if (const auto *expr = dynamic_cast<const hir::hir_expr *>(&node)) {
-      out += std::format(":{}", expr->type);
-    }
-    switch (node.kind) {
-    case hir::hir_node_kind::hir_literal:
-      out += " " + static_cast<const hir::hir_literal &>(node).value;
-      break;
-    case hir::hir_node_kind::hir_local_ref: {
-      const auto &ref = static_cast<const hir::hir_local_ref &>(node);
-      out += std::format(" {}@{}", ref.name, ref.owner_module.value_or(""));
-      break;
-    }
-    case hir::hir_node_kind::hir_global_ref:
-      out += " " + static_cast<const hir::hir_global_ref &>(node).name;
-      break;
-    case hir::hir_node_kind::hir_field:
-      out += " ." + static_cast<const hir::hir_field &>(node).field_name;
-      break;
-    case hir::hir_node_kind::hir_binary:
-      out += std::format(
-          " op{}",
-          static_cast<int>(static_cast<const hir::hir_binary &>(node).op));
-      break;
-    case hir::hir_node_kind::hir_unary:
-      out += std::format(
-          " op{}",
-          static_cast<int>(static_cast<const hir::hir_unary &>(node).op));
-      break;
-    case hir::hir_node_kind::hir_host_call:
-      out += " " + static_cast<const hir::hir_host_call &>(node).operation;
-      break;
-    case hir::hir_node_kind::hir_call: {
-      const auto &call = static_cast<const hir::hir_call &>(node);
-      out += std::format(" ->{}{}",
-                         call.target != nullptr ? call.target->name : "",
-                         call.is_tail_call ? " tail" : "");
-      break;
-    }
-    default:
-      break;
-    }
-    out += ";";
-  });
-  return out;
-}
-
 namespace {
 
 /// Lowers every function `entry` reaches, transitively, and compiles them
@@ -280,7 +160,8 @@ namespace {
 [[nodiscard]] auto
 assemble(semantic::comptime_program &program, const std::string &entry_module,
          const std::string &entry_name, const ast::func_decl *entry_decl,
-         hir::ptr<hir::hir_function> entry, core_build &build)
+         hir::ptr<hir::hir_function> entry, const comptime_lowering &mode,
+         const core::module *expression = nullptr)
     -> std::expected<compiled_program, semantic::comptime_failure> {
   auto result = compiled_program{};
   for (const auto &param : entry->params) {
@@ -289,9 +170,6 @@ assemble(semantic::comptime_program &program, const std::string &entry_module,
   result.return_type = entry->return_type;
   if (entry_decl != nullptr) {
     result.functions.emplace(key_of(entry_module, entry_name), entry_decl);
-    result.fingerprints.emplace(entry_decl, hir_fingerprint(*entry));
-    result.names.emplace(entry_decl,
-                         lowered_name{.module = entry_module, .name = entry_name});
   }
   // Lowered functions grouped by module, the entry's module first: the
   // bytecode compiler names the entry module's functions bare and every
@@ -330,7 +208,9 @@ assemble(semantic::comptime_program &program, const std::string &entry_module,
         return;
       }
       const auto &module = ref.owner_module.value_or(module_name);
-      add_intrinsic(program, build, module, ref.name);
+      if (mode.verify_core) {
+        program.emit_intrinsic(module, ref.name);
+      }
       if (is_known_intrinsic(ref.name)) {
         return;
       }
@@ -346,16 +226,7 @@ assemble(semantic::comptime_program &program, const std::string &entry_module,
     if (!global_names.insert(name).second) {
       return;
     }
-    const auto *def = program.static_global(name);
-    if (def == nullptr) {
-      global_failure = std::format("the static `{}` has no value", name);
-      return;
-    }
-    const auto &owners = core::view_facts_of(program).static_global_owners();
-    const auto owner = owners.find(name);
-    auto lowered = static_through_core(
-        program, build, *def,
-        owner != owners.end() ? owner->second : entry_module);
+    auto lowered = lower_static(program, name);
     if (!lowered.has_value()) {
       global_failure = lowered.error();
       return;
@@ -374,22 +245,14 @@ assemble(semantic::comptime_program &program, const std::string &entry_module,
       continue;
     }
     const auto key = key_of(fn.owner_module, fn.hir_name);
-    if (auto ready = program.prepare(*fn.decl); !ready.has_value()) {
-      skipped.emplace(key, ready.error());
-      continue;
-    }
-    auto lowered = lower_through_core(program, build, *fn.decl,
-                                      fn.owner_module, fn.hir_name);
+    auto lowered = lower_function(program, fn);
     if (!lowered.has_value()) {
-      skipped.emplace(key, lowered.error());
+      skipped.emplace(key, std::move(lowered.error().message));
       continue;
     }
     auto &function = **lowered;
     function.name = fn.hir_name;
     result.functions.emplace(key, fn.decl);
-    result.fingerprints.emplace(fn.decl, hir_fingerprint(function));
-    result.names.emplace(fn.decl, lowered_name{.module = fn.owner_module,
-                                               .name = fn.hir_name});
     enqueue_calls(*function.body, fn.owner_module);
     if (!by_module.contains(fn.owner_module)) {
       module_order.push_back(fn.owner_module);
@@ -400,8 +263,13 @@ assemble(semantic::comptime_program &program, const std::string &entry_module,
   if (global_failure.has_value()) {
     return unsupported(*global_failure);
   }
-  if (build.mode.verify_core) {
-    if (auto broken = verify_core(build, core::view_facts_of(program))) {
+  if (mode.verify_core) {
+    auto used = std::unordered_set<std::string>{};
+    for (const auto &[key, decl] : result.functions) {
+      used.insert(key);
+    }
+    used.insert(key_of(entry_module, entry_name));
+    if (auto broken = verify_core(program, used, expression)) {
       return unsupported(std::move(*broken));
     }
   }
@@ -426,8 +294,7 @@ assemble(semantic::comptime_program &program, const std::string &entry_module,
   // The same storage form the driver runs (spec/value-semantics.md): values
   // are inline bytes, and the compiler runs the bytecode built from it.
   auto storage =
-      hir::prepare_storage_program(module_pointers,
-                                    core::facts_of(program));
+      hir::prepare_storage_program(module_pointers, program.facts());
   if (!storage.has_value()) {
     auto message = storage.error();
     for (const auto &[name, why] : skipped) {
@@ -466,99 +333,63 @@ assemble(semantic::comptime_program &program, const std::string &entry_module,
 
 auto compile_program(semantic::comptime_program &program,
                      const semantic::comptime_function &entry,
-                     const comptime_lowering &mode, lookup_memo *memo)
+                     const comptime_lowering &mode)
     -> std::expected<compiled_program, semantic::comptime_failure> {
   if (entry.decl == nullptr) {
     return unsupported("the called function has no declaration");
   }
-  if (auto ready = program.prepare(*entry.decl); !ready.has_value()) {
-    return unsupported(std::format("`{}` cannot run on the VM: {}",
-                                   entry.hir_name, ready.error()));
-  }
-  auto build = core_build{.mode = mode,
-                          .lookup = make_lookup(program, memo),
-                          .modules = {},
-                          .intrinsics = {}};
-  auto lowered = lower_through_core(program, build, *entry.decl,
-                                    entry.owner_module, entry.hir_name);
+  program.refresh_shapes();
+  auto lowered = lower_function(program, entry);
   if (!lowered.has_value()) {
-    return unsupported(std::format("`{}` cannot be lowered: {}",
-                                   entry.hir_name, lowered.error()));
+    return unsupported(
+        lowered.error().not_ready
+            ? std::format("`{}` cannot run on the VM: {}", entry.hir_name,
+                          lowered.error().message)
+            : std::format("`{}` cannot be lowered: {}", entry.hir_name,
+                          lowered.error().message));
   }
   return assemble(program, entry.owner_module, entry.hir_name, entry.decl,
-                  std::move(*lowered), build);
+                  std::move(*lowered), mode);
 }
 
 auto compile_expression(semantic::comptime_program &program,
                         const semantic::comptime_expression &expr,
-                        const comptime_lowering &mode, lookup_memo *memo)
+                        const comptime_lowering &mode)
     -> std::expected<compiled_program, semantic::comptime_failure> {
   if (expr.expr == nullptr) {
     return unsupported("there is no expression");
   }
-  if (auto ready = program.prepare_expression(*expr.expr); !ready.has_value()) {
-    return unsupported(
-        std::format("the expression cannot run on the VM: {}", ready.error()));
-  }
-  auto build = core_build{.mode = mode,
-                          .lookup = make_lookup(program, memo),
-                          .modules = {},
-                          .intrinsics = {}};
-  auto captures = std::vector<core::expression_capture>{};
-  captures.reserve(expr.captures.size());
-  for (const auto &[name, type] : expr.captures) {
-    captures.push_back(core::expression_capture{.name = name, .type = type});
-  }
+  program.refresh_shapes();
   const auto name = std::string(k_expression_function);
   const auto key = key_of(expr.owner_module, name);
-  auto built = core::adapt_expression(*expr.expr, captures, name,
-                                      expr.owner_module, program,
-                                      build.lookup);
+  auto built = program.emit_expression(expr, name);
   if (!built.has_value()) {
-    log_core("fail", "expression", key,
-             std::format("{}\t{}\t{}", built.error().construct,
-                         built.error().detail, built.error().span.start));
+    if (built.error().not_ready) {
+      return unsupported(std::format("the expression cannot run on the VM: {}",
+                                     built.error().message));
+    }
+    log_core("fail", "expression", key, built.error().log);
     return unsupported(std::format("the expression cannot be lowered: {}",
-                                   describe(built.error())));
+                                   built.error().message));
   }
-  auto lowered = hir::lower_core_comptime_function(
-      **built, expr.owner_module, core::view_facts_of(program));
+  auto lowered = hir::lower_core_comptime_function(**built, expr.owner_module,
+                                                   program.facts());
   if (!lowered.has_value()) {
     log_core("fail", "expression", key, "lowering: " + lowered.error().kind);
     return unsupported(std::format("the expression cannot be lowered: {}",
                                    describe(lowered.error())));
   }
   log_core("ok", "expression", key);
-  if (mode.verify_core) {
-    build.module_named(expr.owner_module).functions.push_back(
-        std::move(*built));
-  }
+  // The expression's function is not kept by the checker, so it is verified
+  // from here.
+  auto expression = core::module{.name = expr.owner_module,
+                                 .file_id = std::nullopt,
+                                 .functions = {},
+                                 .statics = {},
+                                 .intrinsics = {}};
+  expression.functions.push_back(std::move(*built));
   return assemble(program, expr.owner_module, name, nullptr,
-                  std::move(*lowered), build);
-}
-
-auto lower_again(const ast::func_decl &decl, const lowered_name &name,
-                           const core::checked_program &checked,
-                           const lookup_memo &memo)
-    -> std::expected<hir::ptr<hir::hir_function>, std::string> {
-  const auto lookup = core::function_lookup(
-      [&memo](std::string_view module,
-              std::string_view bare) -> const ast::func_decl * {
-        const auto found = memo.find(key_of(module, bare));
-        return found == memo.end() ? nullptr : found->second;
-      });
-  auto built = core::adapt_function(decl, name.name, name.module, checked,
-                                    lookup, k_adapt_compile_time);
-  if (!built.has_value()) {
-    return std::unexpected(describe(built.error()));
-  }
-  auto lowered =
-      hir::lower_core_comptime_function(**built, name.module,
-                                        checked.facts());
-  if (!lowered.has_value()) {
-    return std::unexpected(describe(lowered.error()));
-  }
-  return std::move(*lowered);
+                  std::move(*lowered), mode, &expression);
 }
 
 } // namespace cinder::comptime_vm

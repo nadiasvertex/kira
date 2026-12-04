@@ -17,7 +17,7 @@
 #include "src/testing/stdlib_fixtures.h"
 #include "src/testing/test_assert.h"
 
-// Shape tests for `core::adapt_program`, one per mapping rule of the adapter
+// Shape tests for the core the checker emits, one per mapping rule of the emitter
 // brief: each builds a small program with the stdlib prelude, adapts it, and
 // checks the core function the rule produces. The whole user module must
 // also pass the core verifier.
@@ -281,7 +281,6 @@ struct session {
   std::vector<bool> file_has_errors;
   cinder::comptime_vm::vm_backend comptime;
   core::checked_program checked;
-  core::adapted_program adapted;
   std::string user_module;
 };
 
@@ -312,10 +311,9 @@ auto build_session(session &s) -> void {
   if (s.diag.error_count() != 0) {
     std::cerr << cinder::diagnostic_renderer(s.sources, false)
                      .render_all(s.diag);
-    fail("expected the adapter test program to check cleanly");
+    fail("expected the emitter test program to check cleanly");
   }
-  s.adapted = core::adapt_program(s.inputs, s.file_has_errors, s.checked);
-  for (const auto &m : s.adapted.modules) {
+  for (const auto &m : s.checked.core().modules) {
     for (const auto &f : m->functions) {
       if (f->name == "add") {
         s.user_module = m->name;
@@ -327,7 +325,7 @@ auto build_session(session &s) -> void {
 
 auto function_named(const session &s, std::string_view name)
     -> const core::function & {
-  for (const auto &m : s.adapted.modules) {
+  for (const auto &m : s.checked.core().modules) {
     if (m->name != s.user_module) {
       continue;
     }
@@ -337,7 +335,7 @@ auto function_named(const session &s, std::string_view name)
       }
     }
   }
-  for (const auto &gap : s.adapted.gaps) {
+  for (const auto &gap : s.checked.core().gaps) {
     if (gap.module == s.user_module && gap.function == name) {
       fail(std::format("`{}` was not built: {}: {}", name, gap.construct,
                        gap.detail));
@@ -1120,7 +1118,7 @@ auto test_generic_template(const session &s) -> void {
              read.from.path[0].name == "left",
          "left_of: `p.left` on `pair[T]` is a `field` step");
   const auto *instance = static_cast<const core::function *>(nullptr);
-  for (const auto &m : s.adapted.modules) {
+  for (const auto &m : s.checked.core().modules) {
     for (const auto &f : m->functions) {
       if (f->name.starts_with("left_of$")) {
         instance = f.get();
@@ -1150,7 +1148,7 @@ auto test_generic_template(const session &s) -> void {
 
 auto test_derived_impl(const session &s) -> void {
   auto derived = std::size_t{0};
-  for (const auto &m : s.adapted.modules) {
+  for (const auto &m : s.checked.core().modules) {
     if (m->name != s.user_module) {
       continue;
     }
@@ -1171,7 +1169,7 @@ auto test_derived_impl(const session &s) -> void {
 }
 
 auto test_intrinsic_decl(const session &s) -> void {
-  for (const auto &m : s.adapted.modules) {
+  for (const auto &m : s.checked.core().modules) {
     if (m->name != s.user_module) {
       continue;
     }
@@ -1190,7 +1188,7 @@ auto test_intrinsic_decl(const session &s) -> void {
 
 auto test_verifier_accepts(const session &s) -> void {
   auto program = std::vector<const core::module *>{};
-  for (const auto &m : s.adapted.modules) {
+  for (const auto &m : s.checked.core().modules) {
     if (m->name == s.user_module) {
       program.push_back(m.get());
     }

@@ -10,7 +10,7 @@ namespace cinder::semantic {
 /// pipeline, including name resolution and type checking).
 auto validate_semantics(const std::vector<parsed_module> &inputs,
                         diagnostic_bag &diag,
-                        std::vector<bool> &file_has_errors) -> checked_types {
+                        std::vector<bool> &file_has_errors) -> checker_output {
   return validate_semantics(inputs, diag, file_has_errors, semantic_options{});
 }
 
@@ -25,7 +25,7 @@ auto validate_semantics(const std::vector<parsed_module> &inputs,
 auto validate_semantics(const std::vector<parsed_module> &inputs,
                         diagnostic_bag &diag,
                         std::vector<bool> &file_has_errors,
-                        const semantic_options &options) -> checked_types {
+                        const semantic_options &options) -> checker_output {
   const auto session_index = build_module_session_index(inputs);
   const auto semantic_index = build_semantic_resolution_index(inputs);
 
@@ -40,9 +40,9 @@ auto validate_semantics(const std::vector<parsed_module> &inputs,
 
   if (options.check_names_and_types) {
     return check_program(inputs, session_index, semantic_index, diag,
-                         file_has_errors, options.comptime);
+                         file_has_errors, options);
   }
-  return checked_types{};
+  return checker_output{};
 }
 
 } // namespace cinder::semantic

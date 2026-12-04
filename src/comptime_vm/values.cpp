@@ -76,7 +76,7 @@ public:
   /// null for a converter that only reads.
   converter(semantic::comptime_program &program, const handle_table &handles,
             handle_table *added, runtime::value_layouts *layouts = nullptr)
-      : types_(core::view_facts_of(program).types()), handles_(handles),
+      : types_(program.facts().types()), handles_(handles),
         added_(added), layouts_(layouts) {}
 
   // ------------------------------------------------------------------

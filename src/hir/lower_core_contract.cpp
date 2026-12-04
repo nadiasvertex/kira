@@ -68,7 +68,7 @@ auto core_lowerer::exit_block(const core::node *node) -> const core::block * {
 
 auto core_lowerer::contract_into(const core::contract_check &source,
                                  ptr_vec<hir_node> &out) -> core_result<void> {
-  // Without contract checks the adapter leaves out every check and the
+  // Without contract checks the emitter leaves out every check and the
   // bindings they read (`core::adapt_options`); one left here was built for
   // the other setting.
   if (!options_.contract_checks) {

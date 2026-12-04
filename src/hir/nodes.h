@@ -1148,8 +1148,8 @@ struct hir_function : hir_item {
   std::string name;
   std::vector<hir_param> params;
   /// The function owns the value its first parameter, `self: &T`, refers to
-  /// (`semantic::ownership_results::consuming_receivers`). The storage form
-  /// takes that parameter as a `T` passed by address, and reads `*self` as it.
+  /// (`core::receiver_mode::consuming`). The storage form takes that
+  /// parameter as a `T` passed by address, and reads `*self` as it.
   bool owns_receiver = false;
   type_id return_type = k_unknown_type;
   ptr<hir_block> body;
