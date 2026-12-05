@@ -364,7 +364,7 @@ auto body_builder::await_of(const ast::await_expr &awaited)
   }
   CORE_TRY(type, type_of(awaited));
   CORE_TRY(task_type, type_of(*awaited.operand));
-  CORE_TRY(task, value_as(*awaited.operand, strip_refs(task_type)));
+  CORE_TRY(task, operand_value(*awaited.operand, strip_refs(task_type)));
   auto made = make_node<await_expr>(awaited.span, type);
   made->task = std::move(task);
   return ptr<expr>(std::move(made));
@@ -967,7 +967,7 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
       add_deref(p);
     }
     CORE_TRY(key_type, type_of(*index.index));
-    CORE_TRY(subscript, value_as(*index.index, strip_refs(key_type)));
+    CORE_TRY(subscript, operand_value(*index.index, strip_refs(key_type)));
     auto step = make_step(projection::step::element, type);
     step.subscript = std::move(subscript);
     step.in_bounds = src_.proven_in_bounds.contains(&index);
@@ -985,69 +985,147 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
 //  Values
 // ==========================================================================
 
-auto body_builder::coerce(ptr<expr> value, type_id need)
-    -> result<ptr<expr>> {
+auto body_builder::conversion_at(const ast::node &site) const
+    -> std::optional<semantic::conversion> {
+  return src_.settled(src_.conversions, &site);
+}
+
+auto body_builder::convert(ptr<expr> value, type_id need,
+                           const ast::node &site) -> result<ptr<expr>> {
   if (value == nullptr || value->type == need || need == k_unknown_type) {
     return value;
   }
+  const auto record = conversion_at(site);
+  if (!record.has_value()) {
+    return fail("missing record: conversions",
+                std::format("`{}` used as `{}` with no recorded conversion",
+                            src_.types.display(value->type),
+                            src_.types.display(need)),
+                value->span);
+  }
+  return apply_conversion(std::move(value), need, record->kind);
+}
+
+auto body_builder::apply_conversion(ptr<expr> value, type_id need,
+                                    semantic::conversion_kind kind)
+    -> result<ptr<expr>> {
+  using semantic::conversion_kind;
   const auto have = value->type;
   const auto span = value->span;
-  if (src_.types.is_str(strip_refs(need)) &&
-      src_.types.is_owned_string(strip_refs(have))) {
-    CORE_TRY(lent, lent_str_place(place_from_value(std::move(value)), need, span));
-    return coerce(use_of(std::move(lent), span), need);
-  }
   const auto &need_entry = src_.types.entry(need);
-  const auto &have_entry = src_.types.entry(have);
-  if (need_entry.kind == type_kind::ref_kind) {
-    const auto inner = need_entry.result;
-    const auto is_mut = need_entry.is_mut;
-    if (have == inner) {
-      auto lent = make_node<borrow>(span, need);
-      lent->of = place_from_value(std::move(value));
-      lent->is_mut = is_mut;
-      lent->inserted = true;
-      return lent;
+  // A reference to `value`'s type, lent from its place.
+  const auto lend = [&](ptr<expr> from) -> ptr<expr> {
+    auto lent = make_node<borrow>(span, need);
+    lent->of = place_from_value(std::move(from));
+    lent->is_mut = need_entry.is_mut;
+    lent->inserted = true;
+    return lent;
+  };
+  auto out = ptr<expr>{};
+  switch (kind) {
+  case conversion_kind::none:
+    out = std::move(value);
+    break;
+  case conversion_kind::never:
+    if (src_.types.entry(have).name != "never") {
+      break;
     }
-    if (have_entry.kind == type_kind::ref_kind && have_entry.is_mut &&
-        !is_mut && have_entry.result == inner) {
+    return value;
+  case conversion_kind::lend_str: {
+    CORE_TRY(lent,
+             lent_str_place(place_from_value(std::move(value)), need, span));
+    out = use_of(std::move(lent), span);
+    if (out->type != need && need_entry.kind == type_kind::ref_kind &&
+        need_entry.result == out->type) {
+      out = lend(std::move(out));
+    }
+    break;
+  }
+  case conversion_kind::borrow:
+    if (need_entry.kind == type_kind::ref_kind && need_entry.result == have) {
+      out = lend(std::move(value));
+    }
+    break;
+  case conversion_kind::weaken_ref: {
+    const auto &have_entry = src_.types.entry(have);
+    if (need_entry.kind == type_kind::ref_kind &&
+        have_entry.kind == type_kind::ref_kind &&
+        have_entry.result == need_entry.result) {
       auto lent = make_node<borrow>(span, need);
       lent->of = place_from_value(std::move(value));
       add_deref(lent->of);
       lent->inserted = true;
-      return lent;
+      out = std::move(lent);
     }
+    break;
   }
-  if (have_entry.kind == type_kind::ref_kind && strip_refs(have) == need) {
+  case conversion_kind::read_through: {
     auto p = place_from_value(std::move(value));
     while (p.type() != need && is_ref(p.type())) {
       add_deref(p);
     }
-    return use_of(std::move(p), span);
+    out = use_of(std::move(p), span);
+    break;
   }
-  // `*mut T` where `*T` is expected: a pointer-to-pointer cast (E3).
-  if (have_entry.kind == type_kind::ptr_kind &&
-      need_entry.kind == type_kind::ptr_kind && have_entry.is_mut &&
-      !need_entry.is_mut && have_entry.result == need_entry.result) {
+  case conversion_kind::weaken_ptr: {
     auto made = make_node<cast>(span, need);
     made->operand = std::move(value);
-    return ptr<expr>(std::move(made));
+    out = std::move(made);
+    break;
   }
-  // `never` fits anywhere; so does a value whose type has not settled, which
-  // `settle` reports where it is used.
-  if (have_entry.kind == type_kind::builtin_kind && have_entry.name == "never") {
+  case conversion_kind::pending:
+    return fail("missing record: conversions",
+                std::format("the conversion of `{}` to `{}` was never decided",
+                            src_.types.display(have), src_.types.display(need)),
+                span);
+  }
+  if (out == nullptr || out->type != need) {
+    return fail("implicit conversion",
+                std::format("`{}` used as `{}` by {}", src_.types.display(have),
+                            src_.types.display(need),
+                            semantic::conversion_name(kind)),
+                span);
+  }
+  return out;
+}
+
+auto body_builder::exactly(ptr<expr> value, type_id need)
+    -> result<ptr<expr>> {
+  if (value == nullptr || value->type == need || need == k_unknown_type) {
     return value;
   }
   return fail("implicit conversion",
-              std::format("`{}` used as `{}`", src_.types.display(have),
+              std::format("`{}` used as `{}` where the checker decided no "
+                          "conversion",
+                          src_.types.display(value->type),
                           src_.types.display(need)),
-              span);
+              value->span);
+}
+
+auto body_builder::text_piece(ptr<expr> value, type_id need)
+    -> result<ptr<expr>> {
+  if (value == nullptr || value->type == need ||
+      !src_.types.is_str(need) || !src_.types.is_owned_string(value->type)) {
+    return exactly(std::move(value), need);
+  }
+  return apply_conversion(std::move(value), need,
+                          semantic::conversion_kind::lend_str);
 }
 
 auto body_builder::value_as(const ast::expr &source, type_id need)
     -> result<ptr<expr>> {
   CORE_TRY(value, value_of(source));
-  return coerce(std::move(value), need);
+  return convert(std::move(value), need, source);
+}
+
+auto body_builder::operand_value(const ast::expr &source, type_id need)
+    -> result<ptr<expr>> {
+  CORE_TRY(value, value_of(source));
+  if (value->type == need || strip_refs(value->type) != need) {
+    return convert(std::move(value), need, source);
+  }
+  return apply_conversion(std::move(value), need,
+                          semantic::conversion_kind::read_through);
 }
 
 auto body_builder::bool_literal(bool value, source_span span) -> ptr<expr> {
@@ -1410,7 +1488,7 @@ auto body_builder::binary_of(const ast::binary_expr &bin) -> result<ptr<expr>> {
   made->binary = bin.op;
   for (const auto *operand : {bin.lhs.get(), bin.rhs.get()}) {
     CORE_TRY(operand_type, type_of(*operand));
-    CORE_TRY(value, value_as(*operand, strip_refs(operand_type)));
+    CORE_TRY(value, operand_value(*operand, strip_refs(operand_type)));
     made->operands.push_back(std::move(value));
   }
   return ptr<expr>(std::move(made));
@@ -1442,9 +1520,9 @@ auto body_builder::unary_of(const ast::unary_expr &un) -> result<ptr<expr>> {
               un.span, src_.types.ref_to(called->type, true));
           lent->of = temporary(std::move(called));
           lent->is_mut = true;
-          return coerce(ptr<expr>(std::move(lent)), type);
+          return exactly(ptr<expr>(std::move(lent)), type);
         }
-        return coerce(std::move(called), type);
+        return exactly(std::move(called), type);
       }
     }
     if (src_.types.entry(type).kind == type_kind::ptr_kind) {
@@ -1452,11 +1530,19 @@ auto body_builder::unary_of(const ast::unary_expr &un) -> result<ptr<expr>> {
     }
     CORE_TRY(p, place_of(*un.operand, is_mut ? place_access::mutate
                                                : place_access::read));
+    // `&r` of a reference `r: &T` is a `&T` (the checker collapses the
+    // layers), so it lends what `r` refers to: a reborrow `&*r`.
+    const auto &made_entry = src_.types.entry(type);
+    if (made_entry.kind == type_kind::ref_kind) {
+      while (p.type() != made_entry.result && is_ref(p.type())) {
+        add_deref(p);
+      }
+    }
     auto lent = make_node<borrow>(un.span,
                                   src_.types.ref_to(p.type(), is_mut));
     lent->of = std::move(p);
     lent->is_mut = is_mut;
-    return coerce(ptr<expr>(std::move(lent)), type);
+    return exactly(ptr<expr>(std::move(lent)), type);
   }
   case ast::unary_op::deref: {
     CORE_TRY(p, place_of(un));
@@ -1470,7 +1556,7 @@ auto body_builder::unary_of(const ast::unary_expr &un) -> result<ptr<expr>> {
                   "instance",
                   un.span);
     }
-    CORE_TRY(value, value_as(*un.operand, strip_refs(operand_type)));
+    CORE_TRY(value, operand_value(*un.operand, strip_refs(operand_type)));
     auto made = make_node<primitive>(un.span, type);
     made->unary = un.op;
     made->operands.push_back(std::move(value));
@@ -1506,7 +1592,7 @@ auto body_builder::element_address(const ast::unary_expr &un, type_id type)
   }
   CORE_TRY(base, value_as(*index.object, pointer));
   CORE_TRY(key_type, type_of(*index.index));
-  CORE_TRY(subscript, value_as(*index.index, strip_refs(key_type)));
+  CORE_TRY(subscript, operand_value(*index.index, strip_refs(key_type)));
   auto args = ptr_vec<expr>{};
   args.push_back(std::move(base));
   args.push_back(std::move(subscript));
@@ -1522,10 +1608,10 @@ auto body_builder::range_bounds(const ast::binary_expr &range,
                         range.span);
   }
   CORE_TRY(start_type, type_of(*range.lhs));
-  CORE_TRY(start, value_as(*range.lhs, strip_refs(start_type)));
+  CORE_TRY(start, operand_value(*range.lhs, strip_refs(start_type)));
   CORE_TRY(end_type, type_of(*range.rhs));
   const auto bound = strip_refs(end_type);
-  CORE_TRY(end, value_as(*range.rhs, bound));
+  CORE_TRY(end, operand_value(*range.rhs, bound));
   // `a..=b` is the exclusive `a..(b + 1)`, as lowering stores it, so the
   // two bounds mean one thing wherever they are read.
   if (exclusive_end && range.op == ast::binary_op::range_inclusive) {
@@ -1561,7 +1647,7 @@ auto body_builder::range_value(const ast::binary_expr &range, type_id type)
                               src_.types.display(type), names[i]),
                   range.span);
     }
-    CORE_TRY(value, coerce(std::move(values[i]), field->type));
+    CORE_TRY(value, exactly(std::move(values[i]), field->type));
     made->field_names.emplace_back(names[i]);
     made->field_indices.push_back(
         static_cast<size_t>(std::distance(fields.begin(), field)));
@@ -1676,7 +1762,7 @@ auto body_builder::array_of(const ast::array_expr &array) -> result<ptr<expr>> {
                   "the conversion does not take one parameter", array.span);
     }
     auto args = ptr_vec<expr>{};
-    CORE_TRY(converted, coerce(std::move(inner), params[0]));
+    CORE_TRY(converted, exactly(std::move(inner), params[0]));
     args.push_back(std::move(converted));
     return direct_call(std::move(target), std::move(args), array.span);
   }
@@ -1726,7 +1812,21 @@ auto body_builder::struct_of(const ast::struct_expr &literal)
       p.root.symbol = local->symbol;
       p.root.name = init.name;
       p.root.type = local->type;
-      CORE_TRY(element, coerce(use_of(std::move(p), init.span), field->type));
+      auto element = use_of(std::move(p), init.span);
+      if (element->type != field->type) {
+        const auto record = src_.settled(src_.shorthand_conversions, &init);
+        if (!record.has_value()) {
+          return fail("missing record: shorthand_conversions",
+                      std::format("`{}` used as `{}` with no recorded "
+                                  "conversion",
+                                  src_.types.display(element->type),
+                                  src_.types.display(field->type)),
+                      init.span);
+        }
+        CORE_TRY(converted, apply_conversion(std::move(element), field->type,
+                                             record->kind));
+        element = std::move(converted);
+      }
       made->elements.push_back(std::move(element));
     }
     made->field_names.push_back(init.name);
@@ -1874,7 +1974,7 @@ auto body_builder::value_of_node(const ast::expr &source)
             !src_.is_copy(type))) {
         CORE_TRY(called, dispatch_call((*found), *index.object,
                                        {index.index.get()}, source.span));
-        return coerce(std::move(called), type);
+        return exactly(std::move(called), type);
       }
     }
     CORE_TRY(p, place_of(source));
@@ -1923,7 +2023,8 @@ auto body_builder::value_of_node(const ast::expr &source)
                               src_.types.display(type)),
                   source.span);
     }
-    CORE_TRY(operand, value_as(*cast_ast.operand, strip_refs(operand_type)));
+    CORE_TRY(operand,
+             operand_value(*cast_ast.operand, strip_refs(operand_type)));
     auto made = make_node<cast>(source.span, type);
     made->operand = std::move(operand);
     return ptr<core::expr>(std::move(made));
@@ -2196,11 +2297,11 @@ auto body_builder::lent_str_place(place p, type_id want, source_span span)
 }
 
 auto body_builder::argument(const ast::expr &arg, type_id param,
-                            std::optional<semantic::param_passing> passing)
-    -> result<ptr<expr>> {
+                            std::optional<semantic::param_passing> passing,
+                            argument_origin origin) -> result<ptr<expr>> {
   // An inserted borrow of the argument's place is the one node made from
   // it; anything else came from `value_of`, which named it already.
-  auto made = argument_of(arg, param, passing);
+  auto made = argument_of(arg, param, passing, origin);
   if (made.has_value() && (*made)->key == node_key::none &&
       (*made)->kind == node_kind::borrow &&
       static_cast<const borrow &>(**made).inserted) {
@@ -2210,8 +2311,35 @@ auto body_builder::argument(const ast::expr &arg, type_id param,
 }
 
 auto body_builder::argument_of(const ast::expr &arg, type_id param,
-                               std::optional<semantic::param_passing> passing)
-    -> result<ptr<expr>> {
+                               std::optional<semantic::param_passing> passing,
+                               argument_origin origin) -> result<ptr<expr>> {
+  // The conversion from `have`: the checker's record, or for a dispatch
+  // operand the one its two types call for.
+  const auto decided =
+      [&](type_id have) -> std::optional<semantic::conversion_kind> {
+    if (const auto record = conversion_at(arg)) {
+      return record->kind;
+    }
+    if (origin == argument_origin::dispatch_operand) {
+      return semantic::classify_conversion(src_.types, param, have);
+    }
+    return std::nullopt;
+  };
+  const auto value_argument = [&]() -> result<ptr<expr>> {
+    CORE_TRY(value, value_of(arg));
+    if (value->type == param) {
+      return value;
+    }
+    const auto kind = decided(value->type);
+    if (!kind.has_value()) {
+      return fail("missing record: conversions",
+                  std::format("`{}` passed as `{}` with no recorded conversion",
+                              src_.types.display(value->type),
+                              src_.types.display(param)),
+                  arg.span);
+    }
+    return apply_conversion(std::move(value), param, *kind);
+  };
   const auto &param_entry = src_.types.entry(param);
   const auto mode =
       passing.value_or(param_entry.kind != type_kind::ref_kind
@@ -2219,7 +2347,7 @@ auto body_builder::argument_of(const ast::expr &arg, type_id param,
                        : param_entry.is_mut ? semantic::param_passing::mut_ref
                                             : semantic::param_passing::shared_ref);
   if (mode == semantic::param_passing::by_value) {
-    return value_as(arg, param);
+    return value_argument();
   }
   // A written `&e` / `&mut e`, or an argument already a reference, is passed
   // as it is (a shared reference is copied; `&mut` to `&` reborrows).
@@ -2227,18 +2355,45 @@ auto body_builder::argument_of(const ast::expr &arg, type_id param,
   if (bare != nullptr && bare->kind == ast::node_kind::unary_expr) {
     const auto op = ast::cast<const ast::unary_expr>(*bare).op;
     if (op == ast::unary_op::addr_of || op == ast::unary_op::addr_of_mut) {
-      return value_as(arg, param);
+      return value_argument();
     }
   }
   CORE_TRY(p, place_of(arg, mode == semantic::param_passing::mut_ref
                                 ? place_access::mutate
                                 : place_access::read));
-  CORE_TRY(lent, lent_str_place(std::move(p), param, arg.span));
-  p = std::move(lent);
-  if (is_ref(p.type()) && mode == semantic::param_passing::shared_ref) {
-    return coerce(use_of(std::move(p), arg.span), param);
+  // The checker recorded how the argument becomes the parameter: a place
+  // lent to it (a borrow, or a reborrow of what a reference refers to), a
+  // `string` lent as its `str` first, or a shared reference passed on.
+  const auto record =
+      p.type() == param ? semantic::conversion_kind::none : decided(p.type());
+  if (!record.has_value()) {
+    return fail("missing record: conversions",
+                std::format("`{}` passed as `{}` with no recorded conversion",
+                            src_.types.display(p.type()),
+                            src_.types.display(param)),
+                arg.span);
   }
-  return receiver_argument(std::move(p), param, arg.span);
+  const auto kind = *record;
+  if (kind == semantic::conversion_kind::lend_str) {
+    CORE_TRY(lent, lent_str_place(std::move(p), param, arg.span));
+    p = std::move(lent);
+  }
+  if (is_ref(p.type()) && mode == semantic::param_passing::shared_ref) {
+    if (p.type() == param) {
+      return use_of(std::move(p), arg.span);
+    }
+    return apply_conversion(use_of(std::move(p), arg.span), param, kind);
+  }
+  auto made = receiver_argument(std::move(p), param, arg.span);
+  if (made->type != param) {
+    return fail("implicit conversion",
+                std::format("`{}` passed as `{}` by {}",
+                            src_.types.display(made->type),
+                            src_.types.display(param),
+                            semantic::conversion_name(kind)),
+                arg.span);
+  }
+  return made;
 }
 
 auto body_builder::dispatch_call(const semantic::resolved_callee &resolved,
@@ -2254,10 +2409,12 @@ auto body_builder::dispatch_call(const semantic::resolved_callee &resolved,
                 span);
   }
   auto args = ptr_vec<expr>{};
-  CORE_TRY(first, argument(receiver, params[0], std::nullopt));
+  CORE_TRY(first, argument(receiver, params[0], std::nullopt,
+                           argument_origin::dispatch_operand));
   args.push_back(std::move(first));
   for (std::size_t i = 0; i < rest.size(); ++i) {
-    CORE_TRY(next, argument(*rest[i], params[i + 1], std::nullopt));
+    CORE_TRY(next, argument(*rest[i], params[i + 1], std::nullopt,
+                            argument_origin::dispatch_operand));
     args.push_back(std::move(next));
   }
   return direct_call(std::move(target), std::move(args), span);
@@ -2452,8 +2609,9 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
         (result_entry.kind == type_kind::builtin_kind &&
          result_entry.name == "str");
     if (shared_view && pointer.kind == type_kind::ptr_kind && pointer.is_mut) {
-      CORE_TRY(shared, coerce(std::move(args[0]),
-                              src_.types.ptr_to(pointer.result, false)));
+      CORE_TRY(shared, convert(std::move(args[0]),
+                               src_.types.ptr_to(pointer.result, false),
+                               *call.args[0].value));
       args[0] = std::move(shared);
     }
     return intrinsic_call("slice_from_raw_parts", type, std::move(args), {},
@@ -2525,7 +2683,7 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
         !src_.node_types.contains(call.callee.get())) {
       const auto &operand_ast = *call.args.front().value;
       CORE_TRY(operand_type, type_of(operand_ast));
-      CORE_TRY(operand, value_as(operand_ast, strip_refs(operand_type)));
+      CORE_TRY(operand, operand_value(operand_ast, strip_refs(operand_type)));
       auto made = make_node<cast>(call.span, type);
       made->operand = std::move(operand);
       return ptr<expr>(std::move(made));

@@ -96,4 +96,12 @@ auto emit_source::settle_in_place(semantic::implicit_signature &signature)
   signature.result = settle(signature.result);
 }
 
+auto emit_source::settle_in_place(semantic::conversion &record) const -> void {
+  record.need = settle(record.need);
+  record.have = settle(record.have);
+  if (record.kind == semantic::conversion_kind::pending) {
+    record.kind = semantic::classify_conversion(types, record.need, record.have);
+  }
+}
+
 } // namespace cinder::core

@@ -66,7 +66,7 @@ auto body_builder::fmt_call(std::string_view name, ptr_vec<expr> args,
                 span);
   }
   for (std::size_t i = 0; i < args.size(); ++i) {
-    CORE_TRY(fitted, coerce(std::move(args[i]), params[i]));
+    CORE_TRY(fitted, text_piece(std::move(args[i]), params[i]));
     args[i] = std::move(fitted);
   }
   return direct_call(std::move(target), std::move(args), span);
@@ -153,7 +153,7 @@ auto body_builder::format_spec_of(const ast::interp_segment &seg,
                   std::format("`format_spec` has no field `{}`", names[i]),
                   span);
     }
-    CORE_TRY(value, coerce(std::move(values[i]), field->type));
+    CORE_TRY(value, exactly(std::move(values[i]), field->type));
     made->field_names.push_back(names[i]);
     made->field_indices.push_back(
         static_cast<std::size_t>(field - fields.begin()));
@@ -355,8 +355,8 @@ auto body_builder::interpolation_of(const ast::interpolated_string_expr &node)
   }
   auto folded = std::move(pieces.front());
   for (std::size_t i = 1; i < pieces.size(); ++i) {
-    CORE_TRY(left, coerce(std::move(folded), str));
-    CORE_TRY(right, coerce(std::move(pieces[i]), str));
+    CORE_TRY(left, text_piece(std::move(folded), str));
+    CORE_TRY(right, text_piece(std::move(pieces[i]), str));
     auto args = ptr_vec<expr>{};
     args.push_back(std::move(left));
     args.push_back(std::move(right));

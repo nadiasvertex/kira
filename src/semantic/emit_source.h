@@ -152,6 +152,12 @@ struct emit_source {
   const std::unordered_map<std::string, std::string> &static_global_owners;
   const std::unordered_set<const ast::index_expr *> &proven_in_bounds;
   const std::unordered_set<const ast::contract_clause *> &elided_contracts;
+  /// The conversion the checker applied at each value boundary.
+  const std::unordered_map<const ast::node *, semantic::conversion>
+      &conversions;
+  /// The same for each shorthand struct field (`{x}`).
+  const std::unordered_map<const ast::struct_field_init *, semantic::conversion>
+      &shorthand_conversions;
 
   // What the ownership check reads, and the emitter with it.
   const std::unordered_map<const ast::lambda_expr *,
@@ -212,6 +218,8 @@ struct emit_source {
       const -> void;
   auto settle_in_place(semantic::static_global_def &def) const -> void;
   auto settle_in_place(semantic::implicit_signature &signature) const -> void;
+  /// Settles both types, and decides a `pending` conversion from them.
+  auto settle_in_place(semantic::conversion &record) const -> void;
   /// A record that holds no type the emitter reads.
   template <typename Record> auto settle_in_place(Record &) const -> void {}
 

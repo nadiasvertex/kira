@@ -66,6 +66,8 @@ auto checker::template_records() -> template_record_tables {
       .proven_in_bounds = session_.proven_in_bounds_,
       .elided_contracts = session_.elided_contracts_,
       .spliced_fragments = session_.spliced_fragments_,
+      .conversions = session_.conversions_,
+      .shorthand_conversions = session_.shorthand_conversions_,
   };
 }
 
@@ -878,7 +880,7 @@ auto checker::check_args_against_solution(
     if (expected == declared || open_foreign_params(expected) != expected ||
         session_.types_.is_unknown(found) || found == k_error_type ||
         !session_.types_.compatible(open_foreign_params(declared), found) ||
-        agrees(expected, found)) {
+        accept(found, expected, argument)) {
       continue;
     }
     mismatches.push_back(mismatch{.argument = argument,
@@ -1595,7 +1597,8 @@ auto checker::check_variant_construction(const ast::call_expr &call,
     }
     const auto found = infer_expr(*call.args[i].value, expected);
     type_mismatch(call.args[i].value->span, expected, found,
-                  "for this constructor value");
+                  "for this constructor value", nullptr,
+                  call.args[i].value.get());
     inferred_args.push_back(found);
   }
 

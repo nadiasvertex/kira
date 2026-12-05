@@ -1,0 +1,31 @@
+module codegen_stress.primitive_operands_read_through
+
+# expect: 25
+
+# A primitive operation reads its operand through a reference: negation, a
+# cast, the bounds of a `for` range, and the start of a slice range. The
+# checker types each operand by its referent, and the emitter reads it
+# through (`operand_value`).
+
+def neg(r: &int32) -> int32:
+    return -r
+
+def widen(r: &int32) -> int64:
+    return r as int64
+
+def sum_to(n: &int32) -> int32:
+    var t: int32 = 0
+    for i in 0..n:
+        t = t + i
+    return t
+
+def tail_first(xs: &list[int32], a: &usize) -> int32:
+    let s = xs[a..3]
+    return s[0]
+
+def main() -> int32:
+    let n: int32 = 4
+    let a: usize = 1
+    let xs = [10, 20, 30]
+    # -4 + 4 + 6 + 20 - 1
+    return neg(&n) + widen(&n) as int32 + sum_to(&n) + tail_first(&xs, &a) - 1

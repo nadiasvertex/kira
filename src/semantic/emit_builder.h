@@ -209,13 +209,37 @@ public:
   [[nodiscard]] auto value_of(const ast::expr &source) -> result<ptr<expr>>;
   [[nodiscard]] auto value_of_node(const ast::expr &source)
       -> result<ptr<expr>>;
-  /// `value_of(expr)` made to have type `need` (`coerce`).
+  /// `value_of(source)` made a `need` by the conversion the checker
+  /// recorded at `source` (`convert`).
   [[nodiscard]] auto value_as(const ast::expr &source, type_id need)
       -> result<ptr<expr>>;
-  /// Makes one reference layer between `value` and `need` explicit, as
-  /// `hir::make_references_explicit` does; anything else is left for the
-  /// verifier to judge.
-  [[nodiscard]] auto coerce(ptr<expr> value, type_id need) -> result<ptr<expr>>;
+  /// The value of an operand a primitive operation reads (an operator, a
+  /// cast, a range bound, an index's key, an awaited task), read through
+  /// any references to it: the checker types these operands by their
+  /// referent. `need` is the operand's type with its references removed.
+  [[nodiscard]] auto operand_value(const ast::expr &source, type_id need)
+      -> result<ptr<expr>>;
+  /// `value` made a `need` by the conversion the checker recorded at
+  /// `site`. Types that differ with no record are an internal error: the
+  /// emitter never decides a conversion itself.
+  [[nodiscard]] auto convert(ptr<expr> value, type_id need,
+                             const ast::node &site) -> result<ptr<expr>>;
+  /// The conversion recorded at `site`, settled.
+  [[nodiscard]] auto conversion_at(const ast::node &site) const
+      -> std::optional<semantic::conversion>;
+  /// Writes out one conversion of `value` to `need`.
+  [[nodiscard]] auto apply_conversion(ptr<expr> value, type_id need,
+                                      semantic::conversion_kind kind)
+      -> result<ptr<expr>>;
+  /// `value`, which must already be a `need`. For the values the emitter
+  /// places itself, where the checker decided no conversion.
+  [[nodiscard]] auto exactly(ptr<expr> value, type_id need)
+      -> result<ptr<expr>>;
+  /// A piece of text for a `str` parameter of a call the emitter makes (an
+  /// interpolation's join, a `std.fmt` helper): an owned `string` piece is
+  /// lent as its `str`.
+  [[nodiscard]] auto text_piece(ptr<expr> value, type_id need)
+      -> result<ptr<expr>>;
   [[nodiscard]] auto use_of(place from, source_span span) -> ptr<expr>;
   [[nodiscard]] auto temporary(ptr<expr> value) -> place;
   /// The place `value` reads, or a temporary holding it.
@@ -231,11 +255,19 @@ public:
   [[nodiscard]] auto trait_method_callee(
       const semantic::resolved_callee &resolved, source_span span)
       -> result<callee>;
+  /// How an argument the checker did not check against this parameter is
+  /// made one: the receiver and operands of an operator, index or `for`
+  /// dispatch, which the dispatch lends. Until those have their own
+  /// records (stage S5, `receiver_place`), their conversion is read from
+  /// the two types.
+  enum class argument_origin : std::uint8_t { checked, dispatch_operand };
   [[nodiscard]] auto argument(const ast::expr &arg, type_id param,
-                              std::optional<semantic::param_passing> passing)
+                              std::optional<semantic::param_passing> passing,
+                              argument_origin origin = argument_origin::checked)
       -> result<ptr<expr>>;
   [[nodiscard]] auto argument_of(const ast::expr &arg, type_id param,
-                              std::optional<semantic::param_passing> passing)
+                                 std::optional<semantic::param_passing> passing,
+                                 argument_origin origin)
       -> result<ptr<expr>>;
   /// The receiver argument for a parameter of type `param`, from `p`.
   [[nodiscard]] auto receiver_argument(place p, type_id param, source_span span)

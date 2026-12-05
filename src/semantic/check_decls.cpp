@@ -364,7 +364,8 @@ auto checker::check_function_impl(const ast::func_decl &decl,
     if (param.default_value != nullptr) {
       const auto found = infer_expr(*param.default_value, type);
       type_mismatch(param.default_value->span, type, found,
-                    "for this default value");
+                    "for this default value", nullptr,
+                    param.default_value.get());
     }
   }
 
@@ -436,6 +437,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
   // fresh opaque id itself — no concrete expression could ever match it.
   function_.checking_existential_return_ = false;
   function_.existential_underlying_ = k_unknown_type;
+  function_.existential_returns_.clear();
   const auto existential_return_id = function_.return_type_;
   if (!function_.in_generator_ && function_.return_annotated_ &&
       session_.types_.entry(function_.return_type_).kind ==
@@ -509,11 +511,12 @@ auto checker::check_function_impl(const ast::func_decl &decl,
       function_.existential_underlying_ =
           join_branch_type(function_.existential_underlying_, found,
                            decl.body_expr->span, "existential return");
+      function_.existential_returns_.push_back(decl.body_expr.get());
     } else if (function_.return_annotated_) {
       type_mismatch(decl.body_expr->span, function_.return_type_, found,
                     "as the function result", decl.body_expr.get());
     } else if (function_.inferring_return_) {
-      note_inferred_return(found, decl.body_expr->span);
+      note_inferred_return(found, decl.body_expr->span, decl.body_expr.get());
     }
   } else if (!decl.body_stmts.empty()) {
     const auto expected_for_body =
@@ -523,9 +526,11 @@ auto checker::check_function_impl(const ast::func_decl &decl,
                                            : k_unknown_type);
     const auto tail = check_body_nodes(decl.body_stmts, expected_for_body);
     if (function_.inferring_return_ && !session_.types_.is_unit(tail)) {
-      note_inferred_return(tail, decl.body_stmts.back() != nullptr
-                                     ? decl.body_stmts.back()->span
-                                     : decl.span);
+      note_inferred_return(tail,
+                           decl.body_stmts.back() != nullptr
+                               ? decl.body_stmts.back()->span
+                               : decl.span,
+                           nullptr);
     }
     if (function_.checking_existential_return_) {
       if (!session_.types_.is_unit(tail) && !session_.types_.is_unknown(tail)) {
@@ -543,7 +548,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
                                  ? decl.body_stmts.back()->span
                                  : decl.span;
       if (!session_.types_.is_unit(tail) &&
-          !agrees(function_.return_type_, tail)) {
+          !accept(tail, function_.return_type_, nullptr)) {
         error(tail_span,
               std::format("function `{}` returns `{}`, but its final "
                           "expression has type `{}`",
@@ -586,6 +591,12 @@ auto checker::check_function_impl(const ast::func_decl &decl,
         mark_error();
       }
     }
+    if (!function_.checking_existential_return_) {
+      record_tail_conversions(decl.body_stmts,
+                              function_.inferring_return_
+                                  ? function_.inferred_return_
+                                  : function_.return_type_);
+    }
   }
 
   if (function_.checking_existential_return_) {
@@ -599,6 +610,16 @@ auto checker::check_function_impl(const ast::func_decl &decl,
           "out of the function on every path — return or produce a "
           "concrete value, not just `panic`/an infinite loop.");
     } else {
+      // Each return point gives the underlying type, converted to it as
+      // the branches of a conditional are.
+      const auto underlying = settle(function_.existential_underlying_);
+      for (const auto *value : function_.existential_returns_) {
+        if (const auto found = session_.node_types_.find(value);
+            found != session_.node_types_.end()) {
+          record_conversion(*value, underlying, settle(found->second));
+        }
+      }
+      record_tail_conversions(decl.body_stmts, underlying);
       auto &existential_entry =
           session_.types_.mutable_entry(existential_return_id);
       if (session_.types_.is_unknown(existential_entry.result)) {

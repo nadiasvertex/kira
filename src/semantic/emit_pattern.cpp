@@ -807,7 +807,7 @@ auto body_builder::or_else_of(const ast::or_else_expr &or_else)
                                 or_else.span,
                                 context);
   auto success = make_node<block>(or_else.span, type);
-  CORE_TRY(read, coerce(use_of(local_place(value), or_else.span), type));
+  CORE_TRY(read, exactly(use_of(local_place(value), or_else.span), type));
   success->result = std::move(read);
   alternative.bindings.push_back(std::move(value));
   auto success_arm = match_arm{};
@@ -887,7 +887,7 @@ auto body_builder::try_of(const ast::try_expr &try_expr) -> result<ptr<expr>> {
     alternative.test.parts.push_back(
         any_test(success_payload.front(), try_expr.span));
     auto body = make_node<block>(try_expr.span, type);
-    CORE_TRY(read, coerce(use_of(local_place(value), try_expr.span), type));
+    CORE_TRY(read, exactly(use_of(local_place(value), try_expr.span), type));
     body->result = std::move(read);
     alternative.bindings.push_back(std::move(value));
     auto arm = match_arm{};
@@ -936,12 +936,12 @@ auto body_builder::try_of(const ast::try_expr &try_expr) -> result<ptr<expr>> {
                       "the conversion does not take one parameter",
                       try_expr.span);
         }
-        CORE_TRY(argument, coerce(std::move(read), params.front()));
+        CORE_TRY(argument, exactly(std::move(read), params.front()));
         auto args = ptr_vec<expr>{};
         args.push_back(std::move(argument));
         read = direct_call(std::move(target), std::move(args), try_expr.span);
       }
-      CORE_TRY(converted, coerce(std::move(read), target_payload.front()));
+      CORE_TRY(converted, exactly(std::move(read), target_payload.front()));
       returned_value->payload.push_back(std::move(converted));
     }
     auto body = make_node<block>(try_expr.span, type);

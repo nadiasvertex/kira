@@ -887,6 +887,15 @@ private:
     /// every call. Populated by `check_call_preconditions`.
     std::unordered_set<const ast::contract_clause *> elided_contracts_;
 
+    /// The conversion `accept` applied at each value boundary, keyed by the
+    /// value's expression. The emitter writes out exactly this conversion.
+    std::unordered_map<const ast::node *, conversion> conversions_;
+
+    /// `conversions_` for a shorthand struct field (`{x}`), which has no
+    /// expression of its own.
+    std::unordered_map<const ast::struct_field_init *, conversion>
+        shorthand_conversions_;
+
     /// Numbers the compiler-introduced binding each `try_from` desugaring
     /// needs, so two proofs in one function never collide.
     size_t proof_temporaries_ = 0;
@@ -1128,6 +1137,11 @@ private:
 
     type_id existential_underlying_ = k_unknown_type;
 
+    /// The values a function with an existential return type returns
+    /// (`return` values and an expression body), whose conversions to the
+    /// underlying type are recorded once every return point is joined.
+    std::vector<const ast::expr *> existential_returns_{};
+
     std::unordered_set<std::string> reported_undefined_{};
 
     /// Everything known about the values in scope at the point currently being
@@ -1348,7 +1362,32 @@ private:
 
   auto solve_leaves(type_id expected, type_id found) -> void;
 
-  auto agrees(type_id expected, type_id found) -> bool;
+  /// Whether a value of type `have` is accepted where `need` is expected,
+  /// at a value boundary: an argument, a returned value, an annotated
+  /// binding, a field initializer, an assignment, a branch joined to an
+  /// expected type. The leaf unknowns learn from the pair first. The one
+  /// equality is `fits`. When the value is accepted and `site` is given,
+  /// the conversion that makes it a `need` is recorded there
+  /// (`session_.conversions_`).
+  auto accept(type_id have, type_id need, const ast::node *site) -> bool;
+
+  /// `compatible`, with the value parameters of the code being checked
+  /// held rigid (ch. 33): a rigid parameter is never chosen to make two
+  /// value slots equal.
+  [[nodiscard]] auto fits(type_id need, type_id have) -> bool;
+
+  /// Records the conversion from `have` to `need` at `site`.
+  auto record_conversion(const ast::node &site, type_id need, type_id have)
+      -> void;
+
+  /// Records the conversion of a body's value to `need` at the expression
+  /// that gives it, through a tail `if` or `match` statement to each of its
+  /// branches' tails, which take the body's type.
+  auto record_tail_conversions(std::span<const ast::ptr<ast::node>> body,
+                               type_id need) -> void;
+
+  /// `record_tail_conversions` for one `match` arm.
+  auto record_arm_conversion(const ast::match_arm &arm, type_id need) -> void;
 
   [[nodiscard]] auto needs_explicit_deref(type_id id) -> bool;
 
@@ -1359,13 +1398,16 @@ private:
 
   auto report_missing_deref(const ast::expr &value, type_id found) -> void;
 
-  /// `rigid_values` false leaves value slots to the caller: a call checks
-  /// them against its callee's own parameters itself.
+  /// `accept`, reporting a mismatch at `span`. `value` is the expression
+  /// whose refinement is checked and whose missing `*` is reported; the
+  /// conversion is recorded at `site`, or at `value` when `site` is null.
   auto type_mismatch(source_span span, type_id expected, type_id found,
                      std::string_view context, const ast::expr *value = nullptr,
-                     bool rigid_values = true) -> void;
+                     const ast::node *site = nullptr) -> void;
 
-  auto value_slots_hold(type_id expected, type_id found) -> bool;
+  /// Whether two value slots are equal with the value parameters of the
+  /// code being checked held fixed (`fits`'s rule for value slots).
+  auto value_slot_holds(type_id expected, type_id found) -> bool;
 
   // ==========================================================================
   //  check_scopes.cpp
@@ -2135,7 +2177,12 @@ private:
       const std::vector<ast::type_param> *enclosing_block_params = nullptr)
       -> std::vector<fn_param_info>;
 
-  auto note_inferred_return(type_id found, source_span span) -> void;
+  /// Notes a returned value of a function whose result is inferred: the
+  /// first one is the result, and each later one is accepted as it, with
+  /// its conversion recorded at `site` (null for a body's tail statement,
+  /// which `record_tail_conversions` covers).
+  auto note_inferred_return(type_id found, source_span span,
+                            const ast::node *site) -> void;
 
   auto inferred_return_of(const ast::func_decl &decl,
                           const module_members *owner) -> type_id;

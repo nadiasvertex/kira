@@ -1377,7 +1377,8 @@ auto checker::signature_params(
 /// first fixes it; each later one must agree, which also pins a literal's
 /// leaf to the width an earlier `return` gave it. A `never` path says
 /// nothing about the result.
-auto checker::note_inferred_return(type_id found, source_span span) -> void {
+auto checker::note_inferred_return(type_id found, source_span span,
+                                   const ast::node *site) -> void {
   if (session_.types_.entry(found).name == "never") {
     return;
   }
@@ -1387,7 +1388,8 @@ auto checker::note_inferred_return(type_id found, source_span span) -> void {
     return;
   }
   type_mismatch(span, function_.inferred_return_, found,
-                "as a result of this function, like its other returns");
+                "as a result of this function, like its other returns",
+                nullptr, site);
 }
 
 /// The return type of a function declared without one, taken from its

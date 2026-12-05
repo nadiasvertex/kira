@@ -626,6 +626,9 @@ auto checker::check_match(const ast::expr *subject,
     check_match_exhaustiveness(subject_type,
                                subject != nullptr ? subject->span : span, arms);
   }
+  for (const auto &arm : arms) {
+    record_arm_conversion(arm, result);
+  }
   return result;
 }
 

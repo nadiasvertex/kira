@@ -1,6 +1,6 @@
 # Adapter removal plan (phase 13)
 
-Status: in progress. S0, S1, S2 and S3a done (S1 and S2 on 2026-12-02, S3a on 2026-12-03). Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
+Status: in progress. S0 to S4 done (S1 and S2 on 2026-12-02, S3a on 2026-12-03, S3b on 2026-12-03, S4 on 2026-12-04). Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
 
 Phase 13 removes the adapter, `checked_types` and the lowering view. The checker will settle
 each function and emit its core itself, inside its own lifetime, so compile-time code and the
@@ -432,6 +432,32 @@ writes it out instead of guessing it.
 - **Closes.** The conversion part of the first Remaining row, including item 38's pointer
   weakening, and item 81. From the phase 6 row: the rigid check on top of `compatible`, and
   the recursive call that skips it.
+- **Results (2026-12-04).** Done, with one part moved to S5. `checker::accept` records a
+  `conversion` (`src/semantic/conversion.h`) at arguments, returns, annotated bindings, field
+  initializers, assignments, default values, constructor values, yields, `or else`
+  fallbacks, interpolation segments, `slice_from_raw_parts` pointers, and the tails of
+  functions, lambdas, `if` and `match`. The one equality is `checker::fits`
+  (`type_table::compatible_under` with rigid value slots); `agrees` and `value_slots_hold`
+  are deleted, and a recursive call renames the callee's value parameters apart. Instances
+  copy the records with their types substituted. `coerce` is deleted: `convert` applies the
+  record and fails without one, `exactly` covers values the emitter places itself, and
+  `text_piece` lends owned interpolation pieces. A primitive operator reads its operands
+  through references explicitly. `&r` of a reference is emitted as the reborrow the checker
+  types (item 81). Moved to S5: the receiver and operands of an operator, index or `for`
+  dispatch (`argument_origin::dispatch_operand`) and a method receiver
+  (`receiver_argument`) still take their conversion from the two types, because the
+  checker's dispatch records do not carry the callee's parameter types; S5's
+  `receiver_place` replaces both. Corpus 296 to 299 and `check_test`'s
+  `test_rigid_value_renamed_apart_for_recursive_call` are new. Both goldens are unchanged.
+  The review found four boundaries left unrecorded, each an internal error at emission
+  that the adapter's `coerce` had handled: a shorthand struct field `{x}` (now recorded in
+  `shorthand_conversions`), a later `return` of a function whose result is inferred (now
+  recorded at the value), a return point of an existential result (recorded once every
+  return point is joined), and the operand of a negation, cast, range bound, index key or
+  `await` read through a reference (now read through by `operand_value`, the rule the
+  binary operators already used). It also fixed todo item 90 in HIR lowering. Corpus 300
+  to 302 and `ownership_check_test`'s
+  `test_existential_return_read_through_is_checked` cover them.
 
 ### S5. One place function in the checker
 
@@ -449,6 +475,10 @@ emitter use.
   borrows a part of a static global is a projection of the global place, so it is neither
   rebuilt nor a temporary. A pattern test can look through a reference, so a destructuring
   `for` head over a borrowed collection of `copy` elements builds.
+  Taken over from S4: the receiver and operands of an operator, index or `for` dispatch,
+  and a method call's receiver, record how they are lent (`accept` at the dispatch), so
+  the emitter's `argument_origin::dispatch_operand` and the depth search in
+  `receiver_argument` are deleted.
 - **Files.** `src/semantic/check_stmt.cpp`, `check_ufcs.cpp` (`receiver_is_mutable_lvalue`),
   `check_methods.cpp` (`place_through_deref`), `check_patterns.cpp`, `check_operators.cpp`,
   `check_scopes.cpp` (static reads), `emit_expr.cpp` (`place_of`, `receiver_place`,

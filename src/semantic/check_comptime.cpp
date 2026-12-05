@@ -877,7 +877,7 @@ auto checker::check_static_decl(const ast::static_decl &decl, bool in_body)
       // would settle it at its default). A mismatch is reported where the
       // list is used.
       if (expected_element != k_unknown_type) {
-        static_cast<void>(agrees(expected_element, yield_type));
+        static_cast<void>(accept(yield_type, expected_element, nullptr));
       }
       cache_.static_for_yield_types_.insert_or_assign(&decl, yield_type);
     }

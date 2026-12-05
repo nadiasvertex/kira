@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <cstdint>
 #include <deque>
 #include <optional>
@@ -443,10 +444,25 @@ public:
   /// (`nested_compatible`).
   [[nodiscard]] auto compatible(type_id expected, type_id found) const -> bool;
 
+  /// How two value slots are compared: whether they could denote the same
+  /// value.
+  using value_slot_rule = std::function<bool(type_id expected, type_id found)>;
+
+  /// `compatible`, with every pair of value slots compared by `values`
+  /// instead of by satisfiability alone. `checker::accept` passes the rule
+  /// that holds the enclosing declaration's value parameters rigid.
+  [[nodiscard]] auto compatible_under(type_id expected, type_id found,
+                                      const value_slot_rule &values) const
+      -> bool;
+
 private:
+  [[nodiscard]] auto compatible_impl(type_id expected, type_id found,
+                                     const value_slot_rule *values) const
+      -> bool;
   /// `compatible` for a type argument: a reference or raw pointer must meet
   /// one of the same kind and mutability. See `compatible`.
-  [[nodiscard]] auto nested_compatible(type_id expected, type_id found) const
+  [[nodiscard]] auto nested_compatible(type_id expected, type_id found,
+                                       const value_slot_rule *values) const
       -> bool;
   /// Returns the existing id for `key` if already interned, otherwise
   /// stores `entry` and returns its new id.

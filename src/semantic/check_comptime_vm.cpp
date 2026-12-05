@@ -640,6 +640,8 @@ auto checker::live_source(bool compile_time, const emit_tables &tables)
       .static_global_owners = session_.static_global_owners_,
       .proven_in_bounds = session_.proven_in_bounds_,
       .elided_contracts = session_.elided_contracts_,
+      .conversions = session_.conversions_,
+      .shorthand_conversions = session_.shorthand_conversions_,
       .generic_lambda_instances = generic_lambda_instances_,
       .generic_lambda_refs = generic_lambda_refs_,
       .generic_lambda_uses = generic_lambda_uses_,

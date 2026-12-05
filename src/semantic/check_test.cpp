@@ -1499,6 +1499,19 @@ auto test_reports_rigid_value_index_not_chosen() -> void {
                     "expected the rigid usize index to be held fixed");
 }
 
+auto test_rigid_value_renamed_apart_for_recursive_call() -> void {
+  // A recursive call names the callee's value parameters, which are the
+  // caller's own rigid ones; at the call they are new unknowns and are
+  // renamed apart, so `grow(arr[n + 1] ...)` inside `grow[n]` is accepted.
+  // The caller's `n` stays rigid everywhere else.
+  const auto analyzed =
+      analyze_test_data_file("rigid_value_recursive_call.cn");
+  expect(analyzed.error_count == 1,
+         "expected only `keep`'s return to fail:\n" + analyzed.diagnostics);
+  expect_diagnostic(analyzed, "found `arr[n + 1]`",
+                    "expected the rigid `n` to be held fixed in `keep`");
+}
+
 auto test_reports_implements_unknown_name() -> void {
   const auto analyzed =
       analyze_test_data_file("report_implements_unknown_name.cn");
@@ -6374,6 +6387,7 @@ auto main() -> int {
       {"test_reports_bool_value_index_mismatch", test_reports_bool_value_index_mismatch},
       {"test_reports_bool_value_index_wrong_kind", test_reports_bool_value_index_wrong_kind},
       {"test_reports_rigid_value_index_not_chosen", test_reports_rigid_value_index_not_chosen},
+      {"test_rigid_value_renamed_apart_for_recursive_call", test_rigid_value_renamed_apart_for_recursive_call},
       {"test_reports_implements_unknown_name", test_reports_implements_unknown_name},
       {"test_reports_splice_expr_wrong_fragment_kind", test_reports_splice_expr_wrong_fragment_kind},
       {"test_reports_hygiene_prevents_spliced_binding_leak", test_reports_hygiene_prevents_spliced_binding_leak},

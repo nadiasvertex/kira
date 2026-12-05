@@ -137,6 +137,9 @@ struct template_record_tables {
   std::unordered_set<const ast::index_expr *> &proven_in_bounds;
   std::unordered_set<const ast::contract_clause *> &elided_contracts;
   std::unordered_map<const ast::node *, const ast::node *> &spliced_fragments;
+  std::unordered_map<const ast::node *, conversion> &conversions;
+  std::unordered_map<const ast::struct_field_init *, conversion>
+      &shorthand_conversions;
 };
 
 /// Copies every record the template made onto the instance's clone nodes,

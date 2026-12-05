@@ -234,9 +234,10 @@ auto body_builder::loop_of(const ast::expr &iterable,
         if (range.lhs == nullptr || range.rhs == nullptr) {
           return fail_feature("for_stmt", "range is missing a bound", span);
         }
-        CORE_TRY(bound_type, type_of(*range.lhs));
-        CORE_TRY(start, value_as(*range.lhs, bound_type));
-        CORE_TRY(end, value_as(*range.rhs, bound_type));
+        CORE_TRY(start_type, type_of(*range.lhs));
+        const auto bound_type = strip_refs(start_type);
+        CORE_TRY(start, operand_value(*range.lhs, bound_type));
+        CORE_TRY(end, operand_value(*range.rhs, bound_type));
         auto start_let =
             let_of("<for start>", bound_type, false, std::move(start), span);
         auto end_let =
@@ -360,7 +361,8 @@ auto body_builder::loop_of(const ast::expr &iterable,
                       "the adapter does not take one parameter", span);
         }
         auto args = ptr_vec<expr>{};
-        CORE_TRY(argument, argument(iterable, params[0], std::nullopt));
+        CORE_TRY(argument, argument(iterable, params[0], std::nullopt,
+                                    argument_origin::dispatch_operand));
         args.push_back(std::move(argument));
         handle = direct_call(std::move(adapter), std::move(args), span);
       } else {
@@ -556,7 +558,7 @@ auto body_builder::list_builder_call(const semantic::resolved_callee &resolved,
                 span);
   }
   for (std::size_t i = 0; i < args.size(); ++i) {
-    CORE_TRY(converted, coerce(std::move(args[i]), params[i]));
+    CORE_TRY(converted, exactly(std::move(args[i]), params[i]));
     args[i] = std::move(converted);
   }
   return direct_call(std::move(target), std::move(args), span);
@@ -574,7 +576,7 @@ auto body_builder::push_onto(const let &acc,
   }
   auto args = ptr_vec<expr>{};
   args.push_back(receiver_argument(local_root(acc), params[0], span));
-  CORE_TRY(converted, coerce(std::move(value), params[1]));
+  CORE_TRY(converted, exactly(std::move(value), params[1]));
   args.push_back(std::move(converted));
   return expr_stmt_of(direct_call(std::move(target), std::move(args), span),
                       span);
@@ -660,7 +662,7 @@ auto body_builder::comprehension_of(const ast::for_expr &comprehension)
     auto result_place = local_root(*acc);
     made->statements.push_back(std::move(acc));
     made->statements.push_back(expr_stmt_of(std::move(loops), span));
-    CORE_TRY(result_value, coerce(use_of(std::move(result_place), span), type));
+    CORE_TRY(result_value, exactly(use_of(std::move(result_place), span), type));
     (void)acc_type;
     made->result = std::move(result_value);
     return {};
@@ -703,7 +705,7 @@ auto body_builder::runtime_fill_of(const ast::array_expr &array,
     made->statements.push_back(std::move(count_let));
     made->statements.push_back(std::move(index_let));
     made->statements.push_back(std::move(loop));
-    CORE_TRY(result_value, coerce(use_of(std::move(result_place), span), type));
+    CORE_TRY(result_value, exactly(use_of(std::move(result_place), span), type));
     made->result = std::move(result_value);
     return {};
   }();

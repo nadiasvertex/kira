@@ -276,11 +276,13 @@ auto core_lowerer::borrow(const core::borrow &source)
     return std::unexpected(of.error());
   }
   // An inserted reborrow `&*r` of a reference `r` passes `r` itself, as the
-  // old lowerer does: the address is the same.
+  // old lowerer does: the address is the same. A reborrow that weakens a
+  // `&mut T` to a `&T` stays a borrow, so the value has the shared type.
   if (source.inserted && (*of)->kind == hir_node_kind::hir_unary) {
     auto &deref = dynamic_cast<hir_unary &>(**of);
     if (deref.op == ast::unary_op::deref &&
-        facts_.types().entry(deref.operand->type).kind == type_kind::ref_kind) {
+        facts_.types().entry(deref.operand->type).kind == type_kind::ref_kind &&
+        deref.operand->type == hir_type(source.type)) {
       return std::move(deref.operand);
     }
   }

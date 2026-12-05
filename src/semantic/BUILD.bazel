@@ -7,12 +7,14 @@ load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 cc_library(
     name = "base",
     srcs = [
+        "conversion.cpp",
         "linear_poly.cpp",
         "type_table.cpp",
     ],
     hdrs = [
         "aggregate_shape.h",
         "checker_facts.h",
+        "conversion.h",
         "ids.h",
         "linear_poly.h",
         "type_table.h",
@@ -39,7 +41,10 @@ cc_library(
         "emit_source.h",
         "instance_substitution.h",
     ],
-    deps = ["//src/core"],
+    deps = [
+        ":base",
+        "//src/core",
+    ],
     visibility = ["//src/semantic:__pkg__"],
 )
 

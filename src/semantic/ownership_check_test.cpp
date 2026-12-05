@@ -1647,6 +1647,21 @@ auto test_task_result_borrows_are_checked() -> void {
              twice.diagnostics);
 }
 
+// ==========================================================================
+//  A return point of an existential result converts to the joined type.
+// ==========================================================================
+
+auto test_existential_return_read_through_is_checked() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_existential_return_moves_out_of_borrow.cn");
+  expect(analyzed.error_count == 1,
+         "expected one error for the move out of `*p`:\n" +
+             analyzed.diagnostics);
+  expect_diagnostic(analyzed, "cannot move out of `*p`",
+                    "expected the read through `p` at the existential "
+                    "`return` to be recorded and checked as a move");
+}
+
 auto main() -> int {
   try {
     test_stored_borrow_is_accepted();
@@ -1698,6 +1713,7 @@ auto main() -> int {
     test_shared_reference_writes_are_rejected();
     test_parameter_changes_are_accepted();
     test_pattern_binding_writes_are_rejected();
+    test_existential_return_read_through_is_checked();
     test_pattern_binding_changes_are_accepted();
     test_two_phase_receiver_with_nested_mut_is_rejected();
     test_mut_view_across_mutation_is_rejected();

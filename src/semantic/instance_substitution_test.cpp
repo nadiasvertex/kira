@@ -83,6 +83,11 @@ struct record_maps {
   std::unordered_set<const ast::index_expr *> in_bounds;
   std::unordered_set<const ast::contract_clause *> elided;
   std::unordered_map<const ast::node *, const ast::node *> fragments;
+  std::unordered_map<const ast::node *, cinder::semantic::conversion>
+      conversions;
+  std::unordered_map<const ast::struct_field_init *,
+                     cinder::semantic::conversion>
+      shorthand_conversions;
 
   auto tables() -> template_record_tables {
     return template_record_tables{node_types,
@@ -122,7 +127,9 @@ struct record_maps {
                                   value_paths,
                                   in_bounds,
                                   elided,
-                                  fragments};
+                                  fragments,
+                                  conversions,
+                                  shorthand_conversions};
   }
 };
 

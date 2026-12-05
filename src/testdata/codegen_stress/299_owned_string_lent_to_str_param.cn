@@ -1,0 +1,22 @@
+module codegen_stress.owned_string_lent_to_str_param
+
+# expect: 1006
+# max-live-blocks: 0
+
+# A `string` passed where a `str` is expected is lent through
+# `string.as_str`. The checker records the lending at each argument; the
+# emitter makes the `str` from it, and the owned strings are each dropped
+# once, so no block is left live.
+
+def width(s: str) -> int32:
+    return s.len() as int32
+
+def main() -> int32:
+    var n: int32 = 0
+    for i in 0..4:
+        let owned = "item{i}"
+        n = n + width(owned)
+        n = n + width("x{i}")
+    let named: string = "{n}"
+    # 4 * (5 + 2) = 28, then the width of "28"
+    return n * 36 - width(named)

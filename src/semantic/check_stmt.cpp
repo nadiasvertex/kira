@@ -479,10 +479,11 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
         function_.existential_underlying_ =
             join_branch_type(function_.existential_underlying_, found,
                              stmt.value->span, "existential return");
+        function_.existential_returns_.push_back(stmt.value.get());
       } else if (function_.inferring_return_) {
-        note_inferred_return(found, stmt.value->span);
+        note_inferred_return(found, stmt.value->span, stmt.value.get());
       } else if (function_.return_annotated_ &&
-                 !agrees(function_.return_type_, found)) {
+                 !accept(found, function_.return_type_, stmt.value.get())) {
         if (report_deref_if_missing(stmt.value.get(), function_.return_type_,
                                     found)) {
           mark_error();

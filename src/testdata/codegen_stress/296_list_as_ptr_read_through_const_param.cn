@@ -1,0 +1,28 @@
+module codegen_stress.list_as_ptr_read_through_const_param
+
+# expect: 145
+
+# `list.as_ptr` returns the list's `*mut T` data pointer as a `*T`, and
+# `total(q, 2)` passes a `*mut int32` where a `*int32` is expected. The
+# checker records both weakenings where it accepts them (todo item 38), and
+# the emitter writes each as a cast. `# expect:` checks the values read
+# through the pointer, since both tiers read the same layout.
+
+machine def total(p: *int32, n: usize) -> int32:
+    var sum: int32 = 0
+    var i: usize = 0
+    while i < n:
+        sum = sum + p[i]
+        i = i + 1
+    return sum
+
+machine def run() -> int32:
+    var xs = [5, 6, 7]
+    xs.push(8)
+    let q = xs.as_mut_ptr()
+    q[1] = 60
+    # (5 + 60 + 7 + 8) + (5 + 60)
+    return total(xs.as_ptr(), xs.len()) + total(q, 2)
+
+def main() -> int32:
+    return run()

@@ -1,0 +1,17 @@
+module rigid_value_recursive_call
+
+type arr[n: usize] = { fd: int32 }
+
+# The recursive call's `n` is a new unknown, not the caller's rigid `n`, so
+# it can be `n + 1`.
+def grow[n: usize](v: arr[n], k: int32) -> int32:
+    if k == 0:
+        return v.fd
+    return grow(arr[n + 1] { fd: v.fd + 1 }, k - 1)
+
+# The caller's own `n` stays rigid: a `arr[n + 1]` is not an `arr[n]`.
+def keep[n: usize](v: arr[n]) -> arr[n]:
+    return arr[n + 1] { fd: v.fd }
+
+def main() -> int32:
+    return 0

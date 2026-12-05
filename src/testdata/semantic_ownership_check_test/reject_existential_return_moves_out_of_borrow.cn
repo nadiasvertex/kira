@@ -1,0 +1,25 @@
+module ownership.existential_return_moves_out_of_borrow
+
+# A function with an existential result returns an owned `sq` on one path
+# and the borrowed `p` on the other. The checker records the read through
+# `p` at the `return` once every return point is joined, so the ownership
+# check sees a move out of `*p` and rejects it. Without the record the
+# emitter stops with an internal error instead.
+
+trait shape:
+    def area(self) -> int32
+
+type sq = { s: int32 }
+
+impl shape for sq:
+    def area(self) -> int32:
+        return self.s * self.s
+
+def make(b: bool, p: &sq) -> some shape:
+    if b:
+        return sq { s: 2 }
+    return p
+
+def main() -> int32:
+    let p = sq { s: 3 }
+    return make(false, &p).area()

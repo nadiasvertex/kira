@@ -202,7 +202,7 @@ auto body_builder::static_for_inline_of(const ast::static_decl &decl)
       made->statements.push_back(std::move(push));
     }
     CORE_TRY(result_value,
-             coerce(use_of(std::move(result_place), span), list_type));
+             exactly(use_of(std::move(result_place), span), list_type));
     made->result = std::move(result_value);
     return {};
   }();
@@ -257,7 +257,7 @@ auto body_builder::static_tail_of(const ast::static_decl &decl, type_id type)
     if (!list.has_value()) {
       return std::unexpected(list.error());
     }
-    return coerce(std::move(*list), type);
+    return exactly(std::move(*list), type);
   }
   if (decl.decl_kind == ast::static_decl_kind::conditional_compilation) {
     auto taken = static_if_taken(decl);

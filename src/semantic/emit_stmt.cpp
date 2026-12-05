@@ -966,7 +966,7 @@ auto body_builder::reified(const semantic::reified_value &value,
   auto inner = make_node<aggregate_init>(node_kind::array_init, span, array_type);
   inner->elements = std::move(parts);
   auto args = ptr_vec<expr>{};
-  CORE_TRY(converted, coerce(std::move(inner), params[0]));
+  CORE_TRY(converted, exactly(std::move(inner), params[0]));
   args.push_back(std::move(converted));
   return direct_call(std::move(target), std::move(args), span);
 }

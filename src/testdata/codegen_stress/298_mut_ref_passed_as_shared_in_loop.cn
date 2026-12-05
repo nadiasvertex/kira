@@ -1,0 +1,26 @@
+module codegen_stress.mut_ref_passed_as_shared_in_loop
+
+# expect: 3613
+
+# Inside a loop, `peek(xs)` passes the `&mut list[int32]` parameter where a
+# `&list[int32]` is expected. The checker records the weakening, and the
+# emitter writes it as a shared reborrow `&*xs` each time round, so the
+# write on the next iteration is still allowed and is seen by the read.
+
+def peek(xs: &list[int32]) -> int32:
+    return xs[0]
+
+def bump(xs: &mut list[int32]) -> int32:
+    var total: int32 = 0
+    var i: int32 = 0
+    while i < 3:
+        xs[0] = xs[0] + 1
+        total = total + peek(xs)
+        i = i + 1
+    return total
+
+def main() -> int32:
+    var xs = [10, 20]
+    # 11 + 12 + 13, then the element itself
+    let total = bump(&mut xs)
+    return total * 100 + xs[0]

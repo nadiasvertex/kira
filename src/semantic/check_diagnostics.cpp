@@ -1,4 +1,5 @@
 #include "checker.h"
+#include "src/parser/ast_traversal.h"
 #include "src/semantic/infer/value_solver.h"
 
 namespace cinder::semantic::detail {
@@ -126,7 +127,7 @@ auto checker::value_slot_conflict(type_id expected, type_id found)
   const auto &found_entry = session_.types_.entry(found);
 
   if (is_value_kind(expected_entry.kind) && is_value_kind(found_entry.kind)) {
-    if (value_slots_hold(expected, found)) {
+    if (value_slot_holds(expected, found)) {
       return std::nullopt;
     }
     if (session_.types_.compatible(expected, found)) {
@@ -485,75 +486,130 @@ auto checker::solve_leaves(type_id expected, type_id found) -> void {
   (void)leaf_engine_.unify(expected, found, infer::k_no_cause);
 }
 
-/// Whether each value slot of `expected` equals the matching slot of `found`
-/// with the value parameters of the code being checked held fixed (ch. 33:
-/// a rigid parameter is never chosen to make a value fit). `compatible`
+/// Whether the value slot `expected` equals the value slot `found` with the
+/// value parameters of the code being checked held fixed (ch. 33: a rigid
+/// parameter is never chosen to make a value fit). Satisfiability alone
 /// answers whether some values would make two slots equal, which is right
 /// for a callee's own parameters a call is solving and wrong for the
 /// caller's: `only4(v)` with `v: arr[n]` would otherwise pass in the
 /// generic body and fail in its instance `arr[3]`. A variable that is not a
 /// parameter of this code stays flexible, so a callee's signature still
 /// matches here.
-auto checker::value_slots_hold(type_id expected, type_id found) -> bool {
-  if (expected == found || session_.types_.is_unknown(expected) ||
-      session_.types_.is_unknown(found) || expected == k_error_type ||
-      found == k_error_type) {
-    return true;
-  }
+auto checker::value_slot_holds(type_id expected, type_id found) -> bool {
   const auto want_id = session_.types_.strip_refinement(expected);
   const auto got_id = session_.types_.strip_refinement(found);
   const auto want = session_.types_.entry(want_id); // copy: solving interns
   const auto got = session_.types_.entry(got_id);
-  if (is_value_kind(want.kind) && is_value_kind(got.kind)) {
-    if (want.kind == type_kind::const_variant_kind ||
-        got.kind == type_kind::const_variant_kind) {
-      return want_id == got_id;
-    }
-    const auto is_unsigned = [&](const type_entry &slot) -> bool {
-      return session_.types_.is_integer(slot.result) &&
-             !is_signed_integer_name(session_.types_.entry(slot.result).name);
-    };
-    const auto unsigned_domain = is_unsigned(want) || is_unsigned(got);
-    const auto solution = infer::solve_value_equation(
-        want.value, got.value, unsigned_domain,
-        [&](std::string_view var) -> bool {
-          const auto identity = poly_var_identity(var);
-          return !identity.has_value() || !is_rigid_param(*identity);
-        });
-    return solution.answer != infer::value_answer::unsatisfiable;
+  if (want.kind == type_kind::const_variant_kind ||
+      got.kind == type_kind::const_variant_kind) {
+    return want_id == got_id;
   }
-  if (want.kind != got.kind) {
-    if (want.kind == type_kind::ref_kind) {
-      return value_slots_hold(want.result, found);
-    }
-    if (got.kind == type_kind::ref_kind) {
-      return value_slots_hold(expected, got.result);
-    }
-    return true;
-  }
-  for (size_t i = 0; i < want.args.size() && i < got.args.size(); ++i) {
-    if (!value_slots_hold(want.args[i], got.args[i])) {
-      return false;
-    }
-  }
-  return want.result == want_id || got.result == got_id ||
-         value_slots_hold(want.result, got.result);
+  const auto is_unsigned = [&](const type_entry &slot) -> bool {
+    return session_.types_.is_integer(slot.result) &&
+           !is_signed_integer_name(session_.types_.entry(slot.result).name);
+  };
+  const auto unsigned_domain = is_unsigned(want) || is_unsigned(got);
+  const auto solution = infer::solve_value_equation(
+      want.value, got.value, unsigned_domain,
+      [&](std::string_view var) -> bool {
+        const auto identity = poly_var_identity(var);
+        return !identity.has_value() || !is_rigid_param(*identity);
+      });
+  return solution.answer != infer::value_answer::unsatisfiable;
 }
 
-/// `compatible`, but teaching the leaf unknowns first.
-///
-/// `type_mismatch` is the chokepoint for a value meeting a declared type,
-/// but several callers ask `compatible` themselves and only reach it when
-/// the answer is no — and `list[?a]` is *compatible* with everything, so
-/// those paths would never solve `?a`. `return out` in
+auto checker::fits(type_id need, type_id have) -> bool {
+  const auto rule = [this](type_id expected, type_id found) -> bool {
+    return value_slot_holds(expected, found);
+  };
+  return session_.types_.compatible_under(need, have, rule);
+}
+
+auto checker::record_conversion(const ast::node &site, type_id need,
+                                type_id have) -> void {
+  session_.conversions_.insert_or_assign(
+      &site,
+      conversion{.kind = classify_conversion(session_.types_, need, have),
+                 .need = need,
+                 .have = have});
+}
+
+auto checker::record_tail_conversions(
+    std::span<const ast::ptr<ast::node>> body, type_id need) -> void {
+  if (session_.types_.is_unit(need) || session_.types_.is_unknown(need) ||
+      need == k_error_type) {
+    return;
+  }
+  const auto last = std::ranges::find_if(
+      body | std::views::reverse,
+      [](const ast::ptr<ast::node> &node) -> bool { return node != nullptr; });
+  if (last == (body | std::views::reverse).end()) {
+    return;
+  }
+  const auto &node = **last;
+  switch (node.kind) {
+  case ast::node_kind::expr_stmt: {
+    const auto *value = ast::cast<const ast::expr_stmt>(node).expr.get();
+    if (value == nullptr || value->kind == ast::node_kind::yield_expr) {
+      return;
+    }
+    if (const auto found = session_.node_types_.find(value);
+        found != session_.node_types_.end()) {
+      record_conversion(*value, settle(need), settle(found->second));
+    }
+    return;
+  }
+  case ast::node_kind::if_stmt: {
+    const auto &tail = ast::cast<const ast::if_stmt>(node);
+    for (const auto &branch : tail.branches) {
+      record_tail_conversions(branch.body, need);
+    }
+    record_tail_conversions(tail.else_body, need);
+    return;
+  }
+  case ast::node_kind::match_stmt:
+    for (const auto &arm : ast::cast<const ast::match_stmt>(node).arms) {
+      record_arm_conversion(arm, need);
+    }
+    return;
+  default:
+    return;
+  }
+}
+
+auto checker::record_arm_conversion(const ast::match_arm &arm, type_id need)
+    -> void {
+  if (arm.body_expr == nullptr) {
+    record_tail_conversions(arm.body_stmts, need);
+    return;
+  }
+  if (session_.types_.is_unit(need) || session_.types_.is_unknown(need) ||
+      need == k_error_type) {
+    return;
+  }
+  if (const auto found = session_.node_types_.find(arm.body_expr.get());
+      found != session_.node_types_.end()) {
+    record_conversion(*arm.body_expr, settle(need), settle(found->second));
+  }
+}
+
+/// The leaves learn from the pair first: several callers ask this and only
+/// report when the answer is no, and `list[?a]` fits everything, so without
+/// it those paths would never solve `?a`. `return out` in
 /// `std.iter::from_iter` is exactly one: it is the only thing in that
 /// function that says what `out` holds.
-auto checker::agrees(type_id expected, type_id found) -> bool {
-  solve_leaves(expected, found);
-  expected = settle(expected);
-  found = settle(found);
-  return session_.types_.compatible(expected, found) &&
-         value_slots_hold(expected, found);
+auto checker::accept(type_id have, type_id need, const ast::node *site)
+    -> bool {
+  solve_leaves(need, have);
+  need = settle(need);
+  have = settle(have);
+  if (!fits(need, have)) {
+    return false;
+  }
+  if (site != nullptr) {
+    record_conversion(*site, need, have);
+  }
+  return true;
 }
 
 /// Whether `id` is a borrow of something a load has to be spelled for —
@@ -680,12 +736,12 @@ static auto nested_indirection_conflict(const type_table &types,
 
 auto checker::type_mismatch(source_span span, type_id expected, type_id found,
                             std::string_view context, const ast::expr *value,
-                            bool rigid_values) -> void {
-  solve_leaves(expected, found);
+                            const ast::node *site) -> void {
+  const auto accepted =
+      accept(found, expected, site != nullptr ? site : value);
   expected = settle(expected);
   found = settle(found);
-  if (session_.types_.compatible(expected, found) &&
-      (!rigid_values || value_slots_hold(expected, found))) {
+  if (accepted) {
     check_narrowing(expected, found, value, span, context);
     return;
   }

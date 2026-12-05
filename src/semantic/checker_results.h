@@ -14,6 +14,7 @@
 #include "src/parser/ast.h"
 #include "src/semantic/aggregate_shape.h"
 #include "src/semantic/checker_facts.h"
+#include "src/semantic/conversion.h"
 #include "src/semantic/type_table.h"
 
 namespace cinder::semantic {

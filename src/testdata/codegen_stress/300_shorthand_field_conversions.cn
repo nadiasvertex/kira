@@ -1,0 +1,27 @@
+module codegen_stress.shorthand_field_conversions
+
+# expect: 346
+
+# A shorthand struct field `{x}` has no expression of its own, so the
+# checker records its conversion by the field (`shorthand_conversions`):
+# here a `string` lent as a `str` and a `&mut int32` used as a `&int32`.
+# The written field `r: r` and the borrow `r: &mut n` weaken the same way.
+# A weakening reborrow stays a borrow in lowering, so the field holds a
+# shared reference.
+
+type view = { s: str, r: &int32 }
+
+def width(s: string, r: &mut int32) -> int32:
+    let v = view { s, r }
+    return v.s.len() as int32 * 100 + *v.r
+
+def named(r: &mut int32) -> int32:
+    let v = view { s: "ab", r: r }
+    return *v.r
+
+def main() -> int32:
+    var n: int32 = 4
+    let w = width("abc".to_string(), &mut n)
+    let v = view { s: "x", r: &mut n }
+    # 304 + 4 + 4 + 34
+    return w + *v.r + named(&mut n) + 34

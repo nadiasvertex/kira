@@ -1,0 +1,15 @@
+module codegen_stress.reference_to_reference_argument
+
+# expect: 42
+
+# `&rn` with `rn: &int32` is a `&int32` (a reborrow of `n`), and `get`
+# takes a `&&int32`, so the call borrows that reference once more. The
+# checker records the borrow at the argument (todo item 81).
+
+def get(r: &&int32) -> int32:
+    return **r
+
+def main() -> int32:
+    let n: int32 = 41
+    let rn = &n
+    return get(&rn) + 1

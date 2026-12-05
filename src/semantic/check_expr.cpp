@@ -334,6 +334,14 @@ auto checker::check_struct_literal(const ast::struct_expr &expr,
                     *binding, field_expected)
               : binding->type;
       type_mismatch(field.span, field_expected, found, "for this field");
+      // A shorthand has no expression to key its conversion by.
+      const auto need = settle(field_expected);
+      const auto have = settle(found);
+      session_.shorthand_conversions_.insert_or_assign(
+          &field, conversion{.kind = classify_conversion(session_.types_,
+                                                         need, have),
+                             .need = need,
+                             .have = have});
     }
     // Recorded unconditionally (even when neither branch above ran, in
     // which case `found` is still `k_unknown_type`) so lowering's lookup
@@ -772,10 +780,14 @@ auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
     body_result = infer_expr(*lambda.body_expr, body_expectation);
     if (body_expectation != k_unknown_type) {
       type_mismatch(lambda.body_expr->span, body_expectation, body_result,
-                    "as the lambda result");
+                    "as the lambda result", nullptr, lambda.body_expr.get());
     }
   } else {
     body_result = check_body_nodes(lambda.body_stmts, body_expectation);
+    record_tail_conversions(lambda.body_stmts,
+                            body_expectation != k_unknown_type
+                                ? body_expectation
+                                : body_result);
   }
   restore_return();
   warn_unused_captures(lambda, function_.capture_barriers_.back());
@@ -943,6 +955,10 @@ auto checker::infer_if_expr(const ast::if_expr &expr, type_id expected)
                                   : expr.span,
                               "`if`", from_branch);
   }
+  for (const auto &branch : expr.branches) {
+    record_tail_conversions(branch.body, result);
+  }
+  record_tail_conversions(expr.else_body, result);
   return result;
 }
 
@@ -1318,6 +1334,7 @@ auto checker::infer_or_else(const ast::or_else_expr &expr) -> type_id {
   }
 
   const auto found = infer_expr(*expr.fallback, payload);
+  record_conversion(*expr.fallback, payload, found);
   const auto &found_entry = session_.types_.entry(found);
   if (found_entry.name != "never" && !session_.types_.is_unknown(found) &&
       !session_.types_.is_unknown(payload) &&
@@ -1875,7 +1892,7 @@ auto checker::infer_yield(const ast::yield_expr &expr) -> type_id {
           : k_unknown_type;
   if (!session_.types_.is_unknown(function_.generator_item_type_)) {
     type_mismatch(expr.span, function_.generator_item_type_, found,
-                  "as the yielded value");
+                  "as the yielded value", nullptr, expr.value.get());
   }
   return session_.types_.builtin("unit");
 }
@@ -2638,6 +2655,12 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
   // A `string` formats as the `str` it lends.
   if (session_.types_.is_owned_string(strip_refs(value_type))) {
     value_type = session_.types_.builtin("str");
+  }
+  // The value is read as `value_type`: through its references, and a
+  // `string` lent as its `str`.
+  if (const auto found = session_.node_types_.find(value_key);
+      found != session_.node_types_.end()) {
+    record_conversion(*value_key, value_type, settle(found->second));
   }
   const char type_char = (seg.has_spec && seg.spec.type_char.has_value())
                              ? *seg.spec.type_char

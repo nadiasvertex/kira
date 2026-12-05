@@ -1676,6 +1676,11 @@ auto checker::infer_slice_from_raw_parts_call(const ast::call_expr &call)
     return record_expr_type(call, k_error_type);
   }
   const auto element = ptr_entry.result;
+  // A shared view reads a `*mut T` as the `*T` it needs.
+  if (!is_mut && ptr_entry.is_mut) {
+    record_conversion(*call.args[0].value,
+                      session_.types_.ptr_to(element, false), ptr_type);
+  }
   // A `str` views UTF-8 bytes, so its pointer is a `*byte`; that the bytes
   // are valid UTF-8 is the `machine` caller's promise.
   if (is_str && session_.types_.entry(element).name != "byte") {

@@ -1,0 +1,23 @@
+module codegen_stress.returned_mut_ref_weakened
+
+# expect: 757
+
+# A `&mut int32` returned where a `&int32` is the result: `weaken` declares
+# the result, and `pick` infers it from its first `return`. The checker
+# records the weakening at each `return` (an inferred result included), and
+# lowering keeps the reborrow `&*m` as a shared borrow rather than passing
+# `m` itself.
+
+def weaken(m: &mut int32) -> &int32:
+    return m
+
+def pick(b: bool, a: &int32, m: &mut int32):
+    if b:
+        return a
+    return m
+
+def main() -> int32:
+    let a: int32 = 5
+    var m: int32 = 7
+    # 7 * 100 + 7 * 10 - 5 * 2 - 3
+    return *weaken(&mut m) * 100 + *pick(false, &a, &mut m) * 10 - *pick(true, &a, &mut m) * 2 - 3

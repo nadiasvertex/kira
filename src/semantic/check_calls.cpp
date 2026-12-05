@@ -192,15 +192,19 @@ auto checker::check_call_args_against(
     }
   }
   // A recursive call's signature names the caller's own value parameters,
-  // which `value_slots_hold` would hold fixed; there the callee's are solved
-  // apart by `match_value_params` instead.
-  const auto callee_values_rigid =
-      generic != nullptr && generic->decl != nullptr &&
-      std::ranges::any_of(generic->decl->type_params,
-                          [&](const ast::type_param &param) -> bool {
-                            return param.is_value_param && !param.name.empty() &&
-                                   is_rigid_param(param_id(param));
-                          });
+  // which are rigid in its body. At the call the callee's are new unknowns,
+  // so they are renamed apart before the check, as `match_pattern` does
+  // when it solves them (a name with no identity is never rigid).
+  auto apart = instance_subst{};
+  if (generic != nullptr && generic->decl != nullptr) {
+    for (const auto &param : generic->decl->type_params) {
+      if (param.is_value_param && !param.name.empty() &&
+          is_rigid_param(param_id(param))) {
+        apart.values.emplace(value_var(param_id(param)),
+                             poly_variable(param.name + "#"));
+      }
+    }
+  }
   // `hint` types the argument without being checked against: a literal
   // takes a bracketed `int64` from it, and a disagreement with the brackets
   // is left to `check_args_against_solution`, which says which bracket.
@@ -245,8 +249,9 @@ auto checker::check_call_args_against(
         return;
       }
     }
-    type_mismatch(item.value->span, shown, found, "for this argument",
-                  nullptr, /*rigid_values=*/!callee_values_rigid);
+    type_mismatch(item.value->span,
+                  apart.values.empty() ? shown : substitute_type(shown, apart),
+                  found, "for this argument", nullptr, item.value);
     match_value_params(expected, found, solved_values);
     if (session_.types_.entry(expected).kind == type_kind::refinement_kind) {
       deferred.push_back(deferred_narrowing{

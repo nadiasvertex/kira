@@ -266,6 +266,13 @@ auto copy_template_records(const template_record_tables &tables,
   copy_set(tables.proven_in_bounds, subst);
   copy_set(tables.elided_contracts, subst);
   copy_map(tables.spliced_fragments, subst, same);
+  const auto conversion_of = [&](conversion record) -> conversion {
+    record.need = type(record.need);
+    record.have = type(record.have);
+    return record;
+  };
+  copy_map(tables.conversions, subst, conversion_of);
+  copy_map(tables.shorthand_conversions, subst, conversion_of);
 }
 
 auto drop_dead_records(const template_record_tables &tables,
@@ -292,6 +299,7 @@ auto drop_dead_records(const template_record_tables &tables,
   drop_from(tables.runtime_fill_dispatches, subst);
   drop_from(tables.folded_comptime_calls, subst);
   drop_from(tables.layout_queries, subst);
+  drop_from(tables.conversions, subst);
 }
 
 } // namespace cinder::semantic::detail
