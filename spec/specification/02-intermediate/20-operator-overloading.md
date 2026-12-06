@@ -30,6 +30,8 @@ let c = a + b    # vec2 { x: 4.0, y: 6.0 }
 
 An operator passes its operands as the method's parameters. The left operand is the receiver, a `self` borrow, so `a` stays usable after `a + b`. The right operand is the `other` parameter, which takes its argument by value, so a `b` that is not `copy` (any struct, under [Ownership and Borrowing](14-ownership-and-borrowing.md)) is moved and cannot be used after `a + b`.
 
+A compound assignment `a += b` is `a = a + b` ([Bindings](../01-core/03-bindings.md#compound-assignment)), so it works on any type that implements the operator's trait: it calls the method and assigns the result to `a`. The method's `output` must be the target's own type. On a type parameter the trait must be among its bounds, as for `+`. A type with no impl is an error that names the trait.
+
 ## Equality on tuples, arrays, `option` and `result`
 
 Two tuples, two arrays, two `option`s or two `result`s of the same type are equal when what they hold is equal. `==` compares them part by part with each part's own `==`, and `!=` is its negation:

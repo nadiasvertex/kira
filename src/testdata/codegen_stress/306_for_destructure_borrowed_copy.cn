@@ -1,0 +1,24 @@
+module codegen_stress.for_destructure_borrowed_copy
+
+# expect: 21
+
+type w = @w(int32)
+
+# A destructuring `for` head matches through the reference each element
+# comes as. `&pairs` yields a `&(int32, int32)` for each element, and the
+# tuple pattern binds the parts it points at. A loop over `xs: &list[w]`
+# copies each `copy` element out of the `&w` that `iter` yields, and the
+# constructor pattern binds the payload of the copy.
+def total(xs: &list[w]) -> int32:
+    var t: int32 = 0
+    for @w(v) in xs:
+        t = t + v
+    return t
+
+def main() -> int32:
+    let pairs: list[(int32, int32)] = [(1, 2), (3, 4)]
+    var t: int32 = 0
+    for (a, b) in &pairs:
+        t = t + a * b
+    let ws: list[w] = [@w(3), @w(4)]
+    return t + total(&ws)

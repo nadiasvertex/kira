@@ -1,0 +1,50 @@
+module codegen_stress.match_destructure_through_ref
+
+# expect: 320
+
+# A pattern below the top of a `match` can destructure a part that is a
+# reference: the tuple, literal, range, variant and record patterns test
+# what the reference points at, and bind the parts of it. A name or `_`
+# takes the reference itself.
+
+type sh = @circle(int32) | @square(int32)
+type pt = { x: int32, y: int32 }
+
+def pair(t: (&(int32, int32), int32)) -> int32:
+    match t:
+        ((a, b), c) => a * 100 + b * 10 + c
+
+def lit(t: (&int32, int32)) -> int32:
+    match t:
+        (1, c) => c
+        (2..=4, c) => c * 2
+        (x, c) => *x + c
+
+def arr(a: array[&int32, 2]) -> int32:
+    match a:
+        [1, _] => 100
+        [_, y] => *y
+
+def shape(t: (&sh, int32)) -> int32:
+    match t:
+        (@circle(r), k) => r + k
+        (@square(w), k) => w * k
+
+def record(t: (&pt, int32)) -> int32:
+    match t:
+        ({x: 0, y}, k) => y + k
+        ({x, y}, k) => x * y * k
+
+def main() -> int32:
+    let p = (1, 2)
+    let one = 1
+    let two = 2
+    let seven = 7
+    let c = @circle(2)
+    let q = @square(3)
+    let origin = pt { x: 0, y: 5 }
+    let corner = pt { x: 2, y: 3 }
+    # 123 + 5 + 12 + 13 + 100 + 7 + 12 + 30 + 6 + 12
+    return (pair((&p, 3)) + lit((&one, 5)) + lit((&two, 6)) + lit((&seven, 6)) +
+        arr([&one, &two]) + arr([&two, &seven]) + shape((&c, 10)) +
+        shape((&q, 10)) + record((&origin, 1)) + record((&corner, 2)))

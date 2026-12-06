@@ -30,47 +30,6 @@ auto checker::binding_origin_description(binding_origin origin)
   return "bound here";
 }
 
-/// Walks through field/index/group access to find the identifier at the
-/// root of an assignment target (e.g. `a` in `a.b[0].c = x`), so mutation
-/// through a `let`-bound root can be flagged even when the assignment
-/// itself targets a nested field.
-auto checker::assignment_root_ident(const ast::expr &target)
-    -> const ast::ident_expr * {
-  const auto *current = &target;
-  while (true) {
-    switch (current->kind) {
-    case ast::node_kind::ident_expr:
-      return ast::as<const ast::ident_expr>(current);
-    case ast::node_kind::field_expr: {
-      const auto &field = ast::cast<const ast::field_expr>(*current);
-      if (field.object == nullptr) {
-        return nullptr;
-      }
-      current = field.object.get();
-      break;
-    }
-    case ast::node_kind::index_expr: {
-      const auto &index = ast::cast<const ast::index_expr>(*current);
-      if (index.object == nullptr) {
-        return nullptr;
-      }
-      current = index.object.get();
-      break;
-    }
-    case ast::node_kind::group_expr: {
-      const auto &group = ast::cast<const ast::group_expr>(*current);
-      if (group.inner == nullptr) {
-        return nullptr;
-      }
-      current = group.inner.get();
-      break;
-    }
-    default:
-      return nullptr;
-    }
-  }
-}
-
 /// Checks an assignment statement: a plain identifier target must not be
 /// `let`/pattern-bound; a computed target (field/index chain) is checked
 /// for mutation through a `let`-bound root; a compound-assignment
@@ -116,15 +75,6 @@ auto checker::check_user_index_assignment(const ast::expr &target,
 
 auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
   auto target_type = k_unknown_type;
-
-  // Everything known about the assigned value described the *old* one. Drop
-  // it before checking the new value, so nothing proved about `x` before an
-  // `x = read()` can be used after it.
-  if (stmt.target != nullptr) {
-    if (const auto *root = assignment_root_ident(*stmt.target)) {
-      invalidate_facts(root->name);
-    }
-  }
 
   if (stmt.target != nullptr) {
     if (stmt.target->kind == ast::node_kind::ident_expr) {
@@ -196,8 +146,9 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
         // The binding's mutability is beside the point: no binding makes
         // a write through `deref` legal.
         report_write_through_deref(stmt.target->span, *handle, "assign to");
-      } else if (const auto *root = assignment_root_ident(*stmt.target)) {
-        root_name = root->name;
+      } else if (const auto root = place_of(*stmt.target).root;
+                 !root.empty()) {
+        root_name = root;
       } else if (stmt.target->kind == ast::node_kind::module_path_expr) {
         const auto &path = ast::cast<const ast::module_path_expr>(*stmt.target);
         if (!path.segments.empty()) {
@@ -256,29 +207,169 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
         }
       }
     }
+    // Everything known about the assigned place's root described the *old*
+    // value. Drop it once the target is typed (its place record names the
+    // root) and before the new value is checked, so nothing proved about
+    // `x` or `s.a` before an `x = read()` or `s.a = read()` is used after it.
+    if (const auto root = place_of(*stmt.target).root; !root.empty()) {
+      invalidate_facts(root);
+    }
   }
 
   const auto stripped = strip_refs(target_type);
-  if (stmt.op != ast::assign_op::assign &&
-      !session_.types_.is_unknown(stripped) &&
-      !session_.types_.is_numeric(stripped)) {
-    error(stmt.span,
-          std::format("compound assignment requires a numeric target, "
-                      "found `{}`",
-                      session_.types_.display(stripped)),
-          "not a numeric value");
-  }
+  // A type parameter whose domain holds only numbers has the builtin
+  // operators, as it does for `+` (`check_bound_arithmetic`).
+  const auto numeric_target =
+      session_.types_.is_numeric(stripped) ||
+      (session_.types_.entry(stripped).kind == type_kind::type_param_kind &&
+       domain_all(stripped, [&](type_id m) -> bool {
+         return session_.types_.is_numeric(m);
+       }));
+  const auto overloaded = stmt.op != ast::assign_op::assign &&
+                          !session_.types_.is_unknown(stripped) &&
+                          !numeric_target;
 
   if (stmt.value != nullptr) {
-    const auto found = infer_expr(*stmt.value, stripped);
+    const auto found =
+        infer_expr(*stmt.value, overloaded ? k_unknown_type : stripped);
     // `x += y` is `x = x + y`: the operands must agree exactly as they do
     // for `+`, since numbers never convert implicitly.
-    if (stmt.op == ast::assign_op::assign ||
-        session_.types_.is_numeric(stripped)) {
+    if (overloaded) {
+      check_compound_dispatch(stmt, stripped, found);
+    } else if (stmt.op == ast::assign_op::assign || numeric_target) {
       type_mismatch(stmt.value->span, stripped, found,
                     "from the assignment target", stmt.value.get());
     }
+  } else if (overloaded) {
+    check_compound_dispatch(stmt, stripped, k_unknown_type);
   }
+}
+
+auto checker::check_compound_dispatch(const ast::assign_stmt &stmt,
+                                      type_id target, type_id value) -> void {
+  const auto op = ast::compound_assign_op(stmt.op);
+  const auto trait_name =
+      op.has_value() ? ast::overload_trait_of(*op) : std::string_view{};
+  const auto report = [&]() -> void {
+    error(stmt.span,
+          std::format("compound assignment requires a numeric target, or "
+                      "one whose type implements the operator, found `{}`",
+                      session_.types_.display(target)),
+          trait_name.empty()
+              ? std::string("not a numeric value")
+              : std::format("`{}` does not implement `{}`",
+                            session_.types_.display(target), trait_name));
+  };
+  if (trait_name.empty() || stmt.target == nullptr || stmt.value == nullptr) {
+    report();
+    return;
+  }
+  // A template's target is still written in its parameters; each instance
+  // dispatches its own.
+  if (mentions_template_param(target) || mentions_template_param(value)) {
+    if (function_.current_template_ != nullptr) {
+      // A type parameter's operator is checked once against its bounds, as
+      // `+` is (`check_bound_arithmetic`).
+      if (session_.types_.entry(target).kind == type_kind::type_param_kind) {
+        const auto op_text = std::format("{}=", ast::binary_op_name(*op));
+        const auto fact =
+            require_bound_operator(stmt.span, target, trait_name, op_text);
+        if (!fact.has_value()) {
+          return;
+        }
+        const auto value_operand = strip_refs(settle(value));
+        if (!session_.types_.is_unknown(value_operand) &&
+            value_operand != k_error_type && value_operand != target) {
+          type_mismatch(stmt.value->span, target, value,
+                        std::format("from the `{}` target", trait_name),
+                        stmt.value.get());
+          return;
+        }
+        if (bound_assoc_type(*fact, target, "output") != target) {
+          error(stmt.span,
+                std::format("the bound `{}: {}` does not say that `{}` gives "
+                            "a `{}`, so the result cannot be assigned back",
+                            session_.types_.display(target),
+                            display_fact(*fact), op_text,
+                            session_.types_.display(target)),
+                "the result is not the target's type");
+          return;
+        }
+      }
+      defer_to_instances(
+          stmt, [this, &stmt, target, value](instance_subst &subst) -> void {
+            check_compound_dispatch(
+                ast::cast<const ast::assign_stmt>(*clone_of(subst, &stmt)),
+                substitute_type(target, subst), substitute_type(value, subst));
+          });
+      return;
+    }
+  }
+  // A `string` operand is the `str` it lends, as for `+`.
+  const auto operand = session_.types_.is_owned_string(target)
+                           ? session_.types_.builtin("str")
+                           : target;
+  const auto entry = session_.types_.entry(operand); // copy: may intern
+  const method_entry *method = nullptr;
+  if (entry.kind == type_kind::struct_kind ||
+      entry.kind == type_kind::sum_kind ||
+      entry.kind == type_kind::opaque_kind) {
+    if (type_has_trait(entry, trait_name)) {
+      method = find_method(entry, trait_name, operand);
+    }
+  } else if (entry.kind == type_kind::builtin_kind) {
+    method = resolve_method(entry, operand, trait_name).method;
+  }
+  if (method == nullptr || method->decl->params.size() != 2 ||
+      param_name_of(method->decl->params.front()) != "self") {
+    report();
+    return;
+  }
+  // The value is the operator's other operand: the target's own type, or
+  // for a `string` target a `string` or `str`.
+  const auto value_operand = strip_refs(settle(value));
+  if (!session_.types_.is_unknown(value_operand) &&
+      value_operand != k_error_type && value_operand != operand &&
+      !(session_.types_.is_str(operand) &&
+        session_.types_.is_owned_string(value_operand))) {
+    type_mismatch(stmt.value->span, target, value,
+                  std::format("from the `{}` target", trait_name),
+                  stmt.value.get());
+    return;
+  }
+  // The result is assigned back as it is, with no conversion: a `str`
+  // target cannot hold the new `string` that `+` makes.
+  const auto result = settle(
+      resolve_operator_return_type(operand, trait_name, *method));
+  if (!session_.types_.is_unknown(result) && result != k_error_type &&
+      (!fits(target, result) ||
+       classify_conversion(session_.types_, target, result) !=
+           conversion_kind::none)) {
+    const auto message =
+        std::format("`{}` on a `{}` gives a `{}`, which cannot be assigned "
+                    "back to it",
+                    trait_name, session_.types_.display(target),
+                    session_.types_.display(result));
+    if (session_.types_.is_str(target) &&
+        session_.types_.is_owned_string(result)) {
+      error_with_help(stmt.span, message, "the result is not the target's type",
+                      "A `str` only borrows text, and the joined text is a new "
+                      "`string` with nothing to own it. Declare the target "
+                      "`string` instead of `str`.");
+    } else {
+      error(stmt.span, message, "the result is not the target's type");
+    }
+    return;
+  }
+  const auto *callee =
+      instantiate_impl_method_for(stmt, *method, entry, operand);
+  session_.compound_dispatches_[&stmt] = resolved_callee{
+      .decl = callee != nullptr ? callee : method->decl,
+      .owner_module = method->owner->module_name,
+      .impl_target_type = callee != nullptr ? "" : std::string(entry.name),
+      .receiver = stmt.target.get()};
+  record_operand_lending(*stmt.target, operand);
+  record_operand_lending(*stmt.value, operand);
 }
 
 /// Checks one node in statement position. Returns the node's value type so
@@ -323,6 +414,7 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
     auto found = k_unknown_type;
     if (stmt.initializer != nullptr) {
       found = infer_expr(*stmt.initializer, declared);
+      record_through(*stmt.initializer, found);
       if (stmt.type_annotation != nullptr) {
         type_mismatch(stmt.initializer->span, declared, found,
                       "from the annotation", stmt.initializer.get());
@@ -424,6 +516,7 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
     auto found = k_unknown_type;
     if (stmt.initializer != nullptr) {
       found = infer_expr(*stmt.initializer, declared);
+      record_through(*stmt.initializer, found);
       if (stmt.type_annotation != nullptr) {
         type_mismatch(stmt.initializer->span, declared, found,
                       "from the annotation", stmt.initializer.get());
@@ -623,6 +716,7 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
     push_scope();
     if (stmt.let_expr != nullptr && stmt.let_pattern != nullptr) {
       const auto subject = infer_expr(*stmt.let_expr, k_unknown_type);
+      record_through(*stmt.let_expr, subject);
       check_owning_pattern(*stmt.let_pattern, subject, strip_refs(subject),
                            binding_origin::pattern_binding);
     }

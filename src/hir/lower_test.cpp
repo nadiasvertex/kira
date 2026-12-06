@@ -2597,19 +2597,21 @@ auto test_lowers_struct_invariant_at_construction_and_mutation() -> void {
   expect(result.has_value(), "expected the function to lower");
 
   const auto &stmts = (*result)->body->stmts;
-  // `let p = { let self = <init>; check; self }`, then the assignment, then a
-  // re-bind of `self` and a second check, then the return.
+  // `let p = { let held = <init>; let self = &held; check; held }`, then the
+  // assignment, then a re-bind of `self` and a second check, then the
+  // return. `self` is a shared borrow in both, as the checker types it.
   const auto &binding = dynamic_cast<const hir::hir_let &>(*stmts.front());
   expect(binding.initializer->kind == hir::hir_node_kind::hir_block,
          "expected construction to become a block that checks the invariant "
          "before handing the value back");
   const auto &construction =
       dynamic_cast<const hir::hir_block &>(*binding.initializer);
-  expect(construction.stmts.size() == 3 &&
-             construction.stmts[1]->kind ==
+  expect(construction.stmts.size() == 4 &&
+             construction.stmts[2]->kind ==
                  hir::hir_node_kind::hir_contract_check,
-         "expected the construction block to bind, check, then yield");
-  expect(dynamic_cast<const hir::hir_contract_check &>(*construction.stmts[1])
+         "expected the construction block to hold, lend `self`, check, then "
+         "yield");
+  expect(dynamic_cast<const hir::hir_contract_check &>(*construction.stmts[2])
                  .kind == hir::contract_kind::invariant,
          "expected the check to be tagged as an invariant");
 

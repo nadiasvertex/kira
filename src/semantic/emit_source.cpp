@@ -31,10 +31,20 @@ auto emit_source::settle_in_place(std::vector<semantic::deref_step> &steps)
   }
 }
 
-auto emit_source::settle_in_place(
-    std::vector<std::vector<semantic::deref_step>> &segments) const -> void {
-  for (auto &steps : segments) {
-    settle_in_place(steps);
+auto emit_source::settle_in_place(semantic::place_reach &reach) const
+    -> void {
+  settle_in_place(reach.deref);
+  settle_in_place(reach.deref_mut);
+  if (reach.through.has_value()) {
+    settle_in_place(*reach.through);
+  }
+}
+
+auto emit_source::settle_in_place(semantic::place_record &record) const
+    -> void {
+  settle_in_place(record.base);
+  for (auto &segment : record.segments) {
+    settle_in_place(segment);
   }
 }
 
@@ -94,6 +104,13 @@ auto emit_source::settle_in_place(semantic::implicit_signature &signature)
     const -> void {
   settle_in_place(signature.params);
   signature.result = settle(signature.result);
+}
+
+auto emit_source::settle_in_place(semantic::lending &record) const -> void {
+  record.have = settle(record.have);
+  if (record.pending) {
+    record = semantic::classify_lending(types, record);
+  }
 }
 
 auto emit_source::settle_in_place(semantic::conversion &record) const -> void {

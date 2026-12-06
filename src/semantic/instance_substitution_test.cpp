@@ -38,10 +38,7 @@ struct record_maps {
   std::unordered_map<const ast::node *, resolved_callee> fn_values;
   std::unordered_map<const ast::binary_expr *, resolved_callee> operators;
   std::unordered_map<const ast::binary_expr *, type_id> ord_results;
-  std::unordered_map<const ast::index_expr *, resolved_callee> index;
-  std::unordered_map<const ast::index_expr *, resolved_callee> index_set;
-  std::unordered_map<const ast::index_expr *, resolved_callee> index_mut;
-  std::unordered_map<const ast::index_expr *, resolved_callee> index_ref;
+  std::unordered_map<const ast::node *, cinder::semantic::place_record> places;
   std::unordered_map<const ast::try_expr *, resolved_callee> tries;
   std::unordered_map<const ast::try_expr *, type_id> try_types;
   std::unordered_map<const ast::array_expr *,
@@ -75,6 +72,7 @@ struct record_maps {
       buffers;
   std::unordered_map<const ast::static_decl *, bool> static_if;
   std::unordered_map<const ast::node *, std::string> global_refs;
+  std::unordered_map<const ast::node *, std::vector<std::string>> part_paths;
   std::unordered_map<const ast::node *, std::string> static_refs;
   std::unordered_map<const void *, bool> immutable_patterns;
   std::unordered_map<const ast::node *, cinder::semantic::reified_value> consts;
@@ -88,6 +86,7 @@ struct record_maps {
   std::unordered_map<const ast::struct_field_init *,
                      cinder::semantic::conversion>
       shorthand_conversions;
+  std::unordered_map<const ast::expr *, cinder::semantic::lending> lendings;
 
   auto tables() -> template_record_tables {
     return template_record_tables{node_types,
@@ -101,10 +100,7 @@ struct record_maps {
                                   fn_values,
                                   operators,
                                   ord_results,
-                                  index,
-                                  index_set,
-                                  index_mut,
-                                  index_ref,
+                                  places,
                                   tries,
                                   try_types,
                                   array_conversions,
@@ -121,6 +117,7 @@ struct record_maps {
                                   buffers,
                                   static_if,
                                   global_refs,
+                                  part_paths,
                                   static_refs,
                                   immutable_patterns,
                                   consts,
@@ -129,7 +126,8 @@ struct record_maps {
                                   elided,
                                   fragments,
                                   conversions,
-                                  shorthand_conversions};
+                                  shorthand_conversions,
+                                  lendings};
   }
 };
 

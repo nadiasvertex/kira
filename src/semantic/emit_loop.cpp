@@ -148,18 +148,19 @@ auto body_builder::next_loop(ptr<expr> next, type_id element_type,
   CORE_TRY(part, head_test(patterns, element_type, path, context,
                            alternative.bindings));
   if (copied) {
-    // The payload is the `&T`, and a name binds the `T` behind it. The core
-    // has no test of a reference's referent, so only a name or `_` can
-    // stand there.
-    if (part.kind != pattern_test::form::any) {
-      return fail_feature(
-          "for_stmt",
-          "destructuring the elements of a borrowed collection in a `for` "
-          "loop is not supported yet; bind each element to a name and "
-          "destructure it in the body",
-          span);
+    // The payload is the `&T`, and the pattern binds the `T` behind it: a
+    // name directly, a destructuring pattern through a `deref` test.
+    if (part.kind == pattern_test::form::any) {
+      part.subject_type = path.front().type;
+    } else {
+      auto through = pattern_test{};
+      through.kind = pattern_test::form::deref;
+      through.span = part.span;
+      through.subject_type = path.front().type;
+      through.disjoint = part.disjoint;
+      through.parts.push_back(std::move(part));
+      part = std::move(through);
     }
-    part.subject_type = path.front().type;
   }
   alternative.test.parts.push_back(std::move(part));
   auto alternatives = std::vector<pattern_alternative>{};
@@ -204,14 +205,15 @@ auto body_builder::counting_loop(const let &counter, ptr<expr> bound,
 }
 
 auto body_builder::container_len(place container, source_span span)
-    -> ptr<expr> {
+    -> result<ptr<expr>> {
   const auto type = container.type();
   auto args = ptr_vec<expr>{};
   if (src_.types.is_view(type) && src_.is_copy(type)) {
     args.push_back(use_of(std::move(container), span));
   } else {
-    args.push_back(receiver_argument(std::move(container),
-                                     src_.types.ref_to(type, false), span));
+    CORE_TRY(lent, lend(std::move(container), 0,
+                        src_.types.ref_to(type, false), span));
+    args.push_back(std::move(lent));
   }
   return intrinsic_call("len", src_.types.usize_type(), std::move(args),
                         {}, span);
@@ -327,9 +329,9 @@ auto body_builder::loop_of(const ast::expr &iterable,
         src_.shapes.emplace(option_type, std::move(shape));
       }
       auto args = ptr_vec<expr>{};
-      args.push_back(receiver_argument(local_root(*handle_let),
-                                       src_.types.ref_to(iterable_type, true),
-                                       span));
+      CORE_TRY(handle_arg, lend(local_root(*handle_let), 0,
+                                src_.types.ref_to(iterable_type, true), span));
+      args.push_back(std::move(handle_arg));
       auto next = intrinsic_call("generator_next", option_type, std::move(args),
                                  {}, span);
       CORE_TRY(loop, next_loop(std::move(next), entry.args[0], patterns, body,
@@ -361,8 +363,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
                       "the adapter does not take one parameter", span);
         }
         auto args = ptr_vec<expr>{};
-        CORE_TRY(argument, argument(iterable, params[0], std::nullopt,
-                                    argument_origin::dispatch_operand));
+        CORE_TRY(argument, operand_argument(iterable, params[0]));
         args.push_back(std::move(argument));
         handle = direct_call(std::move(adapter), std::move(args), span);
       } else {
@@ -388,7 +389,8 @@ auto body_builder::loop_of(const ast::expr &iterable,
                     "`next` does not take one parameter", span);
       }
       auto args = ptr_vec<expr>{};
-      args.push_back(receiver_argument(local_root(*handle_let), params[0], span));
+      CORE_TRY(handle_arg, lend(local_root(*handle_let), 0, params[0], span));
+      args.push_back(std::move(handle_arg));
       auto next = direct_call(std::move(next_target), std::move(args), span);
       CORE_TRY(loop, next_loop(std::move(next), element_type, patterns, body,
                                span, dispatch->copy_elements));
@@ -405,9 +407,13 @@ auto body_builder::loop_of(const ast::expr &iterable,
     const auto stripped = strip_refs(iterable_type);
     const auto &stripped_entry = src_.types.entry(stripped);
     const auto usize = src_.types.usize_type();
+    // The counter indexes what the container refers to, through the
+    // layers the checker recorded.
+    const auto through = through_of(iterable);
+    CORE_CHECK(read_through(local_root(*container_let), through, span));
     auto container_place = [&]() {
       auto p = local_root(*container_let);
-      while (is_ref(p.type())) {
+      for (std::uint8_t i = 0; i < through->derefs; ++i) {
         add_deref(p);
       }
       return p;
@@ -431,7 +437,8 @@ auto body_builder::loop_of(const ast::expr &iterable,
       auto condition = make_node<primitive>(span, src_.types.bool_type());
       condition->binary = ast::binary_op::lt;
       condition->operands.push_back(read_local(*cursor_let, span));
-      condition->operands.push_back(container_len(container_place(), span));
+      CORE_TRY(len, container_len(container_place(), span));
+      condition->operands.push_back(std::move(len));
       auto width_args = ptr_vec<expr>{};
       width_args.push_back(str_arg());
       width_args.push_back(read_local(*cursor_let, span));
@@ -465,7 +472,8 @@ auto body_builder::loop_of(const ast::expr &iterable,
                 stripped_entry.name == "slice_mut") &&
                stripped_entry.args.size() == 1) {
       element_type = stripped_entry.args[0];
-      bound = container_len(container_place(), span);
+      CORE_TRY(len, container_len(container_place(), span));
+      bound = std::move(len);
     } else {
       return fail_feature(
           "for_stmt",
@@ -575,7 +583,8 @@ auto body_builder::push_onto(const let &acc,
                 "`push` does not take two parameters", span);
   }
   auto args = ptr_vec<expr>{};
-  args.push_back(receiver_argument(local_root(acc), params[0], span));
+  CORE_TRY(receiver, lend(local_root(acc), 0, params[0], span));
+  args.push_back(std::move(receiver));
   CORE_TRY(converted, exactly(std::move(value), params[1]));
   args.push_back(std::move(converted));
   return expr_stmt_of(direct_call(std::move(target), std::move(args), span),

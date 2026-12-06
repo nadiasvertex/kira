@@ -3783,20 +3783,24 @@ private:
     }
     case hir_node_kind::hir_literal_pattern: {
       const auto &literal = as<hir_literal_pattern>(pattern);
-      const auto cls = class_of(next.where.type, span);
+      // A literal compares the value a reference points at, as the
+      // structural patterns read through one (a core `deref` test).
+      const auto subject =
+          obligation{.pattern = next.pattern, .where = auto_deref(next.where)};
+      const auto cls = class_of(subject.where.type, span);
       if (!cls.has_value()) {
         return std::unexpected(cls.error());
       }
       if (literal.lit_kind == token_kind::string_lit &&
-          types().entry(types().strip_refinement(next.where.type)).name ==
+          types().entry(types().strip_refinement(subject.where.type)).name ==
               "str") {
-        return emit_str_literal_test(literal, next, todo, success, failure,
+        return emit_str_literal_test(literal, subject, todo, success, failure,
                                      span);
       }
       if (*cls != pass_class::scalar ||
           literal.lit_kind == token_kind::string_lit) {
         return refuse(span, "a literal pattern on `" +
-                                types().display(next.where.type) + "`");
+                                types().display(subject.where.type) + "`");
       }
       return branch_on(
           span,
@@ -3805,9 +3809,9 @@ private:
             op.dest = flag;
             op.computation = compute_kind::binary;
             op.binary = ast::binary_op::eq_eq;
-            op.operands.push_back(read_of(next.where, false));
+            op.operands.push_back(read_of(subject.where, false));
             op.operands.push_back(operand{.kind = operand_kind::constant,
-                                          .type = next.where.type,
+                                          .type = subject.where.type,
                                           .literal = literal.lit_kind,
                                           .text = literal.value});
             emit(std::move(op), span);
@@ -3895,8 +3899,10 @@ private:
       return emit_alternatives(as<hir_or_pattern>(pattern), 0, next.where, todo,
                                success, failure);
     case hir_node_kind::hir_range_pattern:
-      return emit_range_test(as<hir_range_pattern>(pattern), next,
-                             std::move(todo), success, failure);
+      return emit_range_test(
+          as<hir_range_pattern>(pattern),
+          obligation{.pattern = next.pattern, .where = auto_deref(next.where)},
+          std::move(todo), success, failure);
     default:
       return refuse(span, "this kind of pattern is not part of storage "
                           "lowering yet");

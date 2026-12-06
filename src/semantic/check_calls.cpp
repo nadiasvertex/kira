@@ -1004,11 +1004,12 @@ auto checker::template_call_args(const call_callee &callee,
   // its own.
   if (const auto *receiver = callee.receiver_expr; receiver != nullptr) {
     if (deref_step_count(receiver) != 0 &&
-        !session_.deref_adjustments_.contains(receiver)) {
+        deref_steps_of(receiver) == nullptr) {
       return std::nullopt;
     }
     if (const auto *path = ast::as<const ast::module_path_expr>(receiver);
-        path != nullptr && !session_.path_deref_adjustments_.contains(path) &&
+        path != nullptr &&
+        !path_deref_steps_recorded(*path) &&
         std::ranges::any_of(path_deref_step_counts(*path),
                             [](std::size_t count) { return count != 0; })) {
       return std::nullopt;
@@ -1555,9 +1556,34 @@ auto checker::bound_call_record(const call_callee &callee,
                           .trait_args = std::move(trait_args)}};
 }
 
+/// Records how a method call's receiver reaches the callee's receiver
+/// parameter (`record_lending`). A receiver whose member was found through
+/// `deref` is lent from the target the steps reach.
+auto checker::record_receiver_lending(const call_callee &callee,
+                                      const call_signature &sig) -> void {
+  const auto &receiver = *callee.receiver_expr;
+  const auto typed = session_.node_types_.find(&receiver);
+  auto have = typed != session_.node_types_.end() ? typed->second
+                                                  : k_unknown_type;
+  if (deref_step_count(&receiver) != 0) {
+    have = callee.self_type;
+  }
+  const auto need = callee.receiver == receiver_use::first_param &&
+                            sig.receiver_param.has_value()
+                        ? sig.receiver_param->type
+                        : callee.self_type;
+  record_lending(receiver, have,
+                 session_.types_.is_owned_string(strip_refs(settle(have))) &&
+                     session_.types_.is_str(strip_refs(settle(need))));
+}
+
 auto checker::check_call(const ast::call_expr &call, const call_callee &found)
     -> type_id {
   auto callee = found;
+  // A function value is called through its reference layers.
+  if (callee.form == callee_form::fn_value && callee.callee_node != nullptr) {
+    record_through(*callee.callee_node, callee.fn_type);
+  }
   // A template's call may be replayed by its instances, which have no
   // scope to read a bracket's `T` in.
   if (function_.current_template_ != nullptr &&
@@ -1640,6 +1666,9 @@ auto checker::check_call(const ast::call_expr &call, const call_callee &found)
   }
 
   auto sig = callee_signature(callee);
+  if (callee.receiver_expr != nullptr && (first_param || self_param)) {
+    record_receiver_lending(callee, sig);
+  }
   if (!bind_explicit_args(call, callee, sig)) {
     infer_call_args_loosely(call);
     return k_error_type;

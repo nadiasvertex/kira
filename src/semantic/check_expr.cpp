@@ -829,6 +829,7 @@ auto checker::check_if_branch_header(const ast::if_branch &branch) -> void {
   }
   if (branch.let_expr != nullptr && branch.let_pattern != nullptr) {
     const auto subject = infer_expr(*branch.let_expr, k_unknown_type);
+    record_through(*branch.let_expr, subject);
     check_owning_pattern(ast::cast<const ast::pattern>(*branch.let_pattern),
                          subject, strip_refs(subject),
                          binding_origin::pattern_binding);
@@ -989,6 +990,8 @@ auto checker::resolve_loop_iterable(const ast::expr &iterable_expr,
   // the settled type once the leaves are known: the deferral an ordinary
   // method call on an open receiver gets.
   const auto iterable = demand_shape(infer_expr(iterable_expr, k_unknown_type));
+  // A container indexed by a counter is read through its references.
+  record_through(iterable_expr, iterable);
   if (!mentions_type_var(iterable)) {
     defer_loop_route(iterable_expr, site, iterable);
     const auto element = resolve_loop_route(iterable_expr, iterable, &site, out);
@@ -1133,6 +1136,10 @@ auto checker::resolve_loop_route(const ast::expr &iterable_expr,
   } else if (auto iter = try_resolve_iterator(iterable, site)) {
     out = std::move(*iter);
   }
+  if (out.adapter_decl != nullptr) {
+    // The adapter takes the iterable as its receiver.
+    record_lending(iterable_expr, iterable, /*lends_str=*/false);
+  }
   return element;
 }
 
@@ -1249,7 +1256,9 @@ auto checker::infer_try(const ast::try_expr &expr) -> type_id {
   if (expr.operand == nullptr) {
     return k_unknown_type;
   }
-  const auto operand = strip_refs(infer_expr(*expr.operand, k_unknown_type));
+  const auto operand_have = infer_expr(*expr.operand, k_unknown_type);
+  record_through(*expr.operand, operand_have);
+  const auto operand = strip_refs(operand_have);
   if (reject_task_block_exit(expr.span, "?")) {
     return k_error_type;
   }
@@ -1307,8 +1316,9 @@ auto checker::infer_or_else(const ast::or_else_expr &expr) -> type_id {
   // Choosing the `option` or `result` route reads the operand's head, so
   // this is a point of demand: a call whose result is still being settled
   // (`it.next()` on a receiver the body settles later) answers here.
-  const auto operand =
-      strip_refs(demand_shape(infer_expr(*expr.operand, k_unknown_type)));
+  const auto operand_have = infer_expr(*expr.operand, k_unknown_type);
+  record_through(*expr.operand, operand_have);
+  const auto operand = strip_refs(demand_shape(operand_have));
   const auto &entry = session_.types_.entry(operand);
   const auto is_wrapper = entry.kind == type_kind::builtin_generic_kind &&
                           (entry.name == "result" || entry.name == "option");
@@ -2222,6 +2232,17 @@ auto checker::element_type_of(type_id iterable, source_span span) -> type_id {
 /// returns it unchanged, so a call site can wrap its result in one expression.
 auto checker::record_expr_type(const ast::node &node, type_id type) -> type_id {
   session_.node_types_[&node] = type;
+  switch (node.kind) {
+  case ast::node_kind::field_expr:
+  case ast::node_kind::index_expr:
+  case ast::node_kind::group_expr:
+  case ast::node_kind::unary_expr:
+  case ast::node_kind::module_path_expr:
+    record_place_origin(static_cast<const ast::expr &>(node));
+    break;
+  default:
+    break;
+  }
   // Where this node was checked — see `session_.node_files_`.
   // `file_.file_id_` is the file the checker is standing in, which for a
   // per-call method instance is the method's own file rather than the
@@ -2868,6 +2889,9 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
     return;
   }
 
+  if (dispatch.kind == interp_dispatch::kind_t::trait_method) {
+    record_operand_lending(*value_key, value_type);
+  }
   session_.interp_dispatches_[value_key] = dispatch;
 }
 

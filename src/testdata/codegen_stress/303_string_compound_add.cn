@@ -1,0 +1,18 @@
+module codegen_stress.string_compound_add
+
+# expect: 13
+# max-live-blocks: 0
+
+# `s += t` on a `string` calls the `add` impl and assigns the result back
+# to `s`, the same as `s = s + t`. Each pass replaces `s`, so the old
+# string is dropped and nothing is left live at the end. A `str` operand
+# is accepted too, as `+` accepts it.
+def main() -> int32:
+    var s: string = "ab{1}"
+    let t: string = "cd{2}"
+    var i = 0
+    while i < 3:
+        s += t
+        i = i + 1
+    s += "!"
+    return s.len() as int32

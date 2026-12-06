@@ -180,7 +180,17 @@ auto body_builder::checked_construction(ptr<expr> value)
   const auto span = value->span;
   push_scope();
   auto made = make_node<block>(span, type);
-  auto self = invariant_check_of(*invariant, std::move(value), span,
+  // The value is held, and `self` is a shared borrow of it, as the checker
+  // types an invariant's `self`.
+  auto held = let_of("<constructed>", type, false, std::move(value), span);
+  auto lent = make_node<borrow>(span, src_.types.ref_to(type, false));
+  const auto held_symbol = held->symbol;
+  lent->of.root.kind = place_root::origin::local;
+  lent->of.root.symbol = held_symbol;
+  lent->of.root.name = held->name;
+  lent->of.root.type = type;
+  made->statements.push_back(std::move(held));
+  auto self = invariant_check_of(*invariant, std::move(lent), span,
                                  made->statements);
   pop_scope();
   if (!self.has_value()) {
@@ -188,8 +198,8 @@ auto body_builder::checked_construction(ptr<expr> value)
   }
   auto read = place{};
   read.root.kind = place_root::origin::local;
-  read.root.symbol = *self;
-  read.root.name = "self";
+  read.root.symbol = held_symbol;
+  read.root.name = "<constructed>";
   read.root.type = type;
   made->result = use_of(std::move(read), span);
   return ptr<expr>(std::move(made));

@@ -1,0 +1,9 @@
+module reject_compound_assign_unbounded_param
+
+def acc[T](x: T, y: T) -> T:
+    var a = x
+    a += y
+    return a
+
+def main() -> int32:
+    return acc(5, 6)

@@ -24,6 +24,8 @@ Expressions that build new text return `string`:
 
 Methods that only select part of their argument, such as `trim`, return a `str` of the argument and allocate nothing.
 
+`s += t` on a `string` is `s = s + t`: it takes a `str` or a `string`, builds the joined `string`, and replaces `s` with it. A `str` target cannot take `+=`, since the joined text is a new `string` that a `str` cannot own.
+
 ## Interpolation
 
 A string literal supports interpolation with `{...}`, evaluated and formatted in place. A literal with no interpolation has type `str`. A literal with one or more interpolations has type `string`.

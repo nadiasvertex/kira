@@ -209,6 +209,27 @@ auto core_lowerer::pattern(const core::pattern_test &test,
     made = hir::make<hir_constructor_pattern>(span, name, std::move(*args));
     break;
   }
+  case form::deref: {
+    // The value the reference points at, tested in its place.
+    if (test.parts.size() != 1) {
+      return refuse("deref test with no referent test", span);
+    }
+    const auto inner_type = hir_type(test.parts.front().subject_type);
+    const place_fn inner_place = [part, inner_type, span]() -> ptr<hir_expr> {
+      return hir::make<hir_unary>(span, inner_type, ast::unary_op::deref,
+                                  part());
+    };
+    path.push_back(pattern_step{
+        .kind = core::projection::step::deref, .index = 0, .name = {}});
+    auto lowered = pattern(test.parts.front(), inner_place, path, alternative,
+                           next_binding, own_bindings, pending);
+    path.pop_back();
+    if (!lowered.has_value()) {
+      return std::unexpected(lowered.error());
+    }
+    made = std::move(*lowered);
+    break;
+  }
   case form::tuple:
   case form::array: {
     const auto step = test.kind == form::tuple

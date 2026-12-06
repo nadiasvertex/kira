@@ -1,6 +1,6 @@
 # Adapter removal plan (phase 13)
 
-Status: in progress. S0 to S4 done (S1 and S2 on 2026-12-02, S3a on 2026-12-03, S3b on 2026-12-03, S4 on 2026-12-04). Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
+Status: in progress. S0 to S4 done (S1 and S2 on 2026-12-02, S3a on 2026-12-03, S3b on 2026-12-03, S4 on 2026-12-04). S5 on 2026-12-06. Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
 
 Phase 13 removes the adapter, `checked_types` and the lowering view. The checker will settle
 each function and emit its core itself, inside its own lifetime, so compile-time code and the
@@ -496,6 +496,96 @@ emitter use.
 - **Closes.** The place part of the first Remaining row. `+=` on a `string`. From the
   `static` row: the list part rebuilt at each read, and the rejected borrow of a static read.
   The destructuring `for` head over a borrowed collection of `copy` elements.
+- **Results (2026-12-05, completed 2026-12-06).** Done. Every done-when criterion is met.
+  The behavior changes landed on 2026-12-05 and the place record on 2026-12-06:
+  - **Lending records.** The receiver and operands of an operator, index, interpolation,
+    compound-assignment or `for` dispatch, and a method call's receiver, carry a `lending`
+    record (`conversion.h`): the number of references the place is read through, and
+    whether a `string` lends a `str`. The parameter's mutability decides the final borrow,
+    so one record serves `at`, `at_ref`, `at_mut` and `set_at`. An auto-deref chain records
+    each step's receiver depth (`deref_step::receiver_derefs`). Instances copy the records
+    and classify them again. `argument_origin` and `receiver_argument` are deleted; a
+    dispatch operand with no record is an internal error.
+  - **Compound assignment.** `x op= y` on a non-numeric target calls the operator trait's
+    method when the target's type has one and assigns the result
+    (`compound_dispatches`). A `string` target takes a `str` or `string` operand. A type
+    with no impl gets "compound assignment requires a numeric target, or one whose type
+    implements the operator". The result must be the target's type with no conversion, so
+    `+=` on a `str` target is an error that says to declare it `string`. In a generic body,
+    a target typed by a parameter whose bound is all numeric types is arithmetic, and any
+    other parameter needs a bound on the operator trait whose `output` is the parameter.
+  - **Statics.** A read that only borrows a part of a reified static global (`&t.xs`), or
+    a whole struct or tuple static (`&p`), is a place rooted at the global
+    (`static_part_paths`). A read that takes a value still builds it where it is read.
+    A static that holds a `string` is not stored this way, since a global's value cannot
+    hold one (todo item 92).
+    Writes, `&mut` and `mut self` calls through such a place are rejected as before.
+  - **Patterns.** The core has a `deref` pattern test. The emitter makes one for a
+    destructuring pattern the checker matched through a reference, and for a pattern over
+    the `&T` a copied-element loop gets from `iter`, at any depth of a `match` pattern. A
+    literal or range test under it compares the referenced value, and a name or `_` takes
+    the reference. The verifier and HIR lowering read it.
+  - **Place record.** One `place_record` per place expression (`checker_results.h`,
+    `checker::places_`) replaces the four `deref` adjustment tables and the four index
+    dispatch tables. It holds the index impl methods (`at`, `at_ref`, `at_mut`,
+    `set_at`), and for the place as a base, and for each dotted-path segment, a
+    `place_reach`: the `deref` and `deref_mut` steps and `through`, a `lending` that says
+    how many references the user reads through after the steps. The checker records
+    `through` where it types the use: a field's receiver and a path segment
+    (`field_access_type`, and after `deref` steps from the last step's result), a builtin
+    element or range index (`infer_index`), a builtin or task method's receiver, a
+    function value's callee (`check_call`), a `match`, `if let`, `while let`, `let`
+    pattern, `or else` or `?` subject, and a counted `for` loop's iterable. The emitter
+    reads it (`read_through`, `member_place`) at each of those places in place of following
+    references by type, and a missing or pending record, a place with fewer references than
+    recorded, or a reference left after it, is an internal error. Review made the shortfall
+    an error (it had been skipped silently); the only shortfall in the corpus and the
+    standard library is a consuming receiver's `self`, which is allowed for that symbol alone
+    (todo item 94). Instances copy the index methods and `through`, the latter
+    classified again from the substituted type; they resolve their own `deref` steps and
+    record `through` after them.
+  - **`checker::place_of`.** The record also has a `place_origin`, set as each place
+    expression is typed (`record_place_origin`, from `record_expr_type`) from its base's
+    origin: the root binding's name (through fields, elements, groups and dotted paths;
+    none through `*`), the nearest handle with `deref` steps, and the nearest one whose
+    steps are recorded. The mutability checks read it: the binding check on assignment,
+    the `deref_mut` write through a handle and the shared-handle error (items 12 and 37),
+    the fact invalidation of an assignment and of `&mut`, and `receiver_is_mutable_lvalue`.
+    `deref_handle_node` and `assignment_root_ident` are deleted, and `place_through_deref`
+    reads the record. An assignment now drops the facts about its target's root once the
+    target is typed and before the value is checked. Since a dotted path has a root, an
+    assignment to `s.a`, a `&mut s.a` and a UFCS call on `s.xs` with a `&mut` first
+    parameter now see `s`: the first two forget what was known about `s` (before, a narrowed
+    `s.a > 0` survived `s.a = 0` and discharged a refinement), and the third is accepted
+    on a `var s` (before, it was rejected as an immutable receiver). Invalidation is by
+    root, so writing `s.a` also forgets a fact about `s.b`, as a field expression already
+    did. One walk stays: the emitter's `&r` of a reference reborrows through the layers the
+    checker collapsed (`&&T` is `&T`), which its result type states.
+  - **Invariant `self`.** Lending a type invariant's `self` to a function or method failed
+    to build after a field write: the checker typed `self` as `T` while the emitter bound
+    it to `&T`, and only the type-driven reads hid the difference. An invariant's `self`
+    is now `&T` in both, after construction (the value is held and lent) and after a
+    field write. Corpus 309. `lower_test`'s invariant test now expects the construction
+    block to hold the value, lend `self`, check and yield.
+  - **Tests.** Corpus 303 (`+=` on a `string` in a loop, `# max-live-blocks: 0`), 304
+    (`for x in &t.xs` over a list static, `# max-allocations: 0`), 305 (`let r = &p`) and
+    306 (destructuring `for` heads over `&pairs` and over a borrowed list of a `copy`
+    sum), each with `# expect:`, and `check_test`'s
+    `test_compound_assign_needs_operator_impl`. Review added corpus 307 (compound
+    assignment in generic bodies) and 308 (nested `match` patterns through references),
+    `check_test`'s `test_compound_assign_checks_result_and_bounds`, and `verify_test` cases
+    for the `deref` test. Each failed with its fix disabled. The
+    plan named `for (a, b) in &pairs` over `copy` tuples, but tuples are not `copy`, so
+    that loop takes the borrowing route; 306 covers the copied route with a one-variant
+    sum. The place record added corpus 309 (an invariant that lends `self`) and
+    `check_test`'s `test_place_records_reach_through_references`, which fails when either
+    the `through` records or the place origins are not recorded; disabling the origins
+    also fails the existing mutability tests. Review added corpus 310 (UFCS calls with a
+    `&mut` first parameter on fields of a `var` struct named by dotted paths) and
+    `check_test`'s `test_reports_refinement_after_dotted_path_write`; both fail on the
+    walks they replace. Corpus 229 to 234 and the mutability tests for items 12, 21 and 37
+    are unchanged.
+    Both goldens are unchanged.
 
 ### S6. Task types and format helpers recorded
 
@@ -620,18 +710,18 @@ Every Remaining-table row from phase 12 is either closed by a stage or kept out 
 | Remaining row | Stage |
 |---|---|
 | `checked_types`, the adapter and the lowering view exist | S1 (readers), S3b (structure) |
-| The place function decided by the adapter | S5 |
+| The place function decided by the adapter | S5 (done) |
 | The task type of an `async def` | S6 |
 | The `std.fmt` helpers interpolation calls | S6 |
 | Conversions `compatible` accepts (item 38, `T` as `&T`, `&mut T` as `&T`, `string` as `str`) | S4 |
 | About 100 templates do not build | S7 |
 | The verifier does not check bounds or exhaustiveness | S8 |
 | The drop schedule is keyed by AST origins | S2 |
-| `+=` on a `string`; compound assignment to an operator-impl type has no record | S5 |
+| `+=` on a `string`; compound assignment to an operator-impl type has no record | S5 (done) |
 | Block `static for` with no run-time form | S7 |
-| A part of a list static rebuilt at each read; borrow of a static read rejected | S5 |
+| A part of a list static rebuilt at each read; borrow of a static read rejected | S5 (done) |
 | Copies of a generic lambda share AST keys in an unrolled `static for` | S2 |
-| Destructuring `for` head over a borrowed collection of `copy` elements | S5 |
+| Destructuring `for` head over a borrowed collection of `copy` elements | S5 (done) |
 | Rigid check on top of `compatible`; recursive generic call skips it | S4 |
 | `static if implements[T, copy]()` narrows nothing | S7 |
 | A function the adapter cannot build uses its signature's summary | S7 (reduced to the allowed class) |

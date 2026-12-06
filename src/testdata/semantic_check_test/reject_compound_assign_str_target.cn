@@ -1,0 +1,6 @@
+module reject_compound_assign_str_target
+
+def main() -> int32:
+    var s: str = "ab"
+    s += "cd"
+    return s.len() as int32

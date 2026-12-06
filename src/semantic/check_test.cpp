@@ -2210,6 +2210,25 @@ auto test_reports_refinement_outside_narrowed_path() -> void {
                     "expected assignment to invalidate a narrowed fact");
 }
 
+auto test_reports_refinement_after_dotted_path_write() -> void {
+  // A dotted path (`s.a`) is rooted at its binding (`place_origin`), so an
+  // assignment to it and a `&mut` of it forget what was known about `s`,
+  // as they do for a field expression.
+  const auto analyzed =
+      analyze_test_data_file("report_refinement_flow_dotted_path.cn");
+  expect_diagnostic(analyzed, "cannot prove `s.a > 0`",
+                    "expected an assignment through a dotted path to "
+                    "invalidate a narrowed fact");
+  expect_diagnostic(analyzed, "cannot prove `s.b > 0`",
+                    "expected a `&mut` of a dotted path to invalidate a "
+                    "narrowed fact");
+  // With nothing written, the narrowed fact discharges the obligation, so
+  // the two errors above are not just paths that are never narrowed.
+  expect(analyzed.diagnostics.find("`t.a > 0`") == std::string::npos,
+         "expected a dotted path's narrowed fact to discharge an obligation "
+         "when nothing writes it; got:\n" + analyzed.diagnostics);
+}
+
 auto test_accepts_proved_contracts() -> void {
   const auto analyzed = analyze_test_data_file("accept_contract_proved.cn");
   expect_clean(
@@ -2259,21 +2278,14 @@ struct checked_records {
   std::unordered_map<const cinder::ast::call_expr *,
                      cinder::semantic::resolved_callee>
       resolved_callees;
-  std::unordered_map<const cinder::ast::index_expr *,
-                     cinder::semantic::resolved_callee>
-      index_dispatches;
-  std::unordered_map<const cinder::ast::index_expr *,
-                     cinder::semantic::resolved_callee>
-      index_mut_dispatches;
+  std::unordered_map<const cinder::ast::node *, cinder::semantic::place_record>
+      places;
   std::unordered_map<const cinder::ast::array_expr *,
                      cinder::semantic::array_literal_conversion>
       array_literal_conversions;
   std::unordered_map<const cinder::ast::for_stmt *,
                      cinder::semantic::iterator_loop_dispatch>
       for_iterator_dispatches;
-  std::unordered_map<const cinder::ast::expr *,
-                     std::vector<cinder::semantic::deref_step>>
-      deref_adjustments;
 
   checked_records() = default;
   checked_records(const checked_records &) = delete;
@@ -2300,11 +2312,9 @@ auto copy_records(checked_records &into)
       }
     };
     copy(source.resolved_callees, into.resolved_callees);
-    copy(source.index_dispatches, into.index_dispatches);
-    copy(source.index_mut_dispatches, into.index_mut_dispatches);
+    copy(source.places, into.places);
     copy(source.array_literal_conversions, into.array_literal_conversions);
     copy(source.for_iterator_dispatches, into.for_iterator_dispatches);
-    copy(source.deref_adjustments, into.deref_adjustments);
   };
 }
 
@@ -3144,6 +3154,48 @@ auto test_rejects_weakened_type_argument() -> void {
                     "expected the mismatch to name both list types");
   expect_diagnostic(analyzed, "Inside a type's arguments the two must match",
                     "expected the help to explain nested mutability");
+}
+
+/// `x op= y` dispatches to the operator's impl when the target's type has
+/// one (`s += "cd"` on a `string`) and is rejected when it has none.
+auto test_compound_assign_needs_operator_impl() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_compound_assign_without_operator.cn");
+  expect(analyzed.error_count == 1,
+         std::string("expected only the `counter` compound assignment to be "
+                     "rejected:\n") +
+             analyzed.diagnostics);
+  expect_diagnostic(analyzed,
+                    "compound assignment requires a numeric target, or one "
+                    "whose type implements the operator, found `counter`",
+                    "expected the target type to be named");
+  expect_diagnostic(analyzed, "`counter` does not implement `add`",
+                    "expected the missing trait to be named");
+}
+
+/// `s += t` assigns `s + t` back with no conversion, so a `str` target,
+/// whose `+` makes a new `string`, is rejected rather than left to dangle.
+/// On a type parameter the operator's trait must be among its bounds, as
+/// for `+`.
+auto test_compound_assign_checks_result_and_bounds() -> void {
+  const auto str_target =
+      analyze_test_data_file("reject_compound_assign_str_target.cn");
+  expect(str_target.error_count == 1,
+         std::string("expected one error for `+=` on a `str`:\n") +
+             str_target.diagnostics);
+  expect_diagnostic(str_target,
+                    "`add` on a `str` gives a `string`, which cannot be "
+                    "assigned back to it",
+                    "expected the `str` target to be rejected");
+  expect_diagnostic(str_target, "Declare the target `string` instead of `str`",
+                    "expected the help to suggest a `string` target");
+  const auto unbounded =
+      analyze_test_data_file("reject_compound_assign_unbounded_param.cn");
+  expect(unbounded.error_count == 1,
+         std::string("expected one error for `+=` on an unbounded `T`:\n") +
+             unbounded.diagnostics);
+  expect_diagnostic(unbounded, "`+=` on `T` needs `T` to implement `add`",
+                    "expected the missing bound to be named at the template");
 }
 
 auto test_rejects_writes_through_deref_handles() -> void {
@@ -4287,7 +4339,10 @@ auto test_dispatches_index_mut_borrow() -> void {
   expect(diag.error_count() == 0,
          "expected `&mut w[i]` against an `index_mut` impl to check cleanly");
 
-  expect(!checked.index_mut_dispatches.empty(),
+  expect(std::ranges::any_of(checked.places,
+                             [](const auto &entry) {
+                               return entry.second.at_mut.has_value();
+                             }),
          "expected `&mut w[0]` to have been recorded as an `index_mut` "
          "dispatch");
 
@@ -5849,6 +5904,87 @@ def main() -> int32:
                       "`[T]`");
 }
 
+auto test_place_records_reach_through_references() -> void {
+  // Each place read through references records how many layers its user
+  // reads through (`place_reach::through`), from the place's own type: a
+  // field's receiver, a `match` subject, a called function value and a
+  // builtin method's receiver. A written place records the binding it is
+  // rooted at (`place_origin`), which the mutability checks read.
+  const auto session = check_with_prelude(
+      {{.path = "place_reach.cn", .text = R"(module place_reach
+
+type point = { x: int32, y: int32 }
+
+def through_two(p: &&point) -> int32:
+    return p.x + (p).y
+
+def subject(o: &option[int32]) -> int32:
+    return match o:
+        @some(v) => v
+        @none => 0
+
+def call_it(f: &mut fn(int32) -> int32) -> int32:
+    return f(1)
+
+def length(s: &str) -> usize:
+    return s.len()
+
+def main() -> int32:
+    var q = point{x: 1, y: 2}
+    q.y = 3
+    return q.y
+)"}});
+  const auto &checked = session->checked();
+  const auto *file = session->sources.get(session->last_file);
+  expect(file != nullptr, "expected the place_reach fixture's source");
+  const auto text_of = [&](const cinder::ast::node &node) -> std::string {
+    return std::string(file->source().substr(
+        node.span.start, node.span.end - node.span.start));
+  };
+  auto through = std::vector<std::string>{};
+  auto roots = std::vector<std::string>{};
+  for (const auto &[node, place] : checked.places) {
+    const auto where = checked.node_files.find(node);
+    if (where == checked.node_files.end() ||
+        where->second != session->last_file) {
+      continue;
+    }
+    if (place.base.through.has_value() && !place.base.through->pending) {
+      through.push_back(std::format("{}:{}", text_of(*node),
+                                    place.base.through->derefs));
+    }
+    // A dotted path's segment `i` is read through what the path reached
+    // before it.
+    for (std::size_t i = 0; i < place.segments.size(); ++i) {
+      const auto &segment = place.segments[i].through;
+      if (segment.has_value() && !segment->pending) {
+        through.push_back(
+            std::format("{}#{}:{}", text_of(*node), i, segment->derefs));
+      }
+    }
+    if (!place.origin.root.empty()) {
+      roots.push_back(std::format("{}<-{}", text_of(*node), place.origin.root));
+    }
+  }
+  const auto has = [](const std::vector<std::string> &all,
+                      std::string_view want) -> bool {
+    return std::ranges::find(all, want) != all.end();
+  };
+  auto shown = std::string{};
+  for (const auto &each : through) {
+    shown += " " + each;
+  }
+  for (const auto *want : {"p.x#1:2", "(p):2", "o:1", "f:1", "s:1",
+                            "q.y#1:0"}) {
+    expect(has(through, want),
+           std::format("expected a place read through references to record "
+                       "`{}`; got:{}",
+                       want, shown));
+  }
+  expect(has(roots, "q.y<-q"),
+         "expected the written place `q.y` to record its root `q`");
+}
+
 auto test_dispatch_and_bound_template_arguments() -> void {
   // Inside a template, the dispatch tables record a template callee's
   // arguments too (an index, a list literal, a `for` loop, a `deref`
@@ -5902,10 +6038,11 @@ def main() -> int32:
   };
 
   auto index = std::string{};
-  for (const auto &[node, record] : checked.index_dispatches) {
-    if (in_user_file(node) && record.decl != nullptr) {
-      index += std::format(" {}[{}]", record.decl->name,
-                           show_args(record.template_args));
+  for (const auto &[node, place] : checked.places) {
+    if (in_user_file(node) && place.at.has_value() &&
+        place.at->decl != nullptr) {
+      index += std::format(" {}[{}]", place.at->decl->name,
+                           show_args(place.at->template_args));
     }
   }
   expect(index == " at[T]",
@@ -5941,9 +6078,9 @@ def main() -> int32:
              loop);
 
   auto deref = std::string{};
-  for (const auto &[node, steps] : checked.deref_adjustments) {
+  for (const auto &[node, place] : checked.places) {
     if (in_user_file(node)) {
-      for (const auto &step : steps) {
+      for (const auto &step : place.base.deref) {
         deref += std::format(
             " {}[{}]",
             step.callee.decl != nullptr ? step.callee.decl->name : "-",
@@ -6315,6 +6452,8 @@ auto main() -> int {
       {"test_reports_index_mut_borrow_without_impl", test_reports_index_mut_borrow_without_impl},
       {"test_rejects_write_to_binding_through_shared_ref", test_rejects_write_to_binding_through_shared_ref},
       {"test_rejects_weakened_type_argument", test_rejects_weakened_type_argument},
+      {"test_compound_assign_needs_operator_impl", test_compound_assign_needs_operator_impl},
+      {"test_compound_assign_checks_result_and_bounds", test_compound_assign_checks_result_and_bounds},
       {"test_rejects_writes_through_deref_handles", test_rejects_writes_through_deref_handles},
       {"test_rejects_mut_methods_through_deref_handles", test_rejects_mut_methods_through_deref_handles},
       {"test_call_forms_share_checks", test_call_forms_share_checks},
@@ -6339,6 +6478,7 @@ auto main() -> int {
       {"test_template_callee_arguments", test_template_callee_arguments},
       {"test_async_receiver_carried_by_how_it_is_passed", test_async_receiver_carried_by_how_it_is_passed},
       {"test_dispatch_and_bound_template_arguments", test_dispatch_and_bound_template_arguments},
+      {"test_place_records_reach_through_references", test_place_records_reach_through_references},
       {"test_async_bound_receiver_carried_by_trait_mode", test_async_bound_receiver_carried_by_trait_mode},
       {"test_rejects_static_def_call_with_run_time_argument", test_rejects_static_def_call_with_run_time_argument},
       {"test_dispatches_index_mut_borrow", test_dispatches_index_mut_borrow},
@@ -6485,6 +6625,7 @@ auto main() -> int {
       {"test_reports_refuted_refinement", test_reports_refuted_refinement},
       {"test_accepts_flow_narrowed_refinement", test_accepts_flow_narrowed_refinement},
       {"test_reports_refinement_outside_narrowed_path", test_reports_refinement_outside_narrowed_path},
+      {"test_reports_refinement_after_dotted_path_write", test_reports_refinement_after_dotted_path_write},
       {"test_accepts_proved_contracts", test_accepts_proved_contracts},
       {"test_reports_return_outside_a_postcondition", test_reports_return_outside_a_postcondition},
       {"test_reports_refuted_precondition", test_reports_refuted_precondition},

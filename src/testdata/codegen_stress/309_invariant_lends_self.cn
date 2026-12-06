@@ -1,0 +1,24 @@
+module codegen_stress.invariant_lends_self
+
+# expect: 42
+
+# A type invariant reads its value through a shared borrow `self`, after
+# construction and after each field write, so lending `self` to a function
+# or a method is the same call in both places.
+
+type positive = { pub value: int32 }
+    invariant is_positive(self) and self.doubled() > 0
+
+pure def is_positive(p: &positive) -> bool:
+    return p.value > 0
+
+extend positive:
+    pure def doubled(self) -> int32:
+        return self.value * 2
+
+def main() -> int32:
+    var p = positive{value: 20}
+    p.value = p.value + 1
+    let r = &mut p
+    r.value = r.value * 2
+    return p.value

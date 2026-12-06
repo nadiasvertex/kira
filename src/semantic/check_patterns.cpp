@@ -593,6 +593,8 @@ auto checker::check_match(const ast::expr *subject,
   if (subject != nullptr) {
     raw_subject_type = infer_expr(*subject, k_unknown_type);
     subject_type = strip_refs(raw_subject_type);
+    // Patterns match what the subject refers to.
+    record_through(*subject, raw_subject_type);
   }
 
   auto result = expected;

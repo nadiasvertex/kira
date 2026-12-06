@@ -836,8 +836,10 @@ auto checker::check_type_decl(const ast::type_decl &decl) -> void {
     push_scope();
     const auto saved_self = function_.self_type_;
     function_.self_type_ = make_user_type(decl, file_.module_name_, {});
-    bind_value("self", function_.self_type_, binding_origin::parameter,
-               decl.span);
+    // The invariant reads the value through a shared borrow, as a method's
+    // `self` does, both after construction and after a field write.
+    bind_value("self", session_.types_.ref_to(function_.self_type_, false),
+               binding_origin::parameter, decl.span);
     function_.in_contract_ = true;
     require_bool(*decl.invariant, "a type invariant");
     function_.in_contract_ = false;

@@ -1,0 +1,30 @@
+module codegen_stress.compound_assign_generic
+
+# expect: 68
+
+# `a += y` in a generic body: a parameter bounded by `add` calls the
+# trait's method in each instance, and a parameter whose domain is only
+# numbers uses the builtin operator, so `a += 1` types the literal as `T`.
+
+type v2 = { x: int32, y: int32 }
+
+impl add for v2:
+    type output = v2
+    def add(self, other: v2) -> v2:
+        v2 { x: self.x + other.x, y: self.y + other.y }
+
+def acc[T: add](x: T, y: T) -> T:
+    var a = x
+    a += y
+    return a
+
+def inc[T: numeric](x: T, y: T) -> T:
+    var a = x
+    a += y
+    a += 1
+    return a
+
+def main() -> int32:
+    let v = acc(v2 { x: 1, y: 2 }, v2 { x: 3, y: 4 })
+    let big: int64 = 40
+    return v.x + v.y + acc(5, 6) + (inc(big, 2) as int32) + inc(1, 2)

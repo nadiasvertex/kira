@@ -199,7 +199,32 @@ public:
   [[nodiscard]] auto place_of(const ast::expr &source,
                               place_access access = place_access::read)
       -> result<place>;
-  /// `place_of(expr)` followed by the `deref_adjustments` recorded on it.
+  /// The checker's record of the place `node` (`place_record`), settled.
+  [[nodiscard]] auto place_record_of(const ast::node &node) const
+      -> std::optional<semantic::place_record>;
+  /// The index impl method `slot` of `index`, when the checker named one.
+  [[nodiscard]] auto index_callee(const ast::index_expr &index,
+                                  semantic::index_slot slot) const
+      -> std::optional<semantic::resolved_callee>;
+  /// `p` read through the reference layers `through` records (a
+  /// `place_reach::through`); fails when there is no record or a layer is
+  /// left.
+  [[nodiscard]] auto read_through(place p,
+                                  const std::optional<semantic::lending> &through,
+                                  source_span span) -> result<place>;
+  /// The reference layers recorded for reading through the place `node`.
+  [[nodiscard]] auto through_of(const ast::node &node) const
+      -> std::optional<semantic::lending>;
+  /// `receiver_place(source, access)` read through its recorded reference
+  /// layers: the value a field or a builtin method is found on.
+  [[nodiscard]] auto member_place(const ast::expr &source,
+                                  place_access access = place_access::read)
+      -> result<place>;
+  /// `p` through the handle steps `reach` records for `access`.
+  [[nodiscard]] auto handle_steps(place p, const semantic::place_reach &reach,
+                                  place_access access, source_span span)
+      -> result<place>;
+  /// `place_of(expr)` followed by the `deref` steps its place record holds.
   [[nodiscard]] auto receiver_place(const ast::expr &source,
                                     place_access access = place_access::read)
       -> result<place>;
@@ -255,27 +280,35 @@ public:
   [[nodiscard]] auto trait_method_callee(
       const semantic::resolved_callee &resolved, source_span span)
       -> result<callee>;
-  /// How an argument the checker did not check against this parameter is
-  /// made one: the receiver and operands of an operator, index or `for`
-  /// dispatch, which the dispatch lends. Until those have their own
-  /// records (stage S5, `receiver_place`), their conversion is read from
-  /// the two types.
-  enum class argument_origin : std::uint8_t { checked, dispatch_operand };
   [[nodiscard]] auto argument(const ast::expr &arg, type_id param,
-                              std::optional<semantic::param_passing> passing,
-                              argument_origin origin = argument_origin::checked)
+                              std::optional<semantic::param_passing> passing)
       -> result<ptr<expr>>;
   [[nodiscard]] auto argument_of(const ast::expr &arg, type_id param,
-                                 std::optional<semantic::param_passing> passing,
-                                 argument_origin origin)
+                                 std::optional<semantic::param_passing> passing)
       -> result<ptr<expr>>;
-  /// The receiver argument for a parameter of type `param`, from `p`.
-  [[nodiscard]] auto receiver_argument(place p, type_id param, source_span span)
-      -> ptr<expr>;
-  /// `p`, or when `want` is `str` or `&str` and `p` holds (or refers to) an
-  /// owned `string`, a temporary holding the `str` it lends (`as_str`).
-  [[nodiscard]] auto lent_str_place(place p, type_id want, source_span span)
-      -> result<place>;
+  /// The checker's lending for the receiver or dispatch operand `operand`.
+  [[nodiscard]] auto lending_at(const ast::expr &operand)
+      -> result<semantic::lending>;
+  /// A receiver or an operand of an operator, index, interpolation or loop
+  /// dispatch, passed as a `param` by its lending (`lending_at`). A shared
+  /// reference the operand already is, is passed on as it is.
+  [[nodiscard]] auto operand_argument(const ast::expr &operand, type_id param)
+      -> result<ptr<expr>>;
+  [[nodiscard]] auto operand_argument_of(const ast::expr &operand,
+                                         type_id param) -> result<ptr<expr>>;
+  /// `operand_argument` for the operand's place `p`, by its lending.
+  [[nodiscard]] auto lend_place(place p, const semantic::lending &record,
+                                type_id param, source_span span)
+      -> result<ptr<expr>>;
+  /// `p` read through `derefs` references, then lent as `param` when that is
+  /// a reference (with its mutability) or passed as it is. A type that does
+  /// not come out as `param` is an internal error.
+  [[nodiscard]] auto lend(place p, std::size_t derefs, type_id param,
+                          source_span span) -> result<ptr<expr>>;
+  /// A temporary holding the `str` that the owned `string` `p` lends
+  /// (`as_str`), read through `derefs` references first.
+  [[nodiscard]] auto lent_str_place(place p, std::size_t derefs,
+                                    source_span span) -> result<place>;
   /// The callee value of a call through a function value of type `fn_type`
   /// (rule C4): the value of a temporary, else a lending of the place.
   [[nodiscard]] auto function_value(const ast::expr &source, type_id fn_type)
@@ -314,6 +347,10 @@ public:
   /// always one (`subject_of`).
   [[nodiscard]] auto fresh_static_read(const ast::expr &ref) -> bool;
   /// The fresh value of the reified static `name` (`static_global_defs`).
+  /// A borrowed part of a reified static: the global, then `steps`.
+  [[nodiscard]] auto static_part_place(const ast::expr &ref,
+                                       const std::vector<std::string> &steps)
+      -> result<place>;
   [[nodiscard]] auto static_global_value(const std::string &name,
                                          source_span span) -> result<ptr<expr>>;
   // ---- compile-time syntax (emit_expr.cpp) -------------------------------
@@ -416,6 +453,10 @@ public:
       -> ptr<stmt>;
   auto assign_into(const ast::assign_stmt &assign, ptr_vec<stmt> &out)
       -> result<void>;
+  /// `x op= y` through the operator's method (`compound_dispatches`).
+  auto dispatched_assign_into(const ast::assign_stmt &assign,
+                              const semantic::resolved_callee &dispatch,
+                              ptr_vec<stmt> &out) -> result<void>;
   /// Binds each part of `target` that evaluating it again would repeat (a
   /// temporary root, a subscript that is not a literal or a local) with a
   /// `let` appended to `out`, and reads that local in its place.
@@ -568,7 +609,7 @@ public:
                                    source_span span) -> ptr<stmt>;
   /// The `len` intrinsic of a builtin container.
   [[nodiscard]] auto container_len(place container, source_span span)
-      -> ptr<expr>;
+      -> result<ptr<expr>>;
   /// One loop over `iterable` binding `patterns`, as a unit block holding
   /// the loop state and the `while_loop`. `dispatch` is the iterator record
   /// when the checker left one. `handle_key` (the loop's `iterable` member)
@@ -815,6 +856,11 @@ public:
   symbol_id next_symbol_ = 1;
   type_id body_type_ = k_unknown_type;
   type_id yield_type_ = k_unknown_type;
+  /// A consuming receiver's `self` (`into_iter`): the checker types it
+  /// `&T`, as every compound `self`, and the core holds it by value
+  /// (`signature_of`), so a read through it has one reference fewer than
+  /// recorded. `read_through` allows that one gap for this symbol only.
+  symbol_id consumed_self_ = semantic::k_invalid_symbol_id;
   std::unordered_map<const ast::func_decl *, signature> signatures_;
 };
 

@@ -150,7 +150,7 @@ Per function being checked, in this order:
 5. **Preconditions.** Each `pre` of the function under check is a fact inside its body (an *obligation* at each call site, a *fact* within the callee — this duality is the whole of contract reasoning; see [Contracts](34-contracts.md)).
 6. **Path conditions.** Inside `if c:`, `c` holds; in the `else`, `¬c` holds. Inside a `match` arm, the arm's guard holds. Facts are scoped exactly to the dominated region.
 
-A fact is **invalidated** by any assignment to a name it mentions, or by passing that name as `&mut`. There is no narrowing through a call.
+A fact is **invalidated** by any assignment to a name it mentions, or by passing that name as `&mut`. Writing a part of a binding (`s.a = v`, `s.xs[i] = v`, `&mut s.a`) counts as writing the binding, so every fact that mentions `s` is invalidated, including one about another field. There is no narrowing through a call.
 
 ### Obligation sites
 

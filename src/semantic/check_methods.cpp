@@ -1501,6 +1501,9 @@ auto checker::deref_chain(const ast::expr &receiver, type_id object,
   static constexpr size_t k_max_deref_depth = 8;
   auto current = strip_refs(settle(object));
   auto steps = std::vector<deref_step>{};
+  // The first step's receiver is read through its references; each later
+  // one is the referent of the reference the step before returned.
+  auto receiver_derefs = reference_depth(session_.types_, settle(object));
   while (steps.size() < k_max_deref_depth) {
     if (mentions_type_var(current) || type_has_member(current, name)) {
       break;
@@ -1509,6 +1512,9 @@ auto checker::deref_chain(const ast::expr &receiver, type_id object,
     if (!step.has_value()) {
       break;
     }
+    step->receiver_derefs = receiver_derefs;
+    const auto returned = reference_depth(session_.types_, settle(step->result));
+    receiver_derefs = static_cast<std::uint8_t>(returned > 0 ? returned - 1 : 0);
     current = strip_refs(settle(step->result));
     steps.push_back(std::move(*step));
   }
@@ -1523,15 +1529,22 @@ auto checker::deref_chain(const ast::expr &receiver, type_id object,
 /// read them.
 auto checker::record_deref_steps(const deref_site &site,
                                  std::vector<deref_step> steps) -> void {
+  // After the steps the place is the referent of the last one's result.
+  if (!steps.empty()) {
+    const auto &returned = session_.types_.entry(settle(steps.back().result));
+    if (returned.kind == type_kind::ref_kind) {
+      record_place_through(site, returned.result);
+    }
+  }
   if (site.path != nullptr) {
-    auto &segments = session_.path_deref_adjustments_[site.path];
+    auto &segments = session_.places_[site.path].segments;
     if (segments.size() < site.path->segments.size()) {
       segments.resize(site.path->segments.size());
     }
-    segments[site.segment] = std::move(steps);
+    segments[site.segment].deref = std::move(steps);
     return;
   }
-  session_.deref_adjustments_[site.receiver] = std::move(steps);
+  session_.places_[site.receiver].base.deref = std::move(steps);
 }
 
 /// In a template, where each instance records its own steps, how many
@@ -1550,12 +1563,79 @@ auto checker::record_template_deref_count(const deref_site &site,
   session_.template_deref_counts_[site.receiver] = count;
 }
 
+/// The `deref` steps recorded for the place `node`, or null when it has
+/// none.
+auto checker::deref_steps_of(const ast::node *node) const
+    -> const std::vector<deref_step> * {
+  const auto found = session_.places_.find(node);
+  if (found == session_.places_.end() || found->second.base.deref.empty()) {
+    return nullptr;
+  }
+  return &found->second.base.deref;
+}
+
+/// Records that whatever uses the place `node` reads through the reference
+/// layers of `have`, the type the place has after its `deref` steps.
+auto checker::record_through(const ast::node &node, type_id have) -> void {
+  session_.places_[&node].base.through =
+      classify_lending(session_.types_, lending{.have = settle(have),
+                                                .derefs = 0,
+                                                .lends_str = false,
+                                                .pending = true});
+}
+
+/// `record_through` for a field access's receiver or a dotted path's
+/// segment.
+auto checker::record_place_through(const deref_site &site, type_id have)
+    -> void {
+  if (site.path == nullptr) {
+    if (site.receiver != nullptr) {
+      record_through(*site.receiver, have);
+    }
+    return;
+  }
+  auto &segments = session_.places_[site.path].segments;
+  if (segments.size() < site.path->segments.size()) {
+    segments.resize(site.path->segments.size());
+  }
+  segments[site.segment].through =
+      classify_lending(session_.types_, lending{.have = settle(have),
+                                                .derefs = 0,
+                                                .lends_str = false,
+                                                .pending = true});
+}
+
+/// Whether `deref` steps are recorded for any segment of `path`.
+auto checker::path_deref_steps_recorded(const ast::module_path_expr &path) const
+    -> bool {
+  const auto found = session_.places_.find(&path);
+  return found != session_.places_.end() &&
+         std::ranges::any_of(found->second.segments,
+                             [](const place_reach &segment) -> bool {
+                               return !segment.deref.empty();
+                             });
+}
+
+/// Records `step` as segment `segment`'s `deref_mut` step of `path`, which
+/// has `size` segments; no other segment of the path is written through.
+auto checker::set_segment_deref_mut(const ast::module_path_expr &path,
+                                    std::size_t size, std::size_t segment,
+                                    deref_step step) -> void {
+  auto &segments = session_.places_[&path].segments;
+  if (segments.size() < size) {
+    segments.resize(size);
+  }
+  for (auto &each : segments) {
+    each.deref_mut.clear();
+  }
+  segments[segment].deref_mut = {std::move(step)};
+}
+
 /// How many `deref` steps `node` takes: recorded, or in a template,
 /// counted (`record_template_deref_count`).
 auto checker::deref_step_count(const ast::expr *node) const -> std::size_t {
-  if (const auto found = session_.deref_adjustments_.find(node);
-      found != session_.deref_adjustments_.end()) {
-    return found->second.size();
+  if (const auto *steps = deref_steps_of(node); steps != nullptr) {
+    return steps->size();
   }
   if (const auto found = session_.template_deref_counts_.find(node);
       found != session_.template_deref_counts_.end()) {
@@ -1567,11 +1647,11 @@ auto checker::deref_step_count(const ast::expr *node) const -> std::size_t {
 /// `deref_step_count` for each segment of a dotted path.
 auto checker::path_deref_step_counts(const ast::module_path_expr &path) const
     -> std::vector<std::size_t> {
-  if (const auto found = session_.path_deref_adjustments_.find(&path);
-      found != session_.path_deref_adjustments_.end()) {
+  if (path_deref_steps_recorded(path)) {
+    const auto found = session_.places_.find(&path);
     auto counts = std::vector<std::size_t>{};
-    for (const auto &steps : found->second) {
-      counts.push_back(steps.size());
+    for (const auto &segment : found->second.segments) {
+      counts.push_back(segment.deref.size());
     }
     return counts;
   }
@@ -1649,6 +1729,8 @@ auto checker::defer_deref_steps(const deref_site &site, type_id object,
             deref_chain(deref_site_receiver(clone), concrete, name, span);
         if (chain.has_value()) {
           record_deref_steps(clone, std::move(chain->first));
+        } else {
+          record_place_through(clone, concrete);
         }
       });
 }
@@ -1683,9 +1765,12 @@ auto checker::deref_operator_target(const ast::expr &operand, type_id handle,
         [this, operand = &operand, handle,
          span](instance_subst &subst) -> void {
           const auto *clone = clone_of(subst, operand);
-          const auto concrete = strip_refs(substitute_type(handle, subst));
+          const auto substituted = substitute_type(handle, subst);
+          const auto concrete = strip_refs(substituted);
           if (auto instance = resolve_deref_step(*clone, concrete, span)) {
-            session_.deref_adjustments_[clone] = {std::move(*instance)};
+            instance->receiver_derefs =
+                reference_depth(session_.types_, substituted);
+            session_.places_[clone].base.deref = {std::move(*instance)};
           }
         });
   }
@@ -1694,7 +1779,7 @@ auto checker::deref_operator_target(const ast::expr &operand, type_id handle,
   }
   const auto result = settle(step->result);
   if (function_.current_template_ == nullptr) {
-    session_.deref_adjustments_[&operand] = {std::move(*step)};
+    session_.places_[&operand].base.deref = {std::move(*step)};
   } else {
     session_.template_deref_counts_[&operand] = 1;
   }
@@ -1767,104 +1852,116 @@ auto checker::deref_search_note(type_id type) -> std::optional<std::string> {
                      session_.types_.display(target));
 }
 
-/// Whether the place `target` is reached through an implicit `deref()`
-/// (`config.port`, `h.inner.x`), which only lends a shared reference.
-/// Returns the receiver's handle type when it is.
-auto checker::place_through_deref(const ast::expr &target)
-    -> std::optional<type_id> {
-  switch (target.kind) {
+/// The record of the place `target` (`place_origin`): the binding it is
+/// rooted at and the handle it is reached through. A name is its own root.
+auto checker::place_of(const ast::expr &target) const -> place_origin {
+  if (const auto *ident = ast::as<const ast::ident_expr>(&target)) {
+    return place_origin{
+        .root = ident->name, .handle = nullptr, .shared_handle = {}};
+  }
+  if (const auto found = session_.places_.find(&target);
+      found != session_.places_.end()) {
+    return found->second.origin;
+  }
+  return {};
+}
+
+/// Records what the place expression `place` is reached from, from its
+/// base's record, once the base and its `deref` steps are known. Called as
+/// each expression is typed (`record_expr_type`).
+auto checker::record_place_origin(const ast::expr &place) -> void {
+  auto origin = place_origin{};
+  // A member of, or `*` on, `base`: the handle is `base` when it has
+  // `deref` steps, else whatever `base` was reached through.
+  const auto through = [&](const ast::expr &base) -> place_origin {
+    const auto inner = place_of(base);
+    origin.handle = deref_step_count(&base) != 0 ? &base : inner.handle;
+    if (deref_steps_of(&base) != nullptr) {
+      const auto found = session_.node_types_.find(&base);
+      origin.shared_handle =
+          found != session_.node_types_.end() ? found->second : k_unknown_type;
+    } else {
+      origin.shared_handle = inner.shared_handle;
+    }
+    return inner;
+  };
+  switch (place.kind) {
   case ast::node_kind::field_expr: {
-    const auto &field = ast::cast<const ast::field_expr>(target);
+    const auto &field = ast::cast<const ast::field_expr>(place);
     if (field.object == nullptr) {
-      return std::nullopt;
+      return;
     }
-    if (session_.deref_adjustments_.contains(field.object.get())) {
-      const auto found = session_.node_types_.find(field.object.get());
-      return strip_refs(settle(found != session_.node_types_.end()
-                                   ? found->second
-                                   : k_unknown_type));
-    }
-    return place_through_deref(*field.object);
+    origin.root = through(*field.object).root;
+    break;
   }
   case ast::node_kind::index_expr: {
-    const auto &index = ast::cast<const ast::index_expr>(target);
-    return index.object != nullptr ? place_through_deref(*index.object)
-                                   : std::nullopt;
+    const auto &index = ast::cast<const ast::index_expr>(place);
+    if (index.object == nullptr) {
+      return;
+    }
+    origin = place_of(*index.object);
+    break;
   }
   case ast::node_kind::group_expr: {
-    const auto &group = ast::cast<const ast::group_expr>(target);
-    return group.inner != nullptr ? place_through_deref(*group.inner)
-                                  : std::nullopt;
+    const auto &group = ast::cast<const ast::group_expr>(place);
+    if (group.inner == nullptr) {
+      return;
+    }
+    origin = place_of(*group.inner);
+    break;
   }
   case ast::node_kind::unary_expr: {
-    // `*h` on a `deref` handle (`deref_operator_target`).
-    const auto &unary = ast::cast<const ast::unary_expr>(target);
+    // A write through `*r` needs no mutable binding: no root.
+    const auto &unary = ast::cast<const ast::unary_expr>(place);
     if (unary.op != ast::unary_op::deref || unary.operand == nullptr) {
-      return std::nullopt;
+      return;
     }
-    if (session_.deref_adjustments_.contains(unary.operand.get())) {
-      const auto found = session_.node_types_.find(unary.operand.get());
-      return strip_refs(settle(found != session_.node_types_.end()
-                                   ? found->second
-                                   : k_unknown_type));
-    }
-    return place_through_deref(*unary.operand);
+    (void)through(*unary.operand);
+    break;
   }
   case ast::node_kind::module_path_expr: {
-    const auto &path = ast::cast<const ast::module_path_expr>(target);
-    const auto found = session_.path_deref_adjustments_.find(&path);
+    // A segment's own handle is written through `deref_mut` by
+    // `record_path_write_through_deref_mut`; only the shared one is kept.
+    const auto &path = ast::cast<const ast::module_path_expr>(place);
+    const auto found = session_.places_.find(&path);
     const auto types = session_.value_path_types_.find(&path);
-    if (found == session_.path_deref_adjustments_.end() ||
+    if (found == session_.places_.end() ||
         types == session_.value_path_types_.end()) {
-      return std::nullopt;
+      return;
     }
-    for (size_t i = 0; i < found->second.size(); ++i) {
-      if (!found->second[i].empty() && i > 0 && i - 1 < types->second.size()) {
-        return strip_refs(settle(types->second[i - 1]));
+    // Rooted at the binding the path starts from, as a member chain is.
+    origin.root = path.segments.front();
+    const auto &segments = found->second.segments;
+    for (size_t i = 1; i < segments.size(); ++i) {
+      if (!segments[i].deref.empty() && i - 1 < types->second.size()) {
+        origin.shared_handle = types->second[i - 1];
+        break;
       }
     }
-    return std::nullopt;
+    break;
   }
   default:
-    return std::nullopt;
+    return;
+  }
+  if (!origin.root.empty() || origin.handle != nullptr ||
+      origin.shared_handle.has_value()) {
+    session_.places_[&place].origin = origin;
+  } else if (const auto found = session_.places_.find(&place);
+             found != session_.places_.end()) {
+    found->second.origin = {};
   }
 }
 
-/// The receiver whose `deref` a written place goes through (`g` in `*g = v`
-/// or `g.x = v`), or null when the place goes through none.
-auto checker::deref_handle_node(const ast::expr &target) -> const ast::expr * {
-  switch (target.kind) {
-  case ast::node_kind::field_expr: {
-    const auto &field = ast::cast<const ast::field_expr>(target);
-    if (field.object == nullptr) {
-      return nullptr;
-    }
-    if (deref_step_count(field.object.get()) != 0) {
-      return field.object.get();
-    }
-    return deref_handle_node(*field.object);
+/// Whether the place `target` is reached through an implicit `deref()`
+/// (`config.port`, `h.inner.x`), which only lends a shared reference.
+/// Returns the receiver's handle type when it is (`place_origin`).
+auto checker::place_through_deref(const ast::expr &target)
+    -> std::optional<type_id> {
+  const auto handle = place_of(target).shared_handle;
+  if (!handle.has_value()) {
+    return std::nullopt;
   }
-  case ast::node_kind::index_expr: {
-    const auto &index = ast::cast<const ast::index_expr>(target);
-    return index.object != nullptr ? deref_handle_node(*index.object) : nullptr;
-  }
-  case ast::node_kind::group_expr: {
-    const auto &group = ast::cast<const ast::group_expr>(target);
-    return group.inner != nullptr ? deref_handle_node(*group.inner) : nullptr;
-  }
-  case ast::node_kind::unary_expr: {
-    const auto &unary = ast::cast<const ast::unary_expr>(target);
-    if (unary.op != ast::unary_op::deref || unary.operand == nullptr) {
-      return nullptr;
-    }
-    if (deref_step_count(unary.operand.get()) != 0) {
-      return unary.operand.get();
-    }
-    return deref_handle_node(*unary.operand);
-  }
-  default:
-    return nullptr;
-  }
+  return strip_refs(settle(*handle));
 }
 
 /// A place written through a handle (`*g += 1`) whose type implements
@@ -1879,7 +1976,7 @@ auto checker::record_write_through_deref_mut(const ast::expr &target,
     return record_path_write_through_deref_mut(
         ast::cast<const ast::module_path_expr>(target), what);
   }
-  const auto *node = deref_handle_node(target);
+  const auto *node = place_of(target).handle;
   if (node == nullptr) {
     return false;
   }
@@ -1900,33 +1997,41 @@ auto checker::record_handle_deref_mut(const ast::expr &handle_node,
   if (typed == session_.node_types_.end()) {
     return false;
   }
-  const auto handle = strip_refs(settle(typed->second));
+  const auto typed_handle = settle(typed->second);
+  const auto handle = strip_refs(typed_handle);
   const auto *method = deref_mut_method_of(handle);
   if (method == nullptr) {
     return false;
   }
+  const auto derefs = reference_depth(session_.types_, typed_handle);
   if (function_.current_template_ != nullptr) {
     // Each instance resolves the step against its own handle type.
     defer_to_instances(
-        *node, [this, node, handle, span](instance_subst &subst) -> void {
+        *node,
+        [this, node, typed_handle, span](instance_subst &subst) -> void {
           const auto *clone = clone_of(subst, node);
-          const auto concrete = strip_refs(substitute_type(handle, subst));
+          const auto substituted = substitute_type(typed_handle, subst);
+          const auto concrete = strip_refs(substituted);
           if (auto step = resolve_handle_step(*clone, concrete, span,
                                               deref_mut_method_of(concrete))) {
-            session_.deref_mut_adjustments_[clone] = {std::move(*step)};
+            step->receiver_derefs =
+                reference_depth(session_.types_, substituted);
+            session_.places_[clone].base.deref_mut = {std::move(*step)};
           }
         });
     if (auto step = resolve_handle_step(*node, handle, span, method);
         step.has_value() && step->callee.decl != nullptr &&
-        session_.deref_adjustments_.contains(node)) {
-      session_.deref_mut_adjustments_[node] = {std::move(*step)};
+        deref_steps_of(node) != nullptr) {
+      step->receiver_derefs = derefs;
+      session_.places_[node].base.deref_mut = {std::move(*step)};
     }
   } else {
     auto step = resolve_handle_step(*node, handle, span, method);
     if (!step.has_value()) {
       return false;
     }
-    session_.deref_mut_adjustments_[node] = {std::move(*step)};
+    step->receiver_derefs = derefs;
+    session_.places_[node].base.deref_mut = {std::move(*step)};
   }
   if (const auto *ident = ast::as<const ast::ident_expr>(node)) {
     if (const auto *binding = lookup_value(ident->name);
@@ -1972,42 +2077,42 @@ auto checker::record_path_write_through_deref_mut(
   if (segment == 0 || segment - 1 >= types->second.size()) {
     return false;
   }
-  const auto handle = strip_refs(settle(types->second[segment - 1]));
+  const auto typed_handle = settle(types->second[segment - 1]);
+  const auto handle = strip_refs(typed_handle);
   const auto *method = deref_mut_method_of(handle);
   if (method == nullptr) {
     return false;
   }
+  const auto derefs = reference_depth(session_.types_, typed_handle);
   if (function_.current_template_ != nullptr) {
     // Each instance resolves the step against its own handle type.
-    defer_to_instances(path, [this, path = &path, handle, segment,
+    defer_to_instances(path, [this, path = &path, typed_handle, segment,
                               size = counts.size()](
                                  instance_subst &subst) -> void {
       const auto *clone = clone_of(subst, path);
-      const auto concrete = strip_refs(substitute_type(handle, subst));
+      const auto substituted = substitute_type(typed_handle, subst);
+      const auto concrete = strip_refs(substituted);
       if (auto step = resolve_handle_step(*clone, concrete, clone->span,
                                           deref_mut_method_of(concrete))) {
-        auto segments = std::vector<std::vector<deref_step>>(size);
-        segments[segment] = {std::move(*step)};
-        session_.path_deref_mut_adjustments_[clone] = std::move(segments);
+        step->receiver_derefs = reference_depth(session_.types_, substituted);
+        set_segment_deref_mut(*clone, size, segment, std::move(*step));
       }
     });
     // A path whose `deref` steps the template recorded gets its
     // `deref_mut` step too, as `record_handle_deref_mut` does.
     if (auto step = resolve_handle_step(path, handle, path.span, method);
         step.has_value() && step->callee.decl != nullptr &&
-        session_.path_deref_adjustments_.contains(&path)) {
-      auto segments = std::vector<std::vector<deref_step>>(counts.size());
-      segments[segment] = {std::move(*step)};
-      session_.path_deref_mut_adjustments_[&path] = std::move(segments);
+        path_deref_steps_recorded(path)) {
+      step->receiver_derefs = derefs;
+      set_segment_deref_mut(path, counts.size(), segment, std::move(*step));
     }
   } else {
     auto step = resolve_handle_step(path, handle, path.span, method);
     if (!step.has_value()) {
       return false;
     }
-    auto segments = std::vector<std::vector<deref_step>>(counts.size());
-    segments[segment] = {std::move(*step)};
-    session_.path_deref_mut_adjustments_[&path] = std::move(segments);
+    step->receiver_derefs = derefs;
+    set_segment_deref_mut(path, counts.size(), segment, std::move(*step));
   }
   if (segment == 1) {
     const auto &root = path.segments.front();
@@ -2174,8 +2279,16 @@ auto checker::field_access_type(type_id object, std::string_view name,
     -> type_id {
   // A field is chosen by what kind of value this is, so a head still open
   // (the result of a call waiting on its receiver) is owed its answer now.
-  const auto stripped = strip_refs(demand_shape(object));
-  if (const auto target = lookup_through_deref(site, stripped, name, span)) {
+  const auto shaped = demand_shape(object);
+  const auto stripped = strip_refs(shaped);
+  // The field is read through the receiver's references, or through the
+  // `deref` steps found below, which record their own.
+  if (site.active()) {
+    record_place_through(site, shaped);
+  }
+  // Looked up from the receiver as it is, references and all: the first
+  // `deref` step reads through them.
+  if (const auto target = lookup_through_deref(site, shaped, name, span)) {
     return field_access_type(*target, name, span);
   }
   const auto &entry = session_.types_.entry(stripped);

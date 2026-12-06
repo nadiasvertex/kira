@@ -39,4 +39,27 @@ struct conversion {
 
 [[nodiscard]] auto conversion_name(conversion_kind kind) -> const char *;
 
+/// How a method receiver or an operator, index or loop dispatch operand
+/// reaches its parameter (`checker::record_lending`). The operand's place
+/// is read through `derefs` references; a `string` is first lent as its
+/// `str` when `lends_str`; the result is then borrowed when the parameter
+/// is a reference, with the parameter's mutability, or passed as it is.
+/// `have` is the type of the operand's place; `derefs` is its reference
+/// depth, decided when `have` has no open head (`classify_lending`).
+struct lending {
+  type_id have = 0;
+  std::uint8_t derefs = 0;
+  bool lends_str = false;
+  bool pending = true;
+};
+
+/// The number of `&`/`&mut` layers on `id`.
+[[nodiscard]] auto reference_depth(const type_table &types, type_id id)
+    -> std::uint8_t;
+
+/// `record` with `derefs` decided from `have` when its reference layers
+/// end in a known head; left `pending` otherwise.
+[[nodiscard]] auto classify_lending(const type_table &types, lending record)
+    -> lending;
+
 } // namespace cinder::semantic

@@ -653,15 +653,17 @@ auto body_builder::apply_deref_steps(place p,
     CORE_TRY(target, callee_of(step.callee, span));
     const auto &sig = src_.types.entry(target.signature);
     if (sig.args.size() != 1) {
-      return fail("missing record: deref_adjustments",
+      return fail("missing record: places",
                   "a `deref` step's method does not take one parameter", span);
     }
     auto args = ptr_vec<expr>{};
-    args.push_back(receiver_argument(std::move(p), sig.args[0], span));
+    CORE_TRY(receiver,
+             lend(std::move(p), step.receiver_derefs, sig.args[0], span));
+    args.push_back(std::move(receiver));
     auto called = direct_call(std::move(target), std::move(args), span);
     p = temporary(std::move(called));
     if (!is_ref(p.type())) {
-      return fail("missing record: deref_adjustments",
+      return fail("missing record: places",
                   "a `deref` method does not return a reference", span);
     }
     add_deref(p);
@@ -669,21 +671,104 @@ auto body_builder::apply_deref_steps(place p,
   return p;
 }
 
+auto body_builder::place_record_of(const ast::node &node) const
+    -> std::optional<semantic::place_record> {
+  return src_.settled(src_.places, &node);
+}
+
+auto body_builder::index_callee(const ast::index_expr &index,
+                                semantic::index_slot slot) const
+    -> std::optional<semantic::resolved_callee> {
+  const auto record = place_record_of(index);
+  if (!record.has_value()) {
+    return std::nullopt;
+  }
+  return (*record).*slot;
+}
+
+auto body_builder::handle_steps(place p, const semantic::place_reach &reach,
+                                place_access access, source_span span)
+    -> result<place> {
+  // A part written through a handle reaches it through `deref_mut`.
+  if (access == place_access::mutate && !reach.deref_mut.empty()) {
+    return apply_deref_steps(std::move(p), reach.deref_mut, span);
+  }
+  if (!reach.deref.empty()) {
+    return apply_deref_steps(std::move(p), reach.deref, span);
+  }
+  return p;
+}
+
+auto body_builder::through_of(const ast::node &node) const
+    -> std::optional<semantic::lending> {
+  const auto record = place_record_of(node);
+  if (!record.has_value()) {
+    return std::nullopt;
+  }
+  return record->base.through;
+}
+
+auto body_builder::read_through(place p,
+                                const std::optional<semantic::lending> &through,
+                                source_span span) -> result<place> {
+  if (!through.has_value()) {
+    return fail("missing record: places",
+                std::format("a place of type `{}` read with no recorded "
+                            "reference layers",
+                            src_.types.display(p.type())),
+                span);
+  }
+  if (through->pending) {
+    return fail("unsettled type",
+                std::format("a place of type `{}`, whose references are not "
+                            "known",
+                            src_.types.display(through->have)),
+                span);
+  }
+  // A consuming receiver's `self` is the one place with a reference fewer
+  // than recorded (`consumed_self_`); any other shortfall is an error.
+  const auto consumed_self =
+      p.root.kind == place_root::origin::local &&
+      p.root.symbol == consumed_self_ && p.path.empty();
+  for (std::uint8_t i = 0; i < through->derefs; ++i) {
+    if (!is_ref(p.type())) {
+      if (consumed_self && i + 1 == through->derefs) {
+        break;
+      }
+      return fail("places",
+                  std::format("a place of type `{}` read through {} reference "
+                              "layers, as recorded for `{}`",
+                              src_.types.display(p.type()), through->derefs,
+                              src_.types.display(through->have)),
+                  span);
+    }
+    add_deref(p);
+  }
+  if (is_ref(p.type())) {
+    return fail("places",
+                std::format("a place of type `{}` read through {} reference "
+                            "layers, as recorded for `{}`",
+                            src_.types.display(p.type()), through->derefs,
+                            src_.types.display(through->have)),
+                span);
+  }
+  return p;
+}
+
+auto body_builder::member_place(const ast::expr &source, place_access access)
+    -> result<place> {
+  CORE_TRY(p, receiver_place(source, access));
+  return read_through(std::move(p), through_of(source), source.span);
+}
+
 auto body_builder::receiver_place(const ast::expr &source,
                                   place_access access) -> result<place> {
   CORE_TRY(p, place_of(source, access));
-  if (access == place_access::mutate) {
-    // A part written through a handle reaches it through `deref_mut`.
-    if (const auto steps = src_.settled(src_.deref_mut_adjustments, &source);
-        steps.has_value()) {
-      return apply_deref_steps(std::move(p), (*steps), source.span);
-    }
+  const auto record = place_record_of(source);
+  if (!record.has_value()) {
+    return p;
   }
-  if (const auto steps = src_.settled(src_.deref_adjustments, &source);
-      steps.has_value()) {
-    return apply_deref_steps(std::move(p), (*steps), source.span);
-  }
-  return p;
+  return handle_steps(std::move(p), record->base, access, source.span);
 }
 
 auto body_builder::place_of(const ast::expr &source, place_access access)
@@ -717,6 +802,12 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
   if (const auto *folded = static_fold(source)) {
     CORE_TRY(value, reified(*folded, source.span));
     return temporary(std::move(value));
+  }
+  // A borrow of a part of a reified static reads it in place: the global,
+  // then the fields down to the part (`static_part_paths`).
+  if (const auto steps = src_.settled(src_.static_part_paths, &source);
+      steps.has_value() && !fresh_static_read(source)) {
+    return static_part_place(source, *steps);
   }
   // A reified static is a place; the other folded statics are values.
   if (const auto global = src_.settled(src_.static_global_refs, &source);
@@ -802,10 +893,7 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
     if (!field.generic_args.empty()) {
       return fail("field_expr", "generic method arguments", source.span);
     }
-    CORE_TRY(p, receiver_place(*field.object, access));
-    while (is_ref(p.type())) {
-      add_deref(p);
-    }
+    CORE_TRY(p, member_place(*field.object, access));
     CORE_CHECK(project_member(src_, p, field.field_name, source.span));
     return p;
   }
@@ -844,28 +932,19 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
     p.root.symbol = root->symbol;
     p.root.name = path.segments[0];
     p.root.type = root->type;
-    const auto derefs = src_.settled(src_.path_deref_adjustments, &path);
-    const auto mut_derefs =
-        access == place_access::mutate
-            ? src_.settled(src_.path_deref_mut_adjustments, &path)
-            : std::nullopt;
+    const auto record = place_record_of(path);
     for (std::size_t i = 1; i < path.segments.size(); ++i) {
-      // A segment written through a handle reaches it through `deref_mut`.
-      const auto *steps =
-          mut_derefs.has_value() &&
-                  i < (*mut_derefs).size() && !(*mut_derefs)[i].empty()
-              ? &(*mut_derefs)[i]
-          : derefs.has_value() &&
-                  i < (*derefs).size() && !(*derefs)[i].empty()
-              ? &(*derefs)[i]
-              : nullptr;
-      if (steps != nullptr) {
-        CORE_TRY(through, apply_deref_steps(std::move(p), *steps, source.span));
-        p = std::move(through);
+      if (!record.has_value() || i >= record->segments.size()) {
+        return fail("missing record: places",
+                    std::format("segment `{}` of a dotted path",
+                                path.segments[i]),
+                    source.span);
       }
-      while (is_ref(p.type())) {
-        add_deref(p);
-      }
+      CORE_TRY(stepped, handle_steps(std::move(p), record->segments[i], access,
+                                     source.span));
+      CORE_TRY(through, read_through(std::move(stepped),
+                                     record->segments[i].through, source.span));
+      p = std::move(through);
       CORE_CHECK(project_member(src_, p, path.segments[i], source.span));
     }
     return p;
@@ -876,20 +955,13 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
       break;
     }
     CORE_TRY(p, place_of(*un.operand, access));
-    if (access == place_access::mutate) {
-      if (const auto steps =
-              src_.settled(src_.deref_mut_adjustments, un.operand.get());
-          steps.has_value()) {
-        // `*g = v` on a handle with `deref_mut` writes through
-        // `g.deref_mut()`.
-        return apply_deref_steps(std::move(p), (*steps), source.span);
-      }
-    }
-    if (const auto steps = src_.settled(src_.deref_adjustments, un.operand.get());
-        steps.has_value() && !(*steps).empty()) {
-      // `*h` on a `deref` handle reads through `h.deref()`, whose result is
-      // already followed by its `deref` step.
-      return apply_deref_steps(std::move(p), (*steps), source.span);
+    // `*h` on a `deref` handle reads through `h.deref()` (written, through
+    // `h.deref_mut()`), whose result is already followed by its step.
+    if (const auto record = place_record_of(*un.operand);
+        record.has_value() &&
+        (!record->base.deref.empty() ||
+         (access == place_access::mutate && !record->base.deref_mut.empty()))) {
+      return handle_steps(std::move(p), record->base, access, source.span);
     }
     const auto kind = src_.types.entry(p.type()).kind;
     if (kind != type_kind::ref_kind && kind != type_kind::ptr_kind) {
@@ -908,7 +980,7 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
     }
     CORE_TRY(type, type_of(source));
     if (access == place_access::mutate) {
-      if (const auto by_mut = src_.settled(src_.index_mut_dispatches, &index);
+      if (const auto by_mut = index_callee(index, &semantic::place_record::at_mut);
           by_mut.has_value()) {
         // A written element is reached through `*at_mut(&mut v, i)`; the
         // receiver is itself a written place.
@@ -925,7 +997,7 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
         return p;
       }
     }
-    if (const auto by_ref = src_.settled(src_.index_ref_dispatches, &index);
+    if (const auto by_ref = index_callee(index, &semantic::place_record::at_ref);
         by_ref.has_value() &&
         !src_.is_copy(type)) {
       // The element is read in place, through `*at_ref(v, i)`.
@@ -941,7 +1013,7 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
       add_deref(p);
       return p;
     }
-    if (const auto found = src_.settled(src_.index_dispatches, &index);
+    if (const auto found = index_callee(index, &semantic::place_record::at);
         found.has_value()) {
       CORE_TRY(called, dispatch_call((*found), *index.object,
                                      {index.index.get()}, source.span));
@@ -962,10 +1034,9 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
                            type));
       return temporary(std::move(view));
     }
-    CORE_TRY(p, place_of(*index.object, access));
-    while (is_ref(p.type())) {
-      add_deref(p);
-    }
+    CORE_TRY(object, place_of(*index.object, access));
+    CORE_TRY(p, read_through(std::move(object), through_of(*index.object),
+                             index.object->span));
     CORE_TRY(key_type, type_of(*index.index));
     CORE_TRY(subscript, operand_value(*index.index, strip_refs(key_type)));
     auto step = make_step(projection::step::element, type);
@@ -1032,8 +1103,9 @@ auto body_builder::apply_conversion(ptr<expr> value, type_id need,
     }
     return value;
   case conversion_kind::lend_str: {
-    CORE_TRY(lent,
-             lent_str_place(place_from_value(std::move(value)), need, span));
+    CORE_TRY(lent, lent_str_place(place_from_value(std::move(value)),
+                                  semantic::reference_depth(src_.types, have),
+                                  span));
     out = use_of(std::move(lent), span);
     if (out->type != need && need_entry.kind == type_kind::ref_kind &&
         need_entry.result == out->type) {
@@ -1214,6 +1286,38 @@ auto body_builder::unreadable_static(const ast::expr &ref) const
 auto body_builder::fresh_static_read(const ast::expr &ref) -> bool {
   static_cast<void>(ref);
   return fresh_static_reads_;
+}
+
+auto body_builder::static_part_place(const ast::expr &ref,
+                                     const std::vector<std::string> &steps)
+    -> result<place> {
+  const auto global = src_.settled(src_.static_global_refs, &ref);
+  if (!global.has_value()) {
+    return fail("missing record: static_global_refs",
+                "a static part read with no global", ref.span);
+  }
+  const auto owner = src_.settled(src_.static_global_owners, (*global));
+  if (!owner.has_value()) {
+    return fail("missing record: static_global_owners",
+                std::format("no owner for `{}`", (*global)), ref.span);
+  }
+  for (const auto &[decl, def] : src_.static_global_defs) {
+    if (def.name != *global) {
+      continue;
+    }
+    CORE_TRY(type, settle(def.type, ref.span));
+    auto p = place{};
+    p.root.kind = place_root::origin::global;
+    p.root.name = *global;
+    p.root.module = *owner;
+    p.root.type = type;
+    for (const auto &step : steps) {
+      CORE_CHECK(project_member(src_, p, step, ref.span));
+    }
+    return p;
+  }
+  return fail("missing record: static_global_defs",
+              std::format("no value for `{}`", (*global)), ref.span);
 }
 
 auto body_builder::static_global_value(const std::string &name,
@@ -1505,13 +1609,14 @@ auto body_builder::unary_of(const ast::unary_expr &un) -> result<ptr<expr>> {
     const auto is_mut = un.op == ast::unary_op::addr_of_mut;
     if (un.operand->kind == ast::node_kind::index_expr) {
       const auto &index = ast::cast<const ast::index_expr>(*un.operand);
-      const auto &table = is_mut ? src_.index_mut_dispatches
-                                 : src_.index_ref_dispatches;
-      if (const auto found = table.find(&index); found != table.end()) {
+      if (const auto found = index_callee(
+              index, is_mut ? &semantic::place_record::at_mut
+                            : &semantic::place_record::at_ref);
+          found.has_value()) {
         if (index.object == nullptr || index.index == nullptr) {
           return fail("index_expr", "an index has no object or key", un.span);
         }
-        CORE_TRY(called, dispatch_call(found->second, *index.object,
+        CORE_TRY(called, dispatch_call(*found, *index.object,
                                        {index.index.get()}, un.span));
         if (is_mut && !is_ref(called->type) && is_ref(type)) {
           // A view that is not a reference (the `slice_mut[T]` of a range)
@@ -1669,10 +1774,9 @@ auto body_builder::range_index(const ast::index_expr &index,
   // hands the container and both bounds to the backends, which build the
   // view. A view the checker counts as `copy` is passed by value; any other
   // container is lent, mutably when the result is a `slice_mut`.
-  CORE_TRY(p, place_of(*index.object));
-  while (is_ref(p.type())) {
-    add_deref(p);
-  }
+  CORE_TRY(object, place_of(*index.object));
+  CORE_TRY(p, read_through(std::move(object), through_of(*index.object),
+                           index.object->span));
   const auto container = p.type();
   const auto &result_entry = src_.types.entry(type);
   const auto is_mut = result_entry.kind == type_kind::builtin_generic_kind &&
@@ -1681,9 +1785,9 @@ auto body_builder::range_index(const ast::index_expr &index,
   if (src_.types.is_view(container) && src_.is_copy(container)) {
     base = use_of(std::move(p), index.span);
   } else {
-    base = receiver_argument(std::move(p),
-                             src_.types.ref_to(container, is_mut),
-                             index.span);
+    CORE_TRY(lent, lend(std::move(p), 0, src_.types.ref_to(container, is_mut),
+                        index.span));
+    base = std::move(lent);
   }
   // `a..=b` keeps `b` as written: the view includes it, and `b + 1` could
   // overflow.
@@ -1966,11 +2070,11 @@ auto body_builder::value_of_node(const ast::expr &source)
   }
   case ast::node_kind::index_expr: {
     const auto &index = ast::cast<const ast::index_expr>(source);
-    if (const auto found = src_.settled(src_.index_dispatches, &index);
+    if (const auto found = index_callee(index, &semantic::place_record::at);
         found.has_value() &&
         index.object != nullptr && index.index != nullptr) {
       CORE_TRY(type, type_of(source));
-      if (!(src_.index_ref_dispatches.contains(&index) &&
+      if (!(index_callee(index, &semantic::place_record::at_ref).has_value() &&
             !src_.is_copy(type))) {
         CORE_TRY(called, dispatch_call((*found), *index.object,
                                        {index.index.get()}, source.span));
@@ -2236,44 +2340,61 @@ auto body_builder::intrinsic_call(std::string name, type_id type,
   return direct_call(std::move(target), std::move(args), span);
 }
 
-auto body_builder::receiver_argument(place p, type_id param, source_span span)
-    -> ptr<expr> {
-  const auto &param_entry = src_.types.entry(param);
-  if (param_entry.kind == type_kind::ref_kind) {
-    const auto inner = param_entry.result;
-    const auto is_mut = param_entry.is_mut;
-    auto added = false;
-    while (p.type() != inner && is_ref(p.type())) {
-      add_deref(p);
-      added = true;
+auto body_builder::lend(place p, std::size_t derefs, type_id param,
+                        source_span span) -> result<ptr<expr>> {
+  for (std::size_t i = 0; i < derefs; ++i) {
+    if (!is_ref(p.type())) {
+      return fail("missing record: lendings",
+                  std::format("a lending reads through more references than "
+                              "`{}` has",
+                              src_.types.display(p.type())),
+                  span);
     }
-    if (p.type() == inner) {
-      auto lent = make_node<borrow>(span, param);
-      lent->of = std::move(p);
-      lent->is_mut = is_mut;
-      lent->inserted = true;
-      lent->two_phase = is_mut && !added;
-      return lent;
-    }
-    return use_of(std::move(p), span);
-  }
-  while (p.type() != param && is_ref(p.type())) {
     add_deref(p);
   }
-  return use_of(std::move(p), span);
+  const auto &param_entry = src_.types.entry(param);
+  auto made = ptr<expr>{};
+  if (param_entry.kind == type_kind::ref_kind) {
+    auto lent = make_node<borrow>(span, param);
+    lent->of = std::move(p);
+    lent->is_mut = param_entry.is_mut;
+    lent->inserted = true;
+    lent->two_phase = param_entry.is_mut && derefs == 0;
+    if (lent->of.type() != param_entry.result) {
+      return fail("implicit conversion",
+                  std::format("`{}` lent as `{}`",
+                              src_.types.display(lent->of.type()),
+                              src_.types.display(param)),
+                  span);
+    }
+    made = std::move(lent);
+  } else {
+    made = use_of(std::move(p), span);
+  }
+  if (made->type != param) {
+    return fail("implicit conversion",
+                std::format("`{}` passed as `{}`",
+                            src_.types.display(made->type),
+                            src_.types.display(param)),
+                span);
+  }
+  return made;
 }
 
-auto body_builder::lent_str_place(place p, type_id want, source_span span)
-    -> result<place> {
-  if (!src_.types.is_str(strip_refs(want))) {
-    return p;
-  }
-  if (!src_.types.is_owned_string(strip_refs(p.type()))) {
-    return p;
-  }
+auto body_builder::lent_str_place(place p, std::size_t derefs,
+                                  source_span span) -> result<place> {
   auto owner = std::move(p);
-  while (is_ref(owner.type())) {
+  for (std::size_t i = 0; i < derefs; ++i) {
+    if (!is_ref(owner.type())) {
+      break;
+    }
     add_deref(owner);
+  }
+  if (!src_.types.is_owned_string(owner.type())) {
+    return fail("missing record: lendings",
+                std::format("`{}` lent as a `str`, which only a `string` is",
+                            src_.types.display(owner.type())),
+                span);
   }
   const auto *as_str = src_.fmt_types.string_as_str;
   if (as_str == nullptr) {
@@ -2292,16 +2413,17 @@ auto body_builder::lent_str_place(place p, type_id want, source_span span)
                 "`string.as_str` does not take one parameter", span);
   }
   auto args = ptr_vec<expr>{};
-  args.push_back(receiver_argument(std::move(owner), params[0], span));
+  CORE_TRY(receiver, lend(std::move(owner), 0, params[0], span));
+  args.push_back(std::move(receiver));
   return temporary(direct_call(std::move(target), std::move(args), span));
 }
 
 auto body_builder::argument(const ast::expr &arg, type_id param,
-                            std::optional<semantic::param_passing> passing,
-                            argument_origin origin) -> result<ptr<expr>> {
+                            std::optional<semantic::param_passing> passing)
+    -> result<ptr<expr>> {
   // An inserted borrow of the argument's place is the one node made from
   // it; anything else came from `value_of`, which named it already.
-  auto made = argument_of(arg, param, passing, origin);
+  auto made = argument_of(arg, param, passing);
   if (made.has_value() && (*made)->key == node_key::none &&
       (*made)->kind == node_kind::borrow &&
       static_cast<const borrow &>(**made).inserted) {
@@ -2311,34 +2433,22 @@ auto body_builder::argument(const ast::expr &arg, type_id param,
 }
 
 auto body_builder::argument_of(const ast::expr &arg, type_id param,
-                               std::optional<semantic::param_passing> passing,
-                               argument_origin origin) -> result<ptr<expr>> {
-  // The conversion from `have`: the checker's record, or for a dispatch
-  // operand the one its two types call for.
-  const auto decided =
-      [&](type_id have) -> std::optional<semantic::conversion_kind> {
-    if (const auto record = conversion_at(arg)) {
-      return record->kind;
-    }
-    if (origin == argument_origin::dispatch_operand) {
-      return semantic::classify_conversion(src_.types, param, have);
-    }
-    return std::nullopt;
-  };
+                               std::optional<semantic::param_passing> passing)
+    -> result<ptr<expr>> {
   const auto value_argument = [&]() -> result<ptr<expr>> {
     CORE_TRY(value, value_of(arg));
     if (value->type == param) {
       return value;
     }
-    const auto kind = decided(value->type);
-    if (!kind.has_value()) {
+    const auto record = conversion_at(arg);
+    if (!record.has_value()) {
       return fail("missing record: conversions",
                   std::format("`{}` passed as `{}` with no recorded conversion",
                               src_.types.display(value->type),
                               src_.types.display(param)),
                   arg.span);
     }
-    return apply_conversion(std::move(value), param, *kind);
+    return apply_conversion(std::move(value), param, record->kind);
   };
   const auto &param_entry = src_.types.entry(param);
   const auto mode =
@@ -2361,11 +2471,16 @@ auto body_builder::argument_of(const ast::expr &arg, type_id param,
   CORE_TRY(p, place_of(arg, mode == semantic::param_passing::mut_ref
                                 ? place_access::mutate
                                 : place_access::read));
+  if (p.type() == param) {
+    if (mode == semantic::param_passing::shared_ref) {
+      return use_of(std::move(p), arg.span);
+    }
+    return lend(std::move(p), 1, param, arg.span);
+  }
   // The checker recorded how the argument becomes the parameter: a place
   // lent to it (a borrow, or a reborrow of what a reference refers to), a
   // `string` lent as its `str` first, or a shared reference passed on.
-  const auto record =
-      p.type() == param ? semantic::conversion_kind::none : decided(p.type());
+  const auto record = conversion_at(arg);
   if (!record.has_value()) {
     return fail("missing record: conversions",
                 std::format("`{}` passed as `{}` with no recorded conversion",
@@ -2373,27 +2488,120 @@ auto body_builder::argument_of(const ast::expr &arg, type_id param,
                             src_.types.display(param)),
                 arg.span);
   }
-  const auto kind = *record;
-  if (kind == semantic::conversion_kind::lend_str) {
-    CORE_TRY(lent, lent_str_place(std::move(p), param, arg.span));
-    p = std::move(lent);
+  const auto kind = record->kind;
+  using semantic::conversion_kind;
+  if (kind == conversion_kind::lend_str) {
+    CORE_TRY(lent,
+             lent_str_place(std::move(p),
+                            semantic::reference_depth(src_.types, record->have),
+                            arg.span));
+    return lend(std::move(lent), 0, param, arg.span);
   }
   if (is_ref(p.type()) && mode == semantic::param_passing::shared_ref) {
-    if (p.type() == param) {
-      return use_of(std::move(p), arg.span);
-    }
     return apply_conversion(use_of(std::move(p), arg.span), param, kind);
   }
-  auto made = receiver_argument(std::move(p), param, arg.span);
-  if (made->type != param) {
+  // A borrow of the place, or a reborrow of what the references it holds
+  // refer to: the record's `have` is read through to the parameter's
+  // referent.
+  const auto have_depth = semantic::reference_depth(src_.types, record->have);
+  const auto need_depth = semantic::reference_depth(src_.types, param);
+  if (have_depth + 1 < need_depth) {
     return fail("implicit conversion",
                 std::format("`{}` passed as `{}` by {}",
-                            src_.types.display(made->type),
+                            src_.types.display(p.type()),
                             src_.types.display(param),
                             semantic::conversion_name(kind)),
                 arg.span);
   }
+  return lend(std::move(p),
+              static_cast<std::size_t>(have_depth + 1 - need_depth), param,
+              arg.span);
+}
+
+auto body_builder::lending_at(const ast::expr &operand)
+    -> result<semantic::lending> {
+  const auto record = src_.settled(src_.lendings, &operand);
+  if (!record.has_value()) {
+    return fail("missing record: lendings",
+                "a receiver or dispatch operand with no recorded lending",
+                operand.span);
+  }
+  if (record->pending) {
+    return fail("unsettled type",
+                std::format("a receiver of type `{}`, whose references are "
+                            "not known",
+                            src_.types.display(record->have)),
+                operand.span);
+  }
+  return *record;
+}
+
+auto body_builder::operand_argument(const ast::expr &operand, type_id param)
+    -> result<ptr<expr>> {
+  // An inserted borrow of the operand's place is the one node made from
+  // it; anything else came from `value_of`, which named it already.
+  auto made = operand_argument_of(operand, param);
+  if (made.has_value() && (*made)->key == node_key::none &&
+      (*made)->kind == node_kind::borrow &&
+      static_cast<const borrow &>(**made).inserted) {
+    (*made)->key = key_of(&operand);
+  }
   return made;
+}
+
+auto body_builder::operand_argument_of(const ast::expr &operand,
+                                       type_id param) -> result<ptr<expr>> {
+  CORE_TRY(record, lending_at(operand));
+  const auto derefs = static_cast<std::size_t>(record.derefs);
+  const auto &param_entry = src_.types.entry(param);
+  const auto by_ref = param_entry.kind == type_kind::ref_kind;
+  // A written `&e`, or an operand passed by value, is its value: read
+  // through its references, a `string` lent as its `str`, a `&mut` passed
+  // as a `&`.
+  const auto *bare = strip_groups(&operand);
+  const auto written_borrow =
+      bare != nullptr && bare->kind == ast::node_kind::unary_expr &&
+      (ast::cast<const ast::unary_expr>(*bare).op == ast::unary_op::addr_of ||
+       ast::cast<const ast::unary_expr>(*bare).op == ast::unary_op::addr_of_mut);
+  if (!by_ref || written_borrow) {
+    CORE_TRY(value, value_of(operand));
+    if (value->type == param) {
+      return value;
+    }
+    using semantic::conversion_kind;
+    const auto layers = by_ref ? std::size_t{1} : std::size_t{0};
+    const auto kind = record.lends_str  ? conversion_kind::lend_str
+                      : derefs < layers ? conversion_kind::borrow
+                      : derefs > layers ? conversion_kind::read_through
+                                        : conversion_kind::weaken_ref;
+    return apply_conversion(std::move(value), param, kind);
+  }
+  CORE_TRY(p, place_of(operand, param_entry.is_mut ? place_access::mutate
+                                                   : place_access::read));
+  return lend_place(std::move(p), record, param, operand.span);
+}
+
+auto body_builder::lend_place(place p, const semantic::lending &record,
+                              type_id param, source_span span)
+    -> result<ptr<expr>> {
+  const auto derefs = static_cast<std::size_t>(record.derefs);
+  if (record.lends_str) {
+    CORE_TRY(lent, lent_str_place(std::move(p), derefs, span));
+    return lend(std::move(lent), 0, param, span);
+  }
+  const auto &param_entry = src_.types.entry(param);
+  if (param_entry.kind == type_kind::ref_kind && !param_entry.is_mut &&
+      derefs > 0) {
+    // A shared reference is passed on: read through all but the last.
+    for (std::size_t i = 1; i < derefs; ++i) {
+      add_deref(p);
+    }
+    if (p.type() == param) {
+      return use_of(std::move(p), span);
+    }
+    return lend(std::move(p), 1, param, span);
+  }
+  return lend(std::move(p), derefs, param, span);
 }
 
 auto body_builder::dispatch_call(const semantic::resolved_callee &resolved,
@@ -2409,13 +2617,18 @@ auto body_builder::dispatch_call(const semantic::resolved_callee &resolved,
                 span);
   }
   auto args = ptr_vec<expr>{};
-  CORE_TRY(first, argument(receiver, params[0], std::nullopt,
-                           argument_origin::dispatch_operand));
+  CORE_TRY(first, operand_argument(receiver, params[0]));
   args.push_back(std::move(first));
   for (std::size_t i = 0; i < rest.size(); ++i) {
-    CORE_TRY(next, argument(*rest[i], params[i + 1], std::nullopt,
-                            argument_origin::dispatch_operand));
-    args.push_back(std::move(next));
+    // An operator's other operand is lent as its receiver is; an index key
+    // or a stored value is an argument the checker checked.
+    auto next = src_.lendings.contains(rest[i])
+                    ? operand_argument(*rest[i], params[i + 1])
+                    : argument(*rest[i], params[i + 1], std::nullopt);
+    if (!next.has_value()) {
+      return std::unexpected(next.error());
+    }
+    args.push_back(std::move(*next));
   }
   return direct_call(std::move(target), std::move(args), span);
 }
@@ -2450,16 +2663,12 @@ auto body_builder::builtin_method(const ast::call_expr &call,
   // The receiver, as a place with its reference layers followed.
   const auto receiver = [&](place_access access =
                                 place_access::read) -> result<place> {
-    CORE_TRY(p, receiver_place(*field.object, access));
-    while (is_ref(p.type())) {
-      add_deref(p);
-    }
-    return p;
+    return member_place(*field.object, access);
   };
   const auto by_borrow = [&](bool is_mut) -> result<ptr<expr>> {
     CORE_TRY(p, receiver(is_mut ? place_access::mutate : place_access::read));
     const auto param = src_.types.ref_to(p.type(), is_mut);
-    return receiver_argument(std::move(p), param, field.span);
+    return lend(std::move(p), 0, param, field.span);
   };
   const auto by_value = [&]() -> result<ptr<expr>> {
     CORE_TRY(p, receiver());
@@ -2522,9 +2731,8 @@ auto body_builder::function_value(const ast::expr &source, type_id fn_type)
   if (p.type() == shared) {
     return use_of(std::move(p), source.span);
   }
-  while (p.type() != fn_type && is_ref(p.type())) {
-    add_deref(p);
-  }
+  CORE_TRY(callee, read_through(std::move(p), through_of(source), source.span));
+  p = std::move(callee);
   if (p.type() != fn_type) {
     return fail("implicit conversion",
                 std::format("calling a `{}` as `{}`",
@@ -2743,8 +2951,19 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
                                    first.kind == type_kind::ref_kind && first.is_mut
                                        ? place_access::mutate
                                        : place_access::read));
-    CORE_TRY(p, lent_str_place(std::move(owner), params[0], receiver_ast->span));
-    args.push_back(receiver_argument(std::move(p), params[0], receiver_ast->span));
+    // The checker recorded how the receiver reaches the parameter.
+    CORE_TRY(record, lending_at(*receiver_ast));
+    auto lent = record.lends_str
+                    ? lent_str_place(std::move(owner), record.derefs,
+                                     receiver_ast->span)
+                    : result<place>(std::move(owner));
+    if (!lent.has_value()) {
+      return std::unexpected(lent.error());
+    }
+    CORE_TRY(receiver, lend(std::move(*lent),
+                            record.lends_str ? 0 : record.derefs, params[0],
+                            receiver_ast->span));
+    args.push_back(std::move(receiver));
     args.back()->key = key_of(receiver_ast);
     offset = 1;
   }

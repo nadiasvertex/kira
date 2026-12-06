@@ -84,11 +84,11 @@ auto checker::receiver_is_mutable_lvalue(const ast::expr &receiver,
   if (entry.kind == type_kind::ref_kind) {
     return entry.is_mut;
   }
-  const auto *root = assignment_root_ident(receiver);
-  if (root == nullptr) {
+  const auto root = place_of(receiver).root;
+  if (root.empty()) {
     return false;
   }
-  const auto *binding = lookup_value(root->name);
+  const auto *binding = lookup_value(root);
   if (binding == nullptr) {
     return false;
   }
@@ -100,7 +100,7 @@ auto checker::receiver_is_mutable_lvalue(const ast::expr &receiver,
   // A parameter taken by value is the function's own (`self` never is: it
   // is a reference, or a `copy` scalar a non-`mut` method may not change).
   if (binding->origin == binding_origin::parameter) {
-    return root->name != "self";
+    return root != "self";
   }
   return binding->origin == binding_origin::var_binding ||
          binding->origin == binding_origin::mut_binding;
@@ -536,7 +536,8 @@ auto checker::infer_method_call(const ast::call_expr &call,
   // Settled, so a receiver whose leaf an earlier statement solved (the
   // result of a call that waited, read back through its binding) is looked
   // up as what it now is.
-  auto object = strip_refs(settle(infer_expr(*field.object, k_unknown_type)));
+  const auto receiver_type = infer_expr(*field.object, k_unknown_type);
+  auto object = strip_refs(settle(receiver_type));
   if (pin_literal_receiver_by_ufcs(field, object)) {
     object = strip_refs(settle(object));
   }
@@ -561,10 +562,20 @@ auto checker::infer_method_call(const ast::call_expr &call,
   }
   // A member the receiver lacks is looked up on its `deref` target, and
   // the call proceeds against that target; lowering inserts the
-  // `deref()` calls in front of the receiver (`deref_adjustments`).
+  // `deref()` calls in front of the receiver (the place record's `deref`).
   const auto handle = object;
+  // The receiver's own references are read through by the first step.
+  const auto receiver_depth =
+      reference_depth(session_.types_, settle(receiver_type));
+  auto through = object;
+  for (std::uint8_t i = 0; i < receiver_depth; ++i) {
+    through = session_.types_.ref_to(through, false);
+  }
+  // A builtin method's receiver is read through its references, or
+  // through the `deref` steps found below, which record their own.
+  record_through(*field.object, through);
   const auto via_deref =
-      lookup_through_deref(deref_site{.receiver = field.object.get()}, object,
+      lookup_through_deref(deref_site{.receiver = field.object.get()}, through,
                            field.field_name, field.span);
   if (via_deref.has_value()) {
     object = *via_deref;

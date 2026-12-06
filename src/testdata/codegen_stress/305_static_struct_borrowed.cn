@@ -1,0 +1,12 @@
+module codegen_stress.static_struct_borrowed
+
+# expect: 7
+
+type point = { x: int32, y: int32 }
+
+static let p: point = point { x: 3, y: 4 }
+
+# `&p` borrows a struct static. The reference reads its fields.
+def main() -> int32:
+    let r = &p
+    return r.x + r.y

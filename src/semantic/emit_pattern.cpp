@@ -65,6 +65,22 @@ auto extended(const std::vector<projection> &path, projection step)
   return out;
 }
 
+/// Whether a pattern of `kind` takes its subject apart or compares it, and
+/// so is matched against what a reference points at.
+[[nodiscard]] auto destructures(ast::node_kind kind) -> bool {
+  switch (kind) {
+  case ast::node_kind::tuple_pattern:
+  case ast::node_kind::struct_pattern:
+  case ast::node_kind::array_pattern:
+  case ast::node_kind::constructor_pattern:
+  case ast::node_kind::literal_pattern:
+  case ast::node_kind::range_pattern:
+    return true;
+  default:
+    return false;
+  }
+}
+
 [[nodiscard]] auto any_test(type_id type, source_span span) -> pattern_test {
   auto test = pattern_test{};
   test.kind = pattern_test::form::any;
@@ -154,7 +170,18 @@ auto body_builder::array_test_of(
                   std::format("no type for a {}", kind_name(element.kind)),
                   element.span);
     }
-    CORE_TRY(element_type, settle((*found), element.span));
+    CORE_TRY(recorded, settle((*found), element.span));
+    // A destructuring element the checker matched through a reference is
+    // tested through a `deref` (`test_of`).
+    const auto &array_entry = src_.types.entry(test.subject_type);
+    const auto element_type =
+        array_entry.kind == type_kind::array_kind &&
+                is_ref(array_entry.result) &&
+                (destructures(element.kind) ||
+                 element.kind == ast::node_kind::wildcard_pattern) &&
+                strip_refs(array_entry.result) == recorded
+            ? array_entry.result
+            : recorded;
     auto subscript =
         make_node<literal>(element.span, src_.types.usize_type());
     subscript->token = token_kind::int_lit;
@@ -186,6 +213,38 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
     }
     return settle((*found), part.span);
   };
+  // The type a sub-pattern tests: the checker's record, except that a
+  // destructuring sub-pattern the checker matched through a reference keeps
+  // the part's reference type (`actual`), so it is tested through a `deref`.
+  // A `_` tests nothing and takes the part as it is.
+  const auto through_part = [&](const ast::node &part, type_id recorded,
+                                type_id actual) -> type_id {
+    if (actual != k_unknown_type && is_ref(actual) &&
+        (destructures(part.kind) ||
+         part.kind == ast::node_kind::wildcard_pattern) &&
+        strip_refs(actual) == recorded) {
+      return actual;
+    }
+    return recorded;
+  };
+  // A structural pattern the checker matched through a reference has the
+  // referent as its recorded type: it tests the value the reference points
+  // at, through a `deref` test.
+  if (is_ref(type) && destructures(pattern.kind)) {
+    CORE_TRY(matched, part_type(pattern));
+    if (matched != type) {
+      const auto referent = src_.types.entry(type).result;
+      CORE_TRY(inner, test_of(pattern, referent,
+                              extended(path, step_of(projection::step::deref,
+                                                     referent)),
+                              context, bindings));
+      auto through = any_test(type, pattern.span);
+      through.kind = pattern_test::form::deref;
+      through.disjoint = inner.disjoint;
+      through.parts.push_back(std::move(inner));
+      return through;
+    }
+  }
   auto test = any_test(type, pattern.span);
   test.key = key_of(&pattern);
   const auto *written = ast::as<const ast::pattern>(&pattern);
@@ -305,7 +364,8 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
         return fail("tuple_pattern", "a missing element", pattern.span);
       }
       const auto &element = *tuple.elements[i];
-      CORE_TRY(element_type, part_type(element));
+      CORE_TRY(recorded, part_type(element));
+      const auto element_type = through_part(element, recorded, entry.args[i]);
       auto step = step_of(projection::step::tuple_element, element_type);
       step.index = i;
       CORE_TRY(part, test_of(element, element_type,
@@ -355,7 +415,8 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
       auto field_type = type_id{k_unknown_type};
       if (field.pattern != nullptr) {
         CORE_TRY(found, part_type(*field.pattern));
-        field_type = found;
+        field_type =
+            through_part(*field.pattern, found, shape->fields[*index].type);
       } else {
         const auto found =
             src_.settled(src_.struct_pattern_field_types, &field);
@@ -397,8 +458,16 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
     CORE_TRY(index, variant_index(type, name, pattern.span));
     test.kind = pattern_test::form::variant;
     test.variant_index = index;
+    const auto *shape = find_shape(src_, type);
+    const auto *payload = shape != nullptr && index < shape->variants.size()
+                              ? &shape->variants[index].payload
+                              : nullptr;
     for (std::size_t i = 0; i < args.size(); ++i) {
-      CORE_TRY(payload_type, part_type(*args[i]));
+      CORE_TRY(recorded, part_type(*args[i]));
+      const auto payload_type = through_part(
+          *args[i], recorded,
+          payload != nullptr && i < payload->size() ? (*payload)[i]
+                                                    : k_unknown_type);
       auto step = step_of(projection::step::variant_payload, payload_type);
       step.name = name;
       step.index = i;
@@ -445,10 +514,10 @@ auto body_builder::subject_of(const ast::expr &subject,
     CORE_TRY(value, static_global_value(p.root.name, subject.span));
     p = temporary(std::move(value));
   }
-  while (is_ref(p.type())) {
-    add_deref(p);
-    ++context.subject_derefs;
-  }
+  const auto before = p.path.size();
+  CORE_TRY(read, read_through(std::move(p), through_of(subject), subject.span));
+  p = std::move(read);
+  context.subject_derefs += p.path.size() - before;
   context.subject_access = access_of(p);
   context.subject_type = p.type();
   return p;

@@ -360,8 +360,9 @@ auto body_builder::assign_into(const ast::assign_stmt &assign,
     // through `at_mut`, below; `v[i] = x` stores through `set_at`.
     const auto compound = assign.op != ast::assign_op::assign;
     const auto in_place =
-        compound && src_.index_mut_dispatches.contains(&index);
-    if (const auto found = src_.settled(src_.index_set_dispatches, &index);
+        compound &&
+        index_callee(index, &semantic::place_record::at_mut).has_value();
+    if (const auto found = index_callee(index, &semantic::place_record::set_at);
         found.has_value() && !in_place) {
       if (compound) {
         return fail_feature("compound index_set",
@@ -379,6 +380,10 @@ auto body_builder::assign_into(const ast::assign_stmt &assign,
       out.push_back(expr_stmt_of(std::move(called), assign.span));
       return {};
     }
+  }
+  if (const auto found = src_.settled(src_.compound_dispatches, &assign);
+      found.has_value()) {
+    return dispatched_assign_into(assign, *found, out);
   }
   CORE_TRY(target, place_of(*assign.target, place_access::mutate));
   const auto target_type = target.type();
@@ -424,6 +429,52 @@ auto body_builder::assign_into(const ast::assign_stmt &assign,
   made->value = std::move(combined);
   made->compound = true;
   finish();
+  for (auto i = first + 1; i < out.size(); ++i) {
+    out[i]->continues_statement = true;
+  }
+  return {};
+}
+
+auto body_builder::dispatched_assign_into(
+    const ast::assign_stmt &assign, const semantic::resolved_callee &dispatch,
+    ptr_vec<stmt> &out) -> result<void> {
+  // `x op= y` through the operator's method is `x = op(x, y)`, with `x`'s
+  // place evaluated once: each impure part is bound first, and the call
+  // reads the pure place left.
+  CORE_TRY(target, place_of(*assign.target, place_access::mutate));
+  const auto target_type = target.type();
+  const auto first = out.size();
+  bind_impure_parts(target, assign.span, out);
+  auto read_place = pure_copy(target);
+  CORE_TRY(callee, callee_of(dispatch, assign.span));
+  const auto params = src_.types.entry(callee.signature).args;
+  if (params.size() != 2) {
+    return fail("missing record: compound_dispatches",
+                std::format("`{}` does not take two parameters", callee.name),
+                assign.span);
+  }
+  CORE_TRY(record, lending_at(*assign.target));
+  auto args = ptr_vec<expr>{};
+  CORE_TRY(lhs, lend_place(std::move(read_place), record, params[0],
+                           assign.target->span));
+  if (lhs->key == node_key::none && lhs->kind == node_kind::borrow) {
+    lhs->key = key_of(assign.target.get());
+  }
+  args.push_back(std::move(lhs));
+  CORE_TRY(rhs, operand_argument(*assign.value, params[1]));
+  args.push_back(std::move(rhs));
+  CORE_TRY(value, exactly(direct_call(std::move(callee), std::move(args),
+                                      assign.span),
+                          target_type));
+  auto checks = ptr_vec<stmt>{};
+  CORE_CHECK(field_write_checks_into(target, assign.span, checks));
+  auto made = make_node<core::assign>(assign.span);
+  made->target = std::move(target);
+  made->value = std::move(value);
+  out.push_back(std::move(made));
+  for (auto &check : checks) {
+    out.push_back(std::move(check));
+  }
   for (auto i = first + 1; i < out.size(); ++i) {
     out[i]->continues_statement = true;
   }
@@ -745,6 +796,9 @@ auto body_builder::function_of(const ast::func_decl &decl, std::string name,
                                  .key = key_of(pattern),
                                  .span = decl.params[i].span});
   }
+  consumed_self_ = sig.receiver == receiver_mode::consuming
+                       ? made->params.front().symbol
+                       : semantic::k_invalid_symbol_id;
   const auto plain_body = [&]() -> result<ptr<block>> {
     auto built = [&]() -> result<ptr<block>> {
       if (decl.body_expr != nullptr) {

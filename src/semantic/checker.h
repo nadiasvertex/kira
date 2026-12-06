@@ -448,6 +448,13 @@ private:
     std::unordered_map<const ast::binary_expr *, resolved_callee>
         operator_dispatches_;
 
+    /// A compound assignment to a target whose type has the operator
+    /// through an impl (`s += t` on a `string`): the operator's method,
+    /// called on the target and the value, whose result is then assigned
+    /// to the target (`check_compound_dispatch`).
+    std::unordered_map<const ast::assign_stmt *, resolved_callee>
+        compound_dispatches_;
+
     /// For every `<`/`<=`/`>`/`>=` entry `wire_ord_dispatch` adds to
     /// `session_.operator_dispatches_`, the `cmp` method's resolved return type
     /// (`ordering`) — `hir::lower_binary` needs it to type the intermediate
@@ -456,27 +463,12 @@ private:
     std::unordered_map<const ast::binary_expr *, type_id>
         ord_dispatch_result_types_;
 
-    /// Every `v[i]` read resolved against a user type's `index` impl, and
-    /// every `v[i] = x` resolved against its `index_set` impl — recorded by
-    /// `require_index_trait`/`require_index_set_trait`. Two maps because the
-    /// same `index_expr` node means different things in the two positions.
-    std::unordered_map<const ast::index_expr *, resolved_callee>
-        index_dispatches_;
-
-    std::unordered_map<const ast::index_expr *, resolved_callee>
-        index_set_dispatches_;
-
-    /// Every `&mut v[i]` resolved against a user type's `index_mut` impl —
-    /// recorded by `require_index_mut_trait`, consulted by
-    /// `hir::lower_unary`.
-    std::unordered_map<const ast::index_expr *, resolved_callee>
-        index_mut_dispatches_;
-
-    /// Every `&v[i]` resolved against a user type's `index_ref` impl —
-    /// recorded by `require_index_ref_trait`, consulted by
-    /// `hir::lower_unary`.
-    std::unordered_map<const ast::index_expr *, resolved_callee>
-        index_ref_dispatches_;
+    /// Every place expression's record (`place_record`): the `deref` and
+    /// `deref_mut` calls and reference layers its uses go through, per
+    /// segment for a dotted path, and the index impl methods an index of a
+    /// user collection calls (`at`, `at_ref`, `at_mut`, `set_at`, recorded
+    /// by `dispatch_index`). Read by `place_of` and the emitter.
+    std::unordered_map<const ast::node *, place_record> places_;
 
     /// Sequence literals that construct a user collection through its
     /// `from_array` impl, recorded by `try_wire_from_array`.
@@ -745,6 +737,14 @@ private:
     /// name. Populated by `record_static_read`.
     std::unordered_map<const ast::node *, std::string> static_global_refs_;
 
+    /// A read of a field of a reified static global (`t.xs`), mapped to the
+    /// field names from the global to the part. A read that only borrows
+    /// the part reads it in place, as a projection of the global; a read
+    /// that takes a value builds it again from `static_values_`. Populated
+    /// by `record_static_read`.
+    std::unordered_map<const ast::node *, std::vector<std::string>>
+        static_part_paths_;
+
     /// Every reference to a `static` binding, however its value is lowered,
     /// mapped to the static's name; the ownership check rejects a write,
     /// `&mut` or move through one. Populated by `record_static_read`.
@@ -762,22 +762,6 @@ private:
     std::unordered_map<const ast::module_path_expr *, std::vector<type_id>>
         value_path_types_;
 
-    /// Each receiver whose member was found only through `deref`, with the
-    /// steps run on its value before the member is reached; see
-    /// `path_deref_adjustments`. Populated by `record_deref_steps`.
-    std::unordered_map<const ast::expr *, std::vector<deref_step>>
-        deref_adjustments_;
-    /// The receivers in `deref_adjustments_` whose place is written; they go
-    /// through `deref_mut` instead.
-    std::unordered_map<const ast::expr *, std::vector<deref_step>>
-        deref_mut_adjustments_;
-
-    std::unordered_map<const ast::module_path_expr *,
-                       std::vector<std::vector<deref_step>>>
-        path_deref_adjustments_;
-    std::unordered_map<const ast::module_path_expr *,
-                       std::vector<std::vector<deref_step>>>
-        path_deref_mut_adjustments_;
     /// In a template, the number of `deref` steps at each site, which
     /// each instance records for itself (`record_template_deref_count`).
     std::unordered_map<const ast::expr *, std::size_t> template_deref_counts_;
@@ -895,6 +879,11 @@ private:
     /// expression of its own.
     std::unordered_map<const ast::struct_field_init *, conversion>
         shorthand_conversions_;
+
+    /// How each method receiver, and each operand of an operator, index,
+    /// interpolation or loop dispatch, reaches its parameter, keyed by the
+    /// operand's expression (`record_lending`). The emitter applies it.
+    std::unordered_map<const ast::expr *, lending> lendings_;
 
     /// Numbers the compiler-introduced binding each `try_from` desugaring
     /// needs, so two proofs in one function never collide.
@@ -1379,6 +1368,28 @@ private:
   /// Records the conversion from `have` to `need` at `site`.
   auto record_conversion(const ast::node &site, type_id need, type_id have)
       -> void;
+
+  /// Records how the receiver or dispatch operand `operand`, whose place
+  /// has type `have`, reaches its parameter: through its references, and
+  /// lent as a `str` first when `lends_str`.
+  auto record_lending(const ast::expr &operand, type_id have, bool lends_str)
+      -> void;
+
+  /// `record_lending` for an operand read at its own recorded type, lent as
+  /// a `str` when it is a `string` and `need` is a `str` or `&str`.
+  auto record_operand_lending(const ast::expr &operand, type_id need) -> void;
+
+  /// `record_operand_lending` for both operands of an operator dispatched
+  /// to a method of `target`.
+  auto record_binary_lendings(const ast::binary_expr &binary, type_id target)
+      -> void;
+
+  /// A compound assignment `x op= y` to a target of type `target` that is not
+  /// a number: dispatched to the operator's trait method when the target's
+  /// type has one (`compound_dispatches_`), reported otherwise. `value` is
+  /// the type of `y`.
+  auto check_compound_dispatch(const ast::assign_stmt &stmt, type_id target,
+                               type_id value) -> void;
 
   /// Records the conversion of a body's value to `need` at the expression
   /// that gives it, through a tail `if` or `match` statement to each of its
@@ -2372,6 +2383,10 @@ private:
   auto name_call(const ast::call_expr &call, const call_callee &callee,
                  const call_signature &sig,
                  const std::optional<generic_solution> &solution) -> type_id;
+
+  /// Records how a method call's receiver reaches its parameter.
+  auto record_receiver_lending(const call_callee &callee,
+                               const call_signature &sig) -> void;
 
   /// The pipeline, for every callee form: free functions, members (static,
   /// self and receiver-style), members through a bound, and function values.
@@ -4016,6 +4031,15 @@ private:
                    std::string_view name, source_span span)
       -> std::optional<std::pair<std::vector<deref_step>, type_id>>;
 
+  [[nodiscard]] auto deref_steps_of(const ast::node *node) const
+      -> const std::vector<deref_step> *;
+  [[nodiscard]] auto path_deref_steps_recorded(
+      const ast::module_path_expr &path) const -> bool;
+  auto record_through(const ast::node &node, type_id have) -> void;
+  auto record_place_through(const deref_site &site, type_id have) -> void;
+  auto set_segment_deref_mut(const ast::module_path_expr &path,
+                             std::size_t size, std::size_t segment,
+                             deref_step step) -> void;
   auto record_deref_steps(const deref_site &site, std::vector<deref_step> steps)
       -> void;
 
@@ -4042,7 +4066,8 @@ private:
 
   auto place_through_deref(const ast::expr &target) -> std::optional<type_id>;
 
-  auto deref_handle_node(const ast::expr &target) -> const ast::expr *;
+  [[nodiscard]] auto place_of(const ast::expr &target) const -> place_origin;
+  auto record_place_origin(const ast::expr &place) -> void;
   auto record_template_deref_count(const deref_site &site, std::size_t count)
       -> void;
   [[nodiscard]] auto deref_step_count(const ast::expr *node) const
@@ -4368,12 +4393,12 @@ private:
                        type_id key) -> bool;
 
   auto dispatch_index(
-      std::unordered_map<const ast::index_expr *, resolved_callee> &dispatches,
+      index_slot slot,
       const ast::index_expr &index, const method_entry &method, type_id target,
       std::string_view trait) -> void;
 
   auto dispatch_index_when_settled(
-      std::unordered_map<const ast::index_expr *, resolved_callee> &dispatches,
+      index_slot slot,
       const ast::index_expr &index, const method_entry &method, type_id target,
       std::string_view trait) -> void;
 
@@ -4666,9 +4691,6 @@ private:
   // ==========================================================================
 
   auto binding_origin_description(binding_origin origin) -> std::string_view;
-
-  auto assignment_root_ident(const ast::expr &target)
-      -> const ast::ident_expr *;
 
   auto check_user_index_assignment(const ast::expr &target, bool compound)
       -> std::optional<type_id>;

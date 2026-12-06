@@ -451,6 +451,7 @@ struct pattern_test {
     tuple,   ///< `parts` test the elements.
     record,  ///< `parts` test the fields named by `field_indices`.
     array,   ///< `parts` test the elements.
+    deref,   ///< `parts[0]` tests the value a reference points at.
   };
   form kind = form::any;
   source_span span;

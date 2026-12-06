@@ -534,6 +534,26 @@ auto checker::record_conversion(const ast::node &site, type_id need,
                  .have = have});
 }
 
+auto checker::record_lending(const ast::expr &operand, type_id have,
+                             bool lends_str) -> void {
+  session_.lendings_.insert_or_assign(
+      &operand, classify_lending(session_.types_,
+                                 lending{.have = settle(have),
+                                         .derefs = 0,
+                                         .lends_str = lends_str,
+                                         .pending = true}));
+}
+
+auto checker::record_operand_lending(const ast::expr &operand, type_id need)
+    -> void {
+  const auto found = session_.node_types_.find(&operand);
+  const auto have =
+      found != session_.node_types_.end() ? found->second : k_unknown_type;
+  record_lending(operand, have,
+                 session_.types_.is_owned_string(strip_refs(settle(have))) &&
+                     session_.types_.is_str(strip_refs(settle(need))));
+}
+
 auto checker::record_tail_conversions(
     std::span<const ast::ptr<ast::node>> body, type_id need) -> void {
   if (session_.types_.is_unit(need) || session_.types_.is_unknown(need) ||

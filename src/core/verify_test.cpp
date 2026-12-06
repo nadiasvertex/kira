@@ -525,6 +525,11 @@ auto t_array(tid t, std::vector<pattern_test> parts) -> pattern_test {
   p.parts = std::move(parts);
   return p;
 }
+auto t_deref(tid t, pattern_test inner) -> pattern_test {
+  auto p = make_test(pattern_test::form::deref, t);
+  p.parts.push_back(std::move(inner));
+  return p;
+}
 auto t_lit(tid t, ptr<literal> low) -> pattern_test {
   auto p = make_test(pattern_test::form::literal, t);
   p.low = std::move(low);
@@ -2746,6 +2751,31 @@ auto test_e7_match_tests() -> void {
   bad(on(sym::arr, t_array(w.arr, TESTS(t_any(w.i32), t_any(w.i32)))), "E7",
       "an array test with too few parts");
   bad(on(sym::n, t_array(w.i32, TESTS(t_any(w.i32)))), "E7", "an array test of an integer");
+  // A deref test matches its one part against what the reference points at.
+  ok(on(sym::rsh, t_deref(w.ref_shape, t_variant(w.shape, 1))), "a deref test of a reference");
+  ok(on(sym::ri, t_deref(w.ref_i32, t_lit(w.i32, subject_lit(w.i32)))),
+     "a literal test through a deref test");
+  bad(on(sym::sh, t_deref(w.shape, t_variant(w.shape, 1))), "E7",
+      "a deref test of a value that is not a reference");
+  bad(on(sym::rsh, t_deref(w.ref_shape, t_variant(w.ref_shape, 1))), "E7",
+      "a deref test whose part has the reference's type, not the referent's");
+  // A binding below a deref test is checked against the test under it.
+  const auto x = w.fresh();
+  const auto circle_through = [&] {
+    return t_deref(w.ref_shape, t_variant(w.shape, 0, TESTS(t_any(w.i32))));
+  };
+  ok(run_std(w, S(match1(w, loc(w, sym::rsh), circle_through(),
+                         BINDS(bnd(x, w.i32,
+                                   STEPS(deref_step(w.shape),
+                                         payload_step(w.i32, "circle", 0)),
+                                   pattern_binding::mode::alias))))),
+     "a payload bound through a deref test");
+  bad(run_std(w, S(match1(w, loc(w, sym::rsh), t_variant(w.ref_shape, 0, TESTS(t_any(w.i32))),
+                          BINDS(bnd(x, w.i32,
+                                    STEPS(deref_step(w.shape),
+                                          payload_step(w.i32, "circle", 0)),
+                                    pattern_binding::mode::alias))))),
+      {"E7", "P3"}, "a payload bound through a deref with no deref test");
 }
 
 auto test_e7_arms() -> void {

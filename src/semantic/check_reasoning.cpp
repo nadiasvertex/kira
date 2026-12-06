@@ -1309,7 +1309,7 @@ auto checker::check_index_key(const ast::index_expr &index, type_id target,
 /// template's parameters — the template's method now and each instance's
 /// own once it is made.
 auto checker::dispatch_index(
-    std::unordered_map<const ast::index_expr *, resolved_callee> &dispatches,
+    index_slot slot,
     const ast::index_expr &index, const method_entry &method, type_id target,
     std::string_view trait) -> void {
   const auto entry =
@@ -1317,7 +1317,7 @@ auto checker::dispatch_index(
   const auto *callee = instantiate_impl_method_for(
       index, method, entry, target,
       index_instance_discriminator(target, trait, method));
-  dispatches[&index] =
+  session_.places_[&index].*slot =
       resolved_callee{.decl = callee != nullptr ? callee : method.decl,
                       .owner_module = method.owner->module_name,
                       .impl_target_type = callee != nullptr ? "" : entry.name,
@@ -1325,15 +1325,15 @@ auto checker::dispatch_index(
   if (callee == nullptr) {
     // In a template, the template's own method, at the receiver's
     // arguments.
-    dispatches[&index].template_args =
+    (session_.places_[&index].*slot)->template_args =
         dispatch_template_args(method, target, generic_solution{});
   }
   if (callee == nullptr && mentions_template_param(target)) {
     defer_to_instances(
         index,
-        [this, &dispatches, &index, &method, target,
+        [this, slot, &index, &method, target,
          trait = std::string(trait)](instance_subst &subst) -> void {
-          dispatch_index(dispatches, *clone_of(subst, &index), method,
+          dispatch_index(slot, *clone_of(subst, &index), method,
                          substitute_type(target, subst), trait);
         });
   }
@@ -1350,22 +1350,25 @@ auto checker::dispatch_index(
 /// index traits, so reading, borrowing and writing an element all leave
 /// the element type to whatever later statement says it.
 auto checker::dispatch_index_when_settled(
-    std::unordered_map<const ast::index_expr *, resolved_callee> &dispatches,
+    index_slot slot,
     const ast::index_expr &index, const method_entry &method, type_id target,
     std::string_view trait) -> void {
+  if (index.object != nullptr) {
+    record_operand_lending(*index.object, target);
+  }
   if (!mentions_type_var(target)) {
-    dispatch_index(dispatches, index, method, target, trait);
+    dispatch_index(slot, index, method, target, trait);
     return;
   }
-  dispatches[&index] =
+  session_.places_[&index].*slot =
       resolved_callee{.decl = method.decl,
                       .owner_module = method.owner->module_name,
                       .impl_target_type = session_.types_.entry(target).name,
                       .receiver = index.object.get()};
   defer_method_call(method.decl->name, target, std::vector<type_id>{},
-                    [this, &dispatches, &index, &method,
+                    [this, slot, &index, &method,
                      trait = std::string(trait)](type_id receiver) -> void {
-                      dispatch_index(dispatches, index, method, receiver,
+                      dispatch_index(slot, index, method, receiver,
                                      trait);
                     });
 }
@@ -1406,7 +1409,7 @@ auto checker::require_index_trait(const ast::index_expr &index, type_id object,
     check_index_key(index, target, "index", *any, key);
     return k_error_type;
   }
-  dispatch_index_when_settled(session_.index_dispatches_, index, *method,
+  dispatch_index_when_settled(&place_record::at, index, *method,
                               target, "index");
   // A read of an element that is not `copy` cannot take it out of the
   // container (ch. 14, Moving out of places): it reads the element in
@@ -1419,7 +1422,7 @@ auto checker::require_index_trait(const ast::index_expr &index, type_id object,
                         index_key_filter(target, "index_ref", key));
         by_ref != nullptr && !by_ref->decl->params.empty() &&
         param_name_of(by_ref->decl->params.front()) == "self") {
-      dispatch_index_when_settled(session_.index_ref_dispatches_, index,
+      dispatch_index_when_settled(&place_record::at_ref, index,
                                   *by_ref, target, "index_ref");
     }
   }
@@ -1457,7 +1460,7 @@ auto checker::record_index_mut_dispatch(const ast::index_expr &index,
       param_name_of(method->decl->params.front()) != "self") {
     return;
   }
-  dispatch_index_when_settled(session_.index_mut_dispatches_, index, *method,
+  dispatch_index_when_settled(&place_record::at_mut, index, *method,
                               target, "index_mut");
 }
 
@@ -1500,7 +1503,7 @@ auto checker::require_index_ref_trait(const ast::index_expr &index,
     check_index_key(index, target, "index_ref", *any, key);
     return k_error_type;
   }
-  dispatch_index_when_settled(session_.index_ref_dispatches_, index, *method,
+  dispatch_index_when_settled(&place_record::at_ref, index, *method,
                               target, "index_ref");
   return resolve_index_output(
       target,
@@ -1572,7 +1575,7 @@ auto checker::require_index_mut_trait(const ast::index_expr &index,
     check_index_key(index, target, "index_mut", *any, key);
     return k_error_type;
   }
-  dispatch_index_when_settled(session_.index_mut_dispatches_, index, *method,
+  dispatch_index_when_settled(&place_record::at_mut, index, *method,
                               target, "index_mut");
   return resolve_index_mut_output(
       target,
@@ -1645,7 +1648,7 @@ auto checker::require_index_set_trait(const ast::index_expr &index,
     check_index_key(index, target, "index_set", *any, key);
     return k_error_type;
   }
-  dispatch_index_when_settled(session_.index_set_dispatches_, index, *method,
+  dispatch_index_when_settled(&place_record::set_at, index, *method,
                               target, "index_set");
   // The assigned value's expected type is `set_at`'s `value` parameter,
   // which is `self.output` in the trait and only resolves under the
@@ -1736,8 +1739,11 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
   // `list[?a]`. Without this the `index` impl is chosen against a
   // variable, the program type-checks, and lowering is handed a node with
   // no concrete type (`codegen_stress/093`).
-  const auto object =
-      demand_shape(base_shape(infer_expr(*index.object, k_unknown_type)));
+  const auto object_have = infer_expr(*index.object, k_unknown_type);
+  // A builtin sequence's element or range is read through the object's
+  // references.
+  record_through(*index.object, object_have);
+  const auto object = demand_shape(base_shape(object_have));
   const auto &entry = session_.types_.entry(object);
   const auto key =
       index.index != nullptr

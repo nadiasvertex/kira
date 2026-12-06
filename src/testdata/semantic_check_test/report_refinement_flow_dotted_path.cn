@@ -1,0 +1,37 @@
+module demo.flow_dotted_path
+
+type positive = int32 where self > 0
+type pair = { a: int32, b: int32 }
+
+def needs_positive(x: positive) -> int32:
+    x
+
+def clear(x: &mut int32) -> unit:
+    *x = 0
+
+# Assigning a field named by a dotted path forgets what was known about it.
+def invalidated_by_assignment(z: int32) -> int32:
+    var s = pair{a: z, b: z}
+    if s.a > 0:
+        s.a = 0
+        needs_positive(s.a)
+    else:
+        0
+
+# Lending a field named by a dotted path mutably forgets it too.
+def invalidated_by_mut_borrow(z: int32) -> int32:
+    var s = pair{a: z, b: z}
+    if s.b > 0:
+        clear(&mut s.b)
+        needs_positive(s.b)
+    else:
+        0
+
+# With nothing written, the condition on a dotted path discharges the
+# obligation.
+def kept(z: int32) -> int32:
+    let t = pair{a: z, b: z}
+    if t.a > 0:
+        needs_positive(t.a)
+    else:
+        0

@@ -248,6 +248,7 @@ auto checker::require_operand_trait(const ast::binary_expr &binary,
               .owner_module = method->owner->module_name,
               .impl_target_type = callee != nullptr ? "" : entry.name,
               .receiver = binary.lhs.get()};
+          record_binary_lendings(binary, target);
           return resolve_operator_return_type(target, trait_name, *method);
         }
       }
@@ -297,6 +298,7 @@ auto checker::require_operand_trait(const ast::binary_expr &binary,
                             .owner_module = method->owner->module_name,
                             .impl_target_type = entry.name,
                             .receiver = binary.lhs.get()};
+        record_binary_lendings(binary, target);
         return resolve_operator_return_type(target, trait_name, *method);
       }
     }
@@ -407,6 +409,7 @@ auto checker::require_structural_operator(const ast::binary_expr &binary,
                       .owner_module = method->owner->module_name,
                       .impl_target_type = callee != nullptr ? "" : entry.name,
                       .receiver = binary.lhs.get()};
+  record_binary_lendings(binary, target);
   return resolve_operator_return_type(target, "eq", *method);
 }
 
@@ -863,6 +866,7 @@ auto checker::wire_ord_dispatch(const ast::binary_expr &binary, type_id lhs)
                       .owner_module = method->owner->module_name,
                       .impl_target_type = callee != nullptr ? "" : entry.name,
                       .receiver = binary.lhs.get()};
+  record_binary_lendings(binary, target);
   session_.ord_dispatch_result_types_[&binary] =
       resolve_operator_return_type(target, "ord", *method);
 }
@@ -893,6 +897,19 @@ auto checker::wire_str_equality_dispatch(const ast::binary_expr &binary,
                       .owner_module = method->owner->module_name,
                       .impl_target_type = entry.name,
                       .receiver = binary.lhs.get()};
+  record_binary_lendings(binary, strip_refs(lhs));
+}
+
+auto checker::record_binary_lendings(const ast::binary_expr &binary,
+                                     type_id target) -> void {
+  // Each operand is passed at the operator's `Self`: `other: self` or
+  // `other: &self`, or `other: str` for the `str` operators.
+  if (binary.lhs != nullptr) {
+    record_operand_lending(*binary.lhs, target);
+  }
+  if (binary.rhs != nullptr) {
+    record_operand_lending(*binary.rhs, target);
+  }
 }
 
 /// Infers `expr` expecting `bool` and reports an error if it isn't —
@@ -1360,8 +1377,8 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
     // (`spec/dependent-types-design.md` §5.1); this is where that is
     // enforced, rather than by trying to track what the callee does.
     if (unary.operand != nullptr) {
-      if (const auto *root = assignment_root_ident(*unary.operand)) {
-        invalidate_facts(root->name);
+      if (const auto root = place_of(*unary.operand).root; !root.empty()) {
+        invalidate_facts(root);
       }
       if (record_write_through_deref_mut(*unary.operand, "mutably borrow")) {
         // Borrowed through `deref_mut`.

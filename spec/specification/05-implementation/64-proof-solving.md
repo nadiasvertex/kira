@@ -27,7 +27,7 @@ Each constraint keeps the source spelling it came from, so a failed proof can sh
 
 ## Facts along a function
 
-The narrowing engine (`narrowing.cpp`) tracks which facts hold at each point in a function body. Facts come from parameter refinements and domains (a `usize` is `>= 0`), earlier `pre` conditions, `let` bindings with known values, and branch conditions. A fact is visible exactly in the region its source dominates: a branch's condition holds only inside that branch, and the fact set shrinks back when the region ends. When a value is assigned, facts about it are dropped. The engine holds no checker state and emits no diagnostics; it returns the pieces a diagnostic needs and the checker words the message.
+The narrowing engine (`narrowing.cpp`) tracks which facts hold at each point in a function body. Facts come from parameter refinements and domains (a `usize` is `>= 0`), earlier `pre` conditions, `let` bindings with known values, and branch conditions. A fact is visible exactly in the region its source dominates: a branch's condition holds only inside that branch, and the fact set shrinks back when the region ends. When a value is assigned or lent as `&mut`, facts about the binding at the root of its place (`checker::place_of`, so `s` for `s.a` or `s.xs[i]`) are dropped. The engine holds no checker state and emits no diagnostics; it returns the pieces a diagnostic needs and the checker words the message.
 
 ## Outcomes
 

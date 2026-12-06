@@ -38,10 +38,7 @@ auto checker::template_records() -> template_record_tables {
       .resolved_fn_values = session_.resolved_fn_values_,
       .operator_dispatches = session_.operator_dispatches_,
       .ord_dispatch_result_types = session_.ord_dispatch_result_types_,
-      .index_dispatches = session_.index_dispatches_,
-      .index_set_dispatches = session_.index_set_dispatches_,
-      .index_mut_dispatches = session_.index_mut_dispatches_,
-      .index_ref_dispatches = session_.index_ref_dispatches_,
+      .places = session_.places_,
       .try_conversions = session_.try_conversions_,
       .try_conversion_types = session_.try_conversion_types_,
       .array_literal_conversions = session_.array_literal_conversions_,
@@ -59,6 +56,7 @@ auto checker::template_records() -> template_record_tables {
       .stack_buffers = session_.stack_buffers_,
       .static_if_taken_branch = session_.static_if_taken_branch_,
       .static_global_refs = session_.static_global_refs_,
+      .static_part_paths = session_.static_part_paths_,
       .static_refs = session_.static_refs_,
       .immutable_pattern_bindings = session_.immutable_pattern_bindings_,
       .static_values = session_.static_values_,
@@ -68,6 +66,7 @@ auto checker::template_records() -> template_record_tables {
       .spliced_fragments = session_.spliced_fragments_,
       .conversions = session_.conversions_,
       .shorthand_conversions = session_.shorthand_conversions_,
+      .lendings = session_.lendings_,
   };
 }
 

@@ -106,7 +106,56 @@ struct deref_step {
   resolved_callee callee;
   type_id callee_type = 0;
   type_id result = 0;
+  /// The references the step's receiver is read through before it is lent
+  /// to `deref`: the receiver's own for the first step, none after.
+  std::uint8_t receiver_derefs = 0;
 };
+
+/// How a place is reached by what uses it: the `deref` calls run on its
+/// value (`deref`, or `deref_mut` when the place is written), then the
+/// reference layers read through (`through`, whose `derefs` count is
+/// decided from the type the place has after those calls).
+struct place_reach {
+  std::vector<deref_step> deref;
+  std::vector<deref_step> deref_mut;
+  std::optional<lending> through;
+};
+
+/// What a place expression is reached from, recorded when it is typed:
+/// the name of the binding it is rooted at through member, element and
+/// group steps (`a` in `a.b[0].c` or the dotted path `a.b`; none through a
+/// `*`), and the nearest handle whose
+/// `deref` it goes through (`g` in `g.x.y = v`). The checker's mutability
+/// checks read it (`checker::place_of`); instances do not copy it, since
+/// they do not repeat those checks.
+struct place_origin {
+  std::string_view root;
+  /// The receiver with `deref` steps nearest the place, counting the
+  /// steps a template leaves to its instances.
+  const ast::expr *handle = nullptr;
+  /// The handle type of the nearest receiver whose `deref` steps are
+  /// recorded (`config.port`): a write there only has a shared reference.
+  std::optional<type_id> shared_handle;
+};
+
+/// The checker's record of a place expression (`checker::place_of`), read
+/// by its mutability checks and by the emitter. Keyed by the expression:
+/// `base` says how the expression is reached as the base of a member,
+/// element, `*`, call or `match`; a dotted path has one `segments` entry
+/// per segment (the first unused); an index of a user collection names the
+/// impl methods its reads and writes call.
+struct place_record {
+  place_origin origin;
+  place_reach base;
+  std::vector<place_reach> segments;
+  std::optional<resolved_callee> at;
+  std::optional<resolved_callee> at_ref;
+  std::optional<resolved_callee> at_mut;
+  std::optional<resolved_callee> set_at;
+};
+
+/// One of the index impl methods a `place_record` names.
+using index_slot = std::optional<resolved_callee> place_record::*;
 
 /// The resolved `next`-method dispatch for a `for x in it: ...` loop whose
 /// iterable is a user type implementing `std.iter.iterator[T]` — recorded by

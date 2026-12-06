@@ -1,0 +1,40 @@
+module codegen_stress.ufcs_mut_receiver_through_path
+
+# expect: 211
+
+# A free function whose first parameter is a `&mut` is called with UFCS on
+# a field of a `var` binding, named by a dotted path (`s.xs`, `s.n`). The
+# path is rooted at `s`, so the receiver is a mutable place and the call
+# lends it mutably. Each call changes the field in place, so a call made on
+# a copy changes the answer.
+#
+# xs becomes [2, 3] after one pass and [12, 13] after `add_all(10)`; n goes
+# from 5 to 6 and then to 186: 12 + 13 + 186 = 211.
+
+type st = { pub xs: list[int32], pub n: int32 }
+
+def bump_all(xs: &mut list[int32]) -> unit:
+    var i: usize = 0
+    while i < xs.len():
+        xs[i] = xs[i] + 1
+        i = i + 1
+
+def add_all(xs: &mut list[int32], k: int32) -> unit:
+    var i: usize = 0
+    while i < xs.len():
+        xs[i] = xs[i] + k
+        i = i + 1
+
+def bump(n: &mut int32) -> unit:
+    *n = *n + 1
+
+def scale(n: &mut int32, by: int32) -> unit:
+    *n = *n * by
+
+def main() -> int32:
+    var s = st{xs: [1, 2], n: 5}
+    s.xs.bump_all()
+    s.xs.add_all(10)
+    s.n.bump()
+    s.n.scale(31)
+    return s.xs[0] + s.xs[1] + s.n

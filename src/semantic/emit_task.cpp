@@ -258,13 +258,11 @@ auto body_builder::task_method(const ast::call_expr &call,
     return std::nullopt;
   }
   return [&]() -> result<ptr<expr>> {
-    CORE_TRY(p, receiver_place(*field.object));
-    while (is_ref(p.type())) {
-      add_deref(p);
-    }
+    CORE_TRY(p, member_place(*field.object));
     const auto param = src_.types.ref_to(p.type(), false);
     auto args = ptr_vec<expr>{};
-    args.push_back(receiver_argument(std::move(p), param, field.span));
+    CORE_TRY(receiver, lend(std::move(p), 0, param, field.span));
+    args.push_back(std::move(receiver));
     if (is_task && call.args.empty()) {
       return intrinsic_call(name == "spawn" ? "task_spawn" : "task_get", type,
                             std::move(args), {}, call.span);

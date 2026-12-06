@@ -1,0 +1,10 @@
+module reject_compound_assign_without_operator
+
+type counter = { v: int32 }
+
+def main() -> int32:
+    var s: string = "ab{1}"
+    s += "cd"
+    var c = counter { v: 1 }
+    c += c
+    return s.len() as int32

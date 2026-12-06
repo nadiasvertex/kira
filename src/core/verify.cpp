@@ -659,7 +659,10 @@ private:
     case projection::step::variant_payload:
       return payload_target(step, span, base, test, in_binding);
     case projection::step::deref:
-      test = nullptr;
+      test = test != nullptr && test->kind == pattern_test::form::deref &&
+                     !test->parts.empty()
+                 ? &test->parts.front()
+                 : nullptr;
       if (e.kind != type_kind::ref_kind && e.kind != type_kind::ptr_kind) {
         return invalid(std::format("a deref step on `{}`, which is not a reference or raw pointer",
                                    show(base)));
@@ -1742,6 +1745,13 @@ private:
       }
       return;
     }
+    case pattern_test::form::deref:
+      if (e.kind != type_kind::ref_kind) {
+        bad(std::format("a deref test of `{}`, which is not a reference", show(part)));
+      } else {
+        each({e.result});
+      }
+      return;
     case pattern_test::form::tuple:
       if (e.kind != type_kind::tuple_kind) {
         bad(std::format("a tuple test of `{}`", show(part)));

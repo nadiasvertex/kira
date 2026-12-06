@@ -68,6 +68,21 @@ auto classify_conversion(const type_table &types, type_id need, type_id have)
   return conversion_kind::none;
 }
 
+auto reference_depth(const type_table &types, type_id id) -> std::uint8_t {
+  return static_cast<std::uint8_t>(layers_of(types, id).depth);
+}
+
+auto classify_lending(const type_table &types, lending record) -> lending {
+  const auto layers = layers_of(types, record.have);
+  if (is_leaf(types, layers.referent)) {
+    record.pending = true;
+    return record;
+  }
+  record.derefs = static_cast<std::uint8_t>(layers.depth);
+  record.pending = false;
+  return record;
+}
+
 auto conversion_name(conversion_kind kind) -> const char * {
   switch (kind) {
   case conversion_kind::none:

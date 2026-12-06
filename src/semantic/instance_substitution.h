@@ -97,14 +97,7 @@ struct template_record_tables {
       &operator_dispatches;
   std::unordered_map<const ast::binary_expr *, type_id>
       &ord_dispatch_result_types;
-  std::unordered_map<const ast::index_expr *, resolved_callee>
-      &index_dispatches;
-  std::unordered_map<const ast::index_expr *, resolved_callee>
-      &index_set_dispatches;
-  std::unordered_map<const ast::index_expr *, resolved_callee>
-      &index_mut_dispatches;
-  std::unordered_map<const ast::index_expr *, resolved_callee>
-      &index_ref_dispatches;
+  std::unordered_map<const ast::node *, place_record> &places;
   std::unordered_map<const ast::try_expr *, resolved_callee> &try_conversions;
   std::unordered_map<const ast::try_expr *, type_id> &try_conversion_types;
   std::unordered_map<const ast::array_expr *, array_literal_conversion>
@@ -129,6 +122,8 @@ struct template_record_tables {
       &stack_buffers;
   std::unordered_map<const ast::static_decl *, bool> &static_if_taken_branch;
   std::unordered_map<const ast::node *, std::string> &static_global_refs;
+  std::unordered_map<const ast::node *, std::vector<std::string>>
+      &static_part_paths;
   std::unordered_map<const ast::node *, std::string> &static_refs;
   std::unordered_map<const void *, bool> &immutable_pattern_bindings;
   std::unordered_map<const ast::node *, reified_value> &static_values;
@@ -140,6 +135,7 @@ struct template_record_tables {
   std::unordered_map<const ast::node *, conversion> &conversions;
   std::unordered_map<const ast::struct_field_init *, conversion>
       &shorthand_conversions;
+  std::unordered_map<const ast::expr *, lending> &lendings;
 };
 
 /// Copies every record the template made onto the instance's clone nodes,

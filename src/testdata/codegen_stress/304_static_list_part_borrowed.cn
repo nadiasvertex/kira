@@ -1,0 +1,20 @@
+module codegen_stress.static_list_part_borrowed
+
+# expect: 60
+# max-allocations: 0
+
+type holder = { xs: list[int32], n: int32 }
+
+static let t: holder = holder { xs: [1, 2, 3], n: 4 }
+
+# `&t.xs` borrows the list inside the static global in place. The global
+# is built once; a read that only borrows a part of it does not build the
+# part again, so ten passes over the list allocate nothing.
+def main() -> int32:
+    var sum: int32 = 0
+    var k = 0
+    while k < 10:
+        for x in &t.xs:
+            sum = sum + *x
+        k = k + 1
+    return sum

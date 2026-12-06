@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cctype>
 #include <charconv>
 
 #include "checker.h"
@@ -1037,6 +1039,22 @@ auto checker::record_static_read(const ast::expr &reference,
       session_.unreadable_static_refs_[&reference] = decl.name;
       return;
     }
+    // A part that is not a scalar, a `str` or a struct of those is read in
+    // place when the read only borrows it: the global holds it, so the read
+    // is a projection of the global rather than the part built again.
+    if (!reify_value(*part, type, reference.span, reify_mode::inline_only)
+             .has_value() &&
+        std::ranges::all_of(path, [&](const std::string &step) {
+          return !step.empty() &&
+                 (std::isdigit(static_cast<unsigned char>(step.front())) == 0);
+        })) {
+      if (const auto name = reify_static_global(
+              decl, *value, static_binding_type(decl, owner), owner_module)) {
+        session_.static_global_refs_[&reference] = *name;
+        session_.static_part_paths_[&reference] =
+            std::vector<std::string>(path.begin(), path.end());
+      }
+    }
     if (auto reified = reify_value(*part, type, reference.span)) {
       session_.static_values_.insert_or_assign(&reference, std::move(*reified));
       return;
@@ -1047,6 +1065,34 @@ auto checker::record_static_read(const ast::expr &reference,
   if (auto reified =
           reify_value(*value, type, reference.span, reify_mode::inline_only)) {
     session_.static_values_.insert_or_assign(&reference, std::move(*reified));
+    // A struct or tuple static read as a value is built where it is read; a
+    // read that only borrows it (`&p`) reads the global in place, so the
+    // borrow can outlive the statement.
+    // Only a struct or tuple of builtin scalars is stored this way: a
+    // `string` part is built by a call, which a global's value cannot hold.
+    const auto plain = [this](const auto &self,
+                              const reified_value &part) -> bool {
+      if (part.kind == reified_value::shape::scalar) {
+        return session_.types_
+                   .entry(session_.types_.strip_refinement(settle(part.type)))
+                   .kind == type_kind::builtin_kind;
+      }
+      return (part.kind == reified_value::shape::structure ||
+              part.kind == reified_value::shape::tuple) &&
+             std::ranges::all_of(part.parts, [&](const reified_value &inner) {
+               return self(self, inner);
+             });
+    };
+    const auto &stored = session_.static_values_.at(&reference);
+    if ((stored.kind == reified_value::shape::structure ||
+         stored.kind == reified_value::shape::tuple) &&
+        plain(plain, stored)) {
+      if (const auto name =
+              reify_static_global(decl, *value, type, owner_module)) {
+        session_.static_global_refs_[&reference] = *name;
+        session_.static_part_paths_[&reference] = {};
+      }
+    }
     return;
   }
   if (const auto name = reify_static_global(decl, *value, type, owner_module)) {

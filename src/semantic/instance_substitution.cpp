@@ -124,6 +124,66 @@ auto copy_set(Set &set, const instance_subst &subst) -> void {
   set.insert(copied.begin(), copied.end());
 }
 
+/// Copies the template's place records onto the clone's nodes: the index
+/// impl methods and the reference layers read through, decided again from
+/// the substituted types. The `deref` steps are not copied; each instance
+/// resolves its own (`defer_deref_steps`).
+template <typename Callee, typename Type>
+auto copy_places(std::unordered_map<const ast::node *, place_record> &places,
+                 const instance_subst &subst, Callee callee, Type type)
+    -> void {
+  const auto through = [&](std::optional<lending> record)
+      -> std::optional<lending> {
+    if (record.has_value()) {
+      record->have = type(record->have);
+      record->pending = true;
+    }
+    return record;
+  };
+  auto copied = std::vector<std::pair<const ast::node *, place_record>>{};
+  for (const auto &[original, clone] : *subst.pairs) {
+    const auto found = places.find(static_cast<const ast::node *>(original));
+    if (found == places.end()) {
+      continue;
+    }
+    auto record = place_record{};
+    for (const auto slot : {&place_record::at, &place_record::at_ref,
+                            &place_record::at_mut, &place_record::set_at}) {
+      if ((found->second.*slot).has_value()) {
+        record.*slot = callee(*(found->second.*slot));
+      }
+    }
+    record.base.through = through(found->second.base.through);
+    for (const auto &segment : found->second.segments) {
+      record.segments.push_back(
+          place_reach{.deref = {}, .deref_mut = {},
+                      .through = through(segment.through)});
+    }
+    copied.emplace_back(static_cast<const ast::node *>(clone),
+                        std::move(record));
+  }
+  for (auto &[key, value] : copied) {
+    auto &into = places[key];
+    for (const auto slot : {&place_record::at, &place_record::at_ref,
+                            &place_record::at_mut, &place_record::set_at}) {
+      if ((value.*slot).has_value()) {
+        into.*slot = std::move(value.*slot);
+      }
+    }
+    if (value.base.through.has_value()) {
+      into.base.through = value.base.through;
+    }
+    if (into.segments.size() < value.segments.size()) {
+      into.segments.resize(value.segments.size());
+    }
+    for (std::size_t i = 0; i < value.segments.size(); ++i) {
+      if (value.segments[i].through.has_value()) {
+        into.segments[i].through = value.segments[i].through;
+      }
+    }
+  }
+}
+
 /// Removes the entries keyed by clone nodes in a dead branch.
 template <typename Map>
 auto drop_from(Map &map, const instance_subst &subst) -> void {
@@ -192,10 +252,7 @@ auto copy_template_records(const template_record_tables &tables,
   copy_map(tables.resolved_fn_values, subst, callee);
   copy_map(tables.operator_dispatches, subst, callee);
   copy_map(tables.ord_dispatch_result_types, subst, type);
-  copy_map(tables.index_dispatches, subst, callee);
-  copy_map(tables.index_set_dispatches, subst, callee);
-  copy_map(tables.index_mut_dispatches, subst, callee);
-  copy_map(tables.index_ref_dispatches, subst, callee);
+  copy_places(tables.places, subst, callee, type);
   copy_map(tables.try_conversions, subst, callee);
   copy_map(tables.try_conversion_types, subst, type);
   copy_map(
@@ -253,6 +310,7 @@ auto copy_template_records(const template_record_tables &tables,
            });
   copy_map(tables.static_if_taken_branch, subst, same);
   copy_map(tables.static_global_refs, subst, same);
+  copy_map(tables.static_part_paths, subst, same);
   copy_map(tables.static_refs, subst, same);
   copy_map(tables.immutable_pattern_bindings, subst, same);
   copy_map(tables.static_values, subst, value);
@@ -273,6 +331,13 @@ auto copy_template_records(const template_record_tables &tables,
   };
   copy_map(tables.conversions, subst, conversion_of);
   copy_map(tables.shorthand_conversions, subst, conversion_of);
+  // A lending's reference depth is the instance's own: decided again from
+  // the substituted type.
+  copy_map(tables.lendings, subst, [&](lending record) -> lending {
+    record.have = type(record.have);
+    record.pending = true;
+    return record;
+  });
 }
 
 auto drop_dead_records(const template_record_tables &tables,
@@ -285,10 +350,7 @@ auto drop_dead_records(const template_record_tables &tables,
   drop_from(tables.resolved_callees, subst);
   drop_from(tables.resolved_fn_values, subst);
   drop_from(tables.operator_dispatches, subst);
-  drop_from(tables.index_dispatches, subst);
-  drop_from(tables.index_set_dispatches, subst);
-  drop_from(tables.index_mut_dispatches, subst);
-  drop_from(tables.index_ref_dispatches, subst);
+  drop_from(tables.places, subst);
   drop_from(tables.try_conversions, subst);
   drop_from(tables.array_literal_conversions, subst);
   drop_from(tables.interp_dispatches, subst);
@@ -300,6 +362,7 @@ auto drop_dead_records(const template_record_tables &tables,
   drop_from(tables.folded_comptime_calls, subst);
   drop_from(tables.layout_queries, subst);
   drop_from(tables.conversions, subst);
+  drop_from(tables.lendings, subst);
 }
 
 } // namespace cinder::semantic::detail

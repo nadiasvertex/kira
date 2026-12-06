@@ -47,22 +47,14 @@ struct emit_source {
   const std::unordered_map<const ast::node *, const ast::node *>
       &spliced_fragments;
   const std::unordered_map<const ast::node *, std::string> &static_global_refs;
+  const std::unordered_map<const ast::node *, std::vector<std::string>>
+      &static_part_paths;
   const std::unordered_map<const ast::node *, std::string> &static_refs;
   const std::unordered_map<const void *, bool> &immutable_pattern_bindings;
   const std::unordered_map<const ast::module_path_expr *, std::vector<type_id>>
       &value_path_types;
-  const std::unordered_map<const ast::expr *,
-                           std::vector<semantic::deref_step>>
-      &deref_adjustments;
-  const std::unordered_map<const ast::expr *,
-                           std::vector<semantic::deref_step>>
-      &deref_mut_adjustments;
-  const std::unordered_map<const ast::module_path_expr *,
-                           std::vector<std::vector<semantic::deref_step>>>
-      &path_deref_adjustments;
-  const std::unordered_map<const ast::module_path_expr *,
-                           std::vector<std::vector<semantic::deref_step>>>
-      &path_deref_mut_adjustments;
+  /// Every place expression's record (`semantic::place_record`).
+  const std::unordered_map<const ast::node *, semantic::place_record> &places;
   const std::unordered_map<const ast::func_decl *,
                            semantic::trait_method_signature>
       &trait_method_signatures;
@@ -78,16 +70,11 @@ struct emit_source {
       &resolved_fn_values;
   const std::unordered_map<const ast::binary_expr *, semantic::resolved_callee>
       &operator_dispatches;
+  /// A compound assignment dispatched to its operator's method.
+  const std::unordered_map<const ast::assign_stmt *, semantic::resolved_callee>
+      &compound_dispatches;
   const std::unordered_map<const ast::binary_expr *, type_id>
       &ord_dispatch_result_types;
-  const std::unordered_map<const ast::index_expr *, semantic::resolved_callee>
-      &index_dispatches;
-  const std::unordered_map<const ast::index_expr *, semantic::resolved_callee>
-      &index_set_dispatches;
-  const std::unordered_map<const ast::index_expr *, semantic::resolved_callee>
-      &index_mut_dispatches;
-  const std::unordered_map<const ast::index_expr *, semantic::resolved_callee>
-      &index_ref_dispatches;
   const std::unordered_map<const ast::array_expr *,
                            semantic::array_literal_conversion>
       &array_literal_conversions;
@@ -158,6 +145,8 @@ struct emit_source {
   /// The same for each shorthand struct field (`{x}`).
   const std::unordered_map<const ast::struct_field_init *, semantic::conversion>
       &shorthand_conversions;
+  /// How each method receiver and dispatch operand reaches its parameter.
+  const std::unordered_map<const ast::expr *, semantic::lending> &lendings;
 
   // What the ownership check reads, and the emitter with it.
   const std::unordered_map<const ast::lambda_expr *,
@@ -203,8 +192,8 @@ struct emit_source {
   auto settle_in_place(std::vector<semantic::reified_value> &values) const
       -> void;
   auto settle_in_place(std::vector<semantic::deref_step> &steps) const -> void;
-  auto settle_in_place(std::vector<std::vector<semantic::deref_step>> &segments)
-      const -> void;
+  auto settle_in_place(semantic::place_reach &reach) const -> void;
+  auto settle_in_place(semantic::place_record &record) const -> void;
   auto settle_in_place(semantic::iterator_loop_dispatch &dispatch) const
       -> void;
   auto settle_in_place(semantic::comprehension_dispatch &dispatch) const
@@ -220,6 +209,8 @@ struct emit_source {
   auto settle_in_place(semantic::implicit_signature &signature) const -> void;
   /// Settles both types, and decides a `pending` conversion from them.
   auto settle_in_place(semantic::conversion &record) const -> void;
+  /// Settles `have`, and decides a `pending` lending from it.
+  auto settle_in_place(semantic::lending &record) const -> void;
   /// A record that holds no type the emitter reads.
   template <typename Record> auto settle_in_place(Record &) const -> void {}
 
