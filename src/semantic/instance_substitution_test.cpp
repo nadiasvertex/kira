@@ -87,6 +87,8 @@ struct record_maps {
                      cinder::semantic::conversion>
       shorthand_conversions;
   std::unordered_map<const ast::expr *, cinder::semantic::lending> lendings;
+  std::unordered_map<const ast::node *, cinder::semantic::task_record>
+      task_types;
 
   auto tables() -> template_record_tables {
     return template_record_tables{node_types,
@@ -127,7 +129,8 @@ struct record_maps {
                                   fragments,
                                   conversions,
                                   shorthand_conversions,
-                                  lendings};
+                                  lendings,
+                                  task_types};
   }
 };
 

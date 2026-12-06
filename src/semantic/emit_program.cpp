@@ -18,7 +18,6 @@
 #include "src/semantic/check.h"
 #include "src/semantic/checker_results.h"
 #include "src/semantic/comptime_backend.h"
-#include "src/semantic/program_index.h"
 
 namespace cinder::core {
 
@@ -330,47 +329,16 @@ private:
 
 class program_adapter {
 public:
-  program_adapter(const emit_source &source,
-                  semantic::program_index index, bool contract_checks,
+  program_adapter(const emit_source &source, bool contract_checks,
                   bool compile_time = false,
                   std::map<std::string, module> *cache = nullptr)
       : src_(source), planner_(source, compile_time), cache_(cache),
-        index_(std::move(index)), contract_checks_(contract_checks),
-        compile_time_(compile_time),
-        lookup_([this](std::string_view module,
-                       std::string_view name) -> const ast::func_decl * {
-          const auto &table = functions_of(std::string(module));
-          const auto found = table.find(std::string(name));
-          return found == table.end() ? nullptr : found->second;
-        }) {}
+        contract_checks_(contract_checks), compile_time_(compile_time) {}
   program_adapter(const program_adapter &) = delete;
   auto operator=(const program_adapter &) -> program_adapter & = delete;
   program_adapter(program_adapter &&) = delete;
   auto operator=(program_adapter &&) -> program_adapter & = delete;
   ~program_adapter() = default;
-
-  /// The functions `module_name` declares, as the checker's module table
-  /// holds them: the program index's members, and for a functor instance
-  /// the clones `functor_instances` records under it.
-  [[nodiscard]] auto functions_of(const std::string &module_name)
-      -> const function_table & {
-    auto [it, inserted] = function_tables_.try_emplace(module_name);
-    if (!inserted) {
-      return it->second;
-    }
-    if (const auto *members = index_.find_module(module_name)) {
-      for (const auto &[name, ref] : members->functions) {
-        it->second.emplace(name, ref.decl);
-      }
-    }
-    for (const auto &instance : src_.functor_instances) {
-      if (instance.owner_module == module_name && instance.decl != nullptr &&
-          instance.impl_target.empty()) {
-        it->second.insert_or_assign(instance.decl->name, instance.decl);
-      }
-    }
-    return it->second;
-  }
 
   /// The type ids of a template's parameters: its block's, then its own.
   [[nodiscard]] auto declared_params(
@@ -490,7 +458,7 @@ public:
       auto params = in_template ? templates_.at(planned.decl)
                                 : std::vector<type_id>{};
       auto function = build_function(
-          src_, lookup_, templates_, *planned.decl, planned.name,
+          src_, templates_, *planned.decl, planned.name,
           built->name, std::move(params),
           adapt_options{.contract_checks = contract_checks_,
                         .compile_time = compile_time_});
@@ -626,12 +594,9 @@ private:
   const emit_source &src_;
   module_planner planner_;
   std::map<std::string, module> *cache_ = nullptr;
-  semantic::program_index index_;
   bool contract_checks_ = true;
   /// Builds the compile-time functions (`module_planner`'s `compile_time`).
   bool compile_time_ = false;
-  std::unordered_map<std::string, function_table> function_tables_;
-  function_lookup lookup_;
   std::vector<module_plan> plans_;
   template_table templates_;
   adapted_program result_;
@@ -656,11 +621,7 @@ auto emit_program(const emit_source &source,
       adapter.plan_file(input);
     }
   };
-  auto adapter = program_adapter(
-      source,
-      semantic::build_program_index(std::vector<semantic::parsed_module>(
-          inputs.begin(), inputs.end())),
-      options.contract_checks);
+  auto adapter = program_adapter(source, options.contract_checks);
   plan(adapter);
   adapter.plan_functors();
   adapter.build_all();
@@ -672,10 +633,7 @@ auto emit_program(const emit_source &source,
   // built cannot have run at compile time either, so its gap is not
   // reported.
   auto compile_time = program_adapter(
-      source,
-      semantic::build_program_index(std::vector<semantic::parsed_module>(
-          inputs.begin(), inputs.end())),
-      options.contract_checks, /*compile_time=*/true,
+      source, options.contract_checks, /*compile_time=*/true,
       options.contract_checks ? compile_time_cache : nullptr);
   plan(compile_time);
   compile_time.build_all();

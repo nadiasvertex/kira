@@ -1,0 +1,14 @@
+# todo: 97
+# tier: both
+# currently-error: missing record: shapes
+# want: the literal argument settles to `int32` and main returns 6.
+module known_gaps.match_awaited_generic_result_literal
+
+async def twice[T](x: T) -> result[T, T] where T: integer:
+    return @ok(x + x)
+
+async def main() -> int32:
+    let r = await twice(3)
+    return match r:
+        @ok(v) => v
+        @err(e) => e

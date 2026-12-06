@@ -1,6 +1,6 @@
 # Adapter removal plan (phase 13)
 
-Status: in progress. S0 to S4 done (S1 and S2 on 2026-12-02, S3a on 2026-12-03, S3b on 2026-12-03, S4 on 2026-12-04). S5 on 2026-12-06. Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
+Status: in progress. S0 to S6 done (S1 and S2 on 2026-12-02, S3a on 2026-12-03, S3b on 2026-12-03, S4 on 2026-12-04, S5 and S6 on 2026-12-06). Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
 
 Phase 13 removes the adapter, `checked_types` and the lowering view. The checker will settle
 each function and emit its core itself, inside its own lifetime, so compile-time code and the
@@ -608,6 +608,70 @@ S6 removes the two remaining things the adapter derives on its own.
   it is today only when the lookup prepares it.
 - **Models.** Opus/high: implementation. Sonnet: corpus. Opus/high: review.
 - **Closes.** The task-type and format-helper parts of the first Remaining row.
+- **Results (2026-12-06).** Done. Every done-when criterion is met.
+  - **Format helpers.** Where the checker decides a segment's dispatch
+    (`finish_interp_segment`), it names the `std.fmt` helper too
+    (`checker::name_interp_helper`) and records it in the segment's
+    `interp_dispatch` as a resolved callee, `helper`, with `helper_args`: each
+    argument in order (`interp_argument`), that is the value and the type it is
+    widened to, the string a trait method returned, an integer such as the
+    radix, a flag, a prefix, the written or default precision, and the
+    `format_spec`. The emitter builds what the record lists and calls the
+    helper (`body_builder::fmt_call`). `core::function_lookup`, the emitter's
+    `functions_`, `program_adapter::functions_of` and its program index, and the
+    two lookups in `check_comptime_vm.cpp` are deleted. A helper first called
+    by compile-time code is checked by the `need_signature` hook before its
+    signature is read, as any callee is. A segment typed by a template's
+    parameter has no helper in the template, so the template does not build
+    there; each instance names its own when it replays the segment, and an
+    instance copies the other segments' helpers.
+  - **Task types.** A `task_record` (`checker_results.h`) holds the body type
+    and the task type. The checker records one per `async def` in
+    `check_function` (not for the entry `main`) and one per `async:` and
+    `on(ctx):` block where it types the block (`task_types_`). An instance
+    copies its template's with the other records (`copy_template_records`),
+    with the types substituted. The emitter's `task_of` and
+    `task_result_type` are deleted: an `async def`'s result, a task block's
+    lambda type and its `task_block` call, and the `on_cpu`/`on_io` call under
+    an `await` read the record. A missing record is an internal error.
+  - **Behavior.** No program changed in the default mode. Both goldens and
+    the `core_corpus_test` counts and gap histogram are unchanged. Under core
+    verification, a template that formats its `T: integer` in a radix
+    (`{x:x}`, `{x:o}`, `{x:b}`) stopped before S6 with an internal error,
+    since the emitter built the template's segment with a cast from `T` to
+    `uint64` (rule E3); the checker now names no helper for `T`, so the
+    template is not built and its instances are (corpus 313, review). The emitter's inverse,
+    `task_result_type`, read a block whose body is `result[T, never]` as
+    returning `T`, since its task is `task[T, never, io]`, and stopped with
+    "missing record: conversions". The block now gets past the emitter and
+    stops in HIR lowering, which makes the same inference from the task type,
+    or under core verification at rule C5, whose `task_awaits` makes it too;
+    an `async def` with that result stopped in lowering before and still does
+    (todo item 95).
+  - **Tests.** Corpus 311 formats thirteen segments (`{x:x}`, `{x:#X}`,
+    `{f:e}`, `{f:.2f}`, `{c:c}`, `{b}`, `{n:>5}`, `{u:08b}`, an `int128` in
+    hex and decimal, a `char`, `{s:?}` and a default float), compares each to
+    a literal and counts the matches, at run time and in a `static let`, with
+    `# expect: 1313` and `# max-live-blocks: 0`. Corpus 312 awaits an
+    `async def` that returns a `result`, one that does not, one that
+    propagates an awaited error with `?`, an `async:` block of each kind and a
+    named `on(cpu):` block, with `# expect: 163`. Each was seen failing with
+    its record disabled: 311 does not check without the helper records (the
+    `static let` cannot run), and gives 1010 when the checker records radix
+    10 for `x` (each of the three hex segments fails at run time and at
+    compile time); 312 stops with "missing record: task_types" without the
+    block records or the `async def` records.
+  - **Review (2026-12-06).** The review compared every interpolation segment
+    kind and spec, and every task form, against HEAD on both tiers with core
+    verification, in templates and instances, lambdas, generic lambdas,
+    `static for`, compile-time code, default parameters and functor bodies;
+    the output was the same except for the template radix case above. It
+    removed a second copy of the `async def` record in `substitute_instance`,
+    which `copy_template_records` already makes (corpus 173 fails without
+    that one). It added corpus 313, which fails with the old cast restored
+    and gives 4 when the checker records radix 10 for `x`. It found three
+    older gaps, todo items 96 to 98, with `known_gaps` programs, and added a
+    `known_gaps` program for item 95.
 
 ### S7. Templates build
 
@@ -711,8 +775,8 @@ Every Remaining-table row from phase 12 is either closed by a stage or kept out 
 |---|---|
 | `checked_types`, the adapter and the lowering view exist | S1 (readers), S3b (structure) |
 | The place function decided by the adapter | S5 (done) |
-| The task type of an `async def` | S6 |
-| The `std.fmt` helpers interpolation calls | S6 |
+| The task type of an `async def` | S6 (done) |
+| The `std.fmt` helpers interpolation calls | S6 (done) |
 | Conversions `compatible` accepts (item 38, `T` as `&T`, `&mut T` as `&T`, `string` as `str`) | S4 |
 | About 100 templates do not build | S7 |
 | The verifier does not check bounds or exhaustiveness | S8 |

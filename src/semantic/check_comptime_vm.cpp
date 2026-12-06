@@ -601,6 +601,7 @@ auto checker::live_source(bool compile_time, const emit_tables &tables)
       .ord_dispatch_result_types = session_.ord_dispatch_result_types_,
       .array_literal_conversions = session_.array_literal_conversions_,
       .interp_dispatches = session_.interp_dispatches_,
+      .task_types = session_.task_types_,
       .type_param_reflections = session_.type_param_reflections_,
       .reflection_folds = session_.reflection_folds_,
       .comprehension_dispatches = session_.comprehension_dispatches_,
@@ -744,14 +745,8 @@ auto checker::emit_for_comptime(const comptime_function &fn)
   add_aggregate_shapes(comptime_.shapes, /*settled_only=*/true);
   const auto frame = emission_frame(comptime_.problem, comptime_.signature_depth);
   const auto source = live_source(/*compile_time=*/true);
-  const auto lookup = core::function_lookup(
-      [this](std::string_view module,
-             std::string_view name) -> const ast::func_decl * {
-        const auto found = find_lowered_function(module, name);
-        return found.has_value() ? found->decl : nullptr;
-      });
   const auto no_templates = core::template_table{};
-  auto built = core::build_function(source, lookup, no_templates, *fn.decl,
+  auto built = core::build_function(source, no_templates, *fn.decl,
                                     fn.hir_name, fn.owner_module, {},
                                     k_compile_time);
   if (frame.problem().has_value()) {
@@ -782,18 +777,12 @@ auto checker::emit_expression_for_comptime(const comptime_expression &expr,
   add_aggregate_shapes(comptime_.shapes, /*settled_only=*/true);
   const auto frame = emission_frame(comptime_.problem, comptime_.signature_depth);
   const auto source = live_source(/*compile_time=*/true);
-  const auto lookup = core::function_lookup(
-      [this](std::string_view module,
-             std::string_view bare) -> const ast::func_decl * {
-        const auto found = find_lowered_function(module, bare);
-        return found.has_value() ? found->decl : nullptr;
-      });
   auto captures = std::vector<core::expression_capture>{};
   captures.reserve(expr.captures.size());
   for (const auto &[capture, type] : expr.captures) {
     captures.push_back(core::expression_capture{.name = capture, .type = type});
   }
-  auto built = core::build_expression_function(source, lookup, *expr.expr,
+  auto built = core::build_expression_function(source, *expr.expr,
                                                captures, std::move(name),
                                                expr.owner_module);
   if (frame.problem().has_value()) {

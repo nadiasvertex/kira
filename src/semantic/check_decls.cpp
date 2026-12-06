@@ -391,6 +391,17 @@ auto checker::check_function_impl(const ast::func_decl &decl,
     record_expr_type(*decl.return_type, function_.return_type_);
   }
 
+  // The task a call of an `async def` makes, which the emitter gives the
+  // function as its result. The entry `async def main()` is called by the
+  // runtime and keeps the type it declares (`signature_return_type`).
+  if (decl.modifiers.is_async && function_.return_annotated_ &&
+      !(decl.name == "main" && decl.params.empty() &&
+        decl.type_params.empty())) {
+    session_.task_types_[&decl] = task_record{
+        .body = function_.return_type_,
+        .task = task_of_declared_result(function_.return_type_)};
+  }
+
   function_.in_generator_ = decl.modifiers.is_generator;
   function_.in_async_ = decl.modifiers.is_async;
   function_.async_context_ =

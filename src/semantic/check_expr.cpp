@@ -2424,7 +2424,9 @@ auto checker::infer_expr_impl(const ast::expr &expr, type_id expected)
     if (body == k_unknown_type || body == k_error_type) {
       return body;
     }
-    return task_of_declared_result(body);
+    const auto task = task_of_declared_result(body);
+    session_.task_types_[&expr] = task_record{.body = body, .task = task};
+    return task;
   }
   case ast::node_kind::par_expr: {
     const auto &par = ast::cast<const ast::par_expr>(expr);
@@ -2501,6 +2503,7 @@ auto checker::infer_expr_impl(const ast::expr &expr, type_id expected)
     // context is the one `on` returns to, which awaits it: `on` bridges the
     // two, as `on(ctx, task)` does.
     const auto task = task_of_declared_result(body);
+    session_.task_types_[&expr] = task_record{.body = body, .task = task};
     if (saved_context == k_unknown_type) {
       return task;
     }
@@ -2892,7 +2895,131 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
   if (dispatch.kind == interp_dispatch::kind_t::trait_method) {
     record_operand_lending(*value_key, value_type);
   }
+  name_interp_helper(dispatch);
   session_.interp_dispatches_[value_key] = dispatch;
+}
+
+auto checker::name_interp_helper(interp_dispatch &dispatch) -> void {
+  const auto *fmt_module = index_.find_module("std.fmt");
+  if (fmt_module == nullptr) {
+    return;
+  }
+  using kind = interp_dispatch::kind_t;
+  using arg = interp_argument::kind_t;
+  auto &types = session_.types_;
+  const auto value_type = dispatch.value_type;
+  const auto stripped = types.strip_refinement(value_type);
+  const auto &entry = types.entry(stripped);
+  const auto is_builtin = entry.kind == type_kind::builtin_kind;
+  const auto is_signed = entry.name.starts_with("int") || entry.name == "isize";
+  const auto is_wide =
+      is_builtin && (entry.name == "int128" || entry.name == "uint128");
+  const auto c = dispatch.type_char;
+  const auto prefix = c == 'o'                ? "0o"
+                      : c == 'b'              ? "0b"
+                      : c == 'x' || c == 'X' ? "0x"
+                                              : "";
+  const auto value = [&](type_id as) -> interp_argument {
+    return interp_argument{.kind = arg::value, .type = as};
+  };
+  const auto text = [](std::string written) -> interp_argument {
+    return interp_argument{.kind = arg::text, .text = std::move(written)};
+  };
+  const auto flag = [](bool on) -> interp_argument {
+    return interp_argument{.kind = arg::boolean, .flag = on};
+  };
+  // An integer `value` widened to the 64-bit helper's parameter.
+  const auto widened = [&]() -> type_id {
+    return types.builtin(is_signed ? "int64" : "uint64");
+  };
+  auto helper = std::string{};
+  auto args = std::vector<interp_argument>{};
+  switch (dispatch.kind) {
+  case kind::trait_method:
+    if (c == 'x' || c == 'X' || c == 'o' || c == 'b') {
+      helper = "pad_integral";
+      args.push_back(flag(false));
+      args.push_back(text(prefix));
+    } else {
+      helper = "pad_str";
+    }
+    args.push_back(interp_argument{.kind = arg::rendered});
+    break;
+  case kind::builtin_show:
+  case kind::builtin_debug:
+    if (is_builtin && entry.name == "str") {
+      helper = dispatch.kind == kind::builtin_debug ? "fmt_debug_str"
+                                                    : "fmt_show_str";
+      args.push_back(value(value_type));
+    } else if (types.is_boolean(stripped)) {
+      helper = "fmt_show_bool";
+      args.push_back(value(value_type));
+    } else if (is_builtin && entry.name == "char") {
+      helper = "fmt_show_char";
+      args.push_back(value(value_type));
+    } else if (is_wide) {
+      helper = is_signed ? "fmt_show_i128" : "fmt_show_u128";
+      args.push_back(value(value_type));
+    } else if (types.is_integer(stripped)) {
+      helper = is_signed ? "fmt_show_i64" : "fmt_show_u64";
+      args.push_back(value(widened()));
+    } else if (types.is_float(stripped)) {
+      helper = "fmt_float_general";
+      args.push_back(value(types.builtin("float64")));
+      args.push_back(interp_argument{
+          .kind = arg::integer, .type = usize_type(), .number = 6});
+    }
+    break;
+  case kind::builtin_radix:
+    if (!types.is_integer(stripped)) {
+      break;
+    }
+    helper = is_wide ? (is_signed ? "fmt_radix_i128" : "fmt_radix_u128")
+                     : (is_signed ? "fmt_radix_i64" : "fmt_radix_u64");
+    args.push_back(value(is_wide ? value_type : widened()));
+    args.push_back(interp_argument{.kind = arg::integer,
+                                   .type = types.builtin("uint8"),
+                                   .number = c == 'o'   ? 8U
+                                             : c == 'b' ? 2U
+                                             : c == 'x' || c == 'X'
+                                                 ? 16U
+                                                 : 10U});
+    args.push_back(flag(c == 'X'));
+    args.push_back(text(prefix));
+    break;
+  case kind::builtin_float:
+    if (!types.is_float(stripped)) {
+      break;
+    }
+    args.push_back(value(types.builtin("float64")));
+    args.push_back(interp_argument{.kind = arg::precision, .number = 6});
+    if (c == 'e' || c == 'E') {
+      helper = "fmt_float_sci";
+      args.push_back(flag(c == 'E'));
+    } else {
+      helper = c == 'g' || c == 'G' ? "fmt_float_general" : "fmt_float_fixed";
+    }
+    break;
+  case kind::builtin_char:
+    if (!types.is_integer(stripped)) {
+      break;
+    }
+    helper = "fmt_char_codepoint";
+    args.push_back(value(types.builtin("uint32")));
+    break;
+  }
+  const auto found = helper.empty() ? fmt_module->functions.end()
+                                    : fmt_module->functions.find(helper);
+  if (found == fmt_module->functions.end() || found->second.decl == nullptr) {
+    return;
+  }
+  args.push_back(interp_argument{.kind = arg::spec});
+  dispatch.helper = resolved_callee{.decl = found->second.decl,
+                                    .owner_module = "std.fmt",
+                                    .impl_target_type = {},
+                                    .receiver = nullptr,
+                                    .trait_name = {}};
+  dispatch.helper_args = std::move(args);
 }
 
 /// Retries dispatch for every segment `check_interpolated_string` deferred.

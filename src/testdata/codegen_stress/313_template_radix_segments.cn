@@ -1,0 +1,41 @@
+module codegen_stress.template_radix_segments
+
+# expect: 7
+
+# A segment whose value is a template's `T: integer` formats in a radix
+# (`x`, `X`, `o`, `b`) with the `std.fmt` helper each instance names for its
+# own type. The template has no helper for `T`, so it is not built; before
+# S6 of the adapter-removal plan it was built with a cast from `T` to
+# `uint64`, which the core verifier rejects. Each instance's rendering is
+# compared to a literal.
+
+def same(s: string, want: str) -> int32:
+    if s == want:
+        return 1
+    return 0
+
+def lower_hex[T: integer](x: T) -> string:
+    return "{x:x}"
+
+def upper_hex[T](x: T) -> string where T: integer:
+    return "{x:#X}"
+
+def octal_of[T: integer](x: T) -> string:
+    return "{x:o}"
+
+type wrap[T] = { v: T }
+
+extend[T: integer] wrap[T]:
+    def bits(self) -> string:
+        return "{self.v:08b}"
+
+def main() -> int32:
+    var count: int32 = 0
+    count = count + same(lower_hex(255), "ff")
+    count = count + same(lower_hex(4096 as int128), "1000")
+    count = count + same(upper_hex(171 as uint16), "0xAB")
+    count = count + same(octal_of(8 as int64), "10")
+    count = count + same(octal_of(-8 as int8), "-10")
+    count = count + same(wrap { v: 5 as uint8 }.bits(), "00000101")
+    count = count + same(wrap { v: 3 as uint128 }.bits(), "00000011")
+    return count

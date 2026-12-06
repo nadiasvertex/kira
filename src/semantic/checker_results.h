@@ -248,12 +248,37 @@ struct iterator_loop_dispatch {
   std::vector<type_id> adapter_template_args{};
 };
 
+/// One argument of the `std.fmt` helper a segment calls, in order
+/// (`interp_dispatch::helper_args`).
+struct interp_argument {
+  enum class kind_t : uint8_t {
+    value,     ///< The segment's value, cast to `type` when it differs.
+    rendered,  ///< The `string` the segment's trait method returned.
+    spec,      ///< The `format_spec` built from the written spec.
+    precision, ///< The written precision as a `usize`, else `number`.
+    integer,   ///< `number` as `type`.
+    boolean,   ///< `flag`.
+    text,      ///< `text` as a `str`.
+  };
+  kind_t kind = kind_t::value;
+  type_id type = 0;
+  std::uint64_t number = 0;
+  bool flag = false;
+  std::string text{};
+};
+
 /// How one interpolation segment's embedded expression
 /// (`ast::interp_segment::value`, `spec/string-formatting-design.md`) should
 /// render at runtime — resolved once by `check.cpp`'s interpolation
 /// capability check so `hir::lower` never has to re-derive which style
 /// (builtin intrinsic vs. a real trait method) a segment's format-spec type
 /// char selected.
+///
+/// `helper` is the `std.fmt` function the segment calls (`fmt_show_i64`,
+/// `fmt_radix_u64`, `pad_str`, ...), named by the checker where it decides
+/// the dispatch, with the arguments it takes. Its `decl` is null when the
+/// helper depends on a type the checker cannot name one for yet (a type
+/// parameter in a template), or when `std.fmt` is not compiled.
 struct interp_dispatch {
   enum class kind_t : uint8_t {
     builtin_show,  ///< *(none)*/`s` on a builtin primitive.
@@ -272,6 +297,16 @@ struct interp_dispatch {
   const ast::func_decl *decl = nullptr;
   std::string owner_module;
   std::string impl_target_type;
+  resolved_callee helper{};
+  std::vector<interp_argument> helper_args{};
+};
+
+/// The task an `async def` call or a task block (`async:`, `on(ctx):`)
+/// makes, as the checker computed it (`task_of_declared_result`): `body` is
+/// the type the body returns, and `task` the `task[T, E, io]` it is run as.
+struct task_record {
+  type_id body = 0;
+  type_id task = 0;
 };
 
 /// The persisted result of type-checking one session: the interned

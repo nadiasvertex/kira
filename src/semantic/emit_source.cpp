@@ -67,6 +67,15 @@ auto emit_source::settle_in_place(
 auto emit_source::settle_in_place(semantic::interp_dispatch &dispatch) const
     -> void {
   dispatch.value_type = settle(dispatch.value_type);
+  for (auto &argument : dispatch.helper_args) {
+    argument.type = settle(argument.type);
+  }
+}
+
+auto emit_source::settle_in_place(semantic::task_record &record) const
+    -> void {
+  record.body = settle(record.body);
+  record.task = settle(record.task);
 }
 
 auto emit_source::settle_in_place(semantic::layout_query &query) const

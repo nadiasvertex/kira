@@ -561,7 +561,7 @@ The adapter remains because the checker does not produce settled types while it 
 
 | Debt | Why it is not a hole |
 |---|---|
-| `checked_types`, the adapter and the lowering view still exist. The place function, the task type of an `async def`, the `std.fmt` helpers interpolation calls, and the conversions `compatible` accepts (`*mut T` as `*T` (item 38), `T` as `&T`, `&mut T` as `&T`, `string` as `str`) are still decided or written out by the adapter. | The adapter builds what the checker accepted, and the verifier checks the result. A conversion the adapter cannot build fails closed. |
+| `checked_types`, the adapter and the lowering view still exist. The place function, the task type of an `async def`, the `std.fmt` helpers interpolation calls, and the conversions `compatible` accepts (`*mut T` as `*T` (item 38), `T` as `&T`, `&mut T` as `&T`, `string` as `str`) are still decided or written out by the adapter. The task type and the `std.fmt` helpers are recorded by the checker since stage S6 of phase 13 (2026-12-06). | The adapter builds what the checker accepted, and the verifier checks the result. A conversion the adapter cannot build fails closed. |
 | About 100 generic templates do not build, so their bodies are checked for ownership only through their instances. | Only instances run, and every instance is built and checked. A template with no instance is never run. |
 | The verifier does not check bounds or `match` exhaustiveness. The core carries no bounds or impl table. | The checker checks both. The verifier is a second check. |
 | The drop schedule is keyed by the AST nodes the core records as `origin`. | The schedule reads the same ownership graphs the check accepts. |

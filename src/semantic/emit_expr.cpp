@@ -332,16 +332,6 @@ auto body_builder::strip_refs(type_id type) const -> type_id {
   return type;
 }
 
-auto body_builder::task_of(type_id body) -> type_id {
-  auto &types = src_.types;
-  const auto &entry = types.entry(body);
-  const auto fallible = entry.kind == type_kind::builtin_generic_kind &&
-                        entry.name == "result" && entry.args.size() == 2;
-  const auto value = fallible ? entry.args[0] : body;
-  const auto error = fallible ? entry.args[1] : types.builtin("never");
-  return types.builtin_generic("task", {value, error, types.builtin("io")});
-}
-
 auto body_builder::await_of(const ast::await_expr &awaited)
     -> result<ptr<expr>> {
   if (awaited.is_yield || awaited.operand == nullptr) {
@@ -447,8 +437,9 @@ auto body_builder::signature_of(const ast::func_decl &decl)
         decl.span);
   }
   if (decl.modifiers.is_async && !is_entry_main) {
+    CORE_TRY(task, task_of(decl));
     sig.coroutine = coroutine_kind::task;
-    sig.result = task_of(sig.body);
+    sig.result = task.task;
   } else if (decl.modifiers.is_generator) {
     const auto &entry = src_.types.entry(sig.result);
     if (entry.kind != type_kind::builtin_generic_kind ||
@@ -2025,23 +2016,12 @@ auto body_builder::value_of_node(const ast::expr &source)
         ast::cast<const ast::interpolated_string_expr>(source));
   case ast::node_kind::await_expr:
     return await_of(ast::cast<const ast::await_expr>(source));
-  case ast::node_kind::async_expr: {
-    CORE_TRY(type, type_of(source));
-    CORE_TRY(declared, task_result_type(type, source.span));
-    return task_block_of(&source, ast::cast<const ast::async_expr>(source).body,
-                         declared, source.span);
-  }
+  case ast::node_kind::async_expr:
+    return task_block_of(source, ast::cast<const ast::async_expr>(source).body,
+                         source.span);
   case ast::node_kind::on_expr: {
     CORE_TRY(type, type_of(source));
-    auto declared = task_result_type(type, source.span);
-    if (!declared.has_value()) {
-      return fail_feature("on_expr",
-                          std::format("an `on(...)` did not resolve to a task "
-                                      "type (it is typed `{}`)",
-                                      src_.types.display(type)),
-                          source.span);
-    }
-    return on_task_of(ast::cast<const ast::on_expr>(source), *declared, type);
+    return on_task_of(ast::cast<const ast::on_expr>(source), type);
   }
   case ast::node_kind::crew_expr: {
     const auto &crew = ast::cast<const ast::crew_expr>(source);

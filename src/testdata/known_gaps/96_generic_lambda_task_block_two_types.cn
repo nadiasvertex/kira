@@ -1,0 +1,12 @@
+# todo: 96
+# tier: both
+# currently-error: did not verify: the call to `<task block main@
+# want: each copy of the generic lambda makes its own task block; main returns 14.
+module known_gaps.generic_lambda_task_block_two_types
+
+async def main() -> int32:
+    let f = y => async:
+        y + y
+    let a = await f(3)
+    let b = await f(4 as int64)
+    return a + (b as int32)

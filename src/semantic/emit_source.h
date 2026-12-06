@@ -80,6 +80,9 @@ struct emit_source {
       &array_literal_conversions;
   const std::unordered_map<const ast::expr *, semantic::interp_dispatch>
       &interp_dispatches;
+  /// The task each `async def` and task block makes.
+  const std::unordered_map<const ast::node *, semantic::task_record>
+      &task_types;
   const std::unordered_map<const ast::call_expr *,
                            semantic::type_param_reflection>
       &type_param_reflections;
@@ -201,6 +204,7 @@ struct emit_source {
   auto settle_in_place(semantic::array_literal_conversion &conversion) const
       -> void;
   auto settle_in_place(semantic::interp_dispatch &dispatch) const -> void;
+  auto settle_in_place(semantic::task_record &record) const -> void;
   auto settle_in_place(semantic::layout_query &query) const -> void;
   auto settle_in_place(semantic::stack_buffer_request &request) const -> void;
   auto settle_in_place(std::vector<semantic::static_for_iteration> &iterations)

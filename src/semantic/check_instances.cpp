@@ -67,6 +67,7 @@ auto checker::template_records() -> template_record_tables {
       .conversions = session_.conversions_,
       .shorthand_conversions = session_.shorthand_conversions_,
       .lendings = session_.lendings_,
+      .task_types = session_.task_types_,
   };
 }
 

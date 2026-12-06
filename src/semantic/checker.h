@@ -494,6 +494,11 @@ private:
     /// (`core::emit_source`).
     std::unordered_map<const ast::expr *, interp_dispatch> interp_dispatches_;
 
+    /// The task each `async def` (keyed by its declaration) and each task
+    /// block (`async:` and `on(ctx):`, keyed by the expression) makes —
+    /// see `task_record`. The emitter reads it (`core::emit_source`).
+    std::unordered_map<const ast::node *, task_record> task_types_;
+
     /// Every `T.name()` reflection call resolved against a type parameter of
     /// the instance currently being checked — see `type_param_reflection` in
     /// types.h. Populated by `infer_call`'s `lookup_type_param` branch. The
@@ -4549,6 +4554,12 @@ private:
 
   auto finish_interp_segment(const ast::interp_segment &seg, type_id value_type,
                              const ast::expr *value_key = nullptr) -> void;
+
+  /// Names the `std.fmt` helper `dispatch` renders its segment with, and the
+  /// arguments it takes (`interp_dispatch::helper`). Leaves it unnamed when
+  /// `std.fmt` is not compiled, or when no helper renders `value_type` (a
+  /// type parameter in a template).
+  auto name_interp_helper(interp_dispatch &dispatch) -> void;
 
   /// An interpolation segment whose value type was still an open call-result
   /// leaf (spec/todo.md item 19: an implicit-/explicit-generic call with an

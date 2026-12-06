@@ -67,14 +67,6 @@ validate_program(const std::vector<semantic::parsed_module> &inputs,
                                  bool contract_checks = true)
     -> checked_program;
 
-/// The function `module` declares under the bare name `name`, or null: the
-/// table a bare call `f(x)` and string interpolation's `std.fmt` calls are
-/// found in (`program_index` members, plus a functor instance's clones).
-/// Run-time emission builds it from the program; compile-time code asks the
-/// checker for it.
-using function_lookup = std::function<const ast::func_decl *(
-    std::string_view module, std::string_view name)>;
-
 /// A name a compile-time expression reads from where it is written (a
 /// `static for` loop variable, say), passed in as a parameter.
 struct expression_capture {

@@ -1,12 +1,11 @@
 // String interpolation (spec/unified-checker-plan.md, phase 2).
 //
-// Each `{value:spec}` segment is rendered by the `std.fmt` helper its
-// `interp_dispatches` entry selects, with a `format_spec` built from the
-// written spec, and the pieces are joined left to right with the
-// `rt_str_concat` intrinsic. This mirrors `lower_interpolated_string`.
+// Each `{value:spec}` segment is rendered by the `std.fmt` helper the
+// checker named in its `interp_dispatches` entry, with the arguments the
+// entry lists and a `format_spec` built from the written spec, and the
+// pieces are joined left to right with the `rt_str_concat` intrinsic.
 
 #include <algorithm>
-#include <cstdint>
 #include <format>
 #include <string>
 #include <utility>
@@ -16,8 +15,6 @@
 #include "src/parser/text_escape.h"
 
 namespace cinder::core {
-
-using semantic::type_kind;
 
 namespace {
 
@@ -44,25 +41,15 @@ auto quote_char(char c) -> std::string {
 
 } // namespace
 
-auto body_builder::fmt_call(std::string_view name, ptr_vec<expr> args,
-                            source_span span) -> result<ptr<expr>> {
-  const auto *found =
-      functions_ == nullptr ? nullptr : (*functions_)("std.fmt", name);
-  if (found == nullptr) {
-    return fail("missing record: fmt_types",
-                std::format("`std.fmt` has no `{}`", name), span);
-  }
-  CORE_TRY(target, callee_of(semantic::resolved_callee{.decl = found,
-                                                       .owner_module = "std.fmt",
-                                                       .impl_target_type = {},
-                                                       .receiver = nullptr,
-                                                       .trait_name = {}},
-                             span));
+auto body_builder::fmt_call(const semantic::resolved_callee &helper,
+                            ptr_vec<expr> args, source_span span)
+    -> result<ptr<expr>> {
+  CORE_TRY(target, callee_of(helper, span));
   const auto params = src_.types.entry(target.signature).args;
   if (params.size() != args.size()) {
     return fail("interpolated_string_expr",
-                std::format("`std.fmt.{}` takes {} arguments", name,
-                            params.size()),
+                std::format("`std.fmt.{}` takes {} arguments",
+                            helper.decl->name, params.size()),
                 span);
   }
   for (std::size_t i = 0; i < args.size(); ++i) {
@@ -210,22 +197,23 @@ auto body_builder::interpolation_of(const ast::interpolated_string_expr &node)
     }
     const auto &dispatch = (*found);
     using kind = semantic::interp_dispatch::kind_t;
+    using arg = semantic::interp_argument::kind_t;
+    if (dispatch.kind == kind::trait_method && dispatch.decl == nullptr) {
+      return fail("interpolated_string_expr",
+                  "a capability that comes only from `deriving`",
+                  seg.value->span);
+    }
     CORE_TRY(spec, format_spec_of(seg, seg.value->span));
     CORE_TRY(value_type, settle(dispatch.value_type, seg.value->span));
-    const auto &entry = src_.types.entry(value_type);
-    const auto is_signed =
-        entry.name.starts_with("int") || entry.name == "isize";
-    const auto is_wide = entry.kind == type_kind::builtin_kind &&
-                         (entry.name == "int128" || entry.name == "uint128");
-    auto args = ptr_vec<expr>{};
-    auto helper = std::string{};
+    if (dispatch.helper.decl == nullptr) {
+      return fail("interpolated_string_expr",
+                  std::format("no builtin rendering of `{}`",
+                              src_.types.display(value_type)),
+                  seg.value->span);
+    }
+    auto rendered = ptr<expr>{};
     if (dispatch.kind == kind::trait_method) {
-      if (dispatch.decl == nullptr) {
-        return fail("interpolated_string_expr",
-                    "a capability that comes only from `deriving`",
-                    seg.value->span);
-      }
-      CORE_TRY(rendered,
+      CORE_TRY(called,
                dispatch_call(semantic::resolved_callee{
                                  .decl = dispatch.decl,
                                  .owner_module = dispatch.owner_module,
@@ -233,114 +221,60 @@ auto body_builder::interpolation_of(const ast::interpolated_string_expr &node)
                                  .receiver = seg.value.get(),
                                  .trait_name = {}},
                              *seg.value, {}, seg.value->span));
-      const auto radix = dispatch.type_char == 'x' ||
-                         dispatch.type_char == 'X' ||
-                         dispatch.type_char == 'o' || dispatch.type_char == 'b';
-      if (radix) {
-        args.push_back(bool_literal(false, span));
-        args.push_back(text(dispatch.type_char == 'o'   ? "0o"
-                            : dispatch.type_char == 'b' ? "0b"
-                                                        : "0x"));
-        helper = "pad_integral";
-      } else {
-        helper = "pad_str";
+      rendered = std::move(called);
+    }
+    auto args = ptr_vec<expr>{};
+    for (const auto &argument : dispatch.helper_args) {
+      switch (argument.kind) {
+      case arg::value: {
+        CORE_TRY(value, value_as(*seg.value, value_type));
+        args.push_back(as_type(std::move(value), argument.type));
+        break;
       }
-      args.push_back(std::move(rendered));
-      args.push_back(std::move(spec));
-    } else {
-      CORE_TRY(value, value_as(*seg.value, value_type));
-      const auto precision = [&](std::uint64_t fallback) -> result<ptr<expr>> {
-        const auto usize = src_.types.usize_type();
-        if (seg.has_spec) {
-          if (const auto *literal = std::get_if<size_t>(&seg.spec.precision)) {
-            return int_literal(*literal, usize, span);
-          }
-          if (const auto *dynamic =
-                  std::get_if<ast::ptr<ast::expr>>(&seg.spec.precision);
-              dynamic != nullptr && *dynamic != nullptr) {
-            return value_as(**dynamic, usize);
-          }
-        }
-        return int_literal(fallback, usize, span);
-      };
-      switch (dispatch.kind) {
-      case kind::builtin_show:
-      case kind::builtin_debug: {
-        const auto debug = dispatch.kind == kind::builtin_debug;
-        if (entry.kind == type_kind::builtin_kind && entry.name == "str") {
-          helper = debug ? "fmt_debug_str" : "fmt_show_str";
-          args.push_back(std::move(value));
-        } else if (src_.types.is_boolean(value_type)) {
-          helper = "fmt_show_bool";
-          args.push_back(std::move(value));
-        } else if (entry.kind == type_kind::builtin_kind &&
-                   entry.name == "char") {
-          helper = "fmt_show_char";
-          args.push_back(std::move(value));
-        } else if (is_wide) {
-          helper = is_signed ? "fmt_show_i128" : "fmt_show_u128";
-          args.push_back(std::move(value));
-        } else if (src_.types.is_integer(value_type)) {
-          helper = is_signed ? "fmt_show_i64" : "fmt_show_u64";
-          args.push_back(as_type(std::move(value),
-                                 is_signed ? fmt.int64_type : fmt.uint64_type));
-        } else if (src_.types.is_float(value_type)) {
-          helper = "fmt_float_general";
-          args.push_back(as_type(std::move(value), fmt.float64_type));
-          args.push_back(int_literal(6, src_.types.usize_type(), span));
-        } else {
+      case arg::rendered:
+        if (rendered == nullptr) {
           return fail("interpolated_string_expr",
-                      std::format("no builtin rendering of `{}`",
-                                  src_.types.display(value_type)),
+                      "a helper takes a rendered value, but the segment "
+                      "calls no trait method",
                       seg.value->span);
         }
+        args.push_back(std::move(rendered));
         break;
-      }
-      case kind::builtin_radix: {
-        const auto c = dispatch.type_char;
-        const auto radix = c == 'o' ? 8 : c == 'b' ? 2
-                           : c == 'x' || c == 'X'  ? 16
-                                                   : 10;
-        helper = is_wide ? (is_signed ? "fmt_radix_i128" : "fmt_radix_u128")
-                         : (is_signed ? "fmt_radix_i64" : "fmt_radix_u64");
-        args.push_back(is_wide ? std::move(value)
-                               : as_type(std::move(value),
-                                         is_signed ? fmt.int64_type
-                                                   : fmt.uint64_type));
-        args.push_back(
-            int_literal(static_cast<std::uint64_t>(radix), fmt.uint8_type, span));
-        args.push_back(bool_literal(c == 'X', span));
-        args.push_back(text(c == 'o'                ? "0o"
-                            : c == 'b'              ? "0b"
-                            : c == 'x' || c == 'X' ? "0x"
-                                                    : ""));
+      case arg::spec:
+        if (spec == nullptr) {
+          return fail("interpolated_string_expr",
+                      "a helper takes the format spec twice", seg.value->span);
+        }
+        args.push_back(std::move(spec));
         break;
-      }
-      case kind::builtin_float: {
-        const auto c = dispatch.type_char;
-        args.push_back(as_type(std::move(value), fmt.float64_type));
-        CORE_TRY(digits, precision(6));
-        args.push_back(std::move(digits));
-        if (c == 'e' || c == 'E') {
-          helper = "fmt_float_sci";
-          args.push_back(bool_literal(c == 'E', span));
+      case arg::precision: {
+        const auto usize = src_.types.usize_type();
+        if (const auto *literal = std::get_if<size_t>(&seg.spec.precision);
+            seg.has_spec && literal != nullptr) {
+          args.push_back(int_literal(*literal, usize, span));
+        } else if (const auto *dynamic =
+                       std::get_if<ast::ptr<ast::expr>>(&seg.spec.precision);
+                   seg.has_spec && dynamic != nullptr && *dynamic != nullptr) {
+          CORE_TRY(digits, value_as(**dynamic, usize));
+          args.push_back(std::move(digits));
         } else {
-          helper = c == 'g' || c == 'G' ? "fmt_float_general"
-                                        : "fmt_float_fixed";
+          args.push_back(int_literal(argument.number, usize, span));
         }
         break;
       }
-      case kind::builtin_char:
-        helper = "fmt_char_codepoint";
-        args.push_back(as_type(std::move(value), fmt.uint32_type));
+      case arg::integer:
+        args.push_back(int_literal(argument.number, argument.type, span));
         break;
-      case kind::trait_method:
+      case arg::boolean:
+        args.push_back(bool_literal(argument.flag, span));
+        break;
+      case arg::text:
+        args.push_back(text(argument.text));
         break;
       }
-      args.push_back(std::move(spec));
     }
-    CORE_TRY(rendered, fmt_call(helper, std::move(args), seg.value->span));
-    pieces.push_back(std::move(rendered));
+    CORE_TRY(piece, fmt_call(dispatch.helper, std::move(args), seg.value->span));
+    pieces.push_back(std::move(piece));
   }
   // The pieces are joined into one owned `string`. An owned piece is lent
   // to the join from a temporary, which the end of the statement drops.

@@ -1,0 +1,48 @@
+module codegen_stress.interpolation_helpers_recorded
+
+# expect: 1313
+# max-live-blocks: 0
+
+# Each interpolated segment calls the `std.fmt` helper the checker named
+# for it when it checked the segment: `fmt_radix_i64` for `{x:x}`,
+# `fmt_float_sci` for `{f:e}`, `fmt_char_codepoint` for `{c:c}`,
+# `fmt_show_bool` for `{b}`, the `int128` helpers for a wide integer, and so
+# on, with the value widened to the helper's parameter. `matches` runs at
+# run time in `main` and at compile time for the `static let`, and both
+# must find all thirteen renderings. Every string is freed.
+
+def same(s: string, want: str) -> int32:
+    if s == want:
+        return 1
+    return 0
+
+def matches() -> int32:
+    let x: int32 = 255
+    let f: float64 = 1500.0
+    let c: int32 = 65
+    let b = true
+    let n: int64 = -42
+    let u: uint8 = 5
+    let w: int128 = 4096
+    let ch = 'z'
+    let s: str = "hi"
+    var count: int32 = 0
+    count = count + same("{x:x}", "ff")
+    count = count + same("{x:#X}", "0xFF")
+    count = count + same("{f:e}", "1.500000e3")
+    count = count + same("{f:.2f}", "1500.00")
+    count = count + same("{c:c}", "A")
+    count = count + same("{b}", "true")
+    count = count + same("{n:>5}", "  -42")
+    count = count + same("{u:08b}", "00000101")
+    count = count + same("{w:x}", "1000")
+    count = count + same("{w}", "4096")
+    count = count + same("{ch}", "z")
+    count = count + same("{s:?}", "\"hi\"")
+    count = count + same("{f}", "1500")
+    return count
+
+static let at_compile: int32 = matches()
+
+def main() -> int32:
+    return matches() * 100 + at_compile

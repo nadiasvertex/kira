@@ -31,22 +31,23 @@ namespace cinder::core {
 
 using semantic::type_kind;
 
-auto body_builder::task_block_of(const void *key,
+auto body_builder::task_block_of(const ast::expr &key,
                                  const std::vector<ast::ptr<ast::node>> &body,
-                                 type_id declared, source_span span)
-    -> result<ptr<expr>> {
+                                 source_span span) -> result<ptr<expr>> {
   auto &types = src_.types;
+  CORE_TRY(task, task_of(key));
+  const auto declared = task.body;
   const auto fn_type = types.fn_of({}, declared);
   auto made = make_node<core::lambda>(span, fn_type);
   made->return_type = declared;
   // The drop schedule names the task's captures and its drops by the block.
-  made->key = key_of(key);
+  made->key = key_of(&key);
   // The span's address is a key no other exit uses.
-  made->task_start = key_of(&static_cast<const ast::expr *>(key)->span);
+  made->task_start = key_of(&key.span);
 
   push_scope();
   lambdas_.push_back(lambda_frame{.source = nullptr,
-                                  .task_key = key,
+                                  .task_key = &key,
                                   .scope_base = scopes_.size() - 1,
                                   .captures = {},
                                   .unlisted = std::nullopt});
@@ -73,29 +74,21 @@ auto body_builder::task_block_of(const void *key,
   settle_captures(*made, /*task=*/true);
   auto args = ptr_vec<expr>{};
   args.push_back(ptr<expr>(std::move(made)));
-  return intrinsic_call("task_block", task_of(declared), std::move(args), {},
-                        span);
+  return intrinsic_call("task_block", task.task, std::move(args), {}, span);
 }
 
-auto body_builder::task_result_type(type_id task_type, source_span span)
-    -> result<type_id> {
-  const auto &task = src_.types.entry(task_type);
-  if (task.kind != type_kind::builtin_generic_kind || task.name != "task" ||
-      task.args.size() < 2) {
-    return fail_feature(
-        "missing record: types",
-        std::format("this did not resolve to a task type (it is typed `{}`)",
-                    src_.types.display(task_type)),
-        span);
+auto body_builder::task_of(const ast::node &task)
+    -> result<semantic::task_record> {
+  const auto found = src_.settled(src_.task_types, &task);
+  if (!found.has_value()) {
+    return fail("missing record: task_types",
+                "the task this makes has no recorded type", task.span);
   }
-  const auto fallible = src_.types.entry(task.args[1]).name != "never";
-  return fallible ? src_.types.builtin_generic(
-                        "result", {task.args[0], task.args[1]})
-                  : task.args[0];
+  return *found;
 }
 
-auto body_builder::on_task_of(const ast::on_expr &on, type_id declared,
-                              type_id task_type) -> result<ptr<expr>> {
+auto body_builder::on_task_of(const ast::on_expr &on, type_id task_type)
+    -> result<ptr<expr>> {
   const auto *named = ast::as<const ast::named_type>(on.context_type.get());
   const auto target =
       named != nullptr && named->path.size() == 1 ? named->path.front() : "";
@@ -110,7 +103,7 @@ auto body_builder::on_task_of(const ast::on_expr &on, type_id declared,
     CORE_TRY(sender, value_of(*on.sender));
     made = std::move(sender);
   } else {
-    CORE_TRY(block, task_block_of(&on, on.body, declared, on.span));
+    CORE_TRY(block, task_block_of(on, on.body, on.span));
     made = std::move(block);
   }
   auto args = ptr_vec<expr>{};
@@ -135,12 +128,15 @@ auto body_builder::await_task_form(const ast::await_expr &awaited)
     CORE_TRY(type, type_of(awaited));
     if (kind == ast::node_kind::on_expr) {
       const auto &on = ast::cast<const ast::on_expr>(operand);
-      auto task_type = task_of(type);
+      auto task_type = type_id{};
       if (on.sender != nullptr) {
         CORE_TRY(sender_type, type_of(*on.sender));
         task_type = sender_type;
+      } else {
+        CORE_TRY(block, task_of(on));
+        task_type = block.task;
       }
-      CORE_TRY(task, on_task_of(on, type, task_type));
+      CORE_TRY(task, on_task_of(on, task_type));
       auto made = make_node<await_expr>(awaited.span, type);
       made->task = std::move(task);
       return ptr<expr>(std::move(made));

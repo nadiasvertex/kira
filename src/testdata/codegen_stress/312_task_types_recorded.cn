@@ -1,0 +1,45 @@
+module codegen_stress.task_types_recorded
+
+# expect: 163
+
+# Each `async def` and each task block (`async:`, `on(cpu):`) is emitted
+# with the task type the checker computed for it: `task[T, E, io]` when the
+# body returns `result[T, E]`, and `task[T, never, io]` otherwise. Awaiting
+# a fallible task gives the `result`, and awaiting any other task gives the
+# value. `checked_half` propagates an awaited error with `?`.
+
+async def half(x: int32) -> result[int32, int32]:
+    if x % 2 == 1:
+        return @err(x)
+    return @ok(x / 2)
+
+async def triple(x: int32) -> int32:
+    return x * 3
+
+async def checked_half(x: int32) -> result[int32, int32]:
+    let h = (await half(x))?
+    return @ok(h + 1)
+
+async def main() -> int32:
+    let a = await triple(5)
+    let b = match await half(8):
+        @ok(v) => v
+        @err(e) => e * 1000
+    let c = match await half(7):
+        @ok(v) => v * 1000
+        @err(e) => e * 10
+    let d = match await checked_half(20):
+        @ok(v) => v
+        @err(e) => e * 1000
+    let e = await async:
+        a + 1
+    let t = on(cpu):
+        a * 2
+    let f = await t
+    let fallible = async:
+        let r: result[int32, int32] = if a > 10: @ok(a + 2) else: @err(a)
+        r
+    let g = match await fallible:
+        @ok(v) => v
+        @err(_) => 0
+    return a + b + c + d + e + f + g

@@ -1026,12 +1026,11 @@ auto body_builder::reified(const semantic::reified_value &value,
 }
 
 auto build_function(const emit_source &source,
-                    const function_lookup &functions,
                     const template_table &templates,
                     const ast::func_decl &decl, std::string name,
                     std::string module, std::vector<type_id> generic_params,
                     const adapt_options &options) -> result<ptr<function>> {
-  auto builder = body_builder(source, &functions);
+  auto builder = body_builder(source);
   builder.contract_checks_ = options.contract_checks;
   builder.compile_time_ = options.compile_time;
   builder.open_generic_params(std::move(generic_params), &templates);
@@ -1039,12 +1038,11 @@ auto build_function(const emit_source &source,
 }
 
 auto build_expression_function(const emit_source &source,
-                               const function_lookup &functions,
                                const ast::expr &expr,
                                std::span<const expression_capture> captures,
                                std::string name, std::string module)
     -> result<ptr<function>> {
-  auto builder = body_builder(source, &functions);
+  auto builder = body_builder(source);
   builder.compile_time_ = true;
   builder.fresh_static_reads_ = true;
   CORE_TRY(type, builder.type_of(expr));

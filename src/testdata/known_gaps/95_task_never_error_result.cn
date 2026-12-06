@@ -1,0 +1,11 @@
+# todo: 95
+# tier: both
+# currently-error: `@ok` does not construct `int32`
+# want: awaiting a task whose body returns `result[int32, never]` gives the `int32`; main returns 42.
+module known_gaps.task_never_error_result
+
+async def never_fails(x: int32) -> result[int32, never]:
+    return @ok(x + 1)
+
+async def main() -> int32:
+    return await never_fails(41)

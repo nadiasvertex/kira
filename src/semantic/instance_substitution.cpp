@@ -265,8 +265,17 @@ auto copy_template_records(const template_record_tables &tables,
   copy_map(tables.interp_dispatches, subst,
            [&](interp_dispatch dispatch) -> interp_dispatch {
              dispatch.value_type = type(dispatch.value_type);
+             dispatch.helper = callee(dispatch.helper);
+             for (auto &argument : dispatch.helper_args) {
+               argument.type = type(argument.type);
+             }
              return dispatch;
            });
+  copy_map(tables.task_types, subst, [&](task_record record) -> task_record {
+    record.body = type(record.body);
+    record.task = type(record.task);
+    return record;
+  });
   copy_map(tables.type_param_reflections, subst, same);
   const auto loop =
       [&](iterator_loop_dispatch dispatch) -> iterator_loop_dispatch {
@@ -354,6 +363,7 @@ auto drop_dead_records(const template_record_tables &tables,
   drop_from(tables.try_conversions, subst);
   drop_from(tables.array_literal_conversions, subst);
   drop_from(tables.interp_dispatches, subst);
+  drop_from(tables.task_types, subst);
   drop_from(tables.type_param_reflections, subst);
   drop_from(tables.for_iterator_dispatches, subst);
   drop_from(tables.comprehension_iterator_dispatches, subst);

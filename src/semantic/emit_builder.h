@@ -52,12 +52,6 @@ struct signature {
   type_id fn_type = k_unknown_type;
 };
 
-/// The functions a module declares by name: the table `check_ufcs` consults
-/// for a bare call (`program_index` members, plus a functor instance's
-/// clones). Run-time emission looks names up in it (`function_lookup`).
-using function_table =
-    std::unordered_map<std::string, const ast::func_decl *>;
-
 /// Every generic template of the program the emitter builds, to the type
 /// ids of its type and value parameters (those of an enclosing generic
 /// `impl`/`extend` first), in the order `function::generic_params` holds.
@@ -92,14 +86,11 @@ using template_table =
   return nullptr;
 }
 
-/// Builds the function `decl` as `name` in `module`. `functions` finds a
-/// module's functions by name: this module's for a bare call, and
-/// `std.fmt`'s, which string interpolation calls. `generic_params` are the
+/// Builds the function `decl` as `name` in `module`. `generic_params` are the
 /// parameters still open in a template's body (empty for anything else);
 /// `templates` are the program's templates, so a call to another template
 /// from a generic body is known as a decision deferred to the instances.
 [[nodiscard]] auto build_function(const emit_source &source,
-                                  const function_lookup &functions,
                                   const template_table &templates,
                                   const ast::func_decl &decl, std::string name,
                                   std::string module,
@@ -111,7 +102,6 @@ using template_table =
 /// (`checker::emit_expression_for_comptime`).
 [[nodiscard]] auto
 build_expression_function(const emit_source &source,
-                          const function_lookup &functions,
                           const ast::expr &expr,
                           std::span<const expression_capture> captures,
                           std::string name, std::string module)
@@ -152,9 +142,7 @@ enum class place_access : std::uint8_t {
 /// for the AST node it is given and reports a `failure` when one is absent.
 class body_builder {
 public:
-  body_builder(const emit_source &source,
-               const function_lookup *functions = nullptr)
-      : src_(source), functions_(functions) {}
+  explicit body_builder(const emit_source &source) : src_(source) {}
 
   [[nodiscard]] auto function_of(const ast::func_decl &decl, std::string name,
                                  std::string module) -> result<ptr<function>>;
@@ -380,18 +368,19 @@ public:
   /// as lowering builds it.
   [[nodiscard]] auto interpolation_of(const ast::interpolated_string_expr &node)
       -> result<ptr<expr>>;
-  /// A call of the `std.fmt` helper `name`. The interpolation protocol fixes
-  /// which helper renders which segment; the checker records no callee.
-  [[nodiscard]] auto fmt_call(std::string_view name, ptr_vec<expr> args,
-                              source_span span) -> result<ptr<expr>>;
+  /// A call of the `std.fmt` helper the checker named for a segment
+  /// (`interp_dispatch::helper`).
+  [[nodiscard]] auto fmt_call(const semantic::resolved_callee &helper,
+                              ptr_vec<expr> args, source_span span)
+      -> result<ptr<expr>>;
   [[nodiscard]] auto format_spec_of(const ast::interp_segment &seg,
                                     source_span span) -> result<ptr<expr>>;
   [[nodiscard]] auto await_of(const ast::await_expr &awaited)
       -> result<ptr<expr>>;
-  /// The task type an `async def` whose body returns `body` hands its
-  /// caller: `task[T, E, io]` for `result[T, E]`, else `task[body, never,
-  /// io]`. The checker's `task_of_declared_result`, which records no table.
-  [[nodiscard]] auto task_of(type_id body) -> type_id;
+  /// The task an `async def` or a task block makes, as the checker
+  /// recorded it (`task_types`).
+  [[nodiscard]] auto task_of(const ast::node &task)
+      -> result<semantic::task_record>;
   /// `&p[i]` / `&mut p[i]` on a raw pointer: the `ptr_offset` intrinsic.
   [[nodiscard]] auto element_address(const ast::unary_expr &un, type_id type)
       -> result<ptr<expr>>;
@@ -742,16 +731,13 @@ public:
   };
   /// `task_block(fn() -> declared: body)`, the task an `async:` or `on(...)`
   /// block makes; its captures are the `task_capture` records under `key`.
-  [[nodiscard]] auto task_block_of(const void *key,
+  [[nodiscard]] auto task_block_of(const ast::expr &key,
                                    const std::vector<ast::ptr<ast::node>> &body,
-                                   type_id declared, source_span span)
+                                   source_span span) -> result<ptr<expr>>;
+  /// `on_cpu(task)` or `on_io(task)` typed `task_type`, the task made from
+  /// the sender or body.
+  [[nodiscard]] auto on_task_of(const ast::on_expr &on, type_id task_type)
       -> result<ptr<expr>>;
-  /// What a task of `task_type` returns: `T`, or `result[T, E]`.
-  [[nodiscard]] auto task_result_type(type_id task_type, source_span span)
-      -> result<type_id>;
-  /// `on_cpu(task)` or `on_io(task)`, the task made from the sender or body.
-  [[nodiscard]] auto on_task_of(const ast::on_expr &on, type_id declared,
-                                type_id task_type) -> result<ptr<expr>>;
   /// `await` of `par`, `race` or `on(...)`; nullopt for any other operand.
   [[nodiscard]] auto await_task_form(const ast::await_expr &awaited)
       -> std::optional<result<ptr<expr>>>;
@@ -816,8 +802,6 @@ public:
   /// (`adapt_options::contract_checks`).
   bool contract_checks_ = true;
   const emit_source &src_;
-  /// Finds a module's functions by name; null when nothing is looked up.
-  const function_lookup *functions_ = nullptr;
   /// The code runs only while compiling (`adapt_options::compile_time`).
   bool compile_time_ = false;
   /// Building a compile-time expression's function: every read of a

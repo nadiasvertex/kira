@@ -136,6 +136,7 @@ struct template_record_tables {
   std::unordered_map<const ast::struct_field_init *, conversion>
       &shorthand_conversions;
   std::unordered_map<const ast::expr *, lending> &lendings;
+  std::unordered_map<const ast::node *, task_record> &task_types;
 };
 
 /// Copies every record the template made onto the instance's clone nodes,
