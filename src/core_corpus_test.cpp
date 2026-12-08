@@ -57,6 +57,8 @@ using cinder::testing::fail;
 
 /// Raise this as the emitter covers more of the corpus.
 constexpr auto k_built_floor = std::size_t{2826};
+/// How many built templates carry bounds, at least.
+constexpr auto k_bounded_template_floor = std::size_t{191};
 
 /// The template gaps that are allowed, by the start of their construct,
 /// with the reason. Any other template gap fails the test
@@ -192,6 +194,9 @@ auto run_child(const std::vector<std::string> &args) -> int {
   }
   for (const auto &[module, function] : report->core->templates) {
     out << "template\t" << module << '\t' << function << '\n';
+  }
+  for (const auto &[module, function] : report->core->bounded_templates) {
+    out << "bounded_template\t" << module << '\t' << function << '\n';
   }
   for (const auto &gap : report->core->gaps) {
     out << (gap.in_template ? "template_gap\t" : "gap\t") << gap.module
@@ -379,6 +384,7 @@ auto main(int argc, char *argv[]) -> int {
     using function_key = std::pair<std::string, std::string>;
     auto built = std::set<function_key>{};
     auto templates = std::set<function_key>{};
+    auto bounded_templates = std::set<function_key>{};
     auto template_gaps = std::set<function_key>{};
     // (module, function) -> construct, first seen.
     auto gaps = std::map<function_key, std::pair<std::string, std::string>>{};
@@ -403,6 +409,8 @@ auto main(int argc, char *argv[]) -> int {
           built.emplace(record[1], record[2]);
         } else if (kind == "template" && record.size() >= 3) {
           templates.emplace(record[1], record[2]);
+        } else if (kind == "bounded_template" && record.size() >= 3) {
+          bounded_templates.emplace(record[1], record[2]);
         } else if ((kind == "gap" || kind == "template_gap") &&
                    record.size() >= 5) {
           gaps.try_emplace({record[1], record[2]}, record[3], record[4]);
@@ -451,6 +459,8 @@ auto main(int argc, char *argv[]) -> int {
         templates.size(), templates.size() + templates_gapped,
         built.size() - templates.size(),
         built.size() - templates.size() + gaps.size() - templates_gapped);
+    std::cout << std::format("  templates whose parameters carry bounds: {}\n",
+                             bounded_templates.size());
     std::cout << std::format(
         "functions the ownership check met by signature only: {}\n",
         signature_summaries.size());
@@ -562,6 +572,11 @@ auto main(int argc, char *argv[]) -> int {
                        "class (k_allowed_template_gaps):\n{}",
                        unallowed_templates.size(), text));
     }
+    // The checker hands each template's bounds to the core (rule B1 reads
+    // them); a drop here means they stopped arriving, and B1 checks nothing.
+    expect(bounded_templates.size() >= k_bounded_template_floor,
+           std::format("only {} template(s) carry bounds; the floor is {}",
+                       bounded_templates.size(), k_bounded_template_floor));
     expect(built.size() >= k_built_floor,
            std::format("only {} function(s) built; the floor is {}",
                        built.size(), k_built_floor));

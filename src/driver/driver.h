@@ -107,6 +107,9 @@ struct core_report {
   std::vector<std::pair<std::string, std::string>> built;
   /// The subset of `built` that are generic templates.
   std::vector<std::pair<std::string, std::string>> templates;
+  /// The subset of `templates` whose parameters carry bounds
+  /// (`core::function::bounds`), which the verifier's rule B1 reads.
+  std::vector<std::pair<std::string, std::string>> bounded_templates;
   /// The functions it could not build, and why.
   std::vector<core::gap> gaps;
   /// The `static def`s it could not build, and why. Not reported: one the

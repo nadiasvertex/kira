@@ -1,0 +1,54 @@
+module codegen_stress.bound_call_reaches_bound_trait_impl
+
+# A static call through a bound (`C.from_iter(it)` under `C: from_iter[T]`)
+# reaches the impl of the bound's own trait. This module declares its own
+# `iterator` and `from_iter` traits, and `std.iter` gives `list[T]` an impl of
+# its `from_iter` too, so `list[int32]` has two methods named `from_iter`. Each
+# instance of `collect` used to look the method up by name alone, and which of
+# the two it found depended on the order of the module table; under this
+# module's name it ran `std.iter`'s collector (the result was 510). The core
+# verifier's rule B1 caught it in corpus 055, since `std.iter`'s impl needs
+# `I: std.iter.iterator[T]` and `upto` implements only this module's trait.
+#
+# This module's collector skips the first element: 4 elements summing to
+# 1+2+3+4 = 10. `std.iter`'s keeps all 5, also summing to 10.
+# expect: 410
+
+trait iterator[T]:
+    def next(mut self) -> option[T]
+
+trait from_iter[T]:
+    static def from_iter[I](it: I) -> self
+
+impl[T] from_iter[T] for list[T]:
+    static def from_iter[I](it: I) -> list[T] where I: iterator[T]:
+        var out: list[T] = []
+        var cursor = it
+        var first = true
+        while let @some(x) = cursor.next():
+            if first:
+                first = false
+            else:
+                out.push(x)
+        return out
+
+def collect[I, C, T](it: I) -> C where I: iterator[T], C: from_iter[T]:
+    return C.from_iter(it)
+
+type upto = { at: int32, end: int32 }
+
+impl iterator[int32] for upto:
+    def next(mut self) -> option[int32]:
+        if self.at >= self.end:
+            return @none
+        let v = self.at
+        self.at = self.at + 1
+        return @some(v)
+
+def main() -> int32:
+    let xs: list[int32] = collect(upto { at: 0, end: 5 })
+    let count = int32(xs.len())
+    var total = 0
+    for x in xs:
+        total = total + x
+    return count * 100 + total

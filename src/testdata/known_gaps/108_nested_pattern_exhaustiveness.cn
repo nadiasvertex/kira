@@ -1,0 +1,13 @@
+# todo: 108
+# tier: both
+# currently-error: verifier rule M1
+# want: an error at the `match` saying `(true, false)` is not covered.
+module known_gaps.nested_pattern_exhaustiveness
+
+def pick(a: bool, b: bool) -> int32:
+    return match (a, b):
+        (true, true) => 1
+        (false, _) => 2
+
+def main() -> int32:
+    return pick(true, false)

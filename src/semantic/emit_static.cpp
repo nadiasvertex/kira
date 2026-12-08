@@ -82,8 +82,14 @@ auto body_builder::static_if_of(const ast::static_decl &decl, type_id type,
   }
   const auto &arms = found->second;
   const auto facts_of = [&](const std::optional<std::vector<type_id>> &domain,
-                            const std::vector<type_id> &copies) -> arm_facts {
-    auto facts = arm_facts{.domains = {}, .copy_params = copies};
+                            const std::vector<type_id> &copies,
+                            const std::vector<bound> &bounds) -> arm_facts {
+    auto facts = arm_facts{.domains = {}, .copy_params = copies, .bounds = {}};
+    for (const auto &b : bounds) {
+      if (open_params_.contains(b.subject)) {
+        facts.bounds.push_back(b);
+      }
+    }
     if (domain.has_value() && open_params_.contains(arms.param)) {
       auto members = *domain;
       for (auto &member : members) {
@@ -96,9 +102,10 @@ auto body_builder::static_if_of(const ast::static_decl &decl, type_id type,
   };
   auto made = make_node<if_expr>(decl.span, type);
   made->tail_statement = tail;
-  made->static_if = static_arms{
-      .then_facts = facts_of(arms.then_domain, arms.then_copy),
-      .else_facts = facts_of(arms.else_domain, arms.else_copy)};
+  made->static_if =
+      static_arms{.then_facts = facts_of(arms.then_domain, arms.then_copy,
+                                         arms.then_bounds),
+                  .else_facts = facts_of(arms.else_domain, arms.else_copy, {})};
   // Each arm is a block of its own, built under its facts.
   const auto arm_of = [&](const std::vector<ast::ptr<ast::node>> &body,
                           const arm_facts &facts) -> result<ptr<block>> {

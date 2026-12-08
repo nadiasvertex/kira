@@ -3,6 +3,7 @@
 #include <string>
 #include <unordered_map>
 
+#include "src/core/bounds.h"
 #include "src/parser/ast.h"
 #include "src/semantic/aggregate_shape.h"
 #include "src/semantic/checker_facts.h"
@@ -49,6 +50,9 @@ public:
     const std::unordered_map<std::string, std::string> *static_global_owners =
         nullptr;
     const semantic::fmt_runtime_types *fmt_types = nullptr;
+    /// The impl table and the trait and concept definitions the verifier's
+    /// bound rules read. Null reads as an empty table.
+    const bound_table *bounds = nullptr;
   };
 
   program_facts() = default;
@@ -92,6 +96,10 @@ public:
   }
   [[nodiscard]] auto fmt_types() const -> const semantic::fmt_runtime_types & {
     return *tables_.fmt_types;
+  }
+  [[nodiscard]] auto bounds() const -> const bound_table & {
+    static const auto k_empty = bound_table{};
+    return tables_.bounds != nullptr ? *tables_.bounds : k_empty;
   }
 
   /// Whether a value of `id` copies rather than moves: `type_table::is_copy`,

@@ -1,0 +1,16 @@
+# todo: 106
+# tier: both
+# currently-error: verifier rule B1
+# want: an error at `b.get()` saying `list[int32]` is not `copy`, which `extend[T: copy] bag[T]` needs.
+module known_gaps.extend_block_bounds_unchecked_at_call
+
+type bag[T] = { v: T }
+
+extend[T: copy] bag[T]:
+    def get(self) -> T:
+        return self.v
+
+def main() -> int32:
+    let b = bag { v: [1, 2] }
+    let xs = b.get()
+    return int32(xs.len())

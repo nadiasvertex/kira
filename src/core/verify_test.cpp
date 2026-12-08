@@ -147,6 +147,7 @@ struct program_tables {
       static_globals;
   std::unordered_map<std::string, std::string> static_global_owners;
   sem::fmt_runtime_types fmt_types;
+  bound_table bounds;
 
   [[nodiscard]] auto facts() const -> program_facts {
     return program_facts(program_facts::tables{
@@ -160,6 +161,7 @@ struct program_tables {
         .static_globals = &static_globals,
         .static_global_owners = &static_global_owners,
         .fmt_types = &fmt_types,
+        .bounds = &bounds,
     });
   }
 };
@@ -583,12 +585,18 @@ auto match_of(tid t, place subject, std::vector<match_arm> arms) -> ptr<expr> {
   m->arms = std::move(arms);
   return m;
 }
-/// A unit `match` statement with one arm of one alternative and an empty body.
+/// A unit `match` statement with one arm of one alternative and an empty body,
+/// and a `_` arm after it when that alternative's test may fail (M1).
 auto match1(const world &w, place subject, pattern_test t, std::vector<pattern_binding> bs = {},
             ptr<block> body = nullptr) -> ptr<stmt> {
-  return ex(match_of(w.unit, std::move(subject),
-                     ARMS(arm_of(ALTS(alt_of(std::move(t), std::move(bs))),
-                                 body ? std::move(body) : ublock(w)))));
+  const auto subject_type = subject.type();
+  const bool refutable = t.kind != pattern_test::form::any;
+  auto arms = ARMS(arm_of(ALTS(alt_of(std::move(t), std::move(bs))),
+                          body ? std::move(body) : ublock(w)));
+  if (refutable) {
+    arms.push_back(arm_of(ALTS(alt_of(t_any(subject_type))), ublock(w)));
+  }
+  return ex(match_of(w.unit, std::move(subject), std::move(arms)));
 }
 
 // ---- lambdas --------------------------------------------------------------
@@ -676,6 +684,18 @@ auto fnref_of(tid type, callee target) -> ptr<expr> {
   auto f = std::make_unique<function_ref>(k_span, type);
   f->target = std::move(target);
   return f;
+}
+
+/// The bound `subject: trait[args]`.
+auto trait_bound(tid subject, const ast::trait_decl &trait, std::vector<tid> args = {})
+    -> bound {
+  return bound{.kind = bound::form::trait,
+               .subject = subject,
+               .trait = &trait,
+               .concept_decl = nullptr,
+               .args = std::move(args),
+               .members = {},
+               .spelled = trait.name};
 }
 
 // ---- functions and programs -----------------------------------------------
@@ -2217,6 +2237,7 @@ auto test_c9_trait_method_callee() -> void {
                      blk(w.unit, S(ex(call_of(result, std::move(c),
                                               E(borrow_of(w, pl(it, I), true, true, true)))))));
     f->generic_params = std::move(generic_params);
+    f->bounds = {trait_bound(I, iterator, {T})};
     return verify_one(w, std::move(f));
   };
   const auto good_sig = t.fn_of({mut_i}, option_t);
@@ -2250,7 +2271,8 @@ auto test_c9_trait_method_callee() -> void {
                      blk(w.unit, S(ex(call_of(w.option_i32, std::move(c),
                                               E(borrow_of(w, pl(p, w.pair), true, true,
                                                           true)))))));
-    bad(verify_one(w, std::move(f)), "C9", "3: a call through a bound outside a template");
+    bad(verify_one(w, std::move(f)), {"C9", "B2"},
+        "3: a call through a bound outside a template (`pair` has no impl either)");
   }
   bad(run_next(next_callee(I, {}, good_sig)), "C9", "4: too few trait arguments");
   {
@@ -2260,7 +2282,8 @@ auto test_c9_trait_method_callee() -> void {
   }
   bad(run_next(next_callee(I, {T}, t.fn_of({mut_i}, t.builtin_generic("option", {I})))), "C9",
       "5: a result that is not the trait's under the arguments");
-  bad(run_next(next_callee(T, {I}, good_sig)), "C9", "5: `Self` and the trait argument swapped");
+  bad(run_next(next_callee(T, {I}, good_sig)), {"C9", "B2"},
+      "5: `Self` and the trait argument swapped (`T` has no bound either)");
   {
     auto c = next_callee(I, {T}, good_sig);
     c.receiver = receiver_mode::none;
@@ -2270,8 +2293,8 @@ auto test_c9_trait_method_callee() -> void {
     begin("C6");
     const auto V = t.type_param("V");
     bad(run_next(next_callee(I, {V}, t.fn_of({mut_i}, t.builtin_generic("option", {V})))),
-        {"C6", "T3"}, "a trait argument the caller does not list");
-    bad(run_next(next_callee(sem::k_unknown_type, {T}, good_sig)), {"C6", "C9"},
+        {"C6", "T3", "B2"}, "a trait argument the caller does not list (and no bound gives it)");
+    bad(run_next(next_callee(sem::k_unknown_type, {T}, good_sig)), {"C6", "C9", "B2"},
         "an unsettled `Self`, which no signature matches");
     begin("C9");
   }
@@ -2311,6 +2334,7 @@ auto test_c9_trait_method_callee() -> void {
     const auto result = t.entry(c.signature).result;
     auto f = make_fn("g", {}, w.unit, blk(w.unit, S(ex(call_of(result, std::move(c), E())))));
     f->generic_params = {S_, m};
+    f->bounds = {trait_bound(S_, maker)};
     return verify_one(w, std::move(f));
   };
   const auto m_value = t.symbolic_value(w.usize, m_var);
@@ -2359,6 +2383,7 @@ auto test_c9_trait_method_callee() -> void {
     const auto result = t.entry(c.signature).result;
     auto f = make_fn("h", {}, w.unit, blk(w.unit, S(ex(call_of(result, std::move(c), E())))));
     f->generic_params = {S_, G, H};
+    f->bounds = {trait_bound(S_, lift, {sem::k_unknown_type})};
     return verify_one(w, std::move(f));
   };
   ok(run_lift(lift_callee(G, t.fn_of({}, t.param_app(G, {w.i32})))),
@@ -2383,6 +2408,7 @@ auto test_c9_trait_method_callee() -> void {
     auto f = make_fn("f", {}, w.unit,
                      blk(w.unit, S(ex(fnref_of(good_sig, std::move(c))))));
     f->generic_params = {I, T};
+    f->bounds = {trait_bound(I, iterator, {T})};
     bad(verify_one(w, std::move(f)), "C7", "a function_ref of a trait method");
   }
 }
@@ -2794,7 +2820,9 @@ auto test_e7_arms() -> void {
                      STEPS(payload_step(t == 0 ? w.i32 : t, "rect", t == w.boolean ? 1 : 0)), m, writable));
   };
   const auto run = [&](std::vector<pattern_alternative> alts) {
-    return run_std(w, S(ex(match_of(w.unit, loc(w, sym::sh), ARMS(arm_of(std::move(alts), ublock(w)))))));
+    return run_std(w, S(ex(match_of(w.unit, loc(w, sym::sh),
+                                    ARMS(arm_of(std::move(alts), ublock(w)),
+                                         arm_of(ALTS(alt_of(t_any(w.shape))), ublock(w)))))));
   };
   ok(run(ALTS(alt_of(circle(), circle_x(x)), alt_of(rect(), rect_x(x)))),
      "an or-pattern whose alternatives bind the same symbol, type and mode");
@@ -2888,10 +2916,13 @@ auto test_e9_guards_and_bodies() -> void {
   begin("E9");
   auto w = world{};
   const auto x = w.fresh();
+  // A guarded arm covers nothing (M1), so a `_` arm of the match's type follows it.
   const auto run_arm = [&](ptr<expr> guard, ptr<block> body, tid match_type) {
+    auto fallback = match_type == w.unit ? ublock(w) : blk(w.i32, S(), num(w));
     return run_std(
         w, S(ex(match_of(match_type, loc(w, sym::n),
-                         ARMS(arm_of(ALTS(alt_of(t_any(w.i32))), std::move(body), std::move(guard)))))));
+                         ARMS(arm_of(ALTS(alt_of(t_any(w.i32))), std::move(body), std::move(guard)),
+                              arm_of(ALTS(alt_of(t_any(w.i32))), std::move(fallback)))))));
   };
   ok(run_arm(use_of(w, loc(w, sym::b)), ublock(w), w.unit), "a `bool` guard");
   bad(run_arm(num(w), ublock(w), w.unit), "E9", "a guard that is not `bool`");
@@ -2909,7 +2940,8 @@ auto test_e9_guards_and_bodies() -> void {
     auto alt = alt_of(t_any(w.pair),
                       BINDS(bnd(x, binding_type, STEPS(field_step(binding_type, std::string(field), index)))));
     auto arm = arm_of(ALTS(std::move(alt)), ublock(w), use_of(w, pl(x, binding_type)));
-    return run_std(w, S(ex(match_of(w.unit, loc(w, sym::p), ARMS(std::move(arm))))));
+    return run_std(w, S(ex(match_of(w.unit, loc(w, sym::p),
+                                    ARMS(std::move(arm), arm_of(ALTS(alt_of(t_any(w.pair))), ublock(w)))))));
   };
   ok(guarded(w.boolean, "b", 1), "a guard that reads a binding of its arm");
   bad(guarded(w.i32, "a", 0), "E9", "a guard that is an integer binding");
@@ -3177,7 +3209,8 @@ auto test_f1_symbols() -> void {
                               ARMS(arm_of(ALTS(alt_of(circle(), bind_x(x)),
                                                alt_of(t_variant(w.shape, 2, TESTS(t_any(w.i32), t_any(w.boolean))),
                                                       BINDS(bnd(x, w.i32, STEPS(payload_step(w.i32, "rect", 0)))))),
-                                          ublock(w))))))),
+                                          ublock(w)),
+                                   arm_of(ALTS(alt_of(t_any(w.shape))), ublock(w))))))),
      "the alternatives of one arm share their symbols");
   // Captures and lambdas.
   const auto z = w.fresh();
@@ -3447,7 +3480,9 @@ auto test_template_forms() -> void {
     i->then_branch = blk(w.unit, S(mk_let(w.fresh(), then_type, value(x))));
     i->else_branch = blk(w.unit);
     i->static_if = static_arms{
-        .then_facts = arm_facts{.domains = std::move(then_domains), .copy_params = std::move(then_copy)},
+        .then_facts = arm_facts{.domains = std::move(then_domains),
+                                .copy_params = std::move(then_copy),
+                                .bounds = {}},
         .else_facts = {}};
     auto params = std::vector<param>{};
     params.push_back(prm(x, T));
@@ -3502,6 +3537,364 @@ auto test_f4_statics() -> void {
       "F4", "a static whose call argument reads another static");
   bad(run(w.i32, if_of(w.i32, blit(w), blk(w.i32, S(), num(w)), blk(w.i32, S(), num(w)))), "F4",
       "a static whose value is an `if`");
+}
+
+/// The violations name `text` (a missing case M1 spells out).
+auto says(const std::vector<violation> &violations, std::string_view text, std::string_view label)
+    -> void {
+  if (!dump(violations).contains(text)) {
+    fail(std::string(label) + " (expected a message naming " + std::string(text) +
+         ", got:" + dump(violations) + ")");
+  }
+}
+
+/// The bound of `subject` by a concept or a category.
+auto concept_bound(tid subject, const ast::concept_decl &c, std::vector<tid> members = {})
+    -> bound {
+  const auto kind = members.empty() ? bound::form::concept_ : bound::form::category;
+  std::ranges::sort(members);
+  return bound{.kind = kind,
+               .subject = subject,
+               .trait = nullptr,
+               .concept_decl = &c,
+               .args = {},
+               .members = std::move(members),
+               .spelled = c.name};
+}
+
+auto test_b_bounds() -> void {
+  begin("B1");
+  auto w = world{};
+  auto &t = w.checked.types;
+  auto &table = w.checked.bounds;
+  const auto T = w.typ_t;
+  const auto U = t.type_param("U");
+  const auto V = t.type_param("V");
+  const auto P = t.type_param("P");
+  ast::trait_decl eq, ord, show, from, send, share;
+  eq.name = "eq";
+  ord.name = "ord";
+  show.name = "show";
+  from.name = "from";
+  send.name = "send";
+  share.name = "share";
+  ast::concept_decl sortable, integer;
+  sortable.name = "sortable";
+  integer.name = "integer";
+  table.send = &send;
+  table.share = &share;
+  const auto impl_for = [&](tid target, std::vector<tid> params = {},
+                            std::vector<bound> bounds = {}, std::vector<tid> trait_args = {}) {
+    return impl_entry{.params = std::move(params),
+                      .target = target,
+                      .trait_args = std::move(trait_args),
+                      .bounds = std::move(bounds),
+                      .any_instance_of = nullptr};
+  };
+  // trait ord requires eq. impl eq and ord for int32; impl[V: eq] eq for
+  // list[V]; impl from[int64] for int32; pair derives show.
+  table.traits[&ord] =
+      trait_entry{.params = {}, .required = {trait_bound(sem::k_unknown_type, eq)}};
+  table.impls[&eq].push_back(impl_for(w.i32));
+  table.impls[&ord].push_back(impl_for(w.i32));
+  table.impls[&eq].push_back(
+      impl_for(t.builtin_generic("list", {V}), {V}, {trait_bound(V, eq)}));
+  table.impls[&from].push_back(impl_for(w.i32, {}, {}, {w.i64}));
+  table.impls[&show].push_back(impl_entry{.params = {},
+                                          .target = sem::k_unknown_type,
+                                          .trait_args = {},
+                                          .bounds = {},
+                                          .any_instance_of = &w.pair_decl});
+  // concept sortable[P]: P: ord
+  table.concepts[&sortable] = concept_entry{
+      .params = {P}, .constraints = {trait_bound(P, ord)}, .value_constraints = 0};
+  const auto integers = std::vector<tid>{w.i32, w.i64};
+
+  // def need[T]() where <need>, called with `arg` by `caller`: from a plain
+  // function through the instance, from a template through the template.
+  struct caller_shape {
+    std::vector<tid> params;
+    std::vector<bound> bounds;
+    std::vector<generic_domain> domains;
+  };
+  const auto call_need = [&](std::vector<bound> need, tid arg, caller_shape caller = {}) {
+    const auto sig = t.fn_of({}, w.unit);
+    auto fs = std::vector<ptr<function>>{};
+    auto tmpl = make_fn("need", {}, w.unit, blk(w.unit));
+    tmpl->decl = &w.generic_decl;
+    tmpl->generic_params = {T};
+    tmpl->bounds = std::move(need);
+    auto c = fn_callee(&w.generic_decl, sig, "need");
+    if (caller.params.empty()) {
+      auto inst = make_fn("need_x", {}, w.unit, blk(w.unit));
+      inst->decl = &w.instance_decl;
+      inst->instance_of = tmpl.get();
+      fs.push_back(std::move(inst));
+      c = fn_callee(&w.instance_decl, sig, "need_x");
+      c.instance_of = &w.generic_decl;
+    }
+    c.generic_args = {arg};
+    auto f = make_fn("caller", {}, w.unit, blk(w.unit, S(ex(call_of(w.unit, std::move(c), {})))));
+    f->generic_params = std::move(caller.params);
+    f->bounds = std::move(caller.bounds);
+    f->domains = std::move(caller.domains);
+    fs.push_back(std::move(tmpl));
+    fs.push_back(std::move(f));
+    return verify_all(w, std::move(fs));
+  };
+  const auto eq_t = std::vector{trait_bound(T, eq)};
+  ok(call_need(eq_t, w.i32), "`int32: eq` by an impl");
+  bad(call_need(eq_t, w.boolean), "B1", "`bool: eq` with no impl");
+  ok(call_need(eq_t, w.list_i32), "`list[int32]: eq` by an impl whose bound `int32: eq` holds");
+  bad(call_need(eq_t, t.builtin_generic("list", {w.boolean})), "B1",
+      "`list[bool]: eq` by an impl whose bound `bool: eq` does not hold");
+  ok(call_need({trait_bound(T, from, {w.i64})}, w.i32), "`int32: from[int64]` by its impl");
+  bad(call_need({trait_bound(T, from, {w.boolean})}, w.i32), "B1",
+      "`int32: from[bool]`, whose impl is of `from[int64]`");
+  ok(call_need({trait_bound(T, show)}, w.pair), "`pair: show` by its `deriving` clause");
+  bad(call_need({trait_bound(T, show)}, w.holder), "B1", "`holder: show` with no deriving clause");
+  ok(call_need(eq_t, t.ref_to(w.list_i32, false)),
+     "a reference to a type with the trait");
+  bad(call_need(eq_t, w.ref_i32), "B1", "`&int32: eq`: a reference to a scalar is an address");
+  ok(call_need({bound{.kind = bound::form::copy,
+                      .subject = T,
+                      .trait = nullptr,
+                      .concept_decl = nullptr,
+                      .args = {},
+                      .members = {},
+                      .spelled = "copy"}},
+               w.i32),
+     "`int32: copy`");
+  bad(call_need({bound{.kind = bound::form::copy,
+                       .subject = T,
+                       .trait = nullptr,
+                       .concept_decl = nullptr,
+                       .args = {},
+                       .members = {},
+                       .spelled = "copy"}},
+                w.list_i32),
+      "B1", "`list[int32]: copy`");
+  ok(call_need({concept_bound(T, integer, integers)}, w.i64), "`int64` is a member of `integer`");
+  bad(call_need({concept_bound(T, integer, integers)}, w.boolean), "B1",
+      "`bool` is not a member of `integer`");
+  ok(call_need({concept_bound(T, sortable)}, w.i32), "`int32: sortable` by its constraint `ord`");
+  bad(call_need({concept_bound(T, sortable)}, w.list_i32), "B1",
+      "`list[int32]: sortable`, whose constraint `ord` it does not meet");
+  // In a template: the caller's own bounds, what their traits require, and
+  // its parameters' domains.
+  ok(call_need(eq_t, U, {.params = {U}, .bounds = {trait_bound(U, eq)}, .domains = {}}),
+     "`U: eq` from the caller's bound");
+  bad(call_need(eq_t, U, {.params = {U}, .bounds = {}, .domains = {}}), "B1",
+      "`U: eq` with no bound on `U`");
+  ok(call_need(eq_t, U, {.params = {U}, .bounds = {trait_bound(U, ord)}, .domains = {}}),
+     "`U: eq` because `ord` requires `eq`");
+  ok(call_need(eq_t, U,
+               {.params = {U},
+                .bounds = {},
+                .domains = {generic_domain{.param = U, .members = {w.i32}}}}),
+     "`U: eq` because every member of its domain has it");
+  bad(call_need(eq_t, U,
+                {.params = {U},
+                 .bounds = {},
+                 .domains = {generic_domain{.param = U, .members = {w.i32, w.boolean}}}}),
+      "B1", "`U: eq` with `bool` in its domain");
+  ok(call_need({concept_bound(T, integer, integers)}, U,
+               {.params = {U},
+                .bounds = {},
+                .domains = {generic_domain{.param = U, .members = {w.i32}}}}),
+     "a domain inside the category");
+  bad(call_need({concept_bound(T, integer, integers)}, U,
+                {.params = {U},
+                 .bounds = {},
+                 .domains = {generic_domain{.param = U, .members = {w.i32, w.f64}}}}),
+      "B1", "a domain that leaves the category");
+  ok(call_need({concept_bound(T, sortable)}, U,
+               {.params = {U}, .bounds = {concept_bound(U, sortable)}, .domains = {}}),
+     "`U: sortable` from the caller's own concept bound");
+  says(call_need(eq_t, w.boolean), "callee `need_x` needs `T: eq`, and `bool` does not meet `eq`",
+       "B1 names the callee, the bound and the argument");
+  // A `static_if` arm assumes the bounds its facts give, and only there:
+  // `static if implements[U, eq]()` calls `need[U]` in its then arm.
+  const auto in_arm = [&](std::vector<bound> arm_bounds, bool call_after = false) {
+    const auto sig = t.fn_of({}, w.unit);
+    auto tmpl = make_fn("need", {}, w.unit, blk(w.unit));
+    tmpl->decl = &w.generic_decl;
+    tmpl->generic_params = {T};
+    tmpl->bounds = eq_t;
+    const auto need_u = [&] {
+      auto c = fn_callee(&w.generic_decl, sig, "need");
+      c.generic_args = {U};
+      return call_of(w.unit, std::move(c), {});
+    };
+    auto i = std::make_unique<if_expr>(k_span, w.unit);
+    i->then_branch = blk(w.unit, S(ex(need_u())));
+    i->else_branch = blk(w.unit);
+    i->static_if = static_arms{
+        .then_facts = arm_facts{.domains = {}, .copy_params = {}, .bounds = std::move(arm_bounds)},
+        .else_facts = {}};
+    auto body = S(ex(std::move(i)));
+    if (call_after) {
+      body.push_back(ex(need_u()));
+    }
+    auto f = make_fn("caller", {}, w.unit, blk(w.unit, std::move(body)));
+    f->generic_params = {U};
+    auto fs = std::vector<ptr<function>>{};
+    fs.push_back(std::move(tmpl));
+    fs.push_back(std::move(f));
+    return verify_all(w, std::move(fs));
+  };
+  ok(in_arm({trait_bound(U, eq)}), "`U: eq` in an arm whose facts give it");
+  bad(in_arm({}), "B1", "`U: eq` in an arm that gives nothing");
+  bad(in_arm({trait_bound(U, eq)}, true), "B1", "`U: eq` after the arm that gave it");
+  bad(in_arm({trait_bound(V, eq)}), {"E6", "B1"}, "an arm bound on a parameter the function does not list");
+  // An implicit generic's instances are checked one by one: its body's
+  // calls are not checked against bounds it does not have.
+  {
+    const auto sig = t.fn_of({}, w.unit);
+    auto tmpl = make_fn("need", {}, w.unit, blk(w.unit));
+    tmpl->decl = &w.generic_decl;
+    tmpl->generic_params = {T};
+    tmpl->bounds = eq_t;
+    auto c = fn_callee(&w.generic_decl, sig, "need");
+    c.generic_args = {U};
+    auto f = make_fn("caller", {}, w.unit, blk(w.unit, S(ex(call_of(w.unit, std::move(c), {})))));
+    f->generic_params = {U};
+    f->checked_per_instance = true;
+    auto fs = std::vector<ptr<function>>{};
+    fs.push_back(std::move(tmpl));
+    fs.push_back(std::move(f));
+    ok(verify_all(w, std::move(fs)), "a template checked per instance");
+  }
+
+  begin("B3");
+  // `cell` holds a raw pointer, so it is neither `send` nor `share`.
+  ast::type_decl cell_decl;
+  cell_decl.name = "cell";
+  cell_decl.definition = ast::make<ast::struct_type_def>();
+  const auto cell = t.user_type(cell_decl, "m", {});
+  w.checked.shapes[cell].fields = {{.name = "at", .type = w.raw_i32}};
+  const auto send_t = std::vector{trait_bound(T, send)};
+  const auto share_t = std::vector{trait_bound(T, share)};
+  ok(call_need(send_t, w.pair), "`pair: send` by its fields");
+  bad(call_need(send_t, w.raw_pair), "B3", "a raw pointer is not `send`");
+  bad(call_need(send_t, cell), "B3", "a struct with a raw pointer field is not `send`");
+  bad(call_need(send_t, t.tuple_of({w.i32, cell})), "B3", "a tuple with such a struct");
+  ok(call_need(share_t, w.holder), "`holder: share` by its fields");
+  bad(call_need(share_t, w.fn_i32), "B3", "a function value is not `share`");
+  ok(call_need(send_t, U, {.params = {U}, .bounds = {trait_bound(U, send)}, .domains = {}}),
+     "`U: send` from the caller's bound");
+  ok(call_need(send_t, U, {.params = {U}, .bounds = {trait_bound(U, share)}, .domains = {}}),
+     "`U: send` because `U: share`");
+  bad(call_need(send_t, U, {.params = {U}, .bounds = {}, .domains = {}}), "B3",
+      "`U: send` with no bound on `U`");
+  bad(call_need(share_t, U, {.params = {U}, .bounds = {trait_bound(U, send)}, .domains = {}}),
+      "B3", "`U: share` when `U` is only `send`");
+  // `send` through an impl of `send` the type's parts do not give.
+  table.impls[&send].push_back(impl_for(cell));
+  ok(call_need(send_t, cell), "a struct with an impl of `send`");
+  bad(call_need(share_t, cell), "B3", "an impl of `send` does not give `share`");
+
+  begin("B2");
+  // trait show: def text(self) -> str, called through `x.text()`.
+  ast::func_decl text_decl;
+  const auto self = t.type_param("self");
+  w.checked.trait_method_signatures[&text_decl] =
+      sem::trait_method_signature{.trait = &show,
+                                  .trait_name = "show",
+                                  .owner_module = "m",
+                                  .generic_params = {self},
+                                  .signature = t.fn_of({t.ref_to(self, false)}, w.str),
+                                  .receiver = sem::trait_receiver::shared};
+  const auto call_text = [&](tid self_type, std::vector<tid> params, std::vector<bound> bounds) {
+    auto c = callee{};
+    c.kind = callee::form::trait_method;
+    c.decl = &text_decl;
+    c.name = "text";
+    c.owner_module = "m";
+    c.trait_name = "show";
+    c.self_type = self_type;
+    c.signature = t.fn_of({t.ref_to(self_type, false)}, w.str);
+    c.receiver = receiver_mode::shared;
+    const auto x = w.fresh();
+    auto f = make_fn("f", {prm(x, self_type)}, w.unit,
+                     blk(w.unit, S(ex(call_of(w.str, std::move(c),
+                                              E(borrow_of(w, pl(x, self_type), false, true)))))));
+    f->generic_params = std::move(params);
+    f->bounds = std::move(bounds);
+    return verify_one(w, std::move(f));
+  };
+  ok(call_text(U, {U}, {trait_bound(U, show)}), "a call through `U: show` with that bound");
+  bad(call_text(U, {U}, {}), "B2", "a call through `U: show` with no bound on `U`");
+  bad(call_text(U, {U}, {trait_bound(U, eq)}), "B2", "a call through `U: show` with only `U: eq`");
+}
+
+auto test_m1_exhaustive() -> void {
+  begin("M1");
+  auto w = world{};
+  // A unit match on `subject` with one arm per test (a guarded arm when
+  // `guarded` holds its index).
+  const auto cover = [&](place subject, std::vector<pattern_test> tests,
+                         std::optional<std::size_t> guarded = std::nullopt) {
+    auto arms = std::vector<match_arm>{};
+    for (std::size_t k = 0; k < tests.size(); ++k) {
+      arms.push_back(arm_of(ALTS(alt_of(std::move(tests[k]))), ublock(w),
+                            guarded == k ? use_of(w, loc(w, sym::b)) : nullptr));
+    }
+    return run_std(w, S(ex(match_of(w.unit, std::move(subject), std::move(arms)))));
+  };
+  const auto circle = [&] { return t_variant(w.shape, 0, TESTS(t_any(w.i32))); };
+  const auto empty = [&] { return t_variant(w.shape, 1); };
+  const auto rect = [&](std::optional<bool> flag = std::nullopt) {
+    return t_variant(w.shape, 2,
+                     TESTS(t_any(w.i32), flag ? t_lit(w.boolean, blit(w, *flag)) : t_any(w.boolean)));
+  };
+  const auto yes = [&] { return t_lit(w.boolean, blit(w, true)); };
+  const auto no = [&] { return t_lit(w.boolean, blit(w, false)); };
+
+  // Variants.
+  ok(cover(loc(w, sym::sh), TESTS(circle(), empty(), rect())), "every variant of a sum");
+  ok(cover(loc(w, sym::sh), TESTS(circle(), t_any(w.shape))), "a variant and a wildcard");
+  const auto no_empty = cover(loc(w, sym::sh), TESTS(circle(), rect()));
+  bad(no_empty, "M1", "a sum with a variant left out");
+  says(no_empty, "`@empty`", "the missing variant");
+  ok(cover(loc(w, sym::sh), TESTS(circle(), empty(), rect(true), rect(false))),
+     "a payload covered by its own arms");
+  const auto half_rect = cover(loc(w, sym::sh), TESTS(circle(), empty(), rect(true)));
+  bad(half_rect, "M1", "a payload covered for one value only");
+  says(half_rect, "`@rect(_, false)`", "the missing payload");
+  ok(cover(loc(w, sym::rsh), TESTS(t_deref(w.ref_shape, circle()), t_deref(w.ref_shape, empty()),
+                                   t_deref(w.ref_shape, rect()))),
+     "the variants reached through a deref test");
+  bad(cover(loc(w, sym::rsh), TESTS(t_deref(w.ref_shape, circle()), t_deref(w.ref_shape, rect()))),
+      "M1", "a variant left out behind a deref test");
+  // `bool`.
+  ok(cover(loc(w, sym::b), TESTS(yes(), no())), "both values of a `bool`");
+  bad(cover(loc(w, sym::b), TESTS(yes())), "M1", "a `bool` with `false` left out");
+  // Products: tuples and structs.
+  ok(cover(loc(w, sym::tup), TESTS(t_tuple(w.tuple, TESTS(t_any(w.i32), yes())),
+                                   t_tuple(w.tuple, TESTS(t_any(w.i32), no())))),
+     "a tuple covered column by column");
+  const auto half_tuple = cover(loc(w, sym::tup), TESTS(t_tuple(w.tuple, TESTS(t_any(w.i32), yes()))));
+  bad(half_tuple, "M1", "a tuple with one element's value left out");
+  says(half_tuple, "`(_, false)`", "the missing tuple");
+  bad(cover(loc(w, sym::tup), TESTS(t_tuple(w.tuple, TESTS(t_lit(w.i32, ilit(w.i32)), t_any(w.boolean))))),
+      "M1", "a tuple with a literal element and no wildcard");
+  ok(cover(loc(w, sym::p), TESTS(t_record(w.pair, {1}, TESTS(yes())), t_record(w.pair, {1}, TESTS(no())))),
+     "a struct covered by one field, the others left untested");
+  const auto half_pair = cover(loc(w, sym::p), TESTS(t_record(w.pair, {1}, TESTS(no()))));
+  bad(half_pair, "M1", "a struct with one field's value left out");
+  says(half_pair, "`{ a: _, b: true }`", "the missing struct, spelled as a struct pattern");
+  // Literals and ranges need a wildcard.
+  ok(cover(loc(w, sym::n), TESTS(t_lit(w.i32, ilit(w.i32)), t_any(w.i32))), "a literal and a wildcard");
+  bad(cover(loc(w, sym::n), TESTS(t_lit(w.i32, ilit(w.i32)))), "M1", "a literal with no wildcard");
+  bad(cover(loc(w, sym::n), TESTS(t_range(w.i32, ilit(w.i32, "0"), nullptr),
+                                  t_range(w.i32, nullptr, ilit(w.i32, "0")))),
+      "M1", "ranges that span every value, with no wildcard");
+  // A guarded arm covers nothing.
+  ok(cover(loc(w, sym::n), TESTS(t_any(w.i32), t_any(w.i32)), 0), "a guarded arm and a wildcard");
+  bad(cover(loc(w, sym::n), TESTS(t_any(w.i32)), 0), "M1", "only a guarded wildcard");
+  bad(cover(loc(w, sym::sh), TESTS(circle(), empty(), rect()), 1), "M1",
+      "a variant covered only by a guarded arm");
 }
 
 } // namespace
@@ -3566,6 +3959,8 @@ auto main() -> int {
   test_f3_receiver_and_generics();
   test_f4_statics();
   test_template_forms();
+  test_b_bounds();
+  test_m1_exhaustive();
 
   for (const auto &[rule, count] : g_counts) {
     std::cout << rule << ": " << count << " checks\n";

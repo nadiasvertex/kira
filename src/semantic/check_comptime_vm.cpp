@@ -650,6 +650,7 @@ auto checker::live_source(bool compile_time, const emit_tables &tables)
       .consuming_receivers = consuming_receivers_,
       .classes = tables.classes,
       .type_domains = declared_domains_,
+      .declared_bounds = declared_bounds_,
       .settle_type = std::move(settle_type),
       .need_signature = std::move(need_signature),
       .signature_done = std::move(signature_done),
@@ -878,6 +879,16 @@ auto checker::emit_intrinsic_for_comptime(std::string_view module,
 
 auto checker::refresh_comptime_facts() -> void {
   comptime_.classes.copy_type_params = copy_type_params_;
+  // The bound table, when an impl was added since it was built (a splice
+  // or a `deriving` clause adds one while compile-time code runs).
+  auto impl_count = std::size_t{0};
+  for (const auto &[module_name, members] : index_.modules) {
+    impl_count += members.impls.size();
+  }
+  if (impl_count != comptime_.bound_table_impls) {
+    comptime_.bounds = build_bound_table();
+    comptime_.bound_table_impls = impl_count;
+  }
   if (comptime_.derived_type_count == session_.types_.count()) {
     return;
   }
@@ -939,7 +950,8 @@ auto checker::comptime_facts() -> core::program_facts {
       .classes = &comptime_.classes,
       .static_globals = &comptime_.static_globals,
       .static_global_owners = &session_.static_global_owners_,
-      .fmt_types = &comptime_.fmt_types});
+      .fmt_types = &comptime_.fmt_types,
+      .bounds = &comptime_.bounds});
 }
 
 auto checker::check_item_for_comptime(const ast::func_decl &decl) -> void {

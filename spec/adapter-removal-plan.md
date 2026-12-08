@@ -1,6 +1,6 @@
 # Adapter removal plan (phase 13)
 
-Status: in progress. S0 to S6 done (S1 and S2 on 2026-12-02, S3a on 2026-12-03, S3b on 2026-12-03, S4 on 2026-12-04, S5 and S6 on 2026-12-06). S7 done on 2026-12-06 except for one class of implicit generics (see its results). Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
+Status: in progress. S0 to S6 done (S1 and S2 on 2026-12-02, S3a on 2026-12-03, S3b on 2026-12-03, S4 on 2026-12-04, S5 and S6 on 2026-12-06). S7 done on 2026-12-06 except for one class of implicit generics (see its results). S8 done on 2026-12-07. Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
 
 Phase 13 removes the adapter, `checked_types` and the lowering view. The checker will settle
 each function and emit its core itself, inside its own lifetime, so compile-time code and the
@@ -829,6 +829,41 @@ S8 lets the verifier check the two things it cannot check today.
   an impl's bounds. Each one becomes a todo item and a list entry until fixed.
 - **Models.** Opus/high: rules. Sonnet: `verify_test` cases. Opus/high: review.
 - **Closes.** The verifier row.
+- **Results (2026-12-07).** Done. The done-when is met: `verify_test` has passing and
+  failing cases for B1, B2, B3 and M1, `core_corpus_test` reports two violations and both
+  are on the known list under todo item 106, and chapter 70 describes the new rules.
+  - **Core.** Each template carries its parameters' bounds (`function::bounds`, terms
+    defined in `src/core/bounds.h`), its block's first. An arm of
+    `static if implements[T, Tr]()` carries `T: Tr` (`arm_facts::bounds`). The program
+    facts carry a `bound_table`: an entry per trait impl (target and trait arguments as
+    patterns over the impl's parameters, and their bounds), per `deriving` clause, and for
+    `str`'s builtin traits, plus the traits' `requires` clauses and the concepts' trait and
+    `copy` constraints. The checker records the bounds where it reads them
+    (`record_declared_facts`) and builds the table at the end of checking
+    (`build_bound_table`); compile-time code reads one rebuilt when an impl is added. The
+    core print does not show bounds, so both goldens are unchanged.
+  - **Rules.** B1 and B3 check a call's generic arguments against the bounds of the
+    callee's template when the template is in the program. B2 checks a `trait_method`
+    callee's `self_type` in the calling function. M1 is a usefulness check over the arms'
+    test trees that names an uncovered value. No bound rule is checked in a function
+    marked `checked_per_instance`. Not checked: a concept's value constraints, which need
+    compile-time evaluation.
+  - **Findings.** B1 found three real disagreements in the corpus. A static call through a
+    bound (`C.from_iter(it)`) reached a method of the same name from another trait in each
+    instance, so corpus 055 ran `std.iter`'s collector instead of its own; the replay now
+    keeps to the bound's trait (todo item 107, resolved, corpus 317). An `extend` block's
+    bounds are not checked at a call of its method (todo item 106), which corpus 104 and
+    110 rely on; both are on the known lists. M1 found that the checker's exhaustiveness
+    check does not look inside tuple, struct or payload patterns (todo item 108); no
+    corpus program hits it.
+  - **Tests.** `verify_test`'s B1, B2 and B3 cases fail with each part of the satisfaction
+    check disabled in turn: the call check, impl bounds, `requires` closure, domains,
+    trait arguments, `deriving`, references to scalars, concept constraints, categories,
+    the parts walk, impls of `send`, `share` giving `send`, the per-instance exemption, and
+    arm bounds (assumed, and dropped after the arm). The M1 cases fail with the check
+    disabled or a wrong witness. `core_corpus_test` counts templates that carry bounds
+    (191) and fails below that floor; with the emitter's bounds disabled it fails, and
+    with `implements` arm bounds disabled corpus 253 reports B2.
 
 ### S9. Cleanup and documentation
 
@@ -855,7 +890,7 @@ Every Remaining-table row from phase 12 is either closed by a stage or kept out 
 | The `std.fmt` helpers interpolation calls | S6 (done) |
 | Conversions `compatible` accepts (item 38, `T` as `&T`, `&mut T` as `&T`, `string` as `str`) | S4 |
 | About 100 templates do not build | S7 |
-| The verifier does not check bounds or exhaustiveness | S8 |
+| The verifier does not check bounds or exhaustiveness | S8 (done) |
 | The drop schedule is keyed by AST origins | S2 |
 | `+=` on a `string`; compound assignment to an operator-impl type has no record | S5 (done) |
 | Block `static for` with no run-time form | S7 |

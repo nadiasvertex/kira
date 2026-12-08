@@ -117,6 +117,9 @@ auto checker::finish(const std::vector<parsed_module> &inputs,
   // That flush replays template calls too (`list[T]::drop` calling
   // `mem::free[T]`), after `run_impl`'s own check ran.
   check_replayed_template_args();
+  // The impl table for the core verifier's bound rules, once every impl is
+  // registered.
+  out.bounds = build_bound_table();
 
   // The records stay as the checker wrote them: a type recorded at the node
   // that minted a leaf is still the leaf, and a refinement is still there.

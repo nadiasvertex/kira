@@ -421,6 +421,10 @@ auto compile_sources(const cli_config &cfg, bool use_color)
         core_result.built.emplace_back(built->name, function->name);
         if (!function->generic_params.empty()) {
           core_result.templates.emplace_back(built->name, function->name);
+          if (!function->bounds.empty()) {
+            core_result.bounded_templates.emplace_back(built->name,
+                                                       function->name);
+          }
         }
       }
     }

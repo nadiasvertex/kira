@@ -195,10 +195,35 @@
 ///   F4  A static's value has the static's type and is built only from
 ///       literals, aggregate and variant construction, and calls.
 ///
-/// Not checked yet: that a generic call's arguments meet the callee's bounds,
-/// including that the function making a `trait_method` call has the bound
-/// `self_type: trait[trait_args]` it calls through (C9; the satisfaction
-/// query arrives in phase 6), and that a `match` is exhaustive.
+/// Bounds (over `function::bounds`, `arm_facts::bounds` and the impl table,
+/// `program_facts::bounds()`; the verifier's own satisfaction check, not the
+/// checker's)
+///   B1  A call's generic arguments meet the bounds of the callee's template
+///       after substitution: `copy`, a trait with its arguments (through an
+///       impl entry whose own bounds hold, a `deriving` clause, or, for a
+///       parameter of the caller, its bounds, what their traits require and
+///       every member of its domain), a concept's trait and `copy`
+///       constraints, or a category's membership. Checked only when the
+///       callee's template is in the program, and not in a function marked
+///       `checked_per_instance`.
+///   B2  A `trait_method` callee's `self_type` meets its trait with the
+///       callee's `trait_args` in the calling function (by a bound, or by an
+///       impl when `self_type` is concrete).
+///   B3  A `send` or `share` bound is met by the type's parts: a pointer, a
+///       function value or a task never crosses; a reference needs `share`
+///       of what it points at unless it is `&mut`; a parameter crosses by its
+///       bounds (`share` gives `send`); a standard library type or one with
+///       an impl of the trait crosses once its type arguments do.
+///
+/// Exhaustiveness
+///   M1  A `match` without guards on the arms that would cover it covers
+///       every value of its subject's type: variants, `bool`, tuples,
+///       structs, arrays of a fixed length, and references to them. A literal
+///       or range test covers nothing on its own, so such a column needs a
+///       wildcard. The message names one value no arm covers.
+///
+/// Not checked: a concept's value constraints (`size_of[T]() <= 64`), which
+/// need compile-time evaluation.
 namespace cinder::core {
 
 struct violation {

@@ -31,8 +31,22 @@ Every rule has an id, listed with its statement in `verify.h`, and has a passing
 - **E**, expressions: literals, primitives, casts, aggregates, blocks, `if`, `match`, lambdas, and `await` have the types their parts imply.
 - **S**, statements: `let`, assignment, loops, jumps, and contract checks.
 - **F**, functions: each symbol is introduced once, the body has the function's type, and a static's value has the static's type.
+- **B**, bounds: a call's generic arguments meet the bounds of the callee's template (B1), a `trait_method` callee's `self_type` meets the trait in the calling function (B2), and `send` and `share` bounds are met by a type's parts (B3).
+- **M**, exhaustiveness: a `match` covers every value of its subject's type (M1).
 
-A violation is an internal compiler error, never a user diagnostic. The verifier does not yet check that a generic call's arguments meet the callee's bounds, including that a `trait_method` callee's `self_type` is bound by the trait, and it does not check that a `match` is exhaustive.
+A violation is an internal compiler error, never a user diagnostic.
+
+### Bounds and exhaustiveness
+
+The bound and exhaustiveness rules use the verifier's own checks, written for it, so that the verifier stays an independent second check of the checker's `satisfies` and of its exhaustiveness check.
+
+Each template carries the bounds of its generic parameters as satisfaction terms (`function::bounds`, `core::bound` in `src/core/bounds.h`): `copy`, a trait with its arguments, a concept with its arguments, or a category with its member types. The checker records them where it reads a declaration's bounds (`checker::record_declared_facts`, keyed by the parameter list of the function, `impl` or `extend` block), and the emitter gives a template its block's bounds and then its own. A `static_if` arm whose condition is `implements[T, Tr]()` carries `T: Tr` in `arm_facts::bounds`, and the verifier assumes it in that arm only. The impl table, the traits' `requires` clauses and the concept definitions are a `bound_table` in `program_facts` (`checker::build_bound_table`): one `impl_entry` per trait impl, with its target and trait arguments as patterns over its own parameters and the bounds those parameters carry, one per `deriving` clause (any instance of the type), and `str`'s `eq`, `ord`, `show` and `debug`. Compile-time code reads a table rebuilt when an impl is added.
+
+A type meets a trait (B1, B2) through an impl entry it matches whose own bounds hold under the match, through a `deriving` entry for its declaration, or, when it is a parameter of the function being checked, through that function's bounds and what their traits require, or through every member of its domain. A reference meets what its referent meets, except a reference to a builtin scalar, which is an address. A concept is met when its trait and `copy` constraints are; its value constraints are not evaluated. `send` and `share` (B3) follow the checker's carrier rules over the type's parts. B1 is checked only when the callee's template is in the program, and no bound rule (B1 to B3) is checked in a function marked `checked_per_instance`, whose instances are checked instead.
+
+M1 is a usefulness check over the arms' test trees (`verifier::uncovered`). A column splits by the subject's type: a sum by its variants, `bool` by its two values, and a tuple, struct, fixed-length array or reference into its parts. A literal or range test covers nothing on its own, so a column of them needs a wildcard. An arm with a guard covers nothing. The search has a budget; a match too large for it is not reported. The message names one value no arm covers, such as `@rect(_, false)` or `(true, false)`.
+
+The known violations, each naming the todo item that removes it, are listed in `src/testdata/core_known_violations.txt` for `core_corpus_test` and in `lower_adapted_program`'s `known` table for compiles under `CINDER_CORE_VERIFY`.
 
 The compiler's own operations are the `intrinsic` callees whose names the elaborator chooses (builtin addressing, views, raw pointers, layout queries, string iteration, task forms such as `task_block`, `on_cpu` and `task_yield`). `src/core/intrinsics.h` holds the table: each name has a fixed shape for its signature and generic arguments, and rule C5 checks a call against it. An intrinsic name outside the table must be declared by an `intrinsic def` in the program.
 

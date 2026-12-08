@@ -1318,7 +1318,24 @@ auto checker::instance_callee(const call_callee &tmpl, instance_subst &subst)
     return callee;
   }
   const auto target = strip_refs(callee.self_type);
-  const auto *method = resolve_method(target, tmpl.decl->name).method;
+  // A call through a bound reaches the impl of the bound's trait, not a
+  // method of the same name another trait gives the receiver (a module's
+  // own `from_iter` beside `std.iter`'s).
+  auto accepts = method_filter{};
+  if (tmpl.form == callee_form::bound_member && tmpl.trait != nullptr) {
+    accepts = [&](const method_entry &candidate) -> bool {
+      if (candidate.from_trait != nullptr) {
+        return candidate.from_trait == tmpl.trait;
+      }
+      const auto implements = impl_trait_methods_.find(candidate.decl);
+      return implements != impl_trait_methods_.end() &&
+             implements->second == tmpl.decl;
+    };
+  }
+  const auto *method = resolve_method(target, tmpl.decl->name, accepts).method;
+  if (method == nullptr && accepts) {
+    method = resolve_method(target, tmpl.decl->name).method;
+  }
   if (method == nullptr || callee.callee_node == nullptr ||
       callee.callee_node->kind != ast::node_kind::field_expr) {
     return std::nullopt;

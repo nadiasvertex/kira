@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <deque>
 #include <format>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -32,6 +35,12 @@ using semantic::variant_shape;
 
 /// Types nest only a few levels deep; anything deeper is a cycle.
 constexpr int k_max_type_depth = 64;
+
+/// M1 treats a longer array as an open column: its tests list every element.
+constexpr std::uint64_t k_max_covered_array = 64;
+/// The steps M1's coverage search takes for one match before it stops and
+/// counts the arms as covering.
+constexpr std::size_t k_coverage_budget = 100000;
 
 /// How a local came into scope. Decides P4 at the root, A2 for a move from
 /// it, and S2's "a whole local whose `let` had no value".
@@ -73,6 +82,33 @@ struct body_frame {
 
 /// The first offending sub-type for each of T1, T2 and T3.
 using type_problems = std::array<std::optional<type_id>, 3>;
+
+/// A type read under a substitution, without interning the result: `type`
+/// with each generic parameter that `env` maps replaced by its image. The
+/// bound rules (B1 to B3) compare a callee's bounds, an impl's and a trait's
+/// under their arguments this way, so the verifier makes no type of its own.
+struct view_env;
+struct view {
+  type_id type = k_unknown_type;
+  const view_env *env = nullptr;
+};
+struct view_env {
+  std::unordered_map<type_id, view> images;
+};
+
+/// What the function being checked may assume of one generic parameter:
+/// `subject: trait[args]`, from its bounds, a trait's `requires`, a
+/// concept's constraints, or an enclosing `static_if` arm.
+struct bound_fact {
+  type_id subject = k_unknown_type;
+  const ast::trait_decl *trait = nullptr;
+  std::vector<view> args;
+};
+
+/// How deep the bound rules follow one requirement into the next (an impl's
+/// bounds, a concept's constraints, a trait's `requires`) before taking it as
+/// met: only a cycle goes this deep.
+constexpr int k_max_bound_depth = 32;
 
 [[nodiscard]] auto describe(writability access) -> std::string_view {
   switch (access) {
@@ -321,6 +357,17 @@ private:
   /// The parameters the enclosing `static_if` arms know are `copy`.
   std::vector<type_id> copy_params_;
   std::unordered_set<symbol_id> introduced_; ///< F1, per function.
+  /// The steps M1's coverage search may still take for the current match.
+  std::size_t coverage_budget_ = 0;
+  /// What the function being checked may assume of its generic parameters
+  /// (B1 to B3): its bounds and those of the enclosing `static_if` arms.
+  std::vector<bound_fact> bound_facts_;
+  /// The substitutions `bound_facts_` and the bound checks read through,
+  /// kept for the whole function so a view never outlives its map.
+  std::deque<view_env> bound_envs_;
+  /// The bound rules apply here: false in a template that is checked per
+  /// instance (`function::checked_per_instance`), which states no bounds.
+  bool bounds_apply_ = true;
   std::vector<local> env_;
   body_frame frame_;
 
@@ -1034,6 +1081,524 @@ private:
     return true;
   }
 
+  // ------------------------------------------------------------------------
+  //  Bounds: B1, B2, B3
+  //
+  //  The verifier's own satisfaction check, over `program_facts::bounds()`:
+  //  a type meets a trait through an impl entry whose target it matches and
+  //  whose own bounds hold, a generic parameter through the bounds of the
+  //  function being checked (`bound_facts_`), and `send` and `share` through
+  //  its parts. Types under a substitution are read as `view`s.
+  // ------------------------------------------------------------------------
+
+  /// `v` with every mapped parameter at its head replaced by its image.
+  [[nodiscard]] static auto resolve(view v) -> view {
+    for (int depth = 0; v.env != nullptr && depth < k_max_type_depth; ++depth) {
+      const auto found = v.env->images.find(v.type);
+      if (found == v.env->images.end()) {
+        break;
+      }
+      v = found->second;
+    }
+    return v;
+  }
+
+  /// Whether `id` mentions a parameter `env` maps.
+  [[nodiscard]] auto mentions(type_id id, const view_env &env, int depth = 0) const -> bool {
+    if (depth > k_max_type_depth || id == k_unknown_type) {
+      return false;
+    }
+    if (env.images.contains(id)) {
+      return true;
+    }
+    const auto &e = entry(id);
+    if (e.kind == type_kind::symbolic_value_kind) {
+      return std::ranges::any_of(e.value.terms, [&](const auto &term) {
+        const auto identity = semantic::poly_var_identity(term.var);
+        return identity && env.images.contains(*identity);
+      });
+    }
+    if (e.kind == type_kind::param_app_kind && env.images.contains(e.result)) {
+      return true;
+    }
+    if (e.result != k_unknown_type && mentions(e.result, env, depth + 1)) {
+      return true;
+    }
+    return std::ranges::any_of(e.args, [&](type_id arg) { return mentions(arg, env, depth + 1); });
+  }
+
+  /// The type `v` stands for when the substitution leaves nothing to
+  /// replace; none when it would have to intern a new type.
+  [[nodiscard]] auto closed(view v) const -> std::optional<type_id> {
+    v = resolve(v);
+    if (v.env == nullptr || !mentions(v.type, *v.env)) {
+      return v.type;
+    }
+    return std::nullopt;
+  }
+
+  /// `v` spelled for a message.
+  [[nodiscard]] auto show_view(view v) const -> std::string {
+    const auto id = closed(v);
+    return id ? show(*id) : show(resolve(v).type);
+  }
+
+  /// Whether two views are the same type. An unwritten argument
+  /// (`k_unknown_type`) matches anything.
+  [[nodiscard]] auto same_view(view a, view b, int depth = 0) const -> bool {
+    if (depth > k_max_type_depth) {
+      return false;
+    }
+    a = resolve(a);
+    b = resolve(b);
+    if (a.type == k_unknown_type || b.type == k_unknown_type) {
+      return true;
+    }
+    const auto ca = closed(a);
+    const auto cb = closed(b);
+    if (ca && cb) {
+      return *ca == *cb;
+    }
+    const auto &ea = entry(a.type);
+    const auto &eb = entry(b.type);
+    if (ea.kind == type_kind::symbolic_value_kind || eb.kind == type_kind::symbolic_value_kind ||
+        ea.kind == type_kind::param_app_kind || eb.kind == type_kind::param_app_kind) {
+      return false; // a value or an application under a substitution: not compared
+    }
+    if (ea.kind != eb.kind || ea.name != eb.name || ea.module_name != eb.module_name ||
+        ea.decl != eb.decl || ea.is_mut != eb.is_mut || ea.ctor_arity != eb.ctor_arity ||
+        ea.args.size() != eb.args.size() ||
+        (ea.result == k_unknown_type) != (eb.result == k_unknown_type)) {
+      return false;
+    }
+    if (ea.result != k_unknown_type &&
+        !same_view({ea.result, a.env}, {eb.result, b.env}, depth + 1)) {
+      return false;
+    }
+    for (std::size_t k = 0; k < ea.args.size(); ++k) {
+      if (!same_view({ea.args[k], a.env}, {eb.args[k], b.env}, depth + 1)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Matches the pattern `pattern` over the parameters `params` against
+  /// `actual`, binding each parameter it meets in `out`. Read-only, like
+  /// `same_under`; a pattern it cannot read is no match.
+  [[nodiscard]] auto bind(type_id pattern, view actual, const std::vector<type_id> &params,
+                          view_env &out, int depth = 0) const -> bool {
+    if (depth > k_max_type_depth) {
+      return false;
+    }
+    const auto bind_param = [&](type_id param) {
+      if (const auto found = out.images.find(param); found != out.images.end()) {
+        return same_view(found->second, actual);
+      }
+      out.images.emplace(param, actual);
+      return true;
+    };
+    if (std::ranges::contains(params, pattern)) {
+      return bind_param(pattern);
+    }
+    const auto &p = entry(pattern);
+    if (p.kind == type_kind::symbolic_value_kind) {
+      // A value parameter (`n` in `array[T, n]`) is a one-term polynomial.
+      if (p.value.constant == 0 && p.value.terms.size() == 1 && p.value.terms.front().coeff == 1) {
+        if (const auto identity = semantic::poly_var_identity(p.value.terms.front().var);
+            identity && std::ranges::contains(params, *identity)) {
+          return bind_param(*identity);
+        }
+      }
+      return false;
+    }
+    auto scope = view_env{};
+    for (const auto param : params) {
+      scope.images.emplace(param, view{});
+    }
+    if (!mentions(pattern, scope)) {
+      return same_view({pattern, nullptr}, actual);
+    }
+    actual = resolve(actual);
+    const auto &a = entry(actual.type);
+    if (p.kind == type_kind::param_app_kind || a.kind != p.kind || a.name != p.name ||
+        a.module_name != p.module_name || a.decl != p.decl || a.is_mut != p.is_mut ||
+        a.ctor_arity != p.ctor_arity || a.args.size() != p.args.size() ||
+        (p.result == k_unknown_type) != (a.result == k_unknown_type)) {
+      return false;
+    }
+    if (p.result != k_unknown_type &&
+        !bind(p.result, {a.result, actual.env}, params, out, depth + 1)) {
+      return false;
+    }
+    for (std::size_t k = 0; k < p.args.size(); ++k) {
+      if (!bind(p.args[k], {a.args[k], actual.env}, params, out, depth + 1)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// The trait arguments `need` asks for are those `have` gives. An
+  /// unwritten list asks for nothing.
+  [[nodiscard]] auto args_agree(const std::vector<view> &need, const std::vector<view> &have) const
+      -> bool {
+    if (need.empty()) {
+      return true;
+    }
+    if (need.size() != have.size()) {
+      return false;
+    }
+    for (std::size_t k = 0; k < need.size(); ++k) {
+      if (!same_view(need[k], have[k])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  [[nodiscard]] static auto views_of(const std::vector<type_id> &ids, const view_env *env)
+      -> std::vector<view> {
+    auto out = std::vector<view>{};
+    out.reserve(ids.size());
+    for (const auto id : ids) {
+      out.push_back(view{id, env});
+    }
+    return out;
+  }
+
+  /// A concept's parameters bound to its subject and arguments.
+  [[nodiscard]] auto concept_env(const concept_entry &c, view subject,
+                                 const std::vector<view> &args) -> const view_env * {
+    auto &env = bound_envs_.emplace_back();
+    for (std::size_t k = 0; k < c.params.size(); ++k) {
+      env.images.emplace(c.params[k], k == 0 ? subject
+                                       : k - 1 < args.size() ? args[k - 1]
+                                                             : view{});
+    }
+    return &env;
+  }
+
+  /// Adds what `b`, written under `env`, lets the function being checked
+  /// assume: a trait fact (with what the trait `requires`), a `copy`
+  /// parameter, or a concept's constraints. A bound whose subject is not a
+  /// parameter of the function assumes nothing.
+  auto assume(const bound &b, const view_env *env, int depth = 0) -> void {
+    if (depth > k_max_bound_depth) {
+      return;
+    }
+    const auto subject = closed({b.subject, env});
+    if (!subject || entry(*subject).kind != type_kind::type_param_kind) {
+      return;
+    }
+    switch (b.kind) {
+    case bound::form::copy:
+      copy_params_.push_back(*subject);
+      return;
+    case bound::form::category:
+      return; // `function::domains` and `copy_type_params` carry it
+    case bound::form::concept_: {
+      const auto found = facts_.bounds().concepts.find(b.concept_decl);
+      if (found == facts_.bounds().concepts.end()) {
+        return;
+      }
+      const auto *inner = concept_env(found->second, {*subject, nullptr}, views_of(b.args, env));
+      for (const auto &constraint : found->second.constraints) {
+        assume(constraint, inner, depth + 1);
+      }
+      return;
+    }
+    case bound::form::trait:
+      assume_trait(*subject, b.trait, views_of(b.args, env), depth);
+      return;
+    }
+  }
+
+  auto assume_trait(type_id subject, const ast::trait_decl *trait, std::vector<view> args,
+                    int depth) -> void {
+    if (trait == nullptr || depth > k_max_bound_depth) {
+      return;
+    }
+    const auto known = std::ranges::any_of(bound_facts_, [&](const bound_fact &f) {
+      return f.subject == subject && f.trait == trait && f.args.size() == args.size() &&
+             args_agree(f.args, args);
+    });
+    if (known) {
+      return;
+    }
+    bound_facts_.push_back(bound_fact{.subject = subject, .trait = trait, .args = args});
+    const auto found = facts_.bounds().traits.find(trait);
+    if (found == facts_.bounds().traits.end()) {
+      return;
+    }
+    auto &env = bound_envs_.emplace_back();
+    for (std::size_t k = 0; k < found->second.params.size(); ++k) {
+      env.images.emplace(found->second.params[k], k < args.size() ? args[k] : view{});
+    }
+    for (const auto &required : found->second.required) {
+      if (required.kind == bound::form::trait) {
+        assume_trait(subject, required.trait, views_of(required.args, &env), depth + 1);
+      }
+    }
+  }
+
+  /// Whether a reference to `referent` reads as its referent where a bound
+  /// is asked of it: a reference to a builtin scalar is an address, and has
+  /// none of the scalar's traits.
+  [[nodiscard]] auto transparent(view referent) const -> bool {
+    if (const auto id = closed(referent)) {
+      return types_.reference_is_transparent(*id);
+    }
+    const auto kind = entry(resolve(referent).type).kind;
+    return kind != type_kind::builtin_kind;
+  }
+
+  /// Whether `subject` has an impl entry of `trait` whose trait arguments
+  /// are `args` and whose own bounds hold.
+  [[nodiscard]] auto has_impl(view subject, const ast::trait_decl *trait,
+                              const std::vector<view> &args, int depth) -> bool {
+    const auto found = facts_.bounds().impls.find(trait);
+    if (found == facts_.bounds().impls.end()) {
+      return false;
+    }
+    for (const auto &impl : found->second) {
+      auto env = view_env{};
+      if (impl.any_instance_of != nullptr) {
+        if (entry(resolve(subject).type).decl != impl.any_instance_of) {
+          continue;
+        }
+      } else if (!bind(impl.target, subject, impl.params, env)) {
+        continue;
+      }
+      if (!args.empty() && !impl.trait_args.empty() &&
+          !args_agree(args, views_of(impl.trait_args, &env))) {
+        continue;
+      }
+      const auto holds = std::ranges::all_of(impl.bounds, [&](const bound &b) {
+        return !unmet(b, &env, depth + 1).has_value();
+      });
+      if (holds) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Whether `subject` meets `trait[args]` (B1, B2), or `send`/`share` (B3).
+  [[nodiscard]] auto meets_trait(view subject, const ast::trait_decl *trait,
+                                 const std::vector<view> &args, int depth) -> bool {
+    if (depth > k_max_bound_depth) {
+      return true; // only a cycle of impls reaches this deep
+    }
+    if (trait != nullptr && (trait == facts_.bounds().send || trait == facts_.bounds().share)) {
+      auto visiting = std::unordered_set<type_id>{};
+      return !carrier_offender(subject, trait == facts_.bounds().share, visiting, depth);
+    }
+    subject = resolve(subject);
+    while (entry(subject.type).kind == type_kind::ref_kind) {
+      const auto referent = view{entry(subject.type).result, subject.env};
+      if (!transparent(referent)) {
+        return false;
+      }
+      subject = resolve(referent);
+    }
+    if (const auto id = closed(subject); id && generic_params_.contains(*id)) {
+      const auto by_fact = std::ranges::any_of(bound_facts_, [&](const bound_fact &f) {
+        return f.subject == *id && f.trait == trait && args_agree(args, f.args);
+      });
+      if (by_fact) {
+        return true;
+      }
+      // A parameter limited to builtin types has what every one of them has.
+      if (const auto domain = domains_.find(*id); domain != domains_.end()) {
+        return std::ranges::all_of(domain->second, [&](type_id member) {
+          return has_impl({member, nullptr}, trait, args, depth);
+        });
+      }
+      return false;
+    }
+    return has_impl(subject, trait, args, depth);
+  }
+
+  /// The part of `subject` that keeps it from crossing between tasks (B3):
+  /// moving it needs every part `send`, and sharing it (`need_share`, or
+  /// reading it through `&`) every part `share`. A parameter crosses by its
+  /// bounds; a pointer, a function value or a task never does; a standard
+  /// library type or one with an impl of the trait does, once its type
+  /// arguments do.
+  [[nodiscard]] auto carrier_offender(view subject, bool need_share,
+                                      std::unordered_set<type_id> &visiting, int depth)
+      -> std::optional<type_id> {
+    if (depth > k_max_bound_depth) {
+      return std::nullopt;
+    }
+    const auto id = closed(subject);
+    if (!id) {
+      return std::nullopt; // a part under a substitution: its own check covers it
+    }
+    const auto stripped = types_.strip_refinement(*id);
+    const auto &e = entry(stripped);
+    const auto any_part = [&](const std::vector<type_id> &parts, bool share) {
+      for (const auto part : parts) {
+        if (auto found = carrier_offender({part, nullptr}, share, visiting, depth + 1)) {
+          return found;
+        }
+      }
+      return std::optional<type_id>{};
+    };
+    switch (e.kind) {
+    case type_kind::ptr_kind:
+    case type_kind::fn_kind:
+      return stripped;
+    case type_kind::type_param_kind: {
+      const auto crosses = std::ranges::any_of(bound_facts_, [&](const bound_fact &f) {
+        return f.subject == stripped &&
+               (f.trait == facts_.bounds().share ||
+                (!need_share && f.trait == facts_.bounds().send && f.trait != nullptr));
+      });
+      return crosses ? std::nullopt : std::optional(stripped);
+    }
+    case type_kind::ref_kind:
+      return carrier_offender({e.result, nullptr}, need_share || !e.is_mut, visiting, depth + 1);
+    case type_kind::array_kind:
+      return carrier_offender({e.result, nullptr}, need_share, visiting, depth + 1);
+    case type_kind::tuple_kind:
+      return any_part(e.args, need_share);
+    case type_kind::builtin_generic_kind:
+      if (e.name == "task") {
+        return stripped;
+      }
+      return any_part(e.args, need_share);
+    case type_kind::struct_kind:
+    case type_kind::sum_kind:
+      break;
+    default:
+      return std::nullopt;
+    }
+    if (!visiting.insert(stripped).second) {
+      return std::nullopt;
+    }
+    // Every handle to a `shared[T]` reads the same `T`; the std.sync types
+    // that hand their `T` to one task at a time need only that it moves.
+    auto args_share = need_share || e.name == "shared";
+    if (e.module_name == "std.sync" &&
+        (e.name == "mutex" || e.name == "sender" || e.name == "receiver" ||
+         e.name == "watch_writer" || e.name == "watch_reader" || e.name == "atomic")) {
+      args_share = false;
+    }
+    if (auto found = any_part(e.args, args_share)) {
+      return found;
+    }
+    const auto *trait = need_share ? facts_.bounds().share : facts_.bounds().send;
+    if (e.module_name.starts_with("std") ||
+        (trait != nullptr && has_impl({stripped, nullptr}, trait, {}, depth + 1))) {
+      return std::nullopt;
+    }
+    if (const auto *fields = fields_of(stripped)) {
+      for (const auto &field : *fields) {
+        if (auto found = any_part({field.type}, need_share)) {
+          return found;
+        }
+      }
+    }
+    if (const auto variants = variants_of(stripped)) {
+      for (const auto &variant : *variants) {
+        if (auto found = any_part(variant.payload, need_share)) {
+          return found;
+        }
+      }
+    }
+    return std::nullopt;
+  }
+
+  /// Why `b`, written under `env`, does not hold; none when it does.
+  [[nodiscard]] auto unmet(const bound &b, const view_env *env, int depth = 0)
+      -> std::optional<std::string> {
+    if (depth > k_max_bound_depth) {
+      return std::nullopt;
+    }
+    const auto subject = resolve({b.subject, env});
+    const auto spelled = show_view(subject);
+    switch (b.kind) {
+    case bound::form::copy: {
+      const auto id = closed(subject);
+      if (!id || is_copy(*id)) {
+        return std::nullopt;
+      }
+      return std::format("`{}` is not `copy`", spelled);
+    }
+    case bound::form::category: {
+      const auto id = closed(subject);
+      if (!id) {
+        return std::nullopt;
+      }
+      const auto in_members = [&](type_id member) {
+        return std::ranges::contains(b.members, member);
+      };
+      if (const auto domain = domains_.find(*id); domain != domains_.end()) {
+        if (std::ranges::all_of(domain->second, in_members)) {
+          return std::nullopt;
+        }
+      } else if (in_members(*id)) {
+        return std::nullopt;
+      }
+      return std::format("`{}` is not `{}`", spelled, b.spelled);
+    }
+    case bound::form::concept_: {
+      const auto found = facts_.bounds().concepts.find(b.concept_decl);
+      if (found == facts_.bounds().concepts.end()) {
+        return std::format("concept `{}` has no definition in the bound table", b.spelled);
+      }
+      const auto *inner = concept_env(found->second, subject, views_of(b.args, env));
+      for (const auto &constraint : found->second.constraints) {
+        if (auto why = unmet(constraint, inner, depth + 1)) {
+          return std::format("`{}` is not `{}`: {}", spelled, b.spelled, *why);
+        }
+      }
+      return std::nullopt;
+    }
+    case bound::form::trait:
+      if (meets_trait(subject, b.trait, views_of(b.args, env), depth)) {
+        return std::nullopt;
+      }
+      return std::format("`{}` does not meet `{}`", spelled, b.spelled);
+    }
+    return std::nullopt;
+  }
+
+  [[nodiscard]] auto is_carrier_bound(const bound &b) const -> bool {
+    return b.kind == bound::form::trait && b.trait != nullptr &&
+           (b.trait == facts_.bounds().send || b.trait == facts_.bounds().share);
+  }
+
+  /// B1 and B3: a call of a template's instance or of the template itself
+  /// meets the template's bounds under the call's generic arguments.
+  auto check_call_bounds(const callee &t, source_span span) -> void {
+    if (!bounds_apply_ || t.generic_args.empty()) {
+      return;
+    }
+    const auto *template_decl = t.instance_of != nullptr ? t.instance_of : t.decl;
+    const auto [first, last] = functions_.equal_range(template_decl);
+    for (auto it = first; it != last; ++it) {
+      const auto &tmpl = *it->second;
+      if (tmpl.instance_of != nullptr || tmpl.generic_params.size() != t.generic_args.size()) {
+        continue;
+      }
+      auto env = view_env{};
+      for (std::size_t k = 0; k < tmpl.generic_params.size(); ++k) {
+        env.images.emplace(tmpl.generic_params[k], view{t.generic_args[k], nullptr});
+      }
+      for (const auto &b : tmpl.bounds) {
+        if (const auto why = unmet(b, &env)) {
+          report(is_carrier_bound(b) ? "B3" : "B1", span,
+                 std::format("callee `{}` needs `{}: {}`, and {}", t.name, show(b.subject),
+                             b.spelled, *why));
+        }
+      }
+      return;
+    }
+  }
+
   /// C2: a function callee's declaration and, when the program holds it, its
   /// signature (substituted by `generic_args`) and receiver. C8: the generic
   /// argument count. C10: a template callee only inside a template.
@@ -1080,6 +1645,7 @@ private:
                            t.name));
       }
     }
+    check_call_bounds(t, span);
     const auto *template_decl = t.instance_of != nullptr ? t.instance_of : t.decl;
     const auto [tfirst, tlast] = functions_.equal_range(template_decl);
     for (auto it = tfirst; it != tlast; ++it) {
@@ -1171,6 +1737,15 @@ private:
              std::format("trait method callee `{}` has receiver `{}`, but the trait declares `{}`",
                          t.name, describe(t.receiver), describe(receiver_of(declared.receiver))));
     }
+    // B2: the call goes through a bound the function has.
+    if (bounds_apply_ &&
+        !meets_trait({t.self_type, nullptr}, declared.trait, views_of(t.trait_args, nullptr), 0)) {
+      report("B2", span,
+             std::format("trait method callee `{}` calls through `{}: {}`, which this function "
+                         "has no bound or impl for",
+                         t.name, show(t.self_type), t.trait_name));
+    }
+    check_call_bounds(t, span);
   }
 
   /// C5: a compiler operation has its shape (`intrinsics.h`); any other name
@@ -1712,7 +2287,20 @@ private:
       domains_.insert_or_assign(domain.param, domain.members);
     }
     copy_params_.insert(copy_params_.end(), facts.copy_params.begin(), facts.copy_params.end());
+    const auto saved_facts = bound_facts_.size();
+    for (const auto &b : facts.bounds) {
+      if (!generic_params_.contains(b.subject)) {
+        report("E6", arm.span,
+               std::format("a `static_if` arm bounds `{}`, which this function does not list in "
+                           "`generic_params`",
+                           show(b.subject)));
+        continue;
+      }
+      assume(b, nullptr);
+    }
     check_expr(arm);
+    bound_facts_.erase(bound_facts_.begin() + static_cast<std::ptrdiff_t>(saved_facts),
+                       bound_facts_.end());
     copy_params_.resize(saved_copy);
     domains_ = saved_domains;
   }
@@ -1929,7 +2517,274 @@ private:
     }
   }
 
+  // ------------------------------------------------------------------------
+  //  Exhaustiveness: M1
+  // ------------------------------------------------------------------------
+
+  /// One row of the coverage matrix: a test per column, null for a column
+  /// the row leaves untested.
+  using coverage_row = std::vector<const pattern_test *>;
+
+  /// How a column's values divide (M1). An `open` column has more values
+  /// than tests can list (an integer, a `str`, a parameter), so only an
+  /// untested row covers it. The others list their constructors, each with
+  /// the types of its parts: a sum's variants, `bool`'s two values, and the
+  /// one constructor of a tuple, struct, array, reference or `unit`.
+  struct column_split {
+    enum class form : std::uint8_t { open, sum, boolean, product };
+    form kind = form::open;
+    std::vector<std::vector<type_id>> parts;
+  };
+
+  [[nodiscard]] auto split_of(type_id id) const -> column_split {
+    using f = column_split::form;
+    const auto &e = entry(id);
+    if (const auto variants = variants_of(id)) {
+      auto split = column_split{.kind = f::sum, .parts = {}};
+      for (const auto &v : *variants) {
+        split.parts.push_back(v.payload);
+      }
+      return split;
+    }
+    if (is_bool(id)) {
+      return {.kind = f::boolean, .parts = {{}, {}}};
+    }
+    if (is_builtin(id, "never")) {
+      return {.kind = f::sum, .parts = {}};
+    }
+    if (is_unit(id)) {
+      return {.kind = f::product, .parts = {{}}};
+    }
+    switch (e.kind) {
+    case type_kind::ref_kind:
+      return {.kind = f::product, .parts = {{e.result}}};
+    case type_kind::tuple_kind:
+      return {.kind = f::product, .parts = {e.args}};
+    case type_kind::struct_kind:
+      if (const auto *fields = fields_of(id)) {
+        auto members = std::vector<type_id>{};
+        for (const auto &field : *fields) {
+          members.push_back(field.type);
+        }
+        return {.kind = f::product, .parts = {std::move(members)}};
+      }
+      break;
+    case type_kind::array_kind:
+      if (e.array_size && *e.array_size <= k_max_covered_array) {
+        return {.kind = f::product,
+                .parts = {std::vector<type_id>(static_cast<std::size_t>(*e.array_size), e.result)}};
+      }
+      break;
+    default:
+      break;
+    }
+    return {};
+  }
+
+  /// Which constructor of `split` the test `t` names, or none for a test
+  /// that names none of them (`any`, or a literal or range of an open
+  /// type). A test of a product names its one constructor.
+  [[nodiscard]] static auto constructor_of(const column_split &split, const pattern_test &t)
+      -> std::optional<std::size_t> {
+    using f = column_split::form;
+    switch (split.kind) {
+    case f::open:
+      return std::nullopt;
+    case f::sum:
+      return t.kind == pattern_test::form::variant ? std::optional(t.variant_index) : std::nullopt;
+    case f::boolean:
+      if (t.kind == pattern_test::form::literal && t.low != nullptr) {
+        if (t.low->spelling == "true") {
+          return 0;
+        }
+        if (t.low->spelling == "false") {
+          return 1;
+        }
+      }
+      return std::nullopt;
+    case f::product:
+      return t.kind == pattern_test::form::any ? std::nullopt : std::optional<std::size_t>(0);
+    }
+    return std::nullopt;
+  }
+
+  /// The rows that match constructor `c` of the first column, each with
+  /// that column replaced by the tests of `c`'s `arity` parts.
+  [[nodiscard]] static auto specialize(const std::vector<coverage_row> &rows,
+                                       const column_split &split, std::size_t c,
+                                       std::size_t arity) -> std::vector<coverage_row> {
+    auto out = std::vector<coverage_row>{};
+    for (const auto &row : rows) {
+      const auto *t = row.front();
+      auto next = coverage_row{};
+      if (t == nullptr || t->kind == pattern_test::form::any) {
+        next.assign(arity, nullptr);
+      } else if (constructor_of(split, *t) != c) {
+        continue;
+      } else if (t->kind == pattern_test::form::record) {
+        next.assign(arity, nullptr);
+        for (std::size_t k = 0; k < t->field_indices.size() && k < t->parts.size(); ++k) {
+          if (t->field_indices[k] < arity) {
+            next[t->field_indices[k]] = &t->parts[k];
+          }
+        }
+      } else if (t->parts.size() == arity) {
+        for (const auto &part : t->parts) {
+          next.push_back(&part);
+        }
+      } else if (arity == 0) {
+        // `unit`'s literal, `bool`'s and a payload-free variant's test.
+      } else {
+        continue; // E7 reports a test whose parts do not fit.
+      }
+      next.insert(next.end(), row.begin() + 1, row.end());
+      out.push_back(std::move(next));
+    }
+    return out;
+  }
+
+  /// The rows whose first column is untested, without that column.
+  [[nodiscard]] static auto default_rows(const std::vector<coverage_row> &rows)
+      -> std::vector<coverage_row> {
+    auto out = std::vector<coverage_row>{};
+    for (const auto &row : rows) {
+      if (row.front() == nullptr || row.front()->kind == pattern_test::form::any) {
+        out.emplace_back(row.begin() + 1, row.end());
+      }
+    }
+    return out;
+  }
+
+  /// How constructor `c` of the column of type `id` reads in a pattern, with
+  /// `parts` for its parts.
+  [[nodiscard]] auto spell(type_id id, const column_split &split, std::size_t c,
+                           std::span<const std::string> parts) const -> std::string {
+    const auto joined = [&] {
+      auto out = std::string{};
+      for (const auto &part : parts) {
+        out += out.empty() ? part : ", " + part;
+      }
+      return out;
+    };
+    const auto &e = entry(id);
+    switch (split.kind) {
+    case column_split::form::open:
+      return "_";
+    case column_split::form::boolean:
+      return c == 0 ? "true" : "false";
+    case column_split::form::sum: {
+      const auto variants = variants_of(id);
+      const auto name = variants && c < variants->size() ? (*variants)[c].name : "?";
+      return parts.empty() ? "@" + name : std::format("@{}({})", name, joined());
+    }
+    case column_split::form::product:
+      break;
+    }
+    if (is_unit(id)) {
+      return "()";
+    }
+    switch (e.kind) {
+    case type_kind::ref_kind:
+      return parts.empty() ? "_" : parts.front();
+    case type_kind::tuple_kind:
+      return std::format("({})", joined());
+    case type_kind::array_kind:
+      return std::format("[{}]", joined());
+    case type_kind::struct_kind: {
+      const auto *fields = fields_of(id);
+      auto out = std::string{};
+      for (std::size_t k = 0; fields != nullptr && k < fields->size() && k < parts.size(); ++k) {
+        out += std::format("{}{}: {}", out.empty() ? "" : ", ", (*fields)[k].name, parts[k]);
+      }
+      return std::format("{{ {} }}", out);
+    }
+    default:
+      return "_";
+    }
+  }
+
+  /// A value of `columns` that no row of `rows` matches, spelled one pattern
+  /// per column, or none when the rows cover every value (Maranget's
+  /// usefulness of the all-wildcard row). Each call spends one unit of
+  /// `coverage_budget_`; once it is spent the rows count as covering.
+  [[nodiscard]] auto uncovered(const std::vector<coverage_row> &rows,
+                               const std::vector<type_id> &columns)
+      -> std::optional<std::vector<std::string>> {
+    if (coverage_budget_ == 0) {
+      return std::nullopt;
+    }
+    --coverage_budget_;
+    if (columns.empty()) {
+      return rows.empty() ? std::optional(std::vector<std::string>{}) : std::nullopt;
+    }
+    const auto first = columns.front();
+    const auto rest = std::vector<type_id>(columns.begin() + 1, columns.end());
+    const auto split = split_of(first);
+    auto used = std::vector<bool>(split.parts.size(), false);
+    for (const auto &row : rows) {
+      if (row.front() != nullptr) {
+        if (const auto c = constructor_of(split, *row.front()); c && *c < used.size()) {
+          used[*c] = true;
+        }
+      }
+    }
+    const bool complete = split.kind == column_split::form::product
+                              ? !split.parts.empty()
+                              : split.kind != column_split::form::open &&
+                                    std::ranges::all_of(used, [](bool u) { return u; });
+    if (complete) {
+      for (std::size_t c = 0; c < split.parts.size(); ++c) {
+        const auto &parts = split.parts[c];
+        auto sub_columns = parts;
+        sub_columns.insert(sub_columns.end(), rest.begin(), rest.end());
+        auto found = uncovered(specialize(rows, split, c, parts.size()), sub_columns);
+        if (found) {
+          auto out = std::vector<std::string>{
+              spell(first, split, c, std::span(*found).first(parts.size()))};
+          out.insert(out.end(), found->begin() + static_cast<std::ptrdiff_t>(parts.size()),
+                     found->end());
+          return out;
+        }
+      }
+      return std::nullopt;
+    }
+    auto found = uncovered(default_rows(rows), rest);
+    if (!found) {
+      return std::nullopt;
+    }
+    auto head = std::string{"_"};
+    if (const auto missing = std::ranges::find(used, false);
+        split.kind != column_split::form::open && missing != used.end()) {
+      const auto c = static_cast<std::size_t>(missing - used.begin());
+      const auto blanks = std::vector<std::string>(split.parts[c].size(), "_");
+      head = spell(first, split, c, blanks);
+    }
+    found->insert(found->begin(), std::move(head));
+    return found;
+  }
+
+  /// M1: the arms without a guard cover every value of the subject's type.
+  auto check_exhaustive(const match_expr &m) -> void {
+    auto rows = std::vector<coverage_row>{};
+    for (const auto &arm : m.arms) {
+      if (arm.guard != nullptr) {
+        continue;
+      }
+      for (const auto &alternative : arm.alternatives) {
+        rows.push_back(coverage_row{&alternative.test});
+      }
+    }
+    coverage_budget_ = k_coverage_budget;
+    const auto missing = uncovered(rows, {m.subject.type()});
+    if (missing && !missing->empty()) {
+      report("M1", m.span,
+             std::format("a match on `{}` does not cover `{}`", show(m.subject.type()),
+                         missing->front()));
+    }
+  }
+
   auto check_match(const match_expr &m) -> void {
+    check_exhaustive(m);
     const auto subject = check_place(m.subject, m.span);
     for (const auto &arm : m.arms) {
       if (arm.alternatives.empty()) {
@@ -2306,6 +3161,20 @@ private:
         continue;
       }
       domains_.insert_or_assign(domain.param, domain.members);
+    }
+    copy_params_.clear();
+    bound_facts_.clear();
+    bound_envs_.clear();
+    bounds_apply_ = !f.checked_per_instance;
+    for (const auto &b : f.bounds) {
+      if (!generic_params_.contains(b.subject)) {
+        report("T3", f.span,
+               std::format("a bound is given for `{}`, which this function does not list in "
+                           "`generic_params`",
+                           show(b.subject)));
+        continue;
+      }
+      assume(b, nullptr);
     }
     introduced_.clear();
     env_.clear();

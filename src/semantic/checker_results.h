@@ -97,6 +97,8 @@ struct static_if_arms {
   std::optional<std::vector<type_id>> else_domain;
   std::vector<type_id> then_copy;
   std::vector<type_id> else_copy;
+  /// The bound an `implements[T, Tr]()` condition gives its taken arm.
+  std::vector<core::bound> then_bounds;
 };
 
 /// An implicit generic's signature (`def double(x): return x + x`), as its
@@ -551,6 +553,9 @@ struct checker_output {
       static_global_defs{};
   std::unordered_map<std::string, std::string> static_global_owners{};
   fmt_runtime_types fmt_types{};
+  /// The impl table and the trait and concept definitions; see
+  /// `core::bound_table`.
+  core::bound_table bounds{};
 
   ast::ptr_vec<ast::func_decl> synthesized_decls{};
   ast::ptr_vec<ast::expr> synthesized_lambdas{};

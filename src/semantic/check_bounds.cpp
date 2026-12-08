@@ -237,6 +237,13 @@ auto checker::record_declared_facts(
   const auto rigid = [&](type_id id) -> bool {
     return session_.types_.entry(id).kind == type_kind::type_param_kind;
   };
+  // The same bounds as satisfaction terms, for the core (`declared_bounds_`).
+  auto bounds = std::vector<core::bound>{};
+  const auto add_terms = [&](type_id subject, const ast::type_expr &bound) {
+    auto terms = core_bound_terms(subject, bound, ctx);
+    bounds.insert(bounds.end(), std::make_move_iterator(terms.begin()),
+                  std::make_move_iterator(terms.end()));
+  };
   for (const auto &param : params) {
     // `[T: ord]` parses as a value parameter, since `[n: usize]` has the
     // same shape; which one it is depends on what the name after the colon
@@ -249,20 +256,295 @@ auto checker::record_declared_facts(
     }
     if (const auto id = lookup_type_param(param.name); id && rigid(*id)) {
       add_bound_facts(*id, *param.bound_or_type, ctx);
+      add_terms(*id, *param.bound_or_type);
     }
   }
-  if (where_constraints == nullptr) {
-    return;
+  if (where_constraints != nullptr) {
+    for (const auto &constraint : *where_constraints) {
+      if (constraint.subject == nullptr ||
+          constraint.bound_or_type == nullptr) {
+        continue;
+      }
+      const auto subject = resolve_type(*constraint.subject, ctx);
+      if (rigid(subject)) {
+        add_bound_facts(subject, *constraint.bound_or_type, ctx);
+        add_terms(subject, *constraint.bound_or_type);
+      }
+    }
   }
-  for (const auto &constraint : *where_constraints) {
-    if (constraint.subject == nullptr || constraint.bound_or_type == nullptr) {
+  // An instance's parameters are concrete and record nothing, so they never
+  // replace what the template recorded.
+  if (!bounds.empty()) {
+    declared_bounds_.insert_or_assign(&params, std::move(bounds));
+  }
+}
+
+auto checker::core_bound_term(type_id subject, const ast::named_type &named,
+                              const resolve_ctx &ctx)
+    -> std::optional<core::bound> {
+  if (named.path.empty()) {
+    return std::nullopt;
+  }
+  const auto spell = [&](std::string_view name,
+                         const std::vector<type_id> &args) -> std::string {
+    auto out = std::string(name);
+    for (size_t i = 0; i < args.size(); ++i) {
+      out += (i == 0 ? "[" : ", ") + session_.types_.display(args[i]);
+    }
+    return args.empty() ? out : out + "]";
+  };
+  const auto copy_term = [&] {
+    return core::bound{.kind = core::bound::form::copy,
+                       .subject = subject,
+                       .trait = nullptr,
+                       .concept_decl = nullptr,
+                       .args = {},
+                       .members = {},
+                       .spelled = "copy"};
+  };
+  if (names_copy(named)) {
+    return copy_term();
+  }
+  if (const auto trait = find_trait_decl_by_name(named.path.back());
+      trait.has_value() && *trait != nullptr) {
+    auto args = resolve_type_args(named.type_args, ctx);
+    auto spelled = spell((*trait)->name, args);
+    return core::bound{.kind = core::bound::form::trait,
+                       .subject = subject,
+                       .trait = *trait,
+                       .concept_decl = nullptr,
+                       .args = std::move(args),
+                       .members = {},
+                       .spelled = std::move(spelled)};
+  }
+  const auto concept_ref = find_concept_decl_by_name(named.path.back());
+  if (!concept_ref.has_value() || concept_ref->decl == nullptr) {
+    return std::nullopt;
+  }
+  const auto &concept_decl = *concept_ref->decl;
+  if (is_copy_concept(concept_decl)) {
+    return copy_term();
+  }
+  if (auto members = concept_category(concept_decl)) {
+    std::ranges::sort(*members);
+    return core::bound{.kind = core::bound::form::category,
+                       .subject = subject,
+                       .trait = nullptr,
+                       .concept_decl = &concept_decl,
+                       .args = {},
+                       .members = std::move(*members),
+                       .spelled = concept_decl.name};
+  }
+  auto args = resolve_type_args(named.type_args, ctx);
+  auto spelled = spell(concept_decl.name, args);
+  return core::bound{.kind = core::bound::form::concept_,
+                     .subject = subject,
+                     .trait = nullptr,
+                     .concept_decl = &concept_decl,
+                     .args = std::move(args),
+                     .members = {},
+                     .spelled = std::move(spelled)};
+}
+
+auto checker::core_bound_terms(type_id subject, const ast::type_expr &bound,
+                               const resolve_ctx &ctx)
+    -> std::vector<core::bound> {
+  auto out = std::vector<core::bound>{};
+  for (const auto *term : bound_terms(bound)) {
+    if (term->kind != ast::node_kind::named_type) {
       continue;
     }
-    const auto subject = resolve_type(*constraint.subject, ctx);
-    if (rigid(subject)) {
-      add_bound_facts(subject, *constraint.bound_or_type, ctx);
+    if (auto made = core_bound_term(
+            subject, ast::cast<const ast::named_type>(*term), ctx)) {
+      out.push_back(std::move(*made));
     }
   }
+  return out;
+}
+
+auto checker::build_bound_table() -> core::bound_table {
+  build_method_table();
+  auto table = core::bound_table{};
+  const auto *traits_module = index_.find_module("std.traits");
+  const auto std_trait = [&](std::string_view name) -> const ast::trait_decl * {
+    if (traits_module == nullptr) {
+      return nullptr;
+    }
+    const auto found = traits_module->traits.find(std::string(name));
+    return found == traits_module->traits.end() ? nullptr : found->second.decl;
+  };
+  table.send = std_trait("send");
+  table.share = std_trait("share");
+  const auto params_of = [&](const std::vector<ast::type_param> &list,
+                             type_scope &scope) -> std::vector<type_id> {
+    auto ids = std::vector<type_id>{};
+    for (const auto &param : list) {
+      if (!param.name.empty()) {
+        const auto id = session_.types_.type_param(
+            param.name, param.higher_kinded_arity, &param);
+        ids.push_back(id);
+        scope.emplace(param.name, id);
+      }
+    }
+    return ids;
+  };
+  for (const auto &[module_name, members] : index_.modules) {
+    // A trait's `requires` clause, over its own parameters.
+    for (const auto &[name, trait] : members.traits) {
+      if (trait.decl == nullptr || !trait.decl->requires_bound.has_value()) {
+        continue;
+      }
+      auto scope = type_scope{};
+      auto entry = core::trait_entry{
+          .params = params_of(trait.decl->type_params, scope), .required = {}};
+      const auto ctx = resolve_ctx{.module = &members,
+                                   .param_bindings = &scope,
+                                   .use_type_param_stack = false,
+                                   .quiet = true};
+      in_scope_of(&members, trait.file_id, [&] -> void {
+        for (const auto &term : trait.decl->requires_bound->terms) {
+          if (term.type == nullptr ||
+              term.type->kind != ast::node_kind::named_type) {
+            continue;
+          }
+          if (auto made = core_bound_term(
+                  k_unknown_type, ast::cast<const ast::named_type>(*term.type),
+                  ctx)) {
+            entry.required.push_back(std::move(*made));
+          }
+        }
+      });
+      table.traits.insert_or_assign(trait.decl, std::move(entry));
+    }
+    // A concept that is not a category or `copy`: its type constraints.
+    for (const auto &[name, concept_ref] : members.concepts) {
+      if (concept_ref.decl == nullptr || is_copy_concept(*concept_ref.decl) ||
+          concept_category(*concept_ref.decl).has_value()) {
+        continue;
+      }
+      auto scope = type_scope{};
+      auto entry = core::concept_entry{};
+      for (const auto &param : concept_ref.decl->params) {
+        const auto id = session_.types_.type_param(
+            param.name, param.higher_kinded_arity, nullptr);
+        entry.params.push_back(id);
+        scope.emplace(param.name, id);
+      }
+      const auto ctx = resolve_ctx{.module = &members,
+                                   .param_bindings = &scope,
+                                   .use_type_param_stack = false,
+                                   .quiet = true};
+      in_scope_of(&members, concept_ref.file_id, [&] -> void {
+        for (const auto &constraint : concept_ref.decl->constraints) {
+          const auto *bound =
+              ast::as<const ast::type_expr>(constraint.bound_or_expr.get());
+          if (constraint.subject == nullptr || bound == nullptr) {
+            ++entry.value_constraints;
+            continue;
+          }
+          auto terms = core_bound_terms(resolve_type(*constraint.subject, ctx),
+                                        *bound, ctx);
+          entry.constraints.insert(entry.constraints.end(),
+                                   std::make_move_iterator(terms.begin()),
+                                   std::make_move_iterator(terms.end()));
+        }
+      });
+      table.concepts.insert_or_assign(concept_ref.decl, std::move(entry));
+    }
+    // Each trait impl: its target and trait arguments as patterns over its
+    // parameters, and what it needs of them.
+    for (const auto &impl : members.impls) {
+      if (impl.decl == nullptr || impl.decl->has_error ||
+          impl.decl->trait_type == nullptr ||
+          impl.decl->trait_type->kind != ast::node_kind::named_type) {
+        continue;
+      }
+      const auto trait_name = trait_name_of_impl(*impl.decl);
+      const auto *trait = resolve_trait_decl_from(trait_name, &members);
+      const auto target = strip_refs(resolve_impl_target(impl));
+      if (trait == nullptr || session_.types_.is_unknown(target)) {
+        continue;
+      }
+      auto scope = type_scope{};
+      auto entry =
+          core::impl_entry{.params = params_of(impl.decl->type_params, scope),
+                           .target = target,
+                           .trait_args = {},
+                           .bounds = {}};
+      const auto ctx = resolve_ctx{.module = &members,
+                                   .param_bindings = &scope,
+                                   .use_type_param_stack = false,
+                                   .quiet = true};
+      in_scope_of(&members, impl.file_id, [&] -> void {
+        const auto &named =
+            ast::cast<const ast::named_type>(*impl.decl->trait_type);
+        for (const auto &arg : named.type_args) {
+          const auto *arg_type = ast::as<const ast::type_expr>(arg.value.get());
+          entry.trait_args.push_back(arg_type != nullptr
+                                         ? resolve_type(*arg_type, ctx)
+                                         : k_unknown_type);
+        }
+        const auto add = [&](type_id subject, const ast::type_expr &bound) {
+          auto terms = core_bound_terms(subject, bound, ctx);
+          entry.bounds.insert(entry.bounds.end(),
+                              std::make_move_iterator(terms.begin()),
+                              std::make_move_iterator(terms.end()));
+        };
+        for (size_t i = 0, k = 0; i < impl.decl->type_params.size(); ++i) {
+          const auto &param = impl.decl->type_params[i];
+          if (param.name.empty()) {
+            continue;
+          }
+          const auto id = entry.params[k++];
+          if (param.bound_or_type != nullptr &&
+              (!param.is_value_param ||
+               names_trait_or_concept(*param.bound_or_type))) {
+            add(id, *param.bound_or_type);
+          }
+        }
+        for (const auto &constraint : impl.decl->where_constraints) {
+          if (constraint.subject != nullptr &&
+              constraint.bound_or_type != nullptr) {
+            add(resolve_type(*constraint.subject, ctx),
+                *constraint.bound_or_type);
+          }
+        }
+      });
+      table.impls[trait].push_back(std::move(entry));
+    }
+    // A `deriving` clause gives every instance of its type the trait, as
+    // `type_has_trait` reads it.
+    for (const auto &[name, type] : members.types) {
+      if (type.decl == nullptr) {
+        continue;
+      }
+      for (const auto &derived : type.decl->deriving) {
+        const auto *trait = resolve_trait_decl_from(derived, &members);
+        if (trait == nullptr) {
+          continue;
+        }
+        table.impls[trait].push_back(
+            core::impl_entry{.params = {},
+                             .target = k_unknown_type,
+                             .trait_args = {},
+                             .bounds = {},
+                             .any_instance_of = type.decl});
+      }
+    }
+  }
+  // `str` has `eq`, `ord`, `show` and `debug` through `std.string`'s own
+  // methods rather than an impl (`builtin_has_trait`).
+  for (const auto *name : {"eq", "ord", "show", "debug"}) {
+    if (const auto *trait = std_trait(name)) {
+      table.impls[trait].push_back(
+          core::impl_entry{.params = {},
+                           .target = session_.types_.builtin("str"),
+                           .trait_args = {},
+                           .bounds = {},
+                           .any_instance_of = nullptr});
+    }
+  }
+  return table;
 }
 
 /// The builtin types a category names — the membership `std.traits`'s

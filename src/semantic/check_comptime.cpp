@@ -562,6 +562,22 @@ auto checker::check_narrowed_static_if(const ast::static_decl &decl,
           implied->first,
           std::vector{type_fact{.trait = implied->second.trait,
                                 .args = implied->second.trait_args}});
+      const auto &trait = *implied->second.trait;
+      auto spelled = trait.name;
+      for (size_t i = 0; i < implied->second.trait_args.size(); ++i) {
+        spelled += (i == 0 ? "[" : ", ") +
+                   session_.types_.display(implied->second.trait_args[i]);
+      }
+      if (!implied->second.trait_args.empty()) {
+        spelled += "]";
+      }
+      arms.then_bounds.push_back(core::bound{.kind = core::bound::form::trait,
+                                             .subject = implied->first,
+                                             .trait = &trait,
+                                             .concept_decl = nullptr,
+                                             .args = implied->second.trait_args,
+                                             .members = {},
+                                             .spelled = std::move(spelled)});
     }
     ++function_.in_speculative_static_branch_;
     const auto if_type = check_body_nodes(decl.if_body, expected_tail);

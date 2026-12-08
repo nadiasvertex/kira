@@ -47,7 +47,8 @@ auto checked_program::facts() const -> program_facts {
       .classes = &out.classes,
       .static_globals = &out.static_global_defs,
       .static_global_owners = &out.static_global_owners,
-      .fmt_types = &out.fmt_types});
+      .fmt_types = &out.fmt_types,
+      .bounds = &out.bounds});
 }
 
 auto checked_program::core() const -> adapted_program & { return output_->core; }
@@ -360,6 +361,32 @@ public:
     return params;
   }
 
+  /// The bounds a template's parameters carry: its block's, then its own
+  /// (inline and `where`), as the checker recorded them.
+  [[nodiscard]] auto
+  declared_bounds(const ast::func_decl &decl,
+                  const std::vector<ast::type_param> *block_params) const
+      -> std::vector<bound> {
+    auto out = std::vector<bound>{};
+    const auto add = [&](const std::vector<ast::type_param> *list) {
+      if (list == nullptr) {
+        return;
+      }
+      const auto found = src_.declared_bounds.find(list);
+      if (found == src_.declared_bounds.end()) {
+        return;
+      }
+      for (auto b : found->second) {
+        src_.settle_in_place(b.subject);
+        src_.settle_in_place(b.args);
+        out.push_back(std::move(b));
+      }
+    };
+    add(block_params);
+    add(&decl.type_params);
+    return out;
+  }
+
   /// An implicit generic's parameters: its declared ones, then one for each
   /// leaf of its signature (`implicit_signature::open_params`).
   [[nodiscard]] auto implicit_params(
@@ -476,6 +503,10 @@ public:
       }
       (*function)->generated = planned.generated;
       (*function)->checked_per_instance = per_instance;
+      if (in_template) {
+        (*function)->bounds =
+            declared_bounds(*planned.decl, planned.block_params);
+      }
       built->functions.push_back(std::move(*function));
     }
     result_.modules.push_back(std::move(built));

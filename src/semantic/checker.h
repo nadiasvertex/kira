@@ -1643,6 +1643,24 @@ private:
       const std::vector<ast::type_param> &params,
       const std::vector<ast::where_constraint> *where_constraints) -> void;
 
+  /// The satisfaction terms `bound` states about `subject`, for the core
+  /// (`core::bound`). A term that names nothing this compiler knows is left
+  /// out, as `add_bound_facts` leaves it out.
+  auto core_bound_terms(type_id subject, const ast::type_expr &bound,
+                        const resolve_ctx &ctx) -> std::vector<core::bound>;
+  auto core_bound_term(type_id subject, const ast::named_type &named,
+                       const resolve_ctx &ctx) -> std::optional<core::bound>;
+
+  /// The bounds each declaration states about its type parameters, by its
+  /// parameter list (`record_declared_facts`); see `emit_source`.
+  std::unordered_map<const std::vector<ast::type_param> *,
+                     std::vector<core::bound>>
+      declared_bounds_;
+
+  /// The impl table and the trait and concept definitions of every module
+  /// registered so far, for the core verifier's bound rules.
+  auto build_bound_table() -> core::bound_table;
+
   // ------------------------------------------------------------------------
   //  Domains (ch. 19, Bounded Generics, rules 4 and 5)
   //
@@ -4257,6 +4275,10 @@ private:
     std::unordered_map<type_id, drop_plan> drop_plans;
     type_classes classes;
     fmt_runtime_types fmt_types;
+    /// The bound table for compile-time code, rebuilt when an impl is
+    /// added (`bound_table_impls` counts the impls it was built from).
+    core::bound_table bounds;
+    std::size_t bound_table_impls = static_cast<std::size_t>(-1);
     /// The reified statics read so far, settled.
     std::unordered_map<const ast::static_decl *, static_global_def>
         static_globals;

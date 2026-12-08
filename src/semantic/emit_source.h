@@ -177,6 +177,11 @@ struct emit_source {
   /// The builtin types a category bound limits each type parameter to
   /// (`checker::declared_domains_`), keyed by the parameter.
   const std::unordered_map<type_id, std::vector<type_id>> &type_domains;
+  /// The bounds a declaration states about its type parameters, one entry
+  /// per term, keyed by the parameter list (a function's, or an `impl` or
+  /// `extend` block's): `function::bounds`.
+  const std::unordered_map<const std::vector<ast::type_param> *,
+                           std::vector<core::bound>> &declared_bounds;
 
   /// Settles a type read from a record: leaves replaced by their solutions
   /// and refinements erased. Empty when the records are settled already.

@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "src/core/bounds.h"
 #include "src/parser/op_kinds.h"
 #include "src/parser/source_location.h"
 #include "src/parser/token.h"
@@ -441,11 +442,13 @@ struct generic_domain {
 };
 
 /// What one arm of a `static_if` may assume of the template's parameters:
-/// a narrower domain (`function::domains`) and the parameters it knows are
-/// `copy`.
+/// a narrower domain (`function::domains`), the parameters it knows are
+/// `copy`, and the bounds its condition establishes (`implements[T, Tr]()`
+/// gives the taken arm `T: Tr`).
 struct arm_facts {
   std::vector<generic_domain> domains;
   std::vector<type_id> copy_params;
+  std::vector<bound> bounds;
 };
 
 /// The arms of a template's `static if` that only an instance decides.
@@ -739,6 +742,11 @@ struct function {
   /// literal, a cast or a builtin operator typed `T` (rules E1 to E3). A
   /// `static_if` arm narrows it further (`static_if::narrowed`).
   std::vector<generic_domain> domains;
+  /// The bounds of `generic_params`, one per term: their inline bounds, the
+  /// `where` clause, and those of the enclosing generic block. What the body
+  /// may assume of them (rule B2), and what a call must meet (rule B1).
+  /// Empty for an ordinary function and for an instance.
+  std::vector<bound> bounds;
   std::vector<param> params;
   /// The type a caller sees: `generator[T]` for a `generator def`, the task
   /// type for an async function.
