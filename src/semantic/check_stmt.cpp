@@ -295,6 +295,14 @@ auto checker::check_compound_dispatch(const ast::assign_stmt &stmt,
                 "the result is not the target's type");
           return;
         }
+        // The template calls the trait's method through the bound; each
+        // instance's replay records its impl's method instead.
+        if (auto record = bound_method_call(target, *fact, trait_name,
+                                            stmt.target.get())) {
+          session_.compound_dispatches_[&stmt] = *std::move(record);
+          record_operand_lending(*stmt.target, target);
+          record_operand_lending(*stmt.value, target);
+        }
       }
       defer_to_instances(
           stmt, [this, &stmt, target, value](instance_subst &subst) -> void {

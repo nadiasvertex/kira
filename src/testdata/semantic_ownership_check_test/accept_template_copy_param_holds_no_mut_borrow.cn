@@ -1,0 +1,24 @@
+module ownership.template_copy_param_holds_no_mut_borrow
+
+# `*c += step` calls `add` through the bound. A `T` bounded by `copy` holds
+# no `&mut`, so the call cannot store a borrow of `c` in `step`, and `c` can
+# be read after it.
+type cell[T] = { value: T }
+
+impl[T] deref for cell[T]:
+    type target = T
+    def deref(self) -> &T:
+        return &self.value
+
+impl[T] deref_mut for cell[T]:
+    def deref_mut(mut self) -> &mut T:
+        return &mut self.value
+
+def bump[T](c: cell[T], step: T) -> T where T: add + copy:
+    var held = c
+    *held += step
+    let out = *held
+    return out
+
+def main() -> int32:
+    return bump(cell[int32] { value: 10 }, 32)

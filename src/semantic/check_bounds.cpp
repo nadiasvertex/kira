@@ -402,7 +402,8 @@ auto checker::value_is_copy(type_id id) -> bool {
 
 auto checker::value_is_copy(type_id id, std::unordered_set<type_id> &visiting)
     -> bool {
-  if (session_.types_.is_copy(id) || copy_type_params_.contains(id)) {
+  if (session_.types_.is_copy(id) || copy_type_params_.contains(id) ||
+      std::ranges::contains(scoped_copy_params_, id)) {
     return true;
   }
   const auto stripped = session_.types_.strip_refinement(id);
@@ -1809,9 +1810,7 @@ auto checker::name_generic_call(const ast::call_expr &call,
           function_.current_template_ != nullptr &&
           found != session_.resolved_callees_.end() &&
           found->second.decl == &decl) {
-        if (auto args = template_call_args(callee, param_subst{}, *solution)) {
-          found->second.template_args = std::move(*args);
-        }
+        record_template_call_args(call, callee, param_subst{}, *solution);
       }
       // Compile-time code runs this template body, not its instances, and
       // reads these parameters through what its own call bound them to.
@@ -1835,6 +1834,19 @@ auto checker::name_generic_call(const ast::call_expr &call,
     if (call.callee != nullptr) {
       record_expr_type(*call.callee,
                        session_.types_.fn_of(param_types, result));
+    }
+    // In the body of an implicit generic, a leaf that stays open is one of
+    // its implicit parameters, so the template's call is at the leaves
+    // (the emitter reads each through what it settled to). A leaf that
+    // settles names an instance, which replaces this record.
+    if (const auto found = session_.resolved_callees_.find(&call);
+        probing_decl_ != nullptr && found != session_.resolved_callees_.end() &&
+        found->second.decl == &decl && found->second.template_args.empty()) {
+      if (auto args = template_call_args(callee, param_subst{}, *solution,
+                                         /*allow_leaves=*/true)) {
+        found->second.template_args = std::move(*args);
+        probe_template_calls_.emplace_back(&call, probing_decl_);
+      }
     }
     // The bounds held vacuously against a leaf; they are checked again
     // against what it settles to.
@@ -2512,7 +2524,86 @@ auto checker::check_bound_arithmetic(const ast::binary_expr &binary,
                     trait_name, op_name, subject_name));
     return k_error_type;
   }
+  if (rigid_lhs) {
+    record_bound_operator(binary, subject, *fact, trait_name);
+  }
   return output;
+}
+
+/// Inside a template, an operator on a type parameter that a trait bound
+/// allows (`a + b` with `T: add`, `a == b` with `T: eq`, `a < b` with `T:
+/// ord`) is a call to the trait's method through the bound, as `x.add(y)`
+/// would be (`name_bound_call`): the template records it, so it builds and
+/// is ownership-checked once. Each instance names its own operator, the
+/// builtin one or an impl's method, and drops this record
+/// (`copy_template_records`).
+auto checker::record_bound_operator(const ast::binary_expr &binary,
+                                    type_id subject, const type_fact &fact,
+                                    std::string_view method_name) -> void {
+  if (binary.lhs == nullptr) {
+    return;
+  }
+  auto record = bound_method_call(subject, fact, method_name, binary.lhs.get());
+  if (!record.has_value()) {
+    return;
+  }
+  const auto *method = record->decl;
+  session_.operator_dispatches_[&binary] = *std::move(record);
+  record_binary_lendings(binary, subject);
+  if (method_name == "cmp") {
+    session_.ord_dispatch_result_types_[&binary] =
+        session_.types_.entry(trait_method_signatures_.at(method).signature)
+            .result;
+  }
+}
+
+/// The record of a call of the method `method_name` of `fact`'s trait on a
+/// value of the template parameter `subject`, through the bound (a
+/// `trait_method` callee in the template's core); none outside a template,
+/// or when the trait has no such method with a declared signature.
+auto checker::bound_method_call(type_id subject, const type_fact &fact,
+                                std::string_view method_name,
+                                const ast::expr *receiver)
+    -> std::optional<resolved_callee> {
+  if (function_.current_template_ == nullptr || fact.trait == nullptr ||
+      !mentions_template_param(subject)) {
+    return std::nullopt;
+  }
+  const ast::func_decl *method = nullptr;
+  for (const auto &item : fact.trait->items) {
+    if (item != nullptr && item->kind == ast::node_kind::func_decl &&
+        ast::cast<const ast::func_decl>(*item).name == method_name) {
+      method = &ast::cast<const ast::func_decl>(*item);
+      break;
+    }
+  }
+  if (method == nullptr) {
+    return std::nullopt;
+  }
+  const auto [home, file] = trait_home(*fact.trait);
+  if (!trait_method_signatures_.contains(method)) {
+    record_trait_method_signature_early(*fact.trait, *method, home, file);
+  }
+  if (!trait_method_signatures_.contains(method)) {
+    return std::nullopt;
+  }
+  auto trait_args = std::vector<type_id>{};
+  for (const auto arg : fact.args) {
+    const auto settled = settle(arg);
+    if (!is_settled_type(settled)) {
+      return std::nullopt;
+    }
+    trait_args.push_back(settled);
+  }
+  return resolved_callee{
+      .decl = method,
+      .owner_module = home != nullptr ? home->module_name : "",
+      .receiver = receiver,
+      .trait_name = fact.trait->name,
+      .template_args = {},
+      .bound = bound_call{.trait = fact.trait,
+                          .self_type = subject,
+                          .trait_args = std::move(trait_args)}};
 }
 
 } // namespace cinder::semantic::detail

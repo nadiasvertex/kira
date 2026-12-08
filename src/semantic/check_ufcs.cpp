@@ -465,6 +465,8 @@ auto checker::infer_method_call(const ast::call_expr &call,
           session_.type_param_reflections_[&call] =
               type_param_reflection{.type_name = bound_entry.name};
         } else {
+          session_.type_queries_.insert_or_assign(
+              &call, type_query{.method = "name", .subject = *bound});
           defer_to_instances(
               call,
               [this, &call, bound = *bound](instance_subst &subst) -> void {

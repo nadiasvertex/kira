@@ -51,7 +51,7 @@ def keep_if[T](x: T, pred: fn(T) -> bool) -> option[T]:
     return @none
 ```
 
-The fix is to lend the value (`pred: fn(&T) -> bool`) or to require `T: copy`.
+The fix is to lend the value (`pred: fn(&T) -> bool`) or to require `T: copy`. Inside `static if implements[T, copy]():` the taken branch may copy a `T`; the other branch is checked without that fact ([Generics](19-generics-and-inference.md), *Bounded Generics*).
 
 An array fill `[v; n]` puts the same value in every element, so `v` must be `copy`.
 

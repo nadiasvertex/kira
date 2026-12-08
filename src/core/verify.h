@@ -121,7 +121,9 @@
 ///
 /// Expressions
 ///   E1  A literal's type fits its token: an integer or float type for a
-///       number, `bool`, `str`, `char`, or `unit`.
+///       number, `bool`, `str`, `char`, or `unit`. A type parameter with a
+///       domain (`function::domains`) fits when every member does; E2 and E3
+///       read such a parameter the same way.
 ///   E2  A `primitive` has one operator. Its operands are builtin scalars or
 ///       raw pointers, never a struct, sum, tuple, array, `str` or view.
 ///       Arithmetic and bitwise operators take two operands of the result
@@ -141,7 +143,11 @@
 ///       result, and nowhere else.
 ///   E6  An `if` condition is `bool`. With an `else`, each branch that does
 ///       not diverge has the `if`'s type. Without one, the `if` and its branch
-///       are `unit`.
+///       are `unit`. A `static_if` (an `if` with `static_if` set) has no
+///       condition and appears only in a function with `generic_params`; each
+///       arm is checked with the domains and `copy` parameters its facts give
+///       (E1 to E3, A1, E8, E10), and narrows only parameters the function
+///       lists.
 ///   E7  Each `match` test has the type of the part it tests, starting from
 ///       the subject's type. A `range` test has at least one bound. An arm has at least one alternative. Every
 ///       alternative of an arm binds the same symbols, with the same type,
@@ -165,6 +171,8 @@
 ///       expression. The arguments' types are not checked against the operation
 ///       (the host checks them when it runs); phase 10 of the plan gives
 ///       compile-time values a typed form.
+///   E13 A `value_param` names a value parameter the enclosing function lists
+///       in `generic_params`, and has a builtin integer type or `bool`.
 ///
 /// Statements
 ///   S1  A `let`'s value, when present, has the `let`'s type.

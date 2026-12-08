@@ -1662,6 +1662,103 @@ auto test_existential_return_read_through_is_checked() -> void {
                     "`return` to be recorded and checked as a move");
 }
 
+// ==========================================================================
+//  Templates are checked once (adapter-removal stage S7): each construct a
+//  template builds through reports its ownership error at the template,
+//  once, although the program has two instances that are `copy`.
+// ==========================================================================
+
+auto occurrences(std::string_view text, std::string_view needle)
+    -> std::size_t {
+  auto count = std::size_t{0};
+  for (auto at = text.find(needle); at != std::string_view::npos;
+       at = text.find(needle, at + needle.size())) {
+    ++count;
+  }
+  return count;
+}
+
+auto expect_once_at_template(std::string_view file, std::string_view needle,
+                             std::string_view what) -> void {
+  const auto analyzed = analyze_test_data_file(file);
+  expect_diagnostic(analyzed, needle,
+                    std::format("expected {} to be rejected at the template",
+                                what));
+  expect(analyzed.error_count == 1 && occurrences(analyzed.diagnostics,
+                                                  needle) == 1,
+         std::format("expected {} to be reported once:\n{}", what,
+                     analyzed.diagnostics));
+}
+
+auto test_template_bound_operator_moves_operand() -> void {
+  expect_once_at_template("reject_template_bound_operator_moves_operand.cn",
+                          "cannot move `x` while it is borrowed",
+                          "`x + x` with `T: add` moving `x`");
+  // The help names the missing `copy` bound, not a local, which would move
+  // `x` just the same.
+  const auto analyzed = analyze_test_data_file(
+      "reject_template_bound_operator_moves_operand.cn");
+  expect_diagnostic(analyzed, "add `copy` to the bounds of `T`",
+                    "expected the help to name the missing `copy` bound");
+}
+
+auto test_template_compound_assign_moves_value() -> void {
+  expect_once_at_template("reject_template_compound_assign_moves_value.cn",
+                          "use of moved value `y`",
+                          "`a += y` with `T: add` moving `y` twice");
+}
+
+auto test_template_guard_deref_moves_value() -> void {
+  expect_once_at_template("reject_template_guard_deref_moves_value.cn",
+                          "use of moved value `v`",
+                          "`*guard = v` moving `v` twice");
+}
+
+auto test_template_interpolation_while_mut_borrowed() -> void {
+  expect_once_at_template(
+      "reject_template_interpolation_while_mut_borrowed.cn",
+      "cannot borrow `y`",
+      "`\"{y}\"` with `T: show` lending `y` while `&mut y` is live");
+}
+
+auto test_template_static_if_copy_narrowing() -> void {
+  expect_once_at_template("reject_template_static_if_copy_narrowing.cn",
+                          "use of moved value `x`",
+                          "the `else` arm of `static if implements[T, "
+                          "copy]()` reading `x` after a move");
+  const auto accepted =
+      analyze_test_data_file("accept_template_static_if_copy_narrowing.cn");
+  expect(accepted.error_count == 0,
+         "expected `static if implements[T, copy]()` to let its arm read "
+         "`x` twice:\n" +
+             accepted.diagnostics);
+}
+
+// A `T` bounded by `copy` holds no `&mut`, so a call through a bound that
+// takes one cannot store a borrow in it (`*held += step` through `deref_mut`).
+auto test_template_copy_param_holds_no_mut_borrow() -> void {
+  const auto accepted = analyze_test_data_file(
+      "accept_template_copy_param_holds_no_mut_borrow.cn");
+  expect(accepted.error_count == 0,
+         "expected a `copy` type parameter to hold no borrow after `*held += "
+         "step`:\n" +
+             accepted.diagnostics);
+}
+
+// Chapter 4 checks an implicit generic per instance: its template builds,
+// but only its instances are reported (`function::checked_per_instance`).
+auto test_implicit_generic_checked_per_instance() -> void {
+  const auto accepted = analyze_test_data_file(
+      "accept_implicit_generic_checked_per_instance.cn");
+  expect(accepted.error_count == 0,
+         "expected an implicit generic to be checked per instance, not as "
+         "its template:\n" +
+             accepted.diagnostics);
+  expect_once_at_template("reject_implicit_generic_instance_moves_twice.cn",
+                          "use of moved value `x`",
+                          "the `list[int32]` instance of `dup` moving `x`");
+}
+
 auto main() -> int {
   try {
     test_stored_borrow_is_accepted();
@@ -1714,6 +1811,13 @@ auto main() -> int {
     test_parameter_changes_are_accepted();
     test_pattern_binding_writes_are_rejected();
     test_existential_return_read_through_is_checked();
+    test_template_bound_operator_moves_operand();
+    test_template_compound_assign_moves_value();
+    test_template_guard_deref_moves_value();
+    test_template_interpolation_while_mut_borrowed();
+    test_template_static_if_copy_narrowing();
+    test_implicit_generic_checked_per_instance();
+  test_template_copy_param_holds_no_mut_borrow();
     test_pattern_binding_changes_are_accepted();
     test_two_phase_receiver_with_nested_mut_is_rejected();
     test_mut_view_across_mutation_is_rejected();

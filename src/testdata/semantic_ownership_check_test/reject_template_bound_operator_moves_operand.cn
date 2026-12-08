@@ -1,0 +1,11 @@
+module ownership.template_bound_operator_moves_operand
+
+# `x + x` through the bound `T: add` lends `x` to `add` as `self` and moves
+# it as the other operand. The template is checked once, for every `T` the
+# bound allows, so the move is rejected at the template, once, although
+# the program only calls it at `int32`, which is `copy`.
+def twice[T](x: T) -> T where T: add:
+    return x + x
+
+def main() -> int32:
+    return twice(1) + twice(2)

@@ -117,6 +117,9 @@ auto core_lowerer::expr(const core::expr &source)
       return await_value(static_cast<const core::await_expr &>(source));
     case k::host_call:
       return host_call(static_cast<const core::host_call &>(source));
+    case k::value_param:
+      // Only a template holds one, and lowering builds instances.
+      return refuse("value_param outside a template", source.span);
     case k::lambda:
       return lambda(static_cast<const core::lambda &>(source));
     case k::function_ref: {
@@ -694,6 +697,10 @@ auto core_lowerer::aggregate(const core::aggregate_init &source)
     return ptr<hir_expr>(
         hir::make<hir_tuple>(source.span, type, std::move(elements)));
   case core::node_kind::array_init: {
+    if (source.count != nullptr) {
+      return refuse("an array counted by a value parameter outside a template",
+                    source.span);
+    }
     if (!source.repeat.has_value()) {
       return ptr<hir_expr>(hir::make<hir_array_init>(
           source.span, type, std::move(elements), nullptr, nullptr));

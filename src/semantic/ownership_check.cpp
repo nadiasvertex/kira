@@ -1280,10 +1280,27 @@ private:
     d.with_note("a borrow made for a call lasts until that call returns, so "
                 "the value cannot be moved, replaced, or — while the borrow "
                 "is `&mut` — even read in the call's other arguments");
-    d.with_help(std::format(
-        "compute this argument into a local before the call, so it no "
-        "longer overlaps the borrow of `{}`",
-        root));
+    // A value of a type parameter moves unless a bound says it is `copy`,
+    // so `x + x` with only `T: add` lends `x` and moves it at once.
+    const auto type = cfg_.locals[a.local].type;
+    if (a.kind == access_kind::move && !a.projected &&
+        types_.entry(type).kind == type_kind::type_param_kind) {
+      d.with_note(std::format(
+          "`{0}` is a `{1}`, and a type parameter's values move unless it is "
+          "bounded by `copy`: `{1}` could be a type that owns something, such "
+          "as a `list`",
+          root, types_.display(type)));
+      d.with_help(std::format(
+          "add `copy` to the bounds of `{0}` (`where {0}: copy`) if every "
+          "`{0}` this is used with is a scalar or another `copy` type, or "
+          "bound it by `clone` and pass `{1}.clone()`",
+          types_.display(type), root));
+    } else {
+      d.with_help(std::format(
+          "compute this argument into a local before the call, so it no "
+          "longer overlaps the borrow of `{}`",
+          root));
+    }
     diag_.emit(d);
   }
 

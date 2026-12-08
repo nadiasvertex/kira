@@ -66,6 +66,7 @@ enum class node_kind : std::uint8_t {
   match_expr,
   await_expr,
   host_call, ///< An operation only the compiler performs (compile-time code).
+  value_param, ///< A template's value parameter (`n` of `[n: usize]`), read.
   // statements
   let,
   assign,     ///< Write a value into a place.
@@ -346,6 +347,10 @@ struct aggregate_init : expr {
   std::vector<std::size_t> field_indices; ///< `struct_init` only.
   /// `array_init` only: `[value; count]`.
   std::optional<std::uint64_t> repeat;
+  /// `array_init` only: `[value; n]` in a template whose array length is
+  /// its value parameter `n`. The length read (a `value_param`); `repeat`
+  /// is then empty and `elements` holds the one value.
+  ptr<expr> count;
   aggregate_init(node_kind k, source_span s, type_id t) : expr(k, s, t) {}
 };
 
@@ -427,6 +432,28 @@ struct lambda : expr {
   lambda(source_span s, type_id t) : expr(node_kind::lambda, s, t) {}
 };
 
+/// A generic parameter and the builtin types it ranges over
+/// (`function::domains`). Sorted members; an empty list is code no
+/// instance reaches.
+struct generic_domain {
+  type_id param = k_unknown_type;
+  std::vector<type_id> members;
+};
+
+/// What one arm of a `static_if` may assume of the template's parameters:
+/// a narrower domain (`function::domains`) and the parameters it knows are
+/// `copy`.
+struct arm_facts {
+  std::vector<generic_domain> domains;
+  std::vector<type_id> copy_params;
+};
+
+/// The arms of a template's `static if` that only an instance decides.
+struct static_arms {
+  arm_facts then_facts;
+  arm_facts else_facts;
+};
+
 struct if_expr : expr {
   ptr<expr> condition;
   ptr<block> then_branch;
@@ -434,6 +461,12 @@ struct if_expr : expr {
   /// A block's tail `if` statement: its value is the block's, but its
   /// branches are statement lists like any statement's, not value branches.
   bool tail_statement = false;
+  /// Set for a `static_if`: a template's `static if` whose condition only an
+  /// instance decides. It has no `condition`; each instance holds only the
+  /// arm it takes. The template holds both, each under the facts its
+  /// condition gives it, and the ownership check treats them as a two-way
+  /// branch. Lowering never meets one, as it builds only instances.
+  std::optional<static_arms> static_if;
   if_expr(source_span s, type_id t) : expr(node_kind::if_expr, s, t) {}
 };
 
@@ -598,6 +631,17 @@ struct host_call : expr {
   host_call(source_span s, type_id t) : expr(node_kind::host_call, s, t) {}
 };
 
+/// Reads a value parameter of the template being built (`n` in
+/// `def cap[n: usize]() -> usize: return n`). `param` is the parameter, one
+/// of the function's `generic_params`; `type` is its value type. Only a
+/// template holds one: an instance reads the constant its argument fixed,
+/// as a literal.
+struct value_param : expr {
+  type_id param = k_unknown_type;
+  std::string name;
+  value_param(source_span s, type_id t) : expr(node_kind::value_param, s, t) {}
+};
+
 // ==========================================================================
 //  Statements
 // ==========================================================================
@@ -689,6 +733,12 @@ struct function {
   /// The type and value parameters still open in this body. Empty for an
   /// ordinary function and for an instance.
   std::vector<type_id> generic_params;
+  /// The generic parameters that a category bound (`T: integer`) limits to
+  /// a finite set of builtin types, with that set. What the body may do with
+  /// such a `T` beyond its trait bounds is what every member allows: a
+  /// literal, a cast or a builtin operator typed `T` (rules E1 to E3). A
+  /// `static_if` arm narrows it further (`static_if::narrowed`).
+  std::vector<generic_domain> domains;
   std::vector<param> params;
   /// The type a caller sees: `generator[T]` for a `generator def`, the task
   /// type for an async function.
@@ -712,6 +762,11 @@ struct function {
   /// An instance: the generic declaration it was made from, whether or not
   /// that template was built (`instance_of`).
   const ast::func_decl *template_decl = nullptr;
+  /// An implicit generic's template (`def dup(x): (x, x)`). Chapter 4 checks
+  /// an implicit generic once per argument type, never on its own, so the
+  /// ownership check reports on its instances and not on this body; the
+  /// body still gives the summary a call to the template reads.
+  bool checked_per_instance = false;
   /// The function runs only on the compile-time VM: a module-level `static
   /// def` (not a static method), the function made of a compile-time
   /// expression, or one adapted on demand for compile-time code. Only such a

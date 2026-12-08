@@ -49,7 +49,10 @@ auto checker::reflect_type_call(const ast::call_expr &call,
     -> type_id {
   const auto result = type_reflection_type(method);
   if (mentions_template_param(reflected)) {
-    // Each instance knows its type; the template is never lowered.
+    // Each instance knows its type and folds the query; the template's core
+    // reads it as an intrinsic over the parameter.
+    session_.type_queries_.insert_or_assign(
+        &call, type_query{.method = std::string(method), .subject = reflected});
     defer_to_instances(call,
                        [this, &call, method = std::string(method),
                         reflected](instance_subst &subst) -> void {

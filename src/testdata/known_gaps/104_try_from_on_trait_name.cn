@@ -1,0 +1,9 @@
+# todo: 104
+# tier: both
+# currently-error: no concrete checked type is available for this node
+# want: an error at `index[4].try_from` saying `index` is a trait with no `try_from`, not a feature gap.
+module known_gaps.try_from_on_trait_name
+
+def main() -> int32:
+    let r = index[4].try_from(2)
+    return 0

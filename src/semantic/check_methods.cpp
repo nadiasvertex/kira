@@ -1782,6 +1782,11 @@ auto checker::deref_operator_target(const ast::expr &operand, type_id handle,
     session_.places_[&operand].base.deref = {std::move(*step)};
   } else {
     session_.template_deref_counts_[&operand] = 1;
+    // The template calls its own `deref` at the handle's arguments when
+    // they are known (`mutex_guard[T]`); each instance names its own.
+    if (step->callee.decl != nullptr) {
+      session_.places_[&operand].base.deref = {*step};
+    }
   }
   const auto &result_entry = session_.types_.entry(result);
   return result_entry.kind == type_kind::ref_kind ? result_entry.result

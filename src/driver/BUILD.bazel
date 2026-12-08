@@ -45,6 +45,7 @@ cc_library(
       "//src/comptime_vm",
       "//src/core",
       "//src/core:ownership",
+      "//src/core:print",
       "//src/core:verify",
       "//src/hir:hir",
       "//src/hir:lower_core",

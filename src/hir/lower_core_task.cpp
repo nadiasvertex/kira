@@ -124,6 +124,7 @@ auto may_suspend(const core::node &node) -> bool {
   case k::lambda:
     return false;
   case k::literal:
+  case k::value_param:
   case k::function_ref:
   case k::yield_stmt:
     return false;

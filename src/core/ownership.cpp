@@ -315,6 +315,8 @@ private:
   };
 
   program_facts facts_;
+  /// The parameters the enclosing `static_if` arms know are `copy`.
+  std::vector<type_id> arm_copy_params_;
   std::vector<function_cfg> &out_;
   const graph_builder *outer_;
   graph_context &context_;
@@ -564,8 +566,14 @@ private:
   }
 
   /// A value of `type` may hold a `&mut` or `mut` view, so a callee given
-  /// it may store a borrow where it points.
+  /// it may store a borrow where it points. A `copy` value holds neither
+  /// (ch. 14), so neither does a type parameter bounded by `copy`, or one
+  /// a `static if` arm narrowed to `copy`.
   [[nodiscard]] auto mut_bears(type_id type) const -> bool {
+    if (known(type) && (facts_.is_copy(type) ||
+                        std::ranges::contains(arm_copy_params_, type))) {
+      return false;
+    }
     return bears_as(type, bearing::mut);
   }
 
@@ -703,7 +711,8 @@ private:
   }
 
   [[nodiscard]] auto movable(type_id type) const -> bool {
-    return known(type) && !facts_.is_copy(type);
+    return known(type) && !facts_.is_copy(type) &&
+           !std::ranges::contains(arm_copy_params_, type);
   }
 
   [[nodiscard]] auto droppable(type_id type) const -> bool {
@@ -1833,8 +1842,9 @@ private:
       const auto &agg = static_cast<const aggregate_init &>(e);
       const auto temp = new_temp(local_role::call_temp);
       for (const auto &element : agg.elements) {
-        if (agg.repeat.has_value() && movable(element->type) &&
-            *agg.repeat != 1) {
+        if (((agg.repeat.has_value() && *agg.repeat != 1) ||
+             agg.count != nullptr) &&
+            movable(element->type)) {
           emit(invalid_move_event{
               .span = element->span,
               .reason = move_block::fill,
@@ -2186,6 +2196,9 @@ private:
         // A function with no summary was not built. Were it generic, each
         // instance the program runs would be built and stand for it, so it
         // has none, and its type parameters are as its signature says.
+        if (context_.signature_summaries != nullptr) {
+          context_.signature_summaries->insert(decl);
+        }
         return signature_summary(shapes->first, shapes->second, coroutine,
                                  /*rigid=*/true, /*rigid_places=*/true);
       }
@@ -2758,12 +2771,27 @@ private:
     const auto then = new_block();
     const auto otherwise = new_block();
     fork(then, otherwise);
+    // A `static_if` arm reads `copy` from its facts: a value of a parameter
+    // it knows is `copy` is not moved.
+    const auto under = [&](const arm_facts *facts, const block &arm) -> value {
+      const auto saved = arm_copy_params_.size();
+      if (facts != nullptr) {
+        arm_copy_params_.insert(arm_copy_params_.end(), facts->copy_params.begin(),
+                                facts->copy_params.end());
+      }
+      auto result = eval_branch(arm);
+      arm_copy_params_.resize(saved);
+      return result;
+    };
+    const auto *arms = e.static_if.has_value() ? &*e.static_if : nullptr;
     current_ = then;
-    flow(join, eval_branch(*e.then_branch), /*replace=*/true);
+    flow(join, under(arms != nullptr ? &arms->then_facts : nullptr, *e.then_branch),
+         /*replace=*/true);
     goto_block(end);
     current_ = otherwise;
     if (e.else_branch != nullptr) {
-      flow(join, eval_branch(*e.else_branch), /*replace=*/true);
+      flow(join, under(arms != nullptr ? &arms->else_facts : nullptr, *e.else_branch),
+           /*replace=*/true);
     }
     goto_block(end);
     current_ = end;
@@ -3517,6 +3545,8 @@ public:
 
   summary_table table;
   std::vector<unit_outcome> outcomes;
+  /// The callees met only by their signature (`graph_context`).
+  std::set<const ast::func_decl *> signature_summaries;
 
 private:
   [[nodiscard]] auto bottom(const unit &u) const -> function_summary {
@@ -3543,7 +3573,8 @@ private:
     const auto &u = units_[at];
     auto context = graph_context{
         .summaries = &table, .consulted = {}, .lambdas = {},
-        .ensure = [this](const ast::func_decl *decl) { ensure(decl); }};
+        .ensure = [this](const ast::func_decl *decl) { ensure(decl); },
+        .signature_summaries = &signature_summaries};
     const auto graphs = ownership_graphs(*u.fn, facts_, &context);
     active_[at] = false;
     for (const auto *callee : context.consulted) {
@@ -3741,7 +3772,8 @@ auto check_ownership(adapted_program &program,
                      std::vector<bool> &file_has_errors,
                      unsigned skip_from_fileid) -> summary_table {
   // Each declaration is checked once: as its template when it has one. An
-  // instance has the template's body with its parameters substituted.
+  // instance has the template's body with its parameters substituted. An
+  // implicit generic is the exception (`function::checked_per_instance`).
   auto units = std::vector<unit>{};
   // The `static def`s are checked with the run-time functions: a `str` one
   // returns must not borrow what its body drops, wherever the body runs.
@@ -3759,10 +3791,19 @@ auto check_ownership(adapted_program &program,
         !(static_cast<std::size_t>(file) < file_has_errors.size() &&
           file_has_errors[static_cast<std::size_t>(file)]);
     for (const auto &held : module->functions) {
-      if (held->instance_of != nullptr || held->body == nullptr) {
+      if (held->body == nullptr) {
         continue;
       }
-      units.push_back(unit{.fn = held.get(), .file = file, .report = report});
+      // An implicit generic is checked per instance (chapter 4): its
+      // template is inferred, for the calls that name it, but not reported,
+      // and each instance is checked on its own.
+      if (held->instance_of != nullptr &&
+          !held->instance_of->checked_per_instance) {
+        continue;
+      }
+      units.push_back(unit{.fn = held.get(),
+                           .file = file,
+                           .report = report && !held->checked_per_instance});
     }
   }
   auto inference = summary_inference(units, facts);
@@ -3792,6 +3833,11 @@ auto check_ownership(adapted_program &program,
   }
   auto &table = inference.table;
   auto &outcomes = inference.outcomes;
+  program.signature_summaries.clear();
+  for (const auto *decl : inference.signature_summaries) {
+    program.signature_summaries.push_back(decl->name);
+  }
+  std::ranges::sort(program.signature_summaries);
   auto seen = std::set<std::tuple<file_id_type, std::string, std::uint32_t>>{};
   for (std::size_t i = 0; i < units.size(); ++i) {
     const auto &u = units[i];

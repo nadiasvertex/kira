@@ -386,6 +386,40 @@ auto op_size_of(const call_shape &c) -> verdict {
   return c.result_is(c.types.usize_type());
 }
 
+/// `type_name[T]()` and the other reflection queries on a template's type
+/// parameter (`T.name()`, `T.kind()`, `T.fields()`, ...): each instance
+/// folds its own to a constant, so only a template holds one. `type_name`
+/// gives `str`; the others give the reflection type the checker named, which
+/// the instance's constant has.
+auto op_type_query(const call_shape &c) -> verdict {
+  if (auto e = c.arity(0)) {
+    return e;
+  }
+  if (auto e = c.generic_count(1)) {
+    return e;
+  }
+  if (c.name == "type_name" && !c.types.is_str(c.result)) {
+    return c.message(std::format("the result is `{}`, expected `str`", c.show(c.result)));
+  }
+  return std::nullopt;
+}
+
+/// `format_any(&T) -> string`: a template's rendering of a parameter's
+/// value that each instance renders with its own `std.fmt` helper.
+auto op_format_any(const call_shape &c) -> verdict {
+  if (auto e = c.arity(1)) {
+    return e;
+  }
+  if (c.entry(c.params[0]).kind != type_kind::ref_kind || c.entry(c.params[0]).is_mut) {
+    return c.message(std::format("operand 0 is `{}`, expected a shared reference",
+                                 c.show(c.params[0])));
+  }
+  if (!c.types.is_owned_string(c.result)) {
+    return c.message(std::format("the result is `{}`, expected `string`", c.show(c.result)));
+  }
+  return std::nullopt;
+}
+
 auto op_needs_drop(const call_shape &c) -> verdict {
   if (auto e = c.arity(0)) {
     return e;
@@ -674,6 +708,13 @@ constexpr auto k_operations = std::to_array<operation>({
     {"size_of", op_size_of},
     {"align_of", op_size_of},
     {"needs_drop", op_needs_drop},
+    {"format_any", op_format_any},
+    {"type_name", op_type_query},
+    {"type_kind", op_type_query},
+    {"type_fields", op_type_query},
+    {"type_field_count", op_type_query},
+    {"type_variants", op_type_query},
+    {"type_variant_count", op_type_query},
     {"rt_str_concat", op_rt_str_concat},
     {"str_decode_scalar", op_str_decode_scalar},
     {"str_scalar_width", op_str_scalar_width},

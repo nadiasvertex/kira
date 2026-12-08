@@ -38,6 +38,10 @@ struct graph_context {
   /// Called with a callee before its summary is read, so the fixed point
   /// can infer callees before their callers.
   std::function<void(const ast::func_decl *)> ensure;
+  /// Where to add each callee whose calls use the summary its signature
+  /// allows because it was not built (a template the emitter could not
+  /// build, say); null to not record them.
+  std::set<const ast::func_decl *> *signature_summaries = nullptr;
 };
 
 /// The graphs of `fn`: its body first, then one per lambda or task body

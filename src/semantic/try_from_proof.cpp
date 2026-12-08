@@ -1,6 +1,7 @@
 #include "src/semantic/try_from_proof.h"
 
 #include "src/parser/ast_traversal.h"
+#include "src/semantic/linear_poly.h"
 #include <utility>
 
 namespace cinder::semantic::detail {
@@ -44,9 +45,40 @@ auto refinement_constants(const type_table &types, const type_entry &entry)
 ///
 /// Takes the owning pointer, not a reference, because replacing `n` with
 /// `8` swaps one node for another rather than editing it in place.
+auto refinement_template_params(
+    const type_table &types, const type_entry &entry,
+    std::unordered_map<std::string, int64_t> &constants)
+    -> std::optional<std::unordered_map<std::string, std::string>> {
+  auto renames = std::unordered_map<std::string, std::string>{};
+  if (entry.decl == nullptr) {
+    return renames;
+  }
+  for (size_t i = 0; i < entry.decl->type_params.size(); ++i) {
+    const auto &param = entry.decl->type_params[i];
+    if (!param.is_value_param || i >= entry.args.size()) {
+      continue;
+    }
+    const auto &slot = types.entry(entry.args[i]);
+    if (slot.kind == type_kind::const_value_kind) {
+      constants.emplace(param.name, slot.value.constant);
+      continue;
+    }
+    if (slot.kind != type_kind::symbolic_value_kind ||
+        slot.value.constant != 0 || slot.value.terms.size() != 1 ||
+        slot.value.terms.front().coeff != 1 ||
+        !poly_var_identity(slot.value.terms.front().var).has_value()) {
+      return std::nullopt;
+    }
+    renames.emplace(param.name,
+                    poly_var_spelling(slot.value.terms.front().var));
+  }
+  return renames;
+}
+
 auto specialize_predicate(
     ast::ptr<ast::expr> &slot, const std::string &value_binding,
-    const std::unordered_map<std::string, int64_t> &parameters) -> void {
+    const std::unordered_map<std::string, int64_t> &parameters,
+    const std::unordered_map<std::string, std::string> &renames) -> void {
   if (slot == nullptr) {
     return;
   }
@@ -63,23 +95,26 @@ auto specialize_predicate(
       literal->lit_kind = token_kind::int_lit;
       literal->value = std::to_string(it->second);
       slot = std::move(literal);
+    } else if (const auto renamed = renames.find(ident.name);
+               renamed != renames.end()) {
+      ident.name = renamed->second;
     }
     return;
   }
   case ast::node_kind::binary_expr: {
     auto &binary = ast::cast<ast::binary_expr>(*slot);
-    specialize_predicate(binary.lhs, value_binding, parameters);
-    specialize_predicate(binary.rhs, value_binding, parameters);
+    specialize_predicate(binary.lhs, value_binding, parameters, renames);
+    specialize_predicate(binary.rhs, value_binding, parameters, renames);
     return;
   }
   case ast::node_kind::unary_expr: {
     auto &unary = ast::cast<ast::unary_expr>(*slot);
-    specialize_predicate(unary.operand, value_binding, parameters);
+    specialize_predicate(unary.operand, value_binding, parameters, renames);
     return;
   }
   case ast::node_kind::field_expr: {
     auto &field = ast::cast<ast::field_expr>(*slot);
-    specialize_predicate(field.object, value_binding, parameters);
+    specialize_predicate(field.object, value_binding, parameters, renames);
     return;
   }
   case ast::node_kind::module_path_expr: {
@@ -92,15 +127,15 @@ auto specialize_predicate(
   }
   case ast::node_kind::index_expr: {
     auto &index = ast::cast<ast::index_expr>(*slot);
-    specialize_predicate(index.object, value_binding, parameters);
-    specialize_predicate(index.index, value_binding, parameters);
+    specialize_predicate(index.object, value_binding, parameters, renames);
+    specialize_predicate(index.index, value_binding, parameters, renames);
     return;
   }
   case ast::node_kind::call_expr: {
     auto &call = ast::cast<ast::call_expr>(*slot);
-    specialize_predicate(call.callee, value_binding, parameters);
+    specialize_predicate(call.callee, value_binding, parameters, renames);
     for (auto &arg : call.args) {
-      specialize_predicate(arg.value, value_binding, parameters);
+      specialize_predicate(arg.value, value_binding, parameters, renames);
     }
     return;
   }

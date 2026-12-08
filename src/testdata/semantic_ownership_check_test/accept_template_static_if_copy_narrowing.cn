@@ -1,0 +1,22 @@
+module ownership.template_static_if_copy_narrowing_accepted
+
+# `static if implements[T, copy]()` narrows `T` to `copy` inside its arm,
+# so the arm reads `x` twice; the `else` arm moves it once.
+def both[T](x: T, y: T) -> (T, T):
+    static if implements[T, copy]():
+        return (x, x)
+    else:
+        return (x, y)
+
+# The ownership check reads the arm's `copy` fact too: a fill `[x; 3]`
+# duplicates `x`, which only a `copy` value allows.
+def filled[T](x: T) -> int32:
+    static if implements[T, copy]():
+        let a: array[T, 3] = [x; 3]
+        return 3
+    else:
+        return 0
+
+def main() -> int32:
+    let p = both(1, 2)
+    return p.0 + p.1 + filled(1) + filled("s".to_string())

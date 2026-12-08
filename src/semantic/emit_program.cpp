@@ -360,6 +360,21 @@ public:
     return params;
   }
 
+  /// An implicit generic's parameters: its declared ones, then one for each
+  /// leaf of its signature (`implicit_signature::open_params`).
+  [[nodiscard]] auto implicit_params(
+      const ast::func_decl &decl,
+      const std::vector<ast::type_param> *block_params) -> std::vector<type_id> {
+    auto params = declared_params(decl, block_params);
+    if (const auto found = src_.implicit_signatures.find(&decl);
+        found != src_.implicit_signatures.end()) {
+      for (const auto &[leaf, param] : found->second.open_params) {
+        params.push_back(param);
+      }
+    }
+    return params;
+  }
+
   /// Records each planned template's parameters, so every body built later
   /// knows a call to a template when it meets one.
   auto register_templates(const module_plan &plan) -> void {
@@ -372,7 +387,9 @@ public:
             planned.decl, declared_params(*planned.decl, planned.block_params));
         break;
       case template_kind::implicit:
-        templates_.insert_or_assign(planned.decl, std::vector<type_id>{});
+        templates_.insert_or_assign(planned.decl,
+                                    implicit_params(*planned.decl,
+                                                    planned.block_params));
         break;
       }
     }
@@ -438,20 +455,11 @@ public:
     }
     for (const auto &planned : plan.functions) {
       const auto in_template = planned.generic != template_kind::none;
-      if (planned.generic == template_kind::implicit) {
-        result_.gaps.push_back(gap{
-            .module = built->name,
-            .function = planned.name,
-            .file_id = plan.file_id,
-            .span = planned.decl->span,
-            .construct = "implicit generic template",
-            .detail = "its unannotated parameters are inference variables "
-                      "(rule T1), and no type parameter stands for them",
-            .in_template = true,
-            .item = gap::item_kind::function});
-        continue;
-      }
+      // Chapter 4 checks an implicit generic per instance, so its template
+      // is built for its callers but its instances are what is checked.
+      const auto per_instance = planned.generic == template_kind::implicit;
       if (auto cached = take_cached(*planned.decl); cached != nullptr) {
+        cached->checked_per_instance = per_instance;
         built->functions.push_back(std::move(cached));
         continue;
       }
@@ -467,6 +475,7 @@ public:
         continue;
       }
       (*function)->generated = planned.generated;
+      (*function)->checked_per_instance = per_instance;
       built->functions.push_back(std::move(*function));
     }
     result_.modules.push_back(std::move(built));

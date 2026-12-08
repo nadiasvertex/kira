@@ -1,0 +1,23 @@
+module ownership.template_guard_deref_moves_value
+
+# `*cell = v` writes through the handle's `deref_mut` and moves `v`, so the
+# second write uses a moved value. Reported once, at the template.
+type cell[T] = { value: T }
+
+impl[T] deref for cell[T]:
+    type target = T
+    def deref(self) -> &T:
+        return &self.value
+
+impl[T] deref_mut for cell[T]:
+    def deref_mut(mut self) -> &mut T:
+        return &mut self.value
+
+def store_twice[T](c: cell[T], v: T) -> unit:
+    *c = v
+    *c = v
+
+def main() -> int32:
+    store_twice(cell[int32] { value: 1 }, 2)
+    store_twice(cell[bool] { value: true }, false)
+    return 0

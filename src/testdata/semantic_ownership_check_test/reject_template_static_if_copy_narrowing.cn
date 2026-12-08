@@ -1,0 +1,17 @@
+module ownership.template_static_if_copy_narrowing
+
+# `static if implements[T, copy]()` narrows `T` to `copy` inside its arm, so
+# the arm may read `x` twice. The `else` arm is checked too, without the
+# narrowing, and its second read of `x` is a use of a moved value. Reported
+# once, at the template.
+def both[T](x: T) -> (T, T):
+    static if implements[T, copy]():
+        return (x, x)
+    else:
+        let a = x
+        return (a, x)
+
+def main() -> int32:
+    let p = both(1)
+    let q = both(2)
+    return p.0 + q.1

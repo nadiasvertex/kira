@@ -926,7 +926,49 @@ auto checker::classify_probe(
       found != open_returns_.end()) {
     signature.result = leaf_ctxt_.zonk(found->second);
   }
+  // A type parameter for each leaf, named after the parameter it is the
+  // type of where there is one.
+  const auto leaf_name = [&](type_id leaf) -> std::string {
+    for (std::size_t i = 0; i < signature.params.size(); ++i) {
+      const auto *binding =
+          i < probe.decl->params.size()
+              ? ast::as<const ast::binding_pattern>(
+                    probe.decl->params[i].pattern.get())
+              : nullptr;
+      if (signature.params[i] == leaf && binding != nullptr) {
+        return std::format("typeof({})", binding->name);
+      }
+    }
+    return std::format("typeof(_{})", signature.open_params.size());
+  };
+  auto pending = signature.params;
+  pending.push_back(signature.result);
+  std::ranges::reverse(pending);
+  auto seen = std::unordered_set<type_id>{};
+  while (!pending.empty()) {
+    const auto id = pending.back();
+    pending.pop_back();
+    if (id == k_unknown_type || !seen.insert(id).second) {
+      continue;
+    }
+    const auto &entry = session_.types_.entry(id);
+    if (entry.kind == type_kind::type_var_kind) {
+      auto &decl = implicit_type_param_decls_.emplace_back();
+      decl.name = leaf_name(id);
+      decl.span = probe.decl->span;
+      signature.open_params.emplace_back(
+          id, session_.types_.type_param(decl.name, 0, &decl));
+      continue;
+    }
+    if (entry.result != k_unknown_type) {
+      pending.push_back(entry.result);
+    }
+    for (const auto arg : entry.args | std::views::reverse) {
+      pending.push_back(arg);
+    }
+  }
   implicit_signatures_[probe.decl] = std::move(signature);
+  name_probe_template_args(*probe.decl);
   for (auto i = probe.literal_begin;
        i < probe.literal_end && i < pending_leaf_literals_.size(); ++i) {
     pending_leaf_literals_[i].skip = true;
@@ -1124,8 +1166,82 @@ auto checker::type_open_param_call(pending_open_param_call &item) -> void {
     (void)leaf_engine_.unify(instantiate(signature.result), item.result_leaf,
                              infer::k_no_cause);
   }
+  record_open_param_template_args(item, block, fresh);
   file_.file_id_ = saved_file;
   file_.module_ = saved_module;
+}
+
+/// The template arguments the probe of `decl` recorded at its own leaves,
+/// restated in its implicit parameters now that it has them: a leaf a
+/// later default settles would otherwise be read as that default.
+auto checker::name_probe_template_args(const ast::func_decl &decl) -> void {
+  const auto &signature = implicit_signatures_.at(&decl);
+  auto params = param_subst{};
+  for (const auto &[leaf, param] : signature.open_params) {
+    params.emplace(leaf_ctxt_.zonk(leaf), param);
+  }
+  auto remaining = std::vector<std::pair<const ast::call_expr *,
+                                         const ast::func_decl *>>{};
+  for (const auto &[call, probe] : probe_template_calls_) {
+    if (probe != &decl) {
+      remaining.emplace_back(call, probe);
+      continue;
+    }
+    const auto found = session_.resolved_callees_.find(call);
+    if (found == session_.resolved_callees_.end()) {
+      continue;
+    }
+    for (auto &arg : found->second.template_args) {
+      arg = substitute_solved(leaf_ctxt_.zonk(arg), params);
+    }
+  }
+  probe_template_calls_ = std::move(remaining);
+}
+
+/// A call to an implicit generic that a generic body makes names the
+/// template at the arguments the call gave it: the block's parameters from
+/// the receiver, then one for each leaf of the callee's signature, as this
+/// call's copy of it, settled now. One may still be a leaf, the caller's
+/// own implicit parameter, which the emitter maps to that parameter. A
+/// caller that is not generic names an instance, which replaces this
+/// record.
+auto checker::record_open_param_template_args(
+    const pending_open_param_call &item, const param_subst &block,
+    const param_subst &fresh) -> void {
+  const auto found = session_.resolved_callees_.find(item.call);
+  if (found == session_.resolved_callees_.end() ||
+      found->second.decl != item.decl ||
+      !found->second.template_args.empty() || !item.decl->type_params.empty()) {
+    return;
+  }
+  auto args = std::vector<type_id>{};
+  if (item.method.has_value() && item.method->block_type_params != nullptr) {
+    for (const auto &param : *item.method->block_type_params) {
+      if (param.name.empty()) {
+        continue;
+      }
+      const auto answer = block.find(param_id(param));
+      if (answer == block.end()) {
+        return;
+      }
+      args.push_back(answer->second);
+    }
+  }
+  for (const auto &[leaf, param] :
+       implicit_signatures_.at(item.decl).open_params) {
+    const auto answer = fresh.find(leaf);
+    if (answer == fresh.end()) {
+      return;
+    }
+    args.push_back(answer->second);
+  }
+  for (auto &arg : args) {
+    arg = settle(arg);
+  }
+  found->second.template_args = std::move(args);
+  if (item.probe != nullptr) {
+    probe_template_calls_.emplace_back(item.call, item.probe);
+  }
 }
 
 /// Names the instance a call to an implicit generic asks for, once the
@@ -1455,6 +1571,7 @@ auto checker::flush_deferred() -> void {
   }
   finish_open_results();
   finish_pending_interp_segments();
+  finish_template_call_args();
   // Deferred method calls last: every leaf that is ever going to be solved
   // has been by now, so a call still waiting here is one nothing answers.
   // A failure is not reported from here — the receiver's own literal has
@@ -1469,6 +1586,7 @@ auto checker::flush_deferred() -> void {
     }
     finish_open_results();
     finish_pending_interp_segments();
+    finish_template_call_args();
   }
   // Last, once every leaf any template left is settled: the instances
   // made by substitution. Their elaborations request instances of their
@@ -1618,9 +1736,63 @@ auto checker::record_instance(const pending_instance &item) -> void {
     return true;
   };
   if ((item.block_type_params == nullptr || add(*item.block_type_params)) &&
-      add(item.tmpl->type_params)) {
+      add(item.tmpl->type_params) && add_implicit_answers(item, args)) {
     instance_generic_args_[item.instance] = std::move(args);
   }
+}
+
+/// An implicit generic's instance answers each leaf of the template's
+/// signature (`implicit_signature::open_params`) with the part of its own
+/// checked signature at the leaf's position. True when every leaf is
+/// answered, or the template has none.
+auto checker::add_implicit_answers(const pending_instance &item,
+                                   std::vector<type_id> &args) -> bool {
+  const auto found = implicit_signatures_.find(item.tmpl);
+  if (found == implicit_signatures_.end()) {
+    return true;
+  }
+  const auto &signature = found->second;
+  auto answers = std::unordered_map<type_id, type_id>{};
+  const auto match = [&](this const auto &self, type_id pattern,
+                         type_id answer) -> void {
+    if (pattern == k_unknown_type || answer == k_unknown_type) {
+      return;
+    }
+    const auto &want = session_.types_.entry(pattern);
+    if (want.kind == type_kind::type_var_kind) {
+      answers.try_emplace(pattern, settle(answer));
+      return;
+    }
+    const auto &have = session_.types_.entry(answer);
+    if (want.kind != have.kind || want.args.size() != have.args.size()) {
+      return;
+    }
+    for (std::size_t i = 0; i < want.args.size(); ++i) {
+      self(want.args[i], have.args[i]);
+    }
+    self(want.result, have.result);
+  };
+  for (std::size_t i = 0; i < signature.params.size() &&
+                          i < item.instance->params.size();
+       ++i) {
+    const auto type =
+        session_.node_types_.find(item.instance->params[i].pattern.get());
+    if (type != session_.node_types_.end()) {
+      match(signature.params[i], settle(type->second));
+    }
+  }
+  if (const auto result = inferred_returns_.find(item.instance);
+      result != inferred_returns_.end()) {
+    match(signature.result, settle(result->second));
+  }
+  for (const auto &[leaf, param] : signature.open_params) {
+    const auto answer = answers.find(leaf);
+    if (answer == answers.end()) {
+      return false;
+    }
+    args.push_back(answer->second);
+  }
+  return true;
 }
 
 auto checker::instance_answers_are_concrete(const pending_instance &item)

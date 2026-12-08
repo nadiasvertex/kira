@@ -40,7 +40,17 @@ auto refinement_constants(const type_table &types, const type_entry &entry)
 /// replacing `n` with `8` swaps one node for another.
 auto specialize_predicate(
     ast::ptr<ast::expr> &slot, const std::string &value_binding,
-    const std::unordered_map<std::string, int64_t> &parameters) -> void;
+    const std::unordered_map<std::string, int64_t> &parameters,
+    const std::unordered_map<std::string, std::string> &renames = {}) -> void;
+
+/// In a template, the template's own value parameter each of a
+/// refinement's value parameters is (`index[m]` in a function generic over
+/// `m` maps `n` to `m`), with the constants the others were given in
+/// `constants`. `nullopt` when one is any other open value (`n + 1`).
+auto refinement_template_params(
+    const type_table &types, const type_entry &entry,
+    std::unordered_map<std::string, int64_t> &constants)
+    -> std::optional<std::unordered_map<std::string, std::string>>;
 
 /// A synthesized identifier. Its span is exactly the name's width (one byte
 /// wider for a variant's `@`), because `is_variant_ident` tells `@some`

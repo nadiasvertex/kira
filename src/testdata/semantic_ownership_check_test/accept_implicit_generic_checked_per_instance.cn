@@ -1,0 +1,16 @@
+module ownership.implicit_generic_checked_per_instance
+
+# Chapter 4 checks an implicit generic once per argument type, never on its
+# own. `dup` uses `x` twice, which is right for the `int64` it is called with.
+# `unused` moves `x` and reads it again; it is never called, so it is never
+# checked. Neither body is rejected, although each template builds.
+def dup(x):
+    return (x, x)
+
+def unused(x):
+    let y = x
+    return (x, y)
+
+def main() -> int32:
+    let (a, b) = dup(int64(20))
+    return int32(a + b + 2)

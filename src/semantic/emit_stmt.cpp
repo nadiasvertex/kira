@@ -405,8 +405,10 @@ auto body_builder::assign_into(const ast::assign_stmt &assign,
   }
   const auto op = compound_operator(assign.op);
   const auto kind = src_.types.entry(target_type).kind;
+  // A parameter whose domain is only numbers uses the builtin operator.
   if (!op.has_value() ||
-      (kind != type_kind::builtin_kind && kind != type_kind::ptr_kind)) {
+      (kind != type_kind::builtin_kind && kind != type_kind::ptr_kind &&
+       !scalar_domain(target_type))) {
     return fail("compound assignment",
                 std::format("compound assignment to a `{}`",
                             src_.types.display(target_type)),
@@ -771,6 +773,13 @@ auto body_builder::function_of(const ast::func_decl &decl, std::string name,
     }
   }
   made->generic_params = generic_params_;
+  for (const auto param : generic_params_) {
+    if (const auto found = src_.type_domains.find(param);
+        found != src_.type_domains.end()) {
+      made->domains.push_back(
+          generic_domain{.param = param, .members = found->second});
+    }
+  }
   // A module-level `static def` (or an instance of one); `is_static` alone
   // also marks a static method, which runs like any other function.
   made->compile_time =
@@ -1025,6 +1034,18 @@ auto body_builder::reified(const semantic::reified_value &value,
   return direct_call(std::move(target), std::move(args), span);
 }
 
+namespace {
+
+/// The implicit generic signature of `decl`, if it is one.
+[[nodiscard]] auto src_implicit(const emit_source &source,
+                                const ast::func_decl &decl)
+    -> const semantic::implicit_signature * {
+  const auto found = source.implicit_signatures.find(&decl);
+  return found == source.implicit_signatures.end() ? nullptr : &found->second;
+}
+
+} // namespace
+
 auto build_function(const emit_source &source,
                     const template_table &templates,
                     const ast::func_decl &decl, std::string name,
@@ -1034,6 +1055,32 @@ auto build_function(const emit_source &source,
   builder.contract_checks_ = options.contract_checks;
   builder.compile_time_ = options.compile_time;
   builder.open_generic_params(std::move(generic_params), &templates);
+  if (const auto found = src_implicit(source, decl); found != nullptr) {
+    for (const auto &[leaf, param] : found->open_params) {
+      const auto settled = source.settle_type(leaf);
+      // A leaf a later default answered (`x + 1` ties `x` to the literal,
+      // which defaults to `int32`) no longer stands for the parameter, and
+      // the body's types read through it would be the default's.
+      if (source.types.entry(settled).kind != type_kind::type_var_kind) {
+        return fail("implicit generic: implicit parameter defaulted "
+                    "(deferred to instances)",
+                    std::format("`{}` was settled to `{}` by a default after "
+                                "its body was probed",
+                                source.types.display(param),
+                                source.types.display(settled)),
+                    decl.span);
+      }
+      builder.implicit_leaves_.params.insert_or_assign(settled, param);
+    }
+    // An implicit generic has no bounds (chapter 4, "Limits of implicit
+    // generics"): a body that needs one is checked per instance only.
+    auto built = builder.function_of(decl, std::move(name), std::move(module));
+    if (!built.has_value() && !builder.generic_params_.empty()) {
+      built.error().construct =
+          std::format("implicit generic: {}", built.error().construct);
+    }
+    return built;
+  }
   return builder.function_of(decl, std::move(name), std::move(module));
 }
 

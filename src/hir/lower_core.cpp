@@ -62,6 +62,7 @@ auto core_kind_name(core::node_kind kind) -> std::string {
   case k::match_expr: return "match_expr";
   case k::await_expr: return "await_expr";
   case k::host_call: return "host_call";
+  case k::value_param: return "value_param";
   case k::let: return "let";
   case k::assign: return "assign";
   case k::expr_stmt: return "expr_stmt";

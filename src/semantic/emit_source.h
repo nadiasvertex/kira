@@ -88,6 +88,8 @@ struct emit_source {
       &type_param_reflections;
   const std::unordered_map<const ast::call_expr *, semantic::reified_value>
       &reflection_folds;
+  const std::unordered_map<const ast::call_expr *, semantic::type_query>
+      &type_queries;
   const std::unordered_map<const ast::for_expr *,
                            semantic::comprehension_dispatch>
       &comprehension_dispatches;
@@ -135,6 +137,10 @@ struct emit_source {
                            semantic::static_global_def> &static_global_defs;
   const std::unordered_map<const ast::static_decl *, bool>
       &static_if_taken_branch;
+  /// A template's `static if` that only an instance decides: what each arm
+  /// may assume (`static_if_arms`).
+  const std::unordered_map<const ast::static_decl *, semantic::static_if_arms>
+      &static_if_arms;
   const std::unordered_map<const ast::node *, std::string>
       &unreadable_static_refs;
   const std::unordered_map<const ast::node *, const ast::static_decl *>
@@ -168,6 +174,9 @@ struct emit_source {
       &instance_generic_args;
   const std::unordered_set<const ast::func_decl *> &consuming_receivers;
   const semantic::type_classes &classes;
+  /// The builtin types a category bound limits each type parameter to
+  /// (`checker::declared_domains_`), keyed by the parameter.
+  const std::unordered_map<type_id, std::vector<type_id>> &type_domains;
 
   /// Settles a type read from a record: leaves replaced by their solutions
   /// and refinements erased. Empty when the records are settled already.

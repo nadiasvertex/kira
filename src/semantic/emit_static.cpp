@@ -74,6 +74,55 @@ auto body_builder::static_if_taken(const ast::static_decl &decl)
   return (*taken);
 }
 
+auto body_builder::static_if_of(const ast::static_decl &decl, type_id type,
+                                bool tail) -> result<ptr<expr>> {
+  const auto found = src_.static_if_arms.find(&decl);
+  if (found == src_.static_if_arms.end() || open_params_.empty()) {
+    return nullptr;
+  }
+  const auto &arms = found->second;
+  const auto facts_of = [&](const std::optional<std::vector<type_id>> &domain,
+                            const std::vector<type_id> &copies) -> arm_facts {
+    auto facts = arm_facts{.domains = {}, .copy_params = copies};
+    if (domain.has_value() && open_params_.contains(arms.param)) {
+      auto members = *domain;
+      for (auto &member : members) {
+        member = src_.settle_type(member);
+      }
+      facts.domains.push_back(
+          generic_domain{.param = arms.param, .members = std::move(members)});
+    }
+    return facts;
+  };
+  auto made = make_node<if_expr>(decl.span, type);
+  made->tail_statement = tail;
+  made->static_if = static_arms{
+      .then_facts = facts_of(arms.then_domain, arms.then_copy),
+      .else_facts = facts_of(arms.else_domain, arms.else_copy)};
+  // Each arm is a block of its own, built under its facts.
+  const auto arm_of = [&](const std::vector<ast::ptr<ast::node>> &body,
+                          const arm_facts &facts) -> result<ptr<block>> {
+    const auto saved_domains = arm_domains_.size();
+    const auto saved_copies = arm_copy_params_.size();
+    for (const auto &domain : facts.domains) {
+      arm_domains_.emplace_back(domain.param, domain.members);
+    }
+    arm_copy_params_.insert(arm_copy_params_.end(), facts.copy_params.begin(),
+                            facts.copy_params.end());
+    auto built = block_of(body, decl.span, type);
+    arm_domains_.resize(saved_domains);
+    arm_copy_params_.resize(saved_copies);
+    return built;
+  };
+  CORE_TRY(then_arm, arm_of(decl.if_body, made->static_if->then_facts));
+  made->then_branch = std::move(then_arm);
+  if (!decl.else_body.empty() || !src_.types.is_unit(type)) {
+    CORE_TRY(else_arm, arm_of(decl.else_body, made->static_if->else_facts));
+    made->else_branch = std::move(else_arm);
+  }
+  return ptr<expr>(std::move(made));
+}
+
 auto body_builder::iteration_of(
     const semantic::static_for_iteration &iteration, source_span span,
     const std::function<result<ptr<expr>>()> &body) -> result<ptr<expr>> {
@@ -226,6 +275,11 @@ auto body_builder::static_decl_into(const ast::static_decl &decl,
   case ast::static_decl_kind::for_block:
     return static_for_block_into(decl, out);
   case ast::static_decl_kind::conditional_compilation: {
+    CORE_TRY(both, static_if_of(decl, unit_type(), false));
+    if (both != nullptr) {
+      out.push_back(expr_stmt_of(std::move(both), decl.span));
+      return {};
+    }
     CORE_TRY(taken, static_if_taken(decl));
     // The taken branch's statements splice into the enclosing list, as the
     // checker checked them, with no scope of their own.
@@ -260,6 +314,10 @@ auto body_builder::static_tail_of(const ast::static_decl &decl, type_id type)
     return exactly(std::move(*list), type);
   }
   if (decl.decl_kind == ast::static_decl_kind::conditional_compilation) {
+    auto both = static_if_of(decl, type, true);
+    if (!both.has_value() || *both != nullptr) {
+      return both;
+    }
     auto taken = static_if_taken(decl);
     if (!taken.has_value()) {
       return std::unexpected(taken.error());

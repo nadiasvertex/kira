@@ -1,6 +1,6 @@
 # Adapter removal plan (phase 13)
 
-Status: in progress. S0 to S6 done (S1 and S2 on 2026-12-02, S3a on 2026-12-03, S3b on 2026-12-03, S4 on 2026-12-04, S5 and S6 on 2026-12-06). Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
+Status: in progress. S0 to S6 done (S1 and S2 on 2026-12-02, S3a on 2026-12-03, S3b on 2026-12-03, S4 on 2026-12-04, S5 and S6 on 2026-12-06). S7 done on 2026-12-06 except for one class of implicit generics (see its results). Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
 
 Phase 13 removes the adapter, `checked_types` and the lowering view. The checker will settle
 each function and emit its core itself, inside its own lifetime, so compile-time code and the
@@ -724,6 +724,82 @@ templates are ownership-checked once and have summaries of their own.
   unbuilt function, reduced to the allowed class. From the phase 6 row: `static if
   implements[T, copy]()` narrowing nothing. From the `static` row: the block `static for`
   with no run-time form.
+- **Results (2026-12-06).** Done except for one part. The done-when is not fully met:
+  11 implicit generic templates still do not build, and 4 of them are met by their
+  signature summary. Chapter 4 of the specification says no bounds are inferred for an
+  implicit generic, so a body like `def twice(x): x + x` has no bound for the template to
+  call through, and it is checked per instance only (todo items 99 to 101).
+  `core_corpus_test` lists that class next to the `static for` class, each with its reason,
+  and fails on any other template gap.
+  - **Counts.** Before: 2708 of 2820 functions built, 333 of 445 templates. After: 2820 of
+    2839 functions, 427 of 446 templates, with a floor of 2820. The gap histogram before was
+    operators through bounds 28, implicit generic templates 18, value parameter reads 17,
+    deferred calls 10, open casts 8, `static for` over a type parameter 8, unsettled types 5,
+    interpolation 5, `static if` on a type parameter 3, unary 2, open literals 2, compound
+    assignment 2, arrays 2, `crew_errors` 1, comprehension 1. After it is `static for` over
+    a type parameter 8 (allowed), and implicit generics 11: an operator on an unannotated
+    parameter 7, a parameter a literal default settled 2, a conversion 1, an empty list
+    literal 1. The ownership check meets five functions by signature only: `static_names`,
+    a `static def` whose body is a `static for` over `T.fields()` (the allowed class), and
+    the implicit generics `plus`, `scaled`, `tag` and `twice`.
+  - **Forms.** Operators, compound assignment, interpolation and `*h` through a bound are
+    `trait_method` calls (`checker::bound_method_call`). Domain literals, operators and
+    casts are accepted under a category bound (E1 to E3). A value parameter read is a
+    `value_param` (E13), `[v; n]` is an `array_init` with a `count` (E4), and
+    `index[n].try_from(raw)` builds its check against the template's `n`. `static if` on a
+    type parameter is a two-armed `static_if` whose arms carry their domains and `copy`
+    facts, and the ownership check reads them, so `static if implements[T, copy]()`
+    narrows. Interpolation of an unbounded `T` in a radix is the `format_any` intrinsic.
+    Comprehensions, run-time fills and `crew.errors()` record their `new` and `push` at
+    `[T]`. Calls whose arguments settle after the call is named record their template
+    arguments when they settle. Calls to and from implicit generics record their
+    arguments, and the emitter reads an implicit callee's signature under its own leaves.
+    Type queries on a type parameter are intrinsics. Chapter 70, "Template forms", has the
+    details.
+  - **Block `static for`.** A loop variable with no run-time form (quoted syntax) is
+    unrolled, and reads of its parts are folded per iteration as in the inline form
+    (corpus 315). The program in the done-when, a block `static for` over `T.fields()` that
+    reads `f.name`, is `static_for_block_unrolls` (`# expect: 671`).
+  - **Behavior.** Checking template bodies rejected one corpus program and one ownership
+    fixture that only their instances had accepted: `twice[T](x: T) where T: add` returns
+    `x + x`, which moves `x` while it is lent. Both now bound `T: add + copy` (corpus 120,
+    `accept_generic_method_result_not_tied_to_receiver`). No standard library code was
+    rejected. The core golden changed in three legitimate ways: the templates that now
+    build are added and their gaps removed, each instance names its built template in
+    `instance_of`, and `ska_sort` lists its domain. The `#proof` temporaries are numbered
+    one higher, since the template of `checked_get` builds its own. The inference
+    diagnostics golden is unchanged.
+  - **Tests.** `ownership_check_test` rejects, once and at the template, a move of a
+    borrowed operand of `x + y` with `T: add`, a compound assignment that moves its value,
+    a write through a `deref_mut` handle that moves its value, interpolation through
+    `T: show` while `&mut y` is live, and a read after a move in the `else` arm of
+    `static if implements[T, copy]()` (with an accepting twin for the `copy` arm). With the
+    template build disabled, the first four report nothing and the interpolation fixture
+    reports a different error from its instances. `verify_test` gains the S7 checks for
+    E1, E4, E6 and E13; it fails with E13 or the counted-array check disabled. Corpus 314
+    (`# expect: 48`) narrows by `static if implements[T, copy]()`, and corpus 315
+    (`# expect: 7003`) fails with "this `static for` was not unrolled" when a binding with
+    no run-time form is refused. `core_corpus_test` fails with the implicit-generic entry
+    removed from its allowed list.
+  - **Review.** Building the implicit generic templates made the ownership check report on
+    them, which chapter 4 rules out: `def dup(x): return (x, x)` called with an `int64`,
+    and an implicit generic that is never called, were rejected. An implicit generic's
+    template is now marked `checked_per_instance`. Its summary is still inferred for the
+    calls that name it, but it is not reported, and each instance is checked as an
+    ordinary function (`accept_implicit_generic_checked_per_instance`,
+    `reject_implicit_generic_instance_moves_twice`). `static if implements[T, copy]()`
+    also satisfies a `copy` bound in its arm, which chapter 19 now says (corpus 316). The
+    ownership check no longer counts a type parameter bounded by `copy`, or narrowed to
+    it, as able to hold a `&mut`: a call through a bound (`*g += step` through a lock
+    guard) was taken to store a borrow of `g` in `step`, which rejected a valid template
+    that S7 newly built (`accept_template_copy_param_holds_no_mut_borrow`). The
+    "cannot move while it is borrowed" diagnostic names the missing `copy` bound when the
+    value is of a type parameter. The accept twin of the `static if` copy test now also
+    fills an array from `x` in the copy arm, which fails without the ownership check's
+    arm facts; before, it passed without them. `core_corpus_test` fails when a function met by its
+    signature only is not a template in an allowed class. With corpus 316 the counts are
+    2826 of 2845 functions and 429 of 448 templates, and the floor is 2826. Todo items 102
+    to 105 record older gaps found on the way.
 
 ### S8. Verifier bounds and exhaustiveness
 

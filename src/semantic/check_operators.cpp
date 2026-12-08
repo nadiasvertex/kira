@@ -779,10 +779,16 @@ auto checker::infer_comparison(const ast::binary_expr &binary, bool is_equality)
                  : session_.types_.is_numeric(m) ||
                        session_.types_.entry(m).name == "char";
     });
-    if (!builtin_comparable &&
-        !require_bound_operator(binary.span, subject,
-                                is_equality ? "eq" : "ord", op_name)) {
-      return bool_type;
+    if (!builtin_comparable) {
+      const auto fact = require_bound_operator(
+          binary.span, subject, is_equality ? "eq" : "ord", op_name);
+      if (!fact.has_value()) {
+        return bool_type;
+      }
+      if (rigid_lhs && (session_.types_.is_unknown(other) || other == subject)) {
+        record_bound_operator(binary, subject, *fact,
+                              is_equality ? "eq" : "cmp");
+      }
     }
     if (!session_.types_.is_unknown(other) && other != subject) {
       error(binary.span,

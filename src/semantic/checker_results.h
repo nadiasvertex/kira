@@ -85,6 +85,20 @@ struct call_argument_mapping {
   std::vector<param_passing> passing_by_param;
 };
 
+/// A `static if` in a template whose condition only an instance decides:
+/// the core holds both arms (S7), each with what its condition lets it
+/// assume of a type parameter. `then_domain` and `else_domain` narrow
+/// `param`'s builtin domain (`T.kind() == ...`, `is_integer[T]()`);
+/// `then_copy` lists the parameters the then arm knows are `copy`
+/// (`implements[T, copy]()`, or a domain of copy scalars).
+struct static_if_arms {
+  type_id param = k_unknown_type;
+  std::optional<std::vector<type_id>> then_domain;
+  std::optional<std::vector<type_id>> else_domain;
+  std::vector<type_id> then_copy;
+  std::vector<type_id> else_copy;
+};
+
 /// An implicit generic's signature (`def double(x): return x + x`), as its
 /// probe left it: each unannotated parameter's leaf (`k_unknown_type` for
 /// the rest) and the result type in terms of them. The leaves — inference
@@ -92,6 +106,12 @@ struct call_argument_mapping {
 struct implicit_signature {
   std::vector<type_id> params;
   type_id result = k_unknown_type;
+  /// Each leaf of the signature, in first-seen order, and the type parameter
+  /// that stands for it when the template itself is built: the leaves stay
+  /// inference variables to the checker, but the core holds no inference
+  /// variable (rule T1), so the template's core names these parameters
+  /// instead (`typeof(x)` for the leaf of a parameter `x`).
+  std::vector<std::pair<type_id, type_id>> open_params;
 };
 
 
@@ -299,6 +319,10 @@ struct interp_dispatch {
   std::string impl_target_type;
   resolved_callee helper{};
   std::vector<interp_argument> helper_args{};
+  /// A template's segment of a parameter type that formats through its
+  /// bound (`T: debug`): `decl` is the trait's method, called through this
+  /// bound. An instance's replay records the impl's method instead.
+  std::optional<bound_call> bound;
 };
 
 /// The task an `async def` call or a task block (`async:`, `on(ctx):`)
@@ -449,6 +473,15 @@ struct functor_instance {
 /// purely from which instance is being checked.
 struct type_param_reflection {
   std::string type_name;
+};
+
+/// A reflection query on a type parameter in a template body (`T.name()`,
+/// `T.kind()`, `T.fields()`, ...): each instance folds it to a constant,
+/// and the template's core reads it as the `type_<method>` intrinsic over
+/// `subject`.
+struct type_query {
+  std::string method;
+  type_id subject = k_unknown_type;
 };
 
 

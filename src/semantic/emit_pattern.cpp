@@ -141,7 +141,7 @@ auto body_builder::binding_of(const std::string &name, const void *key,
   if (!access.movable) {
     made.how = pattern_binding::mode::alias;
   } else {
-    made.how = src_.is_copy(type) ? pattern_binding::mode::copy
+    made.how = is_copy(type) ? pattern_binding::mode::copy
                                       : pattern_binding::mode::move;
   }
   const auto declared_mut =
@@ -510,7 +510,7 @@ auto body_builder::subject_of(const ast::expr &subject,
   // A whole static that is not `copy` is matched as a fresh value of its
   // own, which the match may move out of: the static keeps its value.
   if (p.root.kind == place_root::origin::global && p.path.empty() &&
-      !src_.is_copy(p.type())) {
+      !is_copy(p.type())) {
     CORE_TRY(value, static_global_value(p.root.name, subject.span));
     p = temporary(std::move(value));
   }

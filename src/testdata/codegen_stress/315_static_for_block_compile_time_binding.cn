@@ -1,0 +1,26 @@
+module codegen_stress.static_for_block_compile_time_binding
+
+# A block `static for` whose loop variable has no run-time form (quoted
+# syntax) is unrolled: each iteration folds the reads of the variable's
+# parts, as the inline form does, and here there are none. The loop over
+# `point.fields()` reads `f.name`, a part with a run-time form.
+
+type point = { x: int32, yy: int32, flag: bool }
+
+def quoted_count() -> int32:
+    var total = 0
+    static for e in [`1 + 2`, `3`, `4`]:
+        total = total + 1
+    return total
+
+def field_names() -> int32:
+    var total = 0
+    static for f in point.fields():
+        total = total + f.name.len() as int32 * 10
+    return total
+
+def main() -> int32:
+    # Three quoted fragments; "x", "yy", "flag": (1 + 2 + 4) * 10.
+    return quoted_count() + field_names() * 100
+
+# expect: 7003

@@ -64,6 +64,10 @@ struct adapted_program {
   /// Why a `static def` could not be built. Not reported: one the emitter
   /// cannot build never ran at compile time either.
   std::vector<gap> compile_time_gaps;
+  /// The functions the ownership check met only by their signature: each
+  /// was called but not built, so its calls use the summary its signature
+  /// allows (`check_ownership`), by declared name, sorted.
+  std::vector<std::string> signature_summaries;
 };
 
 } // namespace cinder::core

@@ -544,25 +544,53 @@ auto checker::check_narrowed_static_if(const ast::static_decl &decl,
   }
   const auto unit = session_.types_.builtin("unit");
   const auto narrowed = narrowing_of(*decl.if_condition);
+  auto &arms = static_if_arms_[&decl];
   if (!narrowed.has_value()) {
     // `implements[T, Tr]()`: the taken branch may use `T: Tr`. The other
     // branch learns nothing, as `T` may still implement part of it.
     const auto implied = implements_subject_of(*decl.if_condition);
-    if (!implied.has_value() || implied->second.trait == nullptr) {
+    if (!implied.has_value() ||
+        (implied->second.trait == nullptr && !implied->second.is_copy)) {
       return std::nullopt;
     }
-    scoped_facts_.emplace_back(
-        implied->first,
-        std::vector{type_fact{.trait = implied->second.trait,
-                              .args = implied->second.trait_args}});
+    arms.param = implied->first;
+    if (implied->second.is_copy) {
+      arms.then_copy.push_back(implied->first);
+      scoped_copy_params_.push_back(implied->first);
+    } else {
+      scoped_facts_.emplace_back(
+          implied->first,
+          std::vector{type_fact{.trait = implied->second.trait,
+                                .args = implied->second.trait_args}});
+    }
     ++function_.in_speculative_static_branch_;
     const auto if_type = check_body_nodes(decl.if_body, expected_tail);
-    scoped_facts_.pop_back();
+    if (implied->second.is_copy) {
+      scoped_copy_params_.pop_back();
+    } else {
+      scoped_facts_.pop_back();
+    }
     const auto else_type = decl.else_body.empty()
                                ? unit
                                : check_body_nodes(decl.else_body, expected_tail);
     --function_.in_speculative_static_branch_;
     return std::pair{if_type, else_type};
+  }
+  // A domain of copy scalars makes the parameter `copy` in that arm.
+  const auto copies = [&](const std::optional<type_domain> &domain) -> bool {
+    return domain.has_value() &&
+           std::ranges::all_of(*domain, [&](type_id member) -> bool {
+             return session_.types_.is_copy(member);
+           });
+  };
+  arms.param = narrowed->param;
+  arms.then_domain = narrowed->then_domain;
+  arms.else_domain = narrowed->else_domain;
+  if (copies(arms.then_domain)) {
+    arms.then_copy.push_back(narrowed->param);
+  }
+  if (copies(arms.else_domain)) {
+    arms.else_copy.push_back(narrowed->param);
   }
   const auto check_under =
       [&](const std::vector<ast::ptr<ast::node>> &body,
@@ -573,9 +601,15 @@ auto checker::check_narrowed_static_if(const ast::static_decl &decl,
     if (domain.has_value()) {
       scoped_domains_.emplace_back(narrowed->param, *domain);
     }
+    if (copies(domain)) {
+      scoped_copy_params_.push_back(narrowed->param);
+    }
     ++function_.in_speculative_static_branch_;
     const auto result = check_body_nodes(body, expected_tail);
     --function_.in_speculative_static_branch_;
+    if (copies(domain)) {
+      scoped_copy_params_.pop_back();
+    }
     if (domain.has_value()) {
       scoped_domains_.pop_back();
     }
@@ -629,33 +663,81 @@ auto checker::record_static_for_block(const ast::static_decl &decl) -> void {
   // the call itself would report it.
   const auto silent = function_.in_comptime_only_function_;
   if (inside_unbound_generic_scope()) {
-    defer_to_instances(decl,
-                       [this, &decl, silent,
-                        file = file_.file_id_](instance_subst &subst) -> void {
-                         const auto saved_file = file_.file_id_;
-                         file_.file_id_ = file;
-                         unroll_static_for_block(*clone_of(subst, &decl),
-                                                 silent);
-                         file_.file_id_ = saved_file;
-                       });
+    defer_to_instances(
+        decl,
+        [this, &decl, silent,
+         file = file_.file_id_](instance_subst &subst) -> void {
+          const auto saved_file = file_.file_id_;
+          file_.file_id_ = file;
+          unroll_static_for_block(
+              static_for_unrolling{
+                  .decl = *clone_of(subst, &decl),
+                  .written = decl,
+                  .clone = [&subst](const ast::node *node)
+                      -> const ast::node * { return clone_of(subst, node); },
+                  .substitute = [this, &subst](type_id type) -> type_id {
+                    return substitute_type(type, subst);
+                  }},
+              silent);
+          file_.file_id_ = saved_file;
+        });
     return;
   }
-  unroll_static_for_block(decl, silent);
+  unroll_static_for_block(
+      static_for_unrolling{
+          .decl = decl,
+          .written = decl,
+          .clone = [](const ast::node *node) -> const ast::node * {
+            return node;
+          },
+          .substitute = [](type_id type) -> type_id { return type; }},
+      silent);
 }
 
-auto checker::unroll_static_for_block(const ast::static_decl &decl, bool silent)
-    -> void {
-  if (auto unrolled = static_for_block_iterations(decl, silent)) {
-    cache_.static_for_iterations_.insert_or_assign(&decl, std::move(*unrolled));
+auto checker::unroll_static_for_block(const static_for_unrolling &unrolling,
+                                      bool silent) -> void {
+  if (auto unrolled = static_for_block_iterations(unrolling, silent)) {
+    cache_.static_for_iterations_.insert_or_assign(&unrolling.decl,
+                                                   std::move(*unrolled));
   }
 }
+
+namespace {
+
+/// The block `static for`s directly inside `body`, in the order written.
+auto nested_static_fors(const std::vector<ast::ptr<ast::node>> &body)
+    -> std::vector<const ast::static_decl *> {
+  auto inner = std::vector<const ast::static_decl *>{};
+  for (const auto &node : body) {
+    if (node == nullptr) {
+      continue;
+    }
+    ast::walk(*node, [&](const ast::node &child) -> bool {
+      if (child.kind == ast::node_kind::func_decl ||
+          child.kind == ast::node_kind::quote_expr) {
+        return false;
+      }
+      if (const auto *nested = ast::as<const ast::static_decl>(&child);
+          nested != nullptr &&
+          nested->decl_kind == ast::static_decl_kind::for_block) {
+        inner.push_back(nested);
+        return false;
+      }
+      return true;
+    });
+  }
+  return inner;
+}
+
+} // namespace
 
 /// A block `static for`'s iterations, each with the block `static for`s
 /// directly inside its body unrolled under its bindings. `nullopt` when one
 /// of them cannot be unrolled.
-auto checker::static_for_block_iterations(const ast::static_decl &decl,
-                                          bool silent)
+auto checker::static_for_block_iterations(
+    const static_for_unrolling &unrolling, bool silent)
     -> std::optional<std::vector<static_for_iteration>> {
+  const auto &decl = unrolling.decl;
   const auto iterations = evaluate_static_for_inline(decl, silent);
   if (!iterations.has_value()) {
     return std::nullopt;
@@ -690,26 +772,45 @@ auto checker::static_for_block_iterations(const ast::static_decl &decl,
       return true;
     });
   }
+  const auto written_inner = nested_static_fors(unrolling.written.for_body);
   const auto bindings = collect_pattern_bindings(*decl.for_patterns[0]);
+  const auto written_bindings =
+      collect_pattern_bindings(*unrolling.written.for_patterns[0]);
+  const auto reads = cache_.static_for_reads_.find(&unrolling.written);
   auto unrolled = std::vector<static_for_iteration>{};
   unrolled.reserve(iterations->size());
   for (const auto &scope : *iterations) {
     auto iteration = static_for_iteration{};
-    for (const auto &binding : bindings) {
+    auto compile_time_only = std::unordered_set<std::string>{};
+    for (std::size_t i = 0; i < bindings.size(); ++i) {
+      const auto &binding = bindings[i];
       const auto value = scope.find(binding.name);
-      const auto type = session_.node_types_.find(binding.node);
       // Settled as in the inline form: the iterable and the body, both
       // checked, are all that can say anything of the loop variable.
-      auto literal = value == scope.end() || type == session_.node_types_.end()
+      const auto type =
+          i < written_bindings.size()
+              ? static_for_node_type(unrolling, written_bindings[i].node)
+              : k_unknown_type;
+      auto literal = value == scope.end() || type == k_unknown_type
                          ? std::nullopt
-                         : reify_value(value->second, demand(type->second),
+                         : reify_value(value->second, demand(type),
                                        binding.span);
-      // A loop variable with no run-time form cannot be written into each
-      // copy of the body; the loop is not unrolled.
       if (!literal.has_value()) {
-        return std::nullopt;
+        compile_time_only.insert(binding.name);
+      } else {
+        iteration.bindings.emplace_back(binding.name, std::move(*literal));
       }
-      iteration.bindings.emplace_back(binding.name, std::move(*literal));
+    }
+    // A loop variable with no run-time form (a type, quoted syntax) has
+    // each read of its parts folded to its value in this iteration.
+    if (!compile_time_only.empty() &&
+        (silent || reads == cache_.static_for_reads_.end() ||
+         !fold_static_for_reads(unrolling, reads->second, scope,
+                                compile_time_only, iteration))) {
+      if (!silent) {
+        mark_error();
+      }
+      return std::nullopt;
     }
     comptime_eval_.push_locals(scope);
     // A condition that reads nothing it can evaluate now keeps the decision
@@ -735,8 +836,16 @@ auto checker::static_for_block_iterations(const ast::static_decl &decl,
         return std::nullopt;
       }
     }
-    for (const auto *nested : inner) {
-      auto nested_iterations = static_for_block_iterations(*nested, silent);
+    for (std::size_t k = 0; k < inner.size(); ++k) {
+      const auto *nested = inner[k];
+      const auto &written_nested =
+          k < written_inner.size() ? *written_inner[k] : *nested;
+      auto nested_iterations = static_for_block_iterations(
+          static_for_unrolling{.decl = *nested,
+                               .written = written_nested,
+                               .clone = unrolling.clone,
+                               .substitute = unrolling.substitute},
+          silent);
       if (!nested_iterations.has_value()) {
         comptime_eval_.pop_locals();
         return std::nullopt;
@@ -890,7 +999,18 @@ auto checker::check_static_decl(const ast::static_decl &decl, bool in_body)
     function_.in_speculative_static_branch_ += block_at_module ? 1 : 0;
     const auto saved_silent = block_at_module ? comptime_eval_.set_silent(true)
                                               : comptime_eval_.silent();
+    // A block in a function body notes the reads of its loop variables, to
+    // fold those with no run-time form per iteration.
+    const auto notes_reads = block_form && in_body;
+    if (notes_reads) {
+      cache_.static_for_reads_.insert_or_assign(&decl, static_for_reads{});
+      cache_.static_for_yields_.emplace_back(&decl,
+                                             function_.scopes_.size() - 1);
+    }
     check_body_nodes(decl.for_body, k_unknown_type);
+    if (notes_reads) {
+      cache_.static_for_yields_.pop_back();
+    }
     comptime_eval_.set_silent(saved_silent);
     function_.in_speculative_static_branch_ -= block_at_module ? 1 : 0;
     function_.static_for_block_depth_ -= block_form ? 1 : 0;

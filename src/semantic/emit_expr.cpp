@@ -3,6 +3,7 @@
 #include <iterator>
 #include <format>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -195,6 +196,10 @@ auto body_builder::settle(type_id type, source_span span) -> result<type_id> {
     return unsettled({}, span);
   }
   auto settled = type;
+  if (!implicit_leaves_.params.empty()) {
+    settled = semantic::detail::substitute_type(src_.types, src_.settle_type,
+                                        implicit_leaves_, settled);
+  }
   if (src_.types.entry(settled).kind == type_kind::existential_kind) {
     settled = src_.types.entry(settled).result;
   }
@@ -304,7 +309,39 @@ auto body_builder::is_open_operand(const ast::expr &operand) const -> bool {
 auto body_builder::is_open_scalar(type_id type) const -> bool {
   // A raw pointer compares and offsets the same way whatever it points at.
   return is_open(type) &&
-         src_.types.entry(strip_refs(type)).kind != type_kind::ptr_kind;
+         src_.types.entry(strip_refs(type)).kind != type_kind::ptr_kind &&
+         !scalar_domain(type);
+}
+
+auto body_builder::is_copy(type_id type) const -> bool {
+  return src_.is_copy(type) || std::ranges::contains(arm_copy_params_, type);
+}
+
+auto body_builder::scalar_domain(type_id type) const -> bool {
+  const auto param = strip_refs(type);
+  if (!open_params_.contains(param)) {
+    return false;
+  }
+  const std::vector<type_id> *members = nullptr;
+  for (const auto &[narrowed, domain] : arm_domains_ | std::views::reverse) {
+    if (narrowed == param) {
+      members = &domain;
+      break;
+    }
+  }
+  if (members == nullptr) {
+    const auto found = src_.type_domains.find(param);
+    if (found == src_.type_domains.end()) {
+      return false;
+    }
+    members = &found->second;
+  }
+  return std::ranges::all_of(*members, [&](type_id member) -> bool {
+           const auto &entry = src_.types.entry(member);
+           return entry.kind == type_kind::builtin_kind &&
+                  (src_.types.is_numeric(member) ||
+                   member == src_.types.bool_type() || entry.name == "char");
+         });
 }
 
 auto body_builder::open_generic_params(std::vector<type_id> params,
@@ -405,7 +442,14 @@ auto body_builder::signature_of(const ast::func_decl &decl)
     CORE_TRY(type, type_of(*decl.return_type));
     sig.result = type;
   } else {
-    const auto found = src_.settled(src_.inferred_return_types, &decl);
+    auto found = src_.settled(src_.inferred_return_types, &decl);
+    // An implicit generic's result is in its implicit parameters.
+    if (const auto implicit = src_.implicit_signatures.find(&decl);
+        implicit != src_.implicit_signatures.end() &&
+        implicit->second.result != k_unknown_type &&
+        (!found.has_value() || *found == k_unknown_type)) {
+      found = implicit->second.result;
+    }
     if (!found.has_value()) {
       return fail("missing record: inferred_return_types",
                   std::format("`{}` has no return type", decl.name), decl.span);
@@ -554,7 +598,7 @@ auto body_builder::lookup(const std::string &name)
 auto body_builder::use_of(place from, source_span span) -> ptr<expr> {
   const auto type = from.type();
   auto read = make_node<use>(span, type);
-  read->how = src_.is_copy(type) ? use::mode::copy : use::mode::move;
+  read->how = is_copy(type) ? use::mode::copy : use::mode::move;
   read->from = std::move(from);
   return read;
 }
@@ -990,7 +1034,7 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
     }
     if (const auto by_ref = index_callee(index, &semantic::place_record::at_ref);
         by_ref.has_value() &&
-        !src_.is_copy(type)) {
+        !is_copy(type)) {
       // The element is read in place, through `*at_ref(v, i)`.
       CORE_TRY(called, dispatch_call((*by_ref), *index.object,
                                      {index.index.get()}, source.span));
@@ -1201,7 +1245,7 @@ auto body_builder::bool_literal(bool value, source_span span) -> ptr<expr> {
 auto body_builder::literal_of(const ast::literal_expr &lit)
     -> result<ptr<expr>> {
   CORE_TRY(type, type_of(lit));
-  if (is_open(type)) {
+  if (is_open(type) && !scalar_domain(type)) {
     return fail("open literal type (deferred to instances)",
                 std::format("a literal typed `{}` is given a type per instance",
                             src_.types.display(type)),
@@ -1230,7 +1274,7 @@ auto body_builder::static_value(const ast::expr &ref)
     if (!p.has_value()) {
       return std::unexpected(p.error());
     }
-    if (src_.is_copy(p->type())) {
+    if (is_copy(p->type())) {
       return use_of(std::move(*p), ref.span);
     }
     // A static owns its value; a read that takes one gets a fresh copy of
@@ -1437,15 +1481,18 @@ auto body_builder::ident_value(const ast::ident_expr &ident)
     CORE_TRY(p, place_of(ident));
     return use_of(std::move(p), ident.span);
   }
-  if (std::ranges::any_of(generic_params_, [&](type_id param) {
-        const auto &entry = src_.types.entry(param);
-        return entry.is_value_param && entry.name == ident.name;
-      })) {
-    return fail("value parameter read",
-                std::format("the core has no form that reads the value "
-                            "parameter `{}` in a generic body",
-                            ident.name),
-                ident.span);
+  if (const auto param = std::ranges::find_if(
+          generic_params_,
+          [&](type_id candidate) {
+            const auto &entry = src_.types.entry(candidate);
+            return entry.is_value_param && entry.name == ident.name;
+          });
+      param != generic_params_.end()) {
+    CORE_TRY(type, type_of(ident));
+    auto made = make_node<value_param>(ident.span, type);
+    made->param = *param;
+    made->name = ident.name;
+    return ptr<expr>(std::move(made));
   }
   if (default_of_ != nullptr &&
       std::ranges::any_of(default_of_->params, [&](const auto &param) {
@@ -1773,7 +1820,7 @@ auto body_builder::range_index(const ast::index_expr &index,
   const auto is_mut = result_entry.kind == type_kind::builtin_generic_kind &&
                       result_entry.name == "slice_mut";
   auto base = ptr<expr>{};
-  if (src_.types.is_view(container) && src_.is_copy(container)) {
+  if (src_.types.is_view(container) && is_copy(container)) {
     base = use_of(std::move(p), index.span);
   } else {
     CORE_TRY(lent, lend(std::move(p), 0, src_.types.ref_to(container, is_mut),
@@ -1823,7 +1870,17 @@ auto body_builder::array_value(const ast::array_expr &array, type_id type)
   auto made = make_node<aggregate_init>(node_kind::array_init, array.span, type);
   if (array.fill_value != nullptr) {
     if (!entry.array_size.has_value()) {
-      return fail("array_expr", "a fill with no constant length", array.span);
+      // A length that is a value parameter of the template (`[v; n]`).
+      auto length = value_param_length(type);
+      if (length == nullptr) {
+        return fail("array_expr", "a fill with no constant length",
+                    array.span);
+      }
+      length->span = array.span;
+      CORE_TRY(value, value_as(*array.fill_value, entry.result));
+      made->elements.push_back(std::move(value));
+      made->count = std::move(length);
+      return ptr<expr>(std::move(made));
     }
     CORE_TRY(value, value_as(*array.fill_value, entry.result));
     made->elements.push_back(std::move(value));
@@ -1838,6 +1895,29 @@ auto body_builder::array_value(const ast::array_expr &array, type_id type)
     made->elements.push_back(std::move(value));
   }
   return ptr<expr>(std::move(made));
+}
+
+auto body_builder::value_param_length(type_id array_type) -> ptr<value_param> {
+  const auto entry = src_.types.entry(array_type);
+  if (entry.args.size() != 1) {
+    return nullptr;
+  }
+  const auto &slot = src_.types.entry(entry.args.front());
+  if (slot.kind != type_kind::symbolic_value_kind ||
+      slot.value.constant != 0 || slot.value.terms.size() != 1 ||
+      slot.value.terms.front().coeff != 1) {
+    return nullptr;
+  }
+  const auto identity = semantic::poly_var_identity(slot.value.terms.front().var);
+  if (!identity.has_value() ||
+      src_.types.entry(type_id{*identity}).kind != type_kind::type_param_kind ||
+      !src_.types.entry(type_id{*identity}).is_value_param) {
+    return nullptr;
+  }
+  auto made = make_node<value_param>(source_span{}, src_.types.usize_type());
+  made->param = type_id{*identity};
+  made->name = semantic::poly_var_spelling(slot.value.terms.front().var);
+  return made;
 }
 
 auto body_builder::array_of(const ast::array_expr &array) -> result<ptr<expr>> {
@@ -2055,7 +2135,7 @@ auto body_builder::value_of_node(const ast::expr &source)
         index.object != nullptr && index.index != nullptr) {
       CORE_TRY(type, type_of(source));
       if (!(index_callee(index, &semantic::place_record::at_ref).has_value() &&
-            !src_.is_copy(type))) {
+            !is_copy(type))) {
         CORE_TRY(called, dispatch_call((*found), *index.object,
                                        {index.index.get()}, source.span));
         return exactly(std::move(called), type);
@@ -2172,7 +2252,33 @@ auto body_builder::callee_of(const semantic::resolved_callee &resolved,
         open_params_, std::unordered_set<type_id>(template_params->begin(),
                                                   template_params->end()));
   }
+  // An implicit generic callee's signature is in its own leaves.
+  auto saved_leaves = std::optional<semantic::detail::instance_subst>{};
+  if (template_params != nullptr) {
+    if (const auto implicit = src_.implicit_signatures.find(resolved.decl);
+        implicit != src_.implicit_signatures.end()) {
+      auto leaves = semantic::detail::instance_subst{};
+      for (const auto &[leaf, param] : implicit->second.open_params) {
+        const auto settled = src_.settle_type(leaf);
+        if (src_.types.entry(settled).kind != type_kind::type_var_kind) {
+          return fail("implicit parameter defaulted (deferred to instances)",
+                      std::format("the callee `{}`'s `{}` was settled to "
+                                  "`{}` by a default after its body was "
+                                  "probed",
+                                  resolved.decl->name,
+                                  src_.types.display(param),
+                                  src_.types.display(settled)),
+                      span);
+        }
+        leaves.params.insert_or_assign(settled, param);
+      }
+      saved_leaves = std::exchange(implicit_leaves_, std::move(leaves));
+    }
+  }
   auto sig_result = signature_of(*resolved.decl);
+  if (saved_leaves.has_value()) {
+    implicit_leaves_ = std::move(*saved_leaves);
+  }
   if (saved_open.has_value()) {
     open_params_ = std::move(*saved_open);
   }
@@ -2184,9 +2290,17 @@ auto body_builder::callee_of(const semantic::resolved_callee &resolved,
   target.signature = sig.fn_type;
   if (template_params != nullptr) {
     target.generic_args = resolved.template_args;
+    // An implicit generic's call is recorded at its leaves.
+    if (!implicit_leaves_.params.empty()) {
+      for (auto &arg : target.generic_args) {
+        arg = semantic::detail::substitute_type(
+            src_.types, src_.settle_type, implicit_leaves_,
+            src_.settle_type(arg));
+      }
+    }
     target.signature = template_signature(src_.types, sig.fn_type,
                                           *template_params,
-                                          resolved.template_args);
+                                          target.generic_args);
   }
   target.receiver = sig.receiver;
   target.owner_module = resolved.owner_module;
@@ -2678,12 +2792,12 @@ auto body_builder::builtin_method(const ast::call_expr &call,
       // holds), which lowering folds to a constant; the core has no layout.
       return intrinsic_call("uninit_len", *type, {}, {container}, call.span);
     }
-    return one(src_.types.is_view(container) && src_.is_copy(container) ? by_value() : by_borrow(false),
+    return one(src_.types.is_view(container) && is_copy(container) ? by_value() : by_borrow(false),
                "len");
   }
   if (name == "as_ptr" || name == "as_mut_ptr") {
     return one(src_.types.is_view(container) &&
-                       src_.is_copy(container)
+                       is_copy(container)
                    ? by_value()
                    : by_borrow(name == "as_mut_ptr"),
                "container_data");
@@ -2742,6 +2856,12 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
   if (const auto folded = src_.settled(lowering.reflection_folds, &call);
       folded.has_value()) {
     return reified((*folded), call.span);
+  }
+  if (const auto query = src_.settled(lowering.type_queries, &call);
+      query.has_value() && !open_params_.empty()) {
+    CORE_TRY(subject, settle((*query).subject, call.span));
+    return intrinsic_call(std::format("type_{}", (*query).method), type, {},
+                          {subject}, call.span);
   }
   if (const auto folded = src_.settled(lowering.folded_comptime_calls, &call);
       folded.has_value()) {
@@ -2871,6 +2991,14 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
         !src_.node_types.contains(call.callee.get())) {
       const auto &operand_ast = *call.args.front().value;
       CORE_TRY(operand_type, type_of(operand_ast));
+      if (is_open_scalar(type) || is_open_scalar(operand_type)) {
+        return fail("open cast (deferred to instances)",
+                    std::format("a conversion from `{}` to `{}` is decided "
+                                "per instance",
+                                src_.types.display(operand_type),
+                                src_.types.display(type)),
+                    call.span);
+      }
       CORE_TRY(operand, operand_value(operand_ast, strip_refs(operand_type)));
       auto made = make_node<cast>(call.span, type);
       made->operand = std::move(operand);

@@ -45,7 +45,7 @@ auto body_builder::capture_mode_of(const lambda_frame &frame,
   // A `copy` value is copied. Any other is moved for now: a task block, or
   // a lambda that is not `move`, settles it once its body is built
   // (`settle_captures`).
-  return src_.is_copy(type) ? capture::mode::copy : capture::mode::move;
+  return is_copy(type) ? capture::mode::copy : capture::mode::move;
 }
 
 namespace {
@@ -269,7 +269,7 @@ private:
 
 auto body_builder::settle_captures(lambda &made, bool task) const -> void {
   for (auto &c : made.captures) {
-    if (c.how != capture::mode::move || src_.is_copy(c.type)) {
+    if (c.how != capture::mode::move || is_copy(c.type)) {
       continue;
     }
     auto scan = capture_scan(c.symbol);

@@ -3366,6 +3366,105 @@ auto test_f3_receiver_and_generics() -> void {
       "a parameter of a type parameter that the function does not list");
 }
 
+// ===========================================================================
+//  Template forms (adapter-removal stage S7)
+// ===========================================================================
+
+/// A template's literal of a parameter with a domain, a read of a value
+/// parameter, an array counted by one, and a `static_if`.
+auto test_template_forms() -> void {
+  begin("S7");
+  auto w = world{};
+  auto &types = w.checked.types;
+  const auto T = w.typ_t;
+  // A literal of `T` is accepted under a domain of integers only.
+  const auto with_domain = [&](std::vector<tid> members, ptr<expr> value, tid type) {
+    auto f = make_fn("g", {}, w.unit, blk(w.unit, S(mk_let(w.fresh(), type, std::move(value)))));
+    f->generic_params = {T};
+    if (!members.empty()) {
+      f->domains.push_back(generic_domain{.param = T, .members = std::move(members)});
+    }
+    return verify_one(w, std::move(f));
+  };
+  ok(with_domain({w.i32, w.i64}, ilit(T), T), "an integer literal of `T` under `T: {int32, int64}`");
+  bad(with_domain({}, ilit(T), T), "E1", "an integer literal of `T` with no domain");
+  bad(with_domain({w.i32, w.boolean}, ilit(T), T), "E1",
+      "an integer literal of `T` whose domain holds `bool`");
+  // A value parameter read.
+  auto n_decl = ast::type_param{};
+  n_decl.name = "n";
+  n_decl.is_value_param = true;
+  const auto n = types.type_param("n", 0, &n_decl);
+  const auto read_n = [&](tid type) {
+    auto v = std::make_unique<value_param>(k_span, type);
+    v->param = n;
+    v->name = "n";
+    return v;
+  };
+  const auto reads = [&](std::vector<tid> params, tid type) {
+    auto f = make_fn("g", {}, w.unit, blk(w.unit, S(mk_let(w.fresh(), type, read_n(type)))));
+    f->generic_params = std::move(params);
+    return verify_one(w, std::move(f));
+  };
+  ok(reads({n}, w.usize), "a read of the value parameter `n`");
+  bad(reads({}, w.usize), "E13", "a read of a value parameter the function does not list");
+  bad(reads({T}, w.usize), "E13", "a read of a type parameter as a value");
+  bad(reads({n}, w.str), "E13", "a value parameter read as a `str`");
+  // `[1; n]` of `array[int32, n]`.
+  const auto length = types.symbolic_value(
+      w.usize, sem::poly_variable(sem::poly_param_var("n", n)));
+  const auto counted_type = types.array_of(w.i32, std::nullopt, length);
+  const auto counted = [&](tid array_type, ptr<expr> count) {
+    auto a = std::make_unique<aggregate_init>(node_kind::array_init, k_span, array_type);
+    a->elements.push_back(ilit(w.i32));
+    a->count = std::move(count);
+    auto f = make_fn("g", {}, w.unit, blk(w.unit, S(mk_let(w.fresh(), array_type, std::move(a)))));
+    f->generic_params = {n};
+    return verify_one(w, std::move(f));
+  };
+  ok(counted(counted_type, read_n(w.usize)), "an array counted by the value parameter its length is");
+  bad(counted(counted_type, ilit(w.usize)), "E4", "an array counted by a literal");
+  bad(counted(types.array_of(w.i32, 3, types.const_value(w.usize, 3)), read_n(w.usize)), "E4",
+      "a counted array whose length is a constant");
+  // `static_if` has no condition and appears only in a template.
+  const auto static_if = [&](std::vector<tid> params) {
+    auto i = std::make_unique<if_expr>(k_span, w.unit);
+    i->then_branch = blk(w.unit);
+    i->else_branch = blk(w.unit);
+    i->static_if = static_arms{};
+    auto f = make_fn("g", {}, w.unit, blk(w.unit, S(ex(std::move(i)))));
+    f->generic_params = std::move(params);
+    return verify_one(w, std::move(f));
+  };
+  ok(static_if({T}), "a `static_if` in a template");
+  bad(static_if({}), "E6", "a `static_if` in a function that is not a template");
+  // An arm reads `copy` and domains from its facts, and only there. The
+  // template takes `x: T`, and its then arm binds `value(x)`.
+  const auto in_arm = [&](std::vector<tid> then_copy, std::vector<generic_domain> then_domains,
+                          const auto &value, tid then_type) {
+    const auto x = w.fresh();
+    auto i = std::make_unique<if_expr>(k_span, w.unit);
+    i->then_branch = blk(w.unit, S(mk_let(w.fresh(), then_type, value(x))));
+    i->else_branch = blk(w.unit);
+    i->static_if = static_arms{
+        .then_facts = arm_facts{.domains = std::move(then_domains), .copy_params = std::move(then_copy)},
+        .else_facts = {}};
+    auto params = std::vector<param>{};
+    params.push_back(prm(x, T));
+    auto f = make_fn("g", std::move(params), w.unit, blk(w.unit, S(ex(std::move(i)))));
+    f->generic_params = {T};
+    return verify_one(w, std::move(f));
+  };
+  const auto copy_x = [&](symbol_id x) { return use_as(pl(x, T), T, use::mode::copy); };
+  const auto literal_of = [&](tid type) { return [&, type](symbol_id) { return ilit(type); }; };
+  ok(in_arm({T}, {}, copy_x, T), "a copy of `T` in an arm that knows `T` is `copy`");
+  bad(in_arm({}, {}, copy_x, T), "A1", "a copy of `T` in an arm that knows nothing of `T`");
+  ok(in_arm({}, {generic_domain{.param = T, .members = {w.i32}}}, literal_of(T), T),
+     "an integer literal of `T` in an arm whose domain is `int32`");
+  bad(in_arm({}, {generic_domain{.param = n, .members = {w.i32}}}, literal_of(w.i32), w.i32), "E6",
+      "an arm that narrows a parameter the function does not list");
+}
+
 auto test_f4_statics() -> void {
   begin("F4");
   auto w = world{};
@@ -3466,6 +3565,7 @@ auto main() -> int {
   test_f2_body();
   test_f3_receiver_and_generics();
   test_f4_statics();
+  test_template_forms();
 
   for (const auto &[rule, count] : g_counts) {
     std::cout << rule << ": " << count << " checks\n";

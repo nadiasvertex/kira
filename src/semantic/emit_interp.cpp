@@ -205,6 +205,23 @@ auto body_builder::interpolation_of(const ast::interpolated_string_expr &node)
     }
     CORE_TRY(spec, format_spec_of(seg, seg.value->span));
     CORE_TRY(value_type, settle(dispatch.value_type, seg.value->span));
+    if (dispatch.helper.decl == nullptr && is_open(value_type) &&
+        dispatch.kind != kind::trait_method) {
+      // A parameter's value formatted the builtin way (`T: integer` in
+      // hex): which `std.fmt` helper renders it is each instance's choice,
+      // so the template reads the rendering as `format_any`, which lends
+      // the value and gives a new `string`.
+      const auto owned = fmt.string_type != 0 ? fmt.string_type : str;
+      CORE_TRY(value, value_as(*seg.value, value_type));
+      CORE_TRY(lent, lend(place_from_value(std::move(value)), 0,
+                          src_.types.ref_to(value_type, false),
+                          seg.value->span));
+      auto args = ptr_vec<expr>{};
+      args.push_back(std::move(lent));
+      pieces.push_back(intrinsic_call("format_any", owned, std::move(args), {},
+                                      seg.value->span));
+      continue;
+    }
     if (dispatch.helper.decl == nullptr) {
       return fail("interpolated_string_expr",
                   std::format("no builtin rendering of `{}`",
@@ -219,7 +236,9 @@ auto body_builder::interpolation_of(const ast::interpolated_string_expr &node)
                                  .owner_module = dispatch.owner_module,
                                  .impl_target_type = dispatch.impl_target_type,
                                  .receiver = seg.value.get(),
-                                 .trait_name = {}},
+                                 .trait_name = {},
+                                 .template_args = {},
+                                 .bound = dispatch.bound},
                              *seg.value, {}, seg.value->span));
       rendered = std::move(called);
     }

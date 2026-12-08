@@ -1,0 +1,16 @@
+# todo: 102
+# tier: both
+# currently-error: missing record: conversions
+# want: `i` settles to `usize` from `i < xs.len()`, and main returns 42.
+module known_gaps.compound_assign_literal_settled_by_comparison
+
+def total(xs: &list[int64]) -> int64:
+    var out = xs[0]
+    var i = 1
+    while i < xs.len():
+        out = out + xs[i]
+        i += 1
+    return out
+
+def main() -> int32:
+    return int32(total(&[1, 2, 3])) + 36

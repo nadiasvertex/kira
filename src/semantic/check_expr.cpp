@@ -2734,10 +2734,20 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
     // if every type `T` can be here is a builtin that formats so.
     if (is_rigid_param(value_type)) {
       const auto facts = facts_of(value_type);
-      if (std::ranges::any_of(facts, [&](const type_fact &fact) -> bool {
-            return fact.trait->name == trait_name;
-          })) {
+      if (const auto fact = std::ranges::find_if(
+              facts,
+              [&](const type_fact &candidate) -> bool {
+                return candidate.trait->name == trait_name;
+              });
+          fact != facts.end()) {
         dispatch.kind = interp_dispatch::kind_t::trait_method;
+        // The template calls the trait's method through the bound.
+        if (auto bound = bound_method_call(value_type, *fact, trait_name,
+                                           seg.value.get())) {
+          dispatch.decl = bound->decl;
+          dispatch.owner_module = bound->owner_module;
+          dispatch.bound = std::move(bound->bound);
+        }
         return true;
       }
       const auto radix =
@@ -3460,14 +3470,36 @@ auto checker::resolve_comprehension_dispatch(const ast::for_expr &expr,
 auto checker::resolve_new_push_dispatch(const ast::node &site,
                                         type_id list_type)
     -> std::optional<comprehension_dispatch> {
-  if (mentions_template_param(list_type)) {
-    return std::nullopt;
-  }
   const auto &entry = session_.types_.entry(list_type);
   const auto *new_method = find_method(entry, "new", list_type);
   const auto *push_method = find_method(entry, "push", list_type);
   if (new_method == nullptr || push_method == nullptr) {
     return std::nullopt;
+  }
+  if (mentions_template_param(list_type)) {
+    // A template calls the list's own `new` and `push` at its arguments
+    // (`list[T]`); each instance's replay names its instances.
+    if (function_.current_template_ == nullptr) {
+      return std::nullopt;
+    }
+    auto dispatch = comprehension_dispatch{.new_callee = {},
+                                           .push_callee = {},
+                                           .list_type = list_type};
+    for (const auto &[method, into] :
+         {std::pair{new_method, &dispatch.new_callee},
+          std::pair{push_method, &dispatch.push_callee}}) {
+      auto args = dispatch_template_args(*method, list_type, generic_solution{});
+      if (args.empty()) {
+        return std::nullopt;
+      }
+      *into = resolved_callee{.decl = method->decl,
+                              .owner_module = method->owner->module_name,
+                              .impl_target_type = entry.name,
+                              .receiver = nullptr,
+                              .trait_name = method->trait_name,
+                              .template_args = std::move(args)};
+    }
+    return dispatch;
   }
   const auto build_callee = [&](const method_entry &method) -> resolved_callee {
     const auto *instance =

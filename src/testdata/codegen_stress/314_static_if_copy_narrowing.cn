@@ -1,0 +1,21 @@
+module codegen_stress.static_if_copy_narrowing
+
+# `static if implements[T, copy]()` in a template. The template is built
+# and ownership-checked once with both arms: the `copy` arm reads `x`
+# twice, which only its narrowing allows, and the other arm moves each
+# parameter once. Each instance runs only the arm it takes.
+
+type named = { s: string }
+
+def dup[T](x: T, y: T) -> (T, T):
+    static if implements[T, copy]():
+        return (x, x)
+    else:
+        return (x, y)
+
+def main() -> int32:
+    let a = dup(20, 1)
+    let b = dup(named { s: "abc".to_string() }, named { s: "hello".to_string() })
+    return a.0 + a.1 + (b.0.s.len() + b.1.s.len()) as int32
+
+# expect: 48

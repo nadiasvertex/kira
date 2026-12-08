@@ -133,6 +133,7 @@ template <typename T> [[nodiscard]] auto as(const node &n) -> const T * {
   case node_kind::break_stmt:
     return !in_loop;
   case node_kind::literal:
+  case node_kind::value_param:
   case node_kind::function_ref:
   case node_kind::lambda:
   case node_kind::continue_stmt:
@@ -314,6 +315,11 @@ private:
   /// The function being checked runs only while compiling (E12).
   bool compile_time_ = false;
   std::unordered_set<type_id> generic_params_;
+  /// The builtin types each domain-limited generic parameter ranges over
+  /// here (`function::domains`, narrowed inside a `static_if` arm).
+  std::unordered_map<type_id, std::vector<type_id>> domains_;
+  /// The parameters the enclosing `static_if` arms know are `copy`.
+  std::vector<type_id> copy_params_;
   std::unordered_set<symbol_id> introduced_; ///< F1, per function.
   std::vector<local> env_;
   body_frame frame_;
@@ -366,6 +372,24 @@ private:
   }
   [[nodiscard]] auto is_raw_pointer(type_id id) const -> bool {
     return entry(id).kind == type_kind::ptr_kind;
+  }
+  /// The types `id` stands for: the members of a domain-limited parameter's
+  /// domain, or `id` itself. A rule that holds of a literal, a cast or a
+  /// primitive holds of one typed by such a parameter when it holds of every
+  /// member (E1 to E3).
+  [[nodiscard]] auto members(type_id id) const -> std::vector<type_id> {
+    if (const auto found = domains_.find(id); found != domains_.end()) {
+      return found->second;
+    }
+    return {id};
+  }
+  /// Whether `id` copies: `program_facts::is_copy`, or a parameter an
+  /// enclosing `static_if` arm knows is `copy`.
+  [[nodiscard]] auto is_copy(type_id id) const -> bool {
+    return facts_.is_copy(id) || std::ranges::contains(copy_params_, id);
+  }
+  [[nodiscard]] auto all_members(type_id id, const auto &holds) const -> bool {
+    return std::ranges::all_of(members(id), holds);
   }
 
   /// The recorded shape of `id`: `facts.shapes()`, then `open_shapes` for a
@@ -818,7 +842,7 @@ private:
   auto check_use(const use &u) -> void {
     const auto facts = check_place(u.from, u.span);
     expect_type("A1", u.span, u.type, u.from.type(), "a `use`");
-    const bool copy = facts_.is_copy(u.from.type());
+    const bool copy = is_copy(u.from.type());
     if ((u.how == use::mode::copy) != copy) {
       report("A1", u.span,
              std::format("a `use` of `{}` is a {}, but the type is {}", show(u.from.type()),
@@ -868,7 +892,7 @@ private:
     const bool is_ref = e.kind == type_kind::ref_kind;
     const bool fits = mode == receiver_mode::shared      ? is_ref && !e.is_mut
                       : mode == receiver_mode::exclusive ? is_ref && e.is_mut
-                      : mode == receiver_mode::by_value  ? !is_ref && facts_.is_copy(first)
+                      : mode == receiver_mode::by_value  ? !is_ref && is_copy(first)
                                                          : !is_ref;
     if (fits) {
       return std::nullopt;
@@ -1337,37 +1361,37 @@ private:
     case k::match_expr: return dispatch(e, &verifier::check_match);
     case k::await_expr: return dispatch(e, &verifier::check_await);
     case k::host_call: return dispatch(e, &verifier::check_host_call);
+    case k::value_param: return dispatch(e, &verifier::check_value_param);
     default: return report("F0", e.span, "an expression node has a statement kind");
     }
   }
 
   auto check_literal(const literal &l) -> void {
-    const auto t = l.type;
-    bool fits = false;
-    switch (l.token) {
-    case token_kind::int_lit:
-      fits = is_integer(t) || (entry(t).kind == type_kind::builtin_kind && types_.is_float(t));
-      break;
-    case token_kind::float_lit:
-      fits = entry(t).kind == type_kind::builtin_kind && types_.is_float(t);
-      break;
-    case token_kind::kw_true:
-    case token_kind::kw_false:
-      fits = is_bool(t);
-      break;
-    case token_kind::string_lit:
-      fits = is_builtin(t, "str");
-      break;
-    case token_kind::char_lit:
-      fits = is_builtin(t, "char");
-      break;
-    case token_kind::kw_unit:
-      fits = is_unit(t);
-      break;
-    default:
+    const auto fits_type = [&](type_id t) -> std::optional<bool> {
+      switch (l.token) {
+      case token_kind::int_lit:
+        return is_integer(t) || (entry(t).kind == type_kind::builtin_kind && types_.is_float(t));
+      case token_kind::float_lit:
+        return entry(t).kind == type_kind::builtin_kind && types_.is_float(t);
+      case token_kind::kw_true:
+      case token_kind::kw_false:
+        return is_bool(t);
+      case token_kind::string_lit:
+        return is_builtin(t, "str");
+      case token_kind::char_lit:
+        return is_builtin(t, "char");
+      case token_kind::kw_unit:
+        return is_unit(t);
+      default:
+        return std::nullopt;
+      }
+    };
+    if (!fits_type(l.type).has_value()) {
       report("E1", l.span, std::format("literal `{}` has a token that is not a literal", l.spelling));
       return;
     }
+    const auto t = l.type;
+    const bool fits = all_members(t, [&](type_id m) { return fits_type(m).value_or(false); });
     if (!fits) {
       report("E1", l.span,
              std::format("literal `{}` has type `{}`, which its token cannot have", l.spelling,
@@ -1386,7 +1410,8 @@ private:
         return;
       }
       check_expr(*operand);
-      if (!is_scalar(operand->type) && !is_raw_pointer(operand->type)) {
+      if (!all_members(operand->type, [&](type_id m) { return is_scalar(m); }) &&
+          !is_raw_pointer(operand->type)) {
         report("E2", operand->span,
                std::format("a primitive operand has type `{}`, which is not a builtin scalar or "
                            "raw pointer",
@@ -1441,7 +1466,8 @@ private:
     case ast::binary_op::shl:
     case ast::binary_op::shr:
       expect_type("E2", p.span, a, p.type, "a shift's first operand");
-      if (!is_integer(a) || !is_integer(b)) {
+      if (!all_members(a, [&](type_id m) { return is_integer(m); }) ||
+          !all_members(b, [&](type_id m) { return is_integer(m); })) {
         report("E2", p.span,
                std::format("a shift of `{}` by `{}` needs two integers", show(a), show(b)));
       }
@@ -1476,7 +1502,10 @@ private:
     const auto from = c.operand->type;
     const auto to = c.type;
     const auto usize = types_.usize_type();
-    const bool ok = (is_scalar(from) && is_scalar(to)) ||
+    const auto scalars = [&](type_id t) {
+      return all_members(t, [&](type_id m) { return is_scalar(m); });
+    };
+    const bool ok = (scalars(from) && scalars(to)) ||
                     (is_raw_pointer(from) && to == usize) || (from == usize && is_raw_pointer(to)) ||
                     (is_raw_pointer(from) && is_raw_pointer(to));
     if (!ok) {
@@ -1516,8 +1545,8 @@ private:
     if (a.kind != node_kind::struct_init && (!a.field_names.empty() || !a.field_indices.empty())) {
       report("E4", a.span, "only a struct construction has field names or indices");
     }
-    if (a.kind != node_kind::array_init && a.repeat) {
-      report("E4", a.span, "only an array construction has `repeat`");
+    if (a.kind != node_kind::array_init && (a.repeat || a.count != nullptr)) {
+      report("E4", a.span, "only an array construction has `repeat` or `count`");
     }
     if (a.kind == node_kind::tuple_init) {
       if (e.kind != type_kind::tuple_kind) {
@@ -1525,6 +1554,10 @@ private:
         return;
       }
       check_members(a, a.elements, e.args, "a tuple");
+      return;
+    }
+    if (a.kind == node_kind::array_init && a.count != nullptr) {
+      check_counted_array(a, e);
       return;
     }
     if (a.kind == node_kind::array_init) {
@@ -1664,7 +1697,45 @@ private:
     }
   }
 
+  /// Checks `arm` under what its `static_if` condition gives it (E6).
+  auto check_static_arm(const block &arm, const arm_facts &facts) -> void {
+    const auto saved_domains = domains_;
+    const auto saved_copy = copy_params_.size();
+    for (const auto &domain : facts.domains) {
+      if (!generic_params_.contains(domain.param)) {
+        report("E6", arm.span,
+               std::format("a `static_if` arm narrows `{}`, which this function does not list in "
+                           "`generic_params`",
+                           show(domain.param)));
+        continue;
+      }
+      domains_.insert_or_assign(domain.param, domain.members);
+    }
+    copy_params_.insert(copy_params_.end(), facts.copy_params.begin(), facts.copy_params.end());
+    check_expr(arm);
+    copy_params_.resize(saved_copy);
+    domains_ = saved_domains;
+  }
+
   auto check_if(const if_expr &i) -> void {
+    if (i.static_if.has_value()) {
+      if (i.condition != nullptr) {
+        report("E6", i.span, "a `static_if` has a run-time condition");
+      }
+      if (generic_params_.empty()) {
+        report("E6", i.span, "a `static_if` outside a template: an instance holds only its arm");
+      }
+      if (i.then_branch == nullptr) {
+        report("F0", i.span, "a `static_if` has no then arm");
+        return;
+      }
+      check_static_arm(*i.then_branch, i.static_if->then_facts);
+      if (i.else_branch != nullptr) {
+        check_static_arm(*i.else_branch, i.static_if->else_facts);
+      }
+      check_if_types(i);
+      return;
+    }
     if (i.condition == nullptr) {
       report("F0", i.span, "an `if` has no condition");
     } else {
@@ -1677,6 +1748,14 @@ private:
       return;
     }
     check_expr(*i.then_branch);
+    if (i.else_branch != nullptr) {
+      check_expr(*i.else_branch);
+    }
+    check_if_types(i);
+  }
+
+  /// E6 for the branches' types, checked already.
+  auto check_if_types(const if_expr &i) -> void {
     if (i.else_branch == nullptr) {
       if (!is_unit(i.type)) {
         report("E6", i.span,
@@ -1689,7 +1768,6 @@ private:
       }
       return;
     }
-    check_expr(*i.else_branch);
     for (const auto *branch : {i.then_branch.get(), i.else_branch.get()}) {
       if (!diverges(types_, branch)) {
         expect_type("E6", branch->span, branch->type, i.type, "an `if` branch");
@@ -1805,7 +1883,7 @@ private:
     expect_type("E8", b.span, b.type, facts.type, std::format("binding `{}`", b.name));
     switch (b.how) {
     case pattern_binding::mode::copy:
-      if (!facts_.is_copy(b.type)) {
+      if (!is_copy(b.type)) {
         report("E8", b.span,
                std::format("binding `{}` copies `{}`, which is not `copy`", b.name, show(b.type)));
       }
@@ -1897,7 +1975,7 @@ private:
       if (facts.valid) {
         expect_type("E10", l.span, c.from.type(), c.type, "a capture's place");
       }
-      if (c.how == capture::mode::copy && !facts_.is_copy(c.type)) {
+      if (c.how == capture::mode::copy && !is_copy(c.type)) {
         report("E10", l.span, std::format("a `copy` capture of `{}`, which is not `copy`", show(c.type)));
       }
       if (c.how == capture::mode::borrow_mut && facts.valid &&
@@ -2141,6 +2219,50 @@ private:
     }
   }
 
+  /// `[v; n]` whose length is the template's value parameter `n`: the
+  /// count reads `n`, and the array's length slot is `n` itself.
+  auto check_counted_array(const aggregate_init &a, const type_entry &e) -> void {
+    if (a.repeat) {
+      report("E4", a.span, "an array construction has both `repeat` and `count`");
+    }
+    check_expr(*a.count);
+    const auto *read = a.count->kind == node_kind::value_param ? as<value_param>(*a.count) : nullptr;
+    const auto length = e.kind == type_kind::array_kind && e.args.size() == 1
+                            ? &entry(e.args.front())
+                            : nullptr;
+    const auto names_param = [&]() -> bool {
+      if (read == nullptr || length == nullptr ||
+          length->kind != type_kind::symbolic_value_kind || length->value.constant != 0 ||
+          length->value.terms.size() != 1 || length->value.terms.front().coeff != 1) {
+        return false;
+      }
+      const auto identity = semantic::poly_var_identity(length->value.terms.front().var);
+      return identity.has_value() && type_id{*identity} == read->param;
+    };
+    if (!names_param()) {
+      report("E4", a.span,
+             std::format("an array construction of `{}` counts its elements by something other "
+                         "than the value parameter its length is",
+                         show(a.type)));
+      return;
+    }
+    check_members(a, a.elements, std::vector<type_id>(1, e.result), "an array");
+  }
+
+  auto check_value_param(const value_param &v) -> void {
+    if (!generic_params_.contains(v.param) || !entry(v.param).is_value_param) {
+      report("E13", v.span,
+             std::format("`{}` is read as a value parameter, but this function has no such "
+                         "parameter",
+                         v.name));
+    }
+    if (!is_integer(v.type) && !is_bool(v.type)) {
+      report("E13", v.span,
+             std::format("the value parameter `{}` is read as a `{}`, not an integer or `bool`",
+                         v.name, show(v.type)));
+    }
+  }
+
   /// E12. Only compile-time code builds syntax; what the host makes of the
   /// arguments is checked when it runs.
   auto check_host_call(const host_call &h) -> void {
@@ -2174,6 +2296,17 @@ private:
     function_ = f.name;
     compile_time_ = f.compile_time;
     generic_params_ = {f.generic_params.begin(), f.generic_params.end()};
+    domains_.clear();
+    for (const auto &domain : f.domains) {
+      if (!generic_params_.contains(domain.param)) {
+        report("T3", f.span,
+               std::format("a domain is given for `{}`, which this function does not list in "
+                           "`generic_params`",
+                           show(domain.param)));
+        continue;
+      }
+      domains_.insert_or_assign(domain.param, domain.members);
+    }
     introduced_.clear();
     env_.clear();
     frame_ = body_frame{.return_type = f.body_type,
@@ -2252,6 +2385,7 @@ private:
     function_.clear();
     compile_time_ = false;
     generic_params_.clear();
+    domains_.clear();
     introduced_.clear();
     env_.clear();
     frame_ = body_frame{};

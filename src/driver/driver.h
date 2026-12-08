@@ -109,8 +109,14 @@ struct core_report {
   std::vector<std::pair<std::string, std::string>> templates;
   /// The functions it could not build, and why.
   std::vector<core::gap> gaps;
+  /// The `static def`s it could not build, and why. Not reported: one the
+  /// emitter cannot build never ran at compile time either.
+  std::vector<core::gap> compile_time_gaps;
   /// What the verifier rejected in the functions that were built.
   std::vector<core::violation> violations;
+  /// The functions the ownership check met only by their signature
+  /// (`core::adapted_program::signature_summaries`).
+  std::vector<std::string> signature_summaries;
 };
 
 /// Aggregate result of compiling all requested source files.

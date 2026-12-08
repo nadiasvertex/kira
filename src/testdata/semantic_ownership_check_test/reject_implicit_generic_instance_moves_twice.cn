@@ -1,0 +1,10 @@
+module ownership.implicit_generic_instance_moves_twice
+
+# The instance of `dup` for `list[int32]` moves `x` twice: it is checked on
+# its own and rejected, although the template is not reported.
+def dup(x):
+    return (x, x)
+
+def main() -> int32:
+    let (a, b) = dup([1, 2, 3])
+    return int32(a.len() + b.len())

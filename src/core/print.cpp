@@ -45,6 +45,7 @@ auto kind_name(node_kind k) -> std::string_view {
   case node_kind::match_expr: return "match";
   case node_kind::await_expr: return "await";
   case node_kind::host_call: return "host_call";
+  case node_kind::value_param: return "value_param";
   case node_kind::let: return "let";
   case node_kind::assign: return "assign";
   case node_kind::expr_stmt: return "expr_stmt";
@@ -196,6 +197,12 @@ public:
              ? std::format("{}.{}", f.instance_of->module, f.instance_of->name)
              : std::string("null"));
     line(1, "generic_params=[{}]", types_list(f.generic_params));
+    if (f.checked_per_instance) {
+      line(1, "checked_per_instance");
+    }
+    for (const auto &domain : f.domains) {
+      line(1, "domain {}=[{}]", types_.display(domain.param), types_list(domain.members));
+    }
     line(1, "return_type={} body_type={} yield_type={}", type(f.return_type),
          type(f.body_type), type(f.yield_type));
     line(1, "receiver={} receiver_type={} coroutine={}",
@@ -491,6 +498,10 @@ private:
            join_indices(x.field_indices),
            x.repeat ? std::to_string(*x.repeat) : std::string("-"));
       exprs(x.elements, "element", d);
+      if (x.count != nullptr) {
+        line(d, "count:");
+        node_text(*x.count, d + 1);
+      }
       break;
     }
     case node_kind::variant_init: {
@@ -541,8 +552,24 @@ private:
     case node_kind::if_expr: {
       const auto &x = static_cast<const if_expr &>(n);
       line(d, "tail_statement={}", flag(x.tail_statement));
-      line(d, "condition");
-      node_text(*x.condition, d + 1);
+      if (x.static_if.has_value()) {
+        const auto facts = [&](std::string_view arm, const arm_facts &f) {
+          for (const auto &domain : f.domains) {
+            line(d, "static_if {} domain {}=[{}]", arm, type(domain.param),
+                 types_list(domain.members));
+          }
+          if (!f.copy_params.empty()) {
+            line(d, "static_if {} copy=[{}]", arm, types_list(f.copy_params));
+          }
+        };
+        line(d, "static_if");
+        facts("then", x.static_if->then_facts);
+        facts("else", x.static_if->else_facts);
+      }
+      if (x.condition) {
+        line(d, "condition");
+        node_text(*x.condition, d + 1);
+      }
       line(d, "then");
       node_text(*x.then_branch, d + 1);
       if (x.else_branch) {
@@ -584,6 +611,11 @@ private:
     }
     case node_kind::await_expr: {
       node_text(*static_cast<const await_expr &>(n).task, d);
+      break;
+    }
+    case node_kind::value_param: {
+      const auto &x = static_cast<const value_param &>(n);
+      line(d, "param={} name={}", type(x.param), x.name);
       break;
     }
     case node_kind::host_call: {

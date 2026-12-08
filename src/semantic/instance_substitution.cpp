@@ -37,7 +37,8 @@ auto substitute_uncached(type_table &types, const type_settler &settle,
     return out;
   };
   switch (item.kind) {
-  case type_kind::type_param_kind: {
+  case type_kind::type_param_kind:
+  case type_kind::type_var_kind: {
     const auto found = subst.params.find(id);
     return found == subst.params.end() ? id : found->second;
   }
@@ -252,6 +253,18 @@ auto copy_template_records(const template_record_tables &tables,
   copy_map(tables.resolved_fn_values, subst, callee);
   copy_map(tables.operator_dispatches, subst, callee);
   copy_map(tables.ord_dispatch_result_types, subst, type);
+  // An operator through a bound, likewise: the instance's replay names the
+  // builtin operator or the impl's method.
+  for (const auto &[original, clone] : *subst.pairs) {
+    const auto *binary = static_cast<const ast::binary_expr *>(original);
+    if (const auto found = tables.operator_dispatches.find(binary);
+        found != tables.operator_dispatches.end() &&
+        found->second.bound.has_value()) {
+      const auto *copy = static_cast<const ast::binary_expr *>(clone);
+      tables.operator_dispatches.erase(copy);
+      tables.ord_dispatch_result_types.erase(copy);
+    }
+  }
   copy_places(tables.places, subst, callee, type);
   copy_map(tables.try_conversions, subst, callee);
   copy_map(tables.try_conversion_types, subst, type);
@@ -264,6 +277,13 @@ auto copy_template_records(const template_record_tables &tables,
       });
   copy_map(tables.interp_dispatches, subst,
            [&](interp_dispatch dispatch) -> interp_dispatch {
+             // A call through the bound names the trait's method, which
+             // no instance calls; the instance's replay names its own.
+             if (dispatch.bound.has_value()) {
+               dispatch.bound.reset();
+               dispatch.decl = nullptr;
+               dispatch.owner_module.clear();
+             }
              dispatch.value_type = type(dispatch.value_type);
              dispatch.helper = callee(dispatch.helper);
              for (auto &argument : dispatch.helper_args) {

@@ -208,7 +208,7 @@ auto body_builder::container_len(place container, source_span span)
     -> result<ptr<expr>> {
   const auto type = container.type();
   auto args = ptr_vec<expr>{};
-  if (src_.types.is_view(type) && src_.is_copy(type)) {
+  if (src_.types.is_view(type) && is_copy(type)) {
     args.push_back(use_of(std::move(container), span));
   } else {
     CORE_TRY(lent, lend(std::move(container), 0,

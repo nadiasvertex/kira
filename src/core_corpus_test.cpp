@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
@@ -55,7 +56,40 @@ using cinder::testing::expect;
 using cinder::testing::fail;
 
 /// Raise this as the emitter covers more of the corpus.
-constexpr auto k_built_floor = std::size_t{2301};
+constexpr auto k_built_floor = std::size_t{2826};
+
+/// The template gaps that are allowed, by the start of their construct,
+/// with the reason. Any other template gap fails the test
+/// (`spec/adapter-removal-plan.md`, S7).
+struct allowed_template_gap {
+  std::string_view construct_prefix;
+  std::string_view reason;
+};
+constexpr auto k_allowed_template_gaps = std::array{
+    allowed_template_gap{
+        "missing record: static_for_iterations",
+        "a `static for` whose iterable depends on a type parameter "
+        "(`T.fields()`) has no iterations until `T` is known; it is "
+        "elaborated and ownership-checked per instance"},
+    allowed_template_gap{
+        "implicit generic: ",
+        "an implicit generic has no bounds (specification chapter 4, "
+        "\"Limits of implicit generics\"), so a body that applies an "
+        "operation, a conversion or a literal to an unannotated parameter is "
+        "checked per instance only (one more: an empty list literal filled "
+        "with the parameter, todo item 101); S7 did not meet its done-when "
+        "for these"},
+};
+
+auto allowed_template_gap_reason(std::string_view construct)
+    -> std::optional<std::string_view> {
+  for (const auto &allowed : k_allowed_template_gaps) {
+    if (construct.starts_with(allowed.construct_prefix)) {
+      return allowed.reason;
+    }
+  }
+  return std::nullopt;
+}
 
 struct temp_dir {
   fs::path path;
@@ -163,6 +197,13 @@ auto run_child(const std::vector<std::string> &args) -> int {
     out << (gap.in_template ? "template_gap\t" : "gap\t") << gap.module
         << '\t' << gap.function << '\t' << flatten(gap.construct) << '\t'
         << flatten(gap.detail) << '\n';
+  }
+  for (const auto &gap : report->core->compile_time_gaps) {
+    out << "compile_time_gap\t" << gap.module << '\t' << gap.function << '\t'
+        << flatten(gap.construct) << '\n';
+  }
+  for (const auto &name : report->core->signature_summaries) {
+    out << "signature_summary\t" << name << '\n';
   }
   for (const auto &v : report->core->violations) {
     out << "violation\t" << v.rule << '\t' << v.module << '\t'
@@ -345,6 +386,10 @@ auto main(int argc, char *argv[]) -> int {
     auto violations =
         std::map<violation_key, std::pair<std::string, std::string>>{};
     auto failures = std::vector<std::string>{};
+    // The functions the ownership check met only by their signature.
+    auto signature_summaries = std::set<std::string>{};
+    // The `static def`s the emitter could not build, with the construct.
+    auto compile_time_gaps = std::map<function_key, std::string>{};
     auto rejected = 0;
     for (size_t i = 0; i < files.size(); ++i) {
       const auto name = files[i].filename().string();
@@ -367,8 +412,13 @@ auto main(int argc, char *argv[]) -> int {
         } else if (kind == "violation" && record.size() >= 5) {
           violations.try_emplace({record[1], record[2], record[3]},
                                  record[4], name);
+        } else if (kind == "compile_time_gap" && record.size() >= 4) {
+          compile_time_gaps.try_emplace({record[1], record[2]}, record[3]);
+        } else if (kind == "signature_summary" && record.size() >= 2) {
+          signature_summaries.insert(record[1]);
         } else if (kind == "error") {
           ++rejected;
+          std::cout << std::format("rejected by the checker: {}\n", name);
         }
       }
     }
@@ -401,9 +451,58 @@ auto main(int argc, char *argv[]) -> int {
         templates.size(), templates.size() + templates_gapped,
         built.size() - templates.size(),
         built.size() - templates.size() + gaps.size() - templates_gapped);
+    std::cout << std::format(
+        "functions the ownership check met by signature only: {}\n",
+        signature_summaries.size());
+    for (const auto &name : signature_summaries) {
+      std::cout << std::format("  {}\n", name);
+    }
     std::cout << "gaps by construct:\n";
     for (const auto &[count, construct] : ordered) {
       std::cout << std::format("  {:5}  {}\n", count, construct);
+    }
+    // Each template gap is in an allowed class, printed with its reason.
+    auto allowed_counts = std::map<std::string_view, std::size_t>{};
+    auto unallowed_templates = std::vector<std::string>{};
+    for (const auto &key : template_gaps) {
+      const auto gap = gaps.find(key);
+      if (gap == gaps.end()) {
+        continue;
+      }
+      if (const auto reason = allowed_template_gap_reason(gap->second.first)) {
+        ++allowed_counts[*reason];
+      } else {
+        unallowed_templates.push_back(std::format(
+            "  {} {}: {}: {}", key.first, key.second, gap->second.first,
+            gap->second.second));
+      }
+    }
+    // A function met by its signature only was called but not built, so it
+    // must be a template in an allowed class.
+    auto unexplained_summaries = std::vector<std::string>{};
+    for (const auto &name : signature_summaries) {
+      const auto names = [&](const std::string &function) {
+        return function == name || function.ends_with("::" + name);
+      };
+      const auto allowed =
+          std::ranges::any_of(template_gaps,
+                              [&](const auto &key) {
+                                const auto gap = gaps.find(key);
+                                return gap != gaps.end() && names(key.second) &&
+                                       allowed_template_gap_reason(gap->second.first)
+                                           .has_value();
+                              }) ||
+          std::ranges::any_of(compile_time_gaps, [&](const auto &entry) {
+            return names(entry.first.second) &&
+                   allowed_template_gap_reason(entry.second).has_value();
+          });
+      if (!allowed) {
+        unexplained_summaries.push_back(name);
+      }
+    }
+    std::cout << "allowed template gaps:\n";
+    for (const auto &[reason, count] : allowed_counts) {
+      std::cout << std::format("  {:5}  {}\n", count, reason);
     }
     auto by_rule = std::map<std::string, std::size_t>{};
     for (const auto &[key, v] : violations) {
@@ -444,6 +543,24 @@ auto main(int argc, char *argv[]) -> int {
       fail(std::format("{} core violation(s) not listed in "
                        "src/testdata/core_known_violations.txt:\n{}",
                        unknown.size(), text));
+    }
+    if (!unexplained_summaries.empty()) {
+      auto text = std::string{};
+      for (const auto &name : unexplained_summaries) {
+        text += std::format("  {}\n", name);
+      }
+      fail(std::format("{} function(s) were met by their signature only and are "
+                       "no template in an allowed class:\n{}",
+                       unexplained_summaries.size(), text));
+    }
+    if (!unallowed_templates.empty()) {
+      auto text = std::string{};
+      for (const auto &line : unallowed_templates) {
+        text += line + '\n';
+      }
+      fail(std::format("{} template(s) did not build and are in no allowed "
+                       "class (k_allowed_template_gaps):\n{}",
+                       unallowed_templates.size(), text));
     }
     expect(built.size() >= k_built_floor,
            std::format("only {} function(s) built; the floor is {}",

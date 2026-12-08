@@ -1,0 +1,15 @@
+module ownership.template_interpolation_while_mut_borrowed
+
+# `"{y}"` through the bound `T: show` lends `y` to `show`, which conflicts
+# with the live `&mut y`. Reported once, at the template.
+def label[T](x: T, z: T) -> string where T: show:
+    var y = x
+    let m = &mut y
+    let s = "[{y}]"
+    *m = z
+    return s
+
+def main() -> int32:
+    let a = label(1, 2)
+    let b = label(true, false)
+    return (a.len() + b.len()) as int32

@@ -1551,7 +1551,28 @@ auto checker::record_trait_method_signature(const ast::trait_decl &trait,
     -> void {
   auto &types = session_.types_;
   const auto self = function_.self_type_;
-  const auto saved_assoc = std::exchange(function_.self_assoc_types_, {});
+  // A bound fixes an associated type that has a default to that default
+  // (`bound_assoc_type`): `T: add` makes `T + T` a `T`. So a method that
+  // mentions one, such as `add(self, other: self) -> self.output`, has its
+  // signature under the default, which is what a call through a bound
+  // sees. One without a default stays unknown, and the method has no
+  // entry.
+  auto defaults = std::unordered_map<std::string, type_id>{};
+  for (const auto &item : trait.items) {
+    if (item == nullptr ||
+        item->kind != ast::node_kind::associated_type_decl_node) {
+      continue;
+    }
+    const auto &assoc =
+        ast::cast<const ast::associated_type_decl_node>(*item).value;
+    defaults.emplace(assoc.name,
+                     assoc.default_type != nullptr
+                         ? resolve_type(*assoc.default_type,
+                                        current_resolve_ctx())
+                         : k_unknown_type);
+  }
+  const auto saved_assoc =
+      std::exchange(function_.self_assoc_types_, std::move(defaults));
   const auto has_self = !method.params.empty() &&
                         param_name_of(method.params.front()) == "self";
   auto params = signature_params(method, file_.module_, /*skip_self=*/has_self,

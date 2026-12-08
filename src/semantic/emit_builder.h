@@ -18,6 +18,7 @@
 #include "src/parser/ast.h"
 #include "src/semantic/checker_results.h"
 #include "src/semantic/emit_source.h"
+#include "src/semantic/instance_substitution.h"
 
 /// Internal to the emitter (`emit.h`): the per-function builder that turns
 /// one declaration's AST and the checker's side tables into a core function.
@@ -165,8 +166,22 @@ public:
   /// about it (an operator, a literal's type, a cast) is the instances'.
   [[nodiscard]] auto is_open(type_id type) const -> bool;
   [[nodiscard]] auto is_open_operand(const ast::expr &operand) const -> bool;
-  /// `is_open`, except for a raw pointer, which any instance treats alike.
+  /// `is_open`, except for a raw pointer, which any instance treats alike,
+  /// and a parameter limited to builtin scalars (`scalar_domain`).
   [[nodiscard]] auto is_open_scalar(type_id type) const -> bool;
+  /// Whether `type`, references stripped, is a parameter of this body that
+  /// a category bound limits to builtin scalars: a builtin operator, a
+  /// literal or a cast typed by it means the same in every instance, so the
+  /// template builds it (`function::domains`).
+  [[nodiscard]] auto scalar_domain(type_id type) const -> bool;
+  /// Whether a value of `type` copies: `emit_source::is_copy`, or a
+  /// parameter an enclosing `static_if` arm knows is `copy`.
+  [[nodiscard]] auto is_copy(type_id type) const -> bool;
+  /// A template's `static if` that only an instance decides, as a
+  /// `static_if` holding both arms, each built under its facts; null when
+  /// the checker recorded no arms for it.
+  [[nodiscard]] auto static_if_of(const ast::static_decl &decl, type_id type,
+                                  bool tail) -> result<ptr<expr>>;
 
   [[nodiscard]] auto reified(const semantic::reified_value &value,
                              source_span span) -> result<ptr<expr>>;
@@ -404,6 +419,9 @@ public:
       -> result<ptr<expr>>;
   [[nodiscard]] auto array_of(const ast::array_expr &array)
       -> result<ptr<expr>>;
+  /// A read of the value parameter `n` that `array_type`'s length is
+  /// (`array[T, n]`), or null when the length is anything else.
+  [[nodiscard]] auto value_param_length(type_id array_type) -> ptr<value_param>;
   [[nodiscard]] auto array_value(const ast::array_expr &array, type_id type)
       -> result<ptr<expr>>;
   [[nodiscard]] auto variant_of(const std::string &name, type_id type,
@@ -836,6 +854,14 @@ public:
   /// The parameters open in a template's body; empty otherwise.
   std::vector<type_id> generic_params_;
   std::unordered_set<type_id> open_params_;
+  /// An implicit generic's leaves, settled, and the type parameter standing
+  /// for each (`implicit_signature::open_params`): `settle` reads each leaf
+  /// as its parameter.
+  semantic::detail::instance_subst implicit_leaves_;
+  /// The facts of the `static_if` arms being built, innermost last: a
+  /// narrower domain, and parameters known to be `copy`.
+  std::vector<std::pair<type_id, std::vector<type_id>>> arm_domains_;
+  std::vector<type_id> arm_copy_params_;
   const template_table *templates_ = nullptr;
   symbol_id next_symbol_ = 1;
   type_id body_type_ = k_unknown_type;

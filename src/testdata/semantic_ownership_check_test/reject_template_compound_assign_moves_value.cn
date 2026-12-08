@@ -1,0 +1,12 @@
+module ownership.template_compound_assign_moves_value
+
+# `a += y` through the bound `T: add` moves `y` into `add`, so the later
+# read of `y` uses a moved value. Reported once, at the template.
+def acc[T](x: T, y: T) -> T where T: add:
+    var a = x
+    a += y
+    a += y
+    return a
+
+def main() -> int32:
+    return acc(1, 2) + acc(3, 4)

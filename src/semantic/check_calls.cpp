@@ -942,13 +942,11 @@ auto checker::name_member_solution(const ast::call_expr &call,
             const auto own = method->decl->type_params.empty()
                                  ? std::optional<generic_solution>{solution}
                                  : settled_solution(*method->decl, solution);
-            if (own.has_value()) {
-              if (auto args = template_call_args(settled_callee,
-                                                 template_block, *own)) {
-                record.template_args = std::move(*args);
-              }
-            }
             session_.resolved_callees_[&call] = std::move(record);
+            if (own.has_value()) {
+              record_template_call_args(call, settled_callee, template_block,
+                                        *own);
+            }
             defer_call(call, settled_callee, std::nullopt);
             return;
           }
@@ -991,7 +989,8 @@ auto checker::defer_call(const ast::call_expr &call, const call_callee &callee,
 
 auto checker::template_call_args(const call_callee &callee,
                                  const param_subst &block,
-                                 const generic_solution &solution)
+                                 const generic_solution &solution,
+                                 bool allow_leaves)
     -> std::optional<std::vector<type_id>> {
   const auto &decl = *callee.decl;
   if (has_unannotated_params(decl)) {
@@ -1021,7 +1020,7 @@ auto checker::template_call_args(const call_callee &callee,
       return false;
     }
     const auto settled = settle(*answer);
-    if (!is_settled_type(settled)) {
+    if (!allow_leaves && !is_settled_type(settled)) {
       return false;
     }
     args.push_back(settled);
@@ -1061,6 +1060,133 @@ auto checker::template_call_args(const call_callee &callee,
     }
   }
   return args;
+}
+
+/// Inside a template, the arguments of a call to an implicit generic
+/// (`b.tag(7)` with `b: box[U]`): the block's from `block`, then one for
+/// each leaf of the callee's signature, matched against the call's
+/// settled argument types. `nullopt` while one is unsettled.
+auto checker::implicit_template_call_args(const ast::call_expr &call,
+                                          const call_callee &callee,
+                                          const param_subst &block)
+    -> std::optional<std::vector<type_id>> {
+  const auto &decl = *callee.decl;
+  const auto signature = implicit_signatures_.find(&decl);
+  if (signature == implicit_signatures_.end() || !decl.type_params.empty()) {
+    return std::nullopt;
+  }
+  auto args = std::vector<type_id>{};
+  if (callee.form == callee_form::member && callee.method != nullptr &&
+      callee.method->block_type_params != nullptr) {
+    for (const auto &param : *callee.method->block_type_params) {
+      if (param.name.empty()) {
+        continue;
+      }
+      const auto found = block.find(param_id(param));
+      if (found == block.end()) {
+        return std::nullopt;
+      }
+      const auto settled = settle(found->second);
+      if (!is_settled_type(settled)) {
+        return std::nullopt;
+      }
+      args.push_back(settled);
+    }
+  }
+  auto answers = std::unordered_map<type_id, type_id>{};
+  const auto match = [&](this const auto &self, type_id pattern,
+                         type_id answer) -> void {
+    if (pattern == k_unknown_type || answer == k_unknown_type) {
+      return;
+    }
+    const auto want = session_.types_.entry(pattern); // copy
+    if (want.kind == type_kind::type_var_kind) {
+      answers.try_emplace(pattern, answer);
+      return;
+    }
+    const auto have = session_.types_.entry(answer); // copy
+    if (want.kind != have.kind || want.args.size() != have.args.size()) {
+      return;
+    }
+    for (std::size_t i = 0; i < want.args.size(); ++i) {
+      self(want.args[i], have.args[i]);
+    }
+    self(want.result, have.result);
+  };
+  const auto offset =
+      callee.form == callee_form::member && !decl.params.empty() &&
+              param_name_of(decl.params.front()) == "self"
+          ? std::size_t{1}
+          : std::size_t{0};
+  const auto &params = signature->second.params;
+  for (std::size_t i = 0; i < call.args.size(); ++i) {
+    const auto &arg = call.args[i];
+    if (arg.value == nullptr || arg.name.has_value()) {
+      return std::nullopt;
+    }
+    if (i + offset >= params.size()) {
+      break;
+    }
+    const auto type = session_.node_types_.find(arg.value.get());
+    if (type == session_.node_types_.end()) {
+      return std::nullopt;
+    }
+    const auto settled = settle(type->second);
+    if (!is_settled_type(settled)) {
+      return std::nullopt;
+    }
+    match(params[i + offset], settled);
+  }
+  for (const auto &[leaf, param] : signature->second.open_params) {
+    const auto answer = answers.find(leaf);
+    if (answer == answers.end()) {
+      return std::nullopt;
+    }
+    args.push_back(answer->second);
+  }
+  return args;
+}
+
+auto checker::record_template_call_args(const ast::call_expr &call,
+                                        const call_callee &callee,
+                                        const param_subst &block,
+                                        const generic_solution &solution)
+    -> void {
+  const auto found = session_.resolved_callees_.find(&call);
+  if (found == session_.resolved_callees_.end()) {
+    return;
+  }
+  if (has_unannotated_params(*callee.decl)) {
+    if (auto args = implicit_template_call_args(call, callee, block)) {
+      found->second.template_args = std::move(*args);
+      return;
+    }
+  } else if (auto args = template_call_args(callee, block, solution)) {
+    found->second.template_args = std::move(*args);
+    return;
+  }
+  pending_template_call_args_.push_back(pending_template_call_args{
+      .call = &call, .callee = callee, .block = block, .solution = solution});
+}
+
+auto checker::finish_template_call_args() -> void {
+  auto pending = std::exchange(pending_template_call_args_, {});
+  for (const auto &item : pending) {
+    const auto found = session_.resolved_callees_.find(item.call);
+    if (found == session_.resolved_callees_.end() ||
+        found->second.decl != item.callee.decl ||
+        !found->second.template_args.empty()) {
+      continue;
+    }
+    auto args = has_unannotated_params(*item.callee.decl)
+                    ? implicit_template_call_args(*item.call, item.callee,
+                                                  item.block)
+                    : template_call_args(item.callee, item.block,
+                                         item.solution);
+    if (args.has_value()) {
+      found->second.template_args = std::move(*args);
+    }
+  }
 }
 
 auto checker::dispatch_template_args(const method_entry &method,
@@ -1437,11 +1563,11 @@ auto checker::name_call(const ast::call_expr &call, const call_callee &callee,
         for (const auto &[id, type] : sig.receiver_bindings) {
           block.try_emplace(id, type);
         }
-        if (auto args = template_call_args(callee, block, *solution)) {
-          record.template_args = std::move(*args);
-        }
+        session_.resolved_callees_[&call] = std::move(record);
+        record_template_call_args(call, callee, block, *solution);
+      } else {
+        session_.resolved_callees_[&call] = std::move(record);
       }
-      session_.resolved_callees_[&call] = std::move(record);
       return record_expr_type(call, result);
     }
     if (!solution->bounds_hold) {

@@ -505,6 +505,9 @@ private:
     /// emitter reads it (`core::emit_source`).
     std::unordered_map<const ast::call_expr *, type_param_reflection>
         type_param_reflections_;
+    /// Reflection queries on a type parameter in a template body
+    /// (`type_query`). Not copied to instances, which fold their own.
+    std::unordered_map<const ast::call_expr *, type_query> type_queries_;
     /// Every reflection call on a concrete type or module (`T.fields()`,
     /// `T.kind()`, ...), mapped to its answer. The emitter reads it
     /// (`core::emit_source::reflection_folds`) and emits the constant in
@@ -1661,6 +1664,14 @@ private:
   /// From `static if` narrowing, innermost last.
   std::vector<std::pair<type_id, type_domain>> scoped_domains_;
 
+  /// Type parameters a `static if implements[T, copy]()` arm, or a domain of
+  /// copy scalars, knows are `copy`, innermost last.
+  std::vector<type_id> scoped_copy_params_;
+
+  /// Each `static if` in a template body that only an instance decides,
+  /// and what each arm may assume (`static_if_arms`).
+  std::unordered_map<const ast::static_decl *, static_if_arms> static_if_arms_;
+
   auto category_members(std::string_view category)
       -> std::optional<type_domain>;
 
@@ -2446,11 +2457,35 @@ private:
   /// Inside a template, the generic arguments of a call to a template
   /// callee (`resolved_callee::template_args`): the block's parameters from
   /// `block`, then the callee's own from `solution`, in the caller's
-  /// parameters. `nullopt` when any of them is unsettled, and for an
-  /// implicit-generic callee, which has no parameter to receive one.
+  /// parameters. `nullopt` when any of them is unsettled (unless
+  /// `allow_leaves`, for a probed body whose leaves are its implicit
+  /// parameters), and for an implicit-generic callee, whose arguments
+  /// `implicit_template_call_args` reads from the call instead.
   auto template_call_args(const call_callee &callee, const param_subst &block,
-                          const generic_solution &solution)
+                          const generic_solution &solution,
+                          bool allow_leaves = false)
       -> std::optional<std::vector<type_id>>;
+
+  /// `template_call_args` into `call`'s record now, or, when an argument
+  /// is a leaf still open (`b.map((x: T) => 1)`, whose `U` is the literal's
+  /// type), once the leaves settle (`finish_template_call_args`).
+  auto record_template_call_args(const ast::call_expr &call,
+                                 const call_callee &callee,
+                                 const param_subst &block,
+                                 const generic_solution &solution) -> void;
+  auto implicit_template_call_args(const ast::call_expr &call,
+                                   const call_callee &callee,
+                                   const param_subst &block)
+      -> std::optional<std::vector<type_id>>;
+  /// Fills the template arguments `record_template_call_args` waited for.
+  auto finish_template_call_args() -> void;
+  struct pending_template_call_args {
+    const ast::call_expr *call = nullptr;
+    call_callee callee;
+    param_subst block;
+    generic_solution solution;
+  };
+  std::vector<pending_template_call_args> pending_template_call_args_;
 
   /// Inside a template, `template_call_args` for a dispatch record's callee:
   /// `method` of a generic impl reached on `target` (an index, a `for` loop,
@@ -2903,6 +2938,16 @@ private:
     /// signature (`type_open_param_call`).
     bool typed = false;
   };
+  auto name_probe_template_args(const ast::func_decl &decl) -> void;
+  /// Calls in a probed body whose template arguments are its leaves, with
+  /// the probed function.
+  std::vector<std::pair<const ast::call_expr *, const ast::func_decl *>>
+      probe_template_calls_;
+  /// Inside a generic body, the template arguments of a call to an
+  /// implicit generic (`type_open_param_call`).
+  auto record_open_param_template_args(const pending_open_param_call &item,
+                                       const param_subst &block,
+                                       const param_subst &fresh) -> void;
 
   std::vector<pending_open_param_call> pending_open_param_calls_;
 
@@ -2937,6 +2982,11 @@ private:
   /// afresh (`link_open_param_call`).
   std::unordered_map<const ast::func_decl *, implicit_signature>
       implicit_signatures_;
+  /// The declarations of the type parameters that stand for implicit
+  /// generics' leaves (`implicit_signature::open_params`), which a type
+  /// parameter's identity is keyed on. A deque: the type table holds
+  /// pointers to them.
+  std::deque<ast::type_param> implicit_type_param_decls_;
 
   /// Each instance's template: the generic declaration it was made from,
   /// whose signature still names the type parameters the instance's has
@@ -3024,6 +3074,8 @@ private:
   auto walks_instance(const pending_instance &item) -> bool;
 
   auto record_instance(const pending_instance &item) -> void;
+  auto add_implicit_answers(const pending_instance &item,
+                            std::vector<type_id> &args) -> bool;
 
   auto instance_answers_are_concrete(const pending_instance &item) -> bool;
 
@@ -4797,6 +4849,14 @@ private:
   auto check_bound_arithmetic(const ast::binary_expr &binary, type_id lhs,
                               type_id rhs) -> type_id;
 
+  auto record_bound_operator(const ast::binary_expr &binary, type_id subject,
+                             const type_fact &fact,
+                             std::string_view method_name) -> void;
+  auto bound_method_call(type_id subject, const type_fact &fact,
+                         std::string_view method_name,
+                         const ast::expr *receiver)
+      -> std::optional<resolved_callee>;
+
   // ==========================================================================
   //  check_methods.cpp
   // ==========================================================================
@@ -4971,14 +5031,18 @@ private:
   /// in a template, per instance.
   auto record_static_for_block(const ast::static_decl &decl) -> void;
 
-  /// `record_static_for_block` for a concrete `decl`: nothing is recorded
-  /// when the iterable cannot be computed (reported unless `silent`) or a
-  /// loop variable has no run-time form.
-  auto static_for_block_iterations(const ast::static_decl &decl, bool silent)
+  /// `record_static_for_block` for a concrete `decl` (`unrolling.decl`;
+  /// `unrolling.written` is the loop as written, whose reads were noted):
+  /// nothing is recorded when the iterable cannot be computed (reported
+  /// unless `silent`). A loop variable with no run-time form has its reads
+  /// folded per iteration, as the inline form does; nothing is recorded
+  /// when that fails (reported).
+  auto static_for_block_iterations(const static_for_unrolling &unrolling,
+                                   bool silent)
       -> std::optional<std::vector<static_for_iteration>>;
 
-  auto unroll_static_for_block(const ast::static_decl &decl, bool silent)
-      -> void;
+  auto unroll_static_for_block(const static_for_unrolling &unrolling,
+                               bool silent) -> void;
 
   /// Runs the compile-time declarations in a module-level block `static
   /// for`'s body for one iteration, whose bindings the evaluator holds:

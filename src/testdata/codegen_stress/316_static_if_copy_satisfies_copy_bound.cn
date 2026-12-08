@@ -1,0 +1,21 @@
+module codegen_stress.static_if_copy_satisfies_copy_bound
+
+# expect: 42
+
+# `static if implements[T, copy]()` gives its arm the fact `T: copy`, so a
+# call there to a function bounded by `copy` is accepted, and the template
+# is checked with it. The `string` instance takes the other arm.
+
+def needs_copy[T](x: T) -> int32 where T: copy:
+    let a = x
+    let b = x
+    return 1
+
+def maybe[T](x: T) -> int32:
+    static if implements[T, copy]():
+        return needs_copy(x) + 40
+    else:
+        return 0
+
+def main() -> int32:
+    return maybe(int64(1)) + maybe("a".to_string()) + 1

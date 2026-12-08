@@ -1006,6 +1006,10 @@ auto checker::infer_refinement_try_from(const ast::call_expr &call)
             session_.spliced_fragments_[&clone] = fragment;
           }
         });
+    if (const auto *fragment =
+            build_try_from_fragment(call, value, entry, base, *refined)) {
+      session_.spliced_fragments_[&call] = fragment;
+    }
     return record_expr_type(call, result_type);
   }
   auto fragment = build_try_from_fragment(call, value, entry, base, *refined);
@@ -1039,16 +1043,23 @@ auto checker::build_try_from_fragment(const ast::call_expr &call,
     return nullptr;
   }
 
-  const auto parameters = refinement_constants(session_.types_, entry);
-  if (!parameters.has_value()) {
-    if (mentions_template_param(refined)) {
-      // `index[n].try_from(raw)` inside a function generic over `n`. There
-      // is no check to build *here* — `n` is a symbol — but there will be
-      // one in each instance the template is compiled into, where `n` is a
-      // number (`name_generic_call`). The template itself is never
-      // lowered, so leaving this call without a fragment costs nothing.
+  auto parameters = refinement_constants(session_.types_, entry);
+  auto renames = std::unordered_map<std::string, std::string>{};
+  if (!parameters.has_value() && mentions_template_param(refined)) {
+    // `index[n].try_from(raw)` inside a function generic over `n`: the
+    // template's check compares against its own value parameter `n` (a
+    // `value_param` in its core), and each instance builds its own check
+    // against its constant (`name_generic_call`).
+    auto constants = std::unordered_map<std::string, int64_t>{};
+    auto template_params =
+        refinement_template_params(session_.types_, entry, constants);
+    if (!template_params.has_value()) {
       return nullptr;
     }
+    parameters = std::move(constants);
+    renames = std::move(*template_params);
+  }
+  if (!parameters.has_value()) {
     error_with_help(
         call.span,
         std::format("`{}.try_from` needs its parameters to be known here",
@@ -1068,7 +1079,7 @@ auto checker::build_try_from_fragment(const ast::call_expr &call,
   // character — this binding is the compiler's, not the user's, and must
   // never shadow something they wrote.
   const auto temp_name = std::format("#proof{}", session_.proof_temporaries_++);
-  specialize_predicate(*predicate, temp_name, *parameters);
+  specialize_predicate(*predicate, temp_name, *parameters, renames);
 
   // The value is *not* cloned. A placeholder stands in for it, redirected
   // through `spliced_fragments` to the expression the user actually wrote —

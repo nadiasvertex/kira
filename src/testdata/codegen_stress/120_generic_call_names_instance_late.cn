@@ -10,7 +10,7 @@ module codegen_stress.generic_call_names_instance_late
 # Each value below is only right at `int64`. `3000000000` and `2500000000`
 # do not fit an `int32`. `twice(1500000000)` fits as an argument but its sum
 # does not, so an `int32` instance would overflow rather than fail to
-# compile. The other cases cover a bound (`where T: add`), a generic method,
+# compile. The other cases cover a bound (`where T: add + copy`), a generic method,
 # and a parameter matched through a `list[T]`. UFCS on a literal receiver
 # (`4.ident()`) is left out: it is miscompiled by the LLVM tier on its own
 # (spec/todo.md).
@@ -20,7 +20,9 @@ module codegen_stress.generic_call_names_instance_late
 def ident[T](x: T) -> T:
     return x
 
-def twice[T](x: T) -> T where T: add:
+# `copy` because `x + x` lends `x` to `add` and moves it as the other
+# operand: the template is checked once, for any `T` the bounds allow.
+def twice[T](x: T) -> T where T: add + copy:
     return x + x
 
 def first[T](xs: list[T]) -> T where T: copy:

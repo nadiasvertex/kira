@@ -1,6 +1,7 @@
 #include "driver.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -21,6 +22,7 @@
 #include "src/semantic/analysis.h"
 #include "src/semantic/emit.h"
 #include "src/core/ownership.h"
+#include "src/core/print.h"
 #include "src/util/path.h"
 #include "src/util/str.h"
 #include "src/version.h"
@@ -424,6 +426,20 @@ auto compile_sources(const cli_config &cfg, bool use_color)
     }
     core_result.violations = core::verify(program, facts);
     core_result.gaps = lowered->core->gaps;
+    core_result.compile_time_gaps = lowered->core->compile_time_gaps;
+    core_result.signature_summaries = lowered->core->signature_summaries;
+    // `CINDER_CORE_DUMP=<text>` prints, to standard error, the core of every
+    // built function whose name contains the text: a debugging aid.
+    if (const auto *dump = std::getenv("CINDER_CORE_DUMP"); dump != nullptr) {
+      for (const auto *built : program) {
+        for (const auto &function : built->functions) {
+          if (function->name.find(dump) != std::string::npos) {
+            std::fputs(core::print_function(*function, facts.types()).c_str(),
+                       stderr);
+          }
+        }
+      }
+    }
     report.core = std::move(core_result);
   }
 
