@@ -39,9 +39,8 @@
 <ul>
 <li><a href="#slices-and-strings" id="toc-slices-and-strings">Slices and
 Strings</a></li>
-<li><a href="#single-element-views-cellt-and-mut-cellt"
-id="toc-single-element-views-cellt-and-mut-cellt">Single-Element Views:
-<code>cell[T]</code> and <code>mut cell[T]</code></a></li>
+<li><a href="#single-elements" id="toc-single-elements">Single
+Elements</a></li>
 <li><a href="#implementation-status"
 id="toc-implementation-status">Implementation status</a></li>
 <li><a href="#see-also" id="toc-see-also">See also</a></li>
@@ -52,8 +51,7 @@ id="toc-implementation-status">Implementation status</a></li>
 <p><strong>Status:</strong> Partial</p>
 <p><code>slice[T]</code>/<code>mut slice[T]</code> as first-class
 borrowing values, view inference through returned values and struct
-fields, and single-element views
-(<code>cell[T]</code>/<code>mut cell[T]</code>).</p>
+fields, and references to single elements.</p>
 <h2 id="slices-and-strings">Slices and Strings</h2>
 <p>A view is a borrow of part of a collection that may be passed,
 stored, <em>and</em> returned — like any borrow (see <a
@@ -91,30 +89,25 @@ over a collection without a lifetime annotation.</p>
 <li>When a result needs to escape and stand on its own, return an owned
 value or a handle (an index) rather than a view.</li>
 </ol>
-<h2 id="single-element-views-cellt-and-mut-cellt">Single-Element Views:
-<code>cell[T]</code> and <code>mut cell[T]</code></h2>
-<p><code>cell[T]</code> (read-only) and <code>mut cell[T]</code>
-(mutable) are borrowed views of a single element — the result of a
-hash-map lookup, a tree search, an array access — filling the gap
-between a whole collection (<code>slice[T]</code>) and a temporary
-borrow in a call (<code>&amp;T</code>).</p>
-<pre class="cinder"><code>cell[T]       # a read-only view of a single element
-mut cell[T]   # a mutable view</code></pre>
-<p>Like <code>slice[T]</code>, a <code>cell</code> is a first-class
-value: passed and returned, with its borrow tracked automatically so it
-cannot outlive the collection it points into, and without lifetime
-annotations.</p>
-<pre class="cinder"><code>def find[T](xs: &amp;list[T], pred: fn(&amp;T) -&gt; bool) -&gt; option[cell[T]]:
+<h2 id="single-elements">Single Elements</h2>
+<p>A borrow of one element is an ordinary reference:
+<code>&amp;xs[i]</code> is a <code>&amp;T</code> and
+<code>&amp;mut xs[i]</code> is a <code>&amp;mut T</code>, the same types
+<code>&amp;x</code> and <code>&amp;mut x</code> give for a variable. A
+reference is a first-class value like a view: it can be passed, stored
+and returned, and the collection it points into stays borrowed for as
+long as the reference lives.</p>
+<pre class="cinder"><code>def find(xs: &amp;list[int32], want: int32) -&gt; option[&amp;int32]:
     for i in 0..xs.len():
-        if pred(&amp;xs[i]):
-            return @some(xs.cell(i))
+        if xs[i] == want:
+            return @some(&amp;xs[i])
     return @none
 
-def find_and_double(xs: &amp;mut list[int32]) -&gt; unit:
-    if let @some(c) = xs.mutable_cell(2):
-        c.set(c.get() * 2)         # mutates the element in place</code></pre>
-<p><code>c.get()</code> yields the element value; a
-<code>mut cell</code> enforces exclusive access.</p>
+def double_third(xs: &amp;mut list[int32]) -&gt; unit:
+    if let @some(c) = xs.get_mut(2):
+        *c = *c * 2                # mutates the element in place</code></pre>
+<p><code>*c</code> reads the element and <code>*c = v</code> writes it.
+A <code>&amp;mut T</code> gives exclusive access while it lives.</p>
 <h2 id="implementation-status">Implementation status</h2>
 <ul>
 <li><code>slice[T]</code> is a real builtin type constructor
@@ -142,15 +135,14 @@ call whose result stores a view carries every borrow its arguments made.
 What remains target design is <em>precision</em>: whole-variable
 granularity, and attributing a returned view to every reference argument
 rather than the exact one it was sliced from.</li>
-<li><code>cell[T]</code> / <code>mut cell[T]</code> are implemented,
-both directly (<code>xs.cell(i)</code>/<code>xs.mutable_cell(i)</code>,
-<code>.get()</code>/<code>.set()</code>) and as the return shape of a
-user <code>std.traits.index_mut</code> impl’s <code>at_mut</code>
-(<code>&amp;mut v[i]</code> on a type that implements it). Runtime
-representation is a bare pointer, identical to
-<code>&amp;T</code>/<code>&amp;mut T</code> — see
-<code>spec/todo.md</code> item 19 for the full implementation
-account.</li>
+<li>A reference to an element is implemented for builtin collections and
+for a user type through <code>std.traits.index_ref</code>
+(<code>&amp;v[i]</code>) and <code>std.traits.index_mut</code>
+(<code>&amp;mut v[i]</code>). <code>list.get_mut(i)</code> gives an
+<code>option[&amp;mut T]</code>. Until 2026-11-20 these were the
+separate types <code>cell[T]</code> and <code>mut cell[T]</code>, which
+the checker treated as equal to references without recording a
+conversion (<code>spec/todo.md</code> items 33 and 38).</li>
 </ul>
 <h2 id="see-also">See also</h2>
 <ul>

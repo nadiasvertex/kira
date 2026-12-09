@@ -525,7 +525,7 @@ struct generic_lambda_origin {
 /// declarations, lambdas, fragments and literals).
 struct checker_output {
   /// The core, emitted when checking found no error; empty otherwise.
-  core::adapted_program core{};
+  core::emitted_program core{};
 
   type_table types{};
   /// Concrete struct fields and sum payloads of every settled instance, for

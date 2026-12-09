@@ -69,6 +69,12 @@ returns <code>option[T]</code>; a function that can fail returns
 (<code>src/std/option.cn</code>, <code>src/std/result.cn</code>):</p>
 <pre class="cinder"><code>type option[T] = @some(T) | @none
 type result[T, E] = @ok(T) | @err(E)</code></pre>
+<p>Both compare with <code>==</code> when what they hold does: two
+<code>@none</code>s are equal, and two <code>@some</code>s, or two
+values of the same <code>result</code> variant, are equal when their
+payloads are (<a
+href="../02-intermediate/20-operator-overloading.html#equality-on-tuples-arrays-option-and-result">Equality
+on tuples, arrays, <code>option</code> and <code>result</code></a>).</p>
 <p>Inspect them with <code>match</code>:</p>
 <pre class="cinder"><code>def find_user(id: int32) -&gt; option[user]:
     ...

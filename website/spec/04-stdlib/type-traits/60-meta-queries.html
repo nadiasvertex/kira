@@ -54,7 +54,7 @@ id="toc-implementation-status">Implementation status</a></li>
 </ul>
 </nav>
 <h1 id="meta-queries">60. Meta Queries</h1>
-<p><strong>Status:</strong> Implemented</p>
+<p><strong>Status:</strong> Partial</p>
 <p>A single <code>type_kind</code> classification primitive and a small
 set of member-enumeration queries over Cinder’s existing reflection
 surface.</p>
@@ -148,32 +148,32 @@ as Compile-Time Values</a>); there is no separate namespace concept to
 reflect over.</li>
 </ul>
 <h2 id="implementation-status">Implementation status</h2>
-<p>Nothing in this chapter exists yet.</p>
+<p><code>T.kind()</code> and the <code>is_data_member</code> descriptor
+field work. <code>member.type_of()</code>, <code>T.traits()</code>, and
+<code>Trait.requires()</code> do not.</p>
 <ul>
-<li><code>T.kind()</code> requires one addition to
-<code>src/comptime/reflect.cpp</code>: given a resolved type
-declaration, return <code>@struct_kind</code>/<code>@sum_kind</code> for
-a user <code>type</code> (already distinguished internally by
-<code>decl.definition-&gt;kind</code>, the same check
-<code>T.fields()</code>/<code>T.variants()</code> use to gate
-themselves), <code>@scalar_kind</code> for a builtin name, and so on for
-the remaining variants — no new subsystem, just a new query alongside
-the four that already exist there.</li>
-<li><code>member.type_of()</code> requires extending
-<code>make_field_descriptor</code> to carry the field’s
-<code>type_expr</code> node (not just its rendered
-<code>type_name</code> string) into the returned descriptor, and
-extending the <code>struct_instance</code> value representation to hold
-an AST-fragment field the way a <code>type_expr</code> quote value
-already does.</li>
-<li><code>T.traits()</code>/<code>Trait.requires()</code> require
-exposing <code>check.cpp</code>’s coherence table and trait-declaration
-<code>requires</code> list to the comptime evaluator, which today has no
-view into semantic-analysis-phase data structures at all — this is the
-same missing linkage <a
-href="58-std-traits.html"><code>std.traits</code></a>’s
-<code>implements[T, Trait]</code> needs, and should land once, shared by
-both.</li>
+<li><code>T.kind()</code> works on concrete types and on type parameters
+in generic bodies, on both backends. The checker computes the answer and
+lowering emits it as a constant (<code>fold_type_reflection</code> in
+<code>src/semantic/check_reflection.cpp</code>). <code>match</code> on
+the result works. <code>==</code> against a <code>type_kind</code>
+variant does not, because <code>type_kind</code> has no <code>eq</code>
+impl.</li>
+<li><code>is_data_member</code> exists as a <code>field_info</code>
+field (<code>f.is_data_member</code>), always <code>true</code>, not as
+the method <code>is_data_member()</code> this chapter specifies. Calling
+it as a method type-checks and then fails in lowering.</li>
+<li><code>member.type_of()</code> does not exist.
+<code>field_info</code> carries only the rendered <code>type_name</code>
+string.</li>
+<li><code>T.traits()</code> type-checks but cannot be lowered, so it
+fails at compile time. It needs a checker-side fold over the trait-impl
+table (<code>traits_by_type_key_</code>), as
+<code>implements[T, C]</code> has (<code>fold_implements</code>, which
+asks <code>checker::satisfies</code>).</li>
+<li><code>Trait.requires()</code> does not parse. <code>requires</code>
+is a keyword, and the parser rejects it as a name after
+<code>.</code>.</li>
 </ul>
 <h2 id="see-also">See also</h2>
 <ul>

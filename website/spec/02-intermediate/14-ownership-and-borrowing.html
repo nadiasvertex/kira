@@ -84,12 +84,11 @@ Every other type moves.</p>
 <li><p>the scalars: <code>bool</code>, <code>char</code>,
 <code>byte</code>, <code>unit</code>, and every integer and
 floating-point type</p></li>
-<li><p><code>str</code>, which is an immutable view of shared
-bytes</p></li>
+<li><p><code>str</code>, which is a read-only view of bytes it does not
+own</p></li>
 <li><p><code>&amp;T</code> for any <code>T</code>, and the raw pointers
 <code>*T</code> and <code>*mut T</code></p></li>
-<li><p>the read-only views <code>slice[T]</code> and
-<code>cell[T]</code></p></li>
+<li><p>the read-only view <code>slice[T]</code></p></li>
 <li><p>a sum type — a user sum, <code>option[T]</code> or
 <code>result[T, E]</code> — whose every variant payload is
 <code>copy</code> and that does not implement <code>drop</code>,
@@ -97,11 +96,12 @@ including a sum whose variants carry nothing (<code>ordering</code>). A
 sum value never changes after it is built, so sharing it is a
 copy.</p></li>
 </ul>
-<p>Every other type moves, including <code>&amp;mut T</code>,
-<code>slice_mut[T]</code>, <code>cell_mut[T]</code>, function values,
-and every struct, tuple, fixed array and <code>list</code>, whatever
-they contain: each of those can be changed in place. A type that
-implements <code>drop</code> is never <code>copy</code>.</p>
+<p>Every other type moves, including <code>string</code> (which owns its
+bytes and frees them when dropped), <code>&amp;mut T</code>,
+<code>slice_mut[T]</code>, function values, and every struct, tuple,
+fixed array and <code>list</code>, whatever they contain: each of those
+can be changed in place. A type that implements <code>drop</code> is
+never <code>copy</code>.</p>
 <p><code>copy</code> is a built-in concept (see <a
 href="../03-advanced/35-concepts.html">Concepts</a>). Like any concept
 it is satisfied structurally, with no <code>impl</code>, and it can be
@@ -117,9 +117,23 @@ use after a move is rejected exactly as it is for a concrete type:</p>
     return @none</code></pre>
 <p>The fix is to lend the value
 (<code>pred: fn(&amp;T) -&gt; bool</code>) or to require
-<code>T: copy</code>.</p>
+<code>T: copy</code>. Inside
+<code>static if implements[T, copy]():</code> the taken branch may copy
+a <code>T</code>; the other branch is checked without that fact (<a
+href="19-generics-and-inference.html">Generics</a>, <em>Bounded
+Generics</em>).</p>
 <p>An array fill <code>[v; n]</code> puts the same value in every
 element, so <code>v</code> must be <code>copy</code>.</p>
+<p>A <code>string</code> is lent as a <code>str</code> wherever a
+<code>str</code> is expected. The <code>str</code> borrows the
+<code>string</code> like any other loan: the <code>string</code> cannot
+be moved or dropped while the <code>str</code> is in use. When the
+<code>string</code> is not a place (an interpolation, a call result), it
+lives in a temporary that is dropped at the end of the statement, so a
+<code>str</code> made from it cannot be kept longer. Returning a lent
+<code>str</code>, or storing it where it outlives its statement, is an
+error, and the diagnostic says to keep the <code>string</code>. See <a
+href="../01-core/07-strings.html">Strings</a>.</p>
 <h2 id="moving-out-of-places">Moving out of places</h2>
 <p>A place is a local, or a field, element, or dereference reached from
 one: <code>p</code>, <code>p.a.b</code>, <code>xs[i]</code>,
@@ -232,17 +246,22 @@ range or element of a collection.</p>
 <li>All of this chapter’s rules — ownership transfer, the four borrow
 rules, and the view and closure borrows of the next two chapters — are
 enforced by one pass, <code>check_ownership</code>
-(<code>src/semantic/ownership_check.cpp</code>), run after type checking
-over the user’s own files (<code>src/driver/driver.cpp</code>). A file
-with an ownership error never reaches lowering.</li>
-<li>Each function and lambda body is lowered to a small control-flow
-graph of ownership events (<code>src/semantic/ownership_cfg.cpp</code>):
-every access to a local — read, move, borrow, write, and the end of its
-scope — and every flow of borrows from one value to another, in
-evaluation order. Loops, early exits (<code>return</code>,
-<code>break</code>, <code>continue</code>, <code>?</code>), and every
-pattern-binding form are ordinary edges and assignments in that graph,
-so no construct is handled by a special case.</li>
+(<code>src/semantic/ownership_check.cpp</code>), run on the typed core
+after type checking (<code>src/driver/driver.cpp</code>). It checks
+every function the core holds: the user’s code, the standard library,
+generic bodies, and impls made by a <code>deriving</code> clause or an
+item splice. A diagnostic in a derived impl is placed at the
+<code>deriving</code> clause. A file with an ownership error never
+reaches lowering.</li>
+<li>Each function, lambda and task body is lowered from the typed core
+to a small control-flow graph of ownership events
+(<code>src/core/ownership.cpp</code>): every access to a local — read,
+move, borrow, write, and the end of its scope — and every flow of
+borrows from one value to another, in evaluation order. Loops, early
+exits (<code>return</code>, <code>break</code>, <code>continue</code>,
+<code>?</code>), and every pattern-binding form are ordinary edges and
+assignments in that graph, so no construct is handled by a special
+case.</li>
 <li><strong>Moves.</strong> A forward “maybe moved” pass: passing a
 value by value, binding it, returning it, matching on it, or capturing
 it by move moves it, and any later use on <em>some</em> path is rejected
@@ -287,13 +306,36 @@ holds it, with the same exclusivity and dangling checks. A
 second live alias. A reference returned by a call reads the original
 storage on both backends (checked for a scalar local and a struct
 field).</li>
-<li>Because the language has no lifetime annotations to say
-<em>which</em> argument a returned borrow comes from, a call whose
-result can carry a borrow
-(<code>checked_types::borrow_bearing_types</code>) conservatively
-carries every borrow its arguments and receiver made. This
-over-approximates (it can flag an alias that does not occur) but never
-misses one.</li>
+<li><strong>Function summaries.</strong> The language has no lifetime
+annotations, so the compiler infers from each function’s body which
+arguments its result may borrow, which borrows it may store where a
+<code>&amp;mut</code> argument points, and which a task it spawns
+outside a <code>crew</code> may borrow. The summaries are inferred over
+the whole program, recursion included, and recorded in each module’s
+metadata. A call applies its callee’s summary, so
+<code>pick(&amp;a, &amp;b)</code> whose body returns a borrow of
+<code>a</code> keeps only <code>a</code> borrowed. A call without a body
+to infer from (through a trait bound, a function value, an intrinsic)
+uses what its signature allows: a result or <code>&amp;mut</code>
+argument whose type can carry a borrow may receive the borrows of an
+argument it can hold, and a borrow of an argument’s place only when that
+type can point at it. A type parameter counts as able to carry a borrow,
+except one bounded by a category (<code>T: numeric</code>,
+<code>T: integer</code>), which is always a builtin scalar. Through a
+function value, a <code>T</code> holds only what arrived as a
+<code>T</code>. Through a trait bound, the impl may make a
+<code>T</code> from anything an argument holds, but not from a borrow of
+an argument itself: an impl method must stay within what its trait
+method’s signature allows, because generic code calls it knowing only
+that signature. A closure keeps nothing its caller gives it, so a
+closure body may not store a borrow from its parameter in a captured
+value.</li>
+<li><strong>Stores through parameters.</strong> A borrow stored where a
+parameter points (<code>*out = v</code>, <code>out.push(&amp;n)</code>,
+through a local alias, a by-value argument that holds a
+<code>&amp;mut</code>, or a closure’s capture) must outlive what the
+caller can see: a borrow of the callee’s own local is rejected
+(<code>cannot store a borrow of the local</code>n<code>through parameter</code>out`<code>), and the caller's argument carries every borrow the callee may store in it. Tests:</code>reject_callee_stores_local_borrow.cn<code>,</code>reject_caller_mutates_after_callee_store.cn<code>and the other</code>reject_<em>store</em><code>fixtures in</code>src/testdata/semantic_ownership_check_test/`.</li>
 <li><strong>References are addresses.</strong> A
 <code>&amp;x</code>/<code>&amp;mut x</code> is the address of the place
 <code>x</code>, for every type, on both backends; a <code>*r</code>
@@ -306,21 +348,42 @@ every such borrow and deref out
 (<code>hir::make_references_explicit</code>,
 <code>src/hir/reference_check.cpp</code>), and the driver rejects any it
 missed (<code>find_implicit_references</code>) rather than run it.</li>
-<li>Not yet enforced — precision limits, not soundness gaps: borrows are
-compared at whole-variable granularity (<code>&amp;mut p.a</code> and
-<code>&amp;mut p.b</code> conflict); a returned view borrows every
-argument rather than the one it came from. The source material’s
-<code>E0013</code> example is illustrative only — this compiler attaches
-no numeric error codes to diagnostics.</li>
+<li>Borrows are compared by field path: a loan is rooted at the deepest
+field of the place it borrows, stopping at a dereference, an element or
+a variant payload, so <code>&amp;mut p.a</code> and
+<code>&amp;mut p.b</code> do not conflict. An element borrow covers the
+whole collection.</li>
+<li><strong><code>self</code> is a reference</strong> in every method.
+Moving a non-<code>copy</code> part out of it, or out of anything
+reached through a reference, is rejected, in a generic body too, where a
+type parameter counts as non-<code>copy</code> unless a bound says
+otherwise. Tests: <code>reject_method_moves_out_of_self.cn</code>,
+<code>reject_generic_method_moves_out_of_self.cn</code>.</li>
+<li><strong><code>string</code> and <code>str</code>.</strong> The
+checker accepts a <code>string</code> where a <code>str</code> is
+expected, and the emitter makes the lending a call of
+<code>string.as_str</code> on the string’s place. The ownership graph
+treats <code>str</code> as a view whose pointee is <code>byte</code>, so
+a lent <code>str</code> is a loan of its <code>string</code>. Returning
+a lent <code>str</code> or keeping one past its statement is rejected
+(<code>src/semantic/ownership_check_test.cpp</code>). A
+<code>string</code> is dropped by the same rule as any owner: a local,
+field, closure, task, generator, moved argument or temporary. Not
+checked: a <code>static def</code> body, so a <code>static def</code>
+declared <code>-&gt; str</code> that returns a lent <code>string</code>
+is accepted.</li>
+<li>The source material’s <code>E0013</code> example is illustrative
+only — this compiler attaches no numeric error codes to
+diagnostics.</li>
 <li><strong>Copy and move</strong> is implemented.
 <code>type_table::is_copy</code> (<code>src/semantic/types.cpp</code>)
 classifies the built-in <code>copy</code> types, and
-<code>checked_types::copy_sum_types</code> the sums whose payloads copy
+<code>type_classes::copy_sum_types</code> the sums whose payloads copy
 (<code>checker::value_is_copy</code>); the checker answers the
 <code>copy</code> concept (<code>src/std/traits.cn</code>) from it, and
 the ownership graph uses it to decide what moves. A type parameter moves
 unless a <code>copy</code> bound (inline or <code>where</code>) puts it
-in <code>checked_types::copy_type_params</code>. Tests:
+in <code>type_classes::copy_type_params</code>. Tests:
 <code>accept_copy_values_reused.cn</code> and
 <code>reject_type_param_reused_after_move.cn</code>
 (<code>src/testdata/semantic_ownership_check_test/</code>),
@@ -329,8 +392,8 @@ in <code>checked_types::copy_type_params</code>. Tests:
 (<code>T: integer</code>, <code>T: numeric</code>) implies
 <code>copy</code>.</li>
 <li><strong>Moving out of places</strong> is implemented in the
-ownership graph (<code>src/semantic/ownership_cfg.cpp</code>). A part of
-an owning local reached through fields alone is tracked as its own
+ownership graph (<code>src/core/ownership.cpp</code>). A part of an
+owning local reached through fields alone is tracked as its own
 <code>field_path</code> local, so a partial move, a use of the whole
 afterward, and a refill by assignment are all ordinary moves and writes
 in the “maybe moved” pass. A move the rules forbid is an
@@ -343,9 +406,8 @@ in the “maybe moved” pass. A move the rules forbid is an
 <li>Not yet implemented: <code>match</code> on a whole local still moves
 it even when no pattern binds a non-<code>copy</code> part. The codegen
 corpus (<code>src/testdata/codegen_stress/</code>) is compiled without
-the ownership checker; some of those programs move a value twice or move
-out of <code>self</code>, which the checker would reject. The standard
-library is checked like user code.</li>
+the ownership checker. The standard library is checked like user
+code.</li>
 </ul></li>
 </ul>
 <h2 id="see-also">See also</h2>

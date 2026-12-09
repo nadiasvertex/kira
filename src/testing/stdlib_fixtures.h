@@ -218,11 +218,11 @@ inline auto lower_test_program(std::span<const semantic::parsed_module> parsed,
     last = std::max(last, module.file_id);
   }
   auto no_errors = std::vector<bool>(static_cast<size_t>(last) + 1, false);
-  auto &adapted = checked.core();
+  auto &emitted = checked.core();
   // The ownership check runs as it does in the driver: a fixture it would
   // reject could otherwise run and read freed memory.
   auto diag = diagnostic_bag{};
-  static_cast<void>(core::check_ownership(adapted, checked.facts(), diag,
+  static_cast<void>(core::check_ownership(emitted, checked.facts(), diag,
                                           no_errors,
                                           std::numeric_limits<unsigned>::max()));
   for (const auto &found : diag.diagnostics()) {
@@ -237,7 +237,7 @@ inline auto lower_test_program(std::span<const semantic::parsed_module> parsed,
   }
   expect(diag.error_count() == 0,
          "expected the test program to pass the ownership check");
-  auto lowered = hir::lower_adapted_program(adapted, checked.facts(),
+  auto lowered = hir::lower_emitted_program(emitted, checked.facts(),
                                             std::move(names), options);
   for (const auto &failure : lowered.hir.failures) {
     std::cerr << std::format("module `{}` not lowered: `{}`: {} (at bytes "

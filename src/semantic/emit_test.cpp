@@ -18,7 +18,7 @@
 #include "src/testing/test_assert.h"
 
 // Shape tests for the core the checker emits, one per mapping rule of the emitter
-// brief: each builds a small program with the stdlib prelude, adapts it, and
+// brief: each builds a small program with the stdlib prelude, emits it, and
 // checks the core function the rule produces. The whole user module must
 // also pass the core verifier.
 
@@ -29,7 +29,7 @@ using cinder::testing::fail;
 namespace core = cinder::core;
 using core::node_kind;
 
-constexpr auto k_program = R"(module adapter_test
+constexpr auto k_program = R"(module emit_test
 type counter = { at: int32, step: int32 }
 
 extend counter:
@@ -304,7 +304,7 @@ auto build_session(session &s) -> void {
   for (auto &source : cinder::testing::load_stdlib_sources()) {
     add_file(s, source.path, source.text);
   }
-  add_file(s, "adapter_test.cn", k_program);
+  add_file(s, "emit_test.cn", k_program);
   s.checked = core::validate_program(
       s.inputs, s.diag, s.file_has_errors,
       cinder::semantic::semantic_options{.comptime = &s.comptime});
@@ -1197,7 +1197,7 @@ auto test_verifier_accepts(const session &s) -> void {
   for (const auto &v : violations) {
     std::cerr << v.rule << ' ' << v.function << ": " << v.message << '\n';
   }
-  expect(violations.empty(), "the verifier accepts the adapted user module");
+  expect(violations.empty(), "the verifier accepts the emitted user module");
 }
 
 } // namespace
@@ -1244,6 +1244,6 @@ auto main() -> int {
   test_derived_impl(s);
   test_intrinsic_decl(s);
   test_verifier_accepts(s);
-  std::cout << "adapter_test: ok\n";
+  std::cout << "emit_test: ok\n";
   return 0;
 }

@@ -114,6 +114,31 @@ while one of its lists names it (<code>hold</code>/<code>unhold</code>).
 <code>await</code> consumes the task it waits for: lowering drops the
 task once its result is read, and <code>par</code> and <code>race</code>
 drop every branch task the same way.</p>
+<p>A task keeps the result it hands over until it is freed. A task whose
+result needs a drop marks its record (<code>rt_task_keep_result</code>,
+<code>keeps_result</code>) when it hands the result over, and
+<code>await</code> clears the mark when it takes the result
+(<code>rt_task_take</code>). When a task with the mark would be freed,
+<code>free_if_unused_locked</code> puts it on a per-thread list of kept
+results instead, and <code>drop_kept_results</code> runs on the same
+thread after the lock is released: it resumes the step once more, past
+the handover, where the step drops the result, and then frees the
+coroutine. The list is drained after <code>wake</code>,
+<code>wake_word</code>, <code>crew_free</code>, <code>release</code> and
+<code>unhold</code>, and at the end of each worker loop iteration; a
+panic in a result’s drop on a worker ends the program as any worker
+panic does. <code>rt_task_take</code> also marks the record
+(<code>taken</code>). <code>c.errors()</code> calls
+<code>rt_task_lend</code> on each task before it reads the result: under
+the lock it returns false for a task whose result was taken, which
+<code>c.errors()</code> then skips, and otherwise marks the task
+<code>lent</code>. An <code>ok</code> result is unmarked once read
+(<code>rt_task_unlend</code>); an error stays lent, and
+<code>crew_free</code> clears the marks. <code>rt_task_take</code>
+panics on a lent task, because the error list may still borrow the
+error. Marking before the read means an <code>await</code> on another
+thread cannot move the result out while <code>c.errors()</code> reads
+it; such an <code>await</code> that lands inside that window panics.</p>
 <p>A worker pops a task and calls its step function through the runner
 the task was spawned with: the VM’s runner polls the task on the VM, and
 the native runner calls the compiled function pointer. The status it
@@ -157,6 +182,21 @@ called: it queues the task and blocks the calling thread until it is
 done. A cancel does not reach a task a plain function is blocked on with
 <code>block_on</code>, so the worker waits for it to finish normally;
 only the tasks of a crew the task has open are cancelled.</p>
+<p><code>await yield</code> waits on nothing. Its step function calls
+<code>yield_poll(self)</code> (<code>rt_task_yield_poll</code>), which
+the storage form reaches through a <code>coroutine_await</code> whose
+wait is <code>reschedule</code>. The first call marks the task as
+rescheduled and woken and returns false, so the step function returns
+<code>pending</code> and <code>worker_loop</code> puts the task at the
+back of its pool’s queue, the same path a task woken while running
+takes. The call on resume clears the mark and returns true, and the
+cancel check after it runs. A task cancelled while it is queued or
+running therefore stops at that check and unwinds. Each pool’s queue is
+first in, first out, so with one worker two tasks that yield take turns
+in the order they were queued; with several workers the order between
+tasks is not fixed. A task the scheduler does not own (none is, since
+the entry <code>async def main</code> lowers <code>await yield</code> to
+nothing) gets true at once.</p>
 <p>A panic inside a task does not end the process. Both tiers share one
 path. <code>report_panic</code> prints the message once where the panic
 happens, and on a worker the panic then unwinds to
@@ -230,11 +270,13 @@ for writes a byte to a wake-up pipe the readiness queue also watches, so
 the wait ends and is recomputed. A timeout is rounded up to whole
 milliseconds for epoll, so a sleep never ends early.</li>
 <li><strong>Cancellation.</strong> A cancelled waiter is polled again by
-the scheduler and finishes. It stays in the reactor’s list until its
-descriptor’s next event or its deadline, when waking a finished task
-does nothing. The reactor holds the waiter while it is listed, so the
-stale entry cannot point at freed memory, and the waiter is freed once
-the reactor lets go.</li>
+the scheduler and finishes. That poll takes it out of the reactor’s
+timer heap or descriptor list and ends the reactor’s hold, so it is
+freed once the program has dropped it rather than at its deadline or its
+descriptor’s next event. The timer heap is a vector kept in heap order
+for this. If the reactor has already taken the waiter out to wake it,
+the wake ends the hold and finds a finished task, which does
+nothing.</li>
 </ul>
 <p>The calls reach Cinder as <code>rt_fd_readable</code>,
 <code>rt_fd_writable</code>, <code>rt_sleep_until</code> and
@@ -277,27 +319,35 @@ the arena allocator takes a lock around each bump.</p>
 <p><code>reactor_test</code> runs the event loop with one
 <code>io</code> worker: timers in deadline order, 100 timers waiting
 together, readers and writers on pipes and on one socket, hang-up, a
-full pipe, regular files and closed descriptors, and cancelled waiters.
-<code>scheduler_test</code> drives the scheduler with fake step
-functions, including 400 tasks on a four-worker pool, cancellation
-reaching awaited tasks and open crews, a panic in a crew body, and
-<code>shutdown</code>. <code>allocator_test</code> runs eight threads
-against the allocator, with the system and the arena allocator. Corpus
-files <code>150</code>–<code>153</code>,
-<code>155</code>–<code>159</code> and <code>169</code>–<code>175</code>
-(<code>on(cpu)</code>, <code>race</code> cancelling losers,
-<code>crew</code>, <code>crew</code> collecting errors, every exit from
-a <code>crew</code> body, <code>async:</code> blocks, borrows held
-across <code>await</code>, <code>std.sync</code>, suspending value
-branches, generic tasks, <code>match</code> subjects held across
+full pipe, regular files and closed descriptors, and cancelled waiters,
+including that a cancelled timer and reader are freed before their
+deadline or event. <code>scheduler_test</code> drives the scheduler with
+fake step functions, including 400 tasks on a four-worker pool, two
+tasks taking turns through <code>yield_poll</code> on one worker, a task
+cancelled while it yields, cancellation reaching awaited tasks and open
+crews, a panic in a crew body, and <code>shutdown</code>.
+<code>allocator_test</code> runs eight threads against the allocator,
+with the system and the arena allocator. Corpus files
+<code>150</code>–<code>153</code>, <code>155</code>–<code>159</code> and
+<code>169</code>–<code>175</code> (<code>on(cpu)</code>,
+<code>race</code> cancelling losers, <code>crew</code>,
+<code>crew</code> collecting errors, every exit from a <code>crew</code>
+body, <code>async:</code> blocks, borrows held across
+<code>await</code>, <code>std.sync</code>, suspending value branches,
+generic tasks, <code>match</code> subjects held across
 <code>await</code>, and sleeps and pipes in the event loop) run awaiting
 tasks, multiword results, <code>par</code>, <code>race</code> and a
 shared atomic counter on both backends, and the harness runs them with
-four <code>io</code> workers. Corpus files <code>178</code> and
+four <code>io</code> workers. Corpus files
+<code>223</code>–<code>225</code> run <code>await yield</code> as a
+statement, a value and in a loop, eight tasks of one crew passing a turn
+around a ring through it on four workers, and a task cancelled at it,
+which stops and frees what it holds. Corpus files <code>178</code> and
 <code>179</code> loop over awaits, spawns, <code>crew</code>,
 <code>par</code>, <code>race</code> and dropped generators, and bound
 the heap blocks left behind with <code># max-live-blocks:</code>.
-<code>bazelisk test --config=tsan</code> builds under
-ThreadSanitizer.</p>
+<code>bazelisk test --config=tsan</code> builds under ThreadSanitizer,
+and JIT-compiled code is instrumented for it too (<a
+href="68-jit-execution.html">JIT Execution</a>).</p>
 </body>
 </html>

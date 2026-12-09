@@ -40,6 +40,9 @@ Operator Overloading</a>
 <ul>
 <li><a href="#operators-are-traits"
 id="toc-operators-are-traits">Operators Are Traits</a></li>
+<li><a href="#equality-on-tuples-arrays-option-and-result"
+id="toc-equality-on-tuples-arrays-option-and-result">Equality on tuples,
+arrays, <code>option</code> and <code>result</code></a></li>
 <li><a href="#see-also" id="toc-see-also">See also</a></li>
 </ul></li>
 </ul>
@@ -71,6 +74,52 @@ let c = a + b    # vec2 { x: 4.0, y: 6.0 }</code></pre>
 type, so <code>add</code>’s signature can describe “the result type of
 adding two <code>self</code>s” once, generically, without a type
 parameter on the trait itself.</p>
+<p>An operator passes its operands as the method’s parameters. The left
+operand is the receiver, a <code>self</code> borrow, so <code>a</code>
+stays usable after <code>a + b</code>. The right operand is the
+<code>other</code> parameter, which takes its argument by value, so a
+<code>b</code> that is not <code>copy</code> (any struct, under <a
+href="14-ownership-and-borrowing.html">Ownership and Borrowing</a>) is
+moved and cannot be used after <code>a + b</code>.</p>
+<p>A compound assignment <code>a += b</code> is <code>a = a + b</code>
+(<a
+href="../01-core/03-bindings.html#compound-assignment">Bindings</a>), so
+it works on any type that implements the operator’s trait: it calls the
+method and assigns the result to <code>a</code>. The method’s
+<code>output</code> must be the target’s own type. On a type parameter
+the trait must be among its bounds, as for <code>+</code>. A type with
+no impl is an error that names the trait.</p>
+<h2 id="equality-on-tuples-arrays-option-and-result">Equality on tuples,
+arrays, <code>option</code> and <code>result</code></h2>
+<p>Two tuples, two arrays, two <code>option</code>s or two
+<code>result</code>s of the same type are equal when what they hold is
+equal. <code>==</code> compares them part by part with each part’s own
+<code>==</code>, and <code>!=</code> is its negation:</p>
+<ul>
+<li>a tuple or an <code>array[T, n]</code> element by element, in
+order;</li>
+<li>an <code>option</code> is equal when both are <code>@none</code>, or
+both are <code>@some</code> with equal values;</li>
+<li>a <code>result</code> is equal when both are the same variant with
+equal payloads.</li>
+</ul>
+<pre class="cinder"><code>let xs: array[int32, 3] = [1, 2, 3]
+let ys: array[int32, 3] = [1, 2, 4]
+(1, &quot;a&quot;) == (1, &quot;a&quot;)                  # true
+xs != ys                              # true
+@some((1, 2)) == @none                # false</code></pre>
+<p>The comparison is an ordinary <code>eq</code> impl in
+<code>std.traits</code> (<code>src/std/traits.structural.cn</code>),
+bounded on its parts: <code>impl[T: eq] eq for option[T]</code>,
+<code>impl[T0: eq, T1: eq] eq for (T0, T1)</code>, and so on. So a type
+built from these is <code>eq</code>, and satisfies a <code>T: eq</code>
+bound, exactly when every type it holds is. <code>==</code> on a tuple
+holding a function value is an error that names the function type, and
+so is passing that tuple where <code>T: eq</code> is required. Tuples
+have an <code>eq</code> impl for 2 to 12 elements; the language has no
+variadic generics, and a longer tuple has no <code>==</code>.</p>
+<p>These types have no order: <code>&lt;</code>, <code>&lt;=</code>,
+<code>&gt;</code> and <code>&gt;=</code> on them are errors.</p>
 <h2 id="see-also">See also</h2>
 <ul>
 <li><a href="18-traits.html">Traits</a> — trait/<code>impl</code>

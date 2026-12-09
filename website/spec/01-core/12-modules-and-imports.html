@@ -39,7 +39,12 @@
 Modules and Imports</a>
 <ul>
 <li><a href="#use" id="toc-use"><code>use</code></a></li>
-<li><a href="#visibility" id="toc-visibility">Visibility</a></li>
+<li><a href="#visibility" id="toc-visibility">Visibility</a>
+<ul>
+<li><a href="#function-and-field-visibility"
+id="toc-function-and-field-visibility">Function and field
+visibility</a></li>
+</ul></li>
 <li><a href="#re-exporting" id="toc-re-exporting">Re-exporting</a></li>
 <li><a href="#visible-modules" id="toc-visible-modules">Visible
 Modules</a></li>
@@ -101,6 +106,31 @@ pub def distance(a: point, b: point) -&gt; float64:
 
 file def scratch_helper() -&gt; float64:    # file-private
     ...</code></pre>
+<h3 id="function-and-field-visibility">Function and field
+visibility</h3>
+<p>The modifiers apply to calls: a function or an <code>extend</code>
+method without <code>pub</code> can be called only from the module that
+declares it and that module’s descendants, and a <code>file</code> one
+only from its file. A trait’s methods are as visible as the trait. An
+<code>intrinsic def</code> without <code>pub</code> is visible to its
+root module and every descendant, so the whole standard library shares
+the runtime intrinsics of <code>std.intrinsics</code> and code outside
+<code>std</code> cannot call them; a module that needs one directly
+declares it with its own <code>intrinsic def</code>. This is what keeps
+a <code>machine</code> helper that trusts its caller (a sort’s unchecked
+<code>swap_elems</code>) inside the module that calls it correctly.</p>
+<p>A struct field takes the same modifiers, and the same default. A
+field without <code>pub</code> can be read, written, set in a struct
+literal, or named in a pattern only by code in the module that declares
+its type and that module’s descendants; a <code>file</code> field only
+in the declaring file. Elsewhere each of those uses is an error that
+points at the field’s declaration and suggests the type’s own functions.
+This is what lets a type keep invariants its memory safety depends on:
+code outside <code>std.string</code> cannot set a <code>string</code>’s
+length, and code outside <code>std.list</code> cannot set a list’s
+length or capacity. A type whose fields are its interface, such as
+<code>range[T]</code> or <code>field_info</code>, marks them
+<code>pub</code>.</p>
 <h2 id="re-exporting">Re-exporting</h2>
 <p><code>use_decl</code> itself takes an optional leading
 <code>visibility</code>; <code>pub use</code> brings a name in from
@@ -197,12 +227,19 @@ entirely by the file it appears in.</p>
 <h2 id="implementation-status">Implementation status</h2>
 <ul>
 <li><code>use</code>, visibility, and re-exporting are implemented.</li>
+<li>Function and field visibility are implemented.
+<code>checker::check_function_visible</code> runs in the one call
+pipeline (<code>check_call</code>) for every call that names a
+declaration. <code>checker::check_field_visible</code> covers a field
+read or write, a struct literal, a struct pattern, and a call through a
+<code>fn</code>-typed field.</li>
 <li><strong>Visible Modules</strong> and <strong>Dotted Names</strong>
 are implemented. The checker alone decides what a dotted name means
 (<code>checker::classify_dotted_root</code>,
 <code>src/semantic/check.cpp</code>) and records value-rooted paths for
-lowering (<code>checked_types::value_path_types</code>); module-rooted
-ones are validated through <code>validate_module_reference</code>
+lowering (the checker’s <code>value_path_types</code> table);
+module-rooted ones are validated through
+<code>validate_module_reference</code>
 (<code>src/semantic/resolution.cpp</code>), and both path validation and
 the checker’s own lookups apply the one visibility rule,
 <code>root_visible_without_import</code>. The compile-time evaluator
@@ -210,12 +247,14 @@ asks the checker through
 <code>comptime::evaluator::set_path_resolver</code>, supplying only
 whether the root is one of its own frame locals. Rule 2 is
 <code>validate_module_name_conflicts</code>.</li>
-<li>A field read through a module-level <code>static</code> (rules 3 and
-4) lowers when the value read is a scalar, which is embedded as a
-constant. A non-scalar part of a struct-valued <code>static</code>
-(<code>origin</code> itself, or <code>seg.a</code> where <code>a</code>
-is a struct) has no runtime storage yet; only arrays and lists of
-scalars are reified as globals.</li>
+<li>A read of a module-level <code>static</code>, whole or through a
+field path (rules 3 and 4), is the value of the part it names, at
+compile time and at run time. A part with a run-time form (a scalar, a
+<code>str</code>, or a struct, sum, tuple, array or <code>list</code> of
+those) is built from its compile-time value at each run-time read. A
+whole <code>static</code> that is not a scalar, a <code>str</code> or a
+struct of those is instead stored once as a global and read from
+there.</li>
 </ul>
 <h2 id="see-also">See also</h2>
 <ul>

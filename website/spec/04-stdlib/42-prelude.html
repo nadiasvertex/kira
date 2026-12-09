@@ -56,23 +56,23 @@ types (<code>int8</code>..<code>int128</code>,
 <code>float32</code>/<code>float64</code>/<code>float128</code>,
 <code>isize</code>, <code>usize</code>), <code>array</code>,
 <code>slice</code>, <code>mut slice</code>, <code>option</code>,
-<code>result</code>, <code>list</code>, <code>unique</code>,
-<code>cell</code>, <code>cell_mut</code>.</p>
+<code>result</code>, <code>list</code>, <code>unique</code>.</p>
 <p><strong>Traits:</strong> <code>eq</code>, <code>ord</code>,
 <code>hash</code>, <code>show</code>, <code>from</code>,
 <code>into</code>, <code>add</code>, <code>sub</code>, <code>mul</code>,
 <code>div</code>, <code>rem</code>, <code>neg</code>, <code>drop</code>,
 <code>clone</code>, <code>deref</code>, <code>index</code>,
-<code>index_mut</code>, <code>index_set</code>, <code>from_array</code>,
-and the remaining arithmetic operator traits. <code>clone</code> and
-<code>deref</code> are declared in <code>std.traits</code> and specified
-in <a href="../02-intermediate/18-traits.html#deref">Traits</a>.</p>
-<p><code>index</code>/<code>index_set</code> are what make
-<code>v[i]</code> and <code>v[i] = x</code> work on a user type, and
-<code>from_array</code> is what makes
-<code>let v: my_type = [1, 2, 3]</code> work — the operators that used
-to be reserved for the built-in sequences. <code>index_mut</code> is
-declared but not yet wired (<code>../../todo.md</code> item 19).</p>
+<code>index_ref</code>, <code>index_mut</code>, <code>index_set</code>,
+<code>from_array</code>, and the remaining arithmetic operator traits.
+<code>clone</code> and <code>deref</code> are declared in
+<code>std.traits</code> and specified in <a
+href="../02-intermediate/18-traits.html#deref">Traits</a>.</p>
+<p><code>index</code>, <code>index_ref</code>, <code>index_mut</code>
+and <code>index_set</code> are what make <code>v[i]</code>,
+<code>&amp;v[i]</code>, <code>&amp;mut v[i]</code> and
+<code>v[i] = x</code> work on a user type, and <code>from_array</code>
+is what makes <code>let v: my_type = [1, 2, 3]</code> work — the
+operators that used to be reserved for the built-in sequences.</p>
 <p><strong>Concepts:</strong> <code>copy</code>, <code>send</code>,
 <code>share</code>. <code>copy</code> is satisfied by the types listed
 in <a
@@ -101,16 +101,16 @@ when it returns. Tested by
 <p>Four of these are not ordinary functions but compiler-answered forms,
 each taking its argument in brackets:</p>
 <ul>
-<li><code>size_of[T]()</code> and <code>align_of[T]()</code> fold at
-lowering time to the bytes a <code>T</code> occupies and the boundary it
-must start on, answered from <code>runtime::layout_of</code> — the one
-function both backends read every field offset and element stride from.
-Note that a struct, sum, <code>list</code> or other heap-referenced type
-answers 8: what such a value occupies <em>as a binding, field or
-element</em> is a pointer. That is the number a collection needs to
-stride its storage by. <code>size_of(expr)</code> is also accepted,
-asking about the expression’s type; the expression is type-checked but
-never evaluated.</li>
+<li><code>size_of[T]()</code> and <code>align_of[T]()</code> are
+constants: the bytes a <code>T</code> occupies and the boundary it must
+start on, answered from the same layouts both backends read every field
+offset and element stride from. A value is stored inline, so a struct
+answers the size of its fields with their padding
+(<code>{ a: int32, b: int64 }</code> is 16), and a <code>list</code> or
+<code>str</code> answers the size of its own header. That is the number
+a collection needs to stride its storage by. <code>size_of(expr)</code>
+is also accepted, asking about the expression’s type; the expression is
+type-checked but never evaluated.</li>
 <li><code>ptr_cast[U](p)</code> reinterprets a raw pointer as pointing
 at a <code>U</code>. Mutability follows the operand, so a cast can never
 gain the right to write.</li>
@@ -129,9 +129,8 @@ them. See <a href="../01-core/02-built-in-types.html">Built-in
 Types</a>, <a href="../02-intermediate/18-traits.html">Traits</a>, <a
 href="../01-core/11-error-handling.html">Error Handling</a>
 (<code>option</code>/<code>result</code>), <a
-href="../02-intermediate/15-views.html">Views</a> (<code>slice</code>,
-<code>cell</code>), <a
-href="../02-intermediate/24-trait-objects.html">Trait Objects</a>
+href="../02-intermediate/15-views.html">Views</a> (<code>slice</code>),
+<a href="../02-intermediate/24-trait-objects.html">Trait Objects</a>
 (<code>unique</code>), and <a
 href="../02-intermediate/30-data-race-freedom.html">Data-Race
 Freedom</a> (<code>send</code>/<code>share</code>).</p>

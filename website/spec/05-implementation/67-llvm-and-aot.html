@@ -44,6 +44,8 @@ generation</a></li>
 <li><a href="#optimization" id="toc-optimization">Optimization</a></li>
 <li><a href="#producing-an-executable"
 id="toc-producing-an-executable">Producing an executable</a></li>
+<li><a href="#storage-form-details"
+id="toc-storage-form-details">Storage-form details</a></li>
 <li><a href="#relationship-to-the-vm"
 id="toc-relationship-to-the-vm">Relationship to the VM</a></li>
 <li><a href="#see-also" id="toc-see-also">See also</a></li>
@@ -57,18 +59,16 @@ Compilation</h1>
 LLVM IR, optimized, emitted as an object file, and linked with Cinder’s
 runtime support library into a standalone executable.</p>
 <h2 id="code-generation">Code generation</h2>
-<p><code>src/llvm_codegen/codegen.cpp</code> lowers the same HIR the
-bytecode compiler reads into an <code>llvm::Module</code>. It reads
-types from the checker’s type table and never re-infers.</p>
+<p><code>src/llvm_codegen/storage_codegen.cpp</code> lowers the HIR
+storage form the bytecode compiler reads (chapter 62) into an
+<code>llvm::Module</code>. It reads types from the checker’s type table
+and never re-infers.</p>
 <ul>
 <li><strong>Values.</strong> Scalars are LLVM scalars;
 <code>int128</code>/<code>uint128</code> are <code>i128</code>. Every
-other value is allocated through one runtime entry point and laid out by
-<code>src/runtime/layout.h</code>, the same rules the VM uses. Closure
-environments and generator state blocks use 16-byte entries, matching
-the VM’s register images. The heap allocator guarantees only 8-byte
-alignment, so every <code>i128</code> load and store is emitted with
-alignment 8 at most.</li>
+other value is inline bytes laid out by
+<code>src/runtime/value_layout.h</code>, the same layouts the VM
+uses.</li>
 <li><strong>Calls.</strong> Direct calls name the instance’s symbol.
 Closures and function values use indirect calls. A call that the HIR
 pass marked as a tail call becomes <code>musttail</code> when LLVM’s
@@ -79,14 +79,13 @@ Optimization</a>).</li>
 to a small constructor that builds the generator’s state block, plus a
 step function that resumes from the last <code>yield</code>. The state
 block holds the locals that the HIR pass found live across a
-<code>yield</code>. Both backends share one coroutine object of seven
-slots: step function, state pointer, resume index, status, the
-scheduler’s record, and the last yielded value, which takes two slots so
-a 128-bit item fits (<code>src/runtime/coroutine.h</code>). The step
-function returns the new status (suspended, done or pending) and writes
-a yielded item to the value slot; <code>.next()</code> call sites read
-the status and build <code>some(value)</code> or <code>none</code>
-themselves.</li>
+<code>yield</code>. Both backends share one coroutine object of eight
+8-byte slots: step function, state pointer, resume index, status, the
+scheduler’s record, the last yielded value (two slots), and the state
+block’s size (<code>src/runtime/coroutine.h</code>). The step function
+returns the new status (suspended, done or pending) and writes a yielded
+item to the value slot; <code>.next()</code> call sites read the status
+and build <code>some(value)</code> or <code>none</code> themselves.</li>
 <li><strong>Tasks.</strong> An <code>async def</code> compiles like a
 generator that yields its result once. Inside a task, <code>await</code>
 is a suspension point: the code calls
@@ -98,18 +97,11 @@ scheduler wakes it. In an ordinary function (the entry
 <code>cinder_rt_task_block_on</code> and blocks the calling thread.
 Dropping a task asks the scheduler to cancel it first
 (<code>cinder_rt_task_cancel</code>), because a task the scheduler owns
-may be running on another thread. Locals in a step function are normally
-copied between the state block and allocas at each suspension. A local
-whose address is taken, or that a closure captures by reference, lives
-in its state-block entry instead, so a pointer to it stays valid across
-a suspension (<code>hir::coroutine_borrowed_locals</code> lists them for
-both backends). A borrowed temporary
-(<code>await f(&amp;xs[a..b])</code>) is one of these locals, because
-<code>make_references_explicit</code> stores every borrowed value that
-is not a place in a local first. A <code>match</code>,
-<code>while let</code> or <code>let ... else</code> subject that is
-suspended state is stored into its state slot. See <a
-href="69-task-scheduler.html">The Task Scheduler</a>.</li>
+may be running on another thread. Every local of a step function,
+temporaries included, lives at a fixed offset in the state block, so a
+suspension saves and restores nothing and a pointer to a local stays
+valid across it. See <a href="69-task-scheduler.html">The Task
+Scheduler</a>.</li>
 <li><strong>Panics.</strong> Checked arithmetic and other failing
 operations call a runtime panic function with a reason from the same
 closed set the VM uses, followed by <code>unreachable</code>.</li>
@@ -144,14 +136,133 @@ Cinder’s runtime support archives: panic handling, the heap allocator,
 string operations, and the libraries these depend on.</li>
 </ol>
 <p>The resulting executable has no dependency on LLVM.</p>
+<h2 id="storage-form-details">Storage-form details</h2>
+<p>Every slot is an entry-block byte <code>alloca</code> of its layout
+size and alignment, so aggregates are inline bytes and no heap
+allocation is emitted; SROA turns slots nothing takes the address of
+back into registers. Scalars load and store at their own width, and
+aggregates move with <code>memmove</code>. <code>p[i]</code> on a raw
+pointer is a byte <code>getelementptr</code> of the index times the
+element size. A function’s signature starts with the hidden result
+address when the result is an aggregate or descriptor, followed by each
+non-zero-sized parameter; aggregate parameters are passed by address. An
+access claims the alignment its slot base and offset guarantee, packed
+projections are accessed unaligned, and anything reached through a
+loaded address uses alignment 1. Checked arithmetic, casts, literals,
+and panics come from <code>scalar_ops.{h,cpp}</code>. With
+<code>storage_codegen_options::entry_thunks</code>, each function also
+gets
+<code>__cinder_entry_&lt;name&gt;(const uint64_t *args, void *result)</code>
+so the JIT test helper (<code>jit_module::run_storage</code>) needs no
+per-signature call shape. A call to a runtime intrinsic is checked with
+<code>hir::check_intrinsic_signature</code> and declared on first use:
+an intrinsic that returns an aggregate or <code>str</code> calls
+<code>cinder_&lt;name&gt;_into(dest, args...)</code> and returns
+<code>void</code>, and any other calls <code>cinder_&lt;name&gt;</code>
+with the wire kinds in <code>src/intrinsics.h</code>, converting scalars
+to and from those widths. <code>test_variant</code> loads the sum’s
+<code>i64</code> tag at <code>tag_offset</code> and compares it with the
+variant’s tag by <code>icmp eq</code>, then stores the flag as a
+<code>bool</code>. A <code>fn</code> value is three words
+<code>{entry, env, glue}</code>: a function address, the environment
+block (null when nothing is captured), and a drop-glue address (null
+only when the environment is empty, since any block needs the glue to
+free it). A closure body or glue takes the environment as a leading
+<code>ptr</code> parameter. <code>make_closure</code> allocates the
+block with <code>cinder_rt_alloc</code> (nothing, when the environment
+is empty, as for a named function used as a value), stores each capture
+at its offset, and stores the three words; a call through a
+<code>fn</code> value loads the entry and environment and calls through
+the pointer with the environment first; <code>drop_in_place</code> of a
+<code>fn</code> value branches on a non-null glue and calls it;
+<code>release_environment</code> calls <code>cinder_rt_free</code> with
+the block and its size. Closure bodies and glue get no
+<code>__cinder_entry_</code> thunk, because they are reached only
+through a <code>fn</code> value. A generator is the same eight-word
+object. <code>make_generator</code> allocates the state block and the
+object with <code>cinder_rt_alloc</code> and stores the step’s address,
+the state pointer, the resume index, the status, and the block size. A
+step’s <code>coroutine_frame</code> slots are
+<code>getelementptr</code>s off the environment pointer, computed in the
+entry block; <code>dispatch</code> is a <code>switch</code> on the
+resume index straight after them, with one block per suspension point,
+and <code>suspend</code> stores the item address and resume index,
+returns <code>suspended</code>, and continues in its resume block.
+<code>resume</code> calls the step through the object’s function pointer
+only when the status is suspended and otherwise reads the status back.
+<code>drop_in_place</code> of a generator hands a suspended one to
+<code>cinder_rt_task_drop</code>, resumes it inline with a cancel
+request when the scheduler does not own it, and calls
+<code>cinder_rt_task_release</code>. A task is the same object.
+<code>await #k</code> branches to the point’s resume block when entered
+by dispatch; on the straight-line path it stores the resume index, calls
+<code>cinder_rt_task_await_poll</code>, and branches on the result: a
+false result returns <code>pending</code> from an
+<code>await.pending</code> block, and a true one continues in
+<code>await.ready</code>. In an ordinary function a task is read with
+<code>cinder_rt_task_block_on</code> followed by <code>take</code>. A
+group wait (<code>await all</code>/<code>await any</code>, and
+<code>block_on_group</code> outside a step) passes the pointer to the
+tuple of handles, which the runtime reads in place, and the member count
+to
+<code>cinder_rt_task_await_all_poll</code>/<code>cinder_rt_task_await_any_poll</code>
+(after the coroutine) or
+<code>cinder_rt_task_block_on_all</code>/<code>cinder_rt_task_block_on_any</code>.
+A crew wait passes the crew handle to
+<code>cinder_rt_crew_join_poll</code> (after the coroutine).
+<code>item</code> loads the value word as a pointer, the
+<code>&amp;</code> of the item the task keeps; <code>take</code> stores
+zero there after loading the item address, except a shallow
+<code>take</code> (a <code>read</code> of a <code>copy</code> result),
+which leaves the word set. A <code>string_literal</code> is a private
+global holding the bytes (<code>CreateGlobalString</code>) and two
+stores, the length and the global’s address, into the descriptor. A
+descriptor’s <code>length</code> and <code>data</code> places are its
+bytes at offsets 0 and 8. <code>checked_index</code> and
+<code>checked_end</code> are an unsigned compare (<code>uge</code> or
+<code>ugt</code>) and a <code>guard_panic</code> with
+<code>index_out_of_bounds</code>; the result is the checked value. A
+<code>check</code> is a <code>guard_panic</code> on the negated
+condition with the contract’s reason. That reason is fatal, so a host
+that wants it back as an error, such as the storage tests, opens a
+<code>hosted_panic_scope</code>. <code>replicate</code> doubles the
+written prefix of the array with <code>memcpy</code> at constant
+offsets. <code>compile_storage_module</code> takes a program of storage
+modules, the entry module first, and declares every function of every
+module in one <code>llvm::Module</code> before any body: an entry-module
+function keeps its name as its symbol, any other module’s is
+<code>module::name</code> (<code>hir::program_function_name</code>), and
+its entry thunk is named after that symbol; a call into another module
+is a direct call to the declared function. Each static is an internal
+global of zeroed bytes at its type’s alignment, and a
+<code>global</code> slot is that global’s address. One internal
+constructor calls each module’s <code>static init</code> in module order
+and is registered in <code>llvm.global_ctors</code>, so the JIT runs it
+when it loads the module (<code>jit_module::create</code>) and an
+executable before <code>main</code>. It refuses by name
+<code>drop_in_place</code> of anything but a <code>fn</code> value, a
+generator, or a task, and 128-bit floats; <code>int128</code> and
+<code>uint128</code> are <code>i128</code>.
+<code>src/codegen_stress_test.cpp</code> compiles each corpus program
+through this compiler too and runs it in the JIT against the file’s
+expected answer; a program whose answer is a panic is compiled but not
+run, since a panic ends the JIT’s process. A call marked
+<code>tail_call</code> (chapter 62) is returned at once:
+<code>musttail</code> when the callee’s return type, calling convention,
+and parameter types match the caller’s, and the <code>tail</code> hint
+otherwise. <code>zero_fill</code> of <code>uninit</code> storage is a
+memset, <code>forget</code> emits nothing, and
+<code>rt_atomic_fetch_add</code>/<code>rt_atomic_fetch_sub</code> are
+acquire-release <code>atomicrmw</code> instructions.</p>
 <h2 id="relationship-to-the-vm">Relationship to the VM</h2>
 <p>The VM and the LLVM backend are separate implementations of the same
-HIR semantics. The codegen stress test compiles each program in
-<code>src/testdata/codegen_stress/</code> with both and requires them to
-agree. Because the two backends share layout rules, they can share a
-mistake and still agree, so a corpus file may also state its expected
-result with <code># expect:</code>, which is checked independently of
-agreement. A file may also bound how many heap blocks <code>main</code>
+storage-form semantics. The codegen stress test compiles each program in
+<code>src/testdata/codegen_stress/</code> with both and checks each
+tier’s result against the file’s expected answer
+(<code># expect:</code>, <code># expect-panic:</code>, or
+<code># expect-text:</code>). Agreement between the tiers is not the
+check: they share layout rules, so they can share a mistake and still
+agree. A file may also bound how many heap blocks <code>main</code>
 allocates on each tier with <code># max-allocations:</code>, which
 catches storage that should be reused but is allocated afresh, such as a
 borrow taken in a loop. <code># max-live-blocks:</code> bounds how many

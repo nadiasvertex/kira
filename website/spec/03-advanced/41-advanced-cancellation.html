@@ -46,7 +46,7 @@ id="toc-implementation-status">Implementation status</a></li>
 </ul>
 </nav>
 <h1 id="advanced-cancellation">41. Advanced Cancellation</h1>
-<p><strong>Status:</strong> Planned</p>
+<p><strong>Status:</strong> Partial</p>
 <p>Cooperative cancellation mechanics for tasks: the per-task
 cancellation token, explicit checking, <code>await yield</code> as a
 suspension-and-check point, and cancelling a <code>crew</code> from
@@ -94,20 +94,29 @@ cancellation and shut down — cancellation is requested, not
 instantaneous, so a task that never checks its token or reaches an
 <code>await yield</code> runs to completion regardless.</p>
 <h2 id="implementation-status">Implementation status</h2>
-<p>Not implemented. This depends on the concurrency runtime described in
-<code>spec/concurrency-implementation-plan.md</code>: today
-<code>crew</code> bodies type-check only against an unknown placeholder
-type, <code>async</code>/<code>await</code> surface syntax parses but
-<code>await</code> is typed as a pass-through with no scheduling
-semantics, and neither the bytecode VM nor the AOT runtime has a
-scheduler, threads, or task/handle machinery to cancel. There is no
-cancellation token type, no <code>cancel.is_requested()</code>, and no
-<code>handle.cancel()</code> anywhere in <code>src/</code>. Cancellation
-is planned as part of the concurrency plan’s Phase 5 (<code>crew</code>,
-<code>par</code>, <code>race</code>, error handling, external
-cancellation), which itself depends on the earlier phases (task typing,
-<code>send</code>/<code>share</code>, crew borrow rules, the
-HIR/scheduler core) landing first.</p>
+<p>Partial. <code>await yield</code> is built on both backends; the
+token, explicit checks and cancelling a crew from outside are not.</p>
+<ul>
+<li><code>await yield</code> suspends the task, puts it at the back of
+its pool’s queue, and checks for cancellation when it resumes (<a
+href="../05-implementation/69-task-scheduler.html">The Task
+Scheduler</a>). In the entry <code>async def main</code>, which is not a
+task, it does nothing.</li>
+<li>A task cancelled at <code>await yield</code> unwinds, as it does at
+any other <code>await</code> (<a
+href="../02-intermediate/26-concurrency-execution-model.html#cancellation">Concurrency
+Execution Model</a>): it runs its drops and returns. It does not return
+<code>@err(@cancelled)</code> as the design above describes. The two
+chapters differ on this point, and there is no <code>cancelled</code>
+type to return.</li>
+<li>Cancellation itself is cooperative and works today: dropping an
+unfinished task, a failing sibling in a <code>crew</code>, or losing a
+<code>race</code> cancels a task, which stops at its next
+<code>await</code>.</li>
+<li>There is no <code>cancel</code> token, no
+<code>cancel.is_requested()</code>, and no
+<code>handle.cancel()</code>.</li>
+</ul>
 <h2 id="see-also">See also</h2>
 <ul>
 <li><a

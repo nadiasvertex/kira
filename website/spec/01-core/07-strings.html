@@ -37,35 +37,107 @@
 <ul>
 <li><a href="#strings" id="toc-strings">7. Strings</a>
 <ul>
-<li><a href="#str" id="toc-str"><code>str</code></a></li>
+<li><a href="#str-and-string" id="toc-str-and-string"><code>str</code>
+and <code>string</code></a></li>
+<li><a href="#interpolation"
+id="toc-interpolation">Interpolation</a></li>
+<li><a href="#rules-for-string-and-str"
+id="toc-rules-for-string-and-str">Rules for <code>string</code> and
+<code>str</code></a></li>
 <li><a href="#escape-sequences" id="toc-escape-sequences">Escape
 sequences</a></li>
 <li><a href="#char" id="toc-char"><code>char</code></a></li>
+<li><a href="#implementation-status"
+id="toc-implementation-status">Implementation status</a></li>
 <li><a href="#see-also" id="toc-see-also">See also</a></li>
 </ul></li>
 </ul>
 </nav>
 <h1 id="strings">7. Strings</h1>
 <p><strong>Status:</strong> Implemented</p>
-<p>Covers the built-in <code>str</code> type, string literal
-interpolation and escape sequences, and <code>char</code>. This chapter
-covers only the built-in type and its literal syntax; the method surface
+<p>Covers the <code>str</code> and <code>string</code> types, string
+literal interpolation and escape sequences, and <code>char</code>. This
+chapter covers only the types and the literal syntax; the method surface
 (<code>.contains</code>, <code>.split</code>, <code>.replace</code>,
 etc.) is specified in <a
 href="../04-stdlib/strings-and-formatting/52-std-string.html">std.string</a>
 — not duplicated here.</p>
-<h2 id="str"><code>str</code></h2>
-<p>Cinder strings are UTF-8. <code>str</code> literals support
-interpolation with <code>{...}</code>, evaluated and formatted in
-place:</p>
+<h2 id="str-and-string"><code>str</code> and <code>string</code></h2>
+<p>Cinder text is UTF-8 and has two types.</p>
+<ul>
+<li><code>str</code> is a read-only view of bytes. It is
+<code>copy</code>. A string literal has type <code>str</code>, and its
+bytes are static and never freed.</li>
+<li><code>string</code> owns bytes made at run time. It is not
+<code>copy</code>: it moves, and it drops its bytes when its owner goes
+out of scope (see <a
+href="../02-intermediate/14-ownership-and-borrowing.html">Ownership and
+Borrowing</a>). An empty <code>string</code> holds no allocation.
+<code>"text".to_string()</code> copies a <code>str</code> into a new
+<code>string</code>; <code>s.as_str()</code> views a
+<code>string</code>.</li>
+</ul>
+<p><code>string</code> is defined in <code>std.string</code> and is in
+the prelude.</p>
+<p>A <code>string</code> is accepted wherever a <code>str</code> is
+expected: as an argument, a method receiver, or an operand of
+<code>==</code>. The <code>str</code> is a loan of the
+<code>string</code>, so the <code>string</code> cannot be moved or
+dropped while the <code>str</code> is in use. A method that
+<code>string</code> does not define is looked up on
+<code>str</code>.</p>
+<p>Expressions that build new text return <code>string</code>:</p>
+<ul>
+<li>string interpolation</li>
+<li>the <code>show</code> and <code>debug</code> traits and the impls
+that <code>deriving</code> generates</li>
+<li><code>+</code> on <code>str</code></li>
+<li>the <code>std.string</code>, <code>std.unicode</code> and
+<code>std.fmt</code> functions that allocate</li>
+</ul>
+<p>Methods that only select part of their argument, such as
+<code>trim</code>, return a <code>str</code> of the argument and
+allocate nothing.</p>
+<p><code>s += t</code> on a <code>string</code> is
+<code>s = s + t</code>: it takes a <code>str</code> or a
+<code>string</code>, builds the joined <code>string</code>, and replaces
+<code>s</code> with it. A <code>str</code> target cannot take
+<code>+=</code>, since the joined text is a new <code>string</code> that
+a <code>str</code> cannot own.</p>
+<h2 id="interpolation">Interpolation</h2>
+<p>A string literal supports interpolation with <code>{...}</code>,
+evaluated and formatted in place. A literal with no interpolation has
+type <code>str</code>. A literal with one or more interpolations has
+type <code>string</code>.</p>
 <pre class="cinder"><code>let name = &quot;World&quot;
-let msg  = &quot;Hello, {name}!&quot;          # &quot;Hello, World!&quot;
-let calc = &quot;2 + 2 = {2 + 2}&quot;         # &quot;2 + 2 = 4&quot;</code></pre>
+let msg  = &quot;Hello, {name}!&quot;          # a string: &quot;Hello, World!&quot;
+let calc = &quot;2 + 2 = {2 + 2}&quot;         # a string: &quot;2 + 2 = 4&quot;</code></pre>
 <p>An interpolation brace is written literally by doubling it:</p>
-<pre class="cinder"><code>let literal = &quot;{{x}} stays literal&quot;    # &quot;{x} stays literal&quot; — {{ is {, }} is }</code></pre>
-<p><code>str</code> methods (<code>.len()</code>,
-<code>.to_uppercase()</code>, <code>.contains()</code>,
-<code>.split()</code>, …) are specified in <a
+<pre class="cinder"><code>let literal = &quot;{{x}} stays literal&quot;    # &quot;{x} stays literal&quot; -- {{ is {, }} is }</code></pre>
+<h2 id="rules-for-string-and-str">Rules for <code>string</code> and
+<code>str</code></h2>
+<ul>
+<li>A value that is stored in a struct, kept past its statement, or
+returned must be declared <code>string</code>. A function that returns
+formatted text has return type <code>string</code>.</li>
+<li>Returning a <code>str</code> that was lent by a <code>string</code>
+is an error, because the <code>string</code> is dropped when the
+function ends. The diagnostic says to keep the <code>string</code>. The
+same applies to keeping such a <code>str</code> past the statement that
+made it.</li>
+<li>The branches of an <code>if</code> or <code>match</code> must agree.
+Branches that give a <code>string</code> and a <code>str</code> are an
+error. Write <code>.to_string()</code> on the <code>str</code>
+branch.</li>
+</ul>
+<pre class="cinder"><code>def label(n: int32, verbose: bool) -&gt; string:
+    return if verbose: &quot;count is {n}&quot; else: &quot;n&quot;.to_string()
+
+def bad(n: int32) -&gt; str:
+    return &quot;n = {n}&quot;        # error: returns a `str` lent by a temporary `string`; return `string`</code></pre>
+<p><code>str</code> and <code>string</code> methods
+(<code>.len()</code>, <code>.to_uppercase()</code>,
+<code>.contains()</code>, <code>.split()</code>, …) are specified in <a
 href="../04-stdlib/strings-and-formatting/52-std-string.html">std.string</a>,
 including the byte-vs-character-count distinction for
 <code>.len()</code>.</p>
@@ -78,11 +150,33 @@ including the byte-vs-character-count distinction for
 <p><code>char</code> is a single Unicode scalar value, written in single
 quotes.</p>
 <pre class="cinder"><code>let ch = &#39;a&#39;    # a char; also &#39;\n&#39;, &#39;♥&#39;</code></pre>
+<h2 id="implementation-status">Implementation status</h2>
+<p><code>string</code> is implemented on both backends and at compile
+time. <code>src/std/string.cn</code> defines it, and interpolation,
+<code>show</code>, <code>std.fmt</code>, <code>std.unicode</code> and
+the allocating <code>std.string</code> methods return it. Lending, the
+lent-<code>str</code> return check, and the mixed-branch check are
+enforced (<code>src/semantic/ownership_check_test.cpp</code>, corpus
+programs 284 to 288).</p>
+<p>Not yet done:</p>
+<ul>
+<li>Parts of the standard library and many test programs still declare
+<code>str</code> where a <code>string</code> now arrives. They compile
+because a <code>string</code> lends a <code>str</code>, but a result
+that outlives its statement must be <code>string</code>.</li>
+<li>In a function run at compile time, an interpolation of a value whose
+literal type is not yet settled (<code>"p{3}"</code>) fails with a
+missing-record error. A typed value works.</li>
+<li>A <code>static def</code> body is not ownership-checked, so a
+<code>static def</code> declared <code>-&gt; str</code> that returns a
+lent <code>string</code> is accepted and the value points at freed
+bytes.</li>
+</ul>
 <h2 id="see-also">See also</h2>
 <ul>
 <li><a
 href="../04-stdlib/strings-and-formatting/52-std-string.html">std.string</a>
-— the <code>str</code> method surface.</li>
+— the <code>str</code> and <code>string</code> method surface.</li>
 <li><a href="06-collections-list-array.html">Collections</a> —
 <code>list</code>/<code>array</code>, the other built-in sequence
 types.</li>

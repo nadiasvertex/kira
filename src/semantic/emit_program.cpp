@@ -51,7 +51,7 @@ auto checked_program::facts() const -> program_facts {
       .bounds = &out.bounds});
 }
 
-auto checked_program::core() const -> adapted_program & { return output_->core; }
+auto checked_program::core() const -> emitted_program & { return output_->core; }
 
 namespace {
 
@@ -328,18 +328,18 @@ private:
   bool compile_time_ = false;
 };
 
-class program_adapter {
+class program_emitter {
 public:
-  program_adapter(const emit_source &source, bool contract_checks,
+  program_emitter(const emit_source &source, bool contract_checks,
                   bool compile_time = false,
                   std::map<std::string, module> *cache = nullptr)
       : src_(source), planner_(source, compile_time), cache_(cache),
         contract_checks_(contract_checks), compile_time_(compile_time) {}
-  program_adapter(const program_adapter &) = delete;
-  auto operator=(const program_adapter &) -> program_adapter & = delete;
-  program_adapter(program_adapter &&) = delete;
-  auto operator=(program_adapter &&) -> program_adapter & = delete;
-  ~program_adapter() = default;
+  program_emitter(const program_emitter &) = delete;
+  auto operator=(const program_emitter &) -> program_emitter & = delete;
+  program_emitter(program_emitter &&) = delete;
+  auto operator=(program_emitter &&) -> program_emitter & = delete;
+  ~program_emitter() = default;
 
   /// The type ids of a template's parameters: its block's, then its own.
   [[nodiscard]] auto declared_params(
@@ -429,7 +429,8 @@ public:
 
   auto report(const module_plan &plan, const std::string &function,
               const failure &why, bool in_template,
-              gap::item_kind item = gap::item_kind::function) -> void {
+              emission_gap::item_kind item =
+                  emission_gap::item_kind::function) -> void {
     auto construct = why.construct;
     // A template records only the decisions that hold for every instance;
     // the rest it leaves to them (`defer_to_instances`), so a record a
@@ -438,7 +439,7 @@ public:
         !construct.ends_with("(deferred to instances)")) {
       construct += " (deferred to instances)";
     }
-    result_.gaps.push_back(gap{.module = plan.name,
+    result_.gaps.push_back(emission_gap{.module = plan.name,
                                .function = function,
                                .file_id = plan.file_id,
                                .span = why.span,
@@ -459,7 +460,7 @@ public:
       auto value = build_static_value(src_, def.value, decl->span);
       if (!value.has_value()) {
         report(plan, def.name, value.error(), false,
-               gap::item_kind::static_global);
+               emission_gap::item_kind::static_global);
         continue;
       }
       built->statics.push_back(static_global{.name = def.name,
@@ -474,7 +475,7 @@ public:
           build_intrinsic_signature(src_, *planned.decl, std::move(params));
       if (!signature.has_value()) {
         report(plan, planned.name, signature.error(), false,
-               gap::item_kind::intrinsic);
+               emission_gap::item_kind::intrinsic);
         continue;
       }
       built->intrinsics.push_back(intrinsic_decl{
@@ -495,7 +496,7 @@ public:
       auto function = build_function(
           src_, templates_, *planned.decl, planned.name,
           built->name, std::move(params),
-          adapt_options{.contract_checks = contract_checks_,
+          emit_options{.contract_checks = contract_checks_,
                         .compile_time = compile_time_});
       if (!function.has_value()) {
         report(plan, planned.name, function.error(), in_template);
@@ -609,7 +610,7 @@ public:
     }
   }
 
-  [[nodiscard]] auto take() -> adapted_program { return std::move(result_); }
+  [[nodiscard]] auto take() -> emitted_program { return std::move(result_); }
 
 private:
   /// The function the compile-time VM ran for `decl`, taken out of the
@@ -639,7 +640,7 @@ private:
   bool compile_time_ = false;
   std::vector<module_plan> plans_;
   template_table templates_;
-  adapted_program result_;
+  emitted_program result_;
 };
 
 
@@ -648,31 +649,31 @@ private:
 auto emit_program(const emit_source &source,
                   std::span<const semantic::parsed_module> inputs,
                   const std::vector<bool> &file_has_errors,
-                  const adapt_options &options,
+                  const emit_options &options,
                   std::map<std::string, module> *compile_time_cache)
-    -> adapted_program {
-  const auto plan = [&](program_adapter &adapter) -> void {
+    -> emitted_program {
+  const auto plan = [&](program_emitter &emitter) -> void {
     for (const auto &input : inputs) {
       if (input.ast_file == nullptr ||
           (static_cast<size_t>(input.file_id) < file_has_errors.size() &&
            file_has_errors[input.file_id])) {
         continue;
       }
-      adapter.plan_file(input);
+      emitter.plan_file(input);
     }
   };
-  auto adapter = program_adapter(source, options.contract_checks);
-  plan(adapter);
-  adapter.plan_functors();
-  adapter.build_all();
-  auto result = adapter.take();
+  auto emitter = program_emitter(source, options.contract_checks);
+  plan(emitter);
+  emitter.plan_functors();
+  emitter.build_all();
+  auto result = emitter.take();
   // The module-level `static def`s, which only the compile-time VM runs, so
   // the ownership check holds them to the same rules as run-time code. One
   // the VM ran is taken from the compile-time cache, which emitted it with
   // contracts checked; without them it is emitted again. One that cannot be
   // built cannot have run at compile time either, so its gap is not
   // reported.
-  auto compile_time = program_adapter(
+  auto compile_time = program_emitter(
       source, options.contract_checks, /*compile_time=*/true,
       options.contract_checks ? compile_time_cache : nullptr);
   plan(compile_time);

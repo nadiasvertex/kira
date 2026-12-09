@@ -41,6 +41,8 @@
 <li><a href="#crew-structured-concurrency"
 id="toc-crew-structured-concurrency"><code>crew</code> — Structured
 Concurrency</a></li>
+<li><a href="#reading-a-tasks-result"
+id="toc-reading-a-tasks-result">Reading a Task’s Result</a></li>
 <li><a href="#par-parallel-composition"
 id="toc-par-parallel-composition"><code>par</code> — Parallel
 Composition</a></li>
@@ -75,16 +77,33 @@ any task fails, the rest are cancelled and the error propagates.</p>
         let prefs_task  = c.spawn(fetch_preferences(user_id))
         (user_task, orders_task, prefs_task)
 
-    let user   = user_task.get()?
-    let orders = orders_task.get()?
-    let prefs  = prefs_task.get()?
+    let user   = (await user_task)?
+    let orders = (await orders_task)?
+    let prefs  = (await prefs_task)?
     return @ok(build_dashboard(user, orders, prefs))</code></pre>
 <p>The body of a <code>crew</code> is its own scope, and its last
 expression is the value of the block. The block waits for every task
 spawned into it, so a task handed out as the block’s value has already
-finished when <code>get()</code> reads it. <code>c.spawn(t)</code>
-returns <code>t</code>; dropping that handle does not cancel the
-task.</p>
+finished when it is read. <code>c.spawn(t)</code> returns
+<code>t</code>; dropping that handle does not cancel the task.</p>
+<h2 id="reading-a-tasks-result">Reading a Task’s Result</h2>
+<p>A finished task keeps its result until the task is dropped. There are
+two ways to read it:</p>
+<ul>
+<li><code>await t</code> moves the result out of <code>t</code> and
+consumes <code>t</code>. It is the way to own the result.</li>
+<li><code>t.get()</code> waits for <code>t</code> to finish, as
+<code>await</code> does, and gives a <code>&amp;</code> of the result
+<code>t</code> keeps. <code>t</code> is not consumed, so
+<code>get()</code> may be called any number of times, and the result has
+one owner, the task. The borrow is of <code>t</code>: <code>t</code>
+cannot be moved, awaited, or dropped while the borrow is in use. For a
+fallible task <code>get()</code> gives <code>&amp;result[T, E]</code>. A
+<code>copy</code> result is read out with <code>*</code>, as in
+<code>*t.get() + 1</code>.</li>
+</ul>
+<p>When the task is dropped with its result still in it, the task drops
+the result.</p>
 <p>Tasks in a <code>crew</code> cannot outlive the <code>crew</code>
 block — enforced by the compiler, so there are no dangling background
 tasks. This is what lets a closure spawned into a <code>crew</code>
@@ -119,22 +138,32 @@ Code</h2>
 model as sequential code. A <code>crew</code> that uses
 <code>on_error: collect</code> gathers all errors rather than stopping
 on the first:</p>
-<pre class="cinder"><code>let errors = crew c(on_error: collect):
+<pre class="cinder"><code>crew c(on_error: collect):
     for item in items:
         let _ = c.spawn(process(item))
-    c.errors()
-
-for err in errors:
-    log(&quot;failed: {err}&quot;)</code></pre>
+    for err in c.errors():
+        log(&quot;failed: {err}&quot;)</code></pre>
 <p><code>on_error: collect</code> is the one crew option. It allows
 <code>c.errors()</code> inside the crew’s body. The call waits for every
-task spawned so far, then gives a <code>list[E]</code> of the errors
-they finished with, in spawn order. A task that finishes with
-<code>err</code> does not stop its siblings, and the <code>ok</code>
-results stay readable through <code>get()</code>. Every task spawned
-into a collecting crew must have the same type, <code>task[T, E]</code>,
-so <code>errors()</code> has one element type. A panic still cancels the
-other tasks and propagates, as in any crew.</p>
+task spawned so far, then gives a <code>list[&amp;E]</code> of borrows
+of the errors they finished with, in spawn order. The crew holds its
+tasks until it ends, and each task keeps its error, so the list borrows
+<code>c</code> and is used inside the crew’s body; to keep errors past
+the crew, copy or clone them out. <code>c.errors()</code> may be called
+more than once. A task that finishes with <code>err</code> does not stop
+its siblings, and the <code>ok</code> results stay readable through
+<code>get()</code>. Every task spawned into a collecting crew must have
+the same type, <code>task[T, E]</code>, so <code>errors()</code> has one
+element type. A panic still cancels the other tasks and propagates, as
+in any crew.</p>
+<p>Once <code>c.errors()</code> has lent a task’s error, that error
+stays lent until the crew ends, since the compiler cannot tell which
+handle a borrow in the list came from. <code>await</code> of such a task
+before the crew ends would move the error out from under the list, so it
+panics instead; <code>get()</code> reads it. A <code>copy</code> result
+is not moved by <code>await</code>, so it can still be awaited. A task
+already awaited holds no result, so a later <code>c.errors()</code>
+leaves it out: its error went to the <code>await</code>.</p>
 <h2 id="implementation-status">Implementation status</h2>
 <p>Partial. <code>par</code>, <code>race</code>, <code>spawn</code>,
 <code>await on(cpu|pool|io):</code> and <code>crew</code> work on both
@@ -157,10 +186,15 @@ when the entry function returns is cancelled.</li>
 single <code>io</code> worker they interleave; they run in parallel only
 when <code>CINDER_IO_WORKERS</code> is raised (the stress-test harness
 does this).</li>
-<li><code>await on(ctx): body</code> runs the body as a task on that
-context’s pool (<code>cpu</code>/<code>pool</code> → cpu pool). The body
-is lowered like an <code>async:</code> block, a task function whose
-parameters are the outer locals it reads, so it may <code>await</code>.
+<li><code>on(ctx): body</code> is a task value
+(<code>task[T, E, C]</code>, typed like an <code>async def</code> call,
+with <code>C</code> the context it is written in);
+<code>await on(ctx): body</code> awaits it, and
+<code>let w = on(ctx): body</code> keeps it for a later
+<code>await w</code>. The body runs as a task on that context’s pool
+(<code>cpu</code>/<code>pool</code> → cpu pool). The body is lowered
+like an <code>async:</code> block, a task function whose parameters are
+the outer locals it reads, so it may <code>await</code>.
 <code>await on(ctx, t)</code> runs the existing task <code>t</code> on
 that pool; its second argument must be a task. A local the body only
 reads is lent to it, and a non-copy local it consumes moves in.</li>
@@ -178,15 +212,30 @@ crew and free it, and cancelling the task that runs the block cancels
 the crew’s tasks and waits for them. In a task, such an exit is a
 suspension; one inside an <code>if</code> or <code>match</code> that
 produces a value is lowered by turning the branch into a statement.
-<code>t.get()</code> is <code>await t</code>. Spawned tasks run on the
-<code>io</code> pool. With <code>on_error: collect</code>,
-<code>c.errors()</code> waits (it suspends the task, or blocks the
-thread outside one), then reads each spawned task through
-<code>rt_crew_len</code> and <code>rt_crew_task</code> and pushes the
-<code>err</code> payloads onto a list. <code>c.errors()</code> works
-inside a generic function; each instance records its own task type. A
-spawned task is an <code>async def</code> call or an <code>async:</code>
-block, and either may borrow the enclosing function’s locals.</li>
+<code>t.get()</code> waits as <code>await t</code> does, then gives a
+<code>&amp;</code> of the result the task keeps (the storage form’s
+<code>item</code> operation); <code>await t</code> moves the result out
+(<code>rt_task_take</code>). A task whose result needs a drop calls
+<code>rt_task_keep_result</code> when it hands the result over; if it is
+freed with the result still in it, the runtime resumes its step once
+more, past that handover, and the step drops the result. A handle owes
+nothing for the result. Spawned tasks run on the <code>io</code> pool.
+With <code>on_error: collect</code>, <code>c.errors()</code> waits (it
+suspends the task, or blocks the thread outside one), then reads each
+spawned task through <code>rt_crew_len</code> and
+<code>rt_crew_task</code> and pushes a <code>&amp;</code> of each
+<code>err</code> payload onto a list. Before it reads a task,
+<code>rt_task_lend</code> marks it lent, or reports that an
+<code>await</code> already took its result, and the task is skipped; an
+<code>ok</code> result is unmarked after the read
+(<code>rt_task_unlend</code>). <code>rt_task_take</code> panics on a
+lent task until the crew is freed. The ownership check makes the list
+borrow the crew and everything its tasks borrow, so the list cannot
+outlive the crew, and makes a <code>get()</code> borrow its task and
+what the task holds. <code>c.errors()</code> works inside a generic
+function; each instance records its own task type. A spawned task is an
+<code>async def</code> call or an <code>async:</code> block, and either
+may borrow the enclosing function’s locals.</li>
 <li><code>send</code>/<code>share</code> are checked on everything a
 task carries to another worker, and crew-scoped borrows are checked, so
 two tasks in one crew cannot both hold <code>&amp;mut</code> to the same

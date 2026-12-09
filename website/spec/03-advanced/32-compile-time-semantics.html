@@ -147,6 +147,28 @@ when possible, and by a runtime check otherwise.</p>
 only during compilation. Nothing on that heap reaches the binary unless
 it is <em>reified</em> into a <code>static</code> constant, at which
 point it becomes frozen, immutable data baked into the program.</p>
+<p>A value reaches run-time code in three ways, and all three follow one
+rule: the value must have a run-time form. A scalar, a <code>str</code>,
+and a struct, sum, tuple, array or <code>list</code> built from those
+have one. A closure, quoted syntax and a type do not.</p>
+<ul>
+<li><strong>A read of a <code>static</code>.</strong> Reading a
+<code>static</code>, or a part of one through a field path
+(<code>h.form</code>, <code>seg.a.x</code>, <code>pair.1</code>), gives
+the compile-time value of that part. Compile-time code reads it
+directly. Run-time code gets a copy built from it at the read; a whole
+<code>static</code> that is not a scalar, a <code>str</code> or a struct
+of those is stored once as a global instead.</li>
+<li><strong>A folded call.</strong> A call to a <code>static def</code>
+from run-time code, with every argument known, runs while compiling, and
+its result is held in place of the call.</li>
+<li><strong>A <code>static for</code> loop variable.</strong> Each
+unrolled copy binds the loop variable to that iteration’s value, such as
+one variant of a <code>list[shape]</code>.</li>
+</ul>
+<p>A value built this way is an ordinary value of its type in the
+program: a <code>list</code> read from a <code>static</code> is a fresh
+list that the reader owns and drops.</p>
 <p>There is no persistent, program-global, mutable compile-time state.
 Compile-time evaluation is <strong>confluent</strong>: its results never
 depend on the order in which the compiler elaborates the program. This

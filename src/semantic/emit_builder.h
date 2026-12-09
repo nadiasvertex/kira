@@ -96,7 +96,7 @@ using template_table =
                                   const ast::func_decl &decl, std::string name,
                                   std::string module,
                                   std::vector<type_id> generic_params,
-                                  const adapt_options &options)
+                                  const emit_options &options)
     -> result<ptr<function>>;
 
 /// Builds the compile-time expression `expr` as a function of its own
@@ -121,9 +121,9 @@ build_expression_function(const emit_source &source,
 [[nodiscard]] auto emit_program(const emit_source &source,
                                 std::span<const semantic::parsed_module> inputs,
                                 const std::vector<bool> &file_has_errors,
-                                const adapt_options &options,
+                                const emit_options &options,
                                 std::map<std::string, module> *compile_time_cache)
-    -> adapted_program;
+    -> emitted_program;
 
 /// Builds a reified `static let`'s value.
 [[nodiscard]] auto build_static_value(const emit_source &source,
@@ -817,10 +817,10 @@ public:
 
 
   /// Whether contracts and invariants are checked at run time
-  /// (`adapt_options::contract_checks`).
+  /// (`emit_options::contract_checks`).
   bool contract_checks_ = true;
   const emit_source &src_;
-  /// The code runs only while compiling (`adapt_options::compile_time`).
+  /// The code runs only while compiling (`emit_options::compile_time`).
   bool compile_time_ = false;
   /// Building a compile-time expression's function: every read of a
   /// reified static is a fresh value, as the old lowerer makes it.

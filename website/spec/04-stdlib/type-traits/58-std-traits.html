@@ -189,7 +189,7 @@ href="60-meta-queries.html#type_kind">Meta Queries § type_kind</a>.</p>
 <h2 id="type-relationships">Type relationships</h2>
 <pre class="cinder"><code>is_same[A, B]() -&gt; bool          # A and B intern to the same type_id
 is_convertible[From, To]() -&gt; bool   # `into[To]` is implemented for From, or From == To
-implements[T, Trait]() -&gt; bool   # T has an impl of Trait (kind-* trait only)</code></pre>
+implements[T, C]() -&gt; bool       # T satisfies the trait or concept C</code></pre>
 <ul>
 <li><code>is_same[A, B]</code> is <code>type_table</code> id equality —
 the same notion of sameness <a
@@ -199,16 +199,14 @@ symmetric, and requires no bound on <code>A</code>/<code>B</code>.</li>
 <li><code>is_convertible[From, To]</code> is
 <code>is_same[From, To] or implements[From, into[To]]()</code>; it does
 not attempt an actual conversion.</li>
-<li><code>implements[T, Trait]</code> answers a coherence-table lookup
-at compile time — the same lookup <code>check.cpp</code>’s
-impl-coherence pass performs, exposed as a queryable boolean rather than
-only a pass/fail obligation on a bound list. It accepts only a
-kind-<code>*</code> trait name; a higher-kinded trait or a
-<code>concept</code> is diagnosed (concepts are structural by
-construction — see <a
-href="../../03-advanced/35-concepts.html">Concepts</a> — so “does
-<code>T</code> implement concept <code>C</code>” is written as the bound
-<code>T: C</code> directly, never through <code>implements</code>).</li>
+<li><code>implements[T, C]</code> answers the same satisfaction query a
+bound <code>T: C</code> asks, at compile time, as a boolean rather than
+a pass/fail obligation. <code>C</code> is a kind-<code>*</code> trait
+(with its arguments, as in <code>into[To]</code>) or a concept,
+including <code>copy</code> and the category concepts, so
+<code>implements[T, copy]()</code> and
+<code>implements[T, numeric]()</code> work. A higher-kinded trait, or a
+name that is neither a trait nor a concept, is diagnosed.</li>
 </ul>
 <h2 id="type-transformations">Type transformations</h2>
 <p>Transformations return a <code>type_expr</code> (see <a

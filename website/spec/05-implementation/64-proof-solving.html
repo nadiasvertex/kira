@@ -120,9 +120,11 @@ earlier <code>pre</code> conditions, <code>let</code> bindings with
 known values, and branch conditions. A fact is visible exactly in the
 region its source dominates: a branch’s condition holds only inside that
 branch, and the fact set shrinks back when the region ends. When a value
-is assigned, facts about it are dropped. The engine holds no checker
-state and emits no diagnostics; it returns the pieces a diagnostic needs
-and the checker words the message.</p>
+is assigned or lent as <code>&amp;mut</code>, facts about the binding at
+the root of its place (<code>checker::place_of</code>, so <code>s</code>
+for <code>s.a</code> or <code>s.xs[i]</code>) are dropped. The engine
+holds no checker state and emits no diagnostics; it returns the pieces a
+diagnostic needs and the checker words the message.</p>
 <h2 id="outcomes">Outcomes</h2>
 <ul>
 <li><strong>Proved.</strong> The obligation is discharged. A narrowing

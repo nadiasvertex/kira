@@ -45,6 +45,8 @@ id="toc-what-runs-at-compile-time">What runs at compile time</a></li>
 <li><a href="#how-a-compile-time-call-runs"
 id="toc-how-a-compile-time-call-runs">How a compile-time call
 runs</a></li>
+<li><a href="#static-values" id="toc-static-values">Static
+values</a></li>
 <li><a href="#limits-on-a-compile-time-run"
 id="toc-limits-on-a-compile-time-run">Limits on a compile-time
 run</a></li>
@@ -82,13 +84,17 @@ cannot drift from run-time results.</p>
 depend on the checker’s output. Two interfaces in
 <code>src/semantic/comptime_backend.h</code> break the cycle:</p>
 <ul>
-<li>The checker implements <code>comptime_program</code>. It hands out
-checked functions ready to lower, checking a function out of turn if
-compile-time code reaches it before the checker’s normal walk does.</li>
+<li>The checker implements <code>comptime_program</code>. It emits the
+core of each function, expression and static the VM asks for
+(<code>emit</code>, <code>emit_expression</code>,
+<code>emit_static</code>, <code>emit_intrinsic</code>), checking a
+function out of turn if compile-time code reaches it before the
+checker’s normal walk does.</li>
 <li><code>src/comptime_vm/</code> implements
 <code>comptime_backend</code>. It lowers the callee and every function
-its lowered code names, compiles them into one bytecode module, and runs
-it.</li>
+its lowered code names, prepares them in the storage form
+(<code>hir::prepare_storage_program</code>, the same step the driver
+runs), compiles that into one bytecode module, and runs it.</li>
 </ul>
 <p>A compile-time expression that is not a call, such as a
 <code>static assert</code> condition, is lowered as the body of a
@@ -97,13 +103,88 @@ synthetic function. Names it reads from its surroundings, such as a
 as parameters.</p>
 <p>Arguments and results cross the boundary through
 <code>src/comptime_vm/values.cpp</code>. Each conversion is given the
-type the checker assigned, and builds or reads the VM’s representation
-using the same heap layout compiled code uses. Integers, floats,
-<code>bool</code>, <code>char</code>, <code>unit</code>,
-<code>str</code>, tuples, arrays, <code>list[T]</code>, structs, sum
-types, <code>option</code>, and <code>result</code> convert in any
-nesting. Quoted syntax (<code>expr</code>, <code>stmt</code>, and
-related types) is held by handle.</p>
+type the checker assigned and writes or reads the value’s inline bytes
+under the program’s <code>value_layouts</code>, the layouts compiled
+code uses. The entry function’s calling convention says how each value
+travels: in a register, or as the address of bytes the run owns (an
+aggregate argument, or a result written through the caller’s address).
+Integers, floats, <code>bool</code>, <code>char</code>,
+<code>unit</code>, <code>str</code>, <code>string</code> (a block of
+exactly its length, null when empty, so the program’s drop frees it),
+tuples, arrays, <code>list[T]</code>, structs, sum types,
+<code>option</code>, and <code>result</code> convert in any nesting.
+Quoted syntax (<code>expr</code>, <code>stmt</code>, and related types)
+is held by handle.</p>
+<p>Because values are laid out while checking is under way, the checker
+records the shape of each struct and sum instance as soon as its field
+types are settled (<code>checker::add_aggregate_shapes</code>), instead
+of only once checking ends. Records the lowering reads that are
+otherwise filled late are recorded early for the same reason: which
+methods take <code>self</code> by value (<code>into_iter</code>) is
+recorded when impl methods are registered.</p>
+<p>A compile-time expression is lowered without a drop schedule: it runs
+once, and what it owns is not dropped. Each static it reads is rebuilt
+as a fresh value, which reads the same as the static because a static
+never changes, so the expression never moves out of a shared global.</p>
+<h2 id="static-values">Static values</h2>
+<p>A value computed at compile time reaches lowering in one form,
+<code>semantic::reified_value</code>
+(<code>src/semantic/checker_facts.h</code>): a tree that follows the
+value’s type, with a leaf for each scalar or string and a node for each
+array, tuple, <code>list</code>, struct and variant.
+<code>checker::reify_value</code> (<code>check_scopes.cpp</code>) builds
+it from a <code>comptime::value</code> and its checked type, and refuses
+a value with no run-time form (a closure, quoted syntax, a type). The
+emitter builds a core value from it with
+<code>body_builder::reified</code>
+(<code>src/semantic/emit_stmt.cpp</code>), one constructor per node; a
+<code>list</code> node is built by handing an array to its
+<code>from_array</code> impl.</p>
+<p>Three rules produce these values, and each records them in one
+table:</p>
+<ul>
+<li><strong>Reading a static</strong>
+(<code>checker::record_static_read</code>). A read of a whole
+<code>static</code>, or of a part through a field path, takes the
+static’s compile-time value and walks the path
+(<code>checker::static_part</code>: a field by name, a tuple element by
+position). The part is recorded in the checker’s
+<code>static_values</code> table, keyed by the reading node. A
+<code>string</code> part is built at each read from its text, through
+<code>rt_str_concat</code>, so each reader owns a block of its own. A
+whole <code>static</code> that is not a scalar, a <code>str</code> or a
+struct of those is stored once as a global
+(<code>static_global_defs</code>) and read from there; a part of one is
+built at each read.</li>
+<li><strong>Folding a call</strong>
+(<code>checker::fold_static_call</code>). A run-time call to a
+<code>static def</code> whose arguments are all known runs on the VM,
+and its result is recorded in <code>folded_comptime_calls</code>. Inside
+a block <code>static for</code>, each iteration’s folds are recorded in
+that iteration’s <code>static_for_iteration::folded</code>.</li>
+<li><strong>Unrolling a <code>static for</code></strong>. Each
+iteration’s loop variables are recorded in
+<code>static_for_iteration::bindings</code> (block form) or
+<code>static_for_elements</code> (inline form computed whole). The
+emitter declares each binding as a <code>let</code> in a block per
+iteration; the block and the binding carry drop-schedule keys (the
+iteration and its binding entry), so a binding that owns storage is
+dropped at the end of its copy of the body. Every copy is built from the
+same AST body, so the emitter builds each iteration in a key frame of
+its own (<code>body_builder::iteration_of</code>,
+<code>src/semantic/emit_static.cpp</code>): <code>key_of</code> gives
+every AST node the iteration has not met outside it a fresh key in that
+frame. Without this the copies’ drops, drop flags, pattern keys, closure
+captures and copies of a generic lambda would be joined under one key. A
+host call’s <code>subject</code> is not a key; every copy names the same
+quoted syntax.</li>
+</ul>
+<p>A value’s parts are typed when the value is computed, which can be
+before a literal leaf among them is solved
+(<code>static for k in [1, 5]</code>). The records keep the parts as
+they were typed; the emitter settles each part when it reads the value
+(<code>emit_source::settle_in_place</code>), at the end of checking and
+for a run that happens mid-check alike.</p>
 <h2 id="limits-on-a-compile-time-run">Limits on a compile-time run</h2>
 <ul>
 <li><strong>No effects.</strong> A compile-time run uses the VM’s hosted
@@ -114,22 +195,53 @@ exceeds a fixed step budget. The diagnostic says this usually means a
 loop or recursion that never ends.</li>
 <li><strong>Host calls for syntax.</strong> Building quoted syntax and
 calling the <code>expr.*</code> builders are host calls
-(<code>op_host_call</code>) from the VM back into the compiler.
+(<code>op_host_call</code>) from the VM back into the compiler. In the
+storage form a host call is a call whose target is the operation; its
+operands follow the call convention (the result’s address first when the
+result is built by address, then each argument that is not zero-sized),
+and <code>bytecode::host_site</code> records how each one travels.
 <code>src/comptime/fragments.cpp</code> builds the nodes, and
 <code>src/comptime/hygiene.cpp</code> renames bindings introduced inside
-a quote so a splice cannot capture names at the splice site.</li>
+a quote so a splice cannot capture names at the splice site. A
+<code>~</code> splice inside a quote is resolved when the quote is
+evaluated, while the values it reads still exist; this works inside
+binary and unary operators, calls, <code>return</code>, function and
+impl bodies, and reference types, and a quote whose splices sit anywhere
+else is refused by name.</li>
+<li><strong>Freed memory stays mapped.</strong> Compile-time code runs
+before the ownership check has accepted it. While a run lasts, a block
+it frees or moves by a <code>realloc</code> is held back from the C
+library (<code>runtime::heap_quarantine</code>,
+<code>src/runtime/allocator.h</code>) and released when the outermost
+run ends. A body the ownership check later rejects for a use after free
+reads the block’s old bytes, not memory the compiler has reused.</li>
 <li><strong>Unsupported conversions fail closed.</strong> A value whose
 type has no conversion yet (closures, slices, types as values) produces
 an error naming the type.</li>
 </ul>
 <h2 id="consistency-with-the-final-program">Consistency with the final
 program</h2>
-<p>A compile-time run lowers functions while checking is still in
-progress, from the checker’s records at that moment. Setting
-<code>CINDER_COMPTIME_VERIFY</code> makes the driver re-lower every
-function that ran at compile time from the final results and report any
-difference. This checks that the checker’s mid-session view held every
-record lowering reads.</p>
+<p>A compile-time run uses functions while checking is still in
+progress. The checker emits the core of each one from its records at
+that moment (<code>checker::emit_for_comptime</code>,
+<code>src/semantic/check_comptime_vm.cpp</code>) and keeps it in the
+compile-time cache, so each function is emitted once. Before a function
+is emitted it is checked if file order has not reached it yet, and the
+open leaves in it are defaulted and the interpolations waiting on them
+are dispatched, each with the <code>std.fmt</code> helper it calls
+(<code>checker::default_leaves_of</code>), so <code>"p{i}"</code> over
+an unannotated range formats an <code>int32</code>. The emitter settles
+each type it reads, and decides a conversion recorded while a type was
+still a leaf from the settled types; a type that is still open (an
+unsolved leaf, or a type parameter) makes the function not ready, and
+the run is reported as unable to run on the VM.</p>
+<p>Run-time emission at the end of checking emits every run-time
+function again. Only the module-level <code>static def</code>s the VM
+ran are taken from the cache, for the ownership check. A record a
+function reads is final once the function is ready, so emitting a cached
+function again from the final records gives the same core; a transition
+check of the adapter-removal plan did this over the whole test suite and
+found no difference.</p>
 <h2 id="see-also">See also</h2>
 <ul>
 <li><a href="../03-advanced/32-compile-time-semantics.html">Compile-Time

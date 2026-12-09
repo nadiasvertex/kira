@@ -56,12 +56,17 @@ inference engine it is built on, how generics are checked and
 instantiated, and what the checker hands to later stages.</p>
 <h2 id="the-checker">The checker</h2>
 <p>The checker (<code>src/semantic/check*.cpp</code>) is one class that
-walks every module in a session. Its output, <code>checked_types</code>,
-is a set of side tables keyed by AST node: the type of every expression,
-the function or instance every call resolved to, operator and index
-dispatch, literal conversions, generic instances, elided checks, and
-drop plans. HIR lowering reads these tables; it never re-infers
-anything.</p>
+walks every module in a session. It records its decisions in tables
+keyed by AST node (the session tables in <code>checker.h</code>, with
+record types in <code>checker_results.h</code>): the type of every
+expression, the function or instance every call resolved to, operator
+and index dispatch, literal conversions, generic instances, elided
+checks, and drop plans. Its output is the typed core it emits from these
+records (<code>src/semantic/emit_*.cpp</code>), and the whole-program
+facts, which <code>checker::finish</code> hands over in a
+<code>checker_output</code> at the end of checking. Every later stage
+reads only the core and the whole-program facts
+(<code>core::program_facts</code>, ch. 70); none re-infers anything.</p>
 <p>A session runs in this order:</p>
 <ol type="1">
 <li>Register <code>static def</code> functions and decide which
@@ -82,6 +87,139 @@ generic instances that file asked for are made, so their diagnostics
 appear next to the code that caused them.</li>
 <li>Make any remaining instances and settle any results still open.</li>
 </ol>
+<p>A <code>for</code> loop’s route is chosen from its iterable’s type
+(<code>resolve_loop_route</code>): the borrowing <code>iter</code> or
+<code>iter_mut</code> for a written <code>&amp;e</code> or
+<code>&amp;mut e</code>, then a collection’s <code>into_iter</code>,
+then the iterable’s own <code>next</code>. When the iterable is a
+reference to a collection, <code>into_iter</code> would consume what the
+reference only borrows, so the loop takes the borrowing
+<code>iter</code> and copies each element out
+(<code>iterator_loop_dispatch::copy_elements</code>);
+<code>require_copied_elements</code> reports a loop whose elements are
+not <code>copy</code>.</p>
+<p>A call is checked by finding its callee, then checking the arguments
+against that callee’s signature. A free function written bare or
+module-qualified is found by <code>find_function_callee</code>, and one
+reached through UFCS (<code>x.f()</code>) by <code>try_ufcs_call</code>.
+A free function called with brackets (<code>zeros[8]()</code>,
+<code>pair[int32, str](a, b)</code>, <code>derive_show[point]()</code>)
+is found the same way, with the brackets as its explicit arguments
+(<code>infer_explicit_generic_call</code>); a <code>static def</code>
+takes the same path as any other generic function. A static member
+called on a type is found by <code>find_static_callee</code>: on an
+applied type (<code>list[int32].from_iter</code>), a prelude constructor
+(<code>option.pure</code>), a solved type parameter
+(<code>C.from_iter</code> once <code>C</code> is known), a builtin
+scalar (<code>int64.zero()</code>), or a bare type name, generic or not
+(<code>box.make(40)</code>, <code>point.make</code>). A method called on
+a value (<code>p.m(...)</code>) is found by
+<code>find_method_callee</code>, on a struct, sum, opaque or existential
+receiver, or through a builtin’s impl or <code>extend</code> block; it
+also reports a refused <code>x.drop()</code>, a method that a
+<code>deref</code> step cannot reach, and a missing method. A method
+whose first parameter takes the receiver instead of <code>self</code> (a
+receiver-style method, <code>ma.bind(f)</code> under
+<code>impl monad for option</code>) is found by the same finder. A
+method or static reached through a bound on a type parameter
+(<code>x.cmp(y)</code> with <code>x: T</code>, or <code>T.zero()</code>,
+in a template) is found by <code>find_bound_callee</code>, among the
+traits the parameter’s facts name; it reports a missing or ambiguous
+member. A call of a closure, a <code>fn</code>-typed local or field, or
+a generic lambda copy is a function-value call. Each finder describes
+what it found as a <code>call_callee</code> and hands it to
+<code>check_call</code>, the one call pipeline, which runs five stages.
+Stage 1 (<code>callee_signature</code>) reads the parameters under the
+callee’s own file, with a member’s block parameters in scope and bound
+from the type the static is called on or the receiver, so
+<code>wrap[int32].new(v)</code> and <code>w.set(v)</code> on a
+<code>wrap[int32]</code> take an <code>int32</code>. A self method’s
+<code>self</code> is the receiver and is not among the parameters. A
+receiver-style method’s receiver fills its first parameter: the block
+parameters are bound from the receiver as for a self method, and the
+method’s own parameters the receiver mentions (<code>A</code> in
+<code>option[A]</code>) are kept apart from the block’s, in
+<code>receiver_bindings</code>. A bound member’s parameters are read
+under the trait’s file with <code>self</code> standing for the type
+parameter, and the trait’s parameters are bound from the fact’s
+arguments (<code>K</code> is <code>int32</code> under
+<code>T: scale[int32]</code>). A function value’s parameters come from
+its <code>fn</code> type and have no names or defaults. Stage 2
+(<code>bind_explicit_args</code>) rejects brackets on a callee with no
+compile-time parameters. Stage 3 (<code>check_call_arguments</code>)
+checks the arguments and preconditions, and a receiver-style method’s
+receiver (“for this method’s receiver”). A function value’s arguments
+are positional; a named one is refused (“<code>f</code> is a function
+value, so its arguments are positional”), and arity errors use the same
+wording as for a declaration, with a missing parameter numbered
+(<code>#2</code>). Every call except a refused one gets an argument
+mapping (<code>call_argument_mappings</code>), so an argument to a
+<code>&amp;</code> parameter of a function value is lent, not moved.
+Stage 4 (<code>solve_call_callee</code>) solves the compile-time
+parameters: a free function’s through <code>solve_generic_call</code>; a
+member’s block parameters from the type or, for a bare generic name,
+from the arguments, then its own parameters, then the arguments against
+the solution and the bounds (<code>solve_member_callee</code>). A bound
+member is solved the same way with no block, so
+<code>T.conv[int64](v)</code> on a
+<code>static def conv[U](v: U) -&gt; U</code> is an <code>int64</code>
+in the template, and the method’s own bounds are checked there. Stage 5
+(<code>name_call</code>) records the callee and names the instance: a
+free function’s through <code>name_generic_call</code>, a static generic
+only through its block as <code>target::m$target</code>
+(<code>wrap::new$wrap_int32_</code>), and one with its own parameters as
+<code>target::m$args</code> (<code>wrap[int32]::ident$int64</code>).
+Self methods and receiver-style methods are named the same way, so
+<code>pick[U]</code> on a <code>bag[int32]</code> and on a
+<code>bag[int64]</code> are two instances. A function-value call has no
+callee record; the emitter calls the callee node’s value. A bound member
+call has none either: which impl’s method it reaches depends on the type
+parameter, so each instance names it. Operators, interpolation and
+<code>deref</code> steps reach the same naming stage
+(<code>instantiate_impl_method_for</code>,
+<code>name_member_instance</code>). A self or receiver-style method call
+keeps a callee record from the start, which the task carrier rule reads
+(<code>receiver_is_shared_borrow</code>). A template’s call written in
+its own parameters, of any form, is named by each instance through one
+replay (<code>defer_call</code>, then <code>replay_call</code>). The
+replay rebuilds the callee on the instance’s types: a self method and a
+bound member are looked up again on the instance’s receiver, a bound
+member among the methods that implement its trait’s method (another
+trait may give the receiver a method of the same name), and a static or
+receiver-style method keeps its member with the target substituted. It
+then runs stages 1, 4 and 5 from the arguments’ recorded types and
+checks nothing again. A free function is the same declaration in every
+instance, so its solution is the template’s with the instance’s answers
+substituted; a member is solved again, and its bounds are checked at the
+instance. Brackets are resolved where the template wrote them
+(<code>resolve_bracket_types</code>) and substituted at the replay,
+because an instance has no scope to read a template’s <code>T</code> in.
+A call solved to an open leaf, including an open receiver
+(<code>xs.len()</code> on a <code>list[?a]</code>), is named once the
+leaf settles. A call to a <code>static def</code> from run-time code is
+run while checking and recorded as the literal it returned
+(<code>fold_static_call</code>, <code>folded_comptime_calls</code>);
+inside a block <code>static for</code> it is folded per iteration. A
+variant is looked up by <code>resolve_variant_value</code> for
+construction and by <code>check_constructor_pattern</code> for patterns,
+in the same order: the expected or subject type, the module’s sum types,
+the prelude.</p>
+<p>Visibility is checked where a name is used. <code>check_call</code>
+asks <code>checker::check_function_visible</code> about every callee it
+names except a trait’s methods, and a field access, a struct literal, a
+struct pattern and a call through a <code>fn</code>-typed field ask
+<code>checker::check_field_visible</code>. Both apply one rule:
+<code>pub</code> anywhere, no modifier in the declaring module and its
+descendants, and <code>file</code> in the declaring file (<a
+href="../01-core/12-modules-and-imports.html#function-and-field-visibility">Modules
+and Imports</a>).</p>
+<p><code>send</code> and <code>share</code> are traits in
+<code>std.traits</code>, but a type meets them by its parts, so the
+satisfaction query answers them with the carrier check
+(<code>concurrency_offender</code>) rather than by looking for an
+<code>impl</code> (<code>checker::concurrency_trait</code>). In a
+generic body, a type parameter offends unless its bound names the trait,
+because the body is checked once for every instance.</p>
 <h2 id="the-inference-engine">The inference engine</h2>
 <p>Inference lives in <code>src/semantic/infer/</code> as a set of
 small, separately tested parts.</p>
@@ -132,6 +270,80 @@ messages.</li>
 context that demands them. Demand is scoped: an operand of
 <code>==</code> or <code>&lt;</code> ties to the other operand, but an
 expected type alone never forces a leaf.</p>
+<p>A constructor’s type parameters that its own parts do not fix are
+open leaves too (<code>checker::open_constructor_params</code>). A
+struct literal or a variant of a generic type opens each parameter its
+head leaves out as a leaf, and so do <code>@some</code>,
+<code>@none</code>, <code>@ok</code> and <code>@err</code> for a payload
+the expected type leaves open. The fields or payload solve what they
+can, and the context solves the rest where the value meets a declared
+type: <code>wrap { inner: it, last: @none }</code> returned as
+<code>wrap[I, T]</code> is recorded as <code>wrap[I, T]</code>, and
+<code>@none</code> passed as <code>option[T]</code> in
+<code>pick(@none, 4)</code> takes <code>int32</code> from the other
+argument. A parameter left as an unknown hole could never be solved,
+because the unifier does not bind a hole, and the recorded type would
+keep a <code>_</code>.</p>
+<p>Every value boundary goes through one function,
+<code>checker::accept(have, need, site)</code>: an argument, a returned
+value, an annotated <code>let</code> or <code>var</code>, a field
+initializer, an assignment, and a branch or tail joined to the type its
+block gives. It solves the leaves from the pair, then asks one equality,
+<code>checker::fits</code>: <code>type_table::compatible_under</code>
+with the value parameters of the code being checked held rigid (a rigid
+parameter is never chosen to make two value slots equal). When it
+accepts, it records the conversion it applied at the site
+(<code>conversion.h</code>): a <code>string</code> lent as a
+<code>str</code>, a <code>T</code> borrowed as a <code>&amp;T</code>, a
+<code>&amp;mut T</code> used as a <code>&amp;T</code>, a reference read
+through to its value, a <code>*mut T</code> used as a <code>*T</code>,
+or <code>never</code>. The emitter writes out exactly that conversion.
+<code>type_table::compatible</code> stays as the structural query where
+no value crosses. A recursive call names the callee’s value parameters,
+which are the caller’s own rigid ones; they are renamed apart first, so
+the call can choose them.</p>
+<p>A place handed to a dispatched method (an operator’s or index’s
+operands, an interpolation piece’s <code>show</code>, a <code>for</code>
+loop’s <code>into_iter</code> or <code>iter</code>, a compound
+assignment’s operands, and a method call’s receiver) is not a value
+boundary: the checker records how it is lent (<code>lending</code>, in
+<code>conversion.h</code>), as the number of references it is read
+through and whether a <code>string</code> lends a <code>str</code>. A
+record made while the place’s type is still a leaf is classified when it
+is settled, and an instance copies it with the type substituted and
+classifies it again. A compound assignment <code>x op= y</code> on a
+non-numeric target calls the operator trait’s method (<code>add</code>
+for <code>+=</code>) when the target’s type has one, and assigns the
+result back (<code>compound_dispatches</code>,
+<code>checker::check_compound_dispatch</code>); a <code>string</code>
+target takes a <code>str</code> or <code>string</code> operand, as
+<code>+</code> does. Each place expression has one record
+(<code>place_record</code>, <code>checker::places_</code>): the index
+impl methods of a user collection’s element, the <code>deref</code>
+steps through a handle, and how many references each use reads through
+(<code>through</code>, recorded with <code>record_through</code> and
+<code>record_place_through</code> where the use is typed). Its
+<code>place_origin</code>, recorded from <code>record_expr_type</code>
+as each place is typed, gives the root binding and the handle the place
+is reached through; <code>checker::place_of</code> returns it to the
+mutability checks.</p>
+<p>An owned <code>string</code> (<code>std.string</code>, re-exported by
+the prelude) is accepted where a <code>str</code> is expected; the
+conversion is recorded where it is accepted. A method that
+<code>string</code> does not define is looked up on <code>str</code>
+(<code>check_ufcs</code>), and <code>==</code>, <code>&lt;</code> and
+<code>+</code> compare and join a <code>string</code> as its
+<code>str</code>. Branches that give a <code>string</code> and a
+<code>str</code> do not join (<code>join_branch_type</code>). An
+interpolation has type <code>string</code>
+(<code>checker::owned_string_type</code>), and a piece that is a
+<code>string</code> or <code>&amp;string</code> formats as a
+<code>str</code>. The checker records <code>string.as_str</code> in
+<code>fmt_runtime_types</code> and compile-time code, emitted from the
+same records, lends a <code>str</code> the same way.
+<code>type_table::bears_as_view</code> counts <code>str</code> with the
+view types, so a struct that holds a <code>str</code> carries a
+borrow.</p>
 <h2 id="generics">Generics</h2>
 <p>A generic function is checked once, against its declared bounds (<a
 href="../02-intermediate/19-generics-and-inference.html">Generics and
@@ -140,6 +352,18 @@ what its <code>where</code> bounds and any enclosing
 <code>static if</code> provide. Bounds are enforced at each call site,
 so an error points at the call that violates them rather than inside the
 generic body.</p>
+<p>One satisfaction query answers whether a type meets a trait or a
+concept (<code>checker::satisfies</code>). A bound is resolved into a
+<code>satisfaction_term</code> where it is written
+(<code>resolve_satisfaction_term</code>): the builtin <code>copy</code>,
+a trait with its arguments, or a concept. A bound at a call, an impl’s
+own bounds, and <code>implements[T, C]()</code>
+(<code>fold_implements</code>) all ask it, so they agree. In a template,
+<code>implements[T, C]()</code> is folded per instance. Where a value
+meets a declared type, <code>checker::accept</code> compares value slots
+with the enclosing generic declaration’s value parameters held rigid
+(<code>checker::fits</code>). A call’s own value parameters are solved
+by <code>match_value_params</code> and stay flexible.</p>
 <p>Each call names an instance: the template plus the concrete types and
 constants it was solved with (for example <code>get$3</code>). The
 instance queue (<code>instance_queue.cpp</code>) decides when each
@@ -151,11 +375,39 @@ every instance as an ordinary concrete function. There is no runtime
 polymorphism for generics; <code>box[trait]</code> and trait objects are
 the explicit exception (<a
 href="../02-intermediate/24-trait-objects.html">Trait Objects</a>).</p>
+<p>A trait default that an impl does not override is copied for that
+impl and checked with <code>self</code> as the impl’s target
+(<code>checker::monomorphize_trait_default</code>). For a generic impl
+the copy is a template over the impl’s parameters, checked under them
+and their <code>where</code> clause as the impl’s written methods are. A
+call through a concrete receiver names an instance of it by the same
+rule as for a written method of a generic impl:
+<code>filter_iter::size_hint$</code> followed by the receiver’s mangled
+type. A copy for an impl with no parameters is an ordinary function.</p>
+<p>An impl may target a type with no declaration: a builtin scalar, a
+prelude generic such as <code>option[T]</code>, a tuple, or an array.
+Its methods go in a table keyed by the type’s name
+(<code>impl_by_builtin</code>), shared by every tuple and every array,
+and lookup keeps only the impls whose target has the receiver’s shape
+(<code>method_resolver::resolve_builtin_impl</code>). Coherence keys a
+tuple by its length, so a pair’s impl and a triple’s do not overlap. A
+generic impl of this kind is instantiated per receiver type like any
+other. <code>==</code> on a tuple, array, <code>option</code> or
+<code>result</code> is dispatched to its <code>eq</code> impl in
+<code>std.traits</code>
+(<code>checker::require_structural_operator</code>). Such a type has the
+trait only when the impl’s bounds hold for what it holds
+(<code>checker::unmet_impl_bound</code>), and a failure names the
+element type at the operator or the call (<a
+href="../02-intermediate/20-operator-overloading.html#equality-on-tuples-arrays-option-and-result">Equality
+on tuples, arrays, <code>option</code> and <code>result</code></a>).</p>
 <h2 id="stability-checks">Stability checks</h2>
-<p><code>snapshot.cpp</code> renders every elaboration decision in
-<code>checked_types</code> as stable text ordered by source position. A
-test diffs this snapshot, so a change that silently resolves a call to a
-different instance is caught even when every program still compiles.</p>
+<p><code>snapshot_test</code> prints the whole core the checker emits
+for a session over the standard library and two test corpora
+(<code>core::print_modules</code>) and compares it with a golden. Every
+call in the core names its callee, so a change that silently resolves a
+call to a different instance is caught even when every program still
+compiles.</p>
 <h2 id="see-also">See also</h2>
 <ul>
 <li><a href="64-proof-solving.html">Proof Solving</a> — the reasoning
@@ -164,6 +416,9 @@ engine the checker calls for refinements and contracts.</li>
 href="65-compile-time-execution-in-the-compiler.html">Compile-Time
 Execution in the Compiler</a> — how the checker runs code while
 checking.</li>
+<li><a href="70-the-typed-core.html">The Typed Core</a> — the
+representation the checker emits from these tables, which the verifier
+and the ownership check read and HIR lowering lowers.</li>
 </ul>
 </body>
 </html>

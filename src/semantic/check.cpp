@@ -74,7 +74,7 @@ auto checker::set_module_graph(const module_session_index &session_index,
 /// whatever they asked the driver for. A template is not reported: its
 /// instances are, and a template the program never instantiates needs no
 /// code. An `intrinsic def`'s signature is not code either.
-auto checker::report_feature_gaps(std::span<const core::gap> gaps,
+auto checker::report_feature_gaps(std::span<const core::emission_gap> gaps,
                                   const std::vector<parsed_module> &inputs)
     -> void {
   // A functor instance's module has no file of its own; its gap is reported
@@ -83,7 +83,7 @@ auto checker::report_feature_gaps(std::span<const core::gap> gaps,
       inputs.empty() ? file_id_type{0} : inputs.front().file_id;
   for (const auto &gap : gaps) {
     if (!gap.feature || gap.in_template ||
-        gap.item == core::gap::item_kind::intrinsic) {
+        gap.item == core::emission_gap::item_kind::intrinsic) {
       continue;
     }
     const auto file = gap.file_id.value_or(fallback);
@@ -144,7 +144,7 @@ auto checker::finish(const std::vector<parsed_module> &inputs,
   if (diag_.error_count() == 0) {
     out.core = core::emit_program(
         source, inputs, file_has_errors_,
-        core::adapt_options{.contract_checks = options.contract_checks},
+        core::emit_options{.contract_checks = options.contract_checks},
         &comptime_.modules);
     if (options.report_feature_gaps) {
       report_feature_gaps(out.core.gaps, inputs);

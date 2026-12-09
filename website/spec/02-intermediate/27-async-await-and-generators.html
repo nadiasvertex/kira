@@ -92,6 +92,10 @@ iterator; <code>for x in fibonacci().take(10)</code> works whether
 generated from a <code>yield</code>-based body. <code>generator</code>
 only changes how a body is <em>written</em>, never how the result is
 <em>used</em>.</p>
+<p>A generator or task frame holds its arguments, including any borrows
+they carry. If <code>g = each(&amp;xs)</code> yields integers, a later
+<code>g.next()</code> still needs the borrow of <code>xs</code>. Calling
+<code>xs.push(4)</code> before that use is an ownership error.</p>
 <p><code>async</code> and <code>generator</code> are two surface names
 over one coroutine lowering, so they compose the same way other prefixes
 do:</p>
@@ -173,9 +177,15 @@ address is taken in a task or generator lives in storage that outlives
 the step function’s frame: a heap cell on the VM, the coroutine’s state
 block in compiled code. A <code>&amp;x</code> held across an
 <code>await</code> therefore stays valid.</li>
-<li>Not yet built: <code>await yield</code>,
-<code>async generator</code>, <code>async def</code> without a declared
-return type, a <code>post</code> on an <code>async def</code>.</li>
+<li><strong><code>await yield</code></strong> suspends a task without
+waiting on anything. The task goes to the back of its pool’s queue and
+checks for cancellation when it resumes, like any <code>await</code>. In
+the entry <code>async def main</code> it does nothing. The compiler
+accepts it only in an <code>async def</code> or a task block
+(<code>async:</code>, <code>on(...):</code>).</li>
+<li>Not yet built: <code>async generator</code>, <code>async def</code>
+without a declared return type, a <code>post</code> on an
+<code>async def</code>.</li>
 </ul>
 <h2 id="see-also">See also</h2>
 <ul>

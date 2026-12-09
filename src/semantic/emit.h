@@ -44,7 +44,7 @@ public:
   [[nodiscard]] auto facts() const -> program_facts;
   /// The core. Not const: the ownership check changes a closure's captures
   /// to moves in it (ch. 16), and lowering reads them.
-  [[nodiscard]] auto core() const -> adapted_program &;
+  [[nodiscard]] auto core() const -> emitted_program &;
 
 private:
   std::unique_ptr<semantic::checker_output> output_;

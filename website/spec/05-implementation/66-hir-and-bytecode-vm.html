@@ -73,10 +73,11 @@ value is moved on only some paths;</li>
 <li><code>try_from</code> proofs and <code>static for</code> unrolling
 have been expanded.</li>
 </ul>
-<p>Lowering (<code>src/hir/lower.cpp</code>) reads the checker’s results
-and never infers. It fails closed: an unsupported or not fully typed
-construct is a reported error, never a skipped function or
-placeholder.</p>
+<p>Lowering (<code>src/hir/lower_core*.cpp</code>, from the typed core:
+<a href="70-the-typed-core.html">The Typed Core</a>) reads the core and
+the checker’s results and never infers. It fails closed: an unsupported
+or not fully typed construct is a reported error, never a skipped
+function or placeholder.</p>
 <p>In a task body, a suspension point has to be a statement. Lowering
 hoists each <code>await</code> in a statement into statements ahead of
 it. A loop whose condition awaits becomes <code>while true:</code> with
@@ -129,15 +130,15 @@ is not a place in a local first. The subject of a <code>match</code>,
 every arm’s bindings read, so it can be suspended state too; the step
 function writes the subject into the register a resumed poll
 reloads.</li>
-<li><strong><code>or else</code></strong> (<code>lower_or_else</code> in
-<code>lower.cpp</code>). <code>x or else y</code> lowers to a two-arm
-<code>hir_match</code> on the operand, as <code>?</code> does. The
-success arm yields the payload. The failure arm yields the fallback, or
-holds the <code>return</code>, <code>break</code> or
-<code>continue</code> statement of a jump fallback. The ownership check
-records the <code>@err</code> payload drop in
-<code>unmatched_drops</code>, keyed by the AST node. Neither backend nor
-compile-time evaluation knows the form exists.</li>
+<li><strong><code>or else</code></strong>
+(<code>match_form::or_else</code> in <code>lower_core_match.cpp</code>).
+<code>x or else y</code> lowers to a two-arm <code>hir_match</code> on
+the operand, as <code>?</code> does. The success arm yields the payload.
+The failure arm yields the fallback, or holds the <code>return</code>,
+<code>break</code> or <code>continue</code> statement of a jump
+fallback. The ownership check records the <code>@err</code> payload drop
+in <code>unmatched_drops</code>, keyed by the AST node. Neither backend
+nor compile-time evaluation knows the form exists.</li>
 <li><strong>Frame budget</strong> (<code>frame_budget.cpp</code>).
 Rejects a function whose stack-allocated buffers exceed the per-frame
 limit.</li>
@@ -147,15 +148,159 @@ full.</li>
 <li><strong>Inlining</strong> (<code>inline.cpp</code>). Replaces calls
 to small functions with a copy of the body. This is what makes standard
 library collections such as <code>list[T]</code> cost about what a
-built-in would. <code>--no-inline</code> turns it off.</li>
+built-in would. <code>--no-inline</code> turns it off. An argument is
+bound with a <code>let</code>, so a call is inlined only when each
+argument has its parameter’s exact type. A scheduled drop, and a call
+whose receiver or arguments pass by a convention of their own (an owned
+receiver handed over as <code>&amp;v</code>, a lent task argument), stay
+calls, because the storage form implements those at the call. A copied
+call keeps its <code>target</code>, which the storage form reads to pass
+an intrinsic’s reference argument.</li>
 </ul>
 <h2 id="bytecode-compiler">Bytecode compiler</h2>
-<p>The bytecode compiler (<code>src/bytecode_compiler/</code>) turns
-each HIR function into a flat instruction stream with its own constant
-pool. Code is emitted into an unbounded virtual register space, then a
-linear-scan register allocator maps virtual registers onto a frame’s
-physical registers, reusing one as soon as its value dies. Parameters
-occupy the first registers; there is no separate locals area.</p>
+<p>The bytecode compiler
+(<code>src/bytecode_compiler/storage_compile.{h,cpp}</code>) turns each
+function of the HIR storage form (chapter 62) into a flat instruction
+stream with its own constant pool. Code is emitted into an unbounded
+virtual register space, then a linear-scan register allocator maps
+virtual registers onto a frame’s physical registers, reusing one as soon
+as its value dies. Parameters occupy the first registers; there is no
+separate locals area.</p>
+<p>A scalar, address, or handle that nothing takes the address of lives
+in a register. Every other value lives at a compile-time offset in the
+frame’s byte storage (<code>bytecode_function::stack_byte_size</code>),
+which is 16-byte aligned, zeroed when the frame is created, and does not
+move when the frame vector grows. A parameter passed by address, and the
+hidden result, live in the caller’s bytes, and the register holds the
+address. <code>bytecode_function::abi</code> records the sizes and
+classes so a host can call such a function with the right storage
+(<code>vm::run_into</code>, <code>vm::run_hosted_into</code>).
+Aggregates are moved with <code>op_copy_bytes</code>. <code>p[i]</code>
+on a raw pointer is <code>op_addr_indexed</code> followed by a load or
+store at offset 0; <code>op_addr_indexed</code> takes a one-byte element
+size, so a stride over 255 bytes is multiplied out first (with the VM’s
+checked multiply, where LLVM wraps).
+<code>src/codegen_stress_test.cpp</code> runs the codegen stress corpus
+through it, once as lowered and once with small calls inlined as the
+driver does. Each program is ownership-checked first, as the driver
+does, and <code>main</code> must free every heap block it allocates, on
+any thread, on both this VM and the LLVM tier: a file states an
+allowance with <code># max-live-blocks:</code> (a returned
+<code>list</code> owns its block) and bounds the blocks it allocates at
+all with <code># max-allocations:</code>. The counts start after the
+statics are built. A call to a runtime intrinsic is checked against the
+runtime symbol’s shape (<code>hir::check_intrinsic_signature</code>). An
+intrinsic that returns an aggregate or <code>str</code> uses
+<code>op_call_intrinsic_into</code>, whose first argument register is
+the address of the destination; the handler calls the runtime’s
+<code>cinder_rt_&lt;name&gt;_into</code> function, which writes every
+byte of the result and allocates only the data of a <code>string</code>.
+An intrinsic that returns a <code>str</code> (<code>rt_str_trim</code>,
+<code>rt_str_truncate_scalars</code>) returns a view of its argument’s
+bytes and allocates nothing. A <code>string</code> has the same
+<code>{len, data}</code> layout as a <code>str</code> descriptor, and
+its block is exactly <code>len</code> bytes, so the drop frees it with
+that size. Other intrinsics use <code>op_call_intrinsic</code> and
+return in a register. <code>test_variant</code> loads the sum’s tag word
+(<code>tag_offset</code> from the start of the sum) and compares it with
+the variant’s tag by <code>op_eq</code> on <code>u64</code>. A
+<code>fn</code> value is three words <code>{entry, env, glue}</code> in
+the frame’s bytes: the entry word is the function index, and the glue
+word is the index plus one, with zero meaning no glue. The compiler
+allocates the environment block with <code>op_alloc</code>, stores each
+capture at its offset, and stores the three words. An empty environment,
+as for a named function used as a value, allocates nothing and stores a
+null environment and glue. A call through a <code>fn</code> value uses
+<code>op_call_function</code>, which takes the entry and passes the
+environment as the callee’s register 0; a closure body reads its
+captures with loads at their offsets from that register.
+<code>op_drop_function_value</code> reads the glue word and calls the
+glue with the environment, and <code>release_environment</code> frees
+the block through <code>rt_free</code>. A generator is the runtime’s
+eight-word object, built by <code>emit_make_generator</code> with
+<code>op_alloc</code> (the state block comes from the same allocator, so
+<code>scheduler::release</code> can free both).
+<code>generator_resume</code> is <code>op_coroutine_resume</code>;
+<code>take</code> loads the item address from the value word and copies
+the item from the state block; <code>dispatch</code> is a chain of
+<code>op_eq</code> and <code>op_jump_if_true</code> on the resume index;
+<code>suspend</code> stores the item address and resume index, returns
+the suspended status, and patches the dispatch jump for its point to the
+instruction that follows; <code>cancelled</code> and <code>finish</code>
+read and write the status word with <code>op_coroutine_cancelled</code>
+(an acquire load) and <code>op_coroutine_finish</code> (a release
+store), because the scheduler reads the word on other threads. Dropping
+a generator or task emits <code>op_coroutine_cancel</code> and then the
+<code>rt_task_release</code> intrinsic. A step’s
+<code>coroutine_frame</code> slots are bytes of the state block,
+addressed from register 0. A task is the same object.
+<code>await #k</code> patches the dispatch jump for its point, stores
+the resume index, calls the <code>rt_task_await_poll</code> intrinsic
+with the task and the awaiting coroutine, and on a false result returns
+the <code>pending</code> status; otherwise it continues. In an ordinary
+function a task is read with <code>rt_task_block_on</code> followed by
+<code>take</code>. A group wait
+(<code>await all</code>/<code>await any</code>, and
+<code>block_on_group</code> outside a step) passes the runtime the
+address of the tuple of handles and its member count, so the tuple is a
+memory slot;
+<code>rt_task_await_all_poll</code>/<code>rt_task_await_any_poll</code>
+take the coroutine, the address, and the count, and
+<code>rt_task_block_on_all</code>/<code>rt_task_block_on_any</code> take
+the address and the count. A crew wait (<code>await crew</code>) polls
+<code>rt_crew_join_poll</code> with the coroutine and the crew handle,
+which is one register like a task’s. <code>coroutine_item</code> is not
+an opcode: <code>item</code> loads the object’s value word, the address
+of the item the task handed over, as the <code>&amp;</code> it gives.
+<code>take</code> stores zero there after loading the item address. A
+shallow <code>take</code> (a <code>read</code> of a <code>copy</code>
+result) copies the item and leaves the word as it is. A zero-sized
+capture or argument takes no register: a closure’s environment holds no
+bytes for it, and a call passes nothing. A <code>string_literal</code>
+adds the bytes to the function’s <code>string_constants</code>, loads
+their address with <code>op_str_const_data</code> (which, unlike
+<code>op_load_str_const</code>, allocates no header), and stores the
+length and the address into the descriptor’s bytes. A descriptor’s
+<code>length</code> and <code>data</code> places are its bytes at
+offsets 0 and 8. <code>checked_index</code> and <code>checked_end</code>
+compare two <code>u64</code> registers (<code>op_ge</code> or
+<code>op_gt</code>), panic with <code>index_out_of_bounds</code> through
+<code>op_panic_if</code>, and otherwise move the checked value to the
+destination. A <code>check</code> negates its condition with
+<code>op_not_bool</code> and panics through <code>op_panic_if</code>
+with the contract’s reason (<code>precondition_violated</code>,
+<code>postcondition_violated</code>, or
+<code>invariant_violated</code>). <code>replicate</code> doubles the
+written prefix of the array with <code>op_copy_bytes</code> at constant
+offsets, so an <code>n</code>-element fill takes about log2(n) copies
+and no loop. <code>compile_storage_module</code> takes a program of
+storage modules, the entry module first, and lays them out in one
+function table: an entry-module function is named plainly, any other
+module’s <code>module::name</code>
+(<code>hir::program_function_name</code>), and a call into another
+module is an ordinary <code>op_call</code> on the index its owner’s key
+resolves to. Every module’s statics share one block of bytes that the
+<code>vm</code> allocates zeroed and 16-byte aligned
+(<code>bytecode_module::global_byte_size</code>), each static at its
+type’s alignment; a function that reads a static gets its address once
+at entry with <code>op_global_addr</code>, and
+<code>bytecode_module::static_initializers</code> lists each module’s
+<code>static init</code>, which a host runs once on the <code>vm</code>
+before anything else. <code>zero_fill</code> of <code>uninit</code>
+storage is <code>op_zero_bytes</code>, which zeroes a count of bytes at
+an address; <code>forget</code> emits nothing.
+<code>rt_atomic_fetch_add</code> and <code>rt_atomic_fetch_sub</code>
+are <code>op_atomic_fetch_add</code>/<code>op_atomic_fetch_sub</code>. A
+call marked <code>tail_call</code> (chapter 62) is
+<code>op_tail_call</code>, which replaces the frame with the callee’s,
+so a chain of them runs in constant VM stack. A dereference in a place
+reaches the referent type through <code>storage_env::pointee</code>. A
+compile error names the function it is in. A load, store or address more
+than 64 KiB into one slot or block, past the 16-bit operand offset,
+first adds the offset’s high part to the base with
+<code>op_addr_indexed</code>. This compiler refuses by name
+<code>drop_in_place</code> of anything but a <code>fn</code> value, a
+generator, or a task, and 128-bit floats.</p>
 <h2 id="the-vm">The VM</h2>
 <p>The VM (<code>src/bytecode/vm.cpp</code>) is a register machine.</p>
 <ul>
@@ -166,25 +311,19 @@ tier.</li>
 so Cinder’s call-depth limit and its <code>stack_overflow</code> panic
 do not depend on the host stack.</li>
 <li><strong>Values</strong> in registers are untagged slots; the
-compiler knows every type statically. Scalars live in the slot. Every
-other value lives in heap memory laid out by
-<code>src/runtime/layout.h</code>, the same layout the LLVM backend
-uses. A register is 16 bytes (<code>slot_value</code>), so an
-<code>int128</code>/<code>uint128</code> fits in one. Heap blocks keep
-8-byte uniform slots (<code>heap_word</code>); in the uniform-slot
-shapes, such as sum payloads, a 128-bit value takes two consecutive
-slots (<code>runtime::slot_width</code>,
-<code>runtime::sum_payload_slot</code>).</li>
-<li><strong>Private blocks.</strong> Closure environments, generator
-state blocks and promoted cells belong to the VM alone. Each entry is
-one whole 16-byte register image, so these blocks need no per-type
-layout.</li>
+compiler knows every type statically. A scalar, address, or handle lives
+in a register. Every other value lives inline in frame, global, or heap
+bytes laid out by <code>src/runtime/value_layout.h</code>, the same
+layout the LLVM backend uses, and is reached by address. A register is
+16 bytes (<code>slot_value</code>), so an
+<code>int128</code>/<code>uint128</code> fits in one.</li>
 <li><strong>Instructions</strong> cover arithmetic in checked, wrapping
 and saturating forms; comparisons and casts; jumps; direct, indirect and
 tail calls; closures; generators and tasks
 (<code>op_make_generator</code>, <code>op_yield</code>,
 <code>op_await_pending</code>, <code>op_coroutine_resume</code>,
-<code>op_coroutine_cancel</code>); stack and heap allocation; slot and
+<code>op_coroutine_cancel</code>, <code>op_coroutine_cancelled</code>,
+<code>op_coroutine_finish</code>); stack and heap allocation; slot and
 indexed loads and stores; address-of; panics; atomics; calls into
 runtime intrinsics; and host calls.</li>
 <li><strong>Runtime support</strong> comes from

@@ -170,6 +170,11 @@ const generic argument, a refinement’s parameter — is one of:</p>
 <td><code>const_variant_kind</code></td>
 <td><code>open</code> in <code>connection[open]</code></td>
 </tr>
+<tr>
+<td>A <code>bool</code></td>
+<td><code>const_value_kind</code>, the value 0 or 1</td>
+<td><code>true</code> in <code>conn[true]</code></td>
+</tr>
 </tbody>
 </table>
 <p><strong>The linear polynomial.</strong> A
@@ -288,6 +293,16 @@ equation in the fragment.</p>
 <code>vec[T, 3]</code> infers <code>n = 2</code>; called with a
 <code>vec[T, 0]</code>, it is rejected. A successful inference
 determines the same value wherever <code>n</code> occurs.</p>
+<p><strong><code>bool</code> values.</strong> A value parameter typed
+<code>bool</code> (<code>[open: bool]</code>) takes <code>true</code>,
+<code>false</code>, or a <code>bool</code> value parameter in scope as
+its argument. <code>true</code> is the closed value 1 and
+<code>false</code> is 0, so <code>conn[true]</code> and
+<code>conn[false]</code> are different types and compare by the rule for
+closed values. Arithmetic on a <code>bool</code> index is rejected, and
+so are a number where a <code>bool</code> index is expected and a
+<code>bool</code> where a number is expected (<code>conn[1]</code>,
+<code>arr[true]</code>).</p>
 <p><strong>Variant values.</strong> A value parameter typed as a user
 sum type (<code>S: conn_state</code>) takes a bare variant as its
 argument (<code>connection[open]</code>), interning as
@@ -451,8 +466,11 @@ Inside a <code>match</code> arm, the arm’s guard holds. Facts are scoped
 exactly to the dominated region.</li>
 </ol>
 <p>A fact is <strong>invalidated</strong> by any assignment to a name it
-mentions, or by passing that name as <code>&amp;mut</code>. There is no
-narrowing through a call.</p>
+mentions, or by passing that name as <code>&amp;mut</code>. Writing a
+part of a binding (<code>s.a = v</code>, <code>s.xs[i] = v</code>,
+<code>&amp;mut s.a</code>) counts as writing the binding, so every fact
+that mentions <code>s</code> is invalidated, including one about another
+field. There is no narrowing through a call.</p>
 <h3 id="obligation-sites">Obligation sites</h3>
 <table>
 <colgroup>
@@ -597,16 +615,25 @@ leaves multiple flexible variables underdetermined rather than guessing.
 <code>value_solver_test.cpp</code> exercises constant and symbolic
 solutions, divisibility failures, and rigid parameters. This is not a
 complete nonnegative-integer satisfiability procedure.</li>
+<li><strong>Value-slot equality.</strong> Where a value meets a declared
+type, <code>checker::value_slots_hold</code> compares value slots with
+the enclosing generic declaration’s value parameters held rigid, so
+<code>arr[n]</code> is not accepted as an <code>arr[4]</code> and
+<code>conn[o]</code> is not accepted as a <code>conn[true]</code>.
+Before, compatibility treated every variable as solvable, and the
+instance failed in lowering. A <code>bool</code> argument resolves in
+<code>checker::resolve_bool_value_arg</code>, and an unsupported one is
+an error.</li>
 <li><strong>Remaining conformance gaps.</strong>
 <code>checker::resolve_value_arg</code>
 (<code>src/semantic/check_type_resolution.cpp</code>) still returns
 <code>k_unknown_type</code> when <code>value_poly</code> cannot
-represent an argument. That fallback must report an error under the
-unsupported-expression rule above. The value solver rejects a negative
-constant solution for an unsigned parameter but permits a symbolic
-solution such as <code>n := m - 1</code> without proving its domain,
-leaving it to instantiation; the normative rule requires the domain
-obligation to be established in the generic context. End-to-end
+represent an integer argument. That fallback must report an error under
+the unsupported-expression rule above. The value solver rejects a
+negative constant solution for an unsigned parameter but permits a
+symbolic solution such as <code>n := m - 1</code> without proving its
+domain, leaving it to instantiation; the normative rule requires the
+domain obligation to be established in the generic context. End-to-end
 rejection of every unresolved value obligation is not established by the
 solver’s unit tests.</li>
 <li><strong>Refinement types as real types</strong> —

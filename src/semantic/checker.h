@@ -319,7 +319,7 @@ public:
               const semantic_options &options) -> checker_output;
 
   /// Reports the emitter's feature gaps as errors at their constructs.
-  auto report_feature_gaps(std::span<const core::gap> gaps,
+  auto report_feature_gaps(std::span<const core::emission_gap> gaps,
                            const std::vector<parsed_module> &inputs) -> void;
 
   auto resolve_fmt_runtime_types() -> fmt_runtime_types;

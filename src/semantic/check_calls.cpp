@@ -1741,7 +1741,7 @@ auto checker::check_call(const ast::call_expr &call, const call_callee &found)
          "check_call: a bound member names its trait and method");
   if (callee.form == callee_form::fn_value) {
     // No declaration: nothing to solve or name, and no callee record (the
-    // adapter calls the callee node's value).
+    // emitter calls the callee node's value).
     call_error_floors_.push_back(errors_emitted_);
     struct pop_floor {
       std::vector<size_t> &floors;

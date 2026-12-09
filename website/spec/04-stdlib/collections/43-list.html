@@ -103,8 +103,8 @@ is stored:</p>
 <code>v[i]</code>) or take it out with <code>pop</code>.</li>
 <li><code>first</code>, <code>last</code> and <code>get</code> return
 copies, so they are available only when <code>T</code> is
-<code>copy</code>. <code>cell</code> and <code>mutable_cell</code>
-borrow for any <code>T</code>.</li>
+<code>copy</code>. <code>&amp;v[i]</code>, <code>&amp;mut v[i]</code>
+and <code>get_mut</code> borrow for any <code>T</code>.</li>
 <li><code>v[i] = x</code>, <code>set</code>, and <code>clear</code> drop
 the elements they overwrite or remove.</li>
 <li><code>for x in v</code> consumes <code>v</code>: each element moves
@@ -176,12 +176,9 @@ no drop)</td>
 reusable afterwards</td>
 </tr>
 <tr>
-<td><code>cell(self, i) -&gt; cell[T]</code></td>
-<td>view of one element; panics when out of range</td>
-</tr>
-<tr>
-<td><code>mutable_cell(mut self, i) -&gt; option[cell_mut[T]]</code></td>
-<td>writable view; <code>@none</code> when out of range</td>
+<td><code>get_mut(mut self, i) -&gt; option[&amp;mut T]</code></td>
+<td>mutable reference to one element; <code>@none</code> when out of
+range</td>
 </tr>
 <tr>
 <td><code>as_slice(self) -&gt; slice[T]</code>,
@@ -229,12 +226,12 @@ responsibility</td>
 </tr>
 <tr>
 <td><code>std.traits.index_ref[usize]</code></td>
-<td><code>&amp;v[i]</code> → <code>cell[T]</code></td>
+<td><code>&amp;v[i]</code> → <code>&amp;T</code></td>
 <td>same check</td>
 </tr>
 <tr>
 <td><code>std.traits.index_mut[usize]</code></td>
-<td><code>&amp;mut v[i]</code> → <code>cell_mut[T]</code></td>
+<td><code>&amp;mut v[i]</code> → <code>&amp;mut T</code></td>
 <td>same check</td>
 </tr>
 <tr>

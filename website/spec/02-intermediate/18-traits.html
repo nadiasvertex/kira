@@ -45,7 +45,11 @@ id="toc-requires-trait-dependencies"><code>requires</code> — Trait
 Dependencies</a></li>
 <li><a href="#deriving-common-traits"
 id="toc-deriving-common-traits">Deriving Common Traits</a></li>
-<li><a href="#deref" id="toc-deref"><code>deref</code></a></li>
+<li><a href="#deref" id="toc-deref"><code>deref</code></a>
+<ul>
+<li><a href="#deref_mut"
+id="toc-deref_mut"><code>deref_mut</code></a></li>
+</ul></li>
 <li><a href="#clone" id="toc-clone"><code>clone</code></a></li>
 <li><a href="#implementation-status"
 id="toc-implementation-status">Implementation status</a></li>
@@ -113,21 +117,36 @@ receiver’s own type. If none is found and the receiver type implements
 <li>Lookup through <code>deref</code> happens only once the receiver
 type is fully known. It is never used to guess the type of a receiver
 that is still being inferred.</li>
-<li><code>deref</code> returns a shared reference. There is no
-<code>deref_mut</code>, so a field reached through <code>deref</code>
-cannot be assigned and a <code>mut self</code> method on
-<code>target</code> cannot be called.</li>
+<li><code>deref</code> returns a shared reference, so a member reached
+through it is read-only, unless the handle also implements
+<code>deref_mut</code> (below). A <code>mut self</code> method on
+<code>target</code> cannot be called through <code>deref</code>
+alone.</li>
 <li>The reference returned by <code>deref()</code> borrows the receiver
 and cannot outlive it.</li>
 <li><code>*h</code> on a value whose type implements <code>deref</code>
-reads the target: it means <code>*h.deref()</code>. Like a member
-reached through <code>deref</code>, it is read-only, so
-<code>*h = v</code> and <code>&amp;mut *h</code> are errors, and a
+reads the target: it means <code>*h.deref()</code>. A
 non-<code>copy</code> target cannot be moved out of it.
 <code>&amp;*h</code> borrows the target for as long as <code>h</code>
 lives.</li>
-<li><code>*</code> on any other value that is not a reference, raw
-pointer, or cell is an error.</li>
+<li><code>*</code> on any other value that is not a reference or raw
+pointer is an error.</li>
+</ul>
+<h3 id="deref_mut"><code>deref_mut</code></h3>
+<p>A handle that gives exclusive access to its value, such as a lock
+guard, also implements <code>deref_mut</code>:</p>
+<pre class="cinder"><code>trait deref_mut requires deref:
+    def deref_mut(mut self) -&gt; &amp;mut target</code></pre>
+<ul>
+<li>A place written through such a handle is reached through
+<code>deref_mut()</code>: <code>*h = v</code>, <code>*h += 1</code>,
+<code>h.x = v</code> for a field <code>x</code> of the target,
+<code>&amp;mut *h</code>, and a <code>mut self</code> method on the
+target (<code>h.push(1)</code>). Each borrows <code>h</code> mutably, so
+<code>h</code> must be writable (<code>var h</code>).</li>
+<li>On a handle without <code>deref_mut</code> these are errors.
+<code>shared[T]</code> has none: every other handle to the same value
+would see the change.</li>
 </ul>
 <h2 id="clone"><code>clone</code></h2>
 <p><code>clone</code> produces a second owner of a value from a
@@ -145,13 +164,20 @@ Drop</a>).</p>
 <p><code>deref</code> and <code>clone</code> are implemented. Both are
 declared in <code>src/std/traits.cn</code>. The checker retries field
 access, dotted paths, and method calls through <code>deref</code> when
-the receiver’s own type lacks the member, records the steps it took
-(<code>checked_types::deref_adjustments</code>), and lowering inserts
-the <code>deref()</code> calls. The <code>*</code> operator on a handle
-records the same single step for its operand. Writing through
-<code>deref</code> (assignment, <code>&amp;mut</code>, a
-<code>mut self</code> method) is rejected with a dedicated diagnostic,
-and the ownership checker treats a member reached through
+the receiver’s own type lacks the member, records the steps it took (in
+the checker’s place record for the receiver), and lowering inserts the
+<code>deref()</code> calls. The <code>*</code> operator on a handle
+records the same single step for its operand. <code>deref_mut</code> is
+declared there too, and <code>mutex_guard</code> and
+<code>write_guard</code> implement it. A place written through a handle
+that implements it, and the receiver of a <code>mut self</code> method
+called through it, records a <code>deref_mut</code> step instead (in the
+same place record, per segment for a dotted path), and lowering calls
+<code>deref_mut()</code>. In a generic body each instance resolves its
+own <code>deref_mut</code> step. Writing through a handle without it
+(assignment, <code>&amp;mut</code>), and a <code>mut self</code> method
+called through <code>deref</code>, is rejected with a dedicated
+diagnostic, and the ownership checker treats a member reached through
 <code>deref</code> as borrowed from the handle, so it cannot be moved
 out or outlive the handle. Only struct, sum, and opaque handle types are
 looked through, and a receiver whose type is still being inferred is

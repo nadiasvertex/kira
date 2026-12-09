@@ -94,7 +94,7 @@ struct core_program_lowering {
 /// template's or an `intrinsic def`'s) or one lowering refuses is not made;
 /// its failure is reported instead.
 [[nodiscard]] auto lower_core_program(const core_lowering_input &input,
-                                      std::span<const core::gap> gaps,
+                                      std::span<const core::emission_gap> gaps,
                                       const core::program_facts &facts,
                                       const lowering_options &options = {})
     -> core_program_lowering;
@@ -106,7 +106,7 @@ struct core_program_lowering {
 
 /// A whole program lowered: the core the checker emitted, and its HIR.
 struct lowered_program {
-  const core::adapted_program *core = nullptr;
+  const core::emitted_program *core = nullptr;
   core_program_lowering hir;
 };
 
@@ -124,7 +124,7 @@ lower_program(const core::checked_program &checked,
 /// caller that checks the core first (`core::check_ownership`). `core` must
 /// outlive the result.
 [[nodiscard]] auto
-lower_adapted_program(const core::adapted_program &core,
+lower_emitted_program(const core::emitted_program &core,
                       const core::program_facts &facts,
                       std::unordered_map<file_id_type, std::string>
                           file_module_names,

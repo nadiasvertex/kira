@@ -173,11 +173,13 @@ values, like a <code>for ... =&gt;</code> comprehension. In a function
 body the yield may use runtime values such as a parameter
 (<code>static for i in 0..3 =&gt; i + n</code>): it is unrolled to one
 copy per iteration, with the loop variable written in as that
-iteration’s constant. A loop variable used this way must be a number,
-boolean, string, or struct of those, such as a <code>field_info</code>.
-When the yield uses no runtime value and every yielded value has such a
-literal form, the list is computed at compile time instead. The element
-type is the yield’s type, else the type the context expects (such as a
+iteration’s constant. A loop variable used this way must be a value the
+program can hold at run time: a number, boolean, string, or a struct,
+sum, tuple, array or <code>list</code> of those, such as a
+<code>field_info</code> or a variant of a user sum type. When the yield
+uses no runtime value and every yielded value has such a run-time form,
+the list is computed at compile time instead. The element type is the
+yield’s type, else the type the context expects (such as a
 <code>-&gt; list[str]</code> return), else the type of the values. The
 inline form is also a value anywhere an expression is
 (<code>let names = static for f in T.fields() =&gt; f.name</code>, or a
@@ -190,7 +192,11 @@ struct with fields <code>name: str</code>, <code>type_name: str</code>,
 before <code>T</code> is known.</li>
 <li>The block form in a function body runs its body once per iteration,
 with the loop variable a constant in each copy; the loop variable must
-have a literal form. A block <code>static for</code> inside another is
+have a run-time form, as above. <code>static for f in forms</code> over
+a <code>list[shape]</code> binds <code>f</code> to each variant in turn.
+A loop variable that owns storage (a <code>list</code>, or a struct
+holding one) is built fresh in each copy and dropped at the end of it,
+like any other local. A block <code>static for</code> inside another is
 unrolled once per outer iteration, so its iterable may read the outer
 loop’s variables (<code>static for i in 0..v.payload_count</code>).</li>
 <li>In a <code>static def</code>, a <code>static for</code> whose
@@ -252,6 +258,19 @@ the claim.</p>
 href="32-compile-time-semantics.html#two-axes-phase-and-effect">Compile-Time
 Semantics</a>). A function may be <code>pure</code> only,
 <code>static</code> only, or <code>static pure</code>.</li>
+<li>A call to a <code>static def</code> from run-time code runs while
+compiling, and the program holds its result in place of the call:
+<code>let x = score(3)</code> is <code>let x = 6</code>. In a block
+<code>static for</code> the call runs once per iteration, with that
+iteration’s bindings, so <code>total = total + score(it)</code> adds a
+different constant in each copy of the body. Every argument must be
+known at compile time and the result must be a value the program can
+hold: a scalar, a <code>str</code>, or a struct, sum, tuple, array or
+<code>list</code> of those. A closure, quoted syntax or a type has no
+run-time form, and a call returning one is an error
+(<code>checker::fold_static_call</code>). Inside a
+<code>static def</code>, a call to another runs when the caller
+runs.</li>
 <li>Only calls to <code>pure</code> functions are legal inside
 <code>pre</code>/<code>post</code>/<code>invariant</code> conditions
 (<code>check.cpp:4430</code> rejects a non-pure call

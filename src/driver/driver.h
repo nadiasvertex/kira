@@ -94,9 +94,9 @@ struct cli_config {
                           ///< `discover_and_inject_test_runner`
                           ///< (`test_discovery.h`).
   bool core_check =
-      false; ///< After the ownership check, build the typed core with the
-             ///< adapter (`src/semantic/emit.h`) and run the core verifier
-             ///< over it, reporting the result in `compile_report::core`.
+      false; ///< After the ownership check, run the core verifier over the
+             ///< core the checker emitted (`src/semantic/emit.h`),
+             ///< reporting the result in `compile_report::core`.
              ///< Only when checking found no errors. The environment
              ///< variable `CINDER_CORE_VERIFY` turns it on as well.
 };
@@ -111,14 +111,14 @@ struct core_report {
   /// (`core::function::bounds`), which the verifier's rule B1 reads.
   std::vector<std::pair<std::string, std::string>> bounded_templates;
   /// The functions it could not build, and why.
-  std::vector<core::gap> gaps;
+  std::vector<core::emission_gap> gaps;
   /// The `static def`s it could not build, and why. Not reported: one the
   /// emitter cannot build never ran at compile time either.
-  std::vector<core::gap> compile_time_gaps;
+  std::vector<core::emission_gap> compile_time_gaps;
   /// What the verifier rejected in the functions that were built.
   std::vector<core::violation> violations;
   /// The functions the ownership check met only by their signature
-  /// (`core::adapted_program::signature_summaries`).
+  /// (`core::emitted_program::signature_summaries`).
   std::vector<std::string> signature_summaries;
 };
 

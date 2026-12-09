@@ -1050,7 +1050,7 @@ auto build_function(const emit_source &source,
                     const template_table &templates,
                     const ast::func_decl &decl, std::string name,
                     std::string module, std::vector<type_id> generic_params,
-                    const adapt_options &options) -> result<ptr<function>> {
+                    const emit_options &options) -> result<ptr<function>> {
   auto builder = body_builder(source);
   builder.contract_checks_ = options.contract_checks;
   builder.compile_time_ = options.compile_time;

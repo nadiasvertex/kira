@@ -777,7 +777,7 @@ struct function {
   bool checked_per_instance = false;
   /// The function runs only on the compile-time VM: a module-level `static
   /// def` (not a static method), the function made of a compile-time
-  /// expression, or one adapted on demand for compile-time code. Only such a
+  /// expression, or one emitted on demand for compile-time code. Only such a
   /// function may hold a `host_call`.
   bool compile_time = false;
   /// The body is written as an expression (`def f() -> T: value`): the

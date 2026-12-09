@@ -474,7 +474,7 @@ namespace {
 
 /// How compile-time code is emitted.
 const auto k_compile_time =
-    core::adapt_options{.contract_checks = true, .compile_time = true};
+    core::emit_options{.contract_checks = true, .compile_time = true};
 
 } // namespace
 

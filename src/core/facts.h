@@ -21,7 +21,7 @@ using semantic::type_id;
 /// make (a reference to a value, a pointer to an element).
 ///
 /// The checker's other records are its working state, which only the
-/// adapter reads (`checked_program`).
+/// checker and its emitter read.
 class program_facts {
 public:
   /// The tables a `program_facts` views.

@@ -63,7 +63,7 @@ struct graph_context {
 /// called). Then a closure found to escape has its borrow-or-move captures
 /// changed to moves in `program`, which lowering reads (ch. 16). The
 /// summaries are returned, keyed by declaration, for the module metadata.
-auto check_ownership(adapted_program &program, const program_facts &facts,
+auto check_ownership(emitted_program &program, const program_facts &facts,
                      diagnostic_bag &diag, std::vector<bool> &file_has_errors,
                      unsigned skip_from_fileid)
     -> semantic::ownership::summary_table;

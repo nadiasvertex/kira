@@ -150,6 +150,10 @@ may be uninitialized.</li>
 <li><code>std.mem.drop_in_place[T](p: *mut T)</code> runs
 <code>T</code>’s drop glue on the value at <code>p</code> and leaves the
 slot empty. It does nothing for a type that needs no drop.</li>
+<li><code>std.mem.forget[T](value: T)</code> takes ownership of
+<code>value</code> and never drops it. A collection that has moved each
+element out of an <code>array[T, n]</code> by raw reads uses it to give
+up the array, as <code>list.from_array</code> does.</li>
 <li><code>needs_drop[T]() -&gt; bool</code> (a prelude query, like
 <code>size_of</code>) answers whether <code>T</code> needs a drop. It
 folds to a constant, so a loop guarded by it disappears for a type that
@@ -219,11 +223,10 @@ writes at <code>p + i * size_of[T]()</code>, and <code>&amp;p[i]</code>
 is the offset address. Unchecked — a raw pointer carries no length,
 which is the whole distinction from a <code>slice</code>.
 <code>*p</code> is <code>p[0]</code>.</li>
-<li><code>size_of[T]()</code> and <code>align_of[T]()</code>, folded at
-lowering time against <code>runtime::layout_of</code> — the same
-function both backends read every field offset and element stride from,
-so a <code>size_of[T]()</code> cannot disagree with the stride
-<code>T</code> actually occupies. <code>size_of</code> previously
+<li><code>size_of[T]()</code> and <code>align_of[T]()</code>, answered
+from the same layouts both backends read every field offset and element
+stride from, so a <code>size_of[T]()</code> cannot disagree with the
+stride <code>T</code> actually occupies. <code>size_of</code> previously
 type-checked to <code>usize</code> and then failed to lower at all.</li>
 <li><code>ptr_cast[U](p)</code> — reinterprets a raw pointer’s pointee
 type. No code: every raw pointer is an address. Mutability follows the

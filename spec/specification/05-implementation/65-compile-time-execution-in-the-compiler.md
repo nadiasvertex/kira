@@ -16,7 +16,7 @@ Compile-time code is not interpreted from the AST. It goes through the same path
 
 The checker cannot call HIR lowering or the VM directly, because both depend on the checker's output. Two interfaces in `src/semantic/comptime_backend.h` break the cycle:
 
-- The checker implements `comptime_program`. It hands out checked functions ready to lower, checking a function out of turn if compile-time code reaches it before the checker's normal walk does.
+- The checker implements `comptime_program`. It emits the core of each function, expression and static the VM asks for (`emit`, `emit_expression`, `emit_static`, `emit_intrinsic`), checking a function out of turn if compile-time code reaches it before the checker's normal walk does.
 - `src/comptime_vm/` implements `comptime_backend`. It lowers the callee and every function its lowered code names, prepares them in the storage form (`hir::prepare_storage_program`, the same step the driver runs), compiles that into one bytecode module, and runs it.
 
 A compile-time expression that is not a call, such as a `static assert` condition, is lowered as the body of a synthetic function. Names it reads from its surroundings, such as a `static for` loop variable or a type parameter, are passed in as parameters.

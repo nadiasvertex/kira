@@ -213,7 +213,7 @@ auto core_lowerer::place(const core::place &source, source_span span)
   }
   case core::place_root::origin::global:
     // A reified `static`, read in place. An owned read never gets here: the
-    // adapter builds the static's value again as a temporary.
+    // emitter builds the static's value again as a temporary.
     made = hir::make<hir_global_ref>(span, hir_type(source.root.type),
                                      source.root.name, source.root.module);
     break;

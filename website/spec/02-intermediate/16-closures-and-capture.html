@@ -105,10 +105,11 @@ semantics are in <a href="28-crew-par-race.html"><code>crew</code>,
 spawn sites are an exception to “an escaping closure must move.”</p>
 <pre class="cinder"><code>async def totals() -&gt; result[summary, app_error]:
     let rows = load_rows()
-    crew c:
+    let (a, b) = crew c:
         let a = c.spawn(sum_column(&amp;rows, 0))   # borrows rows across the crew
         let b = c.spawn(sum_column(&amp;rows, 1))
-    let total = a.get()? + b.get()?
+        (a, b)
+    let total = (await a)? + (await b)?
     return @ok(total)</code></pre>
 <h2 id="closure-types-and-returning-closures">Closure Types and
 Returning Closures</h2>
@@ -175,41 +176,61 @@ now has real effect: <code>parse_lambda_expr</code> promotes every bare
 <code>ast::capture_mode::by_move</code>
 (<code>&amp;name</code>/<code>&amp;mut name</code> entries are
 untouched, since they already state their own mode); the ownership
-checker (<code>src/semantic/ownership_cfg.cpp</code>,
-<code>eval_lambda</code>) moves each <code>by_move</code> entry out of
-the enclosing scope at the point the lambda is created, so reusing the
-original binding afterward is a use-after-move error, the same as any
-other move. Without a capture list or <code>move</code>, a captured name
-is copied. A closure body may not move a captured value out of its
-environment, in any capture mode: the closure can be called again and
-still owns the value, so the ownership checker rejects the move
-(<code>move_block::captured</code>) and suggests borrowing it instead.
-Codegen-wise a move capture is indistinguishable from a by-value capture
-— both backends branch on <code>ast::is_reference_capture</code> rather
-than on <code>by_value</code> specifically, so <code>by_move</code>
-takes the existing value-capture path (a genuine copy at the bit level;
-only the move-checker enforces that the <em>source</em> is no longer
-usable). What remains unimplemented is the
-<strong>implicit</strong>-capture half of this chapter’s rule: an
-escaping closure without an explicit <code>move [...]</code> list is not
-rejected or forced to move — implicit capture is unconditionally by
-value in every lowering, and no escape analysis exists yet to drive the
-default borrow-or-move choice.</li>
+checker (<code>src/core/ownership.cpp</code>, <code>eval_lambda</code>)
+moves each <code>by_move</code> entry out of the enclosing scope at the
+point the lambda is created, so reusing the original binding afterward
+is a use-after-move error, the same as any other move. Without a capture
+list or <code>move</code>, a captured <code>copy</code> value is copied,
+and any other value is borrowed: mutably when the body changes it (a
+write, a <code>&amp;mut</code>, or a <code>mut self</code> call), shared
+otherwise. The emitter decides each mode from the lambda’s built body
+(<code>body_builder::settle_captures</code>,
+<code>src/semantic/emit_lambda.cpp</code>), so the ownership checker and
+lowering read the same capture list. The ownership checker gives the
+closure the loan, recording the closure as the loan’s carrier, so the
+value cannot move or change in conflict while the closure is live, and a
+conflict names the closure even when a value made from it (a call
+result) keeps the borrow alive. A closure nested in another borrows
+through the enclosing one. A closure body may not move a captured value
+out of its environment, in any capture mode: the closure can be called
+again and still owns the value, so the ownership checker rejects the
+move (<code>move_block::captured</code>) and suggests borrowing it
+instead. Codegen-wise a move capture is indistinguishable from a
+by-value capture — both backends branch on
+<code>ast::is_reference_capture</code> rather than on
+<code>by_value</code> specifically, so <code>by_move</code> takes the
+existing value-capture path (a genuine copy at the bit level; only the
+move-checker enforces that the <em>source</em> is no longer usable). The
+escaping half of the implicit rule is implemented too. A closure escapes
+when a borrow it would capture outlives the captured value: it is
+returned, stored somewhere that lives longer, or reaches a task spawned
+outside a <code>crew</code>. Such a closure moves those values instead,
+with no <code>move</code> keyword, and a later use of a moved value is
+reported with a note that names the closure. A capture written
+<code>&amp;x</code> or <code>&amp;mut x</code> in a capture list states
+its mode and is never changed. Exercised by <code>257</code> in
+<code>src/testdata/codegen_stress/</code>,
+<code>reject_use_after_escaping_closure.cn</code>, and <code>071</code>
+and <code>189</code> in <code>src/testdata/codegen_stress/</code> and
+<code>reject_implicit_capture_borrows.cn</code>/<code>accept_implicit_capture_borrows.cn</code>
+in <code>src/testdata/semantic_ownership_check_test/</code>.</li>
 <li>A closure owns the values moved into its environment (a
-<code>move</code> capture, or a capture the body consumes) and drops
-them when the closure itself is dropped, in reverse capture order. A
-<code>fn</code> value has a drop plan like any other owned type, so the
-ownership checker schedules its drop at scope exit, under a drop flag
-when it was moved on some paths, and inside whatever struct, callee, or
-other closure it was moved into. The ownership checker records which
-captures each lambda owns (<code>function_cfg::owned_captures</code>);
-lowering builds a <em>drop glue</em> lambda over the same environment
+<code>move</code> capture) and drops them when the closure itself is
+dropped, in reverse capture order. A <code>fn</code> value has a drop
+plan like any other owned type, so the ownership checker schedules its
+drop at scope exit, under a drop flag when it was moved on some paths,
+and inside whatever struct, callee, or other closure it was moved into.
+The ownership checker records which captures each lambda owns
+(<code>function_cfg::owned_captures</code>); lowering builds a <em>drop
+glue</em> lambda over the same environment
 (<code>hir_lambda::drop_glue</code>) and drops each closure value with
 <code>hir_closure_drop</code>. At run time a closure is a three-slot
 block <code>{ fn; env; drop_glue }</code> on both backends, with a null
 glue when the environment owns nothing to drop. A value captured by copy
-is not dropped by the closure; the enclosing scope still owns it. The
-environment block itself is not freed. Exercised by
+is not dropped by the closure; the enclosing scope still owns it. In the
+legacy typed-HIR representation the environment block itself is not
+freed; in the storage form (chapters 62, 66, and 67) the glue frees it,
+and a closure that captures nothing has no block. Exercised by
 <code>src/testdata/std_test/closure_drops.cn</code> and
 <code>drop_flags.cn</code> (VM) and <code>cli_test</code>’s
 <code>test_build_closure_drops_its_captures</code> (LLVM).</li>

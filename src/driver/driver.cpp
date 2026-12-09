@@ -402,7 +402,7 @@ auto compile_sources(const cli_config &cfg, bool use_color)
       for (const auto &parsed : parsed_inputs) {
         file_module_names.try_emplace(parsed.file_id, hir_module_name(parsed));
       }
-      lowered = hir::lower_adapted_program(
+      lowered = hir::lower_emitted_program(
           emitted, facts, std::move(file_module_names),
           hir::lowering_options{.contract_checks =
                                     effective_cfg.contract_checks});

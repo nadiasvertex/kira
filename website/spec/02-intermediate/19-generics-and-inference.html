@@ -254,7 +254,8 @@ its taken branch is checked under them:
 branch;</li>
 <li><code>is_integer[T]()</code> and the other category predicates — the
 matching category bound;</li>
-<li><code>implements[T, Tr]()</code> — <code>Tr</code>;</li>
+<li><code>implements[T, C]()</code> — <code>C</code>, when
+<code>C</code> is a trait, a category concept or <code>copy</code>;</li>
 <li>anything else — no facts.</li>
 </ul>
 Both branches of a type-dependent <code>static if</code> are checked,
@@ -285,7 +286,13 @@ bound-checked methods and operators
 <code>check_bound_arithmetic</code>), category bounds
 (<code>check_literal_as_param</code>,
 <code>check_cast_with_param</code>), <code>static if</code> narrowing
-(<code>narrowing_of</code>), call-site bound checks
+(<code>narrowing_of</code>; <code>implements_subject_of</code> for
+<code>implements[T, C]()</code>, which gives the taken branch
+<code>T: C</code> for a trait, the category’s types for a category
+concept, and <code>T: copy</code> for <code>copy</code>
+(<code>scoped_copy_params_</code>, recorded per arm in
+<code>static_if_arms</code> for the ownership check), and narrows
+nothing for another concept), call-site bound checks
 (<code>check_call_bounds</code>), instances by substitution
 (<code>substitute_instance</code>).</li>
 <li>Explicit type arguments on method calls:

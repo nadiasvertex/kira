@@ -108,10 +108,10 @@ second handle to the same block. <code>drop</code> atomically decrements
 it; the handle that takes the count to zero runs the value’s drop glue
 and frees the block.</li>
 <li><code>strong_count()</code> reports the number of live handles.</li>
-<li>A handle is one pointer wide. Its <code>shared_block</code> is held
-by reference like any struct, so code in <code>std.shared</code> writes
-the whole block into its slot instead of assigning the fields of an
-unwritten slot.</li>
+<li>A handle is one pointer wide. The <code>shared_block</code> lives
+inline in the heap allocation the handle points at, and
+<code>std.shared</code> writes a new block there as one whole
+value.</li>
 <li>Reading through a handle uses <a
 href="18-traits.html#deref"><code>deref</code></a>. <code>clone</code>
 is found on the handle before the target’s own <code>clone</code>, so
@@ -258,9 +258,10 @@ case.</strong> <code>checker::resolve_drop_plans</code>
 (<code>src/semantic/check.cpp</code>) resolves each droppable type’s own
 <code>impl drop</code> plus its droppable fields;
 <code>hir::compute_drop_schedule</code>
-(<code>src/hir/drop_schedule.{h,cpp}</code>) and
-<code>hir::lowerer</code> (<code>src/hir/lower.cpp</code>) synthesize
-the calls. Verified end-to-end, both backends, exact output:
+(<code>src/hir/drop_schedule.{h,cpp}</code>) reads the ownership graphs
+built from the typed core (<code>core::ownership_graphs</code>), and
+core lowering (<code>src/hir/lower_core*.cpp</code>) synthesizes the
+calls. Verified end-to-end, both backends, exact output:
 reverse-declaration-order drop, a moved-from binding never dropping,
 implicit field-wise drop for a struct with no own
 <code>impl drop</code>, and drop firing correctly on early
@@ -279,11 +280,20 @@ pattern binds nothing of
 (<code>src/testdata/std_test/pattern_drops.cn</code>). A
 non-<code>copy</code> binding in an overlapping pattern is rejected
 (<code>src/testdata/semantic_ownership_check_test/reject_overlapping_owned_binding.cn</code>).</li>
+<li>An owned <code>array[T, n]</code> drops its elements in index order,
+as a local, a parameter, a temporary, a field, or an element of another
+array
+(<code>src/testdata/codegen_stress/188_array_element_drops.cn</code>).</li>
 <li><code>for</code> loops own their iterator and drop it after the loop
 and on every jump out of it, and the loop variable, or each binding of a
 destructuring head, owns its element; comprehension variables do too
-(<code>src/testdata/std_test/for_loop_drops.cn</code>). A consuming loop
-over a borrowed collection of non-<code>copy</code> elements is rejected
+(<code>src/testdata/std_test/for_loop_drops.cn</code>). A loop over a
+borrowed collection of <code>copy</code> elements walks it with the
+borrowing <code>iter</code> and copies each element out, so nothing is
+moved or dropped
+(<code>src/testdata/codegen_stress/254_for_over_borrowed_list.cn</code>);
+its pattern can only be a name or <code>_</code> for now. One over
+non-<code>copy</code> elements is rejected
 (<code>src/testdata/semantic_ownership_check_test/reject_consuming_loop_over_borrow.cn</code>).</li>
 <li>Generators drop their locals as any function does, and a generator
 dropped before it finishes is cancelled

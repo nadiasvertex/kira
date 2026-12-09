@@ -157,9 +157,9 @@ tagged with which face of the contract it enforces
 backends lower it to a runtime check: the bytecode compiler
 (<code>src/bytecode_compiler/compile.cpp</code>) and the LLVM backend
 (<code>src/llvm_codegen/codegen.cpp</code>). A condition the checker
-discharged statically is recorded in
-<code>semantic::checked_types::elided_contracts</code> and never reaches
-HIR as a check at all.</p>
+discharged statically is recorded in the checker’s
+<code>elided_contracts</code> table and never reaches HIR as a check at
+all.</p>
 <h2 id="implementation-status">Implementation status</h2>
 <p>Implemented end to end: parsing
 (<code>pre</code>/<code>post</code>/<code>invariant</code> clauses),

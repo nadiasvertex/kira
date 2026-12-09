@@ -90,6 +90,10 @@ and known at compile time. A <code>[value; n]</code> literal repeats
 <code>value</code> <code>n</code> times.</p>
 <pre class="cinder"><code>let zeros: array[float64, 4] = [0.0; 4]    # four zeros
 let rgb:   array[uint8,   3] = [255, 0, 0] # red</code></pre>
+<p>Two arrays of the same type are equal when their elements are,
+compared in order (<a
+href="../02-intermediate/20-operator-overloading.html#equality-on-tuples-arrays-option-and-result">Equality
+on tuples, arrays, <code>option</code> and <code>result</code></a>).</p>
 <h2 id="list-vs.-array"><code>list</code> vs. <code>array</code></h2>
 <p><code>list</code> is heap-allocated and growable; its length is a
 runtime property. <code>array</code> is fixed-size; its length is part

@@ -12,7 +12,7 @@
 namespace cinder::core {
 
 /// A function the emitter could not build.
-struct gap {
+struct emission_gap {
   std::string module;
   std::string function;
   /// The file `span` is in. None for a functor instance's function, whose
@@ -36,7 +36,7 @@ struct gap {
 };
 
 /// How the program will be compiled, where that changes the core.
-struct adapt_options {
+struct emit_options {
   /// Whether contracts and type invariants are checked at run time. Without
   /// them the core has no `contract_check`, and none of the `let return` and
   /// `let self` bindings the checks read.
@@ -50,12 +50,12 @@ struct adapt_options {
 
 /// The core of a whole program, as the checker emits it at the end of
 /// checking.
-struct adapted_program {
+struct emitted_program {
   /// One core module per module the session lowers: each file's module, its
   /// inline submodules, and each functor instantiation. A module holds the
   /// functions HIR lowering would lower, plus generic templates.
   std::vector<ptr<module>> modules;
-  std::vector<gap> gaps;
+  std::vector<emission_gap> gaps;
   /// The module-level `static def`s (and their instances) the compile-time
   /// VM runs, one module per module that declares any: those that ran come
   /// from the compile-time cache, the rest are emitted at the end. Only the
@@ -63,7 +63,7 @@ struct adapted_program {
   std::vector<ptr<module>> compile_time_modules;
   /// Why a `static def` could not be built. Not reported: one the emitter
   /// cannot build never ran at compile time either.
-  std::vector<gap> compile_time_gaps;
+  std::vector<emission_gap> compile_time_gaps;
   /// The functions the ownership check met only by their signature: each
   /// was called but not built, so its calls use the summary its signature
   /// allows (`check_ownership`), by declared name, sorted.

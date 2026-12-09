@@ -85,7 +85,7 @@ cc_library(
         "//src/core:verify",
         "//src/parser:parser",
         "//src/runtime:runtime",
-        # `core::gap` (`emit.h`).
+        # `core::checked_program` (`emit.h`).
         "//src/semantic:semantic",
     ],
     visibility = ["//visibility:public"],

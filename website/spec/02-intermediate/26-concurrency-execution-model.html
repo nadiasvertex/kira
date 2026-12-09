@@ -105,6 +105,13 @@ completion on the current context and produces its
 runs it concurrently). When a task cannot fail, <code>E</code> is
 <code>never</code>, and awaiting yields <code>T</code> directly instead
 of a <code>result</code>.</p>
+<p>An <code>on(ctx): body</code> block is a task in the same way: its
+type is <code>task[T, E, C]</code>, with <code>T</code> and
+<code>E</code> taken from the body as from an <code>async def</code>’s
+return type, and <code>C</code> the context the block is written in.
+<code>await on(ctx): body</code> awaits it at once;
+<code>let w = on(ctx): body</code> keeps it, and <code>await w</code>
+runs it later.</p>
 <h2 id="cancellation">Cancellation</h2>
 <p>Every task runs inside a <em>cancellation scope</em>. A
 <code>crew</code> establishes one, and each task it spawns inherits a
@@ -129,8 +136,9 @@ returns.</p>
 <h2 id="implementation-status">Implementation status</h2>
 <p>Partial. Tasks run on a shared scheduler on both backends, with
 <code>crew</code>, <code>par</code>, <code>race</code>, <code>on</code>,
-the data-race checks, and an event loop behind <code>io</code>;
-<code>await yield</code> is not built.</p>
+<code>await yield</code>, the data-race checks, and an event loop behind
+<code>io</code>. The <code>cancel</code> token, <code>cancelled</code>
+type and <code>handle.cancel()</code> are not built.</p>
 <ul>
 <li>Surface syntax parses completely: <code>async</code>,
 <code>await</code> (including <code>await yield</code>),
@@ -151,6 +159,14 @@ user-defined contexts and <code>task</code> annotations in other
 positions are not modeled (<code>infer_await</code>,
 <code>awaited_type</code>, <code>context_of_on_target</code> in
 <code>src/semantic/check_expr.cpp</code>).</li>
+<li><code>await yield</code> suspends a task, puts it at the back of its
+pool’s queue, and checks for cancellation when it resumes; a cancelled
+task unwinds there as at any other <code>await</code>. With one worker
+in the pool, two tasks that yield take turns in the order they were
+queued; with several, the order between them is not fixed. The checker
+accepts <code>await yield</code> outside an <code>async</code> function,
+and the compiler then refuses it (<code>spec/todo.md</code> item
+62).</li>
 <li>Tasks are scheduled by a runtime shared by the VM and the AOT/JIT
 tiers (<a href="../05-implementation/69-task-scheduler.html">The Task
 Scheduler</a>). The <code>io</code> pool has one worker unless
@@ -160,11 +176,20 @@ An <code>await</code> inside a task suspends it until the awaited task
 finishes, and a panic in a task is rethrown in whoever awaits it.
 Cancelling a task the scheduler owns is cooperative, as described
 above.</li>
-<li><code>await on(cpu|pool):</code> runs its body on the
-<code>cpu</code> pool, and <code>on(ctx, task)</code> runs an existing
-task there. <code>crew</code>, <code>par</code>, <code>race</code>,
-<code>spawn</code> and <code>async:</code> blocks run on the
-<code>io</code> pool (<a
+<li>An <code>on(ctx): body</code> block is a task:
+<code>task[T, E, C]</code>, with <code>E</code> <code>never</code>
+unless the body gives <code>result[T, E]</code>, as for an
+<code>async def</code> call. <code>C</code> is the context the block is
+written in, which is the context that awaits it; <code>on</code> bridges
+the two, as <code>on(ctx, task)</code> does.
+<code>let w = on(cpu): ...</code> binds the task and
+<code>await w</code> runs it. Like any task it is inert until it is
+first awaited or spawned. <code>await on(ctx): body</code> is an
+ordinary <code>await</code> of that task. <code>on(cpu|pool)</code> runs
+the body on the <code>cpu</code> pool, and <code>on(ctx, task)</code>
+runs an existing task there. <code>crew</code>, <code>par</code>,
+<code>race</code>, <code>spawn</code> and <code>async:</code> blocks run
+on the <code>io</code> pool (<a
 href="28-crew-par-race.html#implementation-status"><code>crew</code>,
 <code>par</code>, <code>race</code></a>).</li>
 <li><code>send</code>/<code>share</code> are checked structurally at

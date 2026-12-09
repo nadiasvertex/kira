@@ -1,6 +1,6 @@
 # Adapter removal plan (phase 13)
 
-Status: in progress. S0 to S6 done (S1 and S2 on 2026-12-02, S3a on 2026-12-03, S3b on 2026-12-03, S4 on 2026-12-04, S5 and S6 on 2026-12-06). S7 done on 2026-12-06 except for one class of implicit generics (see its results). S8 done on 2026-12-07. Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md).
+Status: done, 2026-12-09, except for one class of implicit generics in S7 (see its results). S0 to S6 done (S1 and S2 on 2026-12-02, S3a on 2026-12-03, S3b on 2026-12-03, S4 on 2026-12-04, S5 and S6 on 2026-12-06). S7 done on 2026-12-06 except for that class. S8 done on 2026-12-07. S9 done on 2026-12-09. Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md), which records the phase's results under "Phase 13 results".
 
 Phase 13 removes the adapter, `checked_types` and the lowering view. The checker will settle
 each function and emit its core itself, inside its own lifetime, so compile-time code and the
@@ -877,6 +877,29 @@ S9 removes what is left of the old names and records the results.
   `src/` or `spec/specification/`. The full suite passes.
 - **Models.** Haiku: deletions. Sonnet: documentation. Opus/high: review.
 - **Closes.** No new debt.
+- **Results (2026-12-09).** Done. The done-when is met: `checked_types`, `lowering_view`
+  and `adapt_program` appear nowhere in `src/` or `spec/specification/`, and the full suite
+  passes with `CINDER_CORE_VERIFY=1`. Both goldens are unchanged.
+  - **Names.** `core::gap` is `core::emission_gap`, `core::adapted_program` is
+    `core::emitted_program`, `core::adapt_options` is `core::emit_options`,
+    `hir::lower_adapted_program` is `hir::lower_emitted_program`, and the emitter's
+    `program_adapter` class is `program_emitter`. `emit_test`'s program is the module
+    `emit_test`. Comments that described the adapter as a stage of its own now name the
+    emitter. No include of an adapter header was left. The `adapter` names that remain in
+    `src/` are a `for` loop's iterator adapter (`iterator_loop_dispatch::adapter_decl` and
+    its neighbours) and references to this plan by name.
+  - **Documentation.** Chapter 62 describes the core as the representation between the
+    checker and HIR, with the checker's tables private to it, and names
+    `lower_emitted_program`. Chapter 63 describes value slots through `checker::accept` and
+    `checker::fits` in place of the deleted `value_slots_hold`. Chapter 65 says what
+    `comptime_program` emits. Chapter 70 says no stage after the checker reads its tables,
+    and uses the new names. The `05-implementation` README needed no change.
+    `unified-checker-plan.md` marks phase 12 done, adds phase 13 to its table, gives each
+    Remaining row the stage that closed it, and has "Phase 13 results". Todo items 38 and 81
+    were already resolved by S4; item 62 now says the emitter, not the adapter, refuses
+    `await yield` outside a task.
+  - **Not met.** Nothing in S9. From S7, 11 implicit generic templates still do not build
+    (todo items 99 to 101).
 
 ## Debts by stage
 
@@ -884,21 +907,21 @@ Every Remaining-table row from phase 12 is either closed by a stage or kept out 
 
 | Remaining row | Stage |
 |---|---|
-| `checked_types`, the adapter and the lowering view exist | S1 (readers), S3b (structure) |
+| `checked_types`, the adapter and the lowering view exist | S1 (readers), S3b (structure) (done) |
 | The place function decided by the adapter | S5 (done) |
 | The task type of an `async def` | S6 (done) |
 | The `std.fmt` helpers interpolation calls | S6 (done) |
-| Conversions `compatible` accepts (item 38, `T` as `&T`, `&mut T` as `&T`, `string` as `str`) | S4 |
-| About 100 templates do not build | S7 |
+| Conversions `compatible` accepts (item 38, `T` as `&T`, `&mut T` as `&T`, `string` as `str`) | S4 (done) |
+| About 100 templates do not build | S7 (done except 11 implicit generics) |
 | The verifier does not check bounds or exhaustiveness | S8 (done) |
-| The drop schedule is keyed by AST origins | S2 |
+| The drop schedule is keyed by AST origins | S2 (done) |
 | `+=` on a `string`; compound assignment to an operator-impl type has no record | S5 (done) |
-| Block `static for` with no run-time form | S7 |
+| Block `static for` with no run-time form | S7 (done) |
 | A part of a list static rebuilt at each read; borrow of a static read rejected | S5 (done) |
-| Copies of a generic lambda share AST keys in an unrolled `static for` | S2 |
+| Copies of a generic lambda share AST keys in an unrolled `static for` | S2 (done) |
 | Destructuring `for` head over a borrowed collection of `copy` elements | S5 (done) |
-| Rigid check on top of `compatible`; recursive generic call skips it | S4 |
-| `static if implements[T, copy]()` narrows nothing | S7 |
+| Rigid check on top of `compatible`; recursive generic call skips it | S4 (done) |
+| `static if implements[T, copy]()` narrows nothing | S7 (done) |
 | A function the adapter cannot build uses its signature's summary | S7 (reduced to the allowed class) |
 
 ## Debts not in this phase

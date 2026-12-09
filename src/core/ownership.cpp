@@ -3767,7 +3767,7 @@ auto check_trait_fit(const unit &u, const function_summary &summary,
 
 } // namespace
 
-auto check_ownership(adapted_program &program,
+auto check_ownership(emitted_program &program,
                      const program_facts &facts, diagnostic_bag &diag,
                      std::vector<bool> &file_has_errors,
                      unsigned skip_from_fileid) -> summary_table {

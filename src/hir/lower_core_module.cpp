@@ -149,7 +149,7 @@ auto lower_core_static(const core::static_global &global)
 }
 
 auto lower_core_program(const core_lowering_input &input,
-                        std::span<const core::gap> gaps,
+                        std::span<const core::emission_gap> gaps,
                         const core::program_facts &facts,
                         const lowering_options &options)
     -> core_program_lowering {
@@ -181,7 +181,7 @@ auto lower_core_program(const core_lowering_input &input,
     // and an `intrinsic def` has no body to lower.
     for (const auto &gap : gaps) {
       if (gap.module != module->name || gap.in_template ||
-          gap.item == core::gap::item_kind::intrinsic) {
+          gap.item == core::emission_gap::item_kind::intrinsic) {
         continue;
       }
       fail(gap.function,
@@ -235,11 +235,11 @@ auto lower_program(const core::checked_program &checked,
                    std::unordered_map<file_id_type, std::string>
                        file_module_names,
                    const lowering_options &options) -> lowered_program {
-  return lower_adapted_program(checked.core(), checked.facts(),
+  return lower_emitted_program(checked.core(), checked.facts(),
                                std::move(file_module_names), options);
 }
 
-auto lower_adapted_program(const core::adapted_program &core,
+auto lower_emitted_program(const core::emitted_program &core,
                            const core::program_facts &facts,
                            std::unordered_map<file_id_type, std::string>
                                file_module_names,

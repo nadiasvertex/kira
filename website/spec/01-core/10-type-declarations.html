@@ -73,6 +73,15 @@ type shape =
 <code>match</code> (see <a href="09-pattern-matching.html">Pattern
 Matching</a>); the checker enforces exhaustiveness over its
 variants.</p>
+<p>A variant name is looked up the same way when it builds a value and
+when it is a pattern: first among the variants of the type the context
+expects (a pattern’s subject, an annotation, a parameter), then among
+the sum types the module declares or imports, then in the prelude. A sum
+type may therefore name its variants <code>@ok</code>,
+<code>@none</code>, <code>@some</code> or <code>@err</code>. Where the
+context expects an <code>option</code> or a <code>result</code>, those
+names mean the prelude’s variants; elsewhere in the module they mean the
+user’s.</p>
 <h2 id="struct-layout-padding-and-packed">Struct layout: padding and
 <code>packed</code></h2>
 <p>By default a struct’s fields are laid out as in a systems language’s
