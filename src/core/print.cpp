@@ -199,6 +199,8 @@ public:
     line(1, "generic_params=[{}]", types_list(f.generic_params));
     if (f.checked_per_instance) {
       line(1, "checked_per_instance");
+    } else if (f.ownership_per_instance) {
+      line(1, "ownership_per_instance");
     }
     for (const auto &domain : f.domains) {
       line(1, "domain {}=[{}]", types_.display(domain.param), types_list(domain.members));

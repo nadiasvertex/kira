@@ -114,6 +114,22 @@ struct implicit_signature {
   /// variable (rule T1), so the template's core names these parameters
   /// instead (`typeof(x)` for the leaf of a parameter `x`).
   std::vector<std::pair<type_id, type_id>> open_params;
+  /// The bounds the body's uses imply on those parameters (chapter 4,
+  /// "Bounds of implicit generics"), as satisfaction terms over the
+  /// parameters in `open_params`.
+  std::vector<core::bound> bounds;
+  /// For each term of `bounds`, the use that implied it, for a message:
+  /// `` `+` `` and where it is.
+  struct bound_use {
+    std::string use;
+    source_span span;
+    file_id_type file = 0;
+  };
+  std::vector<bound_use> bound_uses;
+  /// The body has a use no bound describes (a field read, a method no one
+  /// trait declares), so it is checked once per argument type, when a
+  /// call asks for it, rather than once against `bounds`.
+  bool per_instance = true;
 };
 
 

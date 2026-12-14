@@ -2744,6 +2744,13 @@ private:
     /// The uses that asked for the copy this call stands in, so an error the
     /// re-run finds still names them (`with_instantiation_notes`).
     std::vector<instantiation_frame> sites;
+    /// The probed function whose body deferred this call, if any.
+    const ast::func_decl *probe = nullptr;
+    /// Set when the deferral is accounted for in a probe: a use that implies
+    /// a bound (`probe_uses_`) or one that says nothing about the
+    /// parameter's own type (naming an instance, a check on the operand).
+    /// Any other deferral on a parameter is a use that implies no bound.
+    bool accounted = false;
   };
 
   std::vector<pending_method_call> pending_method_calls_;
@@ -2955,6 +2962,11 @@ private:
     /// Whether the call's types have been solved against its callee's
     /// signature (`type_open_param_call`).
     bool typed = false;
+    /// What a `static if` around the call says about the caller's type
+    /// parameters (`scoped_facts_`, `scoped_domains_` when it was queued):
+    /// the callee's inferred bounds are checked after the arm is gone.
+    std::vector<std::pair<type_id, std::vector<type_fact>>> scoped_facts{};
+    std::vector<std::pair<type_id, std::vector<type_id>>> scoped_domains{};
   };
   auto name_probe_template_args(const ast::func_decl &decl) -> void;
   /// Calls in a probed body whose template arguments are its leaves, with
@@ -2995,6 +3007,102 @@ private:
   };
 
   std::vector<unclassified_param_decl> unclassified_param_decls_;
+
+  // ------------------------------------------------------------------------
+  //  Bounds of implicit generics (chapter 4)
+  //
+  //  The probe notes each use of an open leaf that implies a bound
+  //  (`probe_uses_`) and each that implies none (`probe_demands_`). When
+  //  the function is classified, the uses of its parameters' leaves become
+  //  its bounds (`infer_implicit_bounds`). A function with no use that
+  //  implies no bound has its body checked again, once, as a template over
+  //  those bounds (`run_implicit_rechecks`); one with such a use is checked
+  //  per instance. Either way a call is checked against the bounds.
+  // ------------------------------------------------------------------------
+
+  /// A use of `subject` in a probed body that implies `name` (a trait or a
+  /// category concept) of whatever `subject` turns out to be.
+  struct probe_use {
+    const ast::func_decl *probe = nullptr;
+    type_id subject = k_unknown_type;
+    std::string name;
+    /// How the use reads in a message: "`+`", "the literal `1`".
+    std::string use;
+    source_span span;
+    file_id_type file = 0;
+  };
+  std::vector<probe_use> probe_uses_;
+
+  /// Notes a use that implies `name` on `subject`, when a body is being
+  /// probed and `subject` is still open.
+  auto note_probe_use(type_id subject, std::string_view name,
+                      std::string use, source_span span) -> void;
+
+  /// Types a probed body used in a way no bound describes while still
+  /// open: a field read, an index or a loop needs its shape (`demand`), a
+  /// method no one trait declares, a call to an implicit generic checked
+  /// per instance. A parameter whose leaf one of them mentions makes its
+  /// function checked per instance.
+  std::vector<std::pair<const ast::func_decl *, type_id>> probe_demands_;
+
+  /// Notes a use of `type` in a probed body that implies no bound.
+  auto note_probe_unbounded(type_id type) -> void;
+
+  /// Notes, in a probed body, what an explicit generic `callee`'s bounds
+  /// say about the leaves its call solved its parameters to.
+  auto note_probe_callee_bounds(const ast::func_decl &callee,
+                                const generic_solution &solution,
+                                source_span span) -> void;
+
+  /// The traits in scope that declare a method `name`.
+  [[nodiscard]] auto traits_declaring_method(std::string_view name)
+      -> std::vector<const ast::trait_decl *>;
+
+  /// Whether some type has an inherent method `name`: one in an `extend`
+  /// block anywhere in the program, or one of the compiler's own
+  /// (`k_builtin_methods`). A method call of that name may reach it rather
+  /// than a trait's, so it implies no bound.
+  [[nodiscard]] auto has_inherent_method_named(std::string_view name) const
+      -> bool;
+
+  /// What `probe`'s body says about its implicit parameters: their bounds
+  /// and whether it is checked per instance. Fills `signature`.
+  auto infer_implicit_bounds(const unclassified_param_decl &probe,
+                             implicit_signature &signature) -> void;
+
+  /// The context a probed function was checked in, kept so that its body
+  /// can be checked again as a template once it is classified.
+  struct implicit_recheck {
+    body_context context;
+    file_id_type file = 0;
+    const module_members *module = nullptr;
+    std::string module_name;
+    const ast::func_decl *current_template = nullptr;
+    bool at_module_scope = false;
+    /// The probe held an error: the body has a mistake of its own, which
+    /// the template check reports.
+    bool probe_held_errors = false;
+  };
+  std::unordered_map<const ast::func_decl *, implicit_recheck>
+      implicit_recheck_contexts_;
+  std::vector<const ast::func_decl *> pending_implicit_rechecks_;
+  /// The synthetic bound terms (`add`, `numeric`) each inferred bound is
+  /// checked through: `bound_holds` and `add_bound_facts` read a type
+  /// expression. A deque: the facts hold pointers to them.
+  std::deque<ast::named_type> implicit_bound_exprs_;
+  std::unordered_map<const ast::func_decl *,
+                     std::vector<std::pair<type_id, const ast::named_type *>>>
+      implicit_bound_terms_;
+
+  /// Checks each classified implicit generic with bounds as a template.
+  auto run_implicit_rechecks() -> void;
+
+  /// Checks the types a call gives an implicit generic's parameters against
+  /// the bounds its body implies, and reports the first that fails, at the
+  /// call. `types` is one per declared parameter (`k_unknown_type` for one
+  /// still open). False when one failed.
+  auto check_implicit_call_bounds(const pending_open_param_call &item,
+                                  const std::vector<type_id> &types) -> bool;
 
   /// See `implicit_signature` in types.h; each call instantiates the leaves
   /// afresh (`link_open_param_call`).
@@ -4644,6 +4752,8 @@ private:
   struct pending_interp_segment {
     const ast::interp_segment *seg = nullptr;
     type_id leaf = k_unknown_type;
+    /// The probed function whose body has the segment, if any.
+    const ast::func_decl *probe = nullptr;
   };
 
   std::vector<pending_interp_segment> pending_interp_segments_;

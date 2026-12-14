@@ -221,7 +221,9 @@ constraints are; its value constraints are not evaluated.
 carrier rules over the type’s parts. B1 is checked only when the
 callee’s template is in the program, and no bound rule (B1 to B3) is
 checked in a function marked <code>checked_per_instance</code>, whose
-instances are checked instead.</p>
+instances are checked instead. An implicit generic with inferred bounds
+is not marked so: its template carries those bounds, and B1 checks its
+calls and the calls to it like any other template’s.</p>
 <p>M1 is a usefulness check over the arms’ test trees
 (<code>verifier::uncovered</code>). A column splits by the subject’s
 type: a sum by its variants, <code>bool</code> by its two values, and a
@@ -713,11 +715,13 @@ generated there.</li>
 <p>A function the emitter could not build (a gap, or a template in the
 allowed class of <a href="#template-forms">Template forms</a>) is not
 ownership-checked; a template of that class is checked through its
-instances. An implicit generic’s template is built but not reported on
-(<code>function::checked_per_instance</code>): chapter 4 checks an
-implicit generic once per argument type, so each of its instances is
-checked as an ordinary function, and the template’s body only gives the
-summary that a call to the template reads.</p>
+instances. An implicit generic’s template is built but not
+ownership-checked on its own
+(<code>function::ownership_per_instance</code>, and
+<code>checked_per_instance</code> for the per-instance class): no
+<code>copy</code> bound is inferred, so each of its instances is checked
+as an ordinary function, and the template’s body only gives the summary
+that a call to the template reads.</p>
 <h2 id="running-and-testing">Running and testing</h2>
 <p>The core is built in every compilation that lowers from it, which is
 the default, after type checking and before the ownership check
@@ -1122,9 +1126,9 @@ arguments.</li>
 and <code>adapter_template_args</code>, since each instance names
 concrete callees by its own replay.</p>
 <h2 id="template-forms">Template forms</h2>
-<p>Every generic template builds, except two classes.
-<code>core_corpus_test</code> lists both as allowed, with their reasons,
-and fails on a template gap outside them
+<p>Every generic template builds, except two classes. Both are checked
+per instance. <code>core_corpus_test</code> lists both as allowed, with
+their reasons, and fails on a template gap outside them
 (<code>k_allowed_template_gaps</code>).</p>
 <ul>
 <li>A template whose block or inline <code>static for</code> iterates
@@ -1132,17 +1136,14 @@ over something that depends on a type parameter
 (<code>static for f in T.fields()</code>). Such a loop is unrolled per
 instance, so the template has no body to build. It is ownership-checked
 through its instances, which each have a summary of their own.</li>
-<li>An implicit generic whose body needs a bound on an unannotated
-parameter: an operator (<code>def twice(x): x + x</code>), a conversion
-(<code>int64(k)</code>), or a literal tied to the parameter
-(<code>x + 1</code>, whose leaf a later default settles). Chapter 4 says
-no bounds are inferred for an implicit generic, so such a body is
-checked per instance only. The emitter names these gaps
-<code>implicit generic: &lt;construct&gt;</code>. One more case is in
-this class for a different reason: an empty list literal that an
-implicit generic fills with its parameter
-(<code>var out = []; out.push(n)</code>) has no <code>from_array</code>
-record in the template.</li>
+<li>An implicit generic with a use that implies no bound (chapter 4): a
+field read, a method no trait declares or that an inherent method shares
+the name of, iteration, indexing, unary <code>-</code> or
+<code>not</code>, or a call to an implicit generic of this class. Its
+body is checked per instance only, so a template that needs a record its
+probe did not write is refused. The emitter names these gaps
+<code>implicit generic (checked per instance): &lt;construct&gt;</code>.
+The template is marked <code>function::checked_per_instance</code>.</li>
 </ul>
 <p>The other constructs have these core forms in a template:</p>
 <ul>
@@ -1202,12 +1203,44 @@ result from the implicit signature. A leaf that a default settled after
 the probe no longer stands for its parameter, so the emitter refuses the
 template rather than build it at the default. An instance answers the
 synthetic parameters by matching the signature against its parameter
-types and result (<code>checker::add_implicit_answers</code>). The
-template is marked <code>function::checked_per_instance</code>, so the
-ownership check reports on its instances and not on it: a synthetic
-parameter has no <code>copy</code> bound, and
-<code>def dup(x): (x, x)</code> called with an <code>int64</code> is
-correct (chapter 4).</li>
+types and result (<code>checker::add_implicit_answers</code>). Every
+implicit generic is marked
+<code>function::ownership_per_instance</code>, so the ownership check
+reports on its instances and not on it: a synthetic parameter has no
+<code>copy</code> bound, and <code>def dup(x): (x, x)</code> called with
+an <code>int64</code> is correct (chapter 4).</li>
+<li><strong>Inferred bounds.</strong> While the probe checks the body,
+each use of a leaf that names a trait or a category is noted with its
+span (<code>checker::note_probe_use</code>): an operator’s trait,
+<code>eq</code> or <code>ord</code> for a comparison,
+<code>numeric</code> for a literal, <code>numeric_convertible</code> for
+a numeric conversion, <code>integer</code> for <code>~</code>,
+<code>show</code> for interpolation, the one trait with no type
+parameters that declares a called method when no inherent method has its
+name (<code>checker::has_inherent_method_named</code>), and the bounds
+of a callee for its arguments. A use no bound describes is noted too
+(<code>note_probe_unbounded</code>), as is a deferred decision on a leaf
+that none of these account for.
+<code>checker::infer_implicit_bounds</code>
+(<code>check_implicit_bounds.cpp</code>) turns the uses into
+<code>core::bound</code> terms in the implicit signature
+(<code>implicit_signature::bounds</code>, with the use behind each),
+dropping an operator trait a category already gives, and
+<code>numeric_convertible</code> beside a number category. A function
+with any unbounded use keeps <code>per_instance</code>. A bounded
+function has its leaves made rigid as its synthetic parameters, and its
+body is checked again under the bounds once the signatures of the
+module’s implicit generics exist
+(<code>checker::run_implicit_rechecks</code>, from
+<code>flush_deferred</code>), in the body context the probe captured. If
+that check fails where the probe found no error, the function falls back
+to per-instance checking. A call checks its concrete argument types
+against the bounds before naming the instance
+(<code>checker::check_implicit_call_bounds</code>); a caller’s own type
+parameters meet them through its declared facts and the
+<code>static if</code> facts the call was made under
+(<code>pending_open_param_call::scoped_facts</code>). The emitter
+appends the bounds to the template’s <code>function::bounds</code>.</li>
 <li><strong>Calls to and from implicit generics.</strong> A call in a
 template to an implicit generic records the block’s arguments and one
 argument per synthetic parameter, matched from the call’s settled

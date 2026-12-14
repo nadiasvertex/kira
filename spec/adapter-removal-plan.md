@@ -1,17 +1,17 @@
 # Adapter removal plan (phase 13)
 
-Status: done, 2026-12-09, except for one class of implicit generics in S7 (see its results). S0 to S6 done (S1 and S2 on 2026-12-02, S3a on 2026-12-03, S3b on 2026-12-03, S4 on 2026-12-04, S5 and S6 on 2026-12-06). S7 done on 2026-12-06 except for that class. S8 done on 2026-12-07. S9 done on 2026-12-09. Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md), which records the phase's results under "Phase 13 results".
+Status: done, 2026-12-14. S0 to S6 done (S1 and S2 on 2026-12-02, S3a on 2026-12-03, S3b on 2026-12-03, S4 on 2026-12-04, S5 and S6 on 2026-12-06). S7 done on 2026-12-06 except for one class of implicit generics, which S10 closes. S8 done on 2026-12-07. S9 done on 2026-12-09. S10 done on 2026-12-14, which builds the implicit generics S7 left open. Follows phase 12 of [unified-checker-plan.md](unified-checker-plan.md), which records the phase's results under "Phase 13 results".
 
 Phase 13 removes the adapter, `checked_types` and the lowering view. The checker will settle
 each function and emit its core itself, inside its own lifetime, so compile-time code and the
 final program read core built by one path. The core keeps no holes. The checker's per-node
 decision maps stay as its private working state, and no later stage reads them. The work is
-ten stages. S0 adds a core printer and snapshot to show that each later stage leaves the core
+eleven stages. S0 adds a core printer and snapshot to show that each later stage leaves the core
 as it was. S1 moves every reader after the checker onto a small facts struct and the core.
 S2 gives the core its own drop keys. S3 moves emission into the checker and deletes
 `checked_types` and the lowering view. S4 records conversions where they are decided. S5
 makes one place function. S6 records task types and format helpers. S7 builds the generic
-templates. S8 adds bounds and exhaustiveness to the verifier. S9 cleans up. Each stage leaves
+templates. S8 adds bounds and exhaustiveness to the verifier. S9 cleans up. S10 infers bounds for implicit generics, so their templates build. Each stage leaves
 the tree green and deletes what it replaces. Together they close every Remaining-table debt
 that depends on the redesign. Five debts that do not depend on it stay open. The recommended
 first stage is S0. The main risks are drift between compile-time and run-time emission,
@@ -912,12 +912,12 @@ S9 removes what is left of the old names and records the results.
 
 S10 makes an implicit generic's template a checked template with bounds, so the 11
 implicit-generic templates that S7 left open build and the verifier checks their calls. It
-implements the rule drafted in chapter 4, "Bounds of implicit generics". Status: planned.
+implements the rule drafted in chapter 4, "Bounds of implicit generics". Status: done, 2026-12-14.
 
 - **Rule.** An unannotated parameter gets a bound from each use in the body that names a trait
   or category operation: operators, literals, numeric casts, interpolation, iteration,
-  indexing, a method call that exactly one trait in scope declares, and a call to another
-  implicit generic (that function's bounds on the argument). A use that implies no bound (a
+  indexing, a method call that exactly one trait in scope declares when no inherent method has
+  that name, and a call to another implicit generic (that function's bounds on the argument). A use that implies no bound (a
   field read, a method no trait declares, `static for` over `T`'s members) leaves the
   function checked per instance, and only that class keeps `checked_per_instance`. A call is
   checked against the inferred bounds at the call site, so a missing operation is reported
@@ -961,13 +961,86 @@ implements the rule drafted in chapter 4, "Bounds of implicit generics". Status:
     a rejected program gets a `where` bound or an annotation.
   - Diagnostics move from the instance to the call. The inference diagnostics golden may
     change for those programs. Each change is reviewed.
-  - A method call that more than one trait declares implies nothing, so the function falls
-    back to per-instance checking. That keeps valid programs working and is stated in the
-    chapter.
+  - A method call that more than one trait declares, or whose name an inherent method shares,
+    implies nothing, so the function falls back to per-instance checking. That keeps valid
+    programs working and is stated in the chapter. A common name such as `len` or `next` has
+    an inherent method somewhere in most programs, so a function that calls it is usually
+    checked per instance.
 - **Models.** Opus/high: implementation and review. Sonnet: chapter 4, chapter 63 and chapter
   70 text.
 - **Closes.** Todo items 99, 100 and 101, and the S7 results line "11 implicit generic
   templates do not build".
+- **Results (2026-12-14).** Done, with the differences below. Corpus 096, 097, 118, 121, 122
+  and 128 build as templates under `CINDER_CORE_VERIFY=1`, and `k_allowed_template_gaps` lists
+  only the `static for` class and the per-instance class. `core_corpus_test` builds 451 of
+  461 templates and 2881 of 2891 functions; before S10 it built 431 of 450 and 2832 of 2851,
+  and on that same corpus S10 builds 442 of 450. The 10 that do not build are the 8 of the
+  `static for` class and 2 of the per-instance class (`dup` and `measure` in corpus 319, which
+  reach `extend` methods). Templates with bounds went from 191 to 209. Both floors are raised. Neither golden changed. The full suite
+  passes.
+  - **Rule.** The probe notes each use of a parameter's leaf (`checker::note_probe_use`):
+    operators, comparisons, `~`, literals, numeric casts, interpolation, a method call that
+    one trait with no type parameters declares and no inherent method shares the name of, and a
+    callee's bounds. A numeric conversion implies `numeric_convertible`, a category concept in
+    `std.traits` whose members are the `numeric` types and `bool`. A use no bound
+    describes is noted too (`note_probe_unbounded`), and so is a deferred decision on a leaf
+    that none of these account for. `checker::infer_implicit_bounds`
+    (`check_implicit_bounds.cpp`) builds the bound list; an operator trait is dropped when the
+    parameter has a category that answers it, and `numeric_convertible` is dropped beside a
+    number category. The leaves are unified with the synthetic parameters, which
+    keeps a literal from defaulting them (todo 100) and lets the template name the deferred
+    `from_array` (todo 101). The body is checked again under the bounds after the module's
+    implicit signatures exist (`checker::run_implicit_rechecks`). A call checks its argument
+    types against the list before naming the instance (`checker::check_implicit_call_bounds`),
+    and the diagnostic names the use. The emitter appends the bounds to `function::bounds`.
+  - **Flags.** `checked_per_instance` is set only for the per-instance class. Every implicit
+    generic gets the new `function::ownership_per_instance`, because no `copy` bound is
+    inferred and `def dup(x): (x, x)` must stay valid for a `copy` argument. The verifier's
+    bound rules check a bounded implicit generic's template; ownership is checked on its
+    instances.
+  - **Differences from the rule.** Unary `-` and `not` imply no bound, since the core has no
+    bound dispatch record for a unary operator (todo 109). Iteration and indexing imply no
+    bound, since the checker resolves them through the receiver's shape (todo 110).
+    Interpolation with a format specifier implies no bound. An implicit generic declared
+    inside another function, or first checked on demand for a call, is checked per instance.
+    If the second check fails where the probe found no error, the function falls back to
+    per-instance checking, so a program valid before stays valid in that case. The bitwise
+    and shift operators, compound assignment, an `as` cast and calling a parameter as a
+    function reach per-instance checking this way, since the probe notes no bound for them.
+    Chapter 4 states these.
+  - **Conversions and inherent methods.** The first version of S10 rejected two kinds of
+    valid program at the call. A numeric cast implied `numeric`, so `def to_int(b) -> int64:
+    int64(b)` called with `true` was rejected, though `int64(true)` is valid. A method that one
+    trait declares implied that trait, so `def dup(x): x.clone()` called with a type that has
+    an inherent `clone` and no impl of the trait was rejected. Two rule changes fix both. A
+    numeric conversion implies `numeric_convertible` (the `numeric` types and `bool`), which the
+    template check's conversion test already accepts. A method name implies its trait only when
+    no inherent method of that name is in scope: an `extend` method anywhere in the program,
+    since an `extend` method needs no import, or one of the compiler's own
+    (`checker::has_inherent_method_named`). Otherwise the function is checked per instance, so
+    duck-typed code such as a user iterator's `next` stays valid. Chapter 4 states both rules.
+  - **Diagnostics.** `double(true)` with `def double(x): x + x` is reported at the call
+    ("`bool` does not satisfy `add`, which `double` needs for `+`") instead of inside the
+    instance; `check_test`'s expectation for `report_bool_arithmetic_deferred.cn` changed.
+  - **Review fix.** A call from a generic body checks the caller's type parameter against
+    the callee's inferred bounds after the body's check is over, so the facts a `static if`
+    around the call added were lost, and `static if implements[T, add](): twice(v)` was
+    rejected. The call now keeps the `static if` facts and domains it was made under. The
+    help on a failed call no longer suggests `impl add for bool` for a builtin type, and for
+    a caller's type parameter it suggests the `where` bound. The review also found todo 111:
+    an inferred bound is a trait name resolved in the function's module, so a module's own
+    `show` or `add` takes the standard trait's place, as it already did for interpolation.
+  - **Tests.** `check_test` has seven fixtures (`accept_implicit_generic_bounds`,
+    `reject_implicit_generic_bound_at_call`, `reject_implicit_generic_bound_through_call`,
+    `reject_implicit_generic_uncalled_body`, `accept_implicit_generic_per_instance`,
+    `accept_implicit_generic_bool_conversion` and `accept_implicit_generic_inherent_method`); the
+    first covers recursion and a call under `static if`, and also checks that each of its
+    functions is emitted as a template checked against the bounds its uses imply, since a
+    clean check alone also passes when every function falls back to per-instance checking. `verify_test` checks B1 on calls to and
+    from a bounded implicit generic. Corpus 318 (`# expect:`) runs implicit generics at two
+    types each, and corpus 319 (`# expect:`) runs a conversion of a `bool` and two `extend`
+    methods reached through implicit generics. The two rule changes were each seen to fail
+    their fixture and corpus 319 with the change disabled. Corpus 122's `use_it` now shows a B1 violation, listed under todo 106.
 
 ## Debts by stage
 
@@ -980,7 +1053,7 @@ Every Remaining-table row from phase 12 is either closed by a stage or kept out 
 | The task type of an `async def` | S6 (done) |
 | The `std.fmt` helpers interpolation calls | S6 (done) |
 | Conversions `compatible` accepts (item 38, `T` as `&T`, `&mut T` as `&T`, `string` as `str`) | S4 (done) |
-| About 100 templates do not build | S7 (done except 11 implicit generics), S10 (planned) |
+| About 100 templates do not build | S7 (done except 11 implicit generics), S10 (done) |
 | The verifier does not check bounds or exhaustiveness | S8 (done) |
 | The drop schedule is keyed by AST origins | S2 (done) |
 | `+=` on a `string`; compound assignment to an operator-impl type has no record | S5 (done) |

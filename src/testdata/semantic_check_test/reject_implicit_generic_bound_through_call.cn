@@ -1,0 +1,15 @@
+module check.implicit_generic_bound_through_call
+
+# Calling another implicit generic implies its bounds on the argument:
+# `quad` needs `add` because `twice` does, and a call of `quad` is reported
+# at that call.
+
+type w = { n: int32 }
+
+def twice(x): x + x
+
+def quad(y): twice(y)
+
+def main() -> int32:
+    let v = quad(w { n: 1 })
+    return v.n

@@ -1,0 +1,36 @@
+module codegen_stress.implicit_generic_bool_cast_and_inherent_method
+
+# Chapter 4, "Bounds of implicit generics", two rules.
+#
+# - A numeric conversion implies `numeric_convertible` (the numbers and
+#   `bool`), so `to_int` is a template that takes a `bool`: `true` is 1 and
+#   `false` is 0. At `int8` and `float64` it converts numbers.
+# - A method name implies its trait only when no inherent method has that
+#   name. `pt` has its own `extend` `clone` and `size`, which `dup` and
+#   `measure` reach per instance. `clone` adds 1, so the result shows the
+#   `extend` method ran.
+#
+# to_int: 1 + 0 + 40 + 2 (2.75 truncated) = 43. dup then measure:
+# (20 + 1 + 1) * 2 = 44. `# expect:` because the value of a converted `bool`
+# is what this checks.
+# expect: 87
+
+trait sized:
+    def size(self) -> int64
+
+type pt = { x: int64 }
+
+extend pt:
+    def clone(self) -> pt: pt { x: self.x + 1 }
+    def size(self) -> int64: self.x * 2
+
+def to_int(b) -> int64: int64(b)
+
+def dup(x): x.clone()
+
+def measure(p) -> int64: p.size()
+
+def main() -> int64:
+    let a = to_int(true) + to_int(false) + to_int(int8(40)) + to_int(2.75)
+    let q = dup(dup(pt { x: 20 }))
+    return a + measure(q)

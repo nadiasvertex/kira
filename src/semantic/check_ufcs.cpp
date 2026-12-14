@@ -560,6 +560,9 @@ auto checker::infer_method_call(const ast::call_expr &call,
     if (const auto waiting = defer_open_receiver_call(call, field)) {
       return *waiting;
     }
+    if (probing_decl_ != nullptr) {
+      probe_demands_.emplace_back(probing_decl_, settle(object));
+    }
     object = strip_refs(demand(object));
   }
   // A member the receiver lacks is looked up on its `deref` target, and
@@ -897,9 +900,22 @@ auto checker::check_conversion_call(const ast::call_expr &call,
           : k_unknown_type;
   const auto found = strip_refs(infer_expr(*arg.value, arg_expected));
   if (session_.types_.is_numeric(target) &&
-      !session_.types_.is_unknown(found) &&
-      !session_.types_.is_numeric(found) &&
-      !session_.types_.is_boolean(found)) {
+      session_.types_.entry(leaf_ctxt_.zonk(found)).kind ==
+          type_kind::type_var_kind) {
+    note_probe_use(found, "numeric_convertible",
+                   std::format("the conversion to `{}`", target_name),
+                   call.span);
+  }
+  // What converts: a number or a `bool`, the members of
+  // `numeric_convertible`. A type parameter converts when every type it can
+  // be does (`T: numeric`, or `T: numeric_convertible` inferred above).
+  const auto converts = [&](type_id type) -> bool {
+    return session_.types_.is_numeric(type) ||
+           session_.types_.is_boolean(type);
+  };
+  if (session_.types_.is_numeric(target) &&
+      !session_.types_.is_unknown(found) && !converts(found) &&
+      !(is_rigid_param(found) && domain_all(found, converts))) {
     error_with_help(
         arg.value->span,
         std::format("no conversion from `{}` to `{}`",

@@ -91,8 +91,11 @@ auto prelude_fixtures() -> std::vector<source_fixture> {
   return fixtures;
 }
 
-auto analyze_sources(const std::vector<source_fixture> &extra_fixtures,
-                     bool report_feature_gaps = false) -> analyzed_session {
+auto analyze_sources(
+    const std::vector<source_fixture> &extra_fixtures,
+    bool report_feature_gaps = false,
+    const std::function<void(const cinder::semantic::checker_output &)>
+        &inspect_output = {}) -> analyzed_session {
   auto fixtures = prelude_fixtures();
   fixtures.insert(fixtures.end(), extra_fixtures.begin(), extra_fixtures.end());
 
@@ -137,10 +140,13 @@ auto analyze_sources(const std::vector<source_fixture> &extra_fixtures,
     fail("expected check test fixtures to parse");
   }
   auto comptime = cinder::comptime_vm::vm_backend{};
-  [[maybe_unused]] const auto checked = cinder::semantic::validate_semantics(
+  const auto checked = cinder::semantic::validate_semantics(
       parsed_modules, diag, file_has_errors,
       cinder::semantic::semantic_options{
           .comptime = &comptime, .report_feature_gaps = report_feature_gaps});
+  if (inspect_output) {
+    inspect_output(checked);
+  }
 
   return analyzed_session{
       .diagnostics =
@@ -742,6 +748,174 @@ auto test_reports_type_generic_unsolved() -> void {
   expect_diagnostic(analyzed, "cannot tell what `T` is",
                     "expected a call that leaves a type parameter unsolved to "
                     "be rejected");
+}
+
+// Chapter 4, "Bounds of implicit generics": each use of an unannotated
+// parameter implies a bound, the body is checked once against them, and a
+// call is checked against them at the call.
+
+/// How each implicit generic of `module_name` in the fixture `filename` was
+/// classified: a template with its bounds, or checked per instance.
+struct implicit_generic_classes {
+  analyzed_session analyzed;
+  std::unordered_map<std::string, std::vector<std::string>> bounded;
+  std::vector<std::string> per_instance;
+};
+
+auto classify_implicit_generics(std::string_view filename,
+                                std::string_view module_name)
+    -> implicit_generic_classes {
+  auto out = implicit_generic_classes{};
+  out.analyzed = analyze_sources(
+      {{.path = std::string(filename), .text = read_program(filename)}},
+      /*report_feature_gaps=*/false,
+      [&](const cinder::semantic::checker_output &output) -> void {
+        for (const auto &module : output.core.modules) {
+          if (module->name != module_name) {
+            continue;
+          }
+          for (const auto &function : module->functions) {
+            if (function->generic_params.empty() ||
+                function->instance_of != nullptr) {
+              continue;
+            }
+            if (function->checked_per_instance) {
+              out.per_instance.push_back(function->declared_name);
+              continue;
+            }
+            auto &spelled = out.bounded[function->declared_name];
+            for (const auto &bound : function->bounds) {
+              spelled.push_back(bound.spelled);
+            }
+          }
+        }
+      });
+  return out;
+}
+
+/// Requires `name` to be a template whose bounds are `expected` (sorted).
+auto expect_implicit_bounds(const implicit_generic_classes &classes,
+                            const std::string &name,
+                            const std::vector<std::string> &expected) -> void {
+  const auto found = classes.bounded.find(name);
+  auto spelled = found != classes.bounded.end() ? found->second
+                                                : std::vector<std::string>{};
+  std::ranges::sort(spelled);
+  if (found == classes.bounded.end() || spelled != expected) {
+    std::cerr << "check_test: `" << name << "` has bounds [";
+    for (const auto &bound : spelled) {
+      std::cerr << bound << ' ';
+    }
+    std::cerr << "]\n";
+    fail(std::format("expected `{}` to be a template with the bounds its "
+                     "body implies",
+                     name));
+  }
+}
+
+auto expect_no_per_instance(const implicit_generic_classes &classes) -> void {
+  for (const auto &name : classes.per_instance) {
+    std::cerr << "check_test: `" << name << "` was checked per instance\n";
+  }
+  expect(classes.per_instance.empty(),
+         "expected no implicit generic in the fixture to fall back to "
+         "per-instance checking");
+}
+
+auto test_accepts_implicit_generic_bounds() -> void {
+  // A clean check alone would pass with every function checked per
+  // instance, as before bounds were inferred, so each template is also
+  // required to be checked against its bounds, with the bounds its uses
+  // imply.
+  const auto classes = classify_implicit_generics(
+      "accept_implicit_generic_bounds.cn", "check.implicit_generic_bounds");
+  expect_clean(classes.analyzed,
+               "expected calls that satisfy the bounds an implicit "
+               "generic's body implies to check cleanly");
+  expect_no_per_instance(classes);
+  expect_implicit_bounds(classes, "twice", {"add"});
+  expect_implicit_bounds(classes, "add_one", {"numeric"});
+  expect_implicit_bounds(classes, "less", {"ord"});
+  expect_implicit_bounds(classes, "same", {"eq"});
+  expect_implicit_bounds(classes, "widen", {"numeric_convertible"});
+  expect_implicit_bounds(classes, "label", {"show"});
+  expect_implicit_bounds(classes, "measure", {"sized"});
+  expect_implicit_bounds(classes, "quad", {"add"});
+  expect_implicit_bounds(classes, "bump_twice", {"numeric"});
+  expect_implicit_bounds(classes, "sum_to", {"numeric"});
+  expect_implicit_bounds(classes, "collect", {});
+  expect_implicit_bounds(classes, "guarded", {});
+}
+
+// A numeric conversion accepts `bool`, so it implies `numeric_convertible`,
+// and `to_int(true)` is valid. The bounds are required too: a clean check
+// would also pass with `to_int` checked per instance.
+auto test_accepts_implicit_generic_bool_conversion() -> void {
+  const auto classes =
+      classify_implicit_generics("accept_implicit_generic_bool_conversion.cn",
+                                 "check.implicit_generic_bool_conversion");
+  expect_clean(classes.analyzed,
+               "expected a `bool` passed to an implicit generic that converts "
+               "its parameter to a number to check cleanly");
+  expect_no_per_instance(classes);
+  expect_implicit_bounds(classes, "to_int", {"numeric_convertible"});
+  expect_implicit_bounds(classes, "scaled", {"numeric"});
+  expect_implicit_bounds(classes, "either", {"numeric_convertible"});
+}
+
+// A method name implies its trait only when no inherent method has that
+// name, so a type that answers the call with its own `extend` method is a
+// valid argument, and the function is checked per instance.
+auto test_accepts_implicit_generic_inherent_method() -> void {
+  const auto classes =
+      classify_implicit_generics("accept_implicit_generic_inherent_method.cn",
+                                 "check.implicit_generic_inherent_method");
+  expect_clean(classes.analyzed,
+               "expected a type with an inherent method of the called name to "
+               "be a valid argument to an implicit generic");
+  // A template the emitter refuses is not in the core, so a function
+  // checked per instance may be absent; none may be a bounded template.
+  for (const auto *name : {"dup", "measure", "first"}) {
+    if (classes.bounded.contains(name)) {
+      fail(std::format("expected `{}`, whose method name has an inherent "
+                       "method, to be checked per instance",
+                       name));
+    }
+  }
+}
+
+auto test_reports_implicit_generic_bound_at_call() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_implicit_generic_bound_at_call.cn");
+  expect_diagnostic(analyzed,
+                    "`w` does not satisfy `add`, which `twice` needs for `+`",
+                    "expected a call that lacks an implied bound to be "
+                    "reported at the call, naming the bound and the use");
+}
+
+auto test_reports_implicit_generic_bound_through_call() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_implicit_generic_bound_through_call.cn");
+  expect_diagnostic(analyzed,
+                    "`w` does not satisfy `add`, which `quad` needs for its "
+                    "call to `twice`",
+                    "expected a callee's implied bounds to become the "
+                    "caller's");
+}
+
+auto test_reports_implicit_generic_uncalled_body() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_implicit_generic_uncalled_body.cn");
+  expect_diagnostic(analyzed, "expected `int32`, found `str`",
+                    "expected an implicit generic with bounds to have its "
+                    "body checked even with no call");
+}
+
+auto test_accepts_implicit_generic_per_instance() -> void {
+  const auto analyzed =
+      analyze_test_data_file("accept_implicit_generic_per_instance.cn");
+  expect_clean(analyzed, "expected an implicit generic with a use no bound "
+                         "describes to be checked per instance only");
 }
 
 auto test_reports_generic_lambda_as_value() -> void {
@@ -1826,9 +2000,10 @@ auto test_reports_non_numeric_builtin_arithmetic() -> void {
        "operator `+` requires numeric operands, found `bool`"},
       {"report_char_arithmetic.cn",
        "operator `*` requires numeric operands, found `char`"},
-      // Operand settles to `bool` per instance (`defer_operator_dispatch`).
+      // `double`'s `x + x` gives it an `add` bound (chapter 4, "Bounds of
+      // implicit generics"), so `double(true)` is reported at the call.
       {"report_bool_arithmetic_deferred.cn",
-       "operator `+` requires numeric operands, found `bool`"},
+       "`bool` does not satisfy `add`, which `double` needs for `+`"},
       // Operand is an open leaf, settled by a later statement
       // (`defer_open_arithmetic`).
       {"report_bool_arithmetic_settled_later.cn",
@@ -6411,6 +6586,13 @@ auto main() -> int {
       {"test_accepts_for_over_user_iterator", test_accepts_for_over_user_iterator},
       {"test_accepts_type_generic_free_function", test_accepts_type_generic_free_function},
       {"test_reports_type_generic_unsolved", test_reports_type_generic_unsolved},
+      {"test_accepts_implicit_generic_bounds", test_accepts_implicit_generic_bounds},
+      {"test_accepts_implicit_generic_bool_conversion", test_accepts_implicit_generic_bool_conversion},
+      {"test_accepts_implicit_generic_inherent_method", test_accepts_implicit_generic_inherent_method},
+      {"test_reports_implicit_generic_bound_at_call", test_reports_implicit_generic_bound_at_call},
+      {"test_reports_implicit_generic_bound_through_call", test_reports_implicit_generic_bound_through_call},
+      {"test_reports_implicit_generic_uncalled_body", test_reports_implicit_generic_uncalled_body},
+      {"test_accepts_implicit_generic_per_instance", test_accepts_implicit_generic_per_instance},
       {"test_reports_generic_lambda_as_value", test_reports_generic_lambda_as_value},
       {"test_reports_mutable_generic_lambda", test_reports_mutable_generic_lambda},
       {"test_reports_generic_lambda_member", test_reports_generic_lambda_member},

@@ -239,11 +239,14 @@ and a failure names the bound and where it was declared. No instance of
 a function whose bounds do not hold is ever made.</li>
 <li><strong>Category bounds</strong> are builtin concepts —
 <code>integer</code>, <code>signed_integer</code>,
-<code>unsigned_integer</code>, <code>float</code>, <code>numeric</code>
-(<code>std.traits</code>, prelude-visible) — satisfied by exactly the
-builtin scalar types their names say. They are what a literal or a
-numeric cast on <code>T</code> needs, and each implies the operator
-traits its members implement.</li>
+<code>unsigned_integer</code>, <code>float</code>, <code>numeric</code>,
+and <code>numeric_convertible</code> (the <code>numeric</code> types and
+<code>bool</code>) (<code>std.traits</code>, prelude-visible) —
+satisfied by exactly the builtin scalar types their names say. They are
+what a literal or a numeric cast on <code>T</code> needs, and each
+implies the operator traits its members implement. A numeric conversion
+(<code>int64(x)</code>) needs only
+<code>numeric_convertible</code>.</li>
 <li><strong><code>static if</code> narrows.</strong> A condition that
 mentions a type parameter is checked for the facts it establishes, and
 its taken branch is checked under them:

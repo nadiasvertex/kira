@@ -1,0 +1,58 @@
+module check.implicit_generic_bounds
+
+# Each unannotated parameter gets the bounds its body's uses imply, and the
+# body is checked once against them. Every call here satisfies them. A
+# recursive call (`sum_to`) adds no bound of its own. A generic caller meets
+# a bound through a `static if` around the call (`guarded`).
+
+type money = { cents: int64 }
+
+trait sized:
+    def size(self) -> int64
+
+impl sized for money:
+    def size(self) -> int64: self.cents
+
+def twice(x): x + x
+def add_one(x): x + 1
+def less(a, b): a < b
+def same(a, b): a == b
+def widen(k) -> int64: int64(k) * 2
+def label(v) -> usize: "v={v}".len()
+def measure(p) -> int64: p.size()
+def quad(y): twice(twice(y))
+def bump_twice(z): add_one(z) + add_one(z)
+def sum_to(n):
+    if n <= 0:
+        return n
+    return n + sum_to(n - 1)
+
+def collect(n) -> usize:
+    var out = []
+    out.push(n)
+    out.push(n)
+    return out.len()
+
+def guarded[T](v: T) -> int64:
+    static if implements[T, add]():
+        let r = twice(v)
+        return 1
+    else:
+        return 0
+
+def main() -> int64:
+    let m = money { cents: 5 }
+    let a: int64 = twice(3)
+    let b = add_one(2.5)
+    let c = less(1, 2) and less(1.5, 2.5)
+    let d = same(3, 3)
+    let e = widen(int8(4))
+    let f = label(7) + label("x")
+    let g = measure(m)
+    let h: int64 = quad(1)
+    let i = bump_twice(int16(1))
+    let j = collect(true)
+    let k: int64 = sum_to(4)
+    let l = sum_to(2.5)
+    let n = guarded(3) + guarded(true)
+    return a + int64(b) + e + g + h + int64(i) + int64(f) + int64(j) + k + int64(l) + n

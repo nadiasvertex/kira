@@ -1,0 +1,36 @@
+module check.implicit_generic_inherent_method
+
+# A method name implies its trait only when no inherent (`extend`) method
+# has that name. `clone` and `sized` are traits in scope, each the one trait
+# declaring its method. `pt` answers `clone` and `size` with its own
+# `extend` methods and implements neither trait, so `dup` and `measure` are
+# checked per instance, and both calls are valid. `first` calls `next` on a
+# duck-typed user iterator, which has no `iter` impl.
+
+trait sized:
+    def size(self) -> int64
+
+type pt = { x: int64 }
+
+extend pt:
+    def clone(self) -> pt: pt { x: self.x + 1 }
+    def size(self) -> int64: self.x * 2
+
+type counter = { n: int64 }
+
+extend counter:
+    def next(mut self) -> option[int64]:
+        self.n = self.n + 1
+        return @some(self.n)
+
+def dup(x): x.clone()
+def measure(p) -> int64: p.size()
+def first(it) -> int64:
+    match it.next():
+        @some(v) => return v
+        @none => return 0
+
+def main() -> int64:
+    let q = dup(pt { x: 20 })
+    let c = counter { n: 9 }
+    return measure(q) + first(c)

@@ -262,7 +262,7 @@ auto lower_emitted_program(const core::emitted_program &core,
     std::string_view module;   ///< Empty for any module.
     std::string_view function; ///< Empty for any function.
   };
-  static constexpr auto known = std::array<known_violation, 2>{{
+  static constexpr auto known = std::array<known_violation, 3>{{
       // Todo item 106: an `extend` block's bounds are not checked at a call
       // of its method, so these templates call one with an unbounded
       // parameter.
@@ -272,6 +272,9 @@ auto lower_emitted_program(const core::emitted_program &core,
       {.rule = "B1",
        .module = "codegen_stress.instances_by_substitution",
        .function = "mapped_count"},
+      {.rule = "B1",
+       .module = "codegen_stress.generic_block_method_implicit_param",
+       .function = "use_it"},
   }};
   if (std::getenv("CINDER_CORE_VERIFY") != nullptr) {
     for (const auto &v : core::verify(program, facts)) {

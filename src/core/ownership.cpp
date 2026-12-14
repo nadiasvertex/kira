@@ -3773,7 +3773,7 @@ auto check_ownership(emitted_program &program,
                      unsigned skip_from_fileid) -> summary_table {
   // Each declaration is checked once: as its template when it has one. An
   // instance has the template's body with its parameters substituted. An
-  // implicit generic is the exception (`function::checked_per_instance`).
+  // implicit generic is the exception (`function::ownership_per_instance`).
   auto units = std::vector<unit>{};
   // The `static def`s are checked with the run-time functions: a `str` one
   // returns must not borrow what its body drops, wherever the body runs.
@@ -3797,13 +3797,15 @@ auto check_ownership(emitted_program &program,
       // An implicit generic is checked per instance (chapter 4): its
       // template is inferred, for the calls that name it, but not reported,
       // and each instance is checked on its own.
-      if (held->instance_of != nullptr &&
-          !held->instance_of->checked_per_instance) {
+      const auto per_instance = [](const function &f) -> bool {
+        return f.checked_per_instance || f.ownership_per_instance;
+      };
+      if (held->instance_of != nullptr && !per_instance(*held->instance_of)) {
         continue;
       }
       units.push_back(unit{.fn = held.get(),
                            .file = file,
-                           .report = report && !held->checked_per_instance});
+                           .report = report && !per_instance(*held)});
     }
   }
   auto inference = summary_inference(units, facts);

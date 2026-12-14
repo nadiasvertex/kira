@@ -364,6 +364,23 @@ meets a declared type, <code>checker::accept</code> compares value slots
 with the enclosing generic declaration’s value parameters held rigid
 (<code>checker::fits</code>). A call’s own value parameters are solved
 by <code>match_value_params</code> and stay flexible.</p>
+<p>A function with unannotated parameters (an implicit generic, <a
+href="../01-core/04-functions.html#bounds-of-implicit-generics">Functions</a>)
+is checked first by a probe that gives each such parameter a leaf. The
+probe notes the trait or category each use of a leaf implies
+(<code>checker::note_probe_use</code>) and any use that implies none.
+When every use implies a bound,
+<code>checker::infer_implicit_bounds</code>
+(<code>check_implicit_bounds.cpp</code>) puts the bounds in the implicit
+signature, and the body is checked again once with the leaves as rigid
+type parameters under those bounds
+(<code>checker::run_implicit_rechecks</code>). A call checks its
+argument types against them before naming the instance
+(<code>checker::check_implicit_call_bounds</code>), and reports the use
+that implied a bound the argument lacks. A function with a use that
+implies no bound, or whose second check fails where the probe found no
+error, is checked per instance only, and its bounds are still checked at
+the call.</p>
 <p>Each call names an instance: the template plus the concrete types and
 constants it was solved with (for example <code>get$3</code>). The
 instance queue (<code>instance_queue.cpp</code>) decides when each

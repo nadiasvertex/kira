@@ -387,6 +387,13 @@ public:
     return out;
   }
 
+  /// The signature the checker inferred for an implicit generic, if any.
+  [[nodiscard]] auto implicit_signature_of(const ast::func_decl &decl) const
+      -> const semantic::implicit_signature * {
+    const auto found = src_.implicit_signatures.find(&decl);
+    return found != src_.implicit_signatures.end() ? &found->second : nullptr;
+  }
+
   /// An implicit generic's parameters: its declared ones, then one for each
   /// leaf of its signature (`implicit_signature::open_params`).
   [[nodiscard]] auto implicit_params(
@@ -483,11 +490,18 @@ public:
     }
     for (const auto &planned : plan.functions) {
       const auto in_template = planned.generic != template_kind::none;
-      // Chapter 4 checks an implicit generic per instance, so its template
-      // is built for its callers but its instances are what is checked.
-      const auto per_instance = planned.generic == template_kind::implicit;
+      // Chapter 4 checks an implicit generic against the bounds its body
+      // implies, unless the body has a use no bound describes: that one is
+      // checked per instance, and its template is built only for its
+      // callers. Either way ownership is checked per instance.
+      const auto implicit = planned.generic == template_kind::implicit;
+      const auto *signature = implicit ? implicit_signature_of(*planned.decl)
+                                       : nullptr;
+      const auto per_instance =
+          implicit && (signature == nullptr || signature->per_instance);
       if (auto cached = take_cached(*planned.decl); cached != nullptr) {
         cached->checked_per_instance = per_instance;
+        cached->ownership_per_instance = implicit;
         built->functions.push_back(std::move(cached));
         continue;
       }
@@ -504,9 +518,15 @@ public:
       }
       (*function)->generated = planned.generated;
       (*function)->checked_per_instance = per_instance;
+      (*function)->ownership_per_instance = implicit;
       if (in_template) {
         (*function)->bounds =
             declared_bounds(*planned.decl, planned.block_params);
+      }
+      if (implicit && !per_instance) {
+        (*function)->bounds.insert((*function)->bounds.end(),
+                                   signature->bounds.begin(),
+                                   signature->bounds.end());
       }
       built->functions.push_back(std::move(*function));
     }

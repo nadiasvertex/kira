@@ -566,18 +566,20 @@ auto checker::category_members(std::string_view category)
       out.push_back(session_.types_.builtin(name));
     }
   };
-  if (category == "signed_integer" || category == "integer" ||
-      category == "numeric") {
+  // `numeric_convertible` is what a numeric conversion accepts: the
+  // numbers and `bool` (`check_conversion_call`).
+  const auto numbers =
+      category == "numeric" || category == "numeric_convertible";
+  if (category == "signed_integer" || category == "integer" || numbers) {
     add(k_signed);
   }
-  if (category == "unsigned_integer" || category == "integer" ||
-      category == "numeric") {
+  if (category == "unsigned_integer" || category == "integer" || numbers) {
     add(k_unsigned);
   }
-  if (category == "float" || category == "numeric") {
+  if (category == "float" || numbers) {
     add(k_float);
   }
-  if (category == "bool") {
+  if (category == "bool" || category == "numeric_convertible") {
     out.push_back(session_.types_.builtin("bool"));
   }
   if (category == "char") {
@@ -2130,6 +2132,10 @@ auto checker::name_generic_call(const ast::call_expr &call,
         probe_template_calls_.emplace_back(&call, probing_decl_);
       }
     }
+    if (probing_decl_ != nullptr) {
+      note_probe_callee_bounds(decl, *solution, call.span);
+    }
+    const auto deferred_before = pending_method_calls_.size();
     // The bounds held vacuously against a leaf; they are checked again
     // against what it settles to.
     when_solution_settles(
@@ -2147,6 +2153,12 @@ auto checker::name_generic_call(const ast::call_expr &call,
             (void)leaf_engine_.unify(result, *answer, infer::k_no_cause);
           }
         });
+    // Naming the instance says nothing about what the leaves are; the
+    // bounds it waits to check are noted above.
+    if (probing_decl_ != nullptr &&
+        pending_method_calls_.size() > deferred_before) {
+      pending_method_calls_.back().accounted = true;
+    }
     return record_expr_type(call, result);
   }
   return instantiate_solved_call(call, decl, owner, decl_file, *solution,

@@ -361,7 +361,8 @@ auto checker::defer_method_call(std::string_view name, type_id receiver_type,
                           .file = file_.file_id_,
                           .module = file_.module_,
                           .current_template = function_.current_template_,
-                          .sites = session_.instantiation_sites_});
+                          .sites = session_.instantiation_sites_,
+                          .probe = probing_decl_});
   auto watches = std::vector<type_id>{};
   auto seen = std::unordered_set<type_id>{};
   collect_type_vars(receiver_type, watches, seen);
@@ -772,6 +773,24 @@ auto checker::defer_open_receiver_call(const ast::call_expr &call,
           (void)leaf_engine_.unify(result, answer, infer::k_no_cause);
         }
       });
+  // In a probed body, a method on a parameter implies the one trait in
+  // scope that declares it, if there is exactly one, it takes no type
+  // arguments, and no inherent method has the name (a type may answer the
+  // call with its own `extend` method, as a user iterator answers `next`).
+  // Otherwise it implies nothing (`accounted` stays unset), and the body is
+  // checked per instance.
+  if (probing_decl_ != nullptr &&
+      session_.types_.entry(leaf_ctxt_.zonk(receiver)).kind ==
+          type_kind::type_var_kind &&
+      !has_inherent_method_named(field.field_name)) {
+    const auto traits = traits_declaring_method(field.field_name);
+    if (traits.size() == 1 && traits.front()->type_params.empty()) {
+      note_probe_use(receiver, traits.front()->name,
+                     std::format("the method `{}`", field.field_name),
+                     call.span);
+      pending_method_calls_.back().accounted = true;
+    }
+  }
   return result;
 }
 
@@ -967,8 +986,18 @@ auto checker::classify_probe(
       pending.push_back(arg);
     }
   }
+  infer_implicit_bounds(probe, signature);
+  const auto bounded = !signature.per_instance;
   implicit_signatures_[probe.decl] = std::move(signature);
   name_probe_template_args(*probe.decl);
+  if (bounded) {
+    // The template check interpolates the parameter through its `show`
+    // bound; the probe's segments read a leaf that is now the parameter.
+    std::erase_if(pending_interp_segments_,
+                  [&](const pending_interp_segment &segment) -> bool {
+                    return segment.probe == probe.decl;
+                  });
+  }
   for (auto i = probe.literal_begin;
        i < probe.literal_end && i < pending_leaf_literals_.size(); ++i) {
     pending_leaf_literals_[i].skip = true;
@@ -1165,6 +1194,36 @@ auto checker::type_open_param_call(pending_open_param_call &item) -> void {
       })) {
     (void)leaf_engine_.unify(instantiate(signature.result), item.result_leaf,
                              infer::k_no_cause);
+  }
+  // In a probed body, the callee's bounds on its parameters are bounds on
+  // the arguments (chapter 4: they are part of its signature). One checked
+  // per instance says nothing a bound can, so neither does its caller.
+  if (item.probe != nullptr && item.decl != item.probe) {
+    if (signature.per_instance) {
+      for (size_t i = 0; i < decl.params.size() && i < item.call_params.size();
+           ++i) {
+        if (decl.params[i].type_annotation == nullptr) {
+          probe_demands_.emplace_back(item.probe, item.call_params[i]);
+        }
+      }
+    } else {
+      for (const auto &bound : signature.bounds) {
+        for (const auto &[leaf, param] : signature.open_params) {
+          const auto copy = fresh.find(leaf);
+          if (param != bound.subject || copy == fresh.end()) {
+            continue;
+          }
+          probe_uses_.push_back(probe_use{
+              .probe = item.probe,
+              .subject = copy->second,
+              .name = bound.trait != nullptr ? bound.trait->name
+                                             : bound.concept_decl->name,
+              .use = std::format("its call to `{}`", decl.name),
+              .span = item.call->span,
+              .file = item.file});
+        }
+      }
+    }
   }
   record_open_param_template_args(item, block, fresh);
   file_.file_id_ = saved_file;
@@ -1370,6 +1429,8 @@ auto checker::name_impl_method_instance(const ast::call_expr &call,
 /// leaves have settled: in `twice(twice(v))` the outer call's argument is
 /// the inner call's result, which is only `T` once the inner call is typed.
 auto checker::queue_open_param_call(pending_open_param_call item) -> void {
+  item.scoped_facts = scoped_facts_;
+  item.scoped_domains = scoped_domains_;
   if (function_.current_template_ != nullptr) {
     defer_to_instances(*item.call, [this, item](instance_subst &subst) -> void {
       const auto written_in_template_params =
@@ -1409,6 +1470,21 @@ auto checker::instantiate_open_param_call(
     const pending_open_param_call &item,
     const std::vector<type_id> &callee_types) -> void {
   const auto &decl = *item.decl;
+  // The call is checked against the bounds the body implies, at the call,
+  // before an instance is made — with what each argument is now, which may
+  // be the caller's own type parameter.
+  {
+    auto given = std::vector<type_id>(decl.params.size(), k_unknown_type);
+    for (size_t i = 0; i < decl.params.size() && i < item.call_params.size();
+         ++i) {
+      if (decl.params[i].type_annotation == nullptr) {
+        given[i] = settle(item.call_params[i]);
+      }
+    }
+    if (!check_implicit_call_bounds(item, given)) {
+      return;
+    }
+  }
   auto seeds = std::vector<type_id>(decl.params.size(), k_unknown_type);
   auto suffix = std::string{};
   for (size_t i = 0; i < decl.params.size(); ++i) {
@@ -1554,6 +1630,9 @@ auto checker::finish_open_results(bool last) -> void {
 /// for the clone's.
 auto checker::flush_deferred() -> void {
   classify_param_decls();
+  resolve_open_param_calls();
+  // Before any instance is made: a template that fails makes none.
+  run_implicit_rechecks();
   resolve_open_param_calls();
   // Leaf literals first, because a leaf minted in one function can be
   // pinned by a constraint in another in the same file, so they have to be

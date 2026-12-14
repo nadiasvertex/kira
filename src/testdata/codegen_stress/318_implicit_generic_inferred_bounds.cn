@@ -1,0 +1,56 @@
+module codegen_stress.implicit_generic_inferred_bounds
+
+# Chapter 4, "Bounds of implicit generics": each use of an unannotated
+# parameter implies a bound, and the body is compiled once as a template
+# over those bounds. Each function below runs at two argument types.
+#
+# - `add_one`'s literal is typed by the parameter (`numeric`), so it does
+#   not default to `int32`: at `int64`, `2147483647 + 1` does not overflow,
+#   and at `float64`, `2.5 + 1` is `3.5`.
+# - `fill` fills an empty list with the parameter (`[]` of `typeof(n)`).
+# - `quad` calls `twice` and takes its `add` bound.
+# - `sum_to` calls itself.
+# - `label` interpolates its parameter (`show`).
+# - `less` compares (`ord`), and `widen` converts (`numeric`).
+#
+# int64 path: 2147483648 + 3 (2.5 + 1 = 3.5, truncated) + 2 + 8 + 4 + 55 +
+# 6 + 1 + 1 + 12 = 2147483740. `# expect:` because the width of `add_one`'s
+# literal is what this checks.
+# expect: 2147483740
+
+def add_one(x): x + 1
+
+def twice(x): x + x
+
+def quad(y): twice(twice(y))
+
+def fill(n) -> int64:
+    var out = []
+    out.push(n)
+    out.push(n)
+    return int64(out.len())
+
+def sum_to(n):
+    if n <= 0:
+        return n
+    return n + sum_to(n - 1)
+
+def label(v) -> int64: int64("v={v}".len())
+
+def less(a, b): a < b
+
+def widen(k) -> int64: int64(k) * 2
+
+def main() -> int64:
+    let a = add_one(2147483647)
+    let wide: int64 = a
+    let b = add_one(2.5)
+    let c = fill(true) + fill(1.5) - 2
+    let d = widen(int8(4))
+    let e: int64 = quad(1)
+    let f: int64 = sum_to(10)
+    let g = label(7) + label("x")
+    let h = 1 if less(1, 2) else 0
+    let i = 1 if less(2.5, 1.5) else 1
+    let j = int64(quad(3.0))
+    return wide + int64(b) + c + d + e + f + g + h + i + j

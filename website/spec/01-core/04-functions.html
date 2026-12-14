@@ -40,8 +40,8 @@
 <li><a href="#syntax" id="toc-syntax">Syntax</a></li>
 <li><a href="#type-inference" id="toc-type-inference">Type inference</a>
 <ul>
-<li><a href="#limits-of-implicit-generics"
-id="toc-limits-of-implicit-generics">Limits of implicit
+<li><a href="#bounds-of-implicit-generics"
+id="toc-bounds-of-implicit-generics">Bounds of implicit
 generics</a></li>
 </ul></li>
 <li><a href="#expression-bodied-functions"
@@ -53,11 +53,13 @@ defaults</a></li>
 <li><a href="#functions-as-values"
 id="toc-functions-as-values">Functions as values</a></li>
 <li><a href="#see-also" id="toc-see-also">See also</a></li>
+<li><a href="#implementation-status"
+id="toc-implementation-status">Implementation status</a></li>
 </ul></li>
 </ul>
 </nav>
 <h1 id="functions">4. Functions</h1>
-<p><strong>Status:</strong> Implemented</p>
+<p><strong>Status:</strong> Partial</p>
 <p>Covers <code>def</code>, parameter/return-type inference and its
 limits, named arguments and defaults, and functions as values.</p>
 <h2 id="syntax">Syntax</h2>
@@ -93,24 +95,98 @@ are determined by its own body alone. When the body underdetermines a
 type, the compiler reports it and asks for an annotation rather than
 inferring from callers.</li>
 </ol>
-<h3 id="limits-of-implicit-generics">Limits of implicit generics</h3>
-<p>An implicit generic is checked once per concrete argument type, when
-a call asks for it. Two consequences are deliberate:</p>
+<h3 id="bounds-of-implicit-generics">Bounds of implicit generics</h3>
+<p>The compiler infers a bound for each unannotated parameter from how
+the body uses it, and checks the body once against those bounds. A call
+is checked against the bounds at the call site, the same way an explicit
+<code>where</code> bound is.</p>
+<pre class="cinder"><code>def twice(x):
+    return x + x        # inferred: x : add</code></pre>
+<p>A use implies a bound when it names an operation a trait or category
+provides:</p>
 <ul>
-<li><strong>An implicit generic that is never called is never
-checked.</strong> Its body is only read against the argument types of
-its calls, so an error in it surfaces at the first call. Annotate the
-parameter, or write an explicit <code>[T]</code> with a
-<code>where</code> bound, to have the body checked on its own.</li>
-<li><strong>No trait bounds are inferred.</strong> The compiler does not
-work out that <code>x + x</code> requires <code>T: add</code> and record
-it as a bound. A call with a type that lacks the operation is reported
-inside the instance for that type, with a note naming the call that
-requested it. An explicit <code>where</code> bound is checked at the
-call site instead.</li>
+<li>An operator implies the operator’s trait (<code>+</code> implies
+<code>add</code>, <code>&lt;</code> implies <code>ord</code>), and a
+literal combined with the parameter implies the matching category
+(<code>numeric</code>, <code>integer</code>).</li>
+<li>A comparison implies <code>eq</code> or <code>ord</code>, and
+<code>~</code> implies <code>integer</code>.</li>
+<li>A conversion to a numeric type (<code>int64(x)</code>) implies
+<code>numeric_convertible</code>, the category of the types such a
+conversion accepts: the <code>numeric</code> types and
+<code>bool</code>. A parameter that also has <code>numeric</code> or a
+narrower category keeps only that one. Interpolation without a format
+specifier implies <code>show</code>.</li>
+<li>A method call implies the one trait in scope that declares a method
+of that name, when that trait has no type parameters and no type has an
+inherent method of that name (an <code>extend</code> method, or one the
+compiler provides, such as <code>len</code>). Otherwise the call implies
+nothing and the function is checked per instance (below). A type can
+answer the call with its own <code>extend</code> method, as a user
+iterator answers <code>next</code>, so a trait bound would reject a
+valid argument.</li>
+<li>Calling another implicit generic implies that function’s bounds on
+the argument. Bounds are part of a function’s signature, so this follows
+from the callee’s signature and does not read the callee’s body. A
+recursive call implies nothing.</li>
 </ul>
-<p>A method with an unannotated parameter is an implicit generic in the
-same way, and each call compiles it for its own argument types.</p>
+<p>A call whose argument lacks the operation is reported at the call,
+naming the bound and the use that implied it:</p>
+<pre><code>error: `w` does not satisfy `add`, which `twice` needs for `+`
+  --&gt; main.cn:11:13
+   11 |     let v = twice(w { n: 1 })
+      |             ^^^^^^^^^^^^^^^^^ `w` is passed here
+  note: `twice`&#39;s parameter has no annotation, so its bounds come from how the body uses it
+    --&gt; main.cn:8:15
+      8 | def twice(x): x + x
+        |               ^^^^^ this needs `add`</code></pre>
+<p>A call through another implicit generic names the call that implied
+the bound: “<code>w</code> does not satisfy <code>add</code>, which
+<code>quad</code> needs for its call to <code>twice</code>”.</p>
+<p>Three things stay as they were:</p>
+<ul>
+<li><strong>Inference reads only the body.</strong> The rule that
+inference never crosses a call is unchanged. A function’s bounds come
+from its own body and from its callees’ signatures.</li>
+<li><strong>Explicit parameters are not inferred.</strong> A parameter
+written <code>[T]</code> gets exactly the bounds in its
+<code>where</code> clause. A body that needs more is an error at the
+declaration.</li>
+<li><strong><code>pub</code> functions annotate everything.</strong> A
+public function has no implicit parameters, so an inferred bound never
+appears in an exported signature.</li>
+</ul>
+<h4 id="uses-that-imply-no-bound">Uses that imply no bound</h4>
+<p>A use that no trait provides is not a bound. Reading a field of the
+parameter (<code>x.name</code>), calling a method no trait declares or
+that some type has as an inherent method, and <code>static for</code>
+over a type parameter’s fields or members are examples. Iteration and
+indexing (<code>for v in xs</code>, <code>xs[0]</code>), unary
+<code>-</code> and <code>not</code>, interpolation with a format
+specifier, and a call to an implicit generic that is itself checked per
+instance are in this group too. A function with such a use is an
+implicit generic that is <strong>checked once per concrete argument
+type</strong>, when a call asks for it:</p>
+<ul>
+<li>An implicit generic of this kind that is never called is never
+checked. So is an implicit generic declared inside another function,
+whatever its uses. Annotate the parameter, or write an explicit
+<code>[T]</code> with a <code>where</code> bound, to have the body
+checked on its own.</li>
+<li>A call with a type that lacks what the body uses is reported inside
+the instance for that type, with a note naming the call that requested
+it.</li>
+</ul>
+<p>The bounds it does imply are still checked at the call. A method with
+an unannotated parameter is an implicit generic in the same way.</p>
+<h4 id="literals-and-open-types">Literals and open types</h4>
+<p>A literal combined with an unannotated parameter gets its type from
+the parameter. In <code>def add_one(x): x + 1</code>, <code>x</code> is
+<code>T: numeric</code> and the literal has type <code>T</code>. It does
+not default to <code>int32</code>. A call <code>add_one(2.5)</code> has
+<code>T = float64</code>. A body that leaves a type open, such as
+<code>var out = []</code> with no use that fixes its element type, is
+reported at the declaration, as in a concrete function.</p>
 <h2 id="expression-bodied-functions">Expression-bodied functions</h2>
 <p>When the whole body is a single expression, it can follow the
 <code>:</code> directly on the same line instead of an indented block.
@@ -160,6 +236,29 @@ let result = apply(double, 5)   # result = 10</code></pre>
 anywhere a <code>fn(...)-&gt;...</code> value is expected.</li>
 <li>Generic Functions (Intermediate) — the Layer 2 formalization of
 unannotated-parameter inference as implicit generics.</li>
+</ul>
+<h2 id="implementation-status">Implementation status</h2>
+<p>Bounds of implicit generics (the section above) are implemented
+(stage S10 of <code>spec/adapter-removal-plan.md</code>). The
+differences from the section are these:</p>
+<ul>
+<li>Unary <code>-</code> and <code>not</code> imply no bound, because
+the compiler has no bound dispatch for a unary operator yet (todo 109).
+Iteration and indexing imply no bound either (todo 110). A function with
+one of these uses is checked per instance.</li>
+<li>An implicit generic declared inside another function, or one first
+checked because a call asked for it, is checked per instance.</li>
+<li>A body is checked against its inferred bounds after the probe that
+inferred them. If that check fails where the probe found no error, the
+function is checked per instance instead, so a program that was valid
+before stays valid. Some uses imply no bound yet and reach per-instance
+checking this way: the bitwise and shift operators, compound assignment
+(<code>+=</code>), an <code>as</code> cast, and calling a parameter as a
+function.</li>
+<li>Instances of an implicit generic are still checked one by one, as
+before, and so is its ownership. No <code>copy</code> bound is inferred,
+so <code>def dup(x): (x, x)</code> stays valid for an
+<code>int64</code>.</li>
 </ul>
 </body>
 </html>

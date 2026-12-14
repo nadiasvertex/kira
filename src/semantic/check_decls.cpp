@@ -179,11 +179,33 @@ auto checker::check_function(const ast::func_decl &decl, bool at_module_scope)
       unclassified_param_decl{.decl = &decl,
                               .literal_begin = pending_leaf_literals_.size(),
                               .call_begin = pending_method_calls_.size()};
+  // Kept to check the body again as a template, if it turns out to be an
+  // implicit generic with bounds. Only a function declared outside any
+  // other body and outside an instance: a nested one's scope is gone by
+  // then, and it is checked per instance. A file's own scope is the one
+  // its items are checked in.
+  if (function_.scopes_.size() <= 1 && session_.instantiation_sites_.empty()) {
+    implicit_recheck_contexts_.insert_or_assign(
+        &decl, implicit_recheck{.context = capture_body_context(),
+                                .file = file_.file_id_,
+                                .module = file_.module_,
+                                .module_name = file_.module_name_,
+                                .current_template = function_.current_template_,
+                                .at_module_scope = at_module_scope,
+                                .probe_held_errors = false});
+  }
   probe_capture_ = &held;
   probing_decl_ = &decl;
   check_function_impl(decl, at_module_scope);
   probing_decl_ = nullptr;
   probe_capture_ = nullptr;
+  if (const auto context = implicit_recheck_contexts_.find(&decl);
+      context != implicit_recheck_contexts_.end()) {
+    context->second.probe_held_errors =
+        std::ranges::any_of(held, [](const diagnostic &diag) -> bool {
+          return diag.level == diagnostic_level::error;
+        });
+  }
   mark.literal_end = pending_leaf_literals_.size();
   mark.call_end = pending_method_calls_.size();
   unclassified_param_decls_.push_back(mark);

@@ -6,3 +6,4 @@
 
 B1 codegen_stress.bare_generic_static_call wrap  # todo 106: an `extend` block's bounds are not checked at a call of its method
 B1 codegen_stress.instances_by_substitution mapped_count  # todo 106: an `extend` block's bounds are not checked at a call of its method
+B1 codegen_stress.generic_block_method_implicit_param use_it  # todo 106: an `extend` block's bounds are not checked at a call of its method

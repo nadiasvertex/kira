@@ -1,0 +1,11 @@
+module check.implicit_generic_uncalled_body
+
+# An implicit generic whose uses all imply bounds is checked once against
+# them, so a mistake in its body is reported even though nothing calls it.
+
+def never_called(x):
+    let label: int32 = "not a number"
+    return x + x
+
+def main() -> int32:
+    return 0

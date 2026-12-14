@@ -123,6 +123,12 @@ pub concept float[T]:
 pub concept numeric[T]:
     is_integer[T]() or (is_float[T]() and T.name() != "float128")
 
+#: A builtin type a numeric conversion (`int64(x)`) accepts: every
+#: `numeric` type and `bool`. It promises only the core traits all of
+#: them implement (`eq`, `show`), not arithmetic.
+pub concept numeric_convertible[T]:
+    is_integer[T]() or (is_float[T]() and T.name() != "float128") or is_bool[T]()
+
 #: True for any builtin numeric type, `bool`, or `char`.
 pub static pure def is_scalar[T]() -> bool:
     return is_numeric[T]() or is_bool[T]() or is_char[T]()

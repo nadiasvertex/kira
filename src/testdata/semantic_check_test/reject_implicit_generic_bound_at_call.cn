@@ -1,0 +1,12 @@
+module check.implicit_generic_bound_at_call
+
+# `twice`'s `x + x` implies `x: add`. A call with a type that has no `add`
+# is reported at the call, naming the bound and the use.
+
+type w = { n: int32 }
+
+def twice(x): x + x
+
+def main() -> int32:
+    let v = twice(w { n: 1 })
+    return v.n

@@ -115,7 +115,7 @@ A generic body is checked **once**, against the facts its signature declares —
    - indexing and iteration — `index`, `into_iterator`/`iterator`;
    - a call to another generic — the callee's bounds must follow from the caller's facts (entailment, not instantiation).
 3. **Call sites.** When a call solves `T := X`, every bound on `T` is checked against `X` there, and a failure names the bound and where it was declared. No instance of a function whose bounds do not hold is ever made.
-4. **Category bounds** are builtin concepts — `integer`, `signed_integer`, `unsigned_integer`, `float`, `numeric` (`std.traits`, prelude-visible) — satisfied by exactly the builtin scalar types their names say. They are what a literal or a numeric cast on `T` needs, and each implies the operator traits its members implement.
+4. **Category bounds** are builtin concepts — `integer`, `signed_integer`, `unsigned_integer`, `float`, `numeric`, and `numeric_convertible` (the `numeric` types and `bool`) (`std.traits`, prelude-visible) — satisfied by exactly the builtin scalar types their names say. They are what a literal or a numeric cast on `T` needs, and each implies the operator traits its members implement. A numeric conversion (`int64(x)`) needs only `numeric_convertible`.
 5. **`static if` narrows.** A condition that mentions a type parameter is checked for the facts it establishes, and its taken branch is checked under them:
    - `T.name() == "int8"`, `is_same[T, int8]()` (directly or through a `let` alias of `T.name()`) — equality; each disjunct of an `or` narrows its own branch;
    - `is_integer[T]()` and the other category predicates — the matching category bound;

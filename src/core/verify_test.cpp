@@ -3765,6 +3765,43 @@ auto test_b_bounds() -> void {
     fs.push_back(std::move(f));
     ok(verify_all(w, std::move(fs)), "a template checked per instance");
   }
+  // An implicit generic whose uses all imply bounds (chapter 4) is a
+  // template like any other: its calls are checked against the bounds it
+  // was given, and a call to it against them too. Only its ownership is
+  // checked per instance, which the verifier does not read.
+  const auto implicit_call = [&](tid arg, std::vector<bound> caller_bounds) {
+    const auto sig = t.fn_of({}, w.unit);
+    auto fs = std::vector<ptr<function>>{};
+    auto tmpl = make_fn("need", {}, w.unit, blk(w.unit));
+    tmpl->decl = &w.generic_decl;
+    tmpl->generic_params = {T};
+    tmpl->bounds = eq_t;
+    tmpl->ownership_per_instance = true;
+    auto c = fn_callee(&w.generic_decl, sig, "need");
+    const auto from_template = arg == U;
+    if (!from_template) {
+      auto inst = make_fn("need_x", {}, w.unit, blk(w.unit));
+      inst->decl = &w.instance_decl;
+      inst->instance_of = tmpl.get();
+      fs.push_back(std::move(inst));
+      c = fn_callee(&w.instance_decl, sig, "need_x");
+      c.instance_of = &w.generic_decl;
+    }
+    c.generic_args = {arg};
+    auto f = make_fn("caller", {}, w.unit, blk(w.unit, S(ex(call_of(w.unit, std::move(c), {})))));
+    if (from_template) {
+      f->generic_params = {U};
+      f->bounds = std::move(caller_bounds);
+      f->ownership_per_instance = true;
+    }
+    fs.push_back(std::move(tmpl));
+    fs.push_back(std::move(f));
+    return verify_all(w, std::move(fs));
+  };
+  ok(implicit_call(U, {trait_bound(U, eq)}), "an implicit generic's call within its inferred bounds");
+  bad(implicit_call(U, {}), "B1", "an implicit generic's call beyond its inferred bounds");
+  ok(implicit_call(w.i32, {}), "a call to an implicit generic that meets its inferred bounds");
+  bad(implicit_call(w.boolean, {}), "B1", "a call to an implicit generic that does not");
 
   begin("B3");
   // `cell` holds a raw pointer, so it is neither `send` nor `share`.

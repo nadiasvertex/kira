@@ -1745,8 +1745,9 @@ auto test_template_copy_param_holds_no_mut_borrow() -> void {
              accepted.diagnostics);
 }
 
-// Chapter 4 checks an implicit generic per instance: its template builds,
-// but only its instances are reported (`function::checked_per_instance`).
+// An implicit generic's ownership is checked per instance: no `copy` bound
+// is inferred (chapter 4), so its template builds but only its instances are
+// reported (`function::ownership_per_instance`).
 auto test_implicit_generic_checked_per_instance() -> void {
   const auto accepted = analyze_test_data_file(
       "accept_implicit_generic_checked_per_instance.cn");

@@ -1060,9 +1060,15 @@ auto build_function(const emit_source &source,
       const auto settled = source.settle_type(leaf);
       // A leaf a later default answered (`x + 1` ties `x` to the literal,
       // which defaults to `int32`) no longer stands for the parameter, and
-      // the body's types read through it would be the default's.
+      // the body's types read through it would be the default's. A function
+      // checked against its bounds has its leaves bound to the parameters.
+      if (settled == param) {
+        builder.implicit_leaves_.params.insert_or_assign(leaf, param);
+        continue;
+      }
       if (source.types.entry(settled).kind != type_kind::type_var_kind) {
-        return fail("implicit generic: implicit parameter defaulted "
+        return fail("implicit generic (checked per instance): implicit "
+                    "parameter defaulted "
                     "(deferred to instances)",
                     std::format("`{}` was settled to `{}` by a default after "
                                 "its body was probed",
@@ -1072,12 +1078,16 @@ auto build_function(const emit_source &source,
       }
       builder.implicit_leaves_.params.insert_or_assign(settled, param);
     }
-    // An implicit generic has no bounds (chapter 4, "Limits of implicit
-    // generics"): a body that needs one is checked per instance only.
+    // A body with a use no bound describes is checked per instance only
+    // (chapter 4, "Uses that imply no bound"), and its template may need
+    // what only an instance has. One checked against its bounds builds like
+    // any template.
     auto built = builder.function_of(decl, std::move(name), std::move(module));
-    if (!built.has_value() && !builder.generic_params_.empty()) {
-      built.error().construct =
-          std::format("implicit generic: {}", built.error().construct);
+    if (!built.has_value() && !builder.generic_params_.empty() &&
+        found->per_instance) {
+      built.error().construct = std::format(
+          "implicit generic (checked per instance): {}",
+          built.error().construct);
     }
     return built;
   }

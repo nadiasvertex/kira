@@ -409,6 +409,11 @@ auto checker::demand_shape(type_id id) -> type_id {
            type_kind::type_var_kind;
   };
   if (head_open()) {
+    // In a probed body, a parameter whose shape is needed is used in a way
+    // no bound describes (a field, an index, a loop).
+    if (probing_decl_ != nullptr) {
+      probe_demands_.emplace_back(probing_decl_, settled);
+    }
     return demand_until(settled, [&]() -> bool { return !head_open(); });
   }
   return settled;
@@ -680,6 +685,8 @@ auto checker::require_explicit_deref(const ast::expr &operand, type_id raw)
                       [this, &operand](type_id now) -> void {
                         (void)require_explicit_deref(operand, now);
                       });
+    // A check on the operand, not a use of what it is.
+    pending_method_calls_.back().accounted = true;
   }
   return true;
 }

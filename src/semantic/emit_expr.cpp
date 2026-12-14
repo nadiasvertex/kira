@@ -2260,6 +2260,12 @@ auto body_builder::callee_of(const semantic::resolved_callee &resolved,
       auto leaves = semantic::detail::instance_subst{};
       for (const auto &[leaf, param] : implicit->second.open_params) {
         const auto settled = src_.settle_type(leaf);
+        // A callee checked against its bounds has its leaves bound to its
+        // parameters.
+        if (settled == param) {
+          leaves.params.insert_or_assign(leaf, param);
+          continue;
+        }
         if (src_.types.entry(settled).kind != type_kind::type_var_kind) {
           return fail("implicit parameter defaulted (deferred to instances)",
                       std::format("the callee `{}`'s `{}` was settled to "

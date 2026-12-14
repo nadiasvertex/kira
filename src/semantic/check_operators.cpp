@@ -80,6 +80,10 @@ auto checker::open_integer_literal(const ast::literal_expr &lit,
       "the type of this integer literal",
       source_location{.file_id = file_.file_id_, .span = lit.span});
   integer_literal_leaves_.insert(leaf);
+  // Combined with an implicit parameter (`x + 1`), the literal says the
+  // parameter is a number.
+  note_probe_use(leaf, "numeric", std::format("the literal `{}`", lit.value),
+                 lit.span);
   pending_leaf_values_.push_back(
       pending_leaf_literal_value{.literal = &lit,
                                  .leaf = leaf,
@@ -533,6 +537,14 @@ auto checker::defer_open_arithmetic(const ast::binary_expr &binary,
                           op_name, session_.types_.display(operand)),
               "not a numeric value");
       });
+  // In a probed body the operator implies its trait on the operand.
+  if (const auto trait = ast::overload_trait_of(binary.op);
+      probing_decl_ != nullptr && !trait.empty()) {
+    note_probe_use(open, trait,
+                   std::format("`{}`", ast::binary_op_name(binary.op)),
+                   binary.span);
+    pending_method_calls_.back().accounted = true;
+  }
   return open;
 }
 
@@ -753,6 +765,11 @@ auto checker::infer_comparison(const ast::binary_expr &binary, bool is_equality)
     solve_leaves(lhs, rhs);
     lhs = leaf_ctxt_.zonk(lhs);
     rhs = leaf_ctxt_.zonk(rhs);
+  }
+  if (session_.types_.entry(lhs).kind == type_kind::type_var_kind) {
+    note_probe_use(lhs, is_equality ? "eq" : "ord",
+                   std::format("`{}`", ast::binary_op_name(binary.op)),
+                   binary.span);
   }
   const auto bool_type = session_.types_.builtin("bool");
   // A `&int32` operand is an address, and comparing it compiles a compare
@@ -1219,6 +1236,24 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
                                            : k_unknown_type)
           : k_unknown_type;
   const auto stripped = strip_refs(operand);
+  if (probing_decl_ != nullptr &&
+      session_.types_.entry(leaf_ctxt_.zonk(stripped)).kind ==
+          type_kind::type_var_kind) {
+    // `~` is an integer's. A unary `-` would imply `neg`, but a template
+    // has no record of a unary operator through a bound yet (todo), so it
+    // is decided per instance, as is `not`, which no trait provides.
+    switch (unary.op) {
+    case ast::unary_op::bit_not:
+      note_probe_use(stripped, "integer", "`~`", unary.span);
+      break;
+    case ast::unary_op::neg:
+    case ast::unary_op::logical_not:
+      note_probe_unbounded(stripped);
+      break;
+    default:
+      break;
+    }
+  }
 
   switch (unary.op) {
   case ast::unary_op::neg:

@@ -42,22 +42,31 @@ The compiler infers a bound for each unannotated parameter from how the body use
 
 ```cinder
 def twice(x):
-    return x + x        # inferred: x : add[x, x]
+    return x + x        # inferred: x : add
 ```
 
 A use implies a bound when it names an operation a trait or category provides:
 
 - An operator implies the operator's trait (`+` implies `add`, `<` implies `ord`), and a literal combined with the parameter implies the matching category (`numeric`, `integer`).
-- A cast to a numeric type implies `numeric`, and interpolation implies `show`, or the format trait the specifier names.
-- Iteration implies `iter`, and indexing implies the index traits.
-- A method call implies the one trait in scope that declares a method of that name. If no trait or more than one does, the call implies nothing and the function is checked per instance (below).
+- A comparison implies `eq` or `ord`, and `~` implies `integer`.
+- A conversion to a numeric type (`int64(x)`) implies `numeric_convertible`, the category of the types such a conversion accepts: the `numeric` types and `bool`. A parameter that also has `numeric` or a narrower category keeps only that one. Interpolation without a format specifier implies `show`.
+- A method call implies the one trait in scope that declares a method of that name, when that trait has no type parameters and no type has an inherent method of that name (an `extend` method, or one the compiler provides, such as `len`). Otherwise the call implies nothing and the function is checked per instance (below). A type can answer the call with its own `extend` method, as a user iterator answers `next`, so a trait bound would reject a valid argument.
 - Calling another implicit generic implies that function's bounds on the argument. Bounds are part of a function's signature, so this follows from the callee's signature and does not read the callee's body. A recursive call implies nothing.
 
 A call whose argument lacks the operation is reported at the call, naming the bound and the use that implied it:
 
 ```
-`w` does not satisfy `add[w, w]`, which `twice` needs for `x + x` (line 2)
+error: `w` does not satisfy `add`, which `twice` needs for `+`
+  --> main.cn:11:13
+   11 |     let v = twice(w { n: 1 })
+      |             ^^^^^^^^^^^^^^^^^ `w` is passed here
+  note: `twice`'s parameter has no annotation, so its bounds come from how the body uses it
+    --> main.cn:8:15
+      8 | def twice(x): x + x
+        |               ^^^^^ this needs `add`
 ```
+
+A call through another implicit generic names the call that implied the bound: "`w` does not satisfy `add`, which `quad` needs for its call to `twice`".
 
 Three things stay as they were:
 
@@ -67,9 +76,9 @@ Three things stay as they were:
 
 #### Uses that imply no bound
 
-A use that no trait provides is not a bound. Reading a field of the parameter (`x.name`), calling a method no trait declares, and `static for` over a type parameter's fields or members are examples. A function with such a use is an implicit generic that is **checked once per concrete argument type**, when a call asks for it:
+A use that no trait provides is not a bound. Reading a field of the parameter (`x.name`), calling a method no trait declares or that some type has as an inherent method, and `static for` over a type parameter's fields or members are examples. Iteration and indexing (`for v in xs`, `xs[0]`), unary `-` and `not`, interpolation with a format specifier, and a call to an implicit generic that is itself checked per instance are in this group too. A function with such a use is an implicit generic that is **checked once per concrete argument type**, when a call asks for it:
 
-- An implicit generic of this kind that is never called is never checked. Annotate the parameter, or write an explicit `[T]` with a `where` bound, to have the body checked on its own.
+- An implicit generic of this kind that is never called is never checked. So is an implicit generic declared inside another function, whatever its uses. Annotate the parameter, or write an explicit `[T]` with a `where` bound, to have the body checked on its own.
 - A call with a type that lacks what the body uses is reported inside the instance for that type, with a note naming the call that requested it.
 
 The bounds it does imply are still checked at the call. A method with an unannotated parameter is an implicit generic in the same way.
@@ -129,4 +138,9 @@ let result = apply(double, 5)   # result = 10
 
 ## Implementation status
 
-Bounds of implicit generics (the section above) are planned and are not implemented yet. Today an implicit generic infers no bounds. It is checked once per concrete argument type, a call with a type that lacks an operation is reported inside the instance, and an implicit generic that is never called is never checked. The work is stage S10 of `spec/adapter-removal-plan.md`. Todo items 99, 100 and 101 are the gaps it closes.
+Bounds of implicit generics (the section above) are implemented (stage S10 of `spec/adapter-removal-plan.md`). The differences from the section are these:
+
+- Unary `-` and `not` imply no bound, because the compiler has no bound dispatch for a unary operator yet (todo 109). Iteration and indexing imply no bound either (todo 110). A function with one of these uses is checked per instance.
+- An implicit generic declared inside another function, or one first checked because a call asked for it, is checked per instance.
+- A body is checked against its inferred bounds after the probe that inferred them. If that check fails where the probe found no error, the function is checked per instance instead, so a program that was valid before stays valid. Some uses imply no bound yet and reach per-instance checking this way: the bitwise and shift operators, compound assignment (`+=`), an `as` cast, and calling a parameter as a function.
+- Instances of an implicit generic are still checked one by one, as before, and so is its ownership. No `copy` bound is inferred, so `def dup(x): (x, x)` stays valid for an `int64`.

@@ -56,9 +56,9 @@ using cinder::testing::expect;
 using cinder::testing::fail;
 
 /// Raise this as the emitter covers more of the corpus.
-constexpr auto k_built_floor = std::size_t{2826};
+constexpr auto k_built_floor = std::size_t{2881};
 /// How many built templates carry bounds, at least.
-constexpr auto k_bounded_template_floor = std::size_t{191};
+constexpr auto k_bounded_template_floor = std::size_t{209};
 
 /// The template gaps that are allowed, by the start of their construct,
 /// with the reason. Any other template gap fails the test
@@ -74,13 +74,13 @@ constexpr auto k_allowed_template_gaps = std::array{
         "(`T.fields()`) has no iterations until `T` is known; it is "
         "elaborated and ownership-checked per instance"},
     allowed_template_gap{
-        "implicit generic: ",
-        "an implicit generic has no bounds (specification chapter 4, "
-        "\"Limits of implicit generics\"), so a body that applies an "
-        "operation, a conversion or a literal to an unannotated parameter is "
-        "checked per instance only (one more: an empty list literal filled "
-        "with the parameter, todo item 101); S7 did not meet its done-when "
-        "for these"},
+        "implicit generic (checked per instance): ",
+        "an implicit generic whose body uses a parameter in a way no bound "
+        "describes (a field read, an index, a loop, a method no one trait "
+        "declares or an inherent method shares the name of) is checked per "
+        "instance (specification chapter 4, \"Uses "
+        "that imply no bound\"), so its template may need what only an "
+        "instance has"},
 };
 
 auto allowed_template_gap_reason(std::string_view construct)

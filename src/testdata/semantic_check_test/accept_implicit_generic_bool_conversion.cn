@@ -1,0 +1,20 @@
+module check.implicit_generic_bool_conversion
+
+# A numeric conversion accepts a `bool` as well as a number, so it implies
+# `numeric_convertible`, not `numeric`. `to_int` is a template with that
+# bound, and both calls satisfy it. `scaled` also adds its parameter to a
+# literal, which implies `numeric`, the narrower bound, and that is the one
+# it keeps. `either` compares (`eq`) and converts, and `numeric_convertible`
+# answers `eq` on its own.
+
+def to_int(b) -> int64: int64(b)
+def scaled(n) -> int64: int64(n) + int64(n + 1)
+def either(a, b) -> int64: int64(a) if a == b else int64(b)
+
+def main() -> int64:
+    let t = to_int(true)
+    let f = to_int(false)
+    let n = to_int(41)
+    let s = scaled(int8(3))
+    let e = either(true, false) + either(2, 2)
+    return t + f + n + s + e

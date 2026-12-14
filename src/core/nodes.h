@@ -770,11 +770,18 @@ struct function {
   /// An instance: the generic declaration it was made from, whether or not
   /// that template was built (`instance_of`).
   const ast::func_decl *template_decl = nullptr;
-  /// An implicit generic's template (`def dup(x): (x, x)`). Chapter 4 checks
-  /// an implicit generic once per argument type, never on its own, so the
-  /// ownership check reports on its instances and not on this body; the
-  /// body still gives the summary a call to the template reads.
+  /// An implicit generic's template whose body has a use no bound
+  /// describes (`def name(p): p.name`). Chapter 4 checks such a function
+  /// once per argument type, never on its own, so its template states no
+  /// bounds and the verifier's bound rules skip it. It implies
+  /// `ownership_per_instance`.
   bool checked_per_instance = false;
+  /// Any implicit generic's template (`def dup(x): (x, x)`). Chapter 4
+  /// infers no `copy` bound, so a parameter is copied or moved as each
+  /// argument type allows: the ownership check reports on the instances
+  /// and not on this body, which still gives the summary a call to the
+  /// template reads.
+  bool ownership_per_instance = false;
   /// The function runs only on the compile-time VM: a module-level `static
   /// def` (not a static method), the function made of a compile-time
   /// expression, or one emitted on demand for compile-time code. Only such a

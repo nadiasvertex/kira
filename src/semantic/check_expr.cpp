@@ -3130,8 +3130,14 @@ auto checker::check_interpolated_string(
       // (inside `flush_deferred`) pins leaves like this later; come back
       // then instead of reporting "unknown" against a type that is really
       // just not ready.
-      pending_interp_segments_.push_back(
-          pending_interp_segment{.seg = &seg, .leaf = value_type});
+      if (seg.has_spec) {
+        note_probe_unbounded(value_type);
+      } else {
+        note_probe_use(value_type, "show", "interpolation",
+                       seg.value->span);
+      }
+      pending_interp_segments_.push_back(pending_interp_segment{
+          .seg = &seg, .leaf = value_type, .probe = probing_decl_});
       continue;
     }
 

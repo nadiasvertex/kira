@@ -1,0 +1,25 @@
+module check.implicit_generic_per_instance
+
+# A field read implies no bound, so `name_of` is checked once per argument
+# type. Each type here has the field. `first_of` indexes its parameter, and
+# is checked the same way. `never_called` reads a field too, so its body is
+# only checked for a call that asks for it, and there is none.
+
+type cat = { name: int32 }
+
+type dog = { name: int64, age: int32 }
+
+def name_of(p): p.name
+
+def first_of(xs): xs[0]
+
+def never_called(p):
+    let label: int32 = "not a number"
+    return p.name
+
+def main() -> int64:
+    let a = name_of(cat { name: 1 })
+    let b = name_of(dog { name: 2, age: 3 })
+    let v = [4, 5]
+    let c = first_of(&v)
+    return int64(a) + b + int64(c)
