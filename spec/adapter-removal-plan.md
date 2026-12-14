@@ -131,6 +131,7 @@ stage updates implementation chapter 70, and chapters 62, 63 and 65 where it cha
 | S7 | Templates build | S3b (S4 to S6 reduce its gaps) |
 | S8 | Verifier bounds and exhaustiveness | S7 |
 | S9 | Cleanup and documentation | all |
+| S10 | Inferred bounds for implicit generics | S7, S8 |
 
 S4 and S6 are independent of each other. S2 and S3a can run in parallel, but both touch the
 ownership check, so doing them one after the other avoids merge work.
@@ -907,6 +908,67 @@ S9 removes what is left of the old names and records the results.
   - **Not met.** Nothing in S9. From S7, 11 implicit generic templates still do not build
     (todo items 99 to 101).
 
+### S10. Inferred bounds for implicit generics
+
+S10 makes an implicit generic's template a checked template with bounds, so the 11
+implicit-generic templates that S7 left open build and the verifier checks their calls. It
+implements the rule drafted in chapter 4, "Bounds of implicit generics". Status: planned.
+
+- **Rule.** An unannotated parameter gets a bound from each use in the body that names a trait
+  or category operation: operators, literals, numeric casts, interpolation, iteration,
+  indexing, a method call that exactly one trait in scope declares, and a call to another
+  implicit generic (that function's bounds on the argument). A use that implies no bound (a
+  field read, a method no trait declares, `static for` over `T`'s members) leaves the
+  function checked per instance, and only that class keeps `checked_per_instance`. A call is
+  checked against the inferred bounds at the call site, so a missing operation is reported
+  there with the use that implied it.
+- **Scope.**
+  - The probe that checks an implicit generic once for its template records each bounded use
+    as the checker already does for an explicit `where` bound (`bound_method_call`, category
+    bounds), and collects them into the function's bound list. The list is part of the
+    implicit signature, so a caller reads it without the callee's body.
+  - A call to an implicit generic is checked against its list in the same pass that checks
+    an explicit bound (`check_bounds.cpp`). The diagnostic names the use that implied the
+    bound. The note that points into the instance stays for the per-instance class.
+  - A literal combined with an unannotated parameter keeps the parameter's leaf open and is
+    typed by it under a category bound. This closes todo 100. The default to `int32` applies
+    only when no bound fixes the leaf.
+  - An empty list literal in a template records its `from_array` conversion with the
+    element leaf left open, and an element type that no use fixes is reported at the
+    declaration. This closes todo 101.
+  - Recursion and mutual recursion contribute no bounds from the recursive call, so the list
+    needs no fixpoint. A body that needs more is reported at a call to the recursive function.
+  - The emitter builds the template with the bound list in `function::bounds`. The verifier's
+    B1 to B3 check the template's calls and the calls to it. `checked_per_instance` is set
+    only for a function with a use that implies no bound.
+  - Instances are unchanged: each is still checked again with the argument types, as today.
+- **Done when.** The corpus programs 096, 097, 118, 121, 122 and 128 build as templates
+  under `CINDER_CORE_VERIFY=1`, and `k_allowed_template_gaps` lists no implicit generic whose
+  uses all imply bounds. `core_corpus_test` builds every template except the `static for`
+  class and the per-instance class, which are listed by cause. The full suite passes. Neither
+  golden changes unless the difference is a diagnostic that moves from the instance to the
+  call, which is reviewed.
+- **Tests.** Each new test is first seen to fail with its fix disabled. Semantic-check
+  fixtures cover: each use that implies a bound; a call with a type that lacks the operation,
+  checked at the call with the use named; an implicit generic that is never called and is now
+  checked; a use that implies no bound and stays per instance; a call through another
+  implicit generic; recursion. Verifier tests cover B1 on a call to an implicit generic. A
+  codegen corpus program with `# expect:` runs an implicit generic at two types.
+- **Risks.**
+  - A body the old per-instance check accepted can be rejected, where the checker reads a
+    use as a bound the argument cannot meet but the instance never reached it (for example a
+    branch that is dead at that type). The standard library and the corpus are the check, and
+    a rejected program gets a `where` bound or an annotation.
+  - Diagnostics move from the instance to the call. The inference diagnostics golden may
+    change for those programs. Each change is reviewed.
+  - A method call that more than one trait declares implies nothing, so the function falls
+    back to per-instance checking. That keeps valid programs working and is stated in the
+    chapter.
+- **Models.** Opus/high: implementation and review. Sonnet: chapter 4, chapter 63 and chapter
+  70 text.
+- **Closes.** Todo items 99, 100 and 101, and the S7 results line "11 implicit generic
+  templates do not build".
+
 ## Debts by stage
 
 Every Remaining-table row from phase 12 is either closed by a stage or kept out of the phase.
@@ -918,7 +980,7 @@ Every Remaining-table row from phase 12 is either closed by a stage or kept out 
 | The task type of an `async def` | S6 (done) |
 | The `std.fmt` helpers interpolation calls | S6 (done) |
 | Conversions `compatible` accepts (item 38, `T` as `&T`, `&mut T` as `&T`, `string` as `str`) | S4 (done) |
-| About 100 templates do not build | S7 (done except 11 implicit generics) |
+| About 100 templates do not build | S7 (done except 11 implicit generics), S10 (planned) |
 | The verifier does not check bounds or exhaustiveness | S8 (done) |
 | The drop schedule is keyed by AST origins | S2 (done) |
 | `+=` on a `string`; compound assignment to an operator-impl type has no record | S5 (done) |
