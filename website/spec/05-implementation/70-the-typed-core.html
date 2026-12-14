@@ -92,7 +92,10 @@ tables keyed by AST node (see <a
 href="63-type-checking-and-inference.html">Type Checking and
 Inference</a>), which are its private working state. The core puts them
 in one tree (<code>src/core/nodes.h</code>), and no stage after the
-checker reads the tables or the AST:</p>
+checker reads the tables. Later stages use AST declarations as
+identities, and read only a few declared facts from them, such as a
+function’s name, whether it is <code>async</code> or a generator, and a
+trait’s parameter count. In the core:</p>
 <ul>
 <li>Every expression has a settled type.</li>
 <li>A place is a root (a local, a <code>static</code>, or a temporary)
@@ -491,13 +494,15 @@ the ownership type classes (<code>semantic::type_classes</code>:
 borrow-bearing, own-borrow-bearing and mutable-bearing types, the count
 of types classified, pointee types, owned components, and the
 <code>copy</code> type parameters and sums behind <code>is_copy</code>);
-the reified static globals and the module that owns each; and the
-<code>std.fmt</code> type ids. The structs they are made of are in
-<code>src/semantic/checker_facts.h</code>. The tables are owned by the
-<code>semantic::checker_output</code> that <code>checker::finish</code>
-returns, which <code>core::checked_program</code> holds. A
-<code>program_facts</code> is a view of them, so it is cheap to copy and
-lives no longer than they do.</p>
+the reified static globals and the module that owns each; the
+<code>std.fmt</code> type ids; and the <code>bound_table</code> the
+verifier’s bound rules read (<code>bounds</code>). The structs they are
+made of are in <code>src/semantic/checker_facts.h</code>. The tables are
+owned by the <code>semantic::checker_output</code> that
+<code>checker::finish</code> returns, which
+<code>core::checked_program</code> holds. A <code>program_facts</code>
+is a view of them, so it is cheap to copy and lives no longer than they
+do.</p>
 <p>The checker’s other records are its working state, held in its
 session tables until it is destroyed, and only the checker and its
 emitter read them; their types are in

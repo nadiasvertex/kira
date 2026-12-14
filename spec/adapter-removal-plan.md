@@ -898,6 +898,12 @@ S9 removes what is left of the old names and records the results.
     Remaining row the stage that closed it, and has "Phase 13 results". Todo items 38 and 81
     were already resolved by S4; item 62 now says the emitter, not the adapter, refuses
     `await yield` outside a task.
+  - **Review fixes.** Todo item 106 and corpus 250 still named the adapter; chapter 66 said
+    lowering reads the checker's results, and now says the program facts. Chapter 70 says
+    that later stages use AST declarations as identities and read a few declared facts from
+    them, and lists the bound table among the facts. The Phase 13 results in
+    `unified-checker-plan.md` say that S2 also changed the core golden, and give the
+    function counts (2832 of 2851).
   - **Not met.** Nothing in S9. From S7, 11 implicit generic templates still do not build
     (todo items 99 to 101).
 

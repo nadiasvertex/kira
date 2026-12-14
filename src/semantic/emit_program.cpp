@@ -440,14 +440,14 @@ public:
       construct += " (deferred to instances)";
     }
     result_.gaps.push_back(emission_gap{.module = plan.name,
-                               .function = function,
-                               .file_id = plan.file_id,
-                               .span = why.span,
-                               .construct = std::move(construct),
-                               .detail = why.detail,
-                               .feature = why.feature,
-                               .in_template = in_template,
-                               .item = item});
+                                        .function = function,
+                                        .file_id = plan.file_id,
+                                        .span = why.span,
+                                        .construct = std::move(construct),
+                                        .detail = why.detail,
+                                        .feature = why.feature,
+                                        .in_template = in_template,
+                                        .item = item});
   }
 
   auto build_module(const module_plan &plan) -> void {
@@ -497,7 +497,7 @@ public:
           src_, templates_, *planned.decl, planned.name,
           built->name, std::move(params),
           emit_options{.contract_checks = contract_checks_,
-                        .compile_time = compile_time_});
+                       .compile_time = compile_time_});
       if (!function.has_value()) {
         report(plan, planned.name, function.error(), in_template);
         continue;

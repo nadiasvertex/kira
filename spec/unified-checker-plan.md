@@ -580,10 +580,10 @@ Phase 13 is done (2026-12-09), with one part of S7 not met. The checker settles 
 
 ### What changed
 
-- **Output.** The core golden (`core_session.snapshot`) replaced the `checked_types` snapshot in S3b. Both goldens were unchanged by every stage except S7, whose core golden changes are the templates that newly build.
+- **Output.** The core golden (`core_session.snapshot`) replaced the `checked_types` snapshot in S3b. The inference diagnostics golden was unchanged throughout. The core golden changed in two stages: S2 printed the new core fields and renumbered keys, and S7 added the templates that newly build.
 - **Records.** The checker records the conversion at every value boundary (S4), one place record per place expression with its lending (S5), and the task type and `std.fmt` helper it decides (S6). The emitter decides nothing and fails closed on a missing record.
 - **Keys.** The ownership graph and the drop schedule use keys the core owns, so `src/hir` reads no AST node (S2).
-- **Templates.** 431 of 450 templates build, up from 333 of 439 when the phase began. The 19 that do not are 8 whose `static for` iterates over a type parameter, an allowed class, and 11 implicit generics whose bodies need a bound that chapter 4 does not infer (S7, todo items 99 to 101).
+- **Templates.** `core_corpus_test` builds 2832 of 2851 functions, up from 2601 of 2707 when the phase began, and 431 of 450 templates, up from 333 of 439. Every concrete function builds. The 19 that do not are 8 whose `static for` iterates over a type parameter, an allowed class, and 11 implicit generics whose bodies need a bound that chapter 4 does not infer (S7, todo items 99 to 101).
 - **Verifier.** Rules B1 to B3 check bounds and M1 checks exhaustiveness (S8). Two B1 violations are on the known list under todo item 106.
 - **Names.** S9 renamed what was left of the adapter: `core::emitted_program`, `core::emit_options`, `core::emission_gap`, `hir::lower_emitted_program`.
 

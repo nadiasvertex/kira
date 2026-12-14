@@ -75,9 +75,9 @@ have been expanded.</li>
 </ul>
 <p>Lowering (<code>src/hir/lower_core*.cpp</code>, from the typed core:
 <a href="70-the-typed-core.html">The Typed Core</a>) reads the core and
-the checker’s results and never infers. It fails closed: an unsupported
-or not fully typed construct is a reported error, never a skipped
-function or placeholder.</p>
+the program facts (<code>core::program_facts</code>) and never infers.
+It fails closed: an unsupported or not fully typed construct is a
+reported error, never a skipped function or placeholder.</p>
 <p>In a task body, a suspension point has to be a statement. Lowering
 hoists each <code>await</code> in a statement into statements ahead of
 it. A loop whose condition awaits becomes <code>while true:</code> with

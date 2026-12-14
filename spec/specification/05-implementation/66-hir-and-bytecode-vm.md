@@ -15,7 +15,7 @@ HIR (`src/hir/nodes.h`) is a typed tree. Every node carries a concrete type from
 - drops are explicit calls at scope exits, with drop flags where a value is moved on only some paths;
 - `try_from` proofs and `static for` unrolling have been expanded.
 
-Lowering (`src/hir/lower_core*.cpp`, from the typed core: [The Typed Core](70-the-typed-core.md)) reads the core and the checker's results and never infers. It fails closed: an unsupported or not fully typed construct is a reported error, never a skipped function or placeholder.
+Lowering (`src/hir/lower_core*.cpp`, from the typed core: [The Typed Core](70-the-typed-core.md)) reads the core and the program facts (`core::program_facts`) and never infers. It fails closed: an unsupported or not fully typed construct is a reported error, never a skipped function or placeholder.
 
 In a task body, a suspension point has to be a statement. Lowering hoists each `await` in a statement into statements ahead of it. A loop whose condition awaits becomes `while true:` with the hoisted statements and an `if not cond: break` at its top. An `if` or `match` whose value is used and whose branches can suspend (an `await`, `?`, a `crew` exit, `par`, `race`) becomes a statement that assigns each branch's last expression to a hidden `<branch value>` local; that `hir_let` has no initializer and carries its type in `declared_type`. An `async:` block or `on(ctx):` body is lowered to a synthesized task function whose parameters are the outer locals it reads.
 
