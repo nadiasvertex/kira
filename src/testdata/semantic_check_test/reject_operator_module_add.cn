@@ -1,0 +1,29 @@
+module check.operator_module_add
+
+# `+` and `==` call the standard `add` and `eq`. The module's own traits of
+# those names have methods of the same shape, and still do not give `money`
+# the operators.
+
+trait add:
+    def add(self, other: self) -> self
+
+trait eq:
+    def eq(self, other: self) -> bool
+
+type money = { cents: int64 }
+
+impl add for money:
+    def add(self, other: money) -> money:
+        return money { cents: self.cents - other.cents }
+
+impl eq for money:
+    def eq(self, other: money) -> bool:
+        return false
+
+def main() -> int64:
+    let a = money { cents: 5 }
+    let b = money { cents: 2 }
+    let c = a + b
+    if money { cents: 1 } == money { cents: 1 }:
+        return 1
+    return c.cents

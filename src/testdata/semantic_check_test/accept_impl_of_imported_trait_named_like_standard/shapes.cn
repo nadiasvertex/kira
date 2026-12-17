@@ -1,0 +1,6 @@
+module shapes
+
+# A trait named like the standard `show`. A module that imports it and
+# writes `impl show for ...` implements this trait, not the standard one.
+pub trait show:
+    def render(self) -> int64

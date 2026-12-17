@@ -30,6 +30,8 @@ let c = a + b    # vec2 { x: 4.0, y: 6.0 }
 
 An operator passes its operands as the method's parameters. The left operand is the receiver, a `self` borrow, so `a` stays usable after `a + b`. The right operand is the `other` parameter, which takes its argument by value, so a `b` that is not `copy` (any struct, under [Ownership and Borrowing](14-ownership-and-borrowing.md)) is moved and cannot be used after `a + b`.
 
+The trait an operator calls is the one `std.traits` declares, and so is the trait `==` and `<` call (`eq`, `ord`) and the one interpolation formats through (`show`, and `debug`, `hex`, `octal`, `binary` for the format specifiers). A module can declare its own trait named `add` or `show`. That trait is an ordinary trait under its own name, and implementing it does not give a type the operator or the formatting. Inside such a module, `impl add for money` implements the module's trait, so to overload `+` there, rename the module's trait. Using the operator on a type that has only the module's trait is an error that names both traits.
+
 A compound assignment `a += b` is `a = a + b` ([Bindings](../01-core/03-bindings.md#compound-assignment)), so it works on any type that implements the operator's trait: it calls the method and assigns the result to `a`. The method's `output` must be the target's own type. On a type parameter the trait must be among its bounds, as for `+`. A type with no impl is an error that names the trait.
 
 ## Equality on tuples, arrays, `option` and `result`

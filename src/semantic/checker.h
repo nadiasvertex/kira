@@ -1637,6 +1637,14 @@ private:
   auto add_bound_facts(type_id subject, const ast::type_expr &bound,
                        const resolve_ctx &ctx) -> void;
 
+  /// Records what the concept `concept_decl[args]` says about `subject`:
+  /// a category's domain, and the trait bounds in the concept's body.
+  auto add_concept_facts(type_id subject, const ast::concept_decl &concept_decl,
+                         const std::vector<type_id> &args) -> void;
+
+  /// Records what an already resolved `bound` says about its subject.
+  auto add_core_bound_facts(const core::bound &bound) -> void;
+
   auto names_trait_or_concept(const ast::type_expr &bound) -> bool;
 
   auto record_declared_facts(
@@ -1650,6 +1658,10 @@ private:
                         const resolve_ctx &ctx) -> std::vector<core::bound>;
   auto core_bound_term(type_id subject, const ast::named_type &named,
                        const resolve_ctx &ctx) -> std::optional<core::bound>;
+  /// The term for a trait or a concept already resolved to its declaration.
+  auto core_bound_of(type_id subject, const ast::trait_decl *trait,
+                     const ast::concept_decl *concept_decl,
+                     std::vector<type_id> args) -> std::optional<core::bound>;
 
   /// The bounds each declaration states about its type parameters, by its
   /// parameter list (`record_declared_facts`); see `emit_source`.
@@ -3025,7 +3037,11 @@ private:
   struct probe_use {
     const ast::func_decl *probe = nullptr;
     type_id subject = k_unknown_type;
-    std::string name;
+    /// What the use implies: a trait, or a concept. The declaration, not
+    /// its name, so a module's own trait named like a standard one is never
+    /// taken for it.
+    const ast::trait_decl *trait = nullptr;
+    const ast::concept_decl *concept_decl = nullptr;
     /// How the use reads in a message: "`+`", "the literal `1`".
     std::string use;
     source_span span;
@@ -3033,9 +3049,12 @@ private:
   };
   std::vector<probe_use> probe_uses_;
 
-  /// Notes a use that implies `name` on `subject`, when a body is being
-  /// probed and `subject` is still open.
-  auto note_probe_use(type_id subject, std::string_view name,
+  /// Notes a use that implies `trait` (or `concept_decl`) on `subject`, when
+  /// a body is being probed and `subject` is still open. A null declaration
+  /// (the session has no standard library) implies no bound.
+  auto note_probe_use(type_id subject, const ast::trait_decl *trait,
+                      std::string use, source_span span) -> void;
+  auto note_probe_use(type_id subject, const ast::concept_decl *concept_decl,
                       std::string use, source_span span) -> void;
 
   /// Types a probed body used in a way no bound describes while still
@@ -3086,14 +3105,6 @@ private:
   std::unordered_map<const ast::func_decl *, implicit_recheck>
       implicit_recheck_contexts_;
   std::vector<const ast::func_decl *> pending_implicit_rechecks_;
-  /// The synthetic bound terms (`add`, `numeric`) each inferred bound is
-  /// checked through: `bound_holds` and `add_bound_facts` read a type
-  /// expression. A deque: the facts hold pointers to them.
-  std::deque<ast::named_type> implicit_bound_exprs_;
-  std::unordered_map<const ast::func_decl *,
-                     std::vector<std::pair<type_id, const ast::named_type *>>>
-      implicit_bound_terms_;
-
   /// Checks each classified implicit generic with bounds as a template.
   auto run_implicit_rechecks() -> void;
 
@@ -3788,6 +3799,20 @@ private:
   auto find_prelude_concept(std::string_view name)
       -> std::optional<concept_decl_ref>;
 
+  /// The trait `std.traits` declares as `name`: the one an operator, a
+  /// comparison or an interpolation means, whatever a module of the same
+  /// name declares. In a session without the standard library, the trait
+  /// `name` finds in scope stands in for it.
+  auto standard_trait(std::string_view name) -> const ast::trait_decl *;
+
+  /// The concept `std.traits` declares as `name` (`numeric`), with the same
+  /// fallback as `standard_trait`.
+  auto standard_concept(std::string_view name) -> const ast::concept_decl *;
+
+  /// A lookup filter that keeps a method of `trait`'s impl, or an inherent
+  /// or derived method, and drops a method of another trait's impl.
+  static auto method_of_trait(const ast::trait_decl *trait) -> method_filter;
+
   auto find_prelude_type(std::string_view name)
       -> std::optional<std::pair<const ast::type_decl *, std::string>>;
 
@@ -3808,11 +3833,12 @@ private:
       -> std::optional<std::pair<func_decl_ref, const module_members *>>;
 
   auto resolve_trait_decl_from(const std::string &trait_name,
-                               const module_members *home)
+                               const module_members *home,
+                               std::optional<file_id_type> file = std::nullopt)
       -> const ast::trait_decl *;
 
   auto impl_expected_ctor_arity(const ast::impl_decl &impl,
-                                const module_members *home)
+                                const module_members *home, file_id_type file)
       -> std::optional<size_t>;
 
   auto resolve_impl_trait_key(const impl_ref &impl, std::string_view trait_name)
@@ -3904,6 +3930,18 @@ private:
 
   auto type_has_trait(const type_entry &instance, std::string_view trait_name)
       -> bool;
+
+  /// Whether `instance` implements `trait` itself, by a `deriving` clause or
+  /// an `impl` whose trait is that declaration. A same-named trait of another
+  /// module does not count.
+  auto type_has_trait(const type_entry &instance, const ast::trait_decl &trait)
+      -> bool;
+
+  /// A trait named `name` that `instance` implements and that is not the
+  /// standard one, or null: what a message names when a type has a module's
+  /// own `show` where interpolation needs the standard `show`.
+  auto same_name_impl_trait(const type_entry &instance, std::string_view name)
+      -> const ast::trait_decl *;
 
   auto trait_args_of_impl_for(type_id concrete, std::string_view trait_name)
       -> std::optional<std::vector<type_id>>;
@@ -4974,6 +5012,12 @@ private:
                               std::string_view trait_name,
                               std::string_view op_name)
       -> std::optional<type_fact>;
+
+  /// A note for a use that needs a standard trait (`show`) where the type
+  /// has only a module's own trait of that name: names the trait it has and
+  /// says that `use` ("interpolation", "`+`") needs the standard one.
+  auto same_name_trait_note(const ast::trait_decl &trait, std::string_view use)
+      -> std::string;
 
   auto bound_assoc_type(const type_fact &fact, type_id subject,
                         std::string_view name) -> type_id;

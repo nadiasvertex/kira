@@ -53,6 +53,8 @@ A use implies a bound when it names an operation a trait or category provides:
 - A method call implies the one trait in scope that declares a method of that name, when that trait has no type parameters and no type has an inherent method of that name (an `extend` method, or one the compiler provides, such as `len`). Otherwise the call implies nothing and the function is checked per instance (below). A type can answer the call with its own `extend` method, as a user iterator answers `next`, so a trait bound would reject a valid argument.
 - Calling another implicit generic implies that function's bounds on the argument. Bounds are part of a function's signature, so this follows from the callee's signature and does not read the callee's body. A recursive call implies nothing.
 
+The traits and categories an operator, a comparison, a literal, a conversion and an interpolation imply are the ones `std.traits` declares. A module's own trait named like one of them (`trait show`, `trait add`) does not take its place: in such a module, `def label(v): "v={v}"` is still bounded by the standard `show`, and a type that implements only the module's `show` does not satisfy it. A bound implied by a method call or by a callee's signature is the trait that the method or the signature names.
+
 A call whose argument lacks the operation is reported at the call, naming the bound and the use that implied it:
 
 ```

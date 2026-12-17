@@ -82,7 +82,8 @@ auto checker::open_integer_literal(const ast::literal_expr &lit,
   integer_literal_leaves_.insert(leaf);
   // Combined with an implicit parameter (`x + 1`), the literal says the
   // parameter is a number.
-  note_probe_use(leaf, "numeric", std::format("the literal `{}`", lit.value),
+  note_probe_use(leaf, standard_concept("numeric"),
+                 std::format("the literal `{}`", lit.value),
                  lit.span);
   pending_leaf_values_.push_back(
       pending_leaf_literal_value{.literal = &lit,
@@ -231,12 +232,16 @@ auto checker::require_operand_trait(const ast::binary_expr &binary,
                                     bool wire_dispatch) -> type_id {
   const auto target = strip_refs(operand);
   const auto entry = session_.types_.entry(target);
+  // The operator means the standard trait, not a module's own trait that
+  // shares its name.
+  const auto *trait = standard_trait(trait_name);
   if (entry.kind == type_kind::struct_kind ||
       entry.kind == type_kind::sum_kind ||
       entry.kind == type_kind::opaque_kind) {
-    if (type_has_trait(entry, trait_name)) {
+    if (trait != nullptr && type_has_trait(entry, *trait)) {
       if (wire_dispatch && binary.lhs != nullptr) {
-        if (const auto *method = find_method(entry, trait_name, target);
+        if (const auto *method = find_method(entry, trait_name, target,
+                                             method_of_trait(trait));
             method != nullptr && !method->decl->params.empty() &&
             param_name_of(method->decl->params.front()) == "self") {
           // An operator whose overload comes from an impl over a generic
@@ -258,14 +263,23 @@ auto checker::require_operand_trait(const ast::binary_expr &binary,
       }
       return k_unknown_type; // operator impl decides the result type
     }
-    error_with_help(binary.span,
-                    std::format("operator `{}` is not defined for type `{}`",
-                                op_name, entry.name),
+    auto diag = diagnostic(
+        diagnostic_level::error,
+        std::format("operator `{}` is not defined for type `{}`", op_name,
+                    entry.name),
+        file_.file_id_);
+    diag.with_label(binary.span,
                     std::format("`{}` does not implement the `{}` trait",
-                                entry.name, trait_name),
-                    std::format("Add `impl {} for {}` (or `deriving {}` where "
-                                "applicable) to support this operator.",
-                                trait_name, entry.name, trait_name));
+                                entry.name, trait_name));
+    if (const auto *other = same_name_impl_trait(entry, trait_name)) {
+      diag.with_note(
+          same_name_trait_note(*other, std::format("`{}`", op_name)));
+    }
+    diag.with_help(std::format("Add `impl {} for {}` (or `deriving {}` where "
+                               "applicable) to support this operator.",
+                               trait_name, entry.name, trait_name));
+    emit_diag(diag);
+    mark_error();
     return k_error_type;
   }
   if (is_structural_comparand(entry) &&
@@ -294,7 +308,9 @@ auto checker::require_operand_trait(const ast::binary_expr &binary,
     if (wire_dispatch && binary.lhs != nullptr) {
       // An extension method on the builtin type, or an impl on it
       // (`impl add for str`).
-      if (const auto *method = resolve_method(entry, target, trait_name).method;
+      if (const auto *method =
+              resolve_method(entry, target, trait_name, method_of_trait(trait))
+                  .method;
           method != nullptr && !method->decl->params.empty() &&
           param_name_of(method->decl->params.front()) == "self") {
         session_.operator_dispatches_[&binary] =
@@ -540,7 +556,7 @@ auto checker::defer_open_arithmetic(const ast::binary_expr &binary,
   // In a probed body the operator implies its trait on the operand.
   if (const auto trait = ast::overload_trait_of(binary.op);
       probing_decl_ != nullptr && !trait.empty()) {
-    note_probe_use(open, trait,
+    note_probe_use(open, standard_trait(trait),
                    std::format("`{}`", ast::binary_op_name(binary.op)),
                    binary.span);
     pending_method_calls_.back().accounted = true;
@@ -767,7 +783,7 @@ auto checker::infer_comparison(const ast::binary_expr &binary, bool is_equality)
     rhs = leaf_ctxt_.zonk(rhs);
   }
   if (session_.types_.entry(lhs).kind == type_kind::type_var_kind) {
-    note_probe_use(lhs, is_equality ? "eq" : "ord",
+    note_probe_use(lhs, standard_trait(is_equality ? "eq" : "ord"),
                    std::format("`{}`", ast::binary_op_name(binary.op)),
                    binary.span);
   }
@@ -873,9 +889,12 @@ auto checker::wire_ord_dispatch(const ast::binary_expr &binary, type_id lhs)
   if (entry.kind == type_kind::struct_kind ||
       entry.kind == type_kind::sum_kind ||
       entry.kind == type_kind::opaque_kind) {
-    method = find_method(entry, "cmp", target);
+    method = find_method(entry, "cmp", target,
+                         method_of_trait(standard_trait("ord")));
   } else if (entry.kind == type_kind::builtin_kind) {
-    method = resolve_method(entry, target, "cmp").method;
+    method =
+        resolve_method(entry, target, "cmp", method_of_trait(standard_trait("ord")))
+            .method;
   }
   if (!is_self_method(method)) {
     return;
@@ -1244,7 +1263,7 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
     // is decided per instance, as is `not`, which no trait provides.
     switch (unary.op) {
     case ast::unary_op::bit_not:
-      note_probe_use(stripped, "integer", "`~`", unary.span);
+      note_probe_use(stripped, standard_concept("integer"), "`~`", unary.span);
       break;
     case ast::unary_op::neg:
     case ast::unary_op::logical_not:

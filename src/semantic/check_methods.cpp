@@ -115,6 +115,33 @@ auto checker::find_prelude_trait(std::string_view name)
   return std::nullopt;
 }
 
+auto checker::standard_trait(std::string_view name)
+    -> const ast::trait_decl * {
+  if (const auto *traits_module = index_.find_module("std.traits")) {
+    const auto found = traits_module->traits.find(std::string(name));
+    return found == traits_module->traits.end() ? nullptr : found->second.decl;
+  }
+  const auto found = find_trait_decl_by_name(name);
+  return found.has_value() ? *found : nullptr;
+}
+
+auto checker::standard_concept(std::string_view name)
+    -> const ast::concept_decl * {
+  if (const auto *traits_module = index_.find_module("std.traits")) {
+    const auto found = traits_module->concepts.find(std::string(name));
+    return found == traits_module->concepts.end() ? nullptr
+                                                  : found->second.decl;
+  }
+  const auto found = find_concept_decl_by_name(name);
+  return found.has_value() ? found->decl : nullptr;
+}
+
+auto checker::method_of_trait(const ast::trait_decl *trait) -> method_filter {
+  return [trait](const method_entry &method) -> bool {
+    return method.trait_decl == nullptr || method.trait_decl == trait;
+  };
+}
+
 /// Finds a `concept` declaration named `name` in the auto-imported
 /// prelude — `std.traits`'s category concepts (`numeric`, `integer`, ...)
 /// are bounds a body needs as routinely as `ord`, so they are reachable the
@@ -223,10 +250,15 @@ auto checker::find_prelude_function(std::string_view name)
 }
 
 /// The declaration a trait name refers to from inside `home`: that module
-/// first, then anywhere else in the session. Null for an empty name or a
+/// first, then what `file` imports (when given), then the prelude, then
+/// anywhere else in the session. The imports and the prelude come before the
+/// rest so that an `impl show for p` in a module without its own `show`
+/// means the trait its file sees, as `check_impl_decl` reads it, even when
+/// another module declares one named `show`. Null for an empty name or a
 /// trait the session does not declare.
 auto checker::resolve_trait_decl_from(const std::string &trait_name,
-                                      const module_members *home)
+                                      const module_members *home,
+                                      std::optional<file_id_type> file)
     -> const ast::trait_decl * {
   if (trait_name.empty()) {
     return nullptr;
@@ -235,6 +267,40 @@ auto checker::resolve_trait_decl_from(const std::string &trait_name,
     if (const auto it = home->traits.find(trait_name);
         it != home->traits.end()) {
       return it->second.decl;
+    }
+  }
+  if (file.has_value()) {
+    const auto saved_file = file_.file_id_;
+    file_.file_id_ = *file;
+    const ast::trait_decl *imported = nullptr;
+    if (const auto *binding = find_import(trait_name)) {
+      if (const auto *source = import_source_module(*binding)) {
+        if (const auto it = source->traits.find(imported_member_name(*binding));
+            it != source->traits.end()) {
+          imported = it->second.decl;
+        }
+      }
+    }
+    if (imported == nullptr) {
+      for (const auto *source : wildcard_import_sources()) {
+        if (const auto it = source->traits.find(trait_name);
+            it != source->traits.end()) {
+          imported = it->second.decl;
+          break;
+        }
+      }
+    }
+    file_.file_id_ = saved_file;
+    if (imported != nullptr) {
+      return imported;
+    }
+  }
+  for (const auto module_name : k_prelude_reexport_modules) {
+    if (const auto *source = index_.find_module(module_name)) {
+      if (const auto it = source->traits.find(trait_name);
+          it != source->traits.end()) {
+        return it->second.decl;
+      }
     }
   }
   for (const auto &[module_name, other] : index_.modules) {
@@ -254,10 +320,11 @@ auto checker::resolve_trait_decl_from(const std::string &trait_name,
 /// the impl's own module, searched first; the trait may live anywhere in
 /// the session.
 auto checker::impl_expected_ctor_arity(const ast::impl_decl &impl,
-                                       const module_members *home)
+                                       const module_members *home,
+                                       file_id_type file)
     -> std::optional<size_t> {
   const auto *trait_decl =
-      resolve_trait_decl_from(trait_name_of_impl(impl), home);
+      resolve_trait_decl_from(trait_name_of_impl(impl), home, file);
   if (trait_decl == nullptr || trait_decl->type_params.empty()) {
     return std::nullopt;
   }
@@ -345,7 +412,8 @@ auto checker::resolve_impl_target(const impl_ref &impl) -> type_id {
                                .use_type_param_stack = false,
                                .quiet = true,
                                .expected_ctor_arity =
-                                   impl_expected_ctor_arity(*impl.decl, home)};
+                                   impl_expected_ctor_arity(*impl.decl, home,
+                                                            impl.file_id)};
   return resolve_type(*impl.decl->for_type, ctx);
 }
 
@@ -537,6 +605,8 @@ auto checker::register_impl_methods(
   // also recorded on the impl's own overridden methods below, so a
   // caller can identify a method by the trait it implements.
   const auto trait_name = trait_name_of_impl(*impl.decl);
+  const auto *trait_decl =
+      resolve_trait_decl_from(trait_name, &members, impl.file_id);
 
   for (const auto &item : impl.decl->items) {
     if (item == nullptr || item->has_error ||
@@ -551,36 +621,17 @@ auto checker::register_impl_methods(
         .from_trait = nullptr,
         .is_extension = false,
         .trait_name = trait_name,
+        .trait_decl = trait_decl,
         .file_id = impl.file_id,
         .block_type_params = &impl.decl->type_params,
         .impl_target_pattern = target,
     });
   }
 
-  if (trait_name.empty()) {
-    return;
-  }
-  const auto *trait_module = &members;
-  const ast::trait_decl *trait_decl = nullptr;
-  auto trait_file_id = file_id_type{0};
-  if (const auto it = members.traits.find(trait_name);
-      it != members.traits.end()) {
-    trait_decl = it->second.decl;
-    trait_file_id = it->second.file_id;
-  } else {
-    for (const auto &[other_name, other] : index_.modules) {
-      if (const auto other_it = other.traits.find(trait_name);
-          other_it != other.traits.end()) {
-        trait_decl = other_it->second.decl;
-        trait_file_id = other_it->second.file_id;
-        trait_module = &other;
-        break;
-      }
-    }
-  }
   if (trait_decl == nullptr) {
     return;
   }
+  const auto [trait_module, trait_file_id] = trait_home(*trait_decl);
   for (const auto &item : trait_decl->items) {
     if (item == nullptr || item->kind != ast::node_kind::func_decl) {
       continue;
@@ -600,6 +651,7 @@ auto checker::register_impl_methods(
           .owner = trait_module,
           .from_trait = trait_decl,
           .trait_name = trait_name,
+          .trait_decl = trait_decl,
           .file_id = trait_file_id,
       });
       continue;
@@ -743,6 +795,7 @@ auto checker::monomorphize_trait_default(const deferred_trait_default &deferred)
       .owner = trait_module,
       .from_trait = nullptr,
       .trait_name = trait_decl != nullptr ? trait_decl->name : std::string{},
+      .trait_decl = trait_decl,
       .file_id = trait_file_id,
       .fixed_type_params = std::move(bound_trait_params),
       .block_type_params = block_params,
@@ -1104,6 +1157,41 @@ auto checker::type_has_trait(const type_entry &instance,
   }
   return impl_trait_index_.contains(
       std::format("{}:{}", trait_name, type_key_of(instance)));
+}
+
+auto checker::type_has_trait(const type_entry &instance,
+                             const ast::trait_decl &trait) -> bool {
+  build_method_table();
+  // A `deriving` clause produces the standard trait of its name.
+  if (instance.decl != nullptr && standard_trait(trait.name) == &trait &&
+      std::ranges::contains(instance.decl->deriving, trait.name)) {
+    return true;
+  }
+  const auto found = impl_coherence_records_.find(
+      std::format("{}:{}", trait.name, type_key_of(instance)));
+  return found != impl_coherence_records_.end() &&
+         std::ranges::any_of(found->second,
+                             [&](const coherence_record &record) -> bool {
+                               return record.trait_decl == &trait;
+                             });
+}
+
+auto checker::same_name_impl_trait(const type_entry &instance,
+                                   std::string_view name)
+    -> const ast::trait_decl * {
+  build_method_table();
+  const auto *standard = standard_trait(name);
+  const auto found = impl_coherence_records_.find(
+      std::format("{}:{}", name, type_key_of(instance)));
+  if (found == impl_coherence_records_.end()) {
+    return nullptr;
+  }
+  for (const auto &record : found->second) {
+    if (record.trait_decl != nullptr && record.trait_decl != standard) {
+      return record.trait_decl;
+    }
+  }
+  return nullptr;
 }
 
 /// The concrete trait arguments the `impl` of `trait_name` for `concrete`

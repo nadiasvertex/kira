@@ -1,0 +1,16 @@
+# todo: 112
+# tier: both
+# currently-error: is missing method `same`
+# want: `deriving eq` implements the standard `eq` beside the module's own trait of that name, and main returns 42.
+module known_gaps.deriving_beside_module_trait_of_same_name
+
+trait eq:
+    def same(self, other: int64) -> bool
+
+type p = { n: int64 }
+    deriving eq
+
+def main() -> int32:
+    if p { n: 1 } == p { n: 1 }:
+        return 42
+    return 0

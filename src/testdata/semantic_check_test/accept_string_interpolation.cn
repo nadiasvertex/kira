@@ -1,18 +1,12 @@
 module sample
 
-trait show:
-    def show(self) -> str
-
-trait hex:
-    def hex(self) -> str
-
 type point = { x: int32, y: int32 }
 
 impl show for point:
-    def show(self) -> str: "point"
+    def show(self) -> string: "point".to_string()
 
 impl hex for point:
-    def hex(self) -> str: "abc"
+    def hex(self) -> string: "abc".to_string()
 
 def run(width: usize, xs: list[int32]) -> unit:
     let name = "Alice"

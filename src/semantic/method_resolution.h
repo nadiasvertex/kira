@@ -35,6 +35,10 @@ struct method_entry {
   /// general by-value-`self` convention to key off — see the consuming
   /// receiver of `core::callee` (`src/core/ownership.cpp`).
   std::string trait_name{};
+  /// The declaration of the trait named by `trait_name`, when the method
+  /// comes from a trait impl. Two modules can declare traits of one name, and
+  /// an operator or an interpolation needs the standard one's method.
+  const ast::trait_decl *trait_decl = nullptr;
   /// File the method was written in. Every per-call instance of this method
   /// is re-checked, and name resolution reads imports out of the file being
   /// checked — so an instance checked under the *caller's* file cannot see

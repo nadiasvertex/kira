@@ -1,0 +1,41 @@
+module codegen_stress.module_traits_named_like_standard_ones
+
+# Todo item 111. The module declares its own `show`, `add`, `eq` and `ord`.
+# An interpolation, an operator and a comparison still mean the standard
+# traits, so each implicit generic is bounded by the standard trait and
+# accepts builtin values, and `p`'s own `show` is reached by its own name.
+#
+# label(7) is "v=7" (3), label("x") is "v=x" (3), twice(5) is 10, the
+# comparisons give 100, and t.render() is 4: 3 + 3 + 10 + 100 + 4 = 120.
+# expect: 120
+
+trait show:
+    def render(self) -> int64
+
+trait add:
+    def plus(self, other: int64) -> int64
+
+trait eq:
+    def same_as(self, other: int64) -> bool
+
+trait ord:
+    def rank(self) -> int64
+
+type p = { n: int64 }
+
+impl show for p:
+    def render(self) -> int64: self.n
+
+def label(v) -> usize: "v={v}".len()
+def twice(x): x + x
+def same(a, b): a == b
+def less(a, b): a < b
+
+def main() -> int64:
+    let t = p { n: 4 }
+    let a = int64(label(7)) + int64(label("x"))
+    let b: int64 = twice(5)
+    var c: int64 = 0
+    if same(3, 3) and less(1.5, 2.5):
+        c = 100
+    return a + b + c + t.render()

@@ -2729,6 +2729,9 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
       dispatch.kind = builtin_kind_fallback;
       return true;
     }
+    // Formatting means the standard trait, not a module's own trait of the
+    // same name.
+    const auto *trait = standard_trait(trait_name);
     // A value whose type is the body's own parameter formats as its bounds
     // allow (phase 9): through the trait if `T` has it, or the builtin way
     // if every type `T` can be here is a builtin that formats so.
@@ -2737,7 +2740,7 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
       if (const auto fact = std::ranges::find_if(
               facts,
               [&](const type_fact &candidate) -> bool {
-                return candidate.trait->name == trait_name;
+                return trait != nullptr && candidate.trait == trait;
               });
           fact != facts.end()) {
         dispatch.kind = interp_dispatch::kind_t::trait_method;
@@ -2762,7 +2765,7 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
       }
       return false;
     }
-    if (!type_has_trait(value_entry, trait_name)) {
+    if (trait == nullptr || !type_has_trait(value_entry, *trait)) {
       return false;
     }
     dispatch.kind = interp_dispatch::kind_t::trait_method;
@@ -2772,7 +2775,8 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
     // derive that instantiation's method (`ensure_derived_instance_
     // impls`), and what lets `find_method` tell `wrap[int32]`'s impl
     // from `wrap[str]`'s.
-    if (const auto *method = find_method(value_entry, trait_name, value_type);
+    if (const auto *method = find_method(value_entry, trait_name, value_type,
+                                         method_of_trait(trait));
         method != nullptr) {
       dispatch.decl = method->decl;
       dispatch.owner_module = method->owner->module_name;
@@ -2818,7 +2822,8 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
           std::pair{"hex", "`x`/`X` (`hex`)"},
           std::pair{"octal", "`o` (`octal`)"},
           std::pair{"binary", "`b` (`binary`)"}}) {
-      if (type_has_trait(value_entry, trait_name)) {
+      if (const auto *trait = standard_trait(trait_name);
+          trait != nullptr && type_has_trait(value_entry, *trait)) {
         styles.emplace_back(label);
       }
     }
@@ -2886,19 +2891,29 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
   }
 
   if (!ok) {
-    error_with_help(
-        seg.value->span,
+    auto diag = diagnostic(
+        diagnostic_level::error,
         std::format("`{}` does not support {} formatting",
                     session_.types_.display(value_type),
                     type_char == '\0' ? "the requested"
                                       : std::string(1, type_char)),
-        std::format("`{}` does not implement a required trait",
-                    session_.types_.display(value_type)),
+        file_.file_id_);
+    diag.with_label(seg.value->span,
+                    std::format("`{}` does not implement a required trait",
+                                session_.types_.display(value_type)));
+    if (const auto *other = trait_hint.empty()
+                                ? nullptr
+                                : same_name_impl_trait(value_entry, trait_hint)) {
+      diag.with_note(same_name_trait_note(*other, "interpolation"));
+    }
+    diag.with_help(
         std::format("`{}` supports {} — implement `{} for {}` yourself "
                     "if you want this style to mean something specific",
                     session_.types_.display(value_type), describe_supported(),
                     trait_hint.empty() ? "show" : trait_hint,
                     session_.types_.display(value_type)));
+    emit_diag(diag);
+    mark_error();
     return;
   }
 
@@ -3133,7 +3148,7 @@ auto checker::check_interpolated_string(
       if (seg.has_spec) {
         note_probe_unbounded(value_type);
       } else {
-        note_probe_use(value_type, "show", "interpolation",
+        note_probe_use(value_type, standard_trait("show"), "interpolation",
                        seg.value->span);
       }
       pending_interp_segments_.push_back(pending_interp_segment{

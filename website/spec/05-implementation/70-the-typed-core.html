@@ -1220,12 +1220,20 @@ parameters that declares a called method when no inherent method has its
 name (<code>checker::has_inherent_method_named</code>), and the bounds
 of a callee for its arguments. A use no bound describes is noted too
 (<code>note_probe_unbounded</code>), as is a deferred decision on a leaf
-that none of these account for.
+that none of these account for. Each use carries the trait or concept
+declaration it implies, not its name: an operator, a comparison, a
+literal, a conversion and an interpolation imply the standard
+declaration from <code>std.traits</code>
+(<code>checker::standard_trait</code>,
+<code>checker::standard_concept</code>), so a module’s own trait named
+<code>show</code> or <code>add</code> never stands in for it, and a
+callee’s bound passes on its own declaration.
 <code>checker::infer_implicit_bounds</code>
 (<code>check_implicit_bounds.cpp</code>) turns the uses into
 <code>core::bound</code> terms in the implicit signature
-(<code>implicit_signature::bounds</code>, with the use behind each),
-dropping an operator trait a category already gives, and
+(<code>implicit_signature::bounds</code>, with the use behind each) from
+those declarations (<code>checker::core_bound_of</code>), dropping an
+operator trait a category already gives, and
 <code>numeric_convertible</code> beside a number category. A function
 with any unbounded use keeps <code>per_instance</code>. A bounded
 function has its leaves made rigid as its synthetic parameters, and its
@@ -1234,11 +1242,13 @@ module’s implicit generics exist
 (<code>checker::run_implicit_rechecks</code>, from
 <code>flush_deferred</code>), in the body context the probe captured. If
 that check fails where the probe found no error, the function falls back
-to per-instance checking. A call checks its concrete argument types
-against the bounds before naming the instance
-(<code>checker::check_implicit_call_bounds</code>); a caller’s own type
-parameters meet them through its declared facts and the
-<code>static if</code> facts the call was made under
+to per-instance checking. The re-check adds the bounds’ facts from the
+terms themselves (<code>checker::add_core_bound_facts</code>). A call
+checks its concrete argument types against the bounds before naming the
+instance (<code>checker::check_implicit_call_bounds</code>, through
+<code>checker::satisfies</code>); a caller’s own type parameters meet
+them through its declared facts and the <code>static if</code> facts the
+call was made under
 (<code>pending_open_param_call::scoped_facts</code>). The emitter
 appends the bounds to the template’s <code>function::bounds</code>.</li>
 <li><strong>Calls to and from implicit generics.</strong> A call in a

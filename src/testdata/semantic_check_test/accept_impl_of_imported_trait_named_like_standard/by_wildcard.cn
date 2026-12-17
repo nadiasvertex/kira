@@ -1,0 +1,12 @@
+module by_wildcard
+
+use shapes.*
+
+type q = { n: int64 }
+
+impl show for q:
+    def render(self) -> int64: self.n
+
+def get[T: show](x: T) -> int64: x.render()
+
+pub def run() -> int64: get(q { n: 5 })

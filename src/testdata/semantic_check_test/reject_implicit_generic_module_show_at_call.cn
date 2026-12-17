@@ -1,0 +1,18 @@
+module check.implicit_generic_module_show_at_call
+
+# `label`'s interpolation implies the standard `show`. `p` implements only
+# the module's own `show`, so the call is rejected, and the message says
+# which `show` `p` has.
+
+trait show:
+    def render(self) -> int64
+
+type p = { n: int64 }
+
+impl show for p:
+    def render(self) -> int64: self.n
+
+def label(v) -> usize: "v={v}".len()
+
+def main() -> int64:
+    return int64(label(p { n: 1 }))

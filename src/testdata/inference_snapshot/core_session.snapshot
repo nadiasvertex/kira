@@ -34394,6 +34394,81 @@ function std.iter.collect
               mode=move
               place root=local symbol=%0 name=it module= type=I
   parameters_scope=k6
+function std.iter.countdown::size_hint
+  declared_name=size_hint decl=set instance_of=null
+  generic_params=[]
+  return_type=usize body_type=usize yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &countdown origin=k1
+  body
+    block : usize origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        literal : usize origin=k4 continues=no
+          token=integer literal spelling=0
+  parameters_scope=k5
+function std.iter.filter_iter::size_hint
+  declared_name=size_hint decl=set instance_of=null
+  generic_params=[I, T]
+  return_type=usize body_type=usize yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &filter_iter[I, T] origin=k1
+  body
+    block : usize origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        literal : usize origin=k4 continues=no
+          token=integer literal spelling=0
+  parameters_scope=k5
+function std.iter.filter_map_iter::size_hint
+  declared_name=size_hint decl=set instance_of=null
+  generic_params=[I, T, U]
+  return_type=usize body_type=usize yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &filter_map_iter[I, T, U] origin=k1
+  body
+    block : usize origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        literal : usize origin=k4 continues=no
+          token=integer literal spelling=0
+  parameters_scope=k5
+function std.iter.flat_map_iter::size_hint
+  declared_name=size_hint decl=set instance_of=null
+  generic_params=[I, T, J, U]
+  return_type=usize body_type=usize yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &flat_map_iter[I, T, J, U] origin=k1
+  body
+    block : usize origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        literal : usize origin=k4 continues=no
+          token=integer literal spelling=0
+  parameters_scope=k5
+function std.iter.flatten_iter::size_hint
+  declared_name=size_hint decl=set instance_of=null
+  generic_params=[I, J, T]
+  return_type=usize body_type=usize yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &flatten_iter[I, J, T] origin=k1
+  body
+    block : usize origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        literal : usize origin=k4 continues=no
+          token=integer literal spelling=0
+  parameters_scope=k5
 function std.iter.into_iter
   declared_name=into_iter decl=set instance_of=null
   generic_params=[T]
@@ -35110,6 +35185,66 @@ function std.iter.list_iter_mut::size_hint
                 step deref name= index=0 type=list_iter_mut[T] in_bounds=no
                 step field name=at index=1 type=usize in_bounds=no
   parameters_scope=k7
+function std.iter.scan_iter::size_hint
+  declared_name=size_hint decl=set instance_of=null
+  generic_params=[I, T, S]
+  return_type=usize body_type=usize yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &scan_iter[I, T, S] origin=k1
+  body
+    block : usize origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        literal : usize origin=k4 continues=no
+          token=integer literal spelling=0
+  parameters_scope=k5
+function std.iter.skip_while_iter::size_hint
+  declared_name=size_hint decl=set instance_of=null
+  generic_params=[I, T]
+  return_type=usize body_type=usize yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &skip_while_iter[I, T] origin=k1
+  body
+    block : usize origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        literal : usize origin=k4 continues=no
+          token=integer literal spelling=0
+  parameters_scope=k5
+function std.iter.step_by_iter::size_hint
+  declared_name=size_hint decl=set instance_of=null
+  generic_params=[I, T]
+  return_type=usize body_type=usize yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &step_by_iter[I, T] origin=k1
+  body
+    block : usize origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        literal : usize origin=k4 continues=no
+          token=integer literal spelling=0
+  parameters_scope=k5
+function std.iter.take_while_iter::size_hint
+  declared_name=size_hint decl=set instance_of=null
+  generic_params=[I, T]
+  return_type=usize body_type=usize yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &take_while_iter[I, T] origin=k1
+  body
+    block : usize origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        literal : usize origin=k4 continues=no
+          token=integer literal spelling=0
+  parameters_scope=k5
 module std.limits file=yes
 module std.list file=yes
 function std.list.list::as_mut_ptr

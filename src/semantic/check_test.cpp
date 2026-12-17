@@ -893,6 +893,82 @@ auto test_reports_implicit_generic_bound_at_call() -> void {
                     "reported at the call, naming the bound and the use");
 }
 
+auto test_accepts_implicit_generic_standard_traits() -> void {
+  // The module's own `show`, `add`, `eq` and `ord` must not become the
+  // bounds: each function is a template over the standard trait, so the
+  // calls with builtin values check cleanly.
+  const auto classes =
+      classify_implicit_generics("accept_implicit_generic_standard_traits.cn",
+                                 "check.implicit_generic_standard_traits");
+  expect_clean(classes.analyzed,
+               "expected implicit generics in a module with its own `show`, "
+               "`add`, `eq` and `ord` to be bounded by the standard traits");
+  expect_no_per_instance(classes);
+  expect_implicit_bounds(classes, "label", {"show"});
+  expect_implicit_bounds(classes, "twice", {"add"});
+  expect_implicit_bounds(classes, "same", {"eq"});
+  expect_implicit_bounds(classes, "less", {"ord"});
+}
+
+auto test_reports_implicit_generic_module_show_at_call() -> void {
+  const auto analyzed = analyze_test_data_file(
+      "reject_implicit_generic_module_show_at_call.cn");
+  expect_diagnostic(analyzed,
+                    "`p` does not satisfy `show`, which `label` needs for "
+                    "interpolation",
+                    "expected a type with only the module's own `show` to "
+                    "fail the standard `show` bound at the call");
+  expect_diagnostic(analyzed,
+                    "this `show` is "
+                    "`check.implicit_generic_module_show_at_call.show`, a "
+                    "different trait with the same name",
+                    "expected the call's diagnostic to name the module's "
+                    "own `show`");
+}
+
+auto test_reports_interpolation_with_module_show() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_interpolation_module_show.cn");
+  expect_diagnostic(analyzed,
+                    "`p` does not support the requested formatting",
+                    "expected interpolating a type with only the module's "
+                    "own `show` to be rejected");
+  expect_diagnostic(analyzed,
+                    "this `show` is `check.interpolation_module_show.show`, "
+                    "a different trait with the same name: interpolation "
+                    "uses the standard `show`",
+                    "expected the interpolation diagnostic to name the "
+                    "module's own `show`");
+}
+
+auto test_reports_operator_with_module_trait() -> void {
+  const auto analyzed = analyze_test_data_file("reject_operator_module_add.cn");
+  expect_diagnostic(analyzed,
+                    "operator `+` is not defined for type `money`",
+                    "expected `+` on a type with only the module's own "
+                    "`add` to be rejected");
+  expect_diagnostic(analyzed,
+                    "operator `==` is not defined for type `money`",
+                    "expected `==` on a type with only the module's own "
+                    "`eq` to be rejected");
+  expect_diagnostic(analyzed,
+                    "this `add` is `check.operator_module_add.add`, a "
+                    "different trait with the same name",
+                    "expected the operator diagnostic to name the module's "
+                    "own `add`");
+}
+
+auto test_accepts_impl_of_imported_trait_named_like_standard() -> void {
+  // `use shapes.show` (and `use shapes.*`) bring in a trait named like the
+  // standard `show`. The file's `impl show for p` implements the imported
+  // trait, so `p` satisfies a `T: show` bound that names it.
+  const auto analyzed = analyze_test_data_directory(
+      "accept_impl_of_imported_trait_named_like_standard");
+  expect_clean(analyzed,
+               "expected an impl of an imported trait named `show` to "
+               "implement that trait, not the standard `show`");
+}
+
 auto test_reports_implicit_generic_bound_through_call() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_implicit_generic_bound_through_call.cn");
@@ -6590,6 +6666,11 @@ auto main() -> int {
       {"test_accepts_implicit_generic_bool_conversion", test_accepts_implicit_generic_bool_conversion},
       {"test_accepts_implicit_generic_inherent_method", test_accepts_implicit_generic_inherent_method},
       {"test_reports_implicit_generic_bound_at_call", test_reports_implicit_generic_bound_at_call},
+      {"test_accepts_implicit_generic_standard_traits", test_accepts_implicit_generic_standard_traits},
+      {"test_reports_implicit_generic_module_show_at_call", test_reports_implicit_generic_module_show_at_call},
+      {"test_reports_interpolation_with_module_show", test_reports_interpolation_with_module_show},
+      {"test_reports_operator_with_module_trait", test_reports_operator_with_module_trait},
+      {"test_accepts_impl_of_imported_trait_named_like_standard", test_accepts_impl_of_imported_trait_named_like_standard},
       {"test_reports_implicit_generic_bound_through_call", test_reports_implicit_generic_bound_through_call},
       {"test_reports_implicit_generic_uncalled_body", test_reports_implicit_generic_uncalled_body},
       {"test_accepts_implicit_generic_per_instance", test_accepts_implicit_generic_per_instance},

@@ -785,7 +785,7 @@ auto checker::defer_open_receiver_call(const ast::call_expr &call,
       !has_inherent_method_named(field.field_name)) {
     const auto traits = traits_declaring_method(field.field_name);
     if (traits.size() == 1 && traits.front()->type_params.empty()) {
-      note_probe_use(receiver, traits.front()->name,
+      note_probe_use(receiver, traits.front(),
                      std::format("the method `{}`", field.field_name),
                      call.span);
       pending_method_calls_.back().accounted = true;
@@ -1216,8 +1216,8 @@ auto checker::type_open_param_call(pending_open_param_call &item) -> void {
           probe_uses_.push_back(probe_use{
               .probe = item.probe,
               .subject = copy->second,
-              .name = bound.trait != nullptr ? bound.trait->name
-                                             : bound.concept_decl->name,
+              .trait = bound.trait,
+              .concept_decl = bound.concept_decl,
               .use = std::format("its call to `{}`", decl.name),
               .span = item.call->span,
               .file = item.file});

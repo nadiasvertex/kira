@@ -2605,7 +2605,8 @@ auto checker::record_impl_coherence(const impl_ref &impl) -> void {
 
   const auto trait_arg = resolve_impl_trait_argument(impl);
   const auto *trait_decl =
-      resolve_trait_decl_from(trait_name, index_.find_module(impl.module_name));
+      resolve_trait_decl_from(trait_name, index_.find_module(impl.module_name),
+                              impl.file_id);
   auto &recorded = impl_coherence_records_[bare_key];
   const auto found =
       std::ranges::find_if(recorded, [&](const coherence_record &seen) -> bool {

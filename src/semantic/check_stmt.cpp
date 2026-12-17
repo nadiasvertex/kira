@@ -319,14 +319,18 @@ auto checker::check_compound_dispatch(const ast::assign_stmt &stmt,
                            : target;
   const auto entry = session_.types_.entry(operand); // copy: may intern
   const method_entry *method = nullptr;
+  // The standard trait, not a module's own trait of the same name.
+  const auto *trait = standard_trait(trait_name);
   if (entry.kind == type_kind::struct_kind ||
       entry.kind == type_kind::sum_kind ||
       entry.kind == type_kind::opaque_kind) {
-    if (type_has_trait(entry, trait_name)) {
-      method = find_method(entry, trait_name, operand);
+    if (trait != nullptr && type_has_trait(entry, *trait)) {
+      method = find_method(entry, trait_name, operand, method_of_trait(trait));
     }
   } else if (entry.kind == type_kind::builtin_kind) {
-    method = resolve_method(entry, operand, trait_name).method;
+    method =
+        resolve_method(entry, operand, trait_name, method_of_trait(trait))
+            .method;
   }
   if (method == nullptr || method->decl->params.size() != 2 ||
       param_name_of(method->decl->params.front()) != "self") {

@@ -1,0 +1,12 @@
+# todo: 113
+# tier: both
+# currently-error: implicit conversion
+# want: `label(5)` returns the `string` "v=5", and main returns 3.
+module known_gaps.implicit_generic_returns_interpolated_string
+
+def label(v):
+    return "v={v}"
+
+def main() -> int32:
+    println(label(5))
+    return 3

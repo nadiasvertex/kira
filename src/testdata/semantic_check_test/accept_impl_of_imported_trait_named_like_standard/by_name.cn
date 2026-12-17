@@ -1,0 +1,12 @@
+module by_name
+
+use shapes.show
+
+type p = { n: int64 }
+
+impl show for p:
+    def render(self) -> int64: self.n
+
+def get[T: show](x: T) -> int64: x.render()
+
+pub def run() -> int64: get(p { n: 4 })

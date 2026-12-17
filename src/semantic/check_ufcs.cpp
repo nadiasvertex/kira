@@ -902,7 +902,7 @@ auto checker::check_conversion_call(const ast::call_expr &call,
   if (session_.types_.is_numeric(target) &&
       session_.types_.entry(leaf_ctxt_.zonk(found)).kind ==
           type_kind::type_var_kind) {
-    note_probe_use(found, "numeric_convertible",
+    note_probe_use(found, standard_concept("numeric_convertible"),
                    std::format("the conversion to `{}`", target_name),
                    call.span);
   }

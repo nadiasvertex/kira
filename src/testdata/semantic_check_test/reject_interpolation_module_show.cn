@@ -1,0 +1,17 @@
+module check.interpolation_module_show
+
+# Interpolation formats through the standard `show`. `p` implements only the
+# module's own `show`, so the segment is rejected rather than reaching
+# lowering without a method to call.
+
+trait show:
+    def render(self) -> int64
+
+type p = { n: int64 }
+
+impl show for p:
+    def render(self) -> int64: self.n
+
+def main() -> int64:
+    let s = "v={p { n: 1 }}"
+    return int64(s.len())

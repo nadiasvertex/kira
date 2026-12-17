@@ -130,6 +130,15 @@ the argument. Bounds are part of a function’s signature, so this follows
 from the callee’s signature and does not read the callee’s body. A
 recursive call implies nothing.</li>
 </ul>
+<p>The traits and categories an operator, a comparison, a literal, a
+conversion and an interpolation imply are the ones
+<code>std.traits</code> declares. A module’s own trait named like one of
+them (<code>trait show</code>, <code>trait add</code>) does not take its
+place: in such a module, <code>def label(v): "v={v}"</code> is still
+bounded by the standard <code>show</code>, and a type that implements
+only the module’s <code>show</code> does not satisfy it. A bound implied
+by a method call or by a callee’s signature is the trait that the method
+or the signature names.</p>
 <p>A call whose argument lacks the operation is reported at the call,
 naming the bound and the use that implied it:</p>
 <pre><code>error: `w` does not satisfy `add`, which `twice` needs for `+`

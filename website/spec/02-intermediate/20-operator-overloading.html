@@ -81,6 +81,18 @@ stays usable after <code>a + b</code>. The right operand is the
 <code>b</code> that is not <code>copy</code> (any struct, under <a
 href="14-ownership-and-borrowing.html">Ownership and Borrowing</a>) is
 moved and cannot be used after <code>a + b</code>.</p>
+<p>The trait an operator calls is the one <code>std.traits</code>
+declares, and so is the trait <code>==</code> and <code>&lt;</code> call
+(<code>eq</code>, <code>ord</code>) and the one interpolation formats
+through (<code>show</code>, and <code>debug</code>, <code>hex</code>,
+<code>octal</code>, <code>binary</code> for the format specifiers). A
+module can declare its own trait named <code>add</code> or
+<code>show</code>. That trait is an ordinary trait under its own name,
+and implementing it does not give a type the operator or the formatting.
+Inside such a module, <code>impl add for money</code> implements the
+module’s trait, so to overload <code>+</code> there, rename the module’s
+trait. Using the operator on a type that has only the module’s trait is
+an error that names both traits.</p>
 <p>A compound assignment <code>a += b</code> is <code>a = a + b</code>
 (<a
 href="../01-core/03-bindings.html#compound-assignment">Bindings</a>), so

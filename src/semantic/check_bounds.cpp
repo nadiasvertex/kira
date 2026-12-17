@@ -157,54 +157,80 @@ auto checker::add_bound_facts(type_id subject, const ast::type_expr &bound,
     if (!concept_ref.has_value() || concept_ref->decl == nullptr) {
       continue;
     }
-    const auto &concept_decl = *concept_ref->decl;
-    if (const auto members = concept_category(concept_decl)) {
-      // A category's members are builtin scalars, so a parameter bounded
-      // by one copies (ch. 14, Copy and move).
-      if (std::ranges::all_of(*members, [this](type_id member) -> bool {
-            return session_.types_.is_copy(member);
-          })) {
-        copy_type_params_.insert(subject);
-      }
-      const auto found = declared_domains_.find(subject);
-      declared_domains_[subject] =
-          found != declared_domains_.end()
-              ? intersect_domains(found->second, *members)
-              : *members;
+    add_concept_facts(subject, *concept_ref->decl,
+                      resolve_type_args(named.type_args, ctx));
+  }
+}
+
+auto checker::add_concept_facts(type_id subject,
+                                const ast::concept_decl &concept_decl,
+                                const std::vector<type_id> &args) -> void {
+  if (const auto members = concept_category(concept_decl)) {
+    // A category's members are builtin scalars, so a parameter bounded
+    // by one copies (ch. 14, Copy and move).
+    if (std::ranges::all_of(*members, [this](type_id member) -> bool {
+          return session_.types_.is_copy(member);
+        })) {
+      copy_type_params_.insert(subject);
     }
-    auto bindings = type_scope{};
-    const auto args = resolve_type_args(named.type_args, ctx);
-    for (size_t i = 0; i < concept_decl.params.size(); ++i) {
-      const auto bound_to =
-          i == 0 ? subject
-                 : (i - 1 < args.size() ? args[i - 1] : k_unknown_type);
-      bindings.emplace(concept_decl.params[i].name, bound_to);
+    const auto found = declared_domains_.find(subject);
+    declared_domains_[subject] =
+        found != declared_domains_.end()
+            ? intersect_domains(found->second, *members)
+            : *members;
+  }
+  auto bindings = type_scope{};
+  for (size_t i = 0; i < concept_decl.params.size(); ++i) {
+    const auto bound_to =
+        i == 0 ? subject
+               : (i - 1 < args.size() ? args[i - 1] : k_unknown_type);
+    bindings.emplace(concept_decl.params[i].name, bound_to);
+  }
+  auto home = file_.module_;
+  auto home_file = file_.file_id_;
+  for (const auto &[module_name, members] : index_.modules) {
+    if (const auto it = members.concepts.find(concept_decl.name);
+        it != members.concepts.end() && it->second.decl == &concept_decl) {
+      home = &members;
+      home_file = it->second.file_id;
     }
-    auto home = file_.module_;
-    for (const auto &[module_name, members] : index_.modules) {
-      if (const auto it = members.concepts.find(concept_decl.name);
-          it != members.concepts.end() && it->second.decl == &concept_decl) {
-        home = &members;
+  }
+  const auto concept_ctx = resolve_ctx{.module = home,
+                                       .param_bindings = &bindings,
+                                       .use_type_param_stack = false,
+                                       .quiet = true};
+  in_scope_of(home, home_file, [&] -> void {
+    for (const auto &constraint : concept_decl.constraints) {
+      const auto *constraint_bound =
+          ast::as<const ast::type_expr>(constraint.bound_or_expr.get());
+      if (constraint.subject == nullptr || constraint_bound == nullptr) {
+        continue;
+      }
+      const auto constrained = resolve_type(*constraint.subject, concept_ctx);
+      if (session_.types_.entry(constrained).kind ==
+          type_kind::type_param_kind) {
+        add_bound_facts(constrained, *constraint_bound, concept_ctx);
       }
     }
-    const auto concept_ctx = resolve_ctx{.module = home,
-                                         .param_bindings = &bindings,
-                                         .use_type_param_stack = false,
-                                         .quiet = true};
-    in_scope_of(home, concept_ref->file_id, [&] -> void {
-      for (const auto &constraint : concept_decl.constraints) {
-        const auto *constraint_bound =
-            ast::as<const ast::type_expr>(constraint.bound_or_expr.get());
-        if (constraint.subject == nullptr || constraint_bound == nullptr) {
-          continue;
-        }
-        const auto constrained = resolve_type(*constraint.subject, concept_ctx);
-        if (session_.types_.entry(constrained).kind ==
-            type_kind::type_param_kind) {
-          add_bound_facts(constrained, *constraint_bound, concept_ctx);
-        }
-      }
-    });
+  });
+}
+
+auto checker::add_core_bound_facts(const core::bound &bound) -> void {
+  switch (bound.kind) {
+  case core::bound::form::copy:
+    copy_type_params_.insert(bound.subject);
+    return;
+  case core::bound::form::trait:
+    if (bound.trait != nullptr) {
+      add_fact_closure(*bound.trait, bound.args, declared_facts_[bound.subject]);
+    }
+    return;
+  case core::bound::form::concept_:
+  case core::bound::form::category:
+    if (bound.concept_decl != nullptr) {
+      add_concept_facts(bound.subject, *bound.concept_decl, bound.args);
+    }
+    return;
   }
 }
 
@@ -285,15 +311,7 @@ auto checker::core_bound_term(type_id subject, const ast::named_type &named,
   if (named.path.empty()) {
     return std::nullopt;
   }
-  const auto spell = [&](std::string_view name,
-                         const std::vector<type_id> &args) -> std::string {
-    auto out = std::string(name);
-    for (size_t i = 0; i < args.size(); ++i) {
-      out += (i == 0 ? "[" : ", ") + session_.types_.display(args[i]);
-    }
-    return args.empty() ? out : out + "]";
-  };
-  const auto copy_term = [&] {
+  if (names_copy(named)) {
     return core::bound{.kind = core::bound::form::copy,
                        .subject = subject,
                        .trait = nullptr,
@@ -301,46 +319,73 @@ auto checker::core_bound_term(type_id subject, const ast::named_type &named,
                        .args = {},
                        .members = {},
                        .spelled = "copy"};
-  };
-  if (names_copy(named)) {
-    return copy_term();
   }
   if (const auto trait = find_trait_decl_by_name(named.path.back());
       trait.has_value() && *trait != nullptr) {
-    auto args = resolve_type_args(named.type_args, ctx);
-    auto spelled = spell((*trait)->name, args);
-    return core::bound{.kind = core::bound::form::trait,
-                       .subject = subject,
-                       .trait = *trait,
-                       .concept_decl = nullptr,
-                       .args = std::move(args),
-                       .members = {},
-                       .spelled = std::move(spelled)};
+    return core_bound_of(subject, *trait, nullptr,
+                         resolve_type_args(named.type_args, ctx));
   }
   const auto concept_ref = find_concept_decl_by_name(named.path.back());
   if (!concept_ref.has_value() || concept_ref->decl == nullptr) {
     return std::nullopt;
   }
+  // A copy concept or a category takes no arguments of its own.
   const auto &concept_decl = *concept_ref->decl;
-  if (is_copy_concept(concept_decl)) {
-    return copy_term();
+  const auto takes_args = !is_copy_concept(concept_decl) &&
+                          !concept_category(concept_decl).has_value();
+  return core_bound_of(subject, nullptr, &concept_decl,
+                       takes_args ? resolve_type_args(named.type_args, ctx)
+                                  : std::vector<type_id>{});
+}
+
+auto checker::core_bound_of(type_id subject, const ast::trait_decl *trait,
+                            const ast::concept_decl *concept_decl,
+                            std::vector<type_id> args)
+    -> std::optional<core::bound> {
+  const auto spell = [&](std::string_view name) -> std::string {
+    auto out = std::string(name);
+    for (size_t i = 0; i < args.size(); ++i) {
+      out += (i == 0 ? "[" : ", ") + session_.types_.display(args[i]);
+    }
+    return args.empty() ? out : out + "]";
+  };
+  if (trait != nullptr) {
+    auto spelled = spell(trait->name);
+    return core::bound{.kind = core::bound::form::trait,
+                       .subject = subject,
+                       .trait = trait,
+                       .concept_decl = nullptr,
+                       .args = std::move(args),
+                       .members = {},
+                       .spelled = std::move(spelled)};
   }
-  if (auto members = concept_category(concept_decl)) {
+  if (concept_decl == nullptr) {
+    return std::nullopt;
+  }
+  if (is_copy_concept(*concept_decl)) {
+    return core::bound{.kind = core::bound::form::copy,
+                       .subject = subject,
+                       .trait = nullptr,
+                       .concept_decl = nullptr,
+                       .args = {},
+                       .members = {},
+                       .spelled = "copy"};
+  }
+  if (auto members = concept_category(*concept_decl)) {
     std::ranges::sort(*members);
     return core::bound{.kind = core::bound::form::category,
                        .subject = subject,
                        .trait = nullptr,
-                       .concept_decl = &concept_decl,
+                       .concept_decl = concept_decl,
                        .args = {},
                        .members = std::move(*members),
-                       .spelled = concept_decl.name};
+                       .spelled = concept_decl->name};
   }
-  auto args = resolve_type_args(named.type_args, ctx);
-  auto spelled = spell(concept_decl.name, args);
+  auto spelled = spell(concept_decl->name);
   return core::bound{.kind = core::bound::form::concept_,
                      .subject = subject,
                      .trait = nullptr,
-                     .concept_decl = &concept_decl,
+                     .concept_decl = concept_decl,
                      .args = std::move(args),
                      .members = {},
                      .spelled = std::move(spelled)};
@@ -460,7 +505,8 @@ auto checker::build_bound_table() -> core::bound_table {
         continue;
       }
       const auto trait_name = trait_name_of_impl(*impl.decl);
-      const auto *trait = resolve_trait_decl_from(trait_name, &members);
+      const auto *trait =
+          resolve_trait_decl_from(trait_name, &members, impl.file_id);
       const auto target = strip_refs(resolve_impl_target(impl));
       if (trait == nullptr || session_.types_.is_unknown(target)) {
         continue;
@@ -1752,7 +1798,7 @@ auto checker::satisfies_trait(type_id subject, const ast::trait_decl &trait,
     return true;
   }
   const auto entry = session_.types_.entry(stripped);
-  if (!type_has_trait(entry, trait.name)) {
+  if (!type_has_trait(entry, trait)) {
     return false;
   }
   // A tuple, array, `option` or `result` has its trait only when the
@@ -2684,6 +2730,17 @@ auto checker::facts_note(const std::string &subject_name,
                      listed);
 }
 
+auto checker::same_name_trait_note(const ast::trait_decl &trait,
+                                   std::string_view use) -> std::string {
+  const auto *home = trait_home(trait).first;
+  return std::format(
+      "this `{}` is `{}.{}`, a different trait with the same name: {} uses "
+      "the standard `{}` from `std.traits`. Rename the module's trait to "
+      "implement the standard one.",
+      trait.name, home != nullptr ? home->module_name : "", trait.name, use,
+      trait.name);
+}
+
 /// An operator on a value of type `T` needs the operator's trait among
 /// `T`'s facts (ch. 19, Bounded Generics, rule 2). Returns the
 /// fact that allows it, or reports at the operator and returns `nullopt`.
@@ -2692,8 +2749,11 @@ auto checker::require_bound_operator(source_span span, type_id subject,
                                      std::string_view op_name)
     -> std::optional<type_fact> {
   const auto facts = facts_of(subject);
+  // The operator's trait is the standard one, not a module's own trait of
+  // the same name.
+  const auto *trait = standard_trait(trait_name);
   for (const auto &fact : facts) {
-    if (fact.trait->name == trait_name) {
+    if (trait != nullptr && fact.trait == trait) {
       return fact;
     }
   }
@@ -2705,6 +2765,13 @@ auto checker::require_bound_operator(source_span span, type_id subject,
                  file_.file_id_);
   diag.with_label(span, "not provided by any bound");
   diag.with_note(facts_note(subject_name, facts));
+  for (const auto &fact : facts) {
+    if (fact.trait->name == trait_name) {
+      diag.with_note(
+          same_name_trait_note(*fact.trait, std::format("`{}`", op_name)));
+      break;
+    }
+  }
   const auto builtin_has_it = trait_name != "eq";
   diag.with_help(std::format(
       "An operator on a type parameter is a call to its trait's method, so "

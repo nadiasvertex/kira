@@ -35,6 +35,7 @@ namespace {
 /// number adds, compares and negates as a builtin, and every member of
 /// `numeric_convertible` (the numbers and `bool`) compares for equality.
 /// A number category also answers `numeric_convertible`, which holds more.
+/// Both are names of standard declarations; the caller checks that.
 [[nodiscard]] auto answered_by_category(std::string_view category,
                                         std::string_view name) -> bool {
   if (is_number_category(category)) {
@@ -58,15 +59,40 @@ namespace {
 
 } // namespace
 
-auto checker::note_probe_use(type_id subject, std::string_view name,
+auto checker::note_probe_use(type_id subject, const ast::trait_decl *trait,
                              std::string use, source_span span) -> void {
-  if (probing_decl_ == nullptr || name.empty() ||
+  if (probing_decl_ == nullptr ||
       !mentions_type_var(leaf_ctxt_.zonk(subject))) {
+    return;
+  }
+  if (trait == nullptr) {
+    note_probe_unbounded(subject);
     return;
   }
   probe_uses_.push_back(probe_use{.probe = probing_decl_,
                                   .subject = subject,
-                                  .name = std::string(name),
+                                  .trait = trait,
+                                  .concept_decl = nullptr,
+                                  .use = std::move(use),
+                                  .span = span,
+                                  .file = file_.file_id_});
+}
+
+auto checker::note_probe_use(type_id subject,
+                             const ast::concept_decl *concept_decl,
+                             std::string use, source_span span) -> void {
+  if (probing_decl_ == nullptr ||
+      !mentions_type_var(leaf_ctxt_.zonk(subject))) {
+    return;
+  }
+  if (concept_decl == nullptr) {
+    note_probe_unbounded(subject);
+    return;
+  }
+  probe_uses_.push_back(probe_use{.probe = probing_decl_,
+                                  .subject = subject,
+                                  .trait = nullptr,
+                                  .concept_decl = concept_decl,
                                   .use = std::move(use),
                                   .span = span,
                                   .file = file_.file_id_});
@@ -124,10 +150,12 @@ auto checker::note_probe_callee_bounds(const ast::func_decl &callee,
       note_probe_unbounded(settled);
       continue;
     }
-    note_probe_use(settled,
-                   bound.trait != nullptr ? bound.trait->name
-                                          : bound.concept_decl->name,
-                   std::format("its call to `{}`", callee.name), span);
+    auto use = std::format("its call to `{}`", callee.name);
+    if (bound.trait != nullptr) {
+      note_probe_use(settled, bound.trait, std::move(use), span);
+    } else {
+      note_probe_use(settled, bound.concept_decl, std::move(use), span);
+    }
   }
 }
 
@@ -252,7 +280,9 @@ auto checker::infer_implicit_bounds(const unclassified_param_decl &probe,
     }
     const auto already =
         std::ranges::any_of(found, [&](const found_use &known) -> bool {
-          return known.param == param->second && known.use->name == use.name;
+          return known.param == param->second &&
+                 known.use->trait == use.trait &&
+                 known.use->concept_decl == use.concept_decl;
         });
     if (!already) {
       found.push_back(found_use{.param = param->second, .use = &use});
@@ -260,15 +290,30 @@ auto checker::infer_implicit_bounds(const unclassified_param_decl &probe,
   }
   // A category answers the operators on its own (`x + 1` is `numeric`, and
   // every number adds), so they are not bounds of their own beside it.
-  // Neither is a wider category beside a narrower one.
+  // Neither is a wider category beside a narrower one. Only the standard
+  // declarations answer each other: a module's own `add` is a bound of its
+  // own whatever category stands beside it.
+  const auto standard_name = [&](const probe_use &use) -> std::string_view {
+    if (use.trait != nullptr) {
+      return standard_trait(use.trait->name) == use.trait
+                 ? std::string_view(use.trait->name)
+                 : std::string_view{};
+    }
+    return standard_concept(use.concept_decl->name) == use.concept_decl
+               ? std::string_view(use.concept_decl->name)
+               : std::string_view{};
+  };
   {
     // Decided before anything is erased, since each test reads the rest.
     auto kept = std::vector<found_use>{};
     for (const auto &entry : found) {
+      const auto name = standard_name(*entry.use);
       const auto answered =
+          !name.empty() &&
           std::ranges::any_of(found, [&](const found_use &other) -> bool {
             return other.param == entry.param &&
-                   answered_by_category(other.use->name, entry.use->name);
+                   other.use->concept_decl != nullptr &&
+                   answered_by_category(standard_name(*other.use), name);
           });
       if (!answered) {
         kept.push_back(entry);
@@ -277,36 +322,22 @@ auto checker::infer_implicit_bounds(const unclassified_param_decl &probe,
     found = std::move(kept);
   }
 
-  // The terms, resolved where the function is declared.
-  const auto *saved_module = file_.module_;
-  const auto saved_file = file_.file_id_;
-  if (context != implicit_recheck_contexts_.end()) {
-    file_.module_ = context->second.module;
-    file_.file_id_ = context->second.file;
-  }
-  auto ctx = current_resolve_ctx();
-  ctx.quiet = true;
-  auto &terms = implicit_bound_terms_[&decl];
-  terms.clear();
+  // Each use carries the declaration it implies, so a bound is that trait or
+  // concept itself, not a name resolved again where the function is
+  // declared (where a module's own `show` would take `show`'s place).
   signature.bounds.clear();
   signature.bound_uses.clear();
   for (const auto &[param, use] : found) {
-    auto &named = implicit_bound_exprs_.emplace_back();
-    named.path = {use->name};
-    named.span = use->span;
-    auto term = core_bound_term(param, named, ctx);
+    auto term = core_bound_of(param, use->trait, use->concept_decl, {});
     if (!term.has_value()) {
       per_instance = true;
-      why = std::format("`{}` names no trait or category here", use->name);
+      why = std::format("{} implies no bound", use->use);
       continue;
     }
-    terms.emplace_back(param, &named);
     signature.bounds.push_back(std::move(*term));
     signature.bound_uses.push_back(implicit_signature::bound_use{
         .use = use->use, .span = use->span, .file = use->file});
   }
-  file_.module_ = saved_module;
-  file_.file_id_ = saved_file;
   signature.per_instance = per_instance;
 
   if (tracing()) {
@@ -359,10 +390,8 @@ auto checker::run_implicit_rechecks() -> void {
         scope.insert_or_assign(session_.types_.entry(param).name, param);
       }
       function_.type_params_.push_back(std::move(scope));
-      auto ctx = current_resolve_ctx();
-      ctx.quiet = true;
-      for (const auto &[param, term] : implicit_bound_terms_[decl]) {
-        add_bound_facts(param, *term, ctx);
+      for (const auto &bound : signature.bounds) {
+        add_core_bound_facts(bound);
       }
       auto &types = cache_.inferred_param_types_[decl];
       const auto saved_types = types;
@@ -473,16 +502,20 @@ auto checker::check_implicit_call_bounds(const pending_open_param_call &item,
       }
     }
   }
-  const auto terms = implicit_bound_terms_.find(item.decl);
-  if (terms == implicit_bound_terms_.end()) {
-    return true;
-  }
+  // Each bound is the declaration its use implied, so it is checked as that
+  // trait or concept, not by a name read again at the call.
+  const auto holds_for = [&](type_id type, const core::bound &bound) -> bool {
+    return satisfies(type,
+                     satisfaction_term{
+                         .is_copy = bound.kind == core::bound::form::copy,
+                         .trait = bound.trait,
+                         .trait_args = bound.args,
+                         .concept_decl = bound.concept_decl});
+  };
   const auto *saved_module = file_.module_;
   const auto saved_file = file_.file_id_;
   file_.module_ = item.owner;
   file_.file_id_ = item.decl_file;
-  auto ctx = current_resolve_ctx();
-  ctx.quiet = true;
   auto failed = std::optional<std::size_t>{};
   auto subject = k_unknown_type;
   for (std::size_t k = 0; k < signature.bounds.size() && !failed.has_value();
@@ -529,8 +562,7 @@ auto checker::check_implicit_call_bounds(const pending_open_param_call &item,
         if (!holds) {
           holds = domain.has_value() && !domain->empty() &&
                   std::ranges::all_of(*domain, [&](type_id member) {
-                    return bound_holds(member, *terms->second[k].second, ctx)
-                        .empty();
+                    return holds_for(member, bound);
                   });
         }
       } else if (bound.kind == core::bound::form::category) {
@@ -544,7 +576,7 @@ auto checker::check_implicit_call_bounds(const pending_open_param_call &item,
         holds = false;
       }
     } else if (!mentions_type_var(type)) {
-      holds = bound_holds(type, *terms->second[k].second, ctx).empty();
+      holds = holds_for(type, bound);
     }
     if (!holds) {
       failed = k;
@@ -576,9 +608,17 @@ auto checker::check_implicit_call_bounds(const pending_open_param_call &item,
                       std::format("this needs `{}`", bound.spelled)));
   // Only a type the program declares can be given the trait; for a builtin
   // one (`bool` passed where `+` is used) the fix is a different value.
-  const auto kind = session_.types_.entry(strip_refs(subject)).kind;
+  const auto subject_entry = session_.types_.entry(strip_refs(subject));
+  const auto kind = subject_entry.kind;
   const auto declared_here =
       kind == type_kind::struct_kind || kind == type_kind::sum_kind;
+  if (bound.trait != nullptr &&
+      standard_trait(bound.trait->name) == bound.trait) {
+    if (const auto *other =
+            same_name_impl_trait(subject_entry, bound.trait->name)) {
+      diag.with_note(same_name_trait_note(*other, use.use));
+    }
+  }
   diag.with_help(
       bound.kind == core::bound::form::category
           ? std::format("Pass a value whose type is one of the `{}` types.",
