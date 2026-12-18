@@ -98,6 +98,24 @@ reference only borrows, so the loop takes the borrowing
 (<code>iterator_loop_dispatch::copy_elements</code>);
 <code>require_copied_elements</code> reports a loop whose elements are
 not <code>copy</code>.</p>
+<p>A <code>match</code> is checked for coverage after its arms
+(<code>checker::check_match_exhaustiveness</code> in
+<code>check_patterns.cpp</code>). The check is a usefulness search over
+the unguarded arms’ patterns (<code>uncovered_values</code>), the same
+algorithm as the core verifier’s M1 (<a
+href="70-the-typed-core.html">The Typed Core</a>) but written separately
+over the AST. Each column’s type decides how its values divide
+(<code>coverage_split_of</code>): a sum, <code>option</code> or
+<code>result</code> by its variants, <code>bool</code> by its two
+values, a tuple, struct or fixed array of at most 64 elements into its
+parts, and anything else is either open (scalars, <code>str</code>,
+lists, functions, which only a wildcard covers) or not checked (an
+unknown type or a type parameter). A pattern of the wrong form for its
+column was reported where it was checked, so it counts as a wildcard
+here. The diagnostic lists every variant the arms never name when that
+is what is missing, and otherwise names one uncovered value with
+<code>_</code> for its open parts. The search has a budget and counts
+the arms as covering when it runs out.</p>
 <p>A call is checked by finding its callee, then checking the arguments
 against that callee’s signature. A free function written bare or
 module-qualified is found by <code>find_function_callee</code>, and one
@@ -351,7 +369,13 @@ Inference</a>). Inside the body, a type parameter is opaque except for
 what its <code>where</code> bounds and any enclosing
 <code>static if</code> provide. Bounds are enforced at each call site,
 so an error points at the call that violates them rather than inside the
-generic body.</p>
+generic body. A call of a method of a generic <code>impl</code> or
+<code>extend</code> block is checked against the block’s bounds as well
+(<code>check_call_bounds</code> with the <code>method_entry</code>,
+whose <code>block_type_params</code> and <code>block_where</code> carry
+them), with the block’s parameters solved from the receiver or the
+target. A block bound is checked even while the method’s own parameters
+wait for a leaf, since it is about the receiver alone.</p>
 <p>One satisfaction query answers whether a type meets a trait or a
 concept (<code>checker::satisfies</code>). A bound is resolved into a
 <code>satisfaction_term</code> where it is written

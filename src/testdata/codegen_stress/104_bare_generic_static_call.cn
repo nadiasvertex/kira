@@ -23,7 +23,8 @@ extend[T: copy] example_type[T]:
     def again(self) -> example_type[T]:
         return example_type.make(self.v)
 
-def wrap[U](u: U) -> example_type[U]:
+# `make` comes from a block bounded by `T: copy`, so `U` has to be `copy`.
+def wrap[U: copy](u: U) -> example_type[U]:
     return example_type.make(u)
 
 def main() -> int32:

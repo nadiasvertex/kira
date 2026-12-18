@@ -757,10 +757,13 @@ auto checker::solve_member_callee(const ast::call_expr &call,
   auto scoped = callee.method != nullptr ? callee.method->fixed_type_params
                                           : type_scope{};
   scoped.merge(bindings_by_name(sig.seed));
+  // The block's bounds are about the receiver or target alone, so they are
+  // checked now even when the call's own parameters wait for a leaf.
   solution.bounds_hold =
-      block_open || solution_is_open(solution) ||
+      block_open ||
       check_call_bounds(call, decl, callee.owner, callee.decl_file, solution,
-                        &scoped);
+                        &scoped, callee.method,
+                        /*block_only=*/solution_is_open(solution));
   return solution;
 }
 
@@ -846,8 +849,9 @@ auto checker::name_member_instance(const ast::call_expr &call,
   const auto named = member_instance_solution(callee, target, block, solution);
   auto scoped = method.fixed_type_params;
   scoped.merge(bindings_by_name(block));
-  if (check_bounds && !check_call_bounds(call, decl, callee.owner,
-                                         callee.decl_file, named, &scoped)) {
+  if (check_bounds &&
+      !check_call_bounds(call, decl, callee.owner, callee.decl_file, named,
+                         &scoped, &method)) {
     return nullptr;
   }
   const auto *instance = member_instance(call, callee, target, block, named);

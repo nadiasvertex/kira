@@ -1529,8 +1529,9 @@ auto checker::instantiate_open_param_call(
         std::format("${}", mangle_type_for_instance(self_type));
     const auto saved_file = file_.file_id_;
     file_.file_id_ = item.file;
-    const auto bounds_hold = check_call_bounds(
-        *item.call, decl, item.owner, item.decl_file, block_solution, &scoped);
+    const auto bounds_hold =
+        check_call_bounds(*item.call, decl, item.owner, item.decl_file,
+                          block_solution, &scoped, &*item.method);
     file_.file_id_ = saved_file;
     if (!bounds_hold) {
       return;

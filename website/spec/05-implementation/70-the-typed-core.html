@@ -186,8 +186,12 @@ diagnostic.</p>
 <h3 id="bounds-and-exhaustiveness">Bounds and exhaustiveness</h3>
 <p>The bound and exhaustiveness rules use the verifier’s own checks,
 written for it, so that the verifier stays an independent second check
-of the checker’s <code>satisfies</code> and of its exhaustiveness
-check.</p>
+of the checker’s <code>satisfies</code> and of its exhaustiveness check.
+The checker makes the same two decisions first: it checks a block’s
+bounds at each call of the block’s methods, and it checks a
+<code>match</code> with its own usefulness search over the arms’
+patterns (<a href="63-type-checking-and-inference.html">Type Checking
+and Inference</a>).</p>
 <p>Each template carries the bounds of its generic parameters as
 satisfaction terms (<code>function::bounds</code>,
 <code>core::bound</code> in <code>src/core/bounds.h</code>):
@@ -233,11 +237,12 @@ wildcard. An arm with a guard covers nothing. The search has a budget; a
 match too large for it is not reported. The message names one value no
 arm covers, such as <code>@rect(_, false)</code> or
 <code>(true, false)</code>.</p>
-<p>The known violations, each naming the todo item that removes it, are
+<p>Known violations, each naming the todo item that removes it, are
 listed in <code>src/testdata/core_known_violations.txt</code> for
 <code>core_corpus_test</code> and in
 <code>lower_emitted_program</code>’s <code>known</code> table for
-compiles under <code>CINDER_CORE_VERIFY</code>.</p>
+compiles under <code>CINDER_CORE_VERIFY</code>. Both lists are
+empty.</p>
 <p>The compiler’s own operations are the <code>intrinsic</code> callees
 whose names the elaborator chooses (builtin addressing, views, raw
 pointers, layout queries, string iteration, task forms such as

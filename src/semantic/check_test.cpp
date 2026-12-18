@@ -2240,6 +2240,89 @@ auto test_reports_non_exhaustive_match() -> void {
                     "expected exhaustiveness diagnostic");
 }
 
+// The coverage check looks inside tuples, structs, payloads and fixed
+// arrays, and names one uncovered value (todo 108). Each function of the
+// fixture leaves exactly one value uncovered, so the error count is exact.
+auto test_reports_nested_match_not_covered() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_nested_match_not_covered.cn");
+  const auto expected = std::vector<std::string_view>{
+      "non-exhaustive match on `(bool, bool)`: `(true, false)` not covered",
+      "non-exhaustive match on `option[bool]`: `@some(false)` not covered",
+      "non-exhaustive match on `flags`: `{ left: false, right: false, .. }` "
+      "not covered",
+      "non-exhaustive match on `option[shape]`: `@some(@circle(false))` not "
+      "covered",
+      "non-exhaustive match on `(int32, bool)`: `(_, false)` not covered",
+      "in `(_, false)`, each `_` stands for a value of that part that no arm "
+      "covers",
+      "non-exhaustive match on `array[bool, 2]`: `[false, true]` not covered",
+      "non-exhaustive match on `(bool, bool)`: `(false, false)` not covered",
+      "help: Add an arm for `(true, false)`, or a final `_ => ...` arm.",
+  };
+  for (const auto needle : expected) {
+    expect_diagnostic(analyzed, needle,
+                      "expected the coverage check to name the uncovered "
+                      "value inside the pattern");
+  }
+  if (analyzed.error_count != 7) {
+    std::cerr << analyzed.diagnostics << '\n';
+    fail(std::format("expected exactly one error per match (7), got {}",
+                     analyzed.error_count));
+  }
+}
+
+auto test_accepts_nested_match_covered() -> void {
+  expect_clean(analyze_test_data_file("accept_nested_match_covered.cn"),
+               "expected matches covered through nested patterns, or-patterns "
+               "and wildcards to check cleanly");
+}
+
+// A block's bounds are checked at a call of its method, with the block's
+// parameters solved from the receiver, the target, or a template's own
+// parameters; an impl block's `where` clause too (todo 106).
+auto test_reports_block_bound_at_call() -> void {
+  const auto analyzed = analyze_test_data_file("reject_block_bound_at_call.cn");
+  const auto expected = std::vector<std::pair<std::string_view,
+                                              std::string_view>>{
+      {"`get` needs `T: copy`, and `list[int32]` does not satisfy it",
+       "reject_block_bound_at_call.cn:34:14"},
+      {"`make` needs `T: copy`, and `list[int32]` does not satisfy it",
+       "reject_block_bound_at_call.cn:38:13"},
+      {"`get` needs `T: copy`, and nothing says this function's `U` is one",
+       "reject_block_bound_at_call.cn:42:12"},
+      {"`make` needs `T: copy`, and nothing says this function's `U` is one",
+       "reject_block_bound_at_call.cn:45:12"},
+      {"`apply` needs `T: copy`, and `list[int32]` does not satisfy it",
+       "reject_block_bound_at_call.cn:49:12"},
+      {"`size` needs `T: copy`, and `list[int32]` does not satisfy it",
+       "reject_block_bound_at_call.cn:53:12"},
+      {"`doubled` needs `T: copy`, and `list[int32]` does not satisfy it",
+       "reject_block_bound_at_call.cn:57:12"},
+  };
+  for (const auto &[message, where] : expected) {
+    expect_diagnostic(analyzed, message,
+                      "expected a call to a method of a bounded block to be "
+                      "checked against the block's bounds");
+    expect_diagnostic(analyzed, where,
+                      "expected the block's bound to be reported at the call");
+  }
+  expect_diagnostic(analyzed,
+                    "`get` comes from a block that puts this bound on its `T`",
+                    "expected a note pointing at the block's bound");
+  if (analyzed.error_count != expected.size()) {
+    std::cerr << analyzed.diagnostics << '\n';
+    fail(std::format("expected exactly {} errors, got {}", expected.size(),
+                     analyzed.error_count));
+  }
+}
+
+auto test_accepts_block_bound_at_call() -> void {
+  expect_clean(analyze_test_data_file("accept_block_bound_at_call.cn"),
+               "expected calls whose receivers meet a block's bounds to check "
+               "cleanly");
+}
+
 auto test_reports_unknown_variant_in_pattern() -> void {
   const auto analyzed =
       analyze_test_data_file("report_unknown_variant_in_pattern.cn");
@@ -6866,6 +6949,10 @@ auto main() -> int {
       {"test_reports_unknown_field_and_method", test_reports_unknown_field_and_method},
       {"test_reports_unknown_field_on_builtin_generic", test_reports_unknown_field_on_builtin_generic},
       {"test_reports_non_exhaustive_match", test_reports_non_exhaustive_match},
+      {"test_reports_nested_match_not_covered", test_reports_nested_match_not_covered},
+      {"test_accepts_nested_match_covered", test_accepts_nested_match_covered},
+      {"test_reports_block_bound_at_call", test_reports_block_bound_at_call},
+      {"test_accepts_block_bound_at_call", test_accepts_block_bound_at_call},
       {"test_reports_unknown_variant_in_pattern", test_reports_unknown_variant_in_pattern},
       {"test_reports_bare_variant_spelling", test_reports_bare_variant_spelling},
       {"test_reports_try_in_plain_function", test_reports_try_in_plain_function},

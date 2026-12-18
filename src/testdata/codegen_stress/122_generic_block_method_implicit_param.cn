@@ -11,7 +11,8 @@ module codegen_stress.generic_block_method_implicit_param
 #   annotation, so `+ 1` does not overflow.
 # - `pair` returns `(T, k)`; its `k` is pinned by the later annotation too.
 # - `plus`'s body makes `k` a `T`, so it is an ordinary method of the block.
-# - `use_it` calls `tag` from a generic body, instantiated for `int32`.
+# - `use_it` calls `tag` from a generic body, instantiated for `int32`. Its
+#   `U` carries the block's bounds, which the call needs.
 #
 # `# expect:` because both tiers would agree on a width decided too early.
 
@@ -26,7 +27,7 @@ extend[T: add + copy] box[T]:
 
     def plus(self, k): self.v + k
 
-def use_it[U: add](b: box[U]) -> int64: b.tag(7)
+def use_it[U: add + copy](b: box[U]) -> int64: b.tag(7)
 
 def main() -> int64:
     let b = box[int32]{ v: 3 }

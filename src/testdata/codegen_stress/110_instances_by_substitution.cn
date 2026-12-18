@@ -86,8 +86,9 @@ def pair_of[T: copy](x: T) -> list[T]:
     out.push(x)
     return out
 
-# A generic method on a generic receiver, from inside a template.
-def mapped_count[T](b: bag[T]) -> usize:
+# A generic method on a generic receiver, from inside a template. `bag`'s
+# methods come from a block bounded by `T: copy`, so this `T` is one too.
+def mapped_count[T: copy](b: bag[T]) -> usize:
     let m = b.map((x: T) => 1)
     return m.count() + b.count()
 

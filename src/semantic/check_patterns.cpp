@@ -438,145 +438,510 @@ auto checker::check_constructor_pattern(const ast::constructor_pattern &ctor,
 //  Match checking and exhaustiveness
 // ==========================================================================
 
-/// Whether `pattern` matches every possible value of its subject's type
-/// (a wildcard, a plain binding, or an or-pattern with an irrefutable
-/// alternative) — such an arm guarantees exhaustiveness regardless of
-/// what other arms cover.
-auto checker::pattern_is_irrefutable(const ast::pattern &pattern) -> bool {
-  switch (pattern.kind) {
-  case ast::node_kind::wildcard_pattern:
-  case ast::node_kind::binding_pattern:
-    return true;
-  case ast::node_kind::group_pattern: {
-    const auto &group = ast::cast<const ast::group_pattern>(pattern);
-    return group.inner != nullptr && pattern_is_irrefutable(*group.inner);
+namespace {
+
+using coverage_form = coverage_split::form;
+
+/// What a pattern tests at the head of a column, with groups and reference
+/// patterns looked through. Null for a pattern that matches anything there:
+/// a wildcard, a binding, or a pattern already reported as an error.
+auto coverage_head(const ast::pattern *pattern) -> const ast::pattern * {
+  while (pattern != nullptr && !pattern->has_error) {
+    switch (pattern->kind) {
+    case ast::node_kind::wildcard_pattern:
+    case ast::node_kind::binding_pattern:
+      return nullptr;
+    case ast::node_kind::group_pattern:
+      pattern = ast::cast<const ast::group_pattern>(*pattern).inner.get();
+      continue;
+    case ast::node_kind::ref_pattern:
+      pattern = ast::cast<const ast::ref_pattern>(*pattern).inner.get();
+      continue;
+    default:
+      return pattern;
+    }
   }
-  case ast::node_kind::or_pattern: {
-    const auto &alternatives = ast::cast<const ast::or_pattern>(pattern);
-    return std::ranges::any_of(
-        alternatives.alternatives, [this](const auto &alternative) -> bool {
-          return alternative != nullptr && pattern_is_irrefutable(*alternative);
-        });
-  }
-  default:
-    return false;
-  }
+  return nullptr;
 }
 
-/// Records the variant/literal names `pattern` covers (a constructor's
-/// variant name, an option/result kind, a boolean literal), recursing
-/// into or-pattern alternatives and group-pattern inner patterns.
-auto checker::collect_covered_names(const ast::pattern &pattern,
-                                    std::unordered_set<std::string> &covered)
-    -> void {
-  switch (pattern.kind) {
-  case ast::node_kind::constructor_pattern:
-    covered.insert(ast::cast<const ast::constructor_pattern>(pattern).name);
-    return;
-  case ast::node_kind::literal_pattern: {
-    const auto &literal = ast::cast<const ast::literal_pattern>(pattern);
-    if (literal.lit_kind == token_kind::kw_true) {
-      covered.insert("true");
-    } else if (literal.lit_kind == token_kind::kw_false) {
-      covered.insert("false");
+/// The rows with an or-pattern at the head of the first column replaced by
+/// one row per alternative, and each head replaced by `coverage_head`.
+auto expand_alternatives(const std::vector<coverage_row> &rows)
+    -> std::vector<coverage_row> {
+  auto out = std::vector<coverage_row>{};
+  auto pending = std::vector<coverage_row>(rows.rbegin(), rows.rend());
+  while (!pending.empty()) {
+    auto row = std::move(pending.back());
+    pending.pop_back();
+    const auto *head = coverage_head(row.front());
+    if (head != nullptr && head->kind == ast::node_kind::or_pattern) {
+      const auto &alternatives =
+          ast::cast<const ast::or_pattern>(*head).alternatives;
+      for (const auto &alternative : std::views::reverse(alternatives)) {
+        auto next = row;
+        next.front() = alternative.get();
+        pending.push_back(std::move(next));
+      }
+      continue;
     }
-    return;
+    row.front() = head;
+    out.push_back(std::move(row));
   }
-  case ast::node_kind::or_pattern: {
-    const auto &alternatives = ast::cast<const ast::or_pattern>(pattern);
-    for (const auto &alternative : alternatives.alternatives) {
-      if (alternative != nullptr) {
-        collect_covered_names(*alternative, covered);
+  return out;
+}
+
+/// How a column's head pattern relates to the column's constructors. `any`
+/// matches every value; `constructor` names one; `test` is a literal or
+/// range of an open type, which names none; `never` matches no value (an
+/// array pattern of the wrong length).
+struct coverage_head_kind {
+  enum class form : std::uint8_t { any, constructor, test, never };
+  form kind = form::any;
+  std::size_t constructor = 0;
+};
+
+/// Classifies `head` (already through `coverage_head`) against `split`. A
+/// pattern of the wrong form for its column was reported where it was
+/// checked, so it counts as `any` rather than as a second error here.
+auto classify_head(const coverage_split &split,
+                   const ast::pattern *head) -> coverage_head_kind {
+  using k = coverage_head_kind::form;
+  if (head == nullptr) {
+    return {};
+  }
+  const auto named = [&](std::string_view name) -> coverage_head_kind {
+    const auto found = std::ranges::find(split.names, name);
+    return found == split.names.end()
+               ? coverage_head_kind{}
+               : coverage_head_kind{
+                     .kind = k::constructor,
+                     .constructor = static_cast<std::size_t>(
+                         found - split.names.begin())};
+  };
+  switch (split.kind) {
+  case coverage_form::trusted:
+    return {};
+  case coverage_form::open:
+    return {.kind = k::test};
+  case coverage_form::sum:
+    return head->kind == ast::node_kind::constructor_pattern
+               ? named(ast::cast<const ast::constructor_pattern>(*head).name)
+               : coverage_head_kind{};
+  case coverage_form::boolean:
+    if (head->kind == ast::node_kind::literal_pattern) {
+      const auto lit = ast::cast<const ast::literal_pattern>(*head).lit_kind;
+      if (lit == token_kind::kw_true) {
+        return named("true");
+      }
+      if (lit == token_kind::kw_false) {
+        return named("false");
       }
     }
-    return;
-  }
-  case ast::node_kind::group_pattern: {
-    const auto &group = ast::cast<const ast::group_pattern>(pattern);
-    if (group.inner != nullptr) {
-      collect_covered_names(*group.inner, covered);
+    return {};
+  case coverage_form::product: {
+    const auto arity = split.parts.empty() ? 0 : split.parts.front().size();
+    switch (head->kind) {
+    case ast::node_kind::tuple_pattern:
+    case ast::node_kind::struct_pattern:
+      return {.kind = k::constructor};
+    case ast::node_kind::array_pattern:
+      return ast::cast<const ast::array_pattern>(*head).elements.size() ==
+                     arity
+                 ? coverage_head_kind{.kind = k::constructor}
+                 : coverage_head_kind{.kind = k::never};
+    default:
+      return {};
     }
-    return;
   }
+  }
+  return {};
+}
+
+/// The patterns `head` gives the `arity` parts of the constructor it names.
+/// A part the pattern leaves out (a struct field it does not name, or every
+/// part of a pattern whose shape was reported as wrong) is null.
+auto head_parts(const coverage_split &split, const ast::pattern &head,
+                std::size_t arity) -> coverage_row {
+  auto parts = coverage_row(arity, nullptr);
+  const auto take = [&](const std::vector<ast::ptr<ast::pattern>> &items) {
+    if (items.size() == arity) {
+      for (std::size_t i = 0; i < arity; ++i) {
+        parts[i] = items[i].get();
+      }
+    }
+  };
+  switch (head.kind) {
+  case ast::node_kind::constructor_pattern:
+    take(ast::cast<const ast::constructor_pattern>(head).args);
+    break;
+  case ast::node_kind::tuple_pattern:
+    take(ast::cast<const ast::tuple_pattern>(head).elements);
+    break;
+  case ast::node_kind::array_pattern:
+    take(ast::cast<const ast::array_pattern>(head).elements);
+    break;
+  case ast::node_kind::struct_pattern:
+    for (const auto &field : ast::cast<const ast::struct_pattern>(head).fields) {
+      const auto found = std::ranges::find(split.names, field.name);
+      if (!field.is_rest && found != split.names.end()) {
+        const auto index =
+            static_cast<std::size_t>(found - split.names.begin());
+        if (index < arity) {
+          parts[index] = field.pattern.get();
+        }
+      }
+    }
+    break;
   default:
-    return;
+    break;
+  }
+  return parts;
+}
+
+/// The rows that match constructor `c` of the first column, each with that
+/// column replaced by the patterns of `c`'s `arity` parts.
+auto specialize_rows(const std::vector<coverage_row> &rows,
+                     const coverage_split &split, std::size_t c,
+                     std::size_t arity) -> std::vector<coverage_row> {
+  using k = coverage_head_kind::form;
+  auto out = std::vector<coverage_row>{};
+  for (const auto &row : rows) {
+    const auto head = classify_head(split, row.front());
+    auto next = coverage_row{};
+    if (head.kind == k::any) {
+      next.assign(arity, nullptr);
+    } else if (head.kind == k::constructor && head.constructor == c) {
+      next = head_parts(split, *row.front(), arity);
+    } else {
+      continue;
+    }
+    next.insert(next.end(), row.begin() + 1, row.end());
+    out.push_back(std::move(next));
+  }
+  return out;
+}
+
+/// The rows whose first column matches anything, without that column.
+auto default_rows(const std::vector<coverage_row> &rows,
+                  const coverage_split &split)
+    -> std::vector<coverage_row> {
+  auto out = std::vector<coverage_row>{};
+  for (const auto &row : rows) {
+    if (classify_head(split, row.front()).kind ==
+        coverage_head_kind::form::any) {
+      out.emplace_back(row.begin() + 1, row.end());
+    }
+  }
+  return out;
+}
+
+auto join_spellings(std::span<const std::string> parts) -> std::string {
+  auto out = std::string{};
+  for (const auto &part : parts) {
+    out += out.empty() ? part : ", " + part;
+  }
+  return out;
+}
+
+/// Whether `witness` has a `_` of its own, not one inside a name.
+auto has_open_part(std::string_view witness) -> bool {
+  const auto is_name_char = [](char c) -> bool {
+    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+  };
+  for (std::size_t i = 0; i < witness.size(); ++i) {
+    if (witness[i] == '_' && (i == 0 || !is_name_char(witness[i - 1])) &&
+        (i + 1 == witness.size() || !is_name_char(witness[i + 1]))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+} // namespace
+
+auto checker::coverage_split_of(type_id id) -> coverage_split {
+  const auto settled =
+      leaf_ctxt_.meta_count() == 0 ? id : leaf_ctxt_.zonk(id);
+  const auto shape = base_shape(settled);
+  auto split = coverage_split{};
+  split.type = shape;
+  if (session_.types_.is_unknown(shape)) {
+    return split;
+  }
+  // Copied: resolving a field type below may add entries to the table.
+  const auto entry = session_.types_.entry(shape);
+  if (session_.types_.is_boolean(shape)) {
+    split.kind = coverage_form::boolean;
+    split.parts = {{}, {}};
+    split.names = {"true", "false"};
+    return split;
+  }
+  if (session_.types_.is_unit(shape)) {
+    split.kind = coverage_form::product;
+    split.parts = {{}};
+    return split;
+  }
+  switch (entry.kind) {
+  case type_kind::builtin_kind:
+    split.kind = entry.name == "never" ? coverage_form::sum : coverage_form::open;
+    return split;
+  case type_kind::builtin_generic_kind:
+    if (entry.name == "option" && !entry.args.empty()) {
+      split.kind = coverage_form::sum;
+      split.parts = {{entry.args[0]}, {}};
+      split.names = {"some", "none"};
+    } else if (entry.name == "result" && entry.args.size() >= 2) {
+      split.kind = coverage_form::sum;
+      split.parts = {{entry.args[0]}, {entry.args[1]}};
+      split.names = {"ok", "err"};
+    } else {
+      split.kind = coverage_form::open;
+    }
+    return split;
+  case type_kind::sum_kind:
+    if (const auto *variants = sum_variants_of(entry)) {
+      split.kind = coverage_form::sum;
+      for (const auto &variant : *variants) {
+        split.parts.push_back(variant_payload_types(entry, variant));
+        split.names.push_back(variant.name);
+      }
+    }
+    return split;
+  case type_kind::tuple_kind:
+    split.kind = coverage_form::product;
+    split.parts = {entry.args};
+    return split;
+  case type_kind::struct_kind:
+    if (const auto *fields = struct_fields_of(entry)) {
+      auto members = std::vector<type_id>{};
+      for (const auto &field : *fields) {
+        members.push_back(
+            struct_field_type(entry, field.name).value_or(k_unknown_type));
+        split.names.push_back(field.name);
+      }
+      split.kind = coverage_form::product;
+      split.parts = {std::move(members)};
+    }
+    return split;
+  case type_kind::array_kind:
+    // A longer array is open: its patterns list every element, and a
+    // product of that many parts is more than the check should walk.
+    if (entry.array_size.has_value() && *entry.array_size <= 64) {
+      split.kind = coverage_form::product;
+      split.parts = {std::vector<type_id>(
+          static_cast<std::size_t>(*entry.array_size), entry.result)};
+    } else {
+      split.kind = coverage_form::open;
+    }
+    return split;
+  case type_kind::fn_kind:
+  case type_kind::ptr_kind:
+    split.kind = coverage_form::open;
+    return split;
+  default:
+    return split;
   }
 }
 
-/// Reports a non-exhaustive-match error listing the specific missing
-/// variants/values, unless some unguarded arm is irrefutable. Only proves
-/// exhaustiveness for sum types, `option`, `result`, and `bool`; any other
-/// subject type (including `unknown`) is trusted rather than checked.
+/// Maranget's usefulness of the all-wildcard row: a constructor column that
+/// the rows name completely is split into its constructors' parts, and any
+/// other column keeps only the rows that match anything there.
+auto checker::uncovered_values(const std::vector<coverage_row> &rows,
+                               const std::vector<type_id> &columns,
+                               std::size_t &budget)
+    -> std::optional<std::vector<std::string>> {
+  using k = coverage_head_kind::form;
+  if (budget == 0) {
+    return std::nullopt;
+  }
+  --budget;
+  if (columns.empty()) {
+    return rows.empty() ? std::optional(std::vector<std::string>{})
+                        : std::nullopt;
+  }
+  const auto expanded = expand_alternatives(rows);
+  const auto rest = std::vector<type_id>(columns.begin() + 1, columns.end());
+  const auto split = coverage_split_of(columns.front());
+  auto used = std::vector<bool>(split.parts.size(), false);
+  for (const auto &row : expanded) {
+    const auto head = classify_head(split, row.front());
+    if (head.kind == k::constructor && head.constructor < used.size()) {
+      used[head.constructor] = true;
+    }
+  }
+  // A product has one constructor, so a row that tests it at all is enough
+  // to split it; with none, its parts need not be walked.
+  const auto complete =
+      split.kind == coverage_form::product
+          ? std::ranges::any_of(used, [](bool u) -> bool { return u; })
+          : (split.kind == coverage_form::sum ||
+             split.kind == coverage_form::boolean) &&
+                std::ranges::all_of(used, [](bool u) -> bool { return u; });
+  if (complete) {
+    for (std::size_t c = 0; c < split.parts.size(); ++c) {
+      const auto &parts = split.parts[c];
+      auto sub_columns = parts;
+      sub_columns.insert(sub_columns.end(), rest.begin(), rest.end());
+      auto found = uncovered_values(
+          specialize_rows(expanded, split, c, parts.size()), sub_columns,
+          budget);
+      if (found) {
+        const auto arity = static_cast<std::ptrdiff_t>(parts.size());
+        auto head = std::string{};
+        if (split.kind == coverage_form::product) {
+          const auto spelled =
+              std::span<const std::string>(*found).first(parts.size());
+          const auto &shape = session_.types_.entry(split.type);
+          if (shape.kind == type_kind::struct_kind) {
+            auto named = std::vector<std::string>{};
+            for (std::size_t i = 0; i < spelled.size(); ++i) {
+              if (spelled[i] != "_" && i < split.names.size()) {
+                named.push_back(std::format("{}: {}", split.names[i],
+                                            spelled[i]));
+              }
+            }
+            if (named.size() < spelled.size()) {
+              named.emplace_back("..");
+            }
+            head = std::format("{{ {} }}", join_spellings(named));
+          } else if (shape.kind == type_kind::array_kind) {
+            head = std::format("[{}]", join_spellings(spelled));
+          } else if (spelled.size() == 1) {
+            head = std::format("({},)", spelled.front());
+          } else {
+            head = std::format("({})", join_spellings(spelled));
+          }
+        } else if (split.kind == coverage_form::boolean) {
+          head = split.names[c];
+        } else {
+          head = parts.empty()
+                     ? std::format("@{}", split.names[c])
+                     : std::format("@{}({})", split.names[c],
+                                   join_spellings(std::span<const std::string>(
+                                                      *found)
+                                                      .first(parts.size())));
+        }
+        auto out = std::vector<std::string>{std::move(head)};
+        out.insert(out.end(), found->begin() + arity, found->end());
+        return out;
+      }
+    }
+    return std::nullopt;
+  }
+  auto found = uncovered_values(default_rows(expanded, split), rest, budget);
+  if (!found) {
+    return std::nullopt;
+  }
+  auto head = std::string{"_"};
+  if (const auto missing = std::ranges::find(used, false);
+      (split.kind == coverage_form::sum ||
+       split.kind == coverage_form::boolean) &&
+      missing != used.end()) {
+    const auto c = static_cast<std::size_t>(missing - used.begin());
+    const auto arity = split.parts[c].size();
+    head = split.kind == coverage_form::boolean ? split.names[c]
+           : arity == 0
+               ? std::format("@{}", split.names[c])
+               : std::format("@{}({})", split.names[c],
+                             join_spellings(
+                                 std::vector<std::string>(arity, "_")));
+  }
+  found->insert(found->begin(), std::move(head));
+  return found;
+}
+
+/// Reports a match whose unguarded arms leave some value of the subject's
+/// type uncovered. Patterns are checked inside tuples, structs, fixed
+/// arrays and variant payloads, so `(true, true)` and `(false, _)` leave
+/// `(true, false)`. A sum or `bool` subject whose arms never name some of
+/// its variants is reported with all of them; otherwise one uncovered
+/// value is named, with `_` for a part any value of which is uncovered. A
+/// type the check cannot list (an integer, a `str`, a list) is covered only
+/// by a wildcard; an unknown type or a type parameter is not checked.
 auto checker::check_match_exhaustiveness(
     type_id subject, source_span span, const std::vector<ast::match_arm> &arms)
     -> void {
-  auto covered = std::unordered_set<std::string>{};
+  using k = coverage_head_kind::form;
+  auto rows = std::vector<coverage_row>{};
   for (const auto &arm : arms) {
-    if (arm.pattern == nullptr || arm.has_error) {
-      continue;
-    }
-    const auto &pattern = ast::cast<const ast::pattern>(*arm.pattern);
     if (arm.guard != nullptr) {
       continue; // guarded arms never guarantee coverage
     }
-    if (pattern_is_irrefutable(pattern)) {
-      return; // an unconditional arm covers everything
-    }
-    collect_covered_names(pattern, covered);
+    // An arm reported as an error counts as covering, so its mistake is not
+    // reported a second time as a missing arm.
+    rows.push_back(coverage_row{
+        arm.pattern == nullptr || arm.has_error
+            ? nullptr
+            : &ast::cast<const ast::pattern>(*arm.pattern)});
   }
 
-  const auto stripped = strip_refs(subject);
-  const auto &entry = session_.types_.entry(stripped);
-
-  auto required = std::vector<std::string>{};
-  if (entry.kind == type_kind::sum_kind) {
-    if (const auto *variants = sum_variants_of(entry)) {
-      for (const auto &variant : *variants) {
-        required.push_back(variant.name);
+  const auto split = coverage_split_of(subject);
+  const auto shown = session_.types_.display(split.type);
+  const auto expanded = expand_alternatives(rows);
+  const auto names_constructors = split.kind == coverage_form::sum ||
+                                  split.kind == coverage_form::boolean;
+  if (names_constructors &&
+      std::ranges::none_of(expanded, [&](const coverage_row &row) -> bool {
+        return classify_head(split, row.front()).kind == k::any;
+      })) {
+    auto used = std::vector<bool>(split.parts.size(), false);
+    for (const auto &row : expanded) {
+      const auto head = classify_head(split, row.front());
+      if (head.kind == k::constructor && head.constructor < used.size()) {
+        used[head.constructor] = true;
       }
     }
-  } else if (entry.kind == type_kind::builtin_generic_kind &&
-             entry.name == "option") {
-    required = {"some", "none"};
-  } else if (entry.kind == type_kind::builtin_generic_kind &&
-             entry.name == "result") {
-    required = {"ok", "err"};
-  } else if (session_.types_.is_boolean(stripped)) {
-    required = {"true", "false"};
-  } else if (entry.kind == type_kind::builtin_kind) {
-    error_with_help(
-        span,
-        std::format("non-exhaustive match on `{}`",
-                    session_.types_.display(stripped)),
-        "these arms may not cover every value",
-        "Add a final `_ => ...` arm to handle the remaining values.");
-    return;
-  } else {
-    return; // unknown or user types without variants — nothing to prove
-  }
-
-  auto missing = std::string{};
-  for (const auto &name : required) {
-    if (!covered.contains(name)) {
-      if (!missing.empty()) {
-        missing += ", ";
+    auto missing = std::string{};
+    for (std::size_t c = 0; c < used.size(); ++c) {
+      if (!used[c]) {
+        missing += std::format(
+            "{}`{}{}`", missing.empty() ? "" : ", ",
+            split.kind == coverage_form::boolean ? "" : "@", split.names[c]);
       }
-      missing +=
-          (session_.types_.is_boolean(stripped) ? std::format("`{}`", name)
-                                                : std::format("`@{}`", name));
+    }
+    if (!missing.empty()) {
+      auto diag = diagnostic(
+          diagnostic_level::error,
+          std::format("non-exhaustive match on `{}`: {} not covered", shown,
+                      missing),
+          file_.file_id_);
+      diag.with_label(span, "missing match arms");
+      diag.with_help(std::format(
+          "Handle {} explicitly, or add a final `_ => ...` arm.", missing));
+      emit_diag(diag);
+      mark_error();
+      return;
     }
   }
-  if (missing.empty()) {
+
+  constexpr std::size_t k_coverage_budget = 100000;
+  auto budget = k_coverage_budget;
+  const auto found = uncovered_values(rows, {subject}, budget);
+  if (!found || found->empty()) {
     return;
   }
-  auto diag =
-      diagnostic(diagnostic_level::error,
-                 std::format("non-exhaustive match on `{}`: {} not covered",
-                             session_.types_.display(stripped), missing),
-                 file_.file_id_);
+  const auto &witness = found->front();
+  if (witness == "_") {
+    error_with_help(span, std::format("non-exhaustive match on `{}`", shown),
+                    "these arms may not cover every value",
+                    "Add a final `_ => ...` arm to handle the remaining "
+                    "values.");
+    return;
+  }
+  auto diag = diagnostic(
+      diagnostic_level::error,
+      std::format("non-exhaustive match on `{}`: `{}` not covered", shown,
+                  witness),
+      file_.file_id_);
   diag.with_label(span, "missing match arms");
+  if (has_open_part(witness)) {
+    diag.with_note(std::format(
+        "in `{}`, each `_` stands for a value of that part that no arm "
+        "covers",
+        witness));
+  }
   diag.with_help(std::format(
-      "Handle {} explicitly, or add a final `_ => ...` arm.", missing));
+      "Add an arm for `{}`, or a final `_ => ...` arm.", witness));
   emit_diag(diag);
   mark_error();
 }

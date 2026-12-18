@@ -625,6 +625,7 @@ auto checker::register_impl_methods(
         .file_id = impl.file_id,
         .block_type_params = &impl.decl->type_params,
         .impl_target_pattern = target,
+        .block_where = &impl.decl->where_constraints,
     });
   }
 
@@ -800,6 +801,9 @@ auto checker::monomorphize_trait_default(const deferred_trait_default &deferred)
       .fixed_type_params = std::move(bound_trait_params),
       .block_type_params = block_params,
       .impl_target_pattern = block_params != nullptr ? target : k_unknown_type,
+      .block_where = block_params != nullptr ? deferred.impl_where : nullptr,
+      .block_module = block_params != nullptr ? deferred.impl_module : nullptr,
+      .block_file = deferred.impl_file_id,
   });
   session_.synthesized_trait_defaults_.push_back(synthesized_method{
       .decl = raw,

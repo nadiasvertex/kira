@@ -6,7 +6,7 @@ Covers `match`, guard clauses, destructuring of tuples and structs, and `if let`
 
 ## `match`
 
-`match_expr`, `pattern` in `spec/cinder-grammar.ebnf`. `match` is an expression: it produces a value, and its type is the unified type of all arms. Exhaustiveness is checked for sum types — an unhandled variant is a compile error (`check.cpp`'s exhaustiveness pass over sum-type discriminants).
+`match_expr`, `pattern` in `spec/cinder-grammar.ebnf`. `match` is an expression: it produces a value, and its type is the unified type of all arms. A `match` must cover every value of its subject's type, and a value no arm covers is a compile error (see [Exhaustiveness](#exhaustiveness)).
 
 ```cinder
 let description = match score:
@@ -28,6 +28,22 @@ def area(s: shape) -> float64:
         @circle(r)    => 3.14159 * r * r
         @rect(w, h)   => w * h
 ```
+
+## Exhaustiveness
+
+The arms of a `match` must cover every value of the subject's type. The check looks inside patterns: the variants of a sum (and of `option` and `result`), `true` and `false`, and the parts of tuples, structs, fixed-length arrays and variant payloads, at any depth. An or-pattern covers what each of its alternatives covers, and a binding or `_` covers any value. A struct pattern's `..` covers any value of the fields it leaves out. Integers, floats, characters, strings, lists and slices have more values than arms can list, so a literal, a range or an array pattern on them needs a later wildcard or binding. Inside a generic function, a part whose type is a type parameter is not looked into.
+
+When arms are missing, the error names a value no arm covers:
+
+```cinder
+def pick(a: bool, b: bool) -> int32:
+    return match (a, b):
+        (true, true) => 1
+        (false, _) => 2
+# error: non-exhaustive match on `(bool, bool)`: `(true, false)` not covered
+```
+
+When the arms never name some variants of a sum (or `true` or `false`), the error lists all of them, as in "`@rect`, `@point` not covered". A `_` in the named value stands for a value of that part that no arm covers, such as `(_, false)` for a match on `(int32, bool)` whose only `false` arm is `(0, false)`.
 
 ## Guard clauses
 

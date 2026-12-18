@@ -39,6 +39,8 @@
 Matching</a>
 <ul>
 <li><a href="#match" id="toc-match"><code>match</code></a></li>
+<li><a href="#exhaustiveness"
+id="toc-exhaustiveness">Exhaustiveness</a></li>
 <li><a href="#guard-clauses" id="toc-guard-clauses">Guard
 clauses</a></li>
 <li><a href="#destructuring"
@@ -60,9 +62,9 @@ structs, and <code>if let</code>/<code>while let</code>.</p>
 <p><code>match_expr</code>, <code>pattern</code> in
 <code>spec/cinder-grammar.ebnf</code>. <code>match</code> is an
 expression: it produces a value, and its type is the unified type of all
-arms. Exhaustiveness is checked for sum types — an unhandled variant is
-a compile error (<code>check.cpp</code>’s exhaustiveness pass over
-sum-type discriminants).</p>
+arms. A <code>match</code> must cover every value of its subject’s type,
+and a value no arm covers is a compile error (see <a
+href="#exhaustiveness">Exhaustiveness</a>).</p>
 <pre class="cinder"><code>let description = match score:
     100      =&gt; &quot;perfect&quot;
     90..=99  =&gt; &quot;excellent&quot;
@@ -78,6 +80,32 @@ def area(s: shape) -&gt; float64:
     match s:
         @circle(r)    =&gt; 3.14159 * r * r
         @rect(w, h)   =&gt; w * h</code></pre>
+<h2 id="exhaustiveness">Exhaustiveness</h2>
+<p>The arms of a <code>match</code> must cover every value of the
+subject’s type. The check looks inside patterns: the variants of a sum
+(and of <code>option</code> and <code>result</code>), <code>true</code>
+and <code>false</code>, and the parts of tuples, structs, fixed-length
+arrays and variant payloads, at any depth. An or-pattern covers what
+each of its alternatives covers, and a binding or <code>_</code> covers
+any value. A struct pattern’s <code>..</code> covers any value of the
+fields it leaves out. Integers, floats, characters, strings, lists and
+slices have more values than arms can list, so a literal, a range or an
+array pattern on them needs a later wildcard or binding. Inside a
+generic function, a part whose type is a type parameter is not looked
+into.</p>
+<p>When arms are missing, the error names a value no arm covers:</p>
+<pre class="cinder"><code>def pick(a: bool, b: bool) -&gt; int32:
+    return match (a, b):
+        (true, true) =&gt; 1
+        (false, _) =&gt; 2
+# error: non-exhaustive match on `(bool, bool)`: `(true, false)` not covered</code></pre>
+<p>When the arms never name some variants of a sum (or <code>true</code>
+or <code>false</code>), the error lists all of them, as in
+“<code>@rect</code>, <code>@point</code> not covered”. A <code>_</code>
+in the named value stands for a value of that part that no arm covers,
+such as <code>(_, false)</code> for a match on
+<code>(int32, bool)</code> whose only <code>false</code> arm is
+<code>(0, false)</code>.</p>
 <h2 id="guard-clauses">Guard clauses</h2>
 <p>An <code>if</code> condition after a pattern further restricts when
 that arm matches; the pattern must still match, and the guard must also

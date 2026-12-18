@@ -1,0 +1,51 @@
+module codegen_stress.block_bounds_at_call
+
+# Methods of blocks whose parameters carry bounds, called where the bounds
+# hold (todo 106): an `extend[T: copy]` block's methods on concrete
+# receivers, through its target (`bag.make`), and from templates whose own
+# parameters carry the bound; an `impl` block's `where` clause, for its own
+# method and for the trait's default method it gets. Each call lands in a
+# digit of its own.
+# expect: 79509121
+
+type bag[T] = { v: T }
+
+extend[T: copy] bag[T]:
+    def make(v: T) -> bag[T]:
+        return bag { v: v }
+
+    def get(self) -> T:
+        return self.v
+
+    def again(self) -> bag[T]:
+        return bag.make(self.get())
+
+trait sized:
+    def size(self) -> int64
+
+    def doubled(self) -> int64:
+        return self.size() * 2
+
+impl[T] sized for bag[T] where T: copy:
+    def size(self) -> int64:
+        return 3
+
+def first[U: copy](b: bag[U]) -> U:
+    return b.again().get()
+
+def made[U](u: U) -> bag[U] where U: copy:
+    return bag[U].make(u)
+
+def measured[U](b: bag[U]) -> int64 where U: copy:
+    return b.doubled() + b.size()
+
+def main() -> int64:
+    let text = bag { v: "hello" }
+    let a = int64(bag.make(1).get())
+    let b = int64(first(bag.make(int8(2))))
+    let c = int64(made(1).get())
+    let d = measured(bag.make(true))
+    let e = int64(text.get().len())
+    let f = bag.make(4).size() + bag.make(4).doubled()
+    let g = int64(first(bag { v: 7 }))
+    return a + b * 10 + c * 100 + d * 1000 + e * 100000 + f * 1000000 + g * 10000000

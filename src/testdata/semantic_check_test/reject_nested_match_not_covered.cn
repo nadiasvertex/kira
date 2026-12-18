@@ -1,0 +1,44 @@
+module check.nested_match_not_covered
+
+# Each match below covers its subject's variants or values at the top level
+# but leaves one value inside a tuple, a struct, a payload or a fixed array
+# uncovered. The checker names that value.
+
+type shape = @circle(bool) | @square
+type flags = { left: bool, right: bool, size: int32 }
+
+def pick(a: bool, b: bool) -> int32:
+    return match (a, b):
+        (true, true) => 1
+        (false, _) => 2
+
+def unwrap(o: option[bool]) -> int32:
+    return match o:
+        @some(true) => 1
+        @none => 2
+
+def sides(f: flags) -> int32:
+    return match f:
+        { left: true, .. } => 1
+        { left: false, right: true, .. } => 2
+
+def nested(o: option[shape]) -> int32:
+    return match o:
+        @some(@circle(true)) | @some(@square) => 1
+        @none => 2
+
+def count(p: (int32, bool)) -> int32:
+    return match p:
+        (_, true) => 1
+        (0, false) => 2
+
+def pair(a: array[bool, 2]) -> int32:
+    return match a:
+        [true, _] => 1
+        [false, false] => 2
+
+def guarded(p: (bool, bool)) -> int32:
+    return match p:
+        (true, _) => 1
+        (false, b) if b => 2
+        (false, true) => 3

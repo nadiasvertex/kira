@@ -70,6 +70,16 @@ coherence nor the orphan rule — foreign types may be extended
 freely.</li>
 <li>Extensions are visible only where their module is
 <code>use</code>d.</li>
+<li>A generic block’s bounds hold for every call of its methods. With
+<code>extend[T: copy] bag[T]:</code>, each call of one of its methods
+solves <code>T</code> from the receiver (<code>b.get()</code>) or the
+target (<code>bag.make(v)</code>) and checks <code>T: copy</code> at
+that call; <code>bag { v: [1, 2] }.get()</code> is rejected because
+<code>list[int32]</code> is not <code>copy</code>. In a generic
+function, a receiver of type <code>bag[U]</code> needs
+<code>U: copy</code> written on that function. An <code>impl</code>
+block’s inline bounds and <code>where</code> clause are checked the same
+way for its methods.</li>
 <li>A call like <code>s.is_palindrome()</code> compiles to a direct
 static call, never a virtual one.</li>
 <li>Resolution priority: inherent and trait methods take priority;

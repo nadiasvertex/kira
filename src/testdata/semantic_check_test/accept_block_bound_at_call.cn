@@ -1,0 +1,43 @@
+module check.block_bound_at_call_met
+
+# Calls of methods from bounded blocks whose receivers and targets meet the
+# bounds: concrete `copy` element types, a template whose parameter carries
+# the bound, a method calling another from inside its own block, and an
+# implicit generic whose argument meets the bound.
+
+type bag[T] = { v: T }
+
+extend[T: copy] bag[T]:
+    def make(v: T) -> bag[T]:
+        return bag { v: v }
+
+    def get(self) -> T:
+        return self.v
+
+    def again(self) -> bag[T]:
+        return bag.make(self.get())
+
+trait sized:
+    def size(self) -> int64
+
+    def doubled(self) -> int64:
+        return self.size() * 2
+
+impl[T] sized for bag[T] where T: copy:
+    def size(self) -> int64:
+        return 1
+
+def in_template[U: copy](b: bag[U]) -> U:
+    return b.again().get()
+
+def static_in_template[U](u: U) -> bag[U] where U: copy:
+    return bag[U].make(u)
+
+def implicit(b):
+    return b.get()
+
+def main() -> int64:
+    let text = bag { v: "hi" }
+    let n = in_template(bag.make(4)) + static_in_template(1).get()
+    let m = implicit(bag.make(2))
+    return int64(n + m) + int64(text.get().len()) + bag.make(3).doubled()

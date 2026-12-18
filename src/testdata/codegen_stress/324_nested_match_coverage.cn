@@ -1,0 +1,47 @@
+module codegen_stress.nested_match_coverage
+
+# Matches that are exhaustive only through their nested patterns: each
+# combination of a tuple of `bool`s, a payload of a payload, struct fields
+# with `..`, and a fixed array. The checker's coverage check (todo 108)
+# accepts them. Every arm is taken below, and each call's result lands in a
+# digit of its own, so an arm that matched a value it should not changes the
+# total.
+# expect: 32172132113221
+
+type shape = @circle(bool) | @square
+type flags = { left: bool, right: bool, size: int64 }
+
+def pick(a: bool, b: bool) -> int64:
+    return match (a, b):
+        (true, true) => 1
+        (true, false) | (false, true) => 2
+        (false, false) => 3
+
+def nested(o: option[shape]) -> int64:
+    return match o:
+        @some(@circle(true)) | @some(@square) => 1
+        @some(@circle(false)) => 2
+        @none => 3
+
+def sides(f: &flags) -> int64:
+    return match f:
+        { left: true, .. } => 1
+        { left: false, right: true, .. } => 2
+        { left: false, right: false, size } => size
+
+def pair(a: array[bool, 2]) -> int64:
+    return match a:
+        [true, _] => 1
+        [false, false] => 2
+        [false, true] => 3
+
+def main() -> int64:
+    let picks = pick(true, true) + pick(true, false) * 10 + pick(false, true) * 100 + pick(false, false) * 1000
+    let s1 = nested(@some(@circle(true))) + nested(@some(@square)) * 10
+    let shapes = s1 + nested(@some(@circle(false))) * 100 + nested(@none) * 1000
+    let a = flags { left: true, right: false, size: 9 }
+    let b = flags { left: false, right: true, size: 9 }
+    let c = flags { left: false, right: false, size: 7 }
+    let flagged = sides(&a) + sides(&b) * 10 + sides(&c) * 100
+    let arrays = pair([true, false]) + pair([false, false]) * 10 + pair([false, true]) * 100
+    return picks + shapes * 10000 + flagged * 100000000 + arrays * 100000000000

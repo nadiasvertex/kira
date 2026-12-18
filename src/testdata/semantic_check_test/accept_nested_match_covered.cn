@@ -1,0 +1,63 @@
+module check.nested_match_covered
+
+# Matches that cover every value of their subject through nested patterns:
+# every combination listed, or-patterns, wildcards and bindings in parts,
+# struct patterns with `..`, payloads of payloads, a subject reached
+# through a reference, and parts of a type parameter's type, which the
+# check does not look into.
+
+type shape = @circle(bool) | @square
+type flags = { left: bool, right: bool, size: int32 }
+type holder[T] = { item: T, ready: bool }
+
+def pick(a: bool, b: bool) -> int32:
+    return match (a, b):
+        (true, true) => 1
+        (true, false) | (false, true) => 2
+        (false, false) => 3
+
+def unwrap(o: option[bool]) -> int32:
+    return match o:
+        @some(true) => 1
+        @some(false) => 2
+        @none => 3
+
+def sides(f: &flags) -> int32:
+    return match f:
+        { left: true, .. } => 1
+        { left: false, right: true, .. } => 2
+        { left: false, right: false, size } => size
+
+def nested(o: option[shape]) -> int32:
+    return match o:
+        @some(@circle(true)) | @some(@square) => 1
+        @some(@circle(false)) => 2
+        @none => 3
+
+def count(p: (int32, bool)) -> int32:
+    return match p:
+        (0, false) => 1
+        (n, _) => n
+
+def pair(a: array[bool, 2]) -> int32:
+    return match a:
+        [true, _] => 1
+        [false, false] => 2
+        [false, true] => 3
+
+def ready[T](h: holder[T]) -> int32:
+    return match h:
+        { ready: true, .. } => 1
+        { ready: false, item } => 2
+
+def guarded(p: (bool, bool)) -> int32:
+    return match p:
+        (true, _) => 1
+        (false, b) if b => 2
+        (false, _) => 3
+
+def outcome(r: result[option[bool], int32]) -> int32:
+    return match r:
+        @ok(@some(true)) => 1
+        @ok(@some(false)) | @ok(@none) => 2
+        @err(code) => code

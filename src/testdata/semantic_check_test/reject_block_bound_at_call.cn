@@ -1,0 +1,57 @@
+module check.block_bound_at_call
+
+# A method of a block whose parameters carry bounds can be called only on a
+# receiver or target whose types meet them. The block's parameters are
+# solved from the receiver (`b.get()`), from the target (`bag.make(...)`),
+# and in a template from the template's own parameters, which need the same
+# bounds written on them. An `impl` block's `where` clause is checked the
+# same way, for its own methods and for a trait's default methods it gets.
+
+type bag[T] = { v: T }
+
+extend[T: copy] bag[T]:
+    def make(v: T) -> bag[T]:
+        return bag { v: v }
+
+    def get(self) -> T:
+        return self.v
+
+    def apply[U](self, f: fn(T) -> U) -> U:
+        return f(self.v)
+
+trait sized:
+    def size(self) -> int64
+
+    def doubled(self) -> int64:
+        return self.size() * 2
+
+impl[T] sized for bag[T] where T: copy:
+    def size(self) -> int64:
+        return 1
+
+def on_receiver() -> int32:
+    let b = bag { v: [1, 2] }
+    let xs = b.get()
+    return int32(xs.len())
+
+def on_target() -> int32:
+    let b = bag.make([1, 2])
+    return 0
+
+def in_template[U](b: bag[U]) -> U:
+    return b.get()
+
+def static_in_template[U](u: U) -> bag[U]:
+    return bag[U].make(u)
+
+def own_solution_open() -> int32:
+    let b = bag { v: [1, 2] }
+    return b.apply((xs: list[int32]) => 1)
+
+def impl_where() -> int64:
+    let b = bag { v: [1, 2] }
+    return b.size()
+
+def default_through_impl_where() -> int64:
+    let b = bag { v: [1, 2] }
+    return b.doubled()

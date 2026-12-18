@@ -38,7 +38,7 @@ A violation is an internal compiler error, never a user diagnostic.
 
 ### Bounds and exhaustiveness
 
-The bound and exhaustiveness rules use the verifier's own checks, written for it, so that the verifier stays an independent second check of the checker's `satisfies` and of its exhaustiveness check.
+The bound and exhaustiveness rules use the verifier's own checks, written for it, so that the verifier stays an independent second check of the checker's `satisfies` and of its exhaustiveness check. The checker makes the same two decisions first: it checks a block's bounds at each call of the block's methods, and it checks a `match` with its own usefulness search over the arms' patterns ([Type Checking and Inference](63-type-checking-and-inference.md)).
 
 Each template carries the bounds of its generic parameters as satisfaction terms (`function::bounds`, `core::bound` in `src/core/bounds.h`): `copy`, a trait with its arguments, a concept with its arguments, or a category with its member types. The checker records them where it reads a declaration's bounds (`checker::record_declared_facts`, keyed by the parameter list of the function, `impl` or `extend` block), and the emitter gives a template its block's bounds and then its own. A `static_if` arm whose condition is `implements[T, Tr]()` carries `T: Tr` in `arm_facts::bounds`, and the verifier assumes it in that arm only. The impl table, the traits' `requires` clauses and the concept definitions are a `bound_table` in `program_facts` (`checker::build_bound_table`): one `impl_entry` per trait impl, with its target and trait arguments as patterns over its own parameters and the bounds those parameters carry, one per `deriving` clause (any instance of the type), and `str`'s `eq`, `ord`, `show` and `debug`. Compile-time code reads a table rebuilt when an impl is added.
 
@@ -46,7 +46,7 @@ A type meets a trait (B1, B2) through an impl entry it matches whose own bounds 
 
 M1 is a usefulness check over the arms' test trees (`verifier::uncovered`). A column splits by the subject's type: a sum by its variants, `bool` by its two values, and a tuple, struct, fixed-length array or reference into its parts. A literal or range test covers nothing on its own, so a column of them needs a wildcard. An arm with a guard covers nothing. The search has a budget; a match too large for it is not reported. The message names one value no arm covers, such as `@rect(_, false)` or `(true, false)`.
 
-The known violations, each naming the todo item that removes it, are listed in `src/testdata/core_known_violations.txt` for `core_corpus_test` and in `lower_emitted_program`'s `known` table for compiles under `CINDER_CORE_VERIFY`.
+Known violations, each naming the todo item that removes it, are listed in `src/testdata/core_known_violations.txt` for `core_corpus_test` and in `lower_emitted_program`'s `known` table for compiles under `CINDER_CORE_VERIFY`. Both lists are empty.
 
 The compiler's own operations are the `intrinsic` callees whose names the elaborator chooses (builtin addressing, views, raw pointers, layout queries, string iteration, task forms such as `task_block`, `on_cpu` and `task_yield`). `src/core/intrinsics.h` holds the table: each name has a fixed shape for its signature and generic arguments, and rule C5 checks a call against it. An intrinsic name outside the table must be declared by an `intrinsic def` in the program.
 

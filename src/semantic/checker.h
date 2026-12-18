@@ -264,6 +264,28 @@ inline constexpr auto k_builtin_methods =
          .result = builtin_result_shape::mut_ptr_to_element},
     });
 
+/// How the values of one type divide for the match coverage check. A
+/// `trusted` type is not checked (an unknown type, a type parameter, an
+/// opaque type): every pattern counts as covering it. An `open` type has
+/// more values than patterns can list (an integer, a `str`, a list), so
+/// only a wildcard covers it. The others list their constructors: a sum's
+/// variants, `bool`'s two values, or the one constructor of a tuple,
+/// struct or fixed array. `parts` holds each constructor's part types and
+/// `names` its name (a variant, `true`/`false`, or a struct's fields).
+struct coverage_split {
+  enum class form : std::uint8_t { trusted, open, sum, boolean, product };
+  form kind = form::trusted;
+  std::vector<std::vector<type_id>> parts;
+  std::vector<std::string> names;
+  /// The type whose values divide this way; it decides how a product
+  /// is spelled.
+  type_id type = k_unknown_type;
+};
+
+/// One row of the coverage matrix: a pattern per column, null for a
+/// column the row leaves open.
+using coverage_row = std::vector<const ast::pattern *>;
+
 /// Where a member lookup that may go through `deref` reads its receiver:
 /// a `field_expr`'s `object` (field access and method calls alike), or
 /// the prefix of a value-rooted dotted path ending before `segment`.
@@ -3413,10 +3435,11 @@ private:
   auto bound_holds(type_id subject, const ast::type_expr &bound,
                    const resolve_ctx &ctx) -> std::vector<std::string>;
 
-  auto check_call_bounds(const ast::call_expr &call, const ast::func_decl &decl,
-                         const module_members *owner, file_id_type decl_file,
-                         const generic_solution &solution,
-                         const type_scope *fixed = nullptr) -> bool;
+  auto check_call_bounds(
+      const ast::call_expr &call, const ast::func_decl &decl,
+      const module_members *owner, file_id_type decl_file,
+      const generic_solution &solution, const type_scope *fixed = nullptr,
+      const method_entry *block = nullptr, bool block_only = false) -> bool;
 
   /// Stage 5's generic half for a free function: defers a template's call to
   /// its instances, waits for open leaves, or names the concrete instance.
@@ -4932,10 +4955,16 @@ private:
   auto check_constructor_pattern(const ast::constructor_pattern &ctor,
                                  type_id subject) -> void;
 
-  auto pattern_is_irrefutable(const ast::pattern &pattern) -> bool;
+  auto coverage_split_of(type_id id) -> coverage_split;
 
-  auto collect_covered_names(const ast::pattern &pattern,
-                             std::unordered_set<std::string> &covered) -> void;
+  /// A value of `columns` that no row of `rows` matches, spelled one
+  /// pattern per column, or none when the rows cover every value. Each call
+  /// spends one unit of `budget`; once it is spent the rows count as
+  /// covering.
+  auto uncovered_values(const std::vector<coverage_row> &rows,
+                        const std::vector<type_id> &columns,
+                        std::size_t &budget)
+      -> std::optional<std::vector<std::string>>;
 
   auto check_match_exhaustiveness(type_id subject, source_span span,
                                   const std::vector<ast::match_arm> &arms)

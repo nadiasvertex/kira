@@ -1956,15 +1956,35 @@ auto checker::bound_holds(type_id subject, const ast::type_expr &bound,
 /// hold — at the call, which is the line that chose the type. False when
 /// one failed: no instance of a function whose bounds do not hold is made.
 ///
+namespace {
+
+/// How a `where` clause's subject is named in a diagnostic: its last
+/// segment when it is a plain name (`T`), and nothing otherwise.
+auto where_subject_spelling(const ast::type_expr &subject) -> std::string {
+  if (subject.kind != ast::node_kind::named_type) {
+    return {};
+  }
+  const auto &named = ast::cast<const ast::named_type>(subject);
+  return named.path.empty() ? std::string{} : named.path.back();
+}
+
+} // namespace
+
 /// `fixed` carries the parameters a method inherits from its generic block
-/// (`K` in `extend[K] pair[K]`), solved from the receiver: a method's own
-/// `where K: ord` is about them, and is checked here like any other bound.
+/// (`K` in `extend[K] pair[K]`), solved from the receiver or the target: a
+/// method's own `where K: ord` is about them, and so is a bound the block
+/// writes on them (`block`'s parameters, as in `extend[K: ord] pair[K]`, and
+/// an impl block's `where` clause). All are checked here like any other
+/// bound. `block_only` checks the block's
+/// bounds alone, for a call whose own solution is still open.
 auto checker::check_call_bounds(const ast::call_expr &call,
                                 const ast::func_decl &decl,
                                 const module_members *owner,
                                 file_id_type decl_file,
                                 const generic_solution &solution,
-                                const type_scope *fixed) -> bool {
+                                const type_scope *fixed,
+                                const method_entry *block,
+                                bool block_only) -> bool {
   auto bindings = solution.const_slots;
   bindings.insert(solution.type_slots.begin(), solution.type_slots.end());
   if (fixed != nullptr) {
@@ -1979,22 +1999,75 @@ auto checker::check_call_bounds(const ast::call_expr &call,
     type_id subject = k_unknown_type;
     std::vector<std::string> missing;
     source_span bound_span;
+    bool on_block = false;
   };
   auto failed = std::optional<failure>{};
+  // The block's bounds and `where` clause are written where the block was
+  // written, which for a trait's default body is the impl, not the trait.
+  const auto *block_module =
+      block != nullptr && block->block_module != nullptr ? block->block_module
+                                                         : owner;
+  const auto block_file = block != nullptr && block->block_module != nullptr
+                              ? block->block_file
+                              : decl_file;
+  const auto block_ctx = resolve_ctx{.module = block_module,
+                                     .param_bindings = &bindings,
+                                     .use_type_param_stack = false,
+                                     .quiet = true};
+  const auto check = [&](const std::string &param_name, type_id subject,
+                         const ast::type_expr &bound, const resolve_ctx &in,
+                         bool on_block) -> void {
+    if (failed.has_value()) {
+      return;
+    }
+    auto missing = bound_holds(subject, bound, in);
+    if (!missing.empty()) {
+      failed = failure{.param = param_name,
+                       .subject = subject,
+                       .missing = std::move(missing),
+                       .bound_span = bound.span,
+                       .on_block = on_block};
+    }
+  };
+  // The block's bounds first: they are what the receiver's type has to meet
+  // before the method is there to call at all.
+  if (block != nullptr && fixed != nullptr) {
+    in_scope_of(block_module, block_file, [&] -> void {
+      if (block->block_type_params != nullptr) {
+        for (const auto &param : *block->block_type_params) {
+          if (param.bound_or_type == nullptr ||
+              (param.is_value_param &&
+               !names_trait_or_concept(*param.bound_or_type))) {
+            continue;
+          }
+          const auto solved_to = fixed->find(param.name);
+          if (solved_to != fixed->end() &&
+              !session_.types_.is_unknown(solved_to->second)) {
+            check(param.name, solved_to->second, *param.bound_or_type,
+                  block_ctx, /*on_block=*/true);
+          }
+        }
+      }
+      if (block->block_where != nullptr) {
+        for (const auto &constraint : *block->block_where) {
+          if (constraint.subject == nullptr ||
+              constraint.bound_or_type == nullptr) {
+            continue;
+          }
+          const auto subject = resolve_type(*constraint.subject, block_ctx);
+          if (session_.types_.is_unknown(subject)) {
+            continue;
+          }
+          check(where_subject_spelling(*constraint.subject), subject,
+                *constraint.bound_or_type, block_ctx, /*on_block=*/true);
+        }
+      }
+    });
+  }
   in_scope_of(owner, decl_file, [&] -> void {
-    const auto check = [&](const std::string &param_name, type_id subject,
-                           const ast::type_expr &bound) -> void {
-      if (failed.has_value()) {
-        return;
-      }
-      auto missing = bound_holds(subject, bound, ctx);
-      if (!missing.empty()) {
-        failed = failure{.param = param_name,
-                         .subject = subject,
-                         .missing = std::move(missing),
-                         .bound_span = bound.span};
-      }
-    };
+    if (block_only) {
+      return;
+    }
     for (const auto &param : decl.type_params) {
       if (param.bound_or_type == nullptr ||
           (param.is_value_param &&
@@ -2003,7 +2076,8 @@ auto checker::check_call_bounds(const ast::call_expr &call,
       }
       const auto solved_to = solution.type_slots.find(param.name);
       if (solved_to != solution.type_slots.end()) {
-        check(param.name, solved_to->second, *param.bound_or_type);
+        check(param.name, solved_to->second, *param.bound_or_type, ctx,
+              /*on_block=*/false);
       }
     }
     for (const auto &constraint : decl.where_constraints) {
@@ -2012,13 +2086,8 @@ auto checker::check_call_bounds(const ast::call_expr &call,
         continue;
       }
       const auto subject = resolve_type(*constraint.subject, ctx);
-      auto spelled = std::string{};
-      if (constraint.subject->kind == ast::node_kind::named_type) {
-        const auto &named =
-            ast::cast<const ast::named_type>(*constraint.subject);
-        spelled = named.path.empty() ? "" : named.path.back();
-      }
-      check(spelled, subject, *constraint.bound_or_type);
+      check(where_subject_spelling(*constraint.subject), subject,
+            *constraint.bound_or_type, ctx, /*on_block=*/false);
     }
   });
   if (!failed.has_value()) {
@@ -2062,8 +2131,12 @@ auto checker::check_call_bounds(const ast::call_expr &call,
   }
   diag.children.push_back(
       diagnostic(diagnostic_level::note,
-                 std::format("`{}`'s bound on `{}` is declared here", decl.name,
-                             failed->param),
+                 failed->on_block
+                     ? std::format("`{}` comes from a block that puts this "
+                                   "bound on its `{}`",
+                                   decl.name, failed->param)
+                     : std::format("`{}`'s bound on `{}` is declared here",
+                                   decl.name, failed->param),
                  decl_file)
           .with_label(failed->bound_span, "the bound"));
   if (is_rigid_param(strip_refs(failed->subject))) {

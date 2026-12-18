@@ -66,6 +66,16 @@ struct method_entry {
   /// concrete receiver is what solves those parameters at a call site; see
   /// `impl_generic_bindings`.
   type_id impl_target_pattern = k_unknown_type;
+  /// The `where` clause of the `impl` block this method was declared in, or
+  /// null (an `extend` block has none). It and the block's own parameter
+  /// bounds are checked at each call, with the block's parameters solved
+  /// from the receiver or the target.
+  const std::vector<ast::where_constraint> *block_where = nullptr;
+  /// The module and file the block was written in, when they are not
+  /// `owner` and `file_id`: a trait's default body copied into an impl is
+  /// owned by the trait's module, and the impl's bounds name things there.
+  const module_members *block_module = nullptr;
+  file_id_type block_file = 0;
 };
 
 /// An extra condition on a method lookup, past the method's name — see

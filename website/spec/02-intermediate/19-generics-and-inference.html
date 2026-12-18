@@ -236,7 +236,11 @@ caller’s facts (entailment, not instantiation).</li>
 <li><strong>Call sites.</strong> When a call solves <code>T := X</code>,
 every bound on <code>T</code> is checked against <code>X</code> there,
 and a failure names the bound and where it was declared. No instance of
-a function whose bounds do not hold is ever made.</li>
+a function whose bounds do not hold is ever made. A method of a generic
+<code>impl</code> or <code>extend</code> block is called under its
+block’s bounds too: the block’s parameters are solved from the receiver
+or the target, and its inline bounds and an <code>impl</code> block’s
+<code>where</code> clause are checked at the call.</li>
 <li><strong>Category bounds</strong> are builtin concepts —
 <code>integer</code>, <code>signed_integer</code>,
 <code>unsigned_integer</code>, <code>float</code>, <code>numeric</code>,

@@ -56,9 +56,9 @@ using cinder::testing::expect;
 using cinder::testing::fail;
 
 /// Raise this as the emitter covers more of the corpus.
-constexpr auto k_built_floor = std::size_t{2922};
+constexpr auto k_built_floor = std::size_t{2952};
 /// How many built templates carry bounds, at least.
-constexpr auto k_bounded_template_floor = std::size_t{220};
+constexpr auto k_bounded_template_floor = std::size_t{230};
 
 /// The template gaps that are allowed, by the start of their construct,
 /// with the reason. Any other template gap fails the test
