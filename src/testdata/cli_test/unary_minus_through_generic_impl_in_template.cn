@@ -1,0 +1,26 @@
+module unary_minus_through_generic_impl_in_template
+
+# A template's `-w` on a `wrap[T]` reaches `wrap`'s generic `neg` impl. Each
+# instance names the impl's method compiled for its own `T`: `wrap[money]`'s
+# negates through `money`'s `neg`, and `wrap[int64]`'s through the builtin.
+# -9 + -10 = -19, and 100 more is 81.
+
+type money = { cents: int64 }
+
+impl neg for money:
+    def neg(self) -> money:
+        return money { cents: 0 - self.cents }
+
+type wrap[T] = { v: T }
+
+impl[T: neg] neg for wrap[T]:
+    def neg(self) -> wrap[T]:
+        return wrap { v: -self.v }
+
+def neg_wrap[T](w: wrap[T]) -> wrap[T] where T: neg:
+    return -w
+
+def main() -> int64:
+    let a = neg_wrap(wrap { v: money { cents: 9 } })
+    let b: wrap[int64] = neg_wrap(wrap { v: 10 })
+    return 100 + a.v.cents + b.v

@@ -987,6 +987,52 @@ auto test_reports_implicit_generic_uncalled_body() -> void {
                     "body checked even with no call");
 }
 
+// A unary `-` implies `neg`, and the template calls `neg` through the bound
+// (todo 109). `not` fixes its operand to `bool`, so `flip` is a plain
+// function. The bounds are required as well as a clean check: a clean check
+// also passes with every function checked per instance.
+auto test_accepts_implicit_generic_unary() -> void {
+  const auto classes = classify_implicit_generics(
+      "accept_implicit_generic_unary.cn", "check.implicit_generic_unary");
+  expect_clean(classes.analyzed,
+               "expected calls that satisfy the `neg` bound a unary `-` "
+               "implies to check cleanly");
+  expect_no_per_instance(classes);
+  expect_implicit_bounds(classes, "negate", {"neg"});
+  expect_implicit_bounds(classes, "shifted", {"neg", "numeric"});
+  expect_implicit_bounds(classes, "twice_negated", {"neg"});
+  expect(!classes.bounded.contains("flip"),
+         "expected `not` to fix `flip`'s parameter to `bool`, leaving no "
+         "implicit generic");
+}
+
+auto test_reports_implicit_generic_unary_at_call() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_implicit_generic_unary_at_call.cn");
+  expect_diagnostic(analyzed,
+                    "`w` does not satisfy `neg`, which `negate` needs for "
+                    "unary `-`",
+                    "expected a call whose argument lacks `neg` to be "
+                    "reported at the call, naming the unary `-`");
+  expect_diagnostic(analyzed, "type mismatch: expected `bool`, found `int32`",
+                    "expected `not` to make its operand's parameter a "
+                    "`bool`, so an integer argument is a mismatch");
+}
+
+// A loop over a parameter bounded by `iterator[E]` or `into_iterator[E]`
+// yields `E` in the template, so a use of the element is checked there.
+auto test_reports_bound_loop_element_mismatch() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_bound_loop_element_mismatch.cn");
+  expect_diagnostic(analyzed, "expected `int64`, found `str`",
+                    "expected a template's loop over an `iterator[str]` "
+                    "bound to give its variable the type `str`");
+  expect_diagnostic(analyzed, "expected `int64`, found `bool`",
+                    "expected a template's loop over an "
+                    "`into_iterator[bool]` bound to give its variable the "
+                    "type `bool`");
+}
+
 auto test_accepts_implicit_generic_per_instance() -> void {
   const auto analyzed =
       analyze_test_data_file("accept_implicit_generic_per_instance.cn");
@@ -6674,6 +6720,9 @@ auto main() -> int {
       {"test_reports_implicit_generic_bound_through_call", test_reports_implicit_generic_bound_through_call},
       {"test_reports_implicit_generic_uncalled_body", test_reports_implicit_generic_uncalled_body},
       {"test_accepts_implicit_generic_per_instance", test_accepts_implicit_generic_per_instance},
+      {"test_accepts_implicit_generic_unary", test_accepts_implicit_generic_unary},
+      {"test_reports_implicit_generic_unary_at_call", test_reports_implicit_generic_unary_at_call},
+      {"test_reports_bound_loop_element_mismatch", test_reports_bound_loop_element_mismatch},
       {"test_reports_generic_lambda_as_value", test_reports_generic_lambda_as_value},
       {"test_reports_mutable_generic_lambda", test_reports_mutable_generic_lambda},
       {"test_reports_generic_lambda_member", test_reports_generic_lambda_member},

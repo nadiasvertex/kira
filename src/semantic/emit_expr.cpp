@@ -1692,6 +1692,12 @@ auto body_builder::unary_of(const ast::unary_expr &un) -> result<ptr<expr>> {
     return use_of(std::move(p), un.span);
   }
   default: {
+    // A unary `-` through an impl's or a bound's `neg`.
+    if (const auto found = src_.settled(src_.operator_dispatches,
+                                        static_cast<const ast::node *>(&un));
+        found.has_value()) {
+      return dispatch_call(*found, *un.operand, {}, un.span);
+    }
     CORE_TRY(operand_type, type_of(*un.operand));
     if (is_open_scalar(type) || is_open_scalar(operand_type)) {
       return fail("missing record: operator_dispatches (deferred to instances)",

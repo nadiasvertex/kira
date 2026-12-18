@@ -1305,6 +1305,38 @@ auto test_local_binding_shadows_same_named_module() -> void {
       std::format("unexpected stdout from the derived `show()`: `{}`", output));
 }
 
+/// A template's unary `-` on an operand written in its parameters (`-w` on
+/// a `wrap[T]`) names a generic impl's `neg` in each instance (todo 109).
+/// Without the instance's own record, the instance called the uncompiled
+/// impl template and did not build. Not in the codegen_stress corpus: the
+/// template itself does not build (todo 114), which `core_corpus_test`
+/// does not allow.
+auto test_unary_minus_through_generic_impl_in_template() -> void {
+  auto temp = make_temp_dir();
+  auto source = temp.path / "main.cn";
+  write_file(source,
+             read_program("unary_minus_through_generic_impl_in_template.cn"));
+  cinder::driver::cli_config run_cfg{
+      .program_name = "cinder",
+      .sources = {source.string()},
+      .metadata_dir = (temp.path / "meta").string(),
+      .show_help = false,
+      .run = true,
+      .run_function = "main",
+  };
+  cinder::driver::inject_stdlib_prelude(run_cfg);
+  auto run_report = cinder::driver::compile_sources(run_cfg, false);
+  expect(run_report.has_value(), "expected compile driver to return a report");
+  expect(run_report->error_count == 0,
+         "expected each instance of `neg_wrap` to build: " +
+             run_report->diagnostics);
+  expect(run_report->run.has_value() && run_report->run->succeeded,
+         "expected `main` to run without panicking");
+  expect(run_report->run->exit_code == 81,
+         std::format("expected 81 on the VM, got {}",
+                     run_report->run->exit_code));
+}
+
 /// Dotted names rooted at module-level values, on both backends, with the
 /// answer asserted through the computed value (every term below is one a
 /// misread path can't produce):
@@ -5532,6 +5564,7 @@ auto main() -> int {
     test_local_binding_shadows_same_named_module();
     test_platform_strings_are_dropped();
     test_dotted_names_through_module_values_and_root_alias();
+    test_unary_minus_through_generic_impl_in_template();
     test_comptime_bare_names_resolve_per_module();
     test_comptime_loops_compute_static_values();
     test_comptime_str_methods();

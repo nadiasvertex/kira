@@ -442,11 +442,12 @@ private:
     /// import resolution that finds the declaration and its owning module.
     std::unordered_map<const ast::node *, resolved_callee> resolved_fn_values_;
 
-    /// Every arithmetic operator resolved against a user operand's overload
-    /// trait method, recorded by `require_operand_trait`. The emitter reads
-    /// it (`core::emit_source`).
-    std::unordered_map<const ast::binary_expr *, resolved_callee>
-        operator_dispatches_;
+    /// Every operator resolved against its operand's overload trait method:
+    /// a `binary_expr` recorded by `require_operand_trait`, or a unary `-`
+    /// (a `unary_expr`, the `neg` method) recorded by `check_neg_operand`.
+    /// Inside a template, either may be a call through a bound. The emitter
+    /// reads it (`core::emit_source`).
+    std::unordered_map<const ast::node *, resolved_callee> operator_dispatches_;
 
     /// A compound assignment to a target whose type has the operator
     /// through an impl (`s += t` on a `string`): the operator's method,
@@ -3716,6 +3717,18 @@ private:
 
   auto infer_unary(const ast::unary_expr &unary, type_id expected) -> type_id;
 
+  /// `-v` where `v`'s type `target` is not a builtin number: a call of the
+  /// standard `neg` trait's method, through the impl `target` has
+  /// (`impl neg for money`). Records the call in `operator_dispatches_` and
+  /// returns the impl's `output`; reports a type with no such impl.
+  auto check_neg_operand(const ast::unary_expr &unary, type_id target)
+      -> type_id;
+
+  /// A template's unary `-` on an operand written in its parameters: each
+  /// instance names its own operator, the builtin one or an impl's `neg`.
+  auto defer_neg_dispatch(const ast::unary_expr &unary, type_id operand)
+      -> void;
+
   // ==========================================================================
   //  Impl / method tables
   // ==========================================================================
@@ -4726,6 +4739,19 @@ private:
 
   auto defer_loop_route(const ast::expr &iterable_expr, const ast::node &site,
                         type_id iterable) -> void;
+
+  /// The element type of a loop over a value of the type parameter
+  /// `param`, read off its `std.iter` bound: `E` for `iterator[E]` or
+  /// `into_iterator[E]` (chapter 19). None without such a bound.
+  auto bound_loop_element(type_id param) -> std::optional<type_id>;
+
+  /// Routes a template's loop over a value of the type parameter `param`
+  /// bounded by `std.iter.iterator[E]` through the bound's `next`, so the
+  /// template has a call to make. A loop through `into_iterator[E]` gets no
+  /// route: the trait's `iter` type has no `iterator` bound to call `next`
+  /// through (todo 110).
+  auto bound_loop_route(type_id param, type_id element,
+                        iterator_loop_dispatch &out) -> void;
 
   auto resolve_loop_route(const ast::expr &iterable_expr, type_id iterable,
                           const ast::node *site, iterator_loop_dispatch &out)

@@ -1126,9 +1126,9 @@ arguments.</li>
 and <code>adapter_template_args</code>, since each instance names
 concrete callees by its own replay.</p>
 <h2 id="template-forms">Template forms</h2>
-<p>Every generic template builds, except two classes. Both are checked
-per instance. <code>core_corpus_test</code> lists both as allowed, with
-their reasons, and fails on a template gap outside them
+<p>Every generic template builds, except three classes. All three are
+checked per instance. <code>core_corpus_test</code> lists them as
+allowed, with their reasons, and fails on a template gap outside them
 (<code>k_allowed_template_gaps</code>).</p>
 <ul>
 <li>A template whose block or inline <code>static for</code> iterates
@@ -1138,26 +1138,47 @@ instance, so the template has no body to build. It is ownership-checked
 through its instances, which each have a summary of their own.</li>
 <li>An implicit generic with a use that implies no bound (chapter 4): a
 field read, a method no trait declares or that an inherent method shares
-the name of, iteration, indexing, unary <code>-</code> or
-<code>not</code>, or a call to an implicit generic of this class. Its
-body is checked per instance only, so a template that needs a record its
-probe did not write is refused. The emitter names these gaps
+the name of, iteration, indexing, or a call to an implicit generic of
+this class. Its body is checked per instance only, so a template that
+needs a record its probe did not write is refused. The emitter names
+these gaps
 <code>implicit generic (checked per instance): &lt;construct&gt;</code>.
 The template is marked <code>function::checked_per_instance</code>.</li>
+<li>A template with a <code>for</code> over a value of a type parameter
+bounded by <code>into_iterator[E]</code>. The trait’s <code>iter</code>
+type carries no <code>iterator</code> bound, so the template has no
+<code>next</code> to call (todo 110). The emitter names these gaps
+<code>for over a type parameter</code>. Each instance routes its own
+loop. A loop over a reference to such a parameter is not in this
+class.</li>
 </ul>
 <p>The other constructs have these core forms in a template:</p>
 <ul>
+<li><strong>Loops through a bound.</strong> A <code>for</code> over a
+value of a type parameter bounded by <code>iterator[E]</code> gives its
+variable the type <code>E</code>
+(<code>checker::bound_loop_element</code>) and records the trait’s
+<code>next</code> as a bound callee
+(<code>iterator_loop_dispatch::bound</code>,
+<code>checker::bound_loop_route</code>). The emitter calls it each step,
+as it calls an impl’s <code>next</code>. An instance’s copy of the
+record drops it, and the instance’s replay routes the loop through its
+own impl (<code>defer_loop_route</code>).</li>
 <li><strong>Operators, compound assignment and interpolation through a
-bound.</strong> <code>x + y</code>, <code>x == y</code>,
-<code>x &lt; y</code>, <code>a += y</code> and <code>"{x}"</code> on a
-value of a type parameter with the operator’s trait among its bounds
-(<code>T: add</code>, <code>T: show</code>) record the trait’s method as
-a bound callee (<code>checker::bound_method_call</code>), as a method
-call through a bound does. <code>record_bound_operator</code> writes the
-operator’s record and its lendings, the compound-assignment check writes
-<code>compound_dispatches</code>, and <code>try_trait_dispatch</code>
-writes <code>interp_dispatch::bound</code>. Trait methods whose result
-is an associated type with a default (<code>add</code>’s
+bound.</strong> <code>x + y</code>, <code>-x</code>,
+<code>x == y</code>, <code>x &lt; y</code>, <code>a += y</code> and
+<code>"{x}"</code> on a value of a type parameter with the operator’s
+trait among its bounds (<code>T: add</code>, <code>T: neg</code>,
+<code>T: show</code>) record the trait’s method as a bound callee
+(<code>checker::bound_method_call</code>), as a method call through a
+bound does. <code>record_bound_operator</code> writes a binary
+operator’s record and its lendings, <code>infer_unary</code> writes a
+unary <code>-</code>’s (<code>operator_dispatches</code> is keyed by the
+<code>binary_expr</code> or the <code>unary_expr</code>), the
+compound-assignment check writes <code>compound_dispatches</code>, and
+<code>try_trait_dispatch</code> writes
+<code>interp_dispatch::bound</code>. Trait methods whose result is an
+associated type with a default (<code>add</code>’s
 <code>output = self</code>) have a signature under that default, so the
 call is a <code>trait_method</code> callee. An instance’s copy drops the
 bound record, and its replay names the impl’s method.</li>
@@ -1211,14 +1232,15 @@ reports on its instances and not on it: a synthetic parameter has no
 an <code>int64</code> is correct (chapter 4).</li>
 <li><strong>Inferred bounds.</strong> While the probe checks the body,
 each use of a leaf that names a trait or a category is noted with its
-span (<code>checker::note_probe_use</code>): an operator’s trait,
-<code>eq</code> or <code>ord</code> for a comparison,
-<code>numeric</code> for a literal, <code>numeric_convertible</code> for
-a numeric conversion, <code>integer</code> for <code>~</code>,
-<code>show</code> for interpolation, the one trait with no type
-parameters that declares a called method when no inherent method has its
-name (<code>checker::has_inherent_method_named</code>), and the bounds
-of a callee for its arguments. A use no bound describes is noted too
+span (<code>checker::note_probe_use</code>): an operator’s trait
+(<code>neg</code> for a unary <code>-</code>), <code>eq</code> or
+<code>ord</code> for a comparison, <code>numeric</code> for a literal,
+<code>numeric_convertible</code> for a numeric conversion,
+<code>integer</code> for <code>~</code>, <code>show</code> for
+interpolation, the one trait with no type parameters that declares a
+called method when no inherent method has its name
+(<code>checker::has_inherent_method_named</code>), and the bounds of a
+callee for its arguments. A use no bound describes is noted too
 (<code>note_probe_unbounded</code>), as is a deferred decision on a leaf
 that none of these account for. Each use carries the trait or concept
 declaration it implies, not its name: an operator, a comparison, a

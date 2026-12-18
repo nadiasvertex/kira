@@ -1,0 +1,31 @@
+module codegen_stress.operator_through_generic_impl
+
+# An operator on a value whose type has the operator through a generic impl
+# (`impl[T: add] add for wrap[T]`) has the impl's result type with the
+# block's `T` answered by the operand: `a + b` on two `wrap[int64]` is a
+# `wrap[int64]`. Before, the result was `wrap` of an unknown type, and the
+# function did not build.
+#
+# (3 + 4) + (10 + 20) is 37, and -(wrap { v: 5 }) adds -5: 32.
+# expect: 32
+
+type wrap[T] = { v: T }
+
+impl[T: add] add for wrap[T]:
+    def add(self, other: wrap[T]) -> wrap[T]:
+        return wrap { v: self.v + other.v }
+
+impl[T: neg] neg for wrap[T]:
+    def neg(self) -> wrap[T]:
+        return wrap { v: -self.v }
+
+def main() -> int64:
+    let a: wrap[int64] = wrap { v: 3 }
+    let b: wrap[int64] = wrap { v: 4 }
+    let c = a + b
+    let d: wrap[int64] = wrap { v: 10 }
+    let e: wrap[int64] = wrap { v: 20 }
+    let f = d + e
+    let g: wrap[int64] = wrap { v: 5 }
+    let h = -g
+    return c.v + f.v + h.v

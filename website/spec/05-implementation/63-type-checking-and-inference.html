@@ -371,8 +371,10 @@ probe notes the trait or category declaration each use of a leaf implies
 (<code>checker::note_probe_use</code>) and any use that implies none. An
 operator, a comparison and an interpolation imply the declaration in
 <code>std.traits</code>, whatever trait of the same name the function’s
-module declares. When every use implies a bound,
-<code>checker::infer_implicit_bounds</code>
+module declares; a unary <code>-</code> implies <code>neg</code>.
+<code>not</code> implies no bound: it settles its operand’s leaf to
+<code>bool</code>, since no other type has it. When every use implies a
+bound, <code>checker::infer_implicit_bounds</code>
 (<code>check_implicit_bounds.cpp</code>) puts the bounds in the implicit
 signature, and the body is checked again once with the leaves as rigid
 type parameters under those bounds

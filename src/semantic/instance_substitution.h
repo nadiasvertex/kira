@@ -93,8 +93,7 @@ struct template_record_tables {
       &call_argument_mappings;
   std::unordered_map<const ast::call_expr *, resolved_callee> &resolved_callees;
   std::unordered_map<const ast::node *, resolved_callee> &resolved_fn_values;
-  std::unordered_map<const ast::binary_expr *, resolved_callee>
-      &operator_dispatches;
+  std::unordered_map<const ast::node *, resolved_callee> &operator_dispatches;
   std::unordered_map<const ast::binary_expr *, type_id>
       &ord_dispatch_result_types;
   std::unordered_map<const ast::node *, place_record> &places;

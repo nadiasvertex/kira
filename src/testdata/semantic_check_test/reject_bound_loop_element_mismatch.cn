@@ -1,0 +1,19 @@
+module check.bound_loop_element_mismatch
+
+# A loop over a parameter bounded by `iterator[E]` or `into_iterator[E]`
+# yields `E` in the template, so each element below is checked against
+# `int64` where it is used, in the template and not only in an instance.
+
+def lengths[I](it: I) -> int64 where I: iterator[str]:
+    var total: int64 = 0
+    for v in it:
+        let n: int64 = v
+        total = total + n
+    return total
+
+def flags[C](xs: C) -> int64 where C: into_iterator[bool]:
+    var total: int64 = 0
+    for v in xs:
+        let n: int64 = v
+        total = total + n
+    return total

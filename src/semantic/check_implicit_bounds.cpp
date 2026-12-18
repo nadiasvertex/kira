@@ -32,15 +32,19 @@ namespace {
 }
 
 /// Whether a `category` bound answers the bound `name` on its own: every
-/// number adds, compares and negates as a builtin, and every member of
-/// `numeric_convertible` (the numbers and `bool`) compares for equality.
-/// A number category also answers `numeric_convertible`, which holds more.
-/// Both are names of standard declarations; the caller checks that.
+/// number adds and compares as a builtin, a signed integer or a float also
+/// negates, and every member of `numeric_convertible` (the numbers and
+/// `bool`) compares for equality. A number category also answers
+/// `numeric_convertible`, which holds more. Both are names of standard
+/// declarations; the caller checks that.
 [[nodiscard]] auto answered_by_category(std::string_view category,
                                         std::string_view name) -> bool {
+  if (name == "neg") {
+    return category == "signed_integer" || category == "float";
+  }
   if (is_number_category(category)) {
     return name == "add" || name == "sub" || name == "mul" || name == "div" ||
-           name == "rem" || name == "neg" || name == "eq" || name == "ord" ||
+           name == "rem" || name == "eq" || name == "ord" ||
            name == "numeric_convertible";
   }
   if (category == "numeric_convertible") {

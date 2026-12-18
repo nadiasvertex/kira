@@ -1,0 +1,38 @@
+module codegen_stress.loop_over_iterator_bound
+
+# A template's `for` over a parameter bounded by `iterator[E]` or
+# `into_iterator[E]` gives the loop variable the type `E`, so each instance
+# has a type for it. Before, the variable had no type in the template, and
+# an instance that used it did not build.
+#
+# total([1, 2, 3]) is 6, total([1.5, 2.5]) is 4.0, walk over [4, 5] is 9,
+# and longest over ["ab", "abcd"] is 4: 6 + 4 + 9 + 4 = 23.
+# expect: 23
+
+def total[C, T](xs: C) -> T where C: into_iterator[T], T: add + zero:
+    var s = T.zero()
+    for v in xs:
+        s = s + v
+    return s
+
+def walk[I](it: I) -> int64 where I: iterator[int64]:
+    var s: int64 = 0
+    for v in it:
+        s = s + v
+    return s
+
+def longest[I](it: I) -> usize where I: iterator[str]:
+    var best: usize = 0
+    for v in it:
+        if v.len() > best:
+            best = v.len()
+    return best
+
+def main() -> int64:
+    let a: int64 = total([1, 2, 3])
+    let b = total([1.5, 2.5])
+    let xs: list[int64] = [4, 5]
+    let c = walk(xs.into_iter())
+    let names: list[str] = ["ab", "abcd"]
+    let d = longest(names.into_iter())
+    return a + int64(b) + c + int64(d)

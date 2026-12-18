@@ -256,13 +256,15 @@ auto copy_template_records(const template_record_tables &tables,
   // An operator through a bound, likewise: the instance's replay names the
   // builtin operator or the impl's method.
   for (const auto &[original, clone] : *subst.pairs) {
-    const auto *binary = static_cast<const ast::binary_expr *>(original);
-    if (const auto found = tables.operator_dispatches.find(binary);
+    const auto *site = static_cast<const ast::node *>(original);
+    if (const auto found = tables.operator_dispatches.find(site);
         found != tables.operator_dispatches.end() &&
         found->second.bound.has_value()) {
-      const auto *copy = static_cast<const ast::binary_expr *>(clone);
-      tables.operator_dispatches.erase(copy);
-      tables.ord_dispatch_result_types.erase(copy);
+      tables.operator_dispatches.erase(static_cast<const ast::node *>(clone));
+      if (site->kind == ast::node_kind::binary_expr) {
+        tables.ord_dispatch_result_types.erase(
+            static_cast<const ast::binary_expr *>(clone));
+      }
     }
   }
   copy_places(tables.places, subst, callee, type);
@@ -299,6 +301,13 @@ auto copy_template_records(const template_record_tables &tables,
   copy_map(tables.type_param_reflections, subst, same);
   const auto loop =
       [&](iterator_loop_dispatch dispatch) -> iterator_loop_dispatch {
+    // A call through the bound names the trait's `next`, which no instance
+    // calls; the instance's replay names its own.
+    if (dispatch.bound.has_value()) {
+      dispatch.bound.reset();
+      dispatch.decl = nullptr;
+      dispatch.owner_module.clear();
+    }
     dispatch.element_type = type(dispatch.element_type);
     dispatch.adapter_result_type = type(dispatch.adapter_result_type);
     dispatch.template_args.clear();

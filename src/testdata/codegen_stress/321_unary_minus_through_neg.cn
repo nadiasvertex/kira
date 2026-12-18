@@ -1,0 +1,45 @@
+module codegen_stress.unary_minus_through_neg
+
+# Todo item 109. A unary `-` on a type with `impl neg` calls its `neg`
+# method: written on a value of the type, through a `where T: neg` bound,
+# through a generic impl (`wrap[T]`'s `neg` negates its field with `T`'s),
+# and in `negate`, an implicit generic whose `-` implies `neg` and whose
+# template calls `neg` through that bound. Each function also runs at a
+# builtin number, where `-` is the builtin negation.
+#
+# -m is -2, by_bound(m) is -3, by_bound(4) is -4, negate(m) is -5,
+# negate(6) is -6, negate(1.5) is -1.5 (truncated to -1), -w is -7 and
+# negate(wrap { v: 8 }) is -8: the sum is -36, and 100 more is 64.
+# `# expect:` because agreement between the tiers would not show a `-` that
+# negated the wrong thing, or did nothing.
+# expect: 64
+
+type money = { cents: int64 }
+
+impl neg for money:
+    def neg(self) -> money:
+        return money { cents: 0 - self.cents }
+
+type wrap[T] = { v: T }
+
+impl[T: neg] neg for wrap[T]:
+    def neg(self) -> wrap[T]:
+        return wrap { v: -self.v }
+
+def by_bound[T](x: T) -> T where T: neg:
+    return -x
+
+def negate(x):
+    return -x
+
+def main() -> int64:
+    let a = -money { cents: 2 }
+    let b = by_bound(money { cents: 3 })
+    let c: int64 = by_bound(4)
+    let d = negate(money { cents: 5 })
+    let e: int64 = negate(6)
+    let f = negate(1.5)
+    let w = wrap { v: money { cents: 7 } }
+    let g = -w
+    let h = negate(wrap { v: 8 })
+    return 100 + a.cents + b.cents + c + d.cents + e + int64(f) + g.v.cents + int64(h.v)

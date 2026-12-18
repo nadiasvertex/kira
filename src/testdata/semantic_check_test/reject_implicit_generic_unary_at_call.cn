@@ -1,0 +1,18 @@
+module check.implicit_generic_unary_at_call
+
+# `negate`'s parameter needs `neg` for its unary `-`, and `w` has no impl of
+# it, so the call is reported. `flip`'s parameter is a `bool`, since `not`
+# takes nothing else, so passing an integer is a type mismatch.
+
+type w = { n: int64 }
+
+def negate(x):
+    return -x
+
+def flip(b):
+    return not b
+
+def main() -> int64:
+    let v = negate(w { n: 1 })
+    let f = flip(4)
+    return v.n

@@ -1,0 +1,13 @@
+# todo: 110
+# tier: both
+# currently-error: no concrete checked type is available for this node
+# want: `xs[0]` under `where C: index[usize]` has the type of the bound's `output`, which a call with a `list[int64]` answers as `int64`, and main returns 5.
+module known_gaps.index_through_bound_in_template
+
+def first_of[C](xs: C) -> int64 where C: index[usize]:
+    let v = xs[0]
+    return 5
+
+def main() -> int64:
+    let xs: list[int64] = [1, 2]
+    return first_of(xs)

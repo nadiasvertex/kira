@@ -1140,7 +1140,59 @@ auto checker::resolve_loop_route(const ast::expr &iterable_expr,
     // The adapter takes the iterable as its receiver.
     record_lending(iterable_expr, iterable, /*lends_str=*/false);
   }
+  // A template's loop over its own parameter has no impl to route through;
+  // its bound says what it yields, and each instance routes its own loop.
+  if (out.decl == nullptr && session_.types_.is_unknown(element)) {
+    const auto param = strip_refs(iterable);
+    if (const auto bounded = bound_loop_element(param)) {
+      element = *bounded;
+      if (site != nullptr && param == iterable) {
+        bound_loop_route(param, element, out);
+      }
+    }
+  }
   return element;
+}
+
+auto checker::bound_loop_route(type_id param, type_id element,
+                               iterator_loop_dispatch &out) -> void {
+  for (const auto &fact : facts_of(param)) {
+    if (fact.trait == nullptr || fact.trait->name != "iterator" ||
+        fact.args.size() != 1) {
+      continue;
+    }
+    const auto *home = trait_home(*fact.trait).first;
+    if (home == nullptr || home->module_name != "std.iter") {
+      continue;
+    }
+    auto record = bound_method_call(param, fact, "next", nullptr);
+    if (!record.has_value()) {
+      return;
+    }
+    out.decl = record->decl;
+    out.owner_module = std::move(record->owner_module);
+    out.element_type = element;
+    out.bound = std::move(record->bound);
+    return;
+  }
+}
+
+auto checker::bound_loop_element(type_id param) -> std::optional<type_id> {
+  if (session_.types_.entry(param).kind != type_kind::type_param_kind) {
+    return std::nullopt;
+  }
+  for (const auto &fact : facts_of(param)) {
+    if (fact.trait == nullptr || fact.args.size() != 1 ||
+        (fact.trait->name != "iterator" &&
+         fact.trait->name != "into_iterator")) {
+      continue;
+    }
+    const auto *home = trait_home(*fact.trait).first;
+    if (home != nullptr && home->module_name == "std.iter") {
+      return settle(fact.args.front());
+    }
+  }
+  return std::nullopt;
 }
 
 /// Types a `for ... => yield` comprehension expression: each clause's

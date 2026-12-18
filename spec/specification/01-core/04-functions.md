@@ -47,11 +47,13 @@ def twice(x):
 
 A use implies a bound when it names an operation a trait or category provides:
 
-- An operator implies the operator's trait (`+` implies `add`, `<` implies `ord`), and a literal combined with the parameter implies the matching category (`numeric`, `integer`).
+- An operator implies the operator's trait (`+` implies `add`, `<` implies `ord`, unary `-` implies `neg`), and a literal combined with the parameter implies the matching category (`numeric`, `integer`). A number category stands in for the operator traits every number has, so `def add_one(x): x + 1` is bounded by `numeric` alone. An unsigned integer has no unary `-`, so `neg` is kept beside `numeric` or `integer`: `def shifted(x): -x + 1` is bounded by `neg` and `numeric`.
 - A comparison implies `eq` or `ord`, and `~` implies `integer`.
 - A conversion to a numeric type (`int64(x)`) implies `numeric_convertible`, the category of the types such a conversion accepts: the `numeric` types and `bool`. A parameter that also has `numeric` or a narrower category keeps only that one. Interpolation without a format specifier implies `show`.
 - A method call implies the one trait in scope that declares a method of that name, when that trait has no type parameters and no type has an inherent method of that name (an `extend` method, or one the compiler provides, such as `len`). Otherwise the call implies nothing and the function is checked per instance (below). A type can answer the call with its own `extend` method, as a user iterator answers `next`, so a trait bound would reject a valid argument.
 - Calling another implicit generic implies that function's bounds on the argument. Bounds are part of a function's signature, so this follows from the callee's signature and does not read the callee's body. A recursive call implies nothing.
+
+`not` is defined on `bool` alone, so it implies a type rather than a bound: in `def flip(b): not b`, `b` is a `bool`, as it would be if the body passed it to a `bool` parameter, and `flip` is not generic.
 
 The traits and categories an operator, a comparison, a literal, a conversion and an interpolation imply are the ones `std.traits` declares. A module's own trait named like one of them (`trait show`, `trait add`) does not take its place: in such a module, `def label(v): "v={v}"` is still bounded by the standard `show`, and a type that implements only the module's `show` does not satisfy it. A bound implied by a method call or by a callee's signature is the trait that the method or the signature names.
 
@@ -78,7 +80,7 @@ Three things stay as they were:
 
 #### Uses that imply no bound
 
-A use that no trait provides is not a bound. Reading a field of the parameter (`x.name`), calling a method no trait declares or that some type has as an inherent method, and `static for` over a type parameter's fields or members are examples. Iteration and indexing (`for v in xs`, `xs[0]`), unary `-` and `not`, interpolation with a format specifier, and a call to an implicit generic that is itself checked per instance are in this group too. A function with such a use is an implicit generic that is **checked once per concrete argument type**, when a call asks for it:
+A use that no trait provides is not a bound. Reading a field of the parameter (`x.name`), calling a method no trait declares or that some type has as an inherent method, and `static for` over a type parameter's fields or members are examples. Iteration and indexing (`for v in xs`, `xs[0]`), interpolation with a format specifier, and a call to an implicit generic that is itself checked per instance are in this group too. A function with such a use is an implicit generic that is **checked once per concrete argument type**, when a call asks for it:
 
 - An implicit generic of this kind that is never called is never checked. So is an implicit generic declared inside another function, whatever its uses. Annotate the parameter, or write an explicit `[T]` with a `where` bound, to have the body checked on its own.
 - A call with a type that lacks what the body uses is reported inside the instance for that type, with a note naming the call that requested it.
@@ -142,7 +144,7 @@ let result = apply(double, 5)   # result = 10
 
 Bounds of implicit generics (the section above) are implemented (stage S10 of `spec/adapter-removal-plan.md`). The differences from the section are these:
 
-- Unary `-` and `not` imply no bound, because the compiler has no bound dispatch for a unary operator yet (todo 109). Iteration and indexing imply no bound either (todo 110). A function with one of these uses is checked per instance.
+- Iteration and indexing are among the uses that imply no bound because the compiler cannot infer one for them yet (todo 110). The bound each would imply names a type that is not one of the function's parameters: the element `E` of `into_iterator[E]`, and the index type and the `output` of `index[I]`. An implicit generic has one type parameter per unannotated parameter, so it has no parameter for the element, and a use of the element would have to imply bounds on it. The compiler also has no type for an associated type of a type parameter that has no default, such as `index`'s `output`, so `xs[0]` has no type in a template even under an explicit `where C: index[usize]`. A loop through `into_iterator` has a further gap: the trait does not declare its `iter` type as an `iterator[E]`, so a template has no bound to call `next` through. With an explicit bound, a loop over a parameter bounded by `iterator[E]` or `into_iterator[E]` gives its variable the type `E`, and the body is checked once against it.
 - An implicit generic declared inside another function, or one first checked because a call asked for it, is checked per instance.
 - A body is checked against its inferred bounds after the probe that inferred them. If that check fails where the probe found no error, the function is checked per instance instead, so a program that was valid before stays valid. Some uses imply no bound yet and reach per-instance checking this way: the bitwise and shift operators, compound assignment (`+=`), an `as` cast, and calling a parameter as a function.
 - Instances of an implicit generic are still checked one by one, as before, and so is its ownership. No `copy` bound is inferred, so `def dup(x): (x, x)` stays valid for an `int64`.

@@ -199,17 +199,34 @@ auto checker::resolve_operator_return_type(type_id target,
                                            std::string_view trait_name,
                                            const method_entry &method)
     -> type_id {
+  // A generic impl's signature is written in the block's parameters
+  // (`impl[T: add] add for wrap[T]` returns `wrap[T]`), which `target`
+  // solves.
+  const auto in_target = [&](type_id declared) -> type_id {
+    if (method.block_type_params == nullptr ||
+        method.block_type_params->empty()) {
+      return declared;
+    }
+    auto block = param_subst{};
+    match_params(method.impl_target_pattern, target, block);
+    solve_impl_value_params(method, target, block);
+    return substitute_solved(declared, block);
+  };
+  const auto declared = [&]() -> type_id {
+    return in_target(signature_return_type(*method.decl, method.owner,
+                                           method.block_type_params));
+  };
   const auto target_it = session_.impl_assoc_types_.find(target);
   if (target_it == session_.impl_assoc_types_.end()) {
-    return signature_return_type(*method.decl, method.owner);
+    return declared();
   }
   const auto trait_it = target_it->second.find(std::string(trait_name));
   if (trait_it == target_it->second.end()) {
-    return signature_return_type(*method.decl, method.owner);
+    return declared();
   }
   const auto saved_assoc = function_.self_assoc_types_;
   function_.self_assoc_types_ = trait_it->second;
-  const auto result = signature_return_type(*method.decl, method.owner);
+  const auto result = declared();
   function_.self_assoc_types_ = saved_assoc;
   return result;
 }
@@ -1211,6 +1228,75 @@ auto checker::raw_pointer_element_address(const ast::unary_expr &unary,
   return session_.types_.ptr_to(entry.result, entry.is_mut);
 }
 
+auto checker::check_neg_operand(const ast::unary_expr &unary, type_id target)
+    -> type_id {
+  const auto entry = session_.types_.entry(target);
+  // The operator means the standard trait, not a module's own `neg`.
+  const auto *trait = standard_trait("neg");
+  const auto declared = entry.kind == type_kind::struct_kind ||
+                        entry.kind == type_kind::sum_kind ||
+                        entry.kind == type_kind::opaque_kind;
+  const method_entry *method = nullptr;
+  if (trait != nullptr && (!declared || type_has_trait(entry, *trait))) {
+    method = resolve_method(entry, target, "neg", method_of_trait(trait)).method;
+  }
+  if (method != nullptr && unary.operand != nullptr &&
+      !method->decl->params.empty() &&
+      param_name_of(method->decl->params.front()) == "self") {
+    // An impl over a generic target is compiled for this operand type
+    // first, so the call names a real function (as for a binary operator).
+    const auto *callee =
+        instantiate_impl_method_for(unary, *method, entry, target);
+    session_.operator_dispatches_[&unary] = resolved_callee{
+        .decl = callee != nullptr ? callee : method->decl,
+        .owner_module = method->owner->module_name,
+        .impl_target_type = callee != nullptr ? "" : entry.name,
+        .receiver = unary.operand.get()};
+    record_operand_lending(*unary.operand, target);
+    const auto output = resolve_operator_return_type(target, "neg", *method);
+    return output == k_unknown_type ? target : output;
+  }
+  const auto shown = session_.types_.display(target);
+  auto diag = diagnostic(
+      diagnostic_level::error,
+      std::format("unary `-` requires a numeric operand, found `{}`", shown),
+      file_.file_id_);
+  diag.with_label(unary.span,
+                  std::format("`{}` is not a number and does not implement "
+                              "`neg`",
+                              shown));
+  if (const auto *other = same_name_impl_trait(entry, "neg")) {
+    diag.with_note(same_name_trait_note(*other, "unary `-`"));
+  }
+  if (declared) {
+    diag.with_help(std::format("Add `impl neg for {}` to support unary `-`.",
+                               entry.name));
+  }
+  emit_diag(diag);
+  mark_error();
+  return k_error_type;
+}
+
+auto checker::defer_neg_dispatch(const ast::unary_expr &unary, type_id operand)
+    -> void {
+  if (function_.current_template_ == nullptr ||
+      !mentions_template_param(operand)) {
+    return;
+  }
+  defer_to_instances(
+      unary, [this, &unary, operand](instance_subst &subst) -> void {
+        const auto &clone = *clone_of(subst, &unary);
+        const auto target =
+            strip_refs(base_shape(substitute_type(operand, subst)));
+        if (session_.types_.is_unknown(target) ||
+            mentions_template_param(target) ||
+            session_.types_.is_numeric(target)) {
+          return;
+        }
+        (void)check_neg_operand(clone, target);
+      });
+}
+
 auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
     -> type_id {
   // `-<int literal>` is checked as a unit rather than inferring the
@@ -1255,27 +1341,46 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
                                            : k_unknown_type)
           : k_unknown_type;
   const auto stripped = strip_refs(operand);
-  if (probing_decl_ != nullptr &&
+  const auto open_operand =
       session_.types_.entry(leaf_ctxt_.zonk(stripped)).kind ==
-          type_kind::type_var_kind) {
-    // `~` is an integer's. A unary `-` would imply `neg`, but a template
-    // has no record of a unary operator through a bound yet (todo), so it
-    // is decided per instance, as is `not`, which no trait provides.
-    switch (unary.op) {
-    case ast::unary_op::bit_not:
-      note_probe_use(stripped, standard_concept("integer"), "`~`", unary.span);
-      break;
-    case ast::unary_op::neg:
-    case ast::unary_op::logical_not:
-      note_probe_unbounded(stripped);
-      break;
-    default:
-      break;
-    }
+      type_kind::type_var_kind;
+  if (unary.op == ast::unary_op::logical_not && open_operand) {
+    // `not` is defined on `bool` alone, so it fixes an open operand to
+    // `bool`, as passing it to a `bool` parameter would.
+    solve_leaves(session_.types_.builtin("bool"), stripped);
+  }
+  if (probing_decl_ != nullptr && open_operand &&
+      unary.op == ast::unary_op::bit_not) {
+    note_probe_use(stripped, standard_concept("integer"), "`~`", unary.span);
   }
 
   switch (unary.op) {
   case ast::unary_op::neg:
+    if (mentions_type_var(leaf_ctxt_.zonk(stripped))) {
+      // The operator is chosen once the operand settles: the builtin one for
+      // a number, an impl's `neg` otherwise. In a probed body it implies
+      // `neg` on the operand.
+      defer_method_call(
+          "unary `-`", stripped, std::vector<type_id>{},
+          [this, &unary](type_id settled) -> void {
+            const auto target = strip_refs(base_shape(settled));
+            if (mentions_type_param(target)) {
+              defer_neg_dispatch(unary, target);
+              return;
+            }
+            if (session_.types_.is_numeric(target) ||
+                session_.types_.is_unknown(target)) {
+              return;
+            }
+            (void)check_neg_operand(unary, target);
+          });
+      if (probing_decl_ != nullptr) {
+        note_probe_use(stripped, standard_trait("neg"), "unary `-`",
+                       unary.span);
+        pending_method_calls_.back().accounted = true;
+      }
+      return stripped;
+    }
     if (session_.types_.entry(stripped).kind == type_kind::type_param_kind) {
       if (domain_all(stripped, [&](type_id m) -> bool {
             return session_.types_.is_float(m) ||
@@ -1288,18 +1393,25 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
       if (!fact.has_value()) {
         return k_error_type;
       }
+      // A call of `neg` through the bound, which the template builds; each
+      // instance names its own operator.
+      if (auto record = bound_method_call(stripped, *fact, "neg",
+                                          unary.operand.get())) {
+        session_.operator_dispatches_[&unary] = *std::move(record);
+        record_operand_lending(*unary.operand, stripped);
+      }
+      defer_neg_dispatch(unary, stripped);
       const auto output = bound_assoc_type(*fact, stripped, "output");
       return output == k_unknown_type ? stripped : output;
     }
-    if (!session_.types_.is_unknown(stripped) &&
-        !session_.types_.is_numeric(stripped)) {
-      error(unary.span,
-            std::format("unary `-` requires a numeric operand, found `{}`",
-                        session_.types_.display(stripped)),
-            "not a numeric value");
-      return k_error_type;
+    if (session_.types_.is_unknown(stripped) ||
+        session_.types_.is_numeric(stripped)) {
+      return stripped;
     }
-    return stripped;
+    // An operand written in a template's parameters (`-w` on a `wrap[T]`)
+    // names a generic impl's method; each instance names its own.
+    defer_neg_dispatch(unary, stripped);
+    return check_neg_operand(unary, leaf_ctxt_.zonk(stripped));
   case ast::unary_op::logical_not:
     if (!session_.types_.is_unknown(stripped) &&
         !session_.types_.is_boolean(stripped)) {

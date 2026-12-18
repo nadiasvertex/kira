@@ -36,7 +36,7 @@ struct record_maps {
       argument_mappings;
   std::unordered_map<const ast::call_expr *, resolved_callee> callees;
   std::unordered_map<const ast::node *, resolved_callee> fn_values;
-  std::unordered_map<const ast::binary_expr *, resolved_callee> operators;
+  std::unordered_map<const ast::node *, resolved_callee> operators;
   std::unordered_map<const ast::binary_expr *, type_id> ord_results;
   std::unordered_map<const ast::node *, cinder::semantic::place_record> places;
   std::unordered_map<const ast::try_expr *, resolved_callee> tries;

@@ -32,6 +32,8 @@ An operator passes its operands as the method's parameters. The left operand is 
 
 The trait an operator calls is the one `std.traits` declares, and so is the trait `==` and `<` call (`eq`, `ord`) and the one interpolation formats through (`show`, and `debug`, `hex`, `octal`, `binary` for the format specifiers). A module can declare its own trait named `add` or `show`. That trait is an ordinary trait under its own name, and implementing it does not give a type the operator or the formatting. Inside such a module, `impl add for money` implements the module's trait, so to overload `+` there, rename the module's trait. Using the operator on a type that has only the module's trait is an error that names both traits.
 
+Unary `-` calls the `neg` trait's method, `def neg(self) -> self.output`, with its operand as the receiver. On a builtin number it is the builtin negation. `-m` on a type with no `neg` impl is an error that names the trait. On a type parameter, `neg` must be among its bounds, or a signed integer or floating-point category must hold it.
+
 A compound assignment `a += b` is `a = a + b` ([Bindings](../01-core/03-bindings.md#compound-assignment)), so it works on any type that implements the operator's trait: it calls the method and assigns the result to `a`. The method's `output` must be the target's own type. On a type parameter the trait must be among its bounds, as for `+`. A type with no impl is an error that names the trait.
 
 ## Equality on tuples, arrays, `option` and `result`

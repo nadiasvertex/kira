@@ -106,9 +106,15 @@ is checked against the bounds at the call site, the same way an explicit
 provides:</p>
 <ul>
 <li>An operator implies the operator’s trait (<code>+</code> implies
-<code>add</code>, <code>&lt;</code> implies <code>ord</code>), and a
-literal combined with the parameter implies the matching category
-(<code>numeric</code>, <code>integer</code>).</li>
+<code>add</code>, <code>&lt;</code> implies <code>ord</code>, unary
+<code>-</code> implies <code>neg</code>), and a literal combined with
+the parameter implies the matching category (<code>numeric</code>,
+<code>integer</code>). A number category stands in for the operator
+traits every number has, so <code>def add_one(x): x + 1</code> is
+bounded by <code>numeric</code> alone. An unsigned integer has no unary
+<code>-</code>, so <code>neg</code> is kept beside <code>numeric</code>
+or <code>integer</code>: <code>def shifted(x): -x + 1</code> is bounded
+by <code>neg</code> and <code>numeric</code>.</li>
 <li>A comparison implies <code>eq</code> or <code>ord</code>, and
 <code>~</code> implies <code>integer</code>.</li>
 <li>A conversion to a numeric type (<code>int64(x)</code>) implies
@@ -130,6 +136,11 @@ the argument. Bounds are part of a function’s signature, so this follows
 from the callee’s signature and does not read the callee’s body. A
 recursive call implies nothing.</li>
 </ul>
+<p><code>not</code> is defined on <code>bool</code> alone, so it implies
+a type rather than a bound: in <code>def flip(b): not b</code>,
+<code>b</code> is a <code>bool</code>, as it would be if the body passed
+it to a <code>bool</code> parameter, and <code>flip</code> is not
+generic.</p>
 <p>The traits and categories an operator, a comparison, a literal, a
 conversion and an interpolation imply are the ones
 <code>std.traits</code> declares. A module’s own trait named like one of
@@ -170,12 +181,11 @@ appears in an exported signature.</li>
 parameter (<code>x.name</code>), calling a method no trait declares or
 that some type has as an inherent method, and <code>static for</code>
 over a type parameter’s fields or members are examples. Iteration and
-indexing (<code>for v in xs</code>, <code>xs[0]</code>), unary
-<code>-</code> and <code>not</code>, interpolation with a format
-specifier, and a call to an implicit generic that is itself checked per
-instance are in this group too. A function with such a use is an
-implicit generic that is <strong>checked once per concrete argument
-type</strong>, when a call asks for it:</p>
+indexing (<code>for v in xs</code>, <code>xs[0]</code>), interpolation
+with a format specifier, and a call to an implicit generic that is
+itself checked per instance are in this group too. A function with such
+a use is an implicit generic that is <strong>checked once per concrete
+argument type</strong>, when a call asks for it:</p>
 <ul>
 <li>An implicit generic of this kind that is never called is never
 checked. So is an implicit generic declared inside another function,
@@ -251,10 +261,24 @@ unannotated-parameter inference as implicit generics.</li>
 (stage S10 of <code>spec/adapter-removal-plan.md</code>). The
 differences from the section are these:</p>
 <ul>
-<li>Unary <code>-</code> and <code>not</code> imply no bound, because
-the compiler has no bound dispatch for a unary operator yet (todo 109).
-Iteration and indexing imply no bound either (todo 110). A function with
-one of these uses is checked per instance.</li>
+<li>Iteration and indexing are among the uses that imply no bound
+because the compiler cannot infer one for them yet (todo 110). The bound
+each would imply names a type that is not one of the function’s
+parameters: the element <code>E</code> of <code>into_iterator[E]</code>,
+and the index type and the <code>output</code> of <code>index[I]</code>.
+An implicit generic has one type parameter per unannotated parameter, so
+it has no parameter for the element, and a use of the element would have
+to imply bounds on it. The compiler also has no type for an associated
+type of a type parameter that has no default, such as
+<code>index</code>’s <code>output</code>, so <code>xs[0]</code> has no
+type in a template even under an explicit
+<code>where C: index[usize]</code>. A loop through
+<code>into_iterator</code> has a further gap: the trait does not declare
+its <code>iter</code> type as an <code>iterator[E]</code>, so a template
+has no bound to call <code>next</code> through. With an explicit bound,
+a loop over a parameter bounded by <code>iterator[E]</code> or
+<code>into_iterator[E]</code> gives its variable the type
+<code>E</code>, and the body is checked once against it.</li>
 <li>An implicit generic declared inside another function, or one first
 checked because a call asked for it, is checked per instance.</li>
 <li>A body is checked against its inferred bounds after the probe that

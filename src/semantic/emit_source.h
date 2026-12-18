@@ -68,7 +68,8 @@ struct emit_source {
       &struct_literal_field_expected;
   const std::unordered_map<const ast::node *, semantic::resolved_callee>
       &resolved_fn_values;
-  const std::unordered_map<const ast::binary_expr *, semantic::resolved_callee>
+  /// Keyed by the `binary_expr` or the unary `-`'s `unary_expr`.
+  const std::unordered_map<const ast::node *, semantic::resolved_callee>
       &operator_dispatches;
   /// A compound assignment dispatched to its operator's method.
   const std::unordered_map<const ast::assign_stmt *, semantic::resolved_callee>

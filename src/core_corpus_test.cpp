@@ -56,9 +56,9 @@ using cinder::testing::expect;
 using cinder::testing::fail;
 
 /// Raise this as the emitter covers more of the corpus.
-constexpr auto k_built_floor = std::size_t{2881};
+constexpr auto k_built_floor = std::size_t{2922};
 /// How many built templates carry bounds, at least.
-constexpr auto k_bounded_template_floor = std::size_t{209};
+constexpr auto k_bounded_template_floor = std::size_t{220};
 
 /// The template gaps that are allowed, by the start of their construct,
 /// with the reason. Any other template gap fails the test
@@ -81,6 +81,12 @@ constexpr auto k_allowed_template_gaps = std::array{
         "instance (specification chapter 4, \"Uses "
         "that imply no bound\"), so its template may need what only an "
         "instance has"},
+    allowed_template_gap{
+        "for over a type parameter",
+        "a loop over a parameter bounded by `into_iterator[E]` has no "
+        "`next` to call in the template, because the trait's `iter` type "
+        "carries no `iterator` bound (todo 110); each instance routes its "
+        "own loop"},
 };
 
 auto allowed_template_gap_reason(std::string_view construct)

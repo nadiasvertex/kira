@@ -1,0 +1,35 @@
+module check.implicit_generic_unary
+
+# A unary `-` on an unannotated parameter implies `neg`, and the body is
+# checked once against it. An unsigned integer has no `-`, so a number
+# category does not stand in for `neg`, and `shifted` has both. A call to another implicit generic
+# takes its `neg` bound (`twice_negated`). `not` is defined on `bool` alone,
+# so it fixes its operand's type to `bool`, and `flip` is no implicit generic.
+
+type money = { cents: int64 }
+
+impl neg for money:
+    def neg(self) -> money:
+        return money { cents: 0 - self.cents }
+
+def negate(x):
+    return -x
+
+def shifted(x):
+    return -x + 1
+
+def twice_negated(y):
+    return negate(negate(y))
+
+def flip(b):
+    return not b
+
+def main() -> int64:
+    let a: int64 = negate(3)
+    let b = negate(2.5)
+    let c = negate(money { cents: 4 })
+    let d = shifted(int16(5))
+    let e = twice_negated(money { cents: 6 })
+    let f = flip(false)
+    let g: int64 = if f: 1 else: 0
+    return a + int64(b) + c.cents + int64(d) + e.cents + g

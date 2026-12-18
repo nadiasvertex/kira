@@ -284,6 +284,11 @@ struct iterator_loop_dispatch {
   /// (`resolved_callee::template_args`). Empty everywhere else.
   std::vector<type_id> template_args{};
   std::vector<type_id> adapter_template_args{};
+  /// Inside a template, a loop over a parameter bounded by
+  /// `std.iter.iterator[E]` calls `next` through the bound: `decl` is the
+  /// trait's method (`resolved_callee::bound`). Each instance's record names
+  /// the impl's method instead.
+  std::optional<bound_call> bound{};
 };
 
 /// One argument of the `std.fmt` helper a segment calls, in order

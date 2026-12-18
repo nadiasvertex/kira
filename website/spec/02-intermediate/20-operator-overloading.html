@@ -93,6 +93,12 @@ Inside such a module, <code>impl add for money</code> implements the
 module’s trait, so to overload <code>+</code> there, rename the module’s
 trait. Using the operator on a type that has only the module’s trait is
 an error that names both traits.</p>
+<p>Unary <code>-</code> calls the <code>neg</code> trait’s method,
+<code>def neg(self) -&gt; self.output</code>, with its operand as the
+receiver. On a builtin number it is the builtin negation.
+<code>-m</code> on a type with no <code>neg</code> impl is an error that
+names the trait. On a type parameter, <code>neg</code> must be among its
+bounds, or a signed integer or floating-point category must hold it.</p>
 <p>A compound assignment <code>a += b</code> is <code>a = a + b</code>
 (<a
 href="../01-core/03-bindings.html#compound-assignment">Bindings</a>), so
