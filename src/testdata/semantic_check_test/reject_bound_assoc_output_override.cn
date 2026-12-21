@@ -1,0 +1,29 @@
+module check.bound_assoc_output_override
+
+# A bound on `neg` or `add` fixes the trait's `output` to the type itself,
+# so a type whose impl sets `output` to another type does not meet it.
+# `negate` and `plus` take the bound from their bodies; `negate_t` writes it.
+
+type flipped = { v: int64 }
+
+type money = { c: int64 }
+
+impl neg for money:
+    type output = flipped
+    def neg(self) -> flipped:
+        return flipped { v: 0 - self.c }
+
+def negate(x):
+    return -x
+
+def plus(a, b):
+    return a + b
+
+def negate_t[T: neg](x: T) -> T:
+    return -x
+
+def main() -> int64:
+    let a = negate(money { c: 5 })
+    let s = plus("ab", "cd")
+    let b = negate_t(money { c: 6 })
+    return 0

@@ -74,6 +74,17 @@ let c = a + b    # vec2 { x: 4.0, y: 6.0 }</code></pre>
 type, so <code>add</code>’s signature can describe “the result type of
 adding two <code>self</code>s” once, generically, without a type
 parameter on the trait itself.</p>
+<p>A bound on an operator trait fixes <code>output</code> to its
+default, the type itself: under <code>T: add</code>, <code>a + b</code>
+is a <code>T</code>, and under <code>T: neg</code>, <code>-x</code> is a
+<code>T</code>. A type whose impl sets <code>output</code> to another
+type implements the trait but does not meet a bound on it.
+<code>str</code> adds to a <code>string</code>, so
+<code>def plus(a, b): a + b</code> called with two <code>str</code>
+values is an error at the call, as is a <code>money</code> whose
+<code>neg</code> gives a <code>flipped</code>. The error names the
+impl’s <code>output</code>. Use the operator on such a type directly, or
+write the function with an annotated parameter.</p>
 <p>An operator passes its operands as the method’s parameters. The left
 operand is the receiver, a <code>self</code> borrow, so <code>a</code>
 stays usable after <code>a + b</code>. The right operand is the

@@ -1019,6 +1019,40 @@ auto test_reports_implicit_generic_unary_at_call() -> void {
                     "`bool`, so an integer argument is a mismatch");
 }
 
+// A bound fixes an associated type with a default to that default, so a
+// type whose impl sets `output` otherwise does not meet `neg` or `add`,
+// whether the bound is inferred or written (todo 117).
+auto test_reports_bound_assoc_output_override() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_bound_assoc_output_override.cn");
+  expect_diagnostic(analyzed,
+                    "`money` does not satisfy `neg`, which `negate` needs "
+                    "for unary `-`",
+                    "expected an implicit generic's `neg` bound to refuse a "
+                    "type whose `output` is not itself");
+  expect_diagnostic(analyzed,
+                    "`str` does not satisfy `add`, which `plus` needs for "
+                    "`+`",
+                    "expected an implicit generic's `add` bound to refuse "
+                    "`str`, whose `output` is `string`");
+  expect_diagnostic(analyzed,
+                    "`negate_t` needs `T: neg`, and `money` does not "
+                    "satisfy it",
+                    "expected a written `T: neg` bound to refuse a type "
+                    "whose `output` is not itself");
+  expect_diagnostic(analyzed,
+                    "`money` implements `neg`, but its `output` is "
+                    "`flipped`",
+                    "expected the help to name the impl's `output`");
+}
+
+auto test_accepts_bound_assoc_output_self() -> void {
+  const auto analyzed =
+      analyze_test_data_file("accept_bound_assoc_output_self.cn");
+  expect_clean(analyzed, "expected an impl whose `output` is the type itself, "
+                         "written or by default, to meet a `neg` bound");
+}
+
 // A loop over a parameter bounded by `iterator[E]` or `into_iterator[E]`
 // yields `E` in the template, so a use of the element is checked there.
 auto test_reports_bound_loop_element_mismatch() -> void {
@@ -6805,6 +6839,10 @@ auto main() -> int {
       {"test_accepts_implicit_generic_per_instance", test_accepts_implicit_generic_per_instance},
       {"test_accepts_implicit_generic_unary", test_accepts_implicit_generic_unary},
       {"test_reports_implicit_generic_unary_at_call", test_reports_implicit_generic_unary_at_call},
+      {"test_reports_bound_assoc_output_override",
+       test_reports_bound_assoc_output_override},
+      {"test_accepts_bound_assoc_output_self",
+       test_accepts_bound_assoc_output_self},
       {"test_reports_bound_loop_element_mismatch", test_reports_bound_loop_element_mismatch},
       {"test_reports_generic_lambda_as_value", test_reports_generic_lambda_as_value},
       {"test_reports_mutable_generic_lambda", test_reports_mutable_generic_lambda},

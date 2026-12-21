@@ -3419,6 +3419,27 @@ private:
   auto satisfies_trait(type_id subject, const ast::trait_decl &trait,
                        const std::vector<type_id> &args) -> bool;
 
+  /// An associated type that a bound on `trait` fixes to its default and
+  /// that `subject`'s impl sets to something else (`money`'s `neg` with
+  /// `type output = flipped`).
+  struct assoc_override {
+    std::string name;
+    type_id actual = k_unknown_type;
+    type_id fixed = k_unknown_type;
+  };
+
+  auto bound_assoc_override(type_id subject, const ast::trait_decl &trait,
+                            const std::vector<type_id> &args)
+      -> std::optional<assoc_override>;
+
+  auto assoc_override_help(type_id subject, const ast::trait_decl &trait,
+                           const std::vector<type_id> &args)
+      -> std::optional<std::string>;
+
+  auto bound_assoc_override_help(type_id subject, const ast::type_expr &bound,
+                                 const resolve_ctx &ctx)
+      -> std::optional<std::string>;
+
   auto satisfies_concept(type_id subject, const ast::concept_decl &concept_decl)
       -> bool;
 

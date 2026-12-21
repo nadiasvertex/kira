@@ -1794,6 +1794,13 @@ auto checker::satisfies_trait(type_id subject, const ast::trait_decl &trait,
     }
     return false;
   }
+  // A bound fixes each associated type that has a default to that default
+  // (`bound_assoc_type`), so a type whose impl sets it otherwise does not
+  // meet the bound: `T: neg` makes `-x` a `T`, and `str + str` is a
+  // `string`.
+  if (bound_assoc_override(stripped, trait, args).has_value()) {
+    return false;
+  }
   if (builtin_has_trait(stripped, trait)) {
     return true;
   }
@@ -1815,6 +1822,160 @@ auto checker::satisfies_trait(type_id subject, const ast::trait_decl &trait,
   }
   const auto impl_args = trait_args_of_impl_for(stripped, trait.name);
   return !impl_args.has_value() || args_agree(*impl_args);
+}
+
+/// The first associated type of `trait` with a default that the impl for
+/// `subject` binds to another type. Read off the impl declarations rather
+/// than what checking an impl records, so the answer does not depend on
+/// whether that impl was checked yet.
+auto checker::bound_assoc_override(type_id subject,
+                                   const ast::trait_decl &trait,
+                                   const std::vector<type_id> &args)
+    -> std::optional<assoc_override> {
+  const auto stripped = strip_refs(subject);
+  // A number's operators are builtin and give the number itself.
+  if (is_rigid_param(stripped) || mentions_abstract_type(stripped) ||
+      session_.types_.is_numeric(stripped) ||
+      session_.types_.is_boolean(stripped)) {
+    return std::nullopt;
+  }
+  const auto has_default = std::ranges::any_of(
+      trait.items, [](const ast::ptr<ast::node> &item) -> bool {
+        return item != nullptr &&
+               item->kind == ast::node_kind::associated_type_decl_node &&
+               ast::cast<const ast::associated_type_decl_node>(*item)
+                       .value.default_type != nullptr;
+      });
+  if (!has_default) {
+    return std::nullopt;
+  }
+  for (const auto &[module_name, members] : index_.modules) {
+    for (const auto &impl : members.impls) {
+      if (impl.decl->has_error || impl.decl->trait_type == nullptr ||
+          impl.decl->trait_type->kind != ast::node_kind::named_type ||
+          trait_name_of_impl(*impl.decl) != trait.name) {
+        continue;
+      }
+      const auto target = strip_refs(resolve_impl_target(impl));
+      if (session_.types_.is_unknown(target)) {
+        continue;
+      }
+      auto solved = param_subst{};
+      match_params(target, stripped, solved);
+      if (substitute_solved(target, solved) != stripped) {
+        continue;
+      }
+      auto param_bindings = type_scope{};
+      for (const auto &param : impl.decl->type_params) {
+        if (!param.name.empty()) {
+          param_bindings.emplace(
+              param.name, session_.types_.type_param(
+                              param.name, param.higher_kinded_arity, &param));
+        }
+      }
+      const auto ctx = resolve_ctx{.module = &members,
+                                   .param_bindings = &param_bindings,
+                                   .use_type_param_stack = false,
+                                   .quiet = true};
+      const auto saved_self = std::exchange(function_.self_type_, stripped);
+      auto found = std::optional<assoc_override>{};
+      auto applies = true;
+      in_scope_of(&members, impl.file_id, [&] -> void {
+        const auto &named =
+            ast::cast<const ast::named_type>(*impl.decl->trait_type);
+        // A trait implemented at several arguments (`index[usize]` and
+        // `index[range[usize]]`) is read from the impl the bound names.
+        if (!args.empty()) {
+          if (named.type_args.size() != args.size()) {
+            applies = false;
+            return;
+          }
+          for (std::size_t i = 0; i < args.size(); ++i) {
+            const auto *arg =
+                ast::as<const ast::type_expr>(named.type_args[i].value.get());
+            if (arg == nullptr ||
+                substitute_solved(resolve_type(*arg, ctx), solved) !=
+                    args[i]) {
+              applies = false;
+              return;
+            }
+          }
+        }
+        for (const auto &item : impl.decl->items) {
+          if (found.has_value() || item == nullptr || item->has_error ||
+              item->kind != ast::node_kind::associated_type_def_node) {
+            continue;
+          }
+          const auto &def =
+              ast::cast<const ast::associated_type_def_node>(*item).value;
+          if (def.type == nullptr) {
+            continue;
+          }
+          const auto actual =
+              substitute_solved(resolve_type(*def.type, ctx), solved);
+          const auto fixed = bound_assoc_type(
+              type_fact{.trait = &trait, .args = args}, stripped, def.name);
+          if (session_.types_.is_unknown(fixed) ||
+              mentions_abstract_type(actual) ||
+              mentions_abstract_type(fixed)) {
+            continue;
+          }
+          if (actual != fixed) {
+            found = assoc_override{
+                .name = def.name, .actual = actual, .fixed = fixed};
+          }
+        }
+      });
+      function_.self_type_ = saved_self;
+      if (applies) {
+        return found;
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+/// The help for a type that implements `trait` but does not meet a bound
+/// on it because its impl sets an associated type the bound fixes.
+auto checker::assoc_override_help(type_id subject,
+                                  const ast::trait_decl &trait,
+                                  const std::vector<type_id> &args)
+    -> std::optional<std::string> {
+  const auto found = bound_assoc_override(subject, trait, args);
+  if (!found.has_value()) {
+    return std::nullopt;
+  }
+  const auto shown = session_.types_.display(strip_refs(subject));
+  return std::format(
+      "`{}` implements `{}`, but its `{}` is `{}`. A bound on `{}` fixes "
+      "`{}` to `{}`, so code written against the bound expects a `{}`. Call "
+      "the operation on `{}` directly, or write the function for `{}` with "
+      "an annotated parameter.",
+      shown, trait.name, found->name, session_.types_.display(found->actual),
+      trait.name, found->name, session_.types_.display(found->fixed),
+      session_.types_.display(found->fixed), shown, shown);
+}
+
+/// `assoc_override_help` for the first term of `bound` it applies to.
+auto checker::bound_assoc_override_help(type_id subject,
+                                        const ast::type_expr &bound,
+                                        const resolve_ctx &ctx)
+    -> std::optional<std::string> {
+  for (const auto *term : bound_terms(bound)) {
+    if (term->kind != ast::node_kind::named_type) {
+      continue;
+    }
+    const auto resolved =
+        resolve_satisfaction_term(ast::cast<const ast::named_type>(*term), ctx);
+    if (resolved.has_value() && resolved->trait != nullptr) {
+      if (auto help =
+              assoc_override_help(subject, *resolved->trait,
+                                  resolved->trait_args)) {
+        return help;
+      }
+    }
+  }
+  return std::nullopt;
 }
 
 /// Whether `subject` satisfies the concept `concept_decl`: a category by
@@ -2000,6 +2161,7 @@ auto checker::check_call_bounds(const ast::call_expr &call,
     std::vector<std::string> missing;
     source_span bound_span;
     bool on_block = false;
+    std::optional<std::string> assoc_help;
   };
   auto failed = std::optional<failure>{};
   // The block's bounds and `where` clause are written where the block was
@@ -2026,7 +2188,9 @@ auto checker::check_call_bounds(const ast::call_expr &call,
                        .subject = subject,
                        .missing = std::move(missing),
                        .bound_span = bound.span,
-                       .on_block = on_block};
+                       .on_block = on_block,
+                       .assoc_help =
+                           bound_assoc_override_help(subject, bound, in)};
     }
   };
   // The block's bounds first: they are what the receiver's type has to meet
@@ -2139,7 +2303,9 @@ auto checker::check_call_bounds(const ast::call_expr &call,
                                    decl.name, failed->param),
                  decl_file)
           .with_label(failed->bound_span, "the bound"));
-  if (is_rigid_param(strip_refs(failed->subject))) {
+  if (failed->assoc_help.has_value()) {
+    diag.with_help(*failed->assoc_help);
+  } else if (is_rigid_param(strip_refs(failed->subject))) {
     diag.with_help(std::format(
         "`{}` is a type parameter here, so it only has the bounds written "
         "on it. Add the same bound — `where {}: {}` — and pass the "
@@ -2851,11 +3017,17 @@ auto checker::require_bound_operator(source_span span, type_id subject,
       "the trait has to be among the parameter's bounds. Add `where {}: "
       "{}`, and every caller must then pass a type that implements it{}.",
       subject_name, trait_name,
-      builtin_has_it
-          ? std::format(" — or, if `{}` is only ever a builtin number, "
+      // An unsigned integer has no unary `-`, so `numeric` does not
+      // provide `neg`; the signed categories do.
+      !builtin_has_it ? std::string{}
+      : trait_name == "neg"
+          ? std::format(" — or, if `{}` is only ever a signed integer or a "
+                        "float, `where {}: signed_integer` or `where {}: "
+                        "float`",
+                        subject_name, subject_name, subject_name)
+          : std::format(" — or, if `{}` is only ever a builtin number, "
                         "`where {}: numeric`",
-                        subject_name, subject_name)
-          : std::string{}));
+                        subject_name, subject_name)));
   emit_diag(diag);
   mark_error();
   return std::nullopt;

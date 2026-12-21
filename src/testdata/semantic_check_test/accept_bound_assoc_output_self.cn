@@ -1,0 +1,29 @@
+module check.bound_assoc_output_self
+
+# An impl that writes `output` as the type itself meets a bound on the
+# trait, as one that leaves `output` to its default does.
+
+type coin = { c: int64 }
+
+impl neg for coin:
+    type output = coin
+    def neg(self) -> coin:
+        return coin { c: 0 - self.c }
+
+type chip = { c: int64 }
+
+impl neg for chip:
+    def neg(self) -> chip:
+        return chip { c: 0 - self.c }
+
+def negate(x):
+    return -x
+
+def negate_t[T: neg](x: T) -> T:
+    return -x
+
+def main() -> int64:
+    let a = negate(coin { c: 5 })
+    let b = negate_t(coin { c: 6 })
+    let c = negate(chip { c: 7 })
+    return a.c + b.c + c.c + negate(4 as int64)

@@ -623,8 +623,13 @@ auto checker::check_implicit_call_bounds(const pending_open_param_call &item,
       diag.with_note(same_name_trait_note(*other, use.use));
     }
   }
+  const auto assoc_help =
+      bound.trait != nullptr
+          ? assoc_override_help(subject, *bound.trait, bound.args)
+          : std::nullopt;
   diag.with_help(
-      bound.kind == core::bound::form::category
+      assoc_help.has_value() ? *assoc_help
+      : bound.kind == core::bound::form::category
           ? std::format("Pass a value whose type is one of the `{}` types.",
                         bound.spelled)
       : declared_here
