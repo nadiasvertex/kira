@@ -2218,6 +2218,8 @@ private:
   auto collect_type_vars(type_id id, std::vector<type_id> &out,
                          std::unordered_set<type_id> &seen) -> void;
 
+  auto settle_interned_types() -> void;
+
   auto resolve_drop_plans() -> void;
 
   auto resolve_drop_plans_from(std::size_t first) -> void;

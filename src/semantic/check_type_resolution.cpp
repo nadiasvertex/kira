@@ -1078,6 +1078,26 @@ auto checker::collect_type_vars(type_id id, std::vector<type_id> &out,
   }
 }
 
+/// Interns the settled form of every type that still names an inference
+/// variable.
+///
+/// The records keep the types as the checker wrote them, and the emitter
+/// settles each one it reads. A type whose settled form nothing interned
+/// while checking (`bag[list[?a]]` for `bag { v: [3] }`, solved to
+/// `bag[list[int32]]` only once the literal's leaf defaults) would then
+/// first appear during emission, after the drop plans were computed, and
+/// a value of it would never be dropped. Settling them here, before
+/// `resolve_drop_plans`, gives each one its plan.
+auto checker::settle_interned_types() -> void {
+  const auto snapshot = session_.types_.count();
+  for (std::size_t raw = 0; raw < snapshot; ++raw) {
+    const auto id = static_cast<type_id>(raw);
+    if (mentions_type_var(id)) {
+      static_cast<void>(lowering_type(id));
+    }
+  }
+}
+
 auto checker::resolve_drop_plans() -> void { resolve_drop_plans_from(0); }
 
 /// Resolves the drop plan of every type interned from `first` on — the

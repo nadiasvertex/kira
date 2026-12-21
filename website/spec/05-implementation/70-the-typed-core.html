@@ -268,10 +268,15 @@ before its signature is read; and, for run-time emission,
 <code>copy_type</code>, which answers whether a type is
 <code>copy</code> for types interned after the type classes were
 computed, and <code>add_shapes</code>, which adds the shapes of types
-interned since the shapes were filled. Each record is copied out and
-settled before it is used (<code>emit_source::settled</code>), because
-the checker’s queries the hooks run can insert into the tables being
-read.</p>
+interned since the shapes were filled. Drop plans have no such hook,
+because a new drop plan can need a drop function that nothing checked.
+Before emission, <code>checker::finish</code> settles every interned
+type that still names an inference variable
+(<code>settle_interned_types</code>), so each type the emitter can reach
+is interned, and has its drop plan, before the drop plans are computed.
+Each record is copied out and settled before it is used
+(<code>emit_source::settled</code>), because the checker’s queries the
+hooks run can insert into the tables being read.</p>
 <p>Each function is emitted at a defined point. Compile-time code is
 emitted while checking runs, when the VM needs it (<a
 href="#compile-time-code-from-the-core">Compile-time code from the

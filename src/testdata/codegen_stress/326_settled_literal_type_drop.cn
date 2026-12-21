@@ -1,0 +1,28 @@
+module codegen_stress.settled_literal_type_drop
+
+# Values whose type is settled only once a literal's integer defaults
+# (todo 118): a generic struct, a tuple and a variant holding a list
+# literal, with nothing naming the element type. Each one owns its list and
+# drops it at the end of `main`. Each sum lands in a digit of its own.
+# expect: 654321
+
+type bag[T] = { v: T }
+
+def total(xs: &list[int32]) -> int64:
+    var sum: int64 = 0
+    for x in xs:
+        sum += x as int64
+    return sum
+
+def main() -> int64:
+    let a = bag { v: [1] }
+    let b = bag { v: [[1, 1]] }
+    let c = (7, [3])
+    let d = bag { v: (1, [4]) }
+    let e = bag { v: bag { v: [2, 3] } }
+    let f = @some([6])
+    let six = match f:
+        @some(xs) => total(&xs)
+        @none => 0
+    return (total(&a.v) + 10 * total(&b.v[0]) + 100 * total(&c.1) +
+        1000 * total(&d.v.1) + 10000 * total(&e.v.v) + 100000 * six)

@@ -106,6 +106,7 @@ auto checker::finish(const std::vector<parsed_module> &inputs,
                      const semantic_options &options) -> checker_output {
   auto out = checker_output{};
   out.fmt_types = resolve_fmt_runtime_types();
+  settle_interned_types();
   resolve_drop_plans();
   // Drop resolution runs after `run_impl` has finished, so it is the one
   // requester with no walk left to flush behind it. Without this, every

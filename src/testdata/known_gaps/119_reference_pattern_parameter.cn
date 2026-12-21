@@ -1,0 +1,12 @@
+# todo: 119
+# tier: both
+# currently-error: implicit conversion
+# want: main returns 2, or a diagnostic at the parameter's `&xs` pattern.
+module known_gaps.reference_pattern_parameter
+
+def total(&xs: &list[int32]) -> int64:
+    return xs.len() as int64
+
+def main() -> int64:
+    let xs = [1, 2]
+    return total(&xs)
