@@ -21,7 +21,7 @@ def either(@left(n) | @right(n): dir) -> int32:
 def nested({a, b: (c, true | false)}: pair) -> int32:
     return a + c
 
-def nothing((): unit) -> int32:
+def nothing(unit: unit) -> int32:
     return 1
 
 def in_template[T]((x, _): (option[T], T)) -> option[T]:

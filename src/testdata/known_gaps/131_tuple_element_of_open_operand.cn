@@ -1,0 +1,13 @@
+# todo: 131
+# tier: both
+# currently-error: no concrete checked type is available for this node
+# want: 0. `p` is an `(int32, int32)`, as the assignment says.
+module known_gaps.tuple_element_of_open_operand
+
+def main() -> int32:
+    var x = @none
+    var t = 0
+    if let @some(p) = x:
+        t = t + p.0
+    x = @some((1, 2))
+    return t

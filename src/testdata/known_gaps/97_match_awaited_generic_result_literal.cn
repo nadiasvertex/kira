@@ -1,6 +1,6 @@
 # todo: 97
 # tier: both
-# currently-error: non-exhaustive match on `int32`
+# currently-error: the pattern `@ok` matches a variant of a sum type, but this value is a `int32`
 # want: the literal argument settles to `int32` and main returns 6.
 module known_gaps.match_awaited_generic_result_literal
 

@@ -68,6 +68,38 @@ type person = { name: str, age: int32 }
 let { name, age } = someone
 ```
 
+## Patterns and types
+
+A pattern must have a shape that values of its type can have. One that could never match is a compile error at the pattern, wherever the pattern stands:
+
+| Pattern | Matches a value of |
+|---|---|
+| `@name(...)` | a sum type, `option` or `result` that has the variant, with one pattern per value it carries |
+| `(a, b)` | a tuple, or a fixed-length array, with as many elements |
+| `{x, y}` | a struct that has the fields |
+| `[a, b]` | a fixed-length array with as many elements, a list or a slice |
+| a literal | the literal's type; an integer literal also matches a floating-point value |
+| `a..b`, `a..=b` | a number or a `char` |
+| `&p` | a reference (see [Reference patterns](#reference-patterns)) |
+
+```cinder
+match 3:
+    @some(x) => x
+    _ => 0
+# error: the pattern `@some` matches a variant of a sum type, but this value is a `int32`
+```
+
+Except for `&p`, a pattern looks through references to the value they point at. In a generic function, a value whose type is a type parameter could be anything, so only a name or `_` matches it, and a literal where the parameter's bounds allow one. A `string` is matched against text through `.as_str()`.
+
+A pattern may be written before the type of its value is known. It is then checked once a later statement gives the type:
+
+```cinder
+var last = @none
+while let @some((id, name)) = last:
+    last = @none
+last = @some((1, "a"))      # `id` is an `int32` and `name` a `str`
+```
+
 ## Reference patterns
 
 `&p` matches a reference (`&T` or `&mut T`) and matches `p` against the value it points at. It can be written wherever a pattern can: a parameter, a `match` arm, a `let`, a `for` head, or inside another pattern.

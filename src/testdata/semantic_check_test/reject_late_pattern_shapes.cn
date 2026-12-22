@@ -1,0 +1,59 @@
+module reject_late_pattern_shapes
+
+# A pattern on a value whose type a later statement gives is checked once
+# that type is known.
+
+type point = { x: int32, y: int32 }
+
+def late() -> int32:
+    var a = @none
+    if let @some((p, q)) = a:
+        return p
+    a = @some(3)
+    var b = []
+    for {x, y} in &b:
+        println("{x}")
+    b.push(1)
+    var c = []
+    for @some(v) in &c:
+        println("{v}")
+    c.push(@some(1))
+    var d = @none
+    match d:
+        @some((true, n)) => println("{n}")
+        @none => println("none")
+    d = @some((true, 1))
+    var e = @none
+    match e:
+        @some(&r) => println("r")
+        @none => println("none")
+    e = @some(point { x: 1, y: 2 })
+    var f = []
+    for m, n in f:
+        println("m")
+    f = [1, 2]
+    return 0
+
+# The body used a part of the pattern as a type the value does not have there.
+def used() -> int32:
+    var g = @none
+    if let @some((h, "s")) = g:
+        let i: str = h
+    g = @some((1, "s"))
+    var j = @none
+    if let @some((h, 1)) = j:
+        println("h")
+    j = @some((1, "s"))
+    return 0
+
+def inferred(x) -> int32:
+    return match x:
+        @some(v) => v
+        _ => 0
+
+def pair(x) -> int32:
+    let (a, b) = x
+    return a
+
+def calls() -> int32:
+    return inferred(3) + pair(@some(1)) + pair((1, 2)) + inferred(@some(1))

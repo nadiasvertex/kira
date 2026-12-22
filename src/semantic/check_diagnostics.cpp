@@ -34,6 +34,9 @@ auto checker::mark_error() -> void {
 /// refuted at `n == 3`, an index provably out of bounds) reads differently
 /// and still comes through.
 auto checker::emit_diag(const diagnostic &diag) -> void {
+  if (diag.level == diagnostic_level::error) {
+    ++errors_reported_;
+  }
   if (probe_capture_ != nullptr) {
     probe_capture_->push_back(diag);
     return;

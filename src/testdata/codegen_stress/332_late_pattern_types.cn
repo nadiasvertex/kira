@@ -1,0 +1,72 @@
+module codegen_stress.late_pattern_types
+
+# expect: 3340346
+
+# A pattern may take apart a value whose type only a later statement gives.
+# Its parts get their types from that statement.
+
+type point = { x: int32, y: int32 }
+
+type tree =
+    | @leaf(int32)
+    | @node(int32, option[int32])
+
+def take(s: string) -> int32:
+    return s.len() as int32
+
+# Moves a part out. The first pass finds nothing (300), the second the pair (34).
+def owned() -> int32:
+    var total = 0
+    var x = @none
+    var i = 0
+    while i < 2:
+        i += 1
+        match x:
+            @some((s, k)) =>:
+                total += take(s) + k * 10
+            @none =>:
+                total += 300
+        x = @some(("abcd".to_string(), 3))
+    return total
+
+def second(x):
+    let (a, b) = x
+    return b
+
+def late() -> int32:
+    var t = 0
+    var a = @none
+    var b = []
+    var c = @none
+    var d = @none
+    var e = []
+    var i = 0
+    while i < 2:
+        let arr: array[int32, 2] = [7, 5]
+        i += 1
+        if let @some((p, q)) = a:
+            t += p + q
+        for {x, y} in &b:
+            t += x * y
+        match c:
+            @some(@node(m, @some(k))) =>:
+                t += m + k
+            @some(@node(_, @none)) =>:
+                t += 1000
+            @some(@leaf(m)) =>:
+                t += 1000
+            @none =>:
+                t += 1
+        if let @some([u, v]) = d:
+            t += u - v
+        for u, v in e:
+            t += u
+        a = @some((10, 20))
+        b.push(point { x: 3, y: 4 })
+        c = @some(@node(100, @some(200)))
+        d = @some(arr)
+        e = [(1, "x")]
+    return t
+
+def main() -> int32:
+    return owned() * 10000 + second(("a", 0)) + late()

@@ -1,0 +1,12 @@
+# todo: 130
+# tier: both
+# currently-error: this loop binds 2 names, but
+# want: 1, as `for (a, b) in &xs` gives.
+module known_gaps.loop_names_over_borrowed_tuples
+
+def main() -> int32:
+    let xs: list[(int32, int32)] = [(1, 2)]
+    var t = 0
+    for a, b in &xs:
+        t += a
+    return t

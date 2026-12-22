@@ -1,0 +1,13 @@
+# todo: 133
+# tier: both
+# currently-error: a literal pattern on `unit`
+# want: 1
+module known_gaps.unit_literal_pattern
+
+def f(s: unit) -> int32:
+    return match s:
+        unit => 1
+        _ => 2
+
+def main() -> int32:
+    return f(unit)

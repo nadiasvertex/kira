@@ -1110,6 +1110,9 @@ private:
     /// Whether the pattern being checked reached its value through a shared
     /// reference somewhere above it, which makes its aliases read-only.
     bool pattern_through_shared_ = false;
+    /// Whether the pattern being checked has no other branch to take when it
+    /// fails, so that a diagnostic must not suggest one that may.
+    bool pattern_must_match_ = false;
     /// The type of the subject as written, when a matching form read through
     /// its references before the head of the pattern is checked. A `&`
     /// pattern there matches the outermost of those references.
@@ -1365,6 +1368,11 @@ private:
   /// Every error `emit_diag` has let through, so a pass can tell whether it
   /// reported anything.
   size_t errors_emitted_ = 0;
+
+  /// Every error handed to `emit_diag`, a repeated one and one held by a
+  /// probe included, so a check can tell whether what it just looked at is
+  /// wrong wherever it runs.
+  size_t errors_reported_ = 0;
 
   /// How many compile-time expressions enclose the one being checked: a
   /// `static let` initializer, a `static if`/`static assert` condition, a
@@ -2902,6 +2910,10 @@ private:
     /// parameter's own type (naming an instance, a check on the operand).
     /// Any other deferral on a parameter is a use that implies no bound.
     bool accounted = false;
+    /// Set when knowing what kind of type the receiver is suffices, as
+    /// `demand_shape` does: taking a tuple apart does not wait for the types
+    /// of its elements.
+    bool needs_head_only = false;
   };
 
   std::vector<pending_method_call> pending_method_calls_;
@@ -5098,8 +5110,70 @@ private:
                            type_id raw_element, irrefutable_position position)
       -> void;
 
+  auto loop_element_parts(source_span vars_span, std::size_t count,
+                          type_id element) -> std::vector<type_id>;
+
   auto check_pattern(const ast::pattern &pattern, type_id raw_subject) -> void;
+  /// Checks `pattern` and marks it in `wrong_patterns_` if anything in it was
+  /// reported.
   auto check_pattern_node(const ast::pattern &pattern, type_id raw_subject)
+      -> void;
+  auto check_pattern_form(const ast::pattern &pattern, type_id raw_subject)
+      -> void;
+
+  /// The patterns something was reported about. What one covers is not
+  /// checked: that would report its mistake again.
+  std::unordered_set<const ast::node *> wrong_patterns_;
+  /// Whether `pattern` or a part of it is in `wrong_patterns_`.
+  [[nodiscard]] auto is_wrong_pattern(const ast::pattern &pattern) const
+      -> bool;
+
+  /// The parts of a tuple, variant or array pattern; null for any other.
+  [[nodiscard]] static auto positional_parts(const ast::pattern &pattern)
+      -> const std::vector<ast::ptr<ast::pattern>> *;
+  /// The type each part of a tuple, variant, array or struct pattern is
+  /// matched against, for a value of type `subject`. A value whose type
+  /// cannot be taken apart that way is reported at the pattern, and its
+  /// parts have the error type.
+  auto pattern_parts(const ast::pattern &pattern, type_id subject)
+      -> std::vector<type_id>;
+  auto variant_pattern_parts(const ast::constructor_pattern &pattern,
+                             type_id subject) -> std::vector<type_id>;
+  auto struct_pattern_parts(const ast::struct_pattern &pattern, type_id subject)
+      -> std::vector<type_id>;
+  /// `pattern_parts`, or, for a value whose type nothing has said yet, an
+  /// open type per part and the same check once something has.
+  auto parts_of_subject(const ast::pattern &pattern, type_id subject)
+      -> std::vector<type_id>;
+  /// An open type for each of `spans`. Once the kind of type `subject` is
+  /// becomes known, `split` gives their types.
+  auto defer_parts(std::string_view what, type_id subject,
+                   std::vector<source_span> spans,
+                   std::function<std::vector<type_id>(type_id)> split)
+      -> std::vector<type_id>;
+  /// Gives `leaf`, the open type of a pattern's part at `span`, the type
+  /// `part` its value has, or reports that it was used as another.
+  auto settle_part(source_span span, type_id leaf, type_id part) -> void;
+  /// Whether `type` has a part nothing has said the type of, other than a
+  /// number literal's.
+  auto mentions_open_value(type_id type) -> bool;
+  /// Runs `check`, on what a pattern covers, once `subject` has settled.
+  auto defer_coverage(std::string_view what, type_id subject,
+                      std::function<void(type_id)> check) -> void;
+
+  /// How to write a pattern for a value of `type`, for the help of a pattern
+  /// that does not fit it.
+  auto pattern_advice(type_id type) -> std::string;
+  /// Reports `pattern`, which matches only `matches`, on a `subject` that is
+  /// something else; `lacks` says so of the type.
+  auto report_wrong_shape(source_span span, std::string_view pattern,
+                          std::string_view matches, type_id subject,
+                          std::string_view lacks) -> void;
+  /// Whether a literal of `kind` can be a value of `subject`, reporting one
+  /// that cannot.
+  auto check_literal_kind(token_kind kind, std::string_view spelling,
+                          source_span span, type_id subject) -> bool;
+  auto check_range_pattern(const ast::range_pattern &range, type_id subject)
       -> void;
   /// Checks a binding pattern against `subject` (`raw_subject` before any
   /// reference was stripped from it). The bindings take `origin` unless the
@@ -5120,13 +5194,12 @@ private:
                                  type_id raw_subject, type_id subject,
                                  binding_origin origin,
                                  irrefutable_position position) -> void;
+  auto require_irrefutable(const ast::pattern &pattern, type_id subject,
+                           irrefutable_position position) -> void;
   /// How a name `pattern` binds is held: `mut`, `let`, or a pattern
   /// binding. Records a `let` one under `key`.
   auto pattern_binding_origin(bool is_mut, const void *key, type_id type)
       -> binding_origin;
-
-  auto check_constructor_pattern(const ast::constructor_pattern &ctor,
-                                 type_id subject) -> void;
 
   auto coverage_split_of(type_id id) -> coverage_split;
 

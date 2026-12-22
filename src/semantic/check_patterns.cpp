@@ -41,13 +41,13 @@ auto checker::check_loop_head_patterns(
   // Splitting an element is a point of demand: whether it *is* a tuple has
   // to be known to say so.
   const auto element = demand_shape(raw_element);
-  const auto element_entry = session_.types_.entry(element);
-  const auto is_tuple = element_entry.kind == type_kind::tuple_kind;
   // Point at the loop variables. The enclosing statement's span runs to
   // the end of the body, so using it would underline the loop's last line
   // rather than the names actually at fault.
   auto vars_span = source_span{};
+  auto spans = std::vector<source_span>{};
   for (const auto *pattern : patterns) {
+    spans.push_back(pattern == nullptr ? vars_span : pattern->span);
     if (pattern == nullptr) {
       continue;
     }
@@ -55,35 +55,50 @@ auto checker::check_loop_head_patterns(
                                   : source_span{.start = vars_span.start,
                                                 .end = pattern->span.end};
   }
+  const auto split = [this, vars_span, count = patterns.size()](type_id whole) {
+    return loop_element_parts(vars_span, count, whole);
+  };
+  const auto components =
+      is_open_value(element)
+          ? defer_parts("this loop's names", element, spans, split)
+          : split(element);
 
-  if (is_tuple && element_entry.args.size() != patterns.size()) {
+  for (size_t i = 0; i < patterns.size(); ++i) {
+    if (patterns[i] != nullptr) {
+      check_irrefutable_pattern(*patterns[i], components[i], components[i],
+                                binding_origin::pattern_binding, position);
+    }
+  }
+}
+
+/// The types of the `count` names of a `for` head that splits each
+/// `element`, reporting an element that does not split that way.
+auto checker::loop_element_parts(source_span vars_span, std::size_t count,
+                                 type_id element) -> std::vector<type_id> {
+  if (session_.types_.is_unknown(element)) {
+    return std::vector<type_id>(count, k_unknown_type);
+  }
+  const auto entry = session_.types_.entry(element);
+  if (entry.kind != type_kind::tuple_kind) {
+    error_with_help(
+        vars_span,
+        std::format("this loop binds {} names, but `{}` is not a tuple", count,
+                    session_.types_.display(element)),
+        "only a tuple element can be split across several loop variables",
+        "use a single loop variable here");
+  } else if (entry.args.size() != count) {
     error_with_help(
         vars_span,
         std::format("this loop binds {} names, but each element of `{}` has {}",
-                    patterns.size(), session_.types_.display(element),
-                    element_entry.args.size()),
+                    count, session_.types_.display(element), entry.args.size()),
         "the number of loop variables must match the element's arity",
         "write one name per component, or bind the whole element with a "
         "single name and index it");
-  } else if (!is_tuple && !session_.types_.is_unknown(element)) {
-    error_with_help(
-        vars_span,
-        std::format("this loop binds {} names, but `{}` is not a tuple",
-                    patterns.size(), session_.types_.display(element)),
-        "only a tuple element can be split across several loop variables",
-        "use a single loop variable here");
+  } else {
+    return entry.args;
   }
-
-  for (size_t i = 0; i < patterns.size(); ++i) {
-    if (patterns[i] == nullptr) {
-      continue;
-    }
-    const auto component = is_tuple && i < element_entry.args.size()
-                               ? element_entry.args[i]
-                               : k_unknown_type;
-    check_irrefutable_pattern(*patterns[i], component, component,
-                              binding_origin::pattern_binding, position);
-  }
+  // Nothing says what each name holds, so none is checked further.
+  return std::vector<type_id>(count, k_error_type);
 }
 
 /// Checks `pattern` against `raw_subject`. Inside a `let`'s destructuring,
@@ -186,9 +201,15 @@ auto checker::check_ref_pattern(const ast::ref_pattern &pattern,
   if (pattern.inner == nullptr) {
     return;
   }
-  if (entry.kind != type_kind::ref_kind) {
-    if (!session_.types_.is_unknown(matched)) {
-      const auto shown = session_.types_.display(matched);
+  // Whether a value of `type` is a reference, reporting one that is not.
+  const auto require_ref = [this, &pattern](type_id type) -> bool {
+    const auto &found = session_.types_.entry(type);
+    if (found.kind == type_kind::ref_kind) {
+      return true;
+    }
+    if (!session_.types_.is_unknown(type) ||
+        found.kind == type_kind::param_app_kind) {
+      const auto shown = session_.types_.display(type);
       error_with_help(
           pattern.span,
           std::format("a `&` pattern matches a reference, but this value is "
@@ -197,12 +218,29 @@ auto checker::check_ref_pattern(const ast::ref_pattern &pattern,
           std::format("`{}` is not a reference", shown),
           "Remove the `&`: the pattern after it matches the value itself.");
     }
-    check_pattern(*pattern.inner, matched);
+    return false;
+  };
+  const auto open = is_open_value(matched);
+  if (!open && !require_ref(matched)) {
+    check_pattern(*pattern.inner,
+                  session_.types_.is_unknown(matched) ? matched : k_error_type);
     return;
   }
-  const auto referent = entry.result;
+  const auto referent =
+      !open ? entry.result
+            : defer_parts("a `&` pattern", matched, {pattern.inner->span},
+                          [this, &pattern, require_ref](type_id type) {
+                            const auto is_ref = require_ref(type);
+                            if (!is_ref) {
+                              wrong_patterns_.insert(&pattern);
+                            }
+                            return std::vector{
+                                is_ref ? session_.types_.entry(type).result
+                                       : k_error_type};
+                          })
+                  .front();
   const auto saved_below = std::exchange(function_.below_ref_pattern_, true);
-  if (!head.has_value()) {
+  if (!head.has_value() || open) {
     check_pattern(*pattern.inner, referent);
     function_.below_ref_pattern_ = saved_below;
     return;
@@ -268,6 +306,28 @@ auto checker::check_pattern_node(const ast::pattern &pattern,
   if (pattern.has_error) {
     return;
   }
+  // The mark covers the parts too, so asking about a whole pattern is enough
+  // unless a part was reported once its type settled.
+  wrong_patterns_.erase(&pattern);
+  const auto errors_before = errors_reported_;
+  check_pattern_form(pattern, raw_subject);
+  if (errors_reported_ != errors_before) {
+    wrong_patterns_.insert(&pattern);
+  }
+}
+
+auto checker::is_wrong_pattern(const ast::pattern &pattern) const -> bool {
+  auto wrong = false;
+  ast::walk(static_cast<const ast::node &>(pattern),
+            [&](const ast::node &node) -> bool {
+              wrong = wrong || wrong_patterns_.contains(&node);
+              return !wrong;
+            });
+  return wrong;
+}
+
+auto checker::check_pattern_form(const ast::pattern &pattern,
+                                 type_id raw_subject) -> void {
   if (pattern.kind == ast::node_kind::ref_pattern) {
     check_ref_pattern(ast::cast<const ast::ref_pattern>(pattern), raw_subject);
     return;
@@ -306,7 +366,6 @@ auto checker::check_pattern_node(const ast::pattern &pattern,
                            ? raw_subject
                            : demand_shape(raw_subject);
   const auto stripped = strip_refs(subject);
-  const auto &entry = session_.types_.entry(stripped);
   // Every pattern kind below matches against `stripped` — recording it
   // uniformly here (rather than in each branch) is what lets a later
   // lowering pass ask "what type does this pattern node match?" for any
@@ -360,6 +419,10 @@ auto checker::check_pattern_node(const ast::pattern &pattern,
   }
   case ast::node_kind::literal_pattern: {
     const auto &literal = ast::cast<const ast::literal_pattern>(pattern);
+    if (!check_literal_kind(literal.lit_kind, literal.value, literal.span,
+                            stripped)) {
+      return;
+    }
     auto &lit = pattern_literals_.emplace_back();
     lit.lit_kind = literal.lit_kind;
     lit.value = literal.value;
@@ -368,99 +431,42 @@ auto checker::check_pattern_node(const ast::pattern &pattern,
     type_mismatch(literal.span, stripped, found, "from the match subject");
     return;
   }
-  case ast::node_kind::tuple_pattern: {
-    const auto &tuple = ast::cast<const ast::tuple_pattern>(pattern);
-    if (entry.kind == type_kind::tuple_kind &&
-        entry.args.size() != tuple.elements.size()) {
-      error(tuple.span,
-            std::format("tuple pattern has {} element{}, but `{}` has {}",
-                        tuple.elements.size(),
-                        tuple.elements.size() == 1 ? "" : "s",
-                        session_.types_.display(stripped), entry.args.size()),
-            "pattern shape does not match the value");
-    } else if (entry.kind == type_kind::array_kind &&
-               entry.array_size.has_value() &&
-               *entry.array_size != tuple.elements.size()) {
-      error(tuple.span,
-            std::format("tuple pattern has {} element{}, but `{}` has {}",
-                        tuple.elements.size(),
-                        tuple.elements.size() == 1 ? "" : "s",
-                        session_.types_.display(stripped), *entry.array_size),
-            "pattern shape does not match the value");
-    }
-    for (size_t i = 0; i < tuple.elements.size(); ++i) {
-      if (tuple.elements[i] != nullptr) {
-        const auto element =
-            entry.kind == type_kind::tuple_kind && i < entry.args.size()
-                ? entry.args[i]
-            : entry.kind == type_kind::array_kind ? entry.result
-                                                  : k_unknown_type;
-        check_pattern(*tuple.elements[i], element);
-      }
-    }
-    return;
-  }
-  case ast::node_kind::constructor_pattern: {
-    const auto &ctor = ast::cast<const ast::constructor_pattern>(pattern);
-    check_constructor_pattern(ctor, stripped);
-    return;
-  }
+  case ast::node_kind::tuple_pattern:
+  case ast::node_kind::constructor_pattern:
+  case ast::node_kind::array_pattern:
   case ast::node_kind::struct_pattern: {
-    const auto &struct_pattern = ast::cast<const ast::struct_pattern>(pattern);
-    for (const auto &field : struct_pattern.fields) {
+    const auto parts = parts_of_subject(pattern, stripped);
+    if (const auto *items = positional_parts(pattern)) {
+      for (size_t i = 0; i < items->size(); ++i) {
+        if ((*items)[i] != nullptr) {
+          check_pattern(*(*items)[i], parts[i]);
+        }
+      }
+      return;
+    }
+    const auto &fields = ast::cast<const ast::struct_pattern>(pattern).fields;
+    for (size_t i = 0; i < fields.size(); ++i) {
+      const auto &field = fields[i];
       if (field.is_rest) {
         continue;
-      }
-      auto field_type = k_unknown_type;
-      if (entry.kind == type_kind::struct_kind) {
-        if (const auto found = struct_field_type(entry, field.name)) {
-          field_type = check_field_visible(entry, field.name, field.span)
-                           ? *found
-                           : k_error_type;
-        } else {
-          error(field.span,
-                std::format("no field `{}` on struct `{}`", field.name,
-                            entry.name),
-                "unknown field in pattern");
-        }
       }
       // A shorthand field (`{x}`, field.pattern == nullptr) has no
       // sub-pattern node to key `session_.node_types_` against, so it's
       // recorded here instead — see `session_.struct_pattern_field_types_`'s
       // doc comment.
-      session_.struct_pattern_field_types_[&field] = field_type;
+      session_.struct_pattern_field_types_[&field] = parts[i];
       if (field.pattern != nullptr) {
-        check_pattern(*field.pattern, field_type);
+        check_pattern(*field.pattern, parts[i]);
       } else if (!field.name.empty()) {
-        bind_value(field.name, field_type,
-                   pattern_binding_origin(false, &field, field_type), field.span);
+        bind_value(field.name, parts[i],
+                   pattern_binding_origin(false, &field, parts[i]), field.span);
       }
     }
     return;
   }
-  case ast::node_kind::array_pattern: {
-    const auto &array = ast::cast<const ast::array_pattern>(pattern);
-    const auto element = element_type_of(stripped, array.span);
-    for (const auto &item : array.elements) {
-      if (item != nullptr) {
-        check_pattern(*item, element);
-      }
-    }
+  case ast::node_kind::range_pattern:
+    check_range_pattern(ast::cast<const ast::range_pattern>(pattern), stripped);
     return;
-  }
-  case ast::node_kind::range_pattern: {
-    const auto &range = ast::cast<const ast::range_pattern>(pattern);
-    if (range.start != nullptr) {
-      const auto found = infer_expr(*range.start, stripped);
-      type_mismatch(range.start->span, stripped, found,
-                    "from the match subject");
-    }
-    if (range.end != nullptr) {
-      const auto found = infer_expr(*range.end, stripped);
-      type_mismatch(range.end->span, stripped, found, "from the match subject");
-    }
-    return;
-  }
   // A `|` or a group takes nothing apart: its parts match the value it was
   // handed, a reference included, and an `as` name binds that value.
   case ast::node_kind::or_pattern: {
@@ -492,93 +498,515 @@ auto checker::check_pattern_node(const ast::pattern &pattern,
   }
 }
 
-/// Checks a `@variant(...)` pattern against the sum type it should match:
-/// resolves prelude option/result variants specially, otherwise looks up
-/// the variant on `subject`'s sum type and checks the destructured
-/// sub-patterns against its declared payload types, reporting an unknown
-/// variant or wrong destructuring arity.
-auto checker::check_constructor_pattern(const ast::constructor_pattern &ctor,
-                                        type_id subject) -> void {
-  const auto &entry = session_.types_.entry(subject);
+// ==========================================================================
+//  Pattern shapes
+// ==========================================================================
 
-  // `option` and `result` variants. A sum type's own variants are looked up
-  // on it below, so a user sum type may name its variants `@ok` or `@none`
-  // (todo 35).
-  if (entry.kind != type_kind::sum_kind &&
-      (ctor.name == "some" || ctor.name == "none" || ctor.name == "ok" ||
-       ctor.name == "err")) {
-    auto inner = k_unknown_type;
-    if (entry.kind == type_kind::builtin_generic_kind) {
-      if (entry.name == "option" && !entry.args.empty()) {
-        inner = entry.args[0];
-      } else if (entry.name == "result") {
-        const auto slot = ctor.name == "err" ? 1u : 0u;
-        if (slot < entry.args.size()) {
-          inner = entry.args[slot];
+namespace {
+
+/// `a, b, c`: `count` names for an example of a pattern.
+auto example_names(std::size_t count) -> std::string {
+  auto out = std::string{};
+  for (std::size_t i = 0; i < count; ++i) {
+    out += std::format("{}{}", i == 0 ? "" : ", ",
+                       static_cast<char>('a' + static_cast<int>(i % 26)));
+  }
+  return out;
+}
+
+auto example_variant(std::string_view name, std::size_t payload)
+    -> std::string {
+  return payload == 0 ? std::format("@{}", name)
+                      : std::format("@{}({})", name, example_names(payload));
+}
+
+/// `` `a`, `b` ``, each with `prefix` before its name.
+auto quoted_names(const std::vector<std::string> &names,
+                  std::string_view prefix) -> std::string {
+  auto out = std::string{};
+  for (const auto &name : names) {
+    out += std::format("{}`{}{}`", out.empty() ? "" : ", ", prefix, name);
+  }
+  return out;
+}
+
+auto count_of(std::size_t count, std::string_view noun) -> std::string {
+  return std::format("{} {}{}", count, noun, count == 1 ? "" : "s");
+}
+
+} // namespace
+
+auto checker::positional_parts(const ast::pattern &pattern)
+    -> const std::vector<ast::ptr<ast::pattern>> * {
+  switch (pattern.kind) {
+  case ast::node_kind::tuple_pattern:
+    return &ast::cast<const ast::tuple_pattern>(pattern).elements;
+  case ast::node_kind::constructor_pattern:
+    return &ast::cast<const ast::constructor_pattern>(pattern).args;
+  case ast::node_kind::array_pattern:
+    return &ast::cast<const ast::array_pattern>(pattern).elements;
+  default:
+    return nullptr;
+  }
+}
+
+auto checker::parts_of_subject(const ast::pattern &pattern, type_id subject)
+    -> std::vector<type_id> {
+  if (!is_open_value(subject)) {
+    return pattern_parts(pattern, subject);
+  }
+  auto spans = std::vector<source_span>{};
+  if (const auto *items = positional_parts(pattern)) {
+    for (const auto &item : *items) {
+      spans.push_back(item == nullptr ? pattern.span : item->span);
+    }
+  } else {
+    for (const auto &field :
+         ast::cast<const ast::struct_pattern>(pattern).fields) {
+      spans.push_back(field.span);
+    }
+  }
+  return defer_parts(
+      "this pattern", subject, std::move(spans),
+      [this, &pattern,
+       must_match = function_.pattern_must_match_](type_id settled) {
+        const auto shape = strip_refs(settled);
+        record_expr_type(pattern, shape);
+        const auto errors_before = errors_reported_;
+        const auto saved =
+            std::exchange(function_.pattern_must_match_, must_match);
+        auto parts = pattern_parts(pattern, shape);
+        function_.pattern_must_match_ = saved;
+        if (errors_reported_ != errors_before) {
+          wrong_patterns_.insert(&pattern);
         }
-      }
-    }
-    for (const auto &arg : ctor.args) {
-      if (arg != nullptr) {
-        check_pattern(*arg, inner);
-      }
-    }
+        return parts;
+      });
+}
+
+auto checker::defer_parts(std::string_view what, type_id subject,
+                          std::vector<source_span> spans,
+                          std::function<std::vector<type_id>(type_id)> split)
+    -> std::vector<type_id> {
+  auto leaves = std::vector<type_id>{};
+  leaves.reserve(spans.size());
+  for (const auto span : spans) {
+    leaves.push_back(leaf_ctxt_.fresh_type(
+        "a part of the value this pattern matches",
+        source_location{.file_id = file_.file_id_, .span = span}));
+  }
+  defer_method_call(what, subject, leaves,
+                    [this, leaves, spans = std::move(spans),
+                     split = std::move(split)](type_id settled) -> void {
+                      const auto parts = split(settled);
+                      for (std::size_t i = 0; i < leaves.size(); ++i) {
+                        settle_part(spans[i], leaves[i], parts[i]);
+                      }
+                    });
+  pending_method_calls_.back().needs_head_only = true;
+  return leaves;
+}
+
+auto checker::settle_part(source_span span, type_id leaf, type_id part)
+    -> void {
+  const auto held_type = settle(part);
+  const auto is_open = [this](type_id type) -> bool {
+    return session_.types_.entry(type).kind == type_kind::type_var_kind;
+  };
+  if (!is_open(held_type) && session_.types_.is_unknown(held_type)) {
     return;
   }
-
-  if (entry.kind == type_kind::sum_kind) {
-    const auto *variant = find_variant(entry, ctor.name);
-    if (variant == nullptr) {
-      auto diag =
-          diagnostic(diagnostic_level::error,
-                     std::format("unknown variant `@{}` for sum type `{}`",
-                                 ctor.name, entry.name),
-                     file_.file_id_);
-      diag.with_label(ctor.span, "no such variant");
-      if (const auto *variants = sum_variants_of(entry)) {
-        auto names = std::string{};
-        for (const auto &candidate : *variants) {
-          if (!names.empty()) {
-            names += ", ";
-          }
-          names += std::format("`@{}`", candidate.name);
-        }
-        diag.with_note(
-            std::format("`{}` declares the variants {}", entry.name, names));
-      }
-      emit_diag(diag);
-      mark_error();
-      for (const auto &arg : ctor.args) {
-        if (arg != nullptr) {
-          check_pattern(*arg, k_unknown_type);
-        }
-      }
-      return;
-    }
-
-    const auto payload = variant_payload_types(entry, *variant);
-    if (ctor.args.size() != payload.size()) {
-      error(ctor.span,
-            std::format("variant `@{}` carries {} value{}, but the pattern "
-                        "destructures {}",
-                        ctor.name, payload.size(),
-                        payload.size() == 1 ? "" : "s", ctor.args.size()),
-            "pattern shape does not match the variant");
-    }
-    for (size_t i = 0; i < ctor.args.size(); ++i) {
-      if (ctor.args[i] != nullptr) {
-        check_pattern(*ctor.args[i],
-                      i < payload.size() ? payload[i] : k_unknown_type);
-      }
-    }
+  // The leaf of a number literal can only be a number, which the unifier
+  // does not know.
+  const auto used = settle(leaf);
+  const auto refuses = [&](type_id literal, type_id other) -> bool {
+    return is_open(literal) && !is_open(other) &&
+           !session_.types_.is_numeric(other) &&
+           integer_literal_leaves_.contains(leaf_ctxt_.find(literal));
+  };
+  if (!refuses(used, held_type) && !refuses(held_type, used) &&
+      leaf_engine_.unify(part, leaf, infer::k_no_cause).has_value()) {
     return;
   }
+  const auto needed = session_.types_.display(demand(leaf));
+  const auto held = session_.types_.display(demand(part));
+  error_with_help(
+      span,
+      std::format("type mismatch: this part of the pattern is used as a `{}`, "
+                  "but the value has a `{}` there",
+                  needed, held),
+      std::format("the value has a `{}` here", held),
+      std::format("Use this part as a `{}`, or change the value the pattern "
+                  "matches.",
+                  held));
+}
 
-  // Unknown subject — still resolve nested bindings.
-  for (const auto &arg : ctor.args) {
-    if (arg != nullptr) {
-      check_pattern(*arg, k_unknown_type);
+auto checker::mentions_open_value(type_id type) -> bool {
+  if (leaf_ctxt_.meta_count() == 0) {
+    return false;
+  }
+  auto vars = std::vector<type_id>{};
+  auto seen = std::unordered_set<type_id>{};
+  collect_type_vars(leaf_ctxt_.zonk(type), vars, seen);
+  return std::ranges::any_of(
+      vars, [&](type_id var) -> bool { return is_open_value(var); });
+}
+
+auto checker::defer_coverage(std::string_view what, type_id subject,
+                             std::function<void(type_id)> check) -> void {
+  defer_method_call(what, settle(subject), std::vector<type_id>{},
+                    std::move(check));
+  // A check on the pattern, not a use of what the value is.
+  pending_method_calls_.back().accounted = true;
+}
+
+auto checker::pattern_advice(type_id type) -> std::string {
+  const auto shape = session_.types_.strip_refinement(strip_refs(type));
+  const auto split = coverage_split_of(shape);
+  // Copied: `coverage_split_of` and `display` may add entries to the table.
+  const auto entry = session_.types_.entry(shape);
+  auto example = std::string{};
+  auto may_fail = true;
+  if (entry.kind == type_kind::tuple_kind) {
+    may_fail = false;
+    example = entry.args.size() == 1
+                  ? "(a,)"
+                  : std::format("({})", example_names(entry.args.size()));
+  } else if (entry.kind == type_kind::struct_kind && !split.names.empty() &&
+             struct_field_decl(entry, split.names.front()) != nullptr &&
+             (struct_field_decl(entry, split.names.front())->visibility ==
+                  ast::visibility::pub ||
+              sees_privates_of(entry.module_name))) {
+    may_fail = false;
+    example = split.names.size() == 1
+                  ? std::format("{{{}}}", split.names.front())
+                  : std::format("{{{}, ..}}", split.names.front());
+  } else if (entry.kind == type_kind::array_kind &&
+             entry.array_size.has_value() && *entry.array_size <= 8) {
+    may_fail = false;
+    example = std::format(
+        "[{}]", example_names(static_cast<std::size_t>(*entry.array_size)));
+  } else if (split.kind == coverage_split::form::sum && !split.names.empty()) {
+    may_fail = split.names.size() > 1;
+    example = example_variant(split.names.front(), split.parts.front().size());
+  } else if (session_.types_.is_unit(shape)) {
+    may_fail = false;
+    example = "unit";
+  } else if (session_.types_.is_boolean(shape)) {
+    example = "true";
+  } else if (session_.types_.is_integer(shape)) {
+    example = "0";
+  } else if (session_.types_.is_float(shape)) {
+    example = "0.0";
+  } else if (session_.types_.is_str(shape)) {
+    example = "\"a\"";
+  } else if (entry.kind == type_kind::builtin_kind && entry.name == "char") {
+    example = "'a'";
+  } else if (entry.kind == type_kind::builtin_kind && entry.name == "never") {
+    return "This value is never produced, so no pattern is needed for it.";
+  }
+  if (example.empty() || (may_fail && function_.pattern_must_match_)) {
+    return "Bind the value with a plain name instead.";
+  }
+  return std::format("A pattern for a `{}` looks like `{}`. A plain name "
+                     "matches any value.",
+                     session_.types_.display(shape), example);
+}
+
+auto checker::report_wrong_shape(source_span span, std::string_view pattern,
+                                 std::string_view matches, type_id subject,
+                                 std::string_view lacks) -> void {
+  const auto shown = session_.types_.display(subject);
+  const auto kind = session_.types_.entry(subject).kind;
+  auto label = std::format("`{}` {}", shown, lacks);
+  if (kind == type_kind::type_param_kind || kind == type_kind::param_app_kind) {
+    label = std::format("`{}` could be any type here", shown);
+  } else if (kind == type_kind::existential_kind) {
+    label = std::format("the type behind `{}` is not known here", shown);
+  }
+  error_with_help(span,
+                  std::format("{} matches {}, but this value is a `{}`",
+                              pattern, matches, shown),
+                  label, pattern_advice(subject));
+}
+
+auto checker::pattern_parts(const ast::pattern &pattern, type_id subject)
+    -> std::vector<type_id> {
+  const auto *items = positional_parts(pattern);
+  const auto count =
+      items != nullptr
+          ? items->size()
+          : ast::cast<const ast::struct_pattern>(pattern).fields.size();
+  // An open application of a type parameter counts as unknown, but no
+  // pattern can take one apart: `F` could be any constructor.
+  const auto shape = session_.types_.strip_refinement(subject);
+  const auto entry = session_.types_.entry(shape);
+  if (session_.types_.is_unknown(shape) &&
+      entry.kind != type_kind::param_app_kind) {
+    return std::vector<type_id>(count, k_unknown_type);
+  }
+  // What the parts of a wrong pattern hold is unknown, and saying so again
+  // for each of them would report one mistake several times.
+  const auto wrong = std::vector<type_id>(count, k_error_type);
+
+  switch (pattern.kind) {
+  case ast::node_kind::tuple_pattern: {
+    const auto fixed_array = entry.kind == type_kind::array_kind;
+    if (entry.kind != type_kind::tuple_kind && !fixed_array) {
+      report_wrong_shape(pattern.span, "a tuple pattern", "a tuple", subject,
+                         "is not a tuple");
+      return wrong;
     }
+    if (fixed_array && !entry.array_size.has_value()) {
+      return std::vector<type_id>(count, entry.result);
+    }
+    const auto expected = fixed_array
+                              ? static_cast<std::size_t>(*entry.array_size)
+                              : entry.args.size();
+    if (expected != count) {
+      error_with_help(pattern.span,
+                      std::format("tuple pattern has {}, but `{}` has {}",
+                                  count_of(count, "element"),
+                                  session_.types_.display(subject), expected),
+                      "pattern shape does not match the value",
+                      pattern_advice(subject));
+      return wrong;
+    }
+    return fixed_array ? std::vector<type_id>(count, entry.result) : entry.args;
+  }
+  case ast::node_kind::array_pattern: {
+    const auto is_slice = entry.kind == type_kind::builtin_generic_kind &&
+                          (entry.name == "slice" || entry.name == "slice_mut");
+    if (is_slice || list_element_type(shape) != k_unknown_type) {
+      return std::vector<type_id>(
+          count, entry.args.empty() ? k_unknown_type : entry.args.front());
+    }
+    if (entry.kind != type_kind::array_kind) {
+      report_wrong_shape(pattern.span, "an array pattern",
+                         "an array, a list or a slice", subject,
+                         "is none of these");
+      return wrong;
+    }
+    if (entry.array_size.has_value() && *entry.array_size != count) {
+      error_with_help(
+          pattern.span,
+          std::format("array pattern has {}, but `{}` has {}",
+                      count_of(count, "element"),
+                      session_.types_.display(subject), *entry.array_size),
+          "pattern shape does not match the value", pattern_advice(subject));
+      return wrong;
+    }
+    return std::vector<type_id>(count, entry.result);
+  }
+  case ast::node_kind::constructor_pattern:
+    return variant_pattern_parts(
+        ast::cast<const ast::constructor_pattern>(pattern), subject);
+  default:
+    return struct_pattern_parts(ast::cast<const ast::struct_pattern>(pattern),
+                                subject);
+  }
+}
+
+auto checker::variant_pattern_parts(const ast::constructor_pattern &pattern,
+                                    type_id subject) -> std::vector<type_id> {
+  const auto wrong = std::vector<type_id>(pattern.args.size(), k_error_type);
+  const auto shape = session_.types_.strip_refinement(subject);
+  const auto split = coverage_split_of(shape);
+  if (split.kind != coverage_split::form::sum || split.names.empty()) {
+    report_wrong_shape(pattern.span,
+                       std::format("the pattern `@{}`", pattern.name),
+                       "a variant of a sum type", subject, "has no variants");
+    return wrong;
+  }
+  const auto found = std::ranges::find(split.names, pattern.name);
+  if (found == split.names.end()) {
+    const auto &entry = session_.types_.entry(shape);
+    const auto shown =
+        entry.kind == type_kind::sum_kind
+            ? std::format("sum type `{}`", entry.name)
+            : std::format("`{}`", session_.types_.display(shape));
+    auto diag = diagnostic(
+        diagnostic_level::error,
+        std::format("unknown variant `@{}` for {}", pattern.name, shown),
+        file_.file_id_);
+    diag.with_label(pattern.span, "no such variant");
+    diag.with_note(std::format("`{}` declares the variants {}", entry.name,
+                               quoted_names(split.names, "@")));
+    if (const auto suggestion = best_suggestion(pattern.name, split.names)) {
+      diag.with_help(std::format("did you mean `@{}`?", *suggestion));
+    } else {
+      diag.with_help(pattern_advice(subject));
+    }
+    emit_diag(diag);
+    mark_error();
+    return wrong;
+  }
+  const auto &payload =
+      split.parts[static_cast<std::size_t>(found - split.names.begin())];
+  if (payload.size() != pattern.args.size()) {
+    error_with_help(
+        pattern.span,
+        std::format("variant `@{}` carries {}, but the pattern destructures {}",
+                    pattern.name, count_of(payload.size(), "value"),
+                    pattern.args.size()),
+        "pattern shape does not match the variant",
+        std::format("Write `{}`.{}",
+                    example_variant(pattern.name, payload.size()),
+                    payload.empty() ? ""
+                                    : " Use `_` for a value you do not "
+                                      "need."));
+    return wrong;
+  }
+  return payload;
+}
+
+auto checker::struct_pattern_parts(const ast::struct_pattern &pattern,
+                                   type_id subject) -> std::vector<type_id> {
+  const auto shape = session_.types_.strip_refinement(subject);
+  // Copied: resolving a field type below may add entries to the table.
+  const auto entry = session_.types_.entry(shape);
+  if (entry.kind != type_kind::struct_kind) {
+    report_wrong_shape(pattern.span, "a struct pattern", "a struct", subject,
+                       "is not a struct");
+    return std::vector<type_id>(pattern.fields.size(), k_error_type);
+  }
+  auto parts = std::vector<type_id>{};
+  for (const auto &field : pattern.fields) {
+    if (field.is_rest) {
+      parts.push_back(k_unknown_type);
+      continue;
+    }
+    if (const auto found = struct_field_type(entry, field.name)) {
+      parts.push_back(check_field_visible(entry, field.name, field.span)
+                          ? *found
+                          : k_error_type);
+      continue;
+    }
+    auto diag = diagnostic(
+        diagnostic_level::error,
+        std::format("no field `{}` on struct `{}`", field.name, entry.name),
+        file_.file_id_);
+    diag.with_label(field.span, "unknown field in pattern");
+    auto names = std::vector<std::string>{};
+    if (const auto *fields = struct_fields_of(entry);
+        fields != nullptr && sees_privates_of(entry.module_name)) {
+      for (const auto &declared : *fields) {
+        names.push_back(declared.name);
+      }
+    }
+    if (const auto suggestion = best_suggestion(field.name, names)) {
+      diag.with_help(std::format("did you mean `{}`?", *suggestion));
+    } else if (!names.empty()) {
+      diag.with_help(std::format("The fields of `{}` are {}.", entry.name,
+                                 quoted_names(names, "")));
+    }
+    emit_diag(diag);
+    mark_error();
+    parts.push_back(k_error_type);
+  }
+  return parts;
+}
+
+auto checker::check_literal_kind(token_kind kind, std::string_view spelling,
+                                 source_span span, type_id subject) -> bool {
+  const auto shape = session_.types_.strip_refinement(strip_refs(subject));
+  const auto &types = session_.types_;
+  const auto &entry = types.entry(shape);
+  // A type parameter's bounds decide which literals it has (`infer_literal`),
+  // and an open type takes the literal's.
+  if (entry.kind == type_kind::type_param_kind ||
+      (types.is_unknown(shape) && entry.kind != type_kind::param_app_kind)) {
+    return true;
+  }
+  const auto is_named = [&](std::string_view name) -> bool {
+    return entry.kind == type_kind::builtin_kind && entry.name == name;
+  };
+  auto fits = true;
+  auto matches = std::string_view{};
+  auto lacks = std::string_view{};
+  switch (kind) {
+  case token_kind::int_lit:
+    fits = types.is_numeric(shape);
+    matches = "a number";
+    lacks = "is not a number";
+    break;
+  case token_kind::float_lit:
+    fits = types.is_float(shape);
+    matches = "a floating-point number";
+    lacks = "is not a floating-point number";
+    break;
+  case token_kind::string_lit:
+    fits = types.is_str(shape);
+    matches = "a `str`";
+    lacks = "is not a `str`";
+    break;
+  case token_kind::char_lit:
+    fits = is_named("char");
+    matches = "a `char`";
+    lacks = "is not a `char`";
+    break;
+  case token_kind::kw_true:
+  case token_kind::kw_false:
+    fits = types.is_boolean(shape);
+    matches = "a `bool`";
+    lacks = "is not a `bool`";
+    break;
+  case token_kind::kw_unit:
+    fits = types.is_unit(shape);
+    matches = "the one value of the type `unit`";
+    lacks = "is not `unit`";
+    break;
+  default:
+    return true;
+  }
+  if (fits) {
+    return true;
+  }
+  const auto pattern = std::format("the literal `{}`", spelling);
+  if (kind == token_kind::string_lit && types.is_owned_string(shape)) {
+    error_with_help(
+        span,
+        std::format("{} matches a `str`, but this value is a `string`",
+                    pattern),
+        "`string` is not a `str`",
+        "Match the text the `string` holds, which `.as_str()` lends.");
+    return false;
+  }
+  report_wrong_shape(span, pattern, matches, subject, lacks);
+  return false;
+}
+
+auto checker::check_range_pattern(const ast::range_pattern &range,
+                                  type_id subject) -> void {
+  const auto shape = session_.types_.strip_refinement(subject);
+  const auto &entry = session_.types_.entry(shape);
+  const auto ordered =
+      entry.kind == type_kind::type_param_kind ||
+      (session_.types_.is_unknown(shape) &&
+       entry.kind != type_kind::param_app_kind) ||
+      session_.types_.is_numeric(shape) ||
+      (entry.kind == type_kind::builtin_kind && entry.name == "char");
+  if (!ordered) {
+    report_wrong_shape(range.span, "a range pattern", "a number or a `char`",
+                       subject, "is neither");
+  }
+  // Both ends of `'a'..='z'` are wrong for an `int32` in the same way, so
+  // the first one's error is enough.
+  const auto errors_before = errors_reported_;
+  for (const auto *end : {range.start.get(), range.end.get()}) {
+    if (end == nullptr) {
+      continue;
+    }
+    const auto expected =
+        ordered && errors_reported_ == errors_before ? subject : k_unknown_type;
+    const auto *literal = ast::as<const ast::literal_expr>(end);
+    if (literal != nullptr &&
+        !check_literal_kind(literal->lit_kind, literal->value, literal->span,
+                            expected)) {
+      continue;
+    }
+    const auto found = infer_expr(*end, expected);
+    type_mismatch(end->span, expected, found, "from the match subject");
   }
 }
 
@@ -640,10 +1068,9 @@ auto expand_alternatives(const std::vector<coverage_row> &rows)
 
 /// How a column's head pattern relates to the column's constructors. `any`
 /// matches every value; `constructor` names one; `test` is a literal or
-/// range of an open type, which names none; `never` matches no value (an
-/// array pattern of the wrong length).
+/// range of an open type, or an array pattern on a list, which names none.
 struct coverage_head_kind {
-  enum class form : std::uint8_t { any, constructor, test, never };
+  enum class form : std::uint8_t { any, constructor, test };
   form kind = form::any;
   std::size_t constructor = 0;
 };
@@ -673,9 +1100,6 @@ auto classify_head(const coverage_split &split,
     if (split.long_array.has_value() &&
         head->kind == ast::node_kind::array_pattern) {
       const auto &elements = ast::cast<const ast::array_pattern>(*head).elements;
-      if (elements.size() != *split.long_array) {
-        return {.kind = k::never};
-      }
       if (std::ranges::all_of(elements, [](const auto &element) -> bool {
             return coverage_head(element.get()) == nullptr;
           })) {
@@ -698,21 +1122,18 @@ auto classify_head(const coverage_split &split,
       }
     }
     return {};
-  case coverage_form::product: {
-    const auto arity = split.parts.empty() ? 0 : split.parts.front().size();
+  case coverage_form::product:
     switch (head->kind) {
     case ast::node_kind::tuple_pattern:
     case ast::node_kind::struct_pattern:
       return {.kind = k::constructor};
     case ast::node_kind::array_pattern:
-      return ast::cast<const ast::array_pattern>(*head).elements.size() ==
-                     arity
-                 ? coverage_head_kind{.kind = k::constructor}
-                 : coverage_head_kind{.kind = k::never};
+      // A `list` is a struct of its own fields, and an array pattern tests
+      // its length. Only a struct's parts have names.
+      return {.kind = split.names.empty() ? k::constructor : k::test};
     default:
       return {};
     }
-  }
   }
   return {};
 }
@@ -1069,10 +1490,23 @@ auto checker::check_match_exhaustiveness(
     }
     // An arm reported as an error counts as covering, so its mistake is not
     // reported a second time as a missing arm.
-    rows.push_back(coverage_row{
-        arm.pattern == nullptr || arm.has_error
-            ? nullptr
-            : &ast::cast<const ast::pattern>(*arm.pattern)});
+    const auto *pattern = arm.pattern == nullptr || arm.has_error
+                              ? nullptr
+                              : &ast::cast<const ast::pattern>(*arm.pattern);
+    if (pattern != nullptr && is_wrong_pattern(*pattern)) {
+      pattern = nullptr;
+    }
+    if (coverage_head(pattern) == nullptr) {
+      return; // covers every value on its own
+    }
+    rows.push_back(coverage_row{pattern});
+  }
+  if (mentions_open_value(subject)) {
+    defer_coverage("this `match`", subject,
+                   [this, span, &arms](type_id settled) -> void {
+                     check_match_exhaustiveness(settled, span, arms);
+                   });
+    return;
   }
 
   const auto split = coverage_split_of(subject);
@@ -1150,10 +1584,23 @@ auto checker::check_irrefutable_pattern(const ast::pattern &pattern,
                                         binding_origin origin,
                                         irrefutable_position position)
     -> void {
-  const auto errors_before = errors_emitted_;
+  const auto saved = std::exchange(function_.pattern_must_match_, true);
   check_owning_pattern(pattern, raw_subject, subject, origin);
+  function_.pattern_must_match_ = saved;
+  require_irrefutable(pattern, subject, position);
+}
+
+auto checker::require_irrefutable(const ast::pattern &pattern, type_id subject,
+                                  irrefutable_position position) -> void {
   // A pattern of the wrong shape or type has had its error.
-  if (errors_emitted_ != errors_before) {
+  if (coverage_head(&pattern) == nullptr || is_wrong_pattern(pattern)) {
+    return;
+  }
+  if (mentions_open_value(subject)) {
+    defer_coverage("this pattern", subject,
+                   [this, &pattern, position](type_id settled) -> void {
+                     require_irrefutable(pattern, settled, position);
+                   });
     return;
   }
   auto search = coverage_search{.names_integers = true};
@@ -1199,21 +1646,15 @@ auto checker::check_irrefutable_pattern(const ast::pattern &pattern,
                         shown, witness),
       file_.file_id_);
   diag.with_label(pattern.span, std::string(label));
+  // An array pattern of another length than a fixed one was reported as the
+  // wrong shape.
   if (const auto *head = coverage_head(&pattern);
-      head != nullptr && head->kind == ast::node_kind::array_pattern) {
-    const auto listed =
-        ast::cast<const ast::array_pattern>(*head).elements.size();
-    const auto &entry = session_.types_.entry(split.type);
-    if (entry.kind != type_kind::array_kind) {
-      diag.with_note(std::format("the pattern matches only a length of {}, and "
-                                 "a `{}` can have any length",
-                                 listed, shown));
-    } else if (entry.array_size.has_value() && *entry.array_size != listed) {
-      diag.with_note(std::format("the pattern lists {} element{}, and the "
-                                 "array has {}",
-                                 listed, listed == 1 ? "" : "s",
-                                 *entry.array_size));
-    }
+      head != nullptr && head->kind == ast::node_kind::array_pattern &&
+      session_.types_.entry(split.type).kind != type_kind::array_kind) {
+    diag.with_note(std::format(
+        "the pattern matches only a length of {}, and a `{}` can have any "
+        "length",
+        ast::cast<const ast::array_pattern>(*head).elements.size(), shown));
   }
   diag.with_help(std::string(help));
   emit_diag(diag);

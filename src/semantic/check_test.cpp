@@ -2405,7 +2405,7 @@ auto test_reports_refutable_patterns() -> void {
       "every value of `point`: `{ y: @none, .. }` is not matched",
       "every value of `option[int32]`: `@some(_)` is not matched",
       "a `list[int32]` can have any length",
-      "the pattern lists 2 elements, and the array has 3",
+      "array pattern has 2 elements, but `array[int32, 3]` has 3",
       "this pattern does not match every value of `str`\n",
       "a parameter's pattern must match every argument",
       "a `for` head must match every element",
@@ -2414,23 +2414,247 @@ auto test_reports_refutable_patterns() -> void {
       "take it apart in the loop's body with `if let` or `match`.",
       "take it apart after the `=>` with `match`.",
       "Add an `else:` block that leaves",
-      "type mismatch: expected `str`, found `int32`",
+      "the literal `0` matches a number, but this value is a `str`",
       "this loop binds 2 names, but `int32` is not a tuple",
-      at("12:13"), at("15:13"), at("18:12"), at("21:12"), at("24:17"),
-      at("27:20"), at("33:19"), at("37:20"), at("43:14"), at("44:43"),
-      at("48:9"),  at("50:9"),  at("52:18"), at("57:9"),  at("58:9"),
-      at("59:9"),  at("60:9"),  at("61:9"),  at("62:9"),  at("63:9"),
-      at("64:9"),  at("70:9"),  at("71:9"),  at("73:9"),
+      at("12:13"),
+      at("15:13"),
+      at("18:12"),
+      at("21:12"),
+      at("24:17"),
+      at("27:20"),
+      at("33:19"),
+      at("37:20"),
+      at("43:14"),
+      at("44:43"),
+      at("48:9"),
+      at("50:9"),
+      at("52:18"),
+      at("57:9"),
+      at("58:9"),
+      at("59:9"),
+      at("60:9"),
+      at("61:9"),
+      at("62:9"),
+      at("63:9"),
+      at("64:9"),
+      at("70:9"),
+      at("71:9"),
+      at("73:9"),
+      at("78:9"),
+      at("79:18"),
+      "non-exhaustive match on `list[int32]`",
   };
   for (const auto &needle : expected) {
     expect_diagnostic(analyzed, needle,
                       "expected the refutable pattern to be reported");
   }
-  if (analyzed.error_count != 24) {
+  if (analyzed.error_count != 26) {
     std::cerr << analyzed.diagnostics << '\n';
-    fail(std::format("expected exactly one error per pattern (24), got {}",
+    fail(std::format("expected exactly one error per pattern (26), got {}",
                      analyzed.error_count));
   }
+}
+
+// Checks that `file` has each diagnostic of `expected`, a message and the
+// place it is reported at, and no other error.
+auto expect_exact_errors(
+    const std::string &file,
+    const std::vector<std::pair<std::string_view, std::string_view>> &expected)
+    -> void {
+  const auto analyzed = analyze_test_data_file(file);
+  for (const auto &[message, place] : expected) {
+    // The place is on the line after the message.
+    const auto needle = std::format("error: {}\n  --> ", message);
+    auto found = false;
+    for (auto at = analyzed.diagnostics.find(needle);
+         at != std::string::npos && !found;
+         at = analyzed.diagnostics.find(needle, at + 1)) {
+      const auto start = at + needle.size();
+      const auto line = analyzed.diagnostics.substr(
+          start, analyzed.diagnostics.find('\n', start) - start);
+      found = line.ends_with(std::format("{}:{}", file, place));
+    }
+    if (!found) {
+      std::cerr << analyzed.diagnostics << '\n';
+      fail(std::format("expected `{}` at {}:{}", message, file, place));
+    }
+  }
+  if (static_cast<std::size_t>(analyzed.error_count) != expected.size()) {
+    std::cerr << analyzed.diagnostics << '\n';
+    fail(
+        std::format("expected exactly one error per mistake ({}) in {}, got {}",
+                    expected.size(), file, analyzed.error_count));
+  }
+}
+
+// A pattern of a shape its value does not have is reported once, wherever a
+// pattern can stand (todo 126).
+auto test_reports_wrong_pattern_shapes() -> void {
+  expect_exact_errors(
+      "reject_wrong_pattern_shapes.cn",
+      {
+          {"a tuple pattern matches a tuple, but this value is a `point`",
+           "12:13"},
+          {"the pattern `@some` matches a variant of a sum type, but this "
+           "value is a `int32`",
+           "15:12"},
+          {"no field `zz` on struct `point`", "18:15"},
+          {"array pattern has 2 elements, but `array[int32, 3]` has 3",
+           "18:27"},
+          {"a tuple pattern matches a tuple, but this value is a `unit`",
+           "21:13"},
+          {"a struct pattern matches a struct, but this value is a `T`",
+           "24:20"},
+          {"an array pattern matches an array, a list or a slice, but this "
+           "value is a `T`",
+           "24:31"},
+          {"a tuple pattern matches a tuple, but this value is a `option[T]`",
+           "24:39"},
+          {"the pattern `@some` matches a variant of a sum type, but this "
+           "value is a `F[A]`",
+           "29:9"},
+          {"a tuple pattern matches a tuple, but this value is a `int32`",
+           "35:19"},
+          {"unknown variant `@ok` for `option[int32]`", "39:20"},
+          {"a tuple pattern matches a tuple, but this value is a `int32`",
+           "45:14"},
+          {"a tuple pattern matches a tuple, but this value is a `int32`",
+           "47:29"},
+          {"the pattern `@some` matches a variant of a sum type, but this "
+           "value is a `int32`",
+           "46:14"},
+          {"a tuple pattern matches a tuple, but this value is a `int32`",
+           "51:9"},
+          {"no field `w` on struct `point`", "53:13"},
+          {"a tuple pattern matches a tuple, but this value is a `int32`",
+           "55:12"},
+          {"a tuple pattern matches a tuple, but this value is a `int32`",
+           "57:18"},
+          {"the pattern `@some` matches a variant of a sum type, but this "
+           "value is a `point`",
+           "58:18"},
+          {"a tuple pattern matches a tuple, but this value is a `point`",
+           "62:9"},
+          {"a struct pattern matches a struct, but this value is a `int32`",
+           "63:9"},
+          {"an array pattern matches an array, a list or a slice, but this "
+           "value is a `point`",
+           "64:9"},
+          {"the pattern `@some` matches a variant of a sum type, but this "
+           "value is a `int32`",
+           "65:9"},
+          {"the literal `\"a\"` matches a `str`, but this value is a `int32`",
+           "66:9"},
+          {"a range pattern matches a number or a `char`, but this value is a "
+           "`str`",
+           "67:9"},
+          {"a tuple pattern matches a tuple, but this value is a `int32`",
+           "68:10"},
+          {"a tuple pattern matches a tuple, but this value is a `int32`",
+           "69:9"},
+          {"a `&` pattern matches a reference, but this value is a `point`",
+           "71:9"},
+      });
+  expect_exact_errors(
+      "reject_wrong_shape_branches.cn",
+      {
+          {"a tuple pattern matches a tuple, but this value is a `int32`",
+           "13:12"},
+          {"unknown variant `@cicle` for sum type `shape`", "15:12"},
+          {"variant `@some` carries 1 value, but the pattern destructures 0",
+           "17:12"},
+          {"variant `@none` carries 0 values, but the pattern destructures 1",
+           "19:12"},
+          {"a struct pattern matches a struct, but this value is a "
+           "`option[int32]`",
+           "21:15"},
+          {"an array pattern matches an array, a list or a slice, but this "
+           "value is a `option[int32]`",
+           "23:19"},
+          {"a tuple pattern matches a tuple, but this value is a `int32`",
+           "27:15"},
+          {"a struct pattern matches a struct, but this value is a `int32`",
+           "28:15"},
+          {"an array pattern matches an array, a list or a slice, but this "
+           "value is a `int32`",
+           "29:15"},
+          {"the literal `\"s\"` matches a `str`, but this value is a `int32`",
+           "30:15"},
+          {"the literal `'c'` matches a `char`, but this value is a `int32`",
+           "30:21"},
+          {"the pattern `@some` matches a variant of a sum type, but this "
+           "value is a `int32`",
+           "31:15"},
+          {"variant `@rect` carries 2 values, but the pattern destructures 1",
+           "33:9"},
+          {"the literal `true` matches a `bool`, but this value is a `int32`",
+           "34:17"},
+          {"unknown variant `@none` for sum type `shape`", "35:10"},
+          {"the literal `1.5` matches a floating-point number, but this value "
+           "is a `int32`",
+           "37:13"},
+          {"the literal `'a'` matches a `char`, but this value is a `int32`",
+           "37:21"},
+          {"no field `xx` on struct `point`", "38:10"},
+          {"a struct pattern matches a struct, but this value is a "
+           "`option[int32]`",
+           "40:10"},
+          {"a tuple pattern matches a tuple, but this value is a `int32`",
+           "40:15"},
+          {"the literal `\"a\"` matches a `str`, but this value is a `string`",
+           "42:9"},
+          {"the pattern `@some` matches a variant of a sum type, but this "
+           "value is a `int32`",
+           "44:9"},
+          {"the pattern `@some` matches a variant of a sum type, but this "
+           "value is a `never`",
+           "46:9"},
+      });
+  expect_exact_errors(
+      "reject_late_pattern_shapes.cn",
+      {
+          {"a `&` pattern matches a reference, but this value is a `point`",
+           "28:15"},
+          {"type mismatch: this part of the pattern is used as a `str`, but "
+           "the value has a `int32` there",
+           "40:19"},
+          {"type mismatch: this part of the pattern is used as a `int32`, but "
+           "the value has a `str` there",
+           "44:22"},
+          {"a tuple pattern matches a tuple, but this value is a `int32`",
+           "10:18"},
+          {"a struct pattern matches a struct, but this value is a `int32`",
+           "14:9"},
+          {"this pattern does not match every value of `option[int32]`: "
+           "`@none` is not matched",
+           "18:9"},
+          {"non-exhaustive match on `option[(bool, int32)]`: `@some((false, "
+           "_))` not covered",
+           "22:11"},
+          {"this loop binds 2 names, but `int32` is not a tuple", "32:9"},
+          {"the pattern `@some` matches a variant of a sum type, but this "
+           "value is a `int32`",
+           "51:9"},
+          {"a tuple pattern matches a tuple, but this value is a "
+           "`option[int32]`",
+           "55:9"},
+      });
+  const auto help = analyze_test_data_file("reject_wrong_shape_branches.cn");
+  for (const auto needle : std::vector<std::string_view>{
+           "help: A pattern for a `int32` looks like `0`. A plain name matches "
+           "any value.",
+           "help: A pattern for a `option[int32]` looks like `@some(a)`.",
+           "help: did you mean `@circle`?",
+           "help: Write `@rect(a, b)`. Use `_` for a value you do not need.",
+           "help: The fields of `point` are `x`, `y`.",
+           "help: Match the text the `string` holds, which `.as_str()` lends.",
+       }) {
+    expect_diagnostic(help, needle, "expected the help to show a fix");
+  }
+  // A pattern that may fail is no fix where there is no other branch.
+  expect(analyze_test_data_file("reject_wrong_pattern_shapes.cn")
+                 .diagnostics.find("looks like `@some") == std::string::npos,
+         "expected no refutable pattern to be suggested for a parameter");
 }
 
 auto test_accepts_irrefutable_patterns() -> void {
@@ -7168,6 +7392,7 @@ auto main() -> int {
       {"test_reports_nested_match_not_covered", test_reports_nested_match_not_covered},
       {"test_reports_reference_pattern_problems", test_reports_reference_pattern_problems},
       {"test_reports_refutable_patterns", test_reports_refutable_patterns},
+      {"test_reports_wrong_pattern_shapes", test_reports_wrong_pattern_shapes},
       {"test_accepts_irrefutable_patterns", test_accepts_irrefutable_patterns},
       {"test_reports_untyped_pattern_parameters", test_reports_untyped_pattern_parameters},
       {"test_reports_untyped_lambda_parameters", test_reports_untyped_lambda_parameters},

@@ -1,0 +1,46 @@
+module reject_wrong_shape_branches
+
+# The same mistakes where a pattern may fail to match. An arm in error
+# counts as covering, so no missing arm is reported beside it.
+
+type point = { x: int32, y: int32 }
+
+type shape =
+    | @circle(int32)
+    | @rect(int32, int32)
+
+def heads(s: shape, o: option[int32]) -> int32:
+    if let (a, b) = 3:
+        return a
+    if let @cicle(a) = s:
+        return a
+    if let @some = o:
+        return 1
+    if let @none(a) = o:
+        return a
+    while let {q} = o:
+        return q
+    return if let [a] = o: a else: 2
+
+def arms(p: point, s: shape, o: option[int32], t: string) -> int32:
+    match o:
+        @some((a, b)) => println("a")
+        @some({x}) => println("b")
+        @some([a]) => println("c")
+        @some("s" | 'c' | 1) => println("d")
+        @some(@some(1)) => println("e")
+    match s:
+        @rect(a) => println("a")
+        @circle(true) => println("b")
+        (@none as z) => println("c")
+    match p:
+        {x: 1.5, y: 'a'..='c'} => println("a")
+        {xx: 3} => println("b")
+    match (o, 3):
+        ({a}, (b, c)) => println("two mistakes")
+    match t:
+        "a" => println("a")
+    match 3:
+        @some(x) => println("no other arm")
+    return match panic("never"):
+        @some(x) => x

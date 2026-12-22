@@ -1,0 +1,15 @@
+# todo: 132
+# tier: both
+# currently-error: which needs a drop
+# want: 1
+module known_gaps.struct_pattern_test_needing_drop
+
+type bag = { v: list[int32], n: int32 }
+
+def f(s: bag) -> int32:
+    return match s:
+        {n: 1, ..} => 1
+        _ => 2
+
+def main() -> int32:
+    return f(bag { v: [1], n: 1 })

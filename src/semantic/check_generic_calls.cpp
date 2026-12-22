@@ -930,7 +930,12 @@ auto checker::wire_leaf_queue() -> void {
 auto checker::resolve_deferred_method_call(pending_method_call &deferred)
     -> infer::obligation_report {
   const auto settled = settle(deferred.receiver_type);
-  if (mentions_type_var(settled)) {
+  const auto waits =
+      deferred.needs_head_only
+          ? session_.types_.entry(base_shape(settled)).kind ==
+                type_kind::type_var_kind
+          : mentions_type_var(settled);
+  if (waits) {
     return infer::obligation_report{
         .outcome = infer::obligation_outcome::waiting,
         .detail = std::format("the receiver of {} is still `{}`", deferred.goal,

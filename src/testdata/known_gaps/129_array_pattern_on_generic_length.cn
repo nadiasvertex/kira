@@ -1,0 +1,13 @@
+# todo: 129
+# tier: both
+# currently-error: an array test of `array[int32, n]`, which is not an array of known length
+# want: 32. `[a, b]` does not match an array of three, so the `_` arm runs.
+module known_gaps.array_pattern_on_generic_length
+
+def sum[n: usize](xs: array[int32, n]) -> int32:
+    return match xs:
+        [a, b] => a + b
+        _ => 2
+
+def main() -> int32:
+    return sum([1, 2]) * 10 + sum([1, 2, 3])

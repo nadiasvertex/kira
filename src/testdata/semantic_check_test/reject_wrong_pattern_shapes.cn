@@ -1,0 +1,72 @@
+module reject_wrong_pattern_shapes
+
+# A pattern of a shape its value's type does not have can never match. Each
+# is reported once, at the pattern, in every position that takes one.
+
+type point = { x: int32, y: int32 }
+
+type shape =
+    | @circle(int32)
+    | @rect(int32, int32)
+
+def by_name((a, b): point) -> int32:
+    return a + b.foo
+
+def number(@some(x): int32) -> int32:
+    return x + 1
+
+def parts({x, zz}: point, [a, b]: array[int32, 3]) -> int32:
+    return x + zz + a + b
+
+def nothing((): unit) -> int32:
+    return 1
+
+def in_template[T]({x, y}: T, [a]: T, (b, c): option[T]) -> int32:
+    return x + a
+
+def of_constructor[F[_], A](x: F[A]) -> int32:
+    return match x:
+        @some(v) => 1
+        _ => 2
+
+type counter = { n: int32 }
+
+extend counter:
+    def add(self, (a, b): int32) -> int32:
+        return a + b
+
+trait takes:
+    def take(self, @ok(n): option[int32]) -> int32
+
+def apply(v: int32, f: fn(int32) -> int32) -> int32:
+    return f(v)
+
+def lambdas() -> int32:
+    let f = ((a, b): int32) => a + b
+    let g = (@some(x)) => x
+    return f(1) + apply(3, ((a, b)) => a) + g(3)
+
+def loops(xs: list[int32], ps: list[point]) -> int32:
+    var t = 0
+    for (a, b) in xs:
+        t += a
+    for {x, w} in ps:
+        t += x
+    for a, (b, c) in [(1, 2)]:
+        t += b
+    let ys = for (a, b) in xs => a + b
+    let zs = for @some(p) in ps => p
+    return t
+
+def lets(p: point, s: shape) -> int32:
+    let (a, b) = p
+    let {x} = 3
+    let [c, d] = p
+    let @some(e) = 5
+    let "a" = 3
+    let 1..=3 = "s"
+    let ((h, i), j) = (3, 4)
+    let (k, l) = 3 else:
+        return 1
+    let &(z, w) = p
+    return a + b + x + c + d + e + h + i + j + k + l + z

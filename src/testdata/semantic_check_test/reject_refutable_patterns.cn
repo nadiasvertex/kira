@@ -72,3 +72,9 @@ def once() -> int32:
         println("x")
     let (300, b) = (1, 2)
     return b
+
+# A list has any length, whatever number of elements the pattern names.
+def lengths(xs: list[int32]) -> int32:
+    let [a, b, c] = xs
+    return match xs:
+        [d, e, f] => d
