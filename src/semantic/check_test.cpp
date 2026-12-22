@@ -2387,6 +2387,46 @@ auto test_reports_untyped_lambda_parameters() -> void {
   }
 }
 
+// A call of what a tuple's element, a struct's field or an array's element
+// holds is checked as any call of a value is (todo 127).
+auto test_reports_calls_of_stored_values() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_call_of_stored_value.cn");
+  const auto at = [](std::string_view place) -> std::string {
+    return std::format("reject_call_of_stored_value.cn:{}\n", place);
+  };
+  const auto expected = std::vector<std::string>{
+      "`t.0` is not callable",
+      "tuple `(int32, int32)` has no element at position 5",
+      "no field `x` on tuple `(int32, int32)`",
+      "`p.x` is not callable",
+      "no field `0` on struct `point`",
+      "this value is not callable",
+      "too many arguments to `t.0`: expected 1, found 2",
+      "`t.0` is a function value, so its arguments are positional",
+      "type mismatch: expected `int32`, found `str`",
+      "cannot index a value of type `fn(int32) -> int32`",
+      "`f` is a field, so it takes no compile-time arguments",
+      "as in `(value.fs)[i](...)`.",
+      "cannot index a value of type `(fn(int32) -> int32, int32)`",
+      "the method `take` cannot be given a number in brackets yet",
+      "`n` is not callable",
+      at("16:5"), at("17:5"), at("18:5"), at("19:5"),
+      at("20:5"), at("21:5"), at("22:5"), at("25:12"),
+      at("26:9"), at("27:9"), at("30:5"), at("31:5"),
+      at("33:5"), at("34:5"), at("35:5"), at("39:5"),
+  };
+  for (const auto &needle : expected) {
+    expect_diagnostic(analyzed, needle,
+                      "expected the call of a stored value to be reported");
+  }
+  if (analyzed.error_count != 16) {
+    std::cerr << analyzed.diagnostics << '\n';
+    fail(std::format("expected exactly one error per mistake (16), got {}",
+                     analyzed.error_count));
+  }
+}
+
 // A pattern in a parameter, a loop head or a `let` without `else` must match
 // every value of its type (todo 121).
 auto test_reports_refutable_patterns() -> void {
@@ -7393,6 +7433,7 @@ auto main() -> int {
       {"test_reports_reference_pattern_problems", test_reports_reference_pattern_problems},
       {"test_reports_refutable_patterns", test_reports_refutable_patterns},
       {"test_reports_wrong_pattern_shapes", test_reports_wrong_pattern_shapes},
+      {"test_reports_calls_of_stored_values", test_reports_calls_of_stored_values},
       {"test_accepts_irrefutable_patterns", test_accepts_irrefutable_patterns},
       {"test_reports_untyped_pattern_parameters", test_reports_untyped_pattern_parameters},
       {"test_reports_untyped_lambda_parameters", test_reports_untyped_lambda_parameters},

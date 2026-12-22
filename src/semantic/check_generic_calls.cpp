@@ -608,8 +608,9 @@ auto checker::call_written_lambda(const ast::call_expr &call,
 
 /// A call of a value whose type is still an open leaf, such as `g(40)` in
 /// the body of `g => g(40)`: the call says it is a function of these
-/// arguments. `nullopt` when `callee` is not open, or is an unannotated
-/// parameter of a function being probed, whose calls each instance checks.
+/// arguments. `nullopt` when `callee` is not open, is a number whose type is
+/// not settled yet, or is an unannotated parameter of a function being
+/// probed, whose calls each instance checks.
 auto checker::call_open_value(const ast::call_expr &call, type_id callee)
     -> std::optional<type_id> {
   const auto open = strip_refs(leaf_ctxt_.zonk(callee));
@@ -619,7 +620,7 @@ auto checker::call_open_value(const ast::call_expr &call, type_id callee)
       })) {
     return std::nullopt;
   }
-  if (is_probed_param(open)) {
+  if (is_probed_param(open) || is_integer_literal_leaf(open)) {
     return std::nullopt;
   }
   auto args = std::vector<type_id>{};
@@ -636,6 +637,13 @@ auto checker::call_open_value(const ast::call_expr &call, type_id callee)
                               .span = call.callee->span});
   record_through(*call.callee, callee);
   return result;
+}
+
+/// Whether `type` is the still open type of an integer literal.
+auto checker::is_integer_literal_leaf(type_id type) -> bool {
+  const auto open = strip_refs(leaf_ctxt_.zonk(type));
+  return session_.types_.entry(open).kind == type_kind::type_var_kind &&
+         integer_literal_leaves_.contains(leaf_ctxt_.find(open));
 }
 
 auto checker::report_open_call_result(type_id open) -> bool {

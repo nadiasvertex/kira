@@ -77,6 +77,24 @@ auto core_lowerer::lambda(const core::lambda &source)
       drops_.declare_flags(param.key, source.span, prelude);
     }
   }
+  // The parameters end with the body, after its value is computed. A body
+  // that always leaves by a `return` has dropped them there.
+  const auto drop_params = [&](ptr_vec<hir_node> &stmts) -> core_result<void> {
+    if (source.closure_key == node_key::none ||
+        (!stmts.empty() && always_exits(*stmts.back()))) {
+      return {};
+    }
+    const auto value_typed =
+        return_type != k_unknown_type && !facts_.types().is_unit(return_type);
+    auto dropped =
+        value_typed
+            ? drops_.emit_tail_scope_exit_drops(source.closure_key, stmts)
+            : drops_.emit_scope_exit_drops(source.closure_key, stmts);
+    if (!dropped.has_value()) {
+      return refuse_drop(dropped.error());
+    }
+    return {};
+  };
   auto body = [&]() -> core_result<ptr<hir_block>> {
     // A destructuring parameter's bindings come first, in the parameters'
     // scope: each is a pattern `let` of the parameter holding the rest.
@@ -101,11 +119,21 @@ auto core_lowerer::lambda(const core::lambda &source)
       if (!value.has_value()) {
         return std::unexpected(value.error());
       }
+      const auto span = written.result->span;
       auto stmts = std::move(prelude);
-      stmts.push_back(
-          hir::make<hir_return>(written.result->span, std::move(*value)));
-      return hir::make<hir_block>(written.result->span, return_type,
-                                  std::move(stmts));
+      stmts.push_back(hir::make<hir_expr_stmt>(span, std::move(*value)));
+      const auto undropped = stmts.size();
+      if (auto dropped = drop_params(stmts); !dropped.has_value()) {
+        return std::unexpected(dropped.error());
+      }
+      // The value is the last statement still, unless it is `unit` and the
+      // drops follow it.
+      if (stmts.size() == undropped || !facts_.types().is_unit(return_type)) {
+        auto tail =
+            std::move(dynamic_cast<hir_expr_stmt &>(*stmts.back()).expr);
+        stmts.back() = hir::make<hir_return>(span, std::move(tail));
+      }
+      return hir::make<hir_block>(span, return_type, std::move(stmts));
     }
     auto made = block(written, return_type);
     if (made.has_value() && !prelude.empty()) {
@@ -113,6 +141,11 @@ auto core_lowerer::lambda(const core::lambda &source)
         prelude.push_back(std::move(stmt));
       }
       (*made)->stmts = std::move(prelude);
+    }
+    if (made.has_value()) {
+      if (auto dropped = drop_params((*made)->stmts); !dropped.has_value()) {
+        return std::unexpected(dropped.error());
+      }
     }
     return made;
   }();

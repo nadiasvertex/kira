@@ -1,0 +1,14 @@
+# todo: 143
+# tier: both
+# currently-error: expected `)` but found `:`
+# want: main returns 7.
+module known_gaps.lambda_in_for_head
+
+def ap(g: fn(int32) -> int32) -> int32:
+    return g(1)
+
+def main() -> int32:
+    var sum = 0
+    for v in [ap((x: int32) => x * 7)]:
+        sum = sum + v
+    return sum

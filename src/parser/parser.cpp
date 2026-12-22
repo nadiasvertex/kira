@@ -3968,12 +3968,12 @@ auto parser::parse_postfix_suffix(ast::ptr<ast::expr> base)
       // integer and a field access are not types. Every iterator in
       // `std.iter` reads `self.src[self.at]`, so this was load-bearing.
       //
-      // The residual case the rule gets wrong is calling a function stored
-      // in a field-held container — `h.fns[0](x)` reads as type arguments.
-      // That is narrower than what it replaces, and it is diagnosable:
-      // the brackets reach `check_method_accepts_generic_args`, which
-      // reports a method that has nothing for them to name.
-      if (at(token_kind::lbracket) && bracket_group_precedes_call()) {
+      // Calling a function stored in a field-held container has the shape
+      // of a method call with type arguments. A number is no type, so
+      // `h.fns[0](x)` is an index; `h.fns[i](x)` reads as type arguments,
+      // and the checker says to write `(h.fns)[i](x)`.
+      if (at(token_kind::lbracket) && !peek_at(1).is(token_kind::int_lit) &&
+          bracket_group_precedes_call()) {
         advance();
         while (!at(token_kind::rbracket) && !at_eof()) {
           auto arg = parse_type_expr();

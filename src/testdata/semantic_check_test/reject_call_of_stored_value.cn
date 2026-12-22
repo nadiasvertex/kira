@@ -1,0 +1,39 @@
+module reject_call_of_stored_value
+
+# Calls of what a tuple's element, a struct's field or an array's element
+# holds, where it is no function or is not there, and brackets that name
+# nothing on a function or a tuple.
+
+type point = { x: int32 }
+
+type holder = { f: fn(int32) -> int32, fs: array[fn(int32) -> int32, 1] }
+
+extend point:
+    def take[k: usize](self) -> usize:
+        return k
+
+def missing(t: (int32, int32), p: point) -> unit:
+    t.0(1)
+    t.5(1)
+    t.x(1)
+    p.x(1)
+    p.0(1)
+    (p.x)(1)
+    [3][0](1)
+
+def arguments(t: (fn(int32) -> int32, int32)) -> unit:
+    t.0(1, 2)
+    t.0(x: 1)
+    t.0("a")
+
+def brackets(t: (fn(int32) -> int32, int32), h: holder, p: point) -> unit:
+    t.0[int32](1)
+    h.f[int32](1)
+    let i: usize = 0
+    h.fs[i](1)
+    t[0]
+    p.take[8]()
+
+def literal() -> unit:
+    let n = 3
+    n(1)

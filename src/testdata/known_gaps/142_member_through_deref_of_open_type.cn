@@ -1,0 +1,11 @@
+# todo: 142
+# tier: both
+# currently-error: no field `0` on struct `shared`
+# want: main returns 4.
+module known_gaps.member_through_deref_of_open_type
+
+use std.shared.shared
+
+def main() -> int32:
+    let b = shared.new(((x: int32) => x + 1, 5))
+    return b.0(3)

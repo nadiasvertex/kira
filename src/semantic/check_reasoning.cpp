@@ -1715,6 +1715,19 @@ auto checker::expected_index_key(const ast::index_expr &index) -> type_id {
              : usize;
 }
 
+/// Whether `field`, already checked, reads a field its receiver's struct
+/// declares, rather than naming a method.
+auto checker::reads_struct_field(const ast::field_expr &field) -> bool {
+  const auto found = session_.node_types_.find(field.object.get());
+  if (found == session_.node_types_.end()) {
+    return false;
+  }
+  const auto &receiver =
+      session_.types_.entry(strip_refs(settle(found->second)));
+  return receiver.kind == type_kind::struct_kind &&
+         struct_field_type(receiver, field.field_name).has_value();
+}
+
 auto checker::infer_index(const ast::index_expr &index) -> type_id {
   if (index.object == nullptr) {
     return k_unknown_type;
@@ -1848,6 +1861,38 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
   case type_kind::sum_kind:
   case type_kind::opaque_kind:
     return require_index_trait(index, object, entry, key);
+  case type_kind::fn_kind:
+    // `v.take[8]()`: the parser reads a number in brackets as an index, so a
+    // method's value argument arrives here with the method as the object.
+    if (const auto *field = ast::as<const ast::field_expr>(index.object.get());
+        field != nullptr && field->object != nullptr &&
+        !tuple_index_of(field->field_name).has_value() &&
+        !reads_struct_field(*field)) {
+      error_with_help(
+          index.span,
+          std::format("the method `{}` cannot be given a number in brackets yet",
+                      field->field_name),
+          "a compile-time value argument",
+          "The compiler reads only types in a method call's brackets. Take "
+          "the number as an ordinary parameter, or make this a free function, "
+          "whose brackets can hold one.");
+      return k_error_type;
+    }
+    error_with_help(index.span,
+                    std::format("cannot index a value of type `{}`",
+                                session_.types_.display(object)),
+                    "a function has no elements",
+                    "To call it, write its arguments in parentheses. A function "
+                    "value's type is already settled, so it takes no type "
+                    "arguments in brackets.");
+    return k_error_type;
+  case type_kind::tuple_kind:
+    error_with_help(index.span,
+                    std::format("cannot index a value of type `{}`",
+                                session_.types_.display(demand(object))),
+                    "a tuple's elements can have different types",
+                    "Select an element by its position, like `.0`.");
+    return k_error_type;
   default:
     return k_unknown_type;
   }

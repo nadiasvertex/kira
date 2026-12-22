@@ -1,9 +1,0 @@
-# todo: 127
-# tier: both
-# currently-error: no concrete checked type is available for this node
-# want: main returns 42.
-module known_gaps.call_of_tuple_element
-
-def main() -> int32:
-    let t = ((x: int32) => x + 1, 41)
-    return t.0(t.1)

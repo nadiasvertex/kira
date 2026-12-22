@@ -3074,6 +3074,14 @@ private:
   auto call_open_value(const ast::call_expr &call, type_id callee)
       -> std::optional<type_id>;
 
+  auto is_integer_literal_leaf(type_id type) -> bool;
+
+  auto call_value(const ast::call_expr &call, const ast::expr &node,
+                  type_id type, std::string_view name) -> type_id;
+
+  auto report_brackets_on_fn_field(const ast::call_expr &call,
+                                   const ast::field_expr &field) -> type_id;
+
   auto generic_lambda_value(const generic_lambda_use &ident,
                             const value_binding &binding, type_id expected)
       -> type_id;
@@ -4858,6 +4866,8 @@ private:
   auto expected_index_key(const ast::index_expr &index) -> type_id;
 
   auto infer_index(const ast::index_expr &index) -> type_id;
+
+  auto reads_struct_field(const ast::field_expr &field) -> bool;
 
   // ==========================================================================
   //  check_expr.cpp

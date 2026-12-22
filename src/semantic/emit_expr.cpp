@@ -2970,10 +2970,18 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
                 "`static def`, a `static let`, or a splice) instead",
                         call.span);
     }
-    if (auto built = builtin_method(call, field)) {
-      return std::move(*built);
+    // A field may share a builtin method's name; the checker gave the callee
+    // a function type of its own only when it is the field that is called.
+    const auto callee_type = src_.settled(src_.node_types, call.callee.get());
+    const auto calls_value =
+        callee_type.has_value() &&
+        src_.types.entry(strip_refs(*callee_type)).kind == type_kind::fn_kind;
+    if (!calls_value) {
+      if (auto built = builtin_method(call, field)) {
+        return std::move(*built);
+      }
     }
-    if (!generic_params_.empty()) {
+    if (!calls_value && !generic_params_.empty()) {
       // A method reached through a bound, or on a type that mentions a
       // parameter: the template leaves which method it is to the instances.
       return fail("missing record: resolved_callees (deferred to instances)",

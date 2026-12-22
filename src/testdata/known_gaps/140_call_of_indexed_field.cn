@@ -1,0 +1,12 @@
+# todo: 140
+# tier: both
+# currently-error: `fs` is a field, so it takes no compile-time arguments
+# want: main returns 42.
+module known_gaps.call_of_indexed_field
+
+type holder = { fs: array[fn(int32) -> int32, 1] }
+
+def main() -> int32:
+    let h = holder { fs: [x => x + 1] }
+    let i: usize = 0
+    return h.fs[i](41)

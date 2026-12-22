@@ -552,8 +552,14 @@ auto checker::infer_method_call(const ast::call_expr &call,
   // statement to say what the receiver is (`defer_open_receiver_call`);
   // where it cannot, the receiver is owed the last resort now, and the
   // lookup below runs against the answer.
+  // A struct's own field needs no more than the struct to be found, and its
+  // call may be what settles the rest.
+  const auto &open_entry = session_.types_.entry(settle(object));
+  const auto names_field =
+      open_entry.kind == type_kind::struct_kind &&
+      struct_field_type(open_entry, field.field_name).has_value();
   if (leaf_ctxt_.meta_count() != 0 && mentions_type_var(settle(object)) &&
-      !resolve_method(object, field.field_name).found() &&
+      !names_field && !resolve_method(object, field.field_name).found() &&
       (session_.types_.entry(settle(object)).kind == type_kind::type_var_kind ||
        field.object->kind != ast::node_kind::ident_expr ||
        collect_ufcs_candidates(field.field_name).empty())) {
@@ -708,17 +714,11 @@ auto checker::find_method_callee(const ast::call_expr &call,
         infer_call_args_loosely(call);
         return k_error_type;
       }
-      const auto &field_entry = session_.types_.entry(*field_type);
-      if (field_entry.kind == type_kind::fn_kind) {
-        record_expr_type(field, *field_type);
-        return check_call(call,
-                          call_callee{.form = callee_form::fn_value,
-                                      .callee_node = &field,
-                                      .display_name = field.field_name,
-                                      .fn_type = *field_type});
+      if (!field.generic_args.empty()) {
+        return report_brackets_on_fn_field(call, field);
       }
-      infer_call_args_loosely(call);
-      return k_unknown_type;
+      record_expr_type(field, *field_type);
+      return call_value(call, field, *field_type, field.field_name);
     }
     // Last arm of the ladder: a free function called with method syntax
     // (§3). Reached only after every method lookup above has failed, so a
@@ -826,6 +826,11 @@ auto checker::find_method_callee(const ast::call_expr &call,
       if (const auto reported =
               report_unknown_builtin_method(call, field, entry, object)) {
         return *reported;
+      }
+      if (entry.kind == type_kind::tuple_kind ||
+          entry.kind == type_kind::fn_kind) {
+        infer_call_args_loosely(call);
+        return field_access_type(object, field.field_name, field.span);
       }
     }
     return std::monostate{};
@@ -1853,6 +1858,84 @@ auto checker::called_name_for_diagnostic(const ast::call_expr &call)
   return "handing out a raw pointer";
 }
 
+namespace {
+
+/// `expr` as it was written, when it is a name or a path of members from
+/// one (`t.0`, `s.pair.0`); from anything else, the members alone (`.0`).
+/// Empty for an expression that is neither.
+auto member_path_text(const ast::expr &expr) -> std::string {
+  if (const auto *ident = ast::as<const ast::ident_expr>(&expr)) {
+    return ident->name;
+  }
+  if (const auto *path = ast::as<const ast::module_path_expr>(&expr)) {
+    return join_strings(path->segments, ".");
+  }
+  if (const auto *field = ast::as<const ast::field_expr>(&expr)) {
+    return std::format(
+        "{}.{}",
+        field->object != nullptr ? member_path_text(*field->object) : "",
+        field->field_name);
+  }
+  return {};
+}
+
+} // namespace
+
+/// A call of the value `node`, whose type is `type`: a binding, a struct's
+/// field, a tuple's element, or any other expression. `name` is how a
+/// diagnostic about the arguments refers to the callee.
+auto checker::call_value(const ast::call_expr &call, const ast::expr &node,
+                         type_id type, std::string_view name) -> type_id {
+  // Settled: a call before this one may have said it is a function.
+  auto callee = settle(type);
+  if (const auto result = call_open_value(call, callee)) {
+    return *result;
+  }
+  // A number can be some other number, but never a function.
+  if (is_integer_literal_leaf(callee)) {
+    callee = demand(callee);
+  }
+  if (session_.types_.entry(strip_refs(callee)).kind == type_kind::fn_kind) {
+    return check_call(call, call_callee{.form = callee_form::fn_value,
+                                        .callee_node = &node,
+                                        .display_name = std::string(name),
+                                        .fn_type = callee});
+  }
+  if (callee == k_error_type || session_.types_.is_unknown(callee)) {
+    infer_call_args_loosely(call);
+    return callee == k_error_type ? k_error_type : k_unknown_type;
+  }
+  const auto written = member_path_text(node);
+  error_with_help(
+      call.span,
+      written.empty() ? std::string("this value is not callable")
+                      : std::format("`{}` is not callable", written),
+      std::format("this has type `{}`",
+                  session_.types_.display(demand(callee))),
+      "Only functions, lambdas, and callable values can be called.");
+  infer_call_args_loosely(call);
+  return k_error_type;
+}
+
+/// `s.f[int32](x)` for a field `f`. The parser reads brackets between a
+/// member's name and a call as a method's compile-time arguments, which a
+/// field has none of; the writer may have meant to index what it holds.
+auto checker::report_brackets_on_fn_field(const ast::call_expr &call,
+                                          const ast::field_expr &field)
+    -> type_id {
+  error_with_help(
+      field.span,
+      std::format("`{}` is a field, so it takes no compile-time arguments",
+                  field.field_name),
+      "brackets before a call are read as a method's type arguments",
+      std::format("To call the function the field holds, drop the brackets. "
+                  "To call an element of what it holds, put the field in "
+                  "parentheses first, as in `(value.{})[i](...)`.",
+                  field.field_name));
+  infer_call_args_loosely(call);
+  return k_error_type;
+}
+
 auto checker::infer_call_unguarded(const ast::call_expr &call, type_id expected)
     -> type_id {
   // Before anything else, including argument checking: every
@@ -1870,9 +1953,11 @@ auto checker::infer_call_unguarded(const ast::call_expr &call, type_id expected)
     return *proof;
   }
 
-  if (call.callee->kind == ast::node_kind::field_expr) {
-    return infer_method_call(call,
-                             ast::cast<const ast::field_expr>(*call.callee));
+  // A position (`t.0(x)`) names a tuple's element, never a method, so its
+  // callee is an ordinary expression.
+  if (const auto *field = ast::as<const ast::field_expr>(call.callee.get());
+      field != nullptr && !tuple_index_of(field->field_name).has_value()) {
+    return infer_method_call(call, *field);
   }
 
   // `size_of[T]()` / `align_of[T]()`. Tried before every other bracketed-
@@ -1916,20 +2001,11 @@ auto checker::infer_call_unguarded(const ast::call_expr &call, type_id expected)
     if (const auto *lambda = written_lambda(*call.callee)) {
       return call_written_lambda(call, *lambda);
     }
-    const auto callee = settle(infer_expr(*call.callee, k_unknown_type));
-    if (const auto result = call_open_value(call, callee)) {
-      return *result;
-    }
-    const auto &entry = session_.types_.entry(strip_refs(callee));
-    if (entry.kind == type_kind::fn_kind) {
-      return check_call(call,
-                        call_callee{.form = callee_form::fn_value,
-                                    .callee_node = call.callee.get(),
-                                    .display_name = "this function value",
-                                    .fn_type = callee});
-    }
-    infer_call_args_loosely(call);
-    return k_unknown_type;
+    const auto callee = infer_expr(*call.callee, k_unknown_type);
+    const auto written = member_path_text(*call.callee);
+    return call_value(call, *call.callee, callee,
+                      written.empty() ? std::string("this function value")
+                                      : written);
   }
 
   const auto &ident = ast::cast<const ast::ident_expr>(*call.callee);
@@ -1949,37 +2025,12 @@ auto checker::infer_call_unguarded(const ast::call_expr &call, type_id expected)
     if (binding->generic_lambda != nullptr) {
       return call_generic_lambda(call, ident, *binding->generic_lambda);
     }
-    // Settled: a call before this one may have said it is a function.
+    // The callee ident is resolved straight from the scope binding here, not
+    // through `infer_expr`, so (like the other direct-resolution bypasses
+    // this chokepoint doc comment lists) it needs its own persistence hook.
     const auto callee = settle(binding->type);
-    const auto &entry = session_.types_.entry(strip_refs(callee));
-    if (entry.kind == type_kind::fn_kind) {
-      // The callee ident is resolved straight from the scope binding
-      // here, not through `infer_expr`, so (like the other direct-
-      // resolution bypasses this chokepoint doc comment lists) it needs
-      // its own persistence hook.
-      record_expr_type(ident, callee);
-      return check_call(call, call_callee{.form = callee_form::fn_value,
-                                          .callee_node = &ident,
-                                          .display_name = name,
-                                          .fn_type = callee});
-    }
-    if (leaf_ctxt_.is_meta(strip_refs(callee))) {
-      record_expr_type(ident, callee);
-      if (const auto result = call_open_value(call, callee)) {
-        return *result;
-      }
-    }
-    if (session_.types_.is_unknown(callee)) {
-      infer_call_args_loosely(call);
-      return k_unknown_type;
-    }
-    error_with_help(
-        call.span, std::format("`{}` is not callable", name),
-        std::format("this has type `{}`",
-                    session_.types_.display(binding->type)),
-        "Only functions, lambdas, and callable values can be called.");
-    infer_call_args_loosely(call);
-    return k_error_type;
+    record_expr_type(ident, callee);
+    return call_value(call, ident, callee, name);
   }
 
   // Same precedence as in `infer_ident`: a callee an enclosing capture

@@ -36,6 +36,21 @@ using semantic::type_kind;
   return call;
 }
 
+/// Whether the last of `stmts` is a call that does not come back
+/// (`panic(...)`), after which nothing may be appended.
+[[nodiscard]] auto ends_in_never(const ptr_vec<hir_node> &stmts,
+                                 const semantic::type_table &types) -> bool {
+  if (stmts.empty() || stmts.back()->kind != hir_node_kind::hir_expr_stmt) {
+    return false;
+  }
+  const auto &tail = dynamic_cast<const hir_expr_stmt &>(*stmts.back());
+  if (tail.expr == nullptr || types.is_unknown(tail.expr->type)) {
+    return false;
+  }
+  const auto &entry = types.entry(tail.expr->type);
+  return entry.kind == type_kind::builtin_kind && entry.name == "never";
+}
+
 } // namespace
 
 auto always_returns(const hir_node &node) -> bool {
@@ -529,7 +544,7 @@ auto drop_emitter::emit_one_drop(const pending_drop &drop, ptr_vec<hir_node> &st
 auto drop_emitter::emit_scope_exit_drops(node_key key, ptr_vec<hir_node> &stmts)
     -> outcome<void> {
   const auto found = schedule_.exits.find(key);
-  if (found == schedule_.exits.end()) {
+  if (found == schedule_.exits.end() || ends_in_never(stmts, facts_.types())) {
     return {};
   }
   for (const auto &drop : found->second) {
@@ -544,7 +559,8 @@ auto drop_emitter::emit_tail_scope_exit_drops(node_key key,
                                          ptr_vec<hir_node> &stmts)
     -> outcome<void> {
   const auto scheduled = schedule_.exits.find(key);
-  if (scheduled == schedule_.exits.end() || scheduled->second.empty()) {
+  if (scheduled == schedule_.exits.end() || scheduled->second.empty() ||
+      ends_in_never(stmts, facts_.types())) {
     return {};
   }
   const auto has_value_tail =

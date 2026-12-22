@@ -99,7 +99,8 @@ public:
   /// Appends the drop of one scheduled binding, under its flag.
   [[nodiscard]] auto emit_one_drop(const pending_drop &drop,
                                    ptr_vec<hir_node> &stmts) -> outcome<void>;
-  /// Appends the drops `schedule().exits[key]` lists.
+  /// Appends the drops `schedule().exits[key]` lists, unless the last
+  /// statement never comes back.
   [[nodiscard]] auto emit_scope_exit_drops(node_key key,
                                            ptr_vec<hir_node> &stmts)
       -> outcome<void>;

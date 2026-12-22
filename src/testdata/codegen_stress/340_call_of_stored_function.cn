@@ -1,0 +1,166 @@
+module codegen_stress.call_of_stored_function
+
+# expect: 670191287
+
+# A call of a function that a tuple's element, a struct's field or an array's
+# element holds, `t.0(x)`. The call borrows the function where it is, so a
+# closure that owns something is dropped once, with what holds it: `main`
+# leaves no live blocks.
+
+def inc(x: int32) -> int32:
+    return x + 1
+
+type holder = {
+    pair: (fn(int32) -> int32, int32),
+    f: fn(int32) -> int32,
+    fs: list[fn(int32) -> int32],
+}
+
+type lent = { f: &fn(int32) -> int32 }
+
+def through(t: &(fn(int32) -> int32, int32)) -> int32:
+    return t.0(t.1)
+
+# 42 + 2 + 10 + 8 + 9 + 42 + 6 + 4 + 21 + 30 + 13 = 187
+def places() -> int32:
+    let t = ((x: int32) => x + 1, 41)
+    let h = holder { pair: (inc, 41), f: x => x * 2, fs: [x => x + 5] }
+    let nested = ((inc, 3), 4)
+    let r = &h
+    let g = (x: int32) => x + 1
+    let l = lent { f: &g }
+    let q = (&g, 1)
+    var v = ((x: int32) => x, 1)
+    v.0 = x => x * 10
+    let read = t.0(t.1) + h.pair.0(1) + h.f(5) + nested.0.0(7) + r.pair.0(8)
+    let refs = through(&h.pair) + h.fs[0](1) + l.f(3) + q.0(20)
+    var sum = 0
+    let pairs = [((x: int32) => x + 1, 5), ((x: int32) => x + 2, 5)]
+    for p in &pairs:
+        sum = sum + p.0(p.1)
+    return read + refs + v.0(3) + sum
+
+# A field with the name of a builtin method is still the field: 21.
+type named = {
+    len: fn(int32) -> int32,
+    get: fn(int32) -> int32,
+    next: fn() -> int32,
+    set: fn(int32) -> int32,
+    spawn: fn(int32) -> int32,
+}
+
+def names() -> int32:
+    let a = named {
+        len: x => x + 1, get: x => x + 2, next: () => 7,
+        set: x => x + 3, spawn: x => x + 4,
+    }
+    return a.len(1) + a.get(1) + a.next() + a.set(1) + a.spawn(1)
+
+type generic[T] = { f: fn(T) -> T, p: (fn(T) -> T, T) }
+
+extend[T] generic[T]:
+    def run(self, v: T) -> T:
+        return self.f(v)
+
+    def run_pair(self, v: T) -> T:
+        return self.p.0(v)
+
+def go[T](t: (fn(T) -> T, T)) -> T:
+    return t.0(t.1)
+
+def lend[T](t: &(fn(T) -> T, T), v: T) -> T:
+    return t.0(v)
+
+def open(t, v) -> int32:
+    return t.0(v)
+
+# 42 + 10 + 4 + 6 + 102 + 3 + 4 + 20 = 191
+def generics() -> int32:
+    let p = ((x: int32) => x + 1, 4)
+    let q = generic { f: (x: int32) => x + 3, p: ((x: int32) => x + 5, 1) }
+    let later = generic { f: x => x, p: (x => x, 1) }
+    let twice = (t, v) => t.0(v)
+    let first = go((x => x * 2, 21)) + lend(&p, 9) + q.run(1) + q.run_pair(1)
+    return first + open(((x: int32) => x + 100, 1), 2) + later.f(3) + later.p.0(4) + twice(((x: int32) => x * 2, 1), 10)
+
+def make(xs: list[int32]) -> (fn(int32) -> int32, int32):
+    return (x => x + xs[0], 5)
+
+def make_holder(xs: list[int32]) -> holder:
+    return holder { pair: (inc, xs[0]), f: x => x + xs[0], fs: [] }
+
+def make_array(xs: list[int32]) -> array[fn(int32) -> int32, 1]:
+    return [x => x + xs[0]]
+
+def make_lists() -> (list[int32], (list[int32], int32)):
+    return ([1, 2], ([3, 4, 5], 6))
+
+# Closures that own a list, in a local and in a temporary; and parts of a
+# temporary that are read, moved out or left behind.
+# 21 + 22 + 8 + 101 + 201 + 301 + 5 + 2 + 3 + 6 = 670
+def owned() -> int32:
+    let xs = [10, 20]
+    let t = (move (x: int32) => x + xs[1], 3)
+    let u = make([7])
+    let kept = t.0(1) + t.0(2) + u.0(1)
+    let calls = make([100]).0(1) + make_holder([200]).f(1) + make_array([300])[0](1)
+    let moved = make_lists().0
+    let inner = make_lists().1.0
+    return kept + calls + make([7]).1 + moved[1] + inner.len() as int32 + make_lists().1.1
+
+type boxed = { id: int32, data: list[int32] }
+
+type two_boxed = { a: boxed, b: boxed }
+
+def box_of(id: int32) -> boxed:
+    return boxed { id: id, data: [id] }
+
+def first_of(xs: list[int32]) -> int32: xs[0]
+
+def call_first(t: (fn(int32) -> int32, int32)) -> int32: t.0(t.1)
+
+def never_back(xs: list[int32]) -> int32: panic("not called")
+
+def never_back_block(xs: list[int32]) -> int32:
+    panic("not called")
+
+# A function or lambda whose body ends in its value drops its parameters.
+# 5 + 6 + 7 + 8 + 9 + 3 + 4 = 42
+def bodies(stop: bool) -> int32:
+    if stop:
+        return never_back([1]) + never_back_block([1])
+    let head = (xs: list[int32]) => xs[0]
+    let call = (t: (fn(int32) -> int32, int32), v: int32) => t.0(v)
+    let sum = ({a: x, b: y}: two_boxed) => x.id + y.id
+    let give = (xs: list[int32]) => xs
+    let tail = (xs: list[int32]) =>:
+        xs[0]
+    let small = first_of([5]) + call_first((x => x, 6)) + head([7])
+    let more = call((x => x, 1), 8) + sum(two_boxed { a: box_of(4), b: box_of(5) })
+    return small + more + give([1, 3])[1] + tail([4])
+
+async def pass(x: int32) -> int32:
+    return x
+
+# 6 + 10 = 16
+async def across(t: (fn(int32) -> int32, int32)) -> int32:
+    let a = await pass(3)
+    let r = t.0(a)
+    return r + await pass(t.0(t.1))
+
+generator def each(t: (fn(int32) -> int32, int32)) -> some iterator[int32]:
+    yield t.0(1)
+    yield t.0(t.1)
+
+# 7 + 14 + 16 = 37
+async def suspended() -> int32:
+    let owned = [7]
+    let t = (move (x: int32) => x * owned[0], 2)
+    var sum = 0
+    for v in each(t):
+        sum = sum + v
+    return sum + await across(((x: int32) => x * 2, 5))
+
+async def main() -> int32:
+    let small = places() + names() + bodies(false) + await suspended()
+    return owned() * 1000000 + generics() * 1000 + small

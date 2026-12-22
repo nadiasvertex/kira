@@ -403,8 +403,9 @@ private:
     return nullptr;
   }
 
-  /// The temporary a place made of fields of `*{let t = ...; &t}` is part
-  /// of, with the field names down to `expr`.
+  /// The temporary a place made of fields and tuple elements of
+  /// `*{let t = ...; &t}` is part of, with the names (an element's is its
+  /// position) down to `expr`.
   auto temporary_root(const hir_expr &expr, std::vector<std::string> &path)
       -> temporary * {
     if (expr.kind == hir_node_kind::hir_field) {
@@ -413,6 +414,16 @@ private:
                                            : nullptr;
       if (temp != nullptr) {
         path.push_back(field.field_name);
+      }
+      return temp;
+    }
+    if (expr.kind == hir_node_kind::hir_tuple_index) {
+      const auto &element = dynamic_cast<const hir_tuple_index &>(expr);
+      auto *temp = element.object != nullptr
+                       ? temporary_root(*element.object, path)
+                       : nullptr;
+      if (temp != nullptr) {
+        path.push_back(std::to_string(element.index));
       }
       return temp;
     }
@@ -798,11 +809,7 @@ private:
           const_cast<semantic::type_table &>(types_).ref_to(expr->type, is_mut);
     }
     if (is_place(*expr)) {
-      // A part of a temporary that is borrowed stays in it.
-      auto path = std::vector<std::string>{};
-      if (auto *temp = temporary_root(*expr, path); temp != nullptr) {
-        temp->moved_paths.clear();
-      }
+      leave_in_temporary(*expr);
       return ptr<hir_expr>(
           hir::make<hir_unary>(span, want, op, std::move(expr)));
     }
@@ -871,6 +878,27 @@ private:
     for_each_child(node, [&](auto &child) -> void {
       retype(*child, symbol, from, to, skip);
     });
+  }
+
+  /// `part`, a field or tuple element used by value. When it is part of a
+  /// temporary and not `copy` it is moved out, and the temporary drops only
+  /// the rest. A borrow of it (`borrow`) puts it back.
+  auto take_from_temporary(const hir_expr &part) -> void {
+    auto path = std::vector<std::string>{};
+    if (auto *temp = temporary_root(part, path); temp != nullptr) {
+      temp->moved_paths.clear();
+      if (!types_.is_copy(part.type)) {
+        temp->moved_paths.push_back(std::move(path));
+      }
+    }
+  }
+
+  /// A use of `part` that leaves it where it is.
+  auto leave_in_temporary(const hir_expr &part) -> void {
+    auto path = std::vector<std::string>{};
+    if (auto *temp = temporary_root(part, path); temp != nullptr) {
+      temp->moved_paths.clear();
+    }
   }
 
   /// Stores `slot`, a value that is not a place and must be dropped, in a
@@ -1130,16 +1158,7 @@ private:
       auto &field = dynamic_cast<hir_field &>(node);
       project(field.object);
       read_through_temporary(field.object);
-      // A field of a temporary that is not `copy`, used by value, is moved
-      // out of it; the temporary drops only the rest. A borrow of it
-      // (`borrow`) puts it back.
-      auto path = std::vector<std::string>{};
-      if (auto *temp = temporary_root(field, path); temp != nullptr) {
-        temp->moved_paths.clear();
-        if (!types_.is_copy(field.type)) {
-          temp->moved_paths.push_back(std::move(path));
-        }
-      }
+      take_from_temporary(field);
       return;
     }
     case hir_node_kind::hir_unary: {
@@ -1147,11 +1166,7 @@ private:
       if ((unary.op == ast::unary_op::addr_of ||
            unary.op == ast::unary_op::addr_of_mut) &&
           unary.operand != nullptr) {
-        auto path = std::vector<std::string>{};
-        if (auto *temp = temporary_root(*unary.operand, path);
-            temp != nullptr) {
-          temp->moved_paths.clear();
-        }
+        leave_in_temporary(*unary.operand);
         read_through_temporary(unary.operand);
         store_borrowed_value(unary);
       }
@@ -1178,15 +1193,22 @@ private:
     case hir_node_kind::hir_str_scalar_width:
       project(dynamic_cast<hir_str_scalar_width &>(node).object);
       return;
-    case hir_node_kind::hir_tuple_index:
-      project(dynamic_cast<hir_tuple_index &>(node).object);
+    case hir_node_kind::hir_tuple_index: {
+      auto &element = dynamic_cast<hir_tuple_index &>(node);
+      project(element.object);
+      read_through_temporary(element.object);
+      take_from_temporary(element);
       return;
+    }
     case hir_node_kind::hir_variant_payload:
       project(dynamic_cast<hir_variant_payload &>(node).object);
       return;
-    case hir_node_kind::hir_index:
-      project(dynamic_cast<hir_index &>(node).object);
+    case hir_node_kind::hir_index: {
+      auto &index = dynamic_cast<hir_index &>(node);
+      project(index.object);
+      read_through_temporary(index.object);
       return;
+    }
     case hir_node_kind::hir_call: {
       auto &call = dynamic_cast<hir_call &>(node);
       // Calling through a `&fn(...)` calls the function value it refers to.
@@ -1196,6 +1218,9 @@ private:
       if (call.target == nullptr) {
         project(call.callee);
         read_through_temporary(call.callee);
+        if (call.callee != nullptr) {
+          leave_in_temporary(*call.callee);
+        }
       }
       const auto params = param_types(call);
       if (params.size() == call.args.size()) {

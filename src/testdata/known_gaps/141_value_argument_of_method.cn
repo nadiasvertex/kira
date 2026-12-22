@@ -1,0 +1,14 @@
+# todo: 141
+# tier: both
+# currently-error: the method `take` cannot be given a number in brackets yet
+# want: main returns 8.
+module known_gaps.value_argument_of_method
+
+type point = { x: int32 }
+
+extend point:
+    def take[k: usize](self) -> usize:
+        return k
+
+def main() -> int32:
+    return point { x: 1 }.take[8]() as int32

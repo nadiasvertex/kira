@@ -183,10 +183,7 @@ auto core_lowerer::function(const core::function &source)
     pop_scope();
     return std::unexpected(finished.error());
   }
-  // A function whose body is an expression returns it, with no drops of its
-  // parameters.
-  if (!source.expression_body &&
-      (stmts.empty() || !always_exits(*stmts.back()))) {
+  if (stmts.empty() || !always_exits(*stmts.back())) {
     const auto value_typed = body_type != k_unknown_type &&
                              !facts_.types().is_unit(body_type);
     auto dropped =
