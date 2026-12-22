@@ -4985,8 +4985,10 @@ private:
                                             type_id raw_subject) const -> bool;
   auto check_ref_pattern(const ast::ref_pattern &pattern, type_id raw_subject)
       -> void;
-  /// Reports a parameter written as a `&` pattern whose type nothing gives.
-  auto report_untyped_ref_parameter(const ast::pattern &pattern) -> void;
+  /// Reports a parameter written as a pattern, not a plain name, whose type
+  /// nothing gives. A lambda's parameter can also get its type from a use.
+  auto report_untyped_pattern_parameter(const ast::pattern &pattern,
+                                        bool of_lambda) -> void;
   auto check_owning_pattern(const ast::pattern &pattern, type_id raw_subject,
                             type_id subject, binding_origin origin) -> void;
   /// How a name `pattern` binds is held: `mut`, `let`, or a pattern

@@ -379,9 +379,13 @@ auto checker::check_function_impl(const ast::func_decl &decl,
       } else {
         // A by-value parameter's parts are the function's own, and may
         // change like the parameter itself.
-        if (param.pattern->kind == ast::node_kind::ref_pattern &&
-            param.type_annotation == nullptr) {
-          report_untyped_ref_parameter(*param.pattern);
+        if (param.type_annotation == nullptr) {
+          // A `pub` function without its types is reported as a whole above.
+          if (!at_module_scope || decl.visibility != ast::visibility::pub) {
+            report_untyped_pattern_parameter(*param.pattern,
+                                             /*of_lambda=*/false);
+          }
+          type = k_error_type;
         }
         check_owning_pattern(*param.pattern, type, type,
                              binding_origin::parameter);

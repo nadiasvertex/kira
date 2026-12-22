@@ -730,12 +730,19 @@ auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
           ast::cast<const ast::binding_pattern>(*param.pattern);
       bind_value(binding.name, type, binding_origin::parameter, param.span);
     } else if (param.pattern != nullptr) {
-      if (param.pattern->kind == ast::node_kind::ref_pattern &&
-          param.type_annotation == nullptr) {
-        const auto known = demand_shape(type);
-        if (session_.types_.is_unknown(known)) {
-          report_untyped_ref_parameter(
-              ast::cast<const ast::pattern>(*param.pattern));
+      if (param.type_annotation == nullptr) {
+        const auto &pattern = ast::cast<const ast::pattern>(*param.pattern);
+        // `_` matches a value of any shape, so a use after this may still
+        // say what it is.
+        const auto known = pattern.kind == ast::node_kind::wildcard_pattern
+                               ? type
+                               : demand_shape(type);
+        const auto kind = session_.types_.entry(known).kind;
+        // An error type was reported where it came from.
+        if (kind == type_kind::unknown_kind ||
+            (kind == type_kind::type_var_kind &&
+             pattern.kind != ast::node_kind::wildcard_pattern)) {
+          report_untyped_pattern_parameter(pattern, /*of_lambda=*/true);
           type = k_error_type;
         }
       }

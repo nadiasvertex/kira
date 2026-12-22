@@ -1,0 +1,49 @@
+module check.untyped_pattern_parameters
+
+# A parameter written as a pattern has no name to infer a type for, so each
+# one below needs a type.
+
+type point = { x: int32, y: int32 }
+
+def of_tuple((a, b)) -> int32:
+    return a + b
+
+def of_struct({x, y}) -> int32:
+    return x + y
+
+def of_array([a, b]) -> int32:
+    return a + b
+
+def of_variant(@some(x)) -> int32:
+    return x
+
+def of_wildcard(_) -> int32:
+    return 1
+
+def of_alias((a, b) as whole) -> int32:
+    return a
+
+def with_default((a, b) = (4, 2)) -> int32:
+    return a
+
+# One report for the template, however many instances there are.
+def of_template[T](x: T, (a, b)) -> int32:
+    return a
+
+extend point:
+    def shifted(self, (dx, dy)) -> int32:
+        return self.x + dx + self.y + dy
+
+trait scaled:
+    def scale(self, (n, d)) -> int32
+
+# The lambda's use expects no function type.
+def lambdas() -> int32:
+    let f = ((a, b)) => a + b
+    let gs = [(_) => 1]
+    return f((4, 2))
+
+def main() -> int32:
+    let p = point { x: 1, y: 2 }
+    let n = of_tuple((4, 2)) + p.shifted((1, 1))
+    return n + of_template(3, (4, 2)) + of_template(true, (4, 2))

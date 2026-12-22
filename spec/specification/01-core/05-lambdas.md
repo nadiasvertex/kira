@@ -59,7 +59,7 @@ let doubled = numbers.map(x => x * 2)
 let evens   = numbers.filter(x => x % 2 == 0)
 ```
 
-A parameter's type, when omitted, is inferred the same way an unannotated function parameter is — see [Functions](04-functions.md).
+A parameter's type, when omitted, is inferred the same way an unannotated function parameter is — see [Functions](04-functions.md). A parameter written as a pattern, such as `(a, b)`, can leave its type out only where the lambda is used as a function type that gives it, as in `apply((40, 2), ((a, b)) => a + b)`. Elsewhere it needs a type, as in `((a, b): (int32, int32)) => a + b`. A parameter that is only `_` may also leave its type to the calls of the lambda.
 
 ## See also
 

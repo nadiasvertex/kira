@@ -1,0 +1,9 @@
+# todo: 122
+# tier: both
+# currently-error: no concrete checked type is available for this node
+# want: main returns 42.
+module known_gaps.generic_lambda_shape_before_arguments
+
+def main() -> int32:
+    let f = (p) => p.0 + p.1
+    return f((40, 2))

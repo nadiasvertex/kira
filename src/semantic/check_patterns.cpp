@@ -213,13 +213,54 @@ auto checker::check_ref_pattern(const ast::ref_pattern &pattern,
   function_.below_ref_pattern_ = saved_below;
 }
 
-auto checker::report_untyped_ref_parameter(const ast::pattern &pattern)
-    -> void {
-  error_with_help(pattern.span,
-                  "a parameter written as a `&` pattern needs a type",
-                  "nothing says what this reference points at",
-                  "Write the reference type after the pattern, as in "
-                  "`&v: &int32`.");
+/// How `pattern` is written with a type, for the help of an untyped
+/// parameter.
+static auto typed_parameter_example(const ast::pattern &pattern)
+    -> std::string_view {
+  switch (pattern.kind) {
+  case ast::node_kind::ref_pattern:
+    return "`&v: &int32`";
+  case ast::node_kind::struct_pattern:
+    return "`{x, y}: point`";
+  case ast::node_kind::array_pattern:
+    return "`[a, b]: array[int32, 2]`";
+  case ast::node_kind::constructor_pattern:
+    return "`@some(x): option[int32]`";
+  case ast::node_kind::wildcard_pattern:
+    return "`_: int32`";
+  case ast::node_kind::group_pattern: {
+    const auto &group = ast::cast<const ast::group_pattern>(pattern);
+    if (group.inner != nullptr && !group.alias.has_value()) {
+      return "`(v): int32`";
+    }
+    return "`((a, b) as whole): (int32, int32)`";
+  }
+  default:
+    return "`(a, b): (int32, int32)`";
+  }
+}
+
+auto checker::report_untyped_pattern_parameter(const ast::pattern &pattern,
+                                               bool of_lambda) -> void {
+  if (pattern.has_error) {
+    return;
+  }
+  const auto is_ref = pattern.kind == ast::node_kind::ref_pattern;
+  const auto written = is_ref ? "a `&` pattern"
+                       : pattern.kind == ast::node_kind::wildcard_pattern
+                           ? "`_`"
+                           : "a pattern";
+  error_with_help(
+      pattern.span,
+      std::format("a parameter written as {} needs a type", written),
+      is_ref ? "nothing says what this reference points at"
+             : "nothing says what type of value this matches",
+      std::format("Write the {}type after the pattern, as in {}{}",
+                  is_ref ? "reference " : "", typed_parameter_example(pattern),
+                  of_lambda ? ", or pass the lambda where a function type is "
+                              "expected."
+                            : ". Only a parameter that is a plain name can "
+                              "leave its type out."));
 }
 
 auto checker::check_pattern_node(const ast::pattern &pattern,

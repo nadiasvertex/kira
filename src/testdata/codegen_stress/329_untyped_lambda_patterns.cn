@@ -1,0 +1,27 @@
+module codegen_stress.untyped_lambda_patterns
+
+# expect: 65432
+
+# A lambda parameter written as a pattern takes its type from the function
+# type the lambda is used as, or, for `_`, from the call.
+
+type point = { x: int32, y: int32 }
+
+def apply[T](t: T, g: fn(T) -> int32) -> int32:
+    return g(t)
+
+def apply_last[T](g: fn(T) -> int32, t: T) -> int32:
+    return g(t)
+
+def of_pair(g: fn((int32, int32)) -> int32) -> int32:
+    return g((1, 2))
+
+def main() -> int32:
+    let a = apply((5, 1), ((x, y)) => x + y)
+    let b = apply_last(({x, y}) => x - y, point { x: 9, y: 4 })
+    let typed: fn((int32, int32)) -> int32 = ((x, y)) => x * y
+    let c = typed((2, 2))
+    let d = of_pair(((x, y)) => x + y)
+    let f = (_) => 1
+    let e = f(3) + f(true)
+    return a * 10000 + b * 1000 + c * 100 + d * 10 + e

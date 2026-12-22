@@ -2306,6 +2306,47 @@ auto test_reports_nested_match_not_covered() -> void {
   }
 }
 
+// A parameter written as a pattern needs a type, since nothing infers one
+// from the pattern's shape (todo 120). A lambda needs one where its use
+// expects no function type.
+auto test_reports_untyped_pattern_parameters() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_untyped_pattern_parameters.cn");
+  const auto expected = std::vector<std::string_view>{
+      "a parameter written as a pattern needs a type",
+      "a parameter written as `_` needs a type",
+      "help: Write the type after the pattern, as in `(a, b): (int32, "
+      "int32)`. Only a parameter that is a plain name can leave its type out.",
+      "as in `{x, y}: point`.",
+      "as in `[a, b]: array[int32, 2]`.",
+      "as in `@some(x): option[int32]`.",
+      "as in `_: int32`.",
+      "as in `(a, b): (int32, int32)`, or pass the lambda where a function "
+      "type is expected.",
+      "reject_untyped_pattern_parameters.cn:8:14",
+      "reject_untyped_pattern_parameters.cn:11:15",
+      "reject_untyped_pattern_parameters.cn:14:14",
+      "reject_untyped_pattern_parameters.cn:17:16",
+      "reject_untyped_pattern_parameters.cn:20:17",
+      "reject_untyped_pattern_parameters.cn:23:14",
+      "reject_untyped_pattern_parameters.cn:26:18",
+      "reject_untyped_pattern_parameters.cn:30:26",
+      "reject_untyped_pattern_parameters.cn:34:23",
+      "reject_untyped_pattern_parameters.cn:38:21",
+      "reject_untyped_pattern_parameters.cn:42:14",
+      "reject_untyped_pattern_parameters.cn:43:16",
+  };
+  for (const auto needle : expected) {
+    expect_diagnostic(analyzed, needle,
+                      "expected the untyped pattern parameter to be reported");
+  }
+  if (analyzed.error_count != 12) {
+    std::cerr << analyzed.diagnostics << '\n';
+    fail(std::format("expected exactly one error per parameter (12), got {}",
+                     analyzed.error_count));
+  }
+}
+
 // `&p` matches only a reference, needs a type to match against, and gives
 // `p`'s names no way to change what the reference points at (todo 119).
 auto test_reports_reference_pattern_problems() -> void {
@@ -7034,6 +7075,7 @@ auto main() -> int {
       {"test_reports_non_exhaustive_match", test_reports_non_exhaustive_match},
       {"test_reports_nested_match_not_covered", test_reports_nested_match_not_covered},
       {"test_reports_reference_pattern_problems", test_reports_reference_pattern_problems},
+      {"test_reports_untyped_pattern_parameters", test_reports_untyped_pattern_parameters},
       {"test_accepts_nested_match_covered", test_accepts_nested_match_covered},
       {"test_reports_block_bound_at_call", test_reports_block_bound_at_call},
       {"test_accepts_block_bound_at_call", test_accepts_block_bound_at_call},

@@ -86,7 +86,7 @@ match maybe_ref:            # an option[&int32]
 - Any other part is read in place and still belongs to its owner. The name cannot be moved, changed or bound with `mut`. To change the value, bind the reference itself, without the `&`.
 - A `&` pattern on a value that is not a reference is an error. A loop over a borrowed collection of `copy` elements yields the elements themselves, so its head takes no `&`.
 - `&` binds tighter than `|` and `as`: `&1 | &2` is two alternatives, and `&(1 | 2)` is one reference to either value.
-- A parameter written as a `&` pattern needs a type, except in a lambda whose use gives it one.
+- A parameter written as a `&` pattern needs a type, as any parameter pattern does, except in a lambda whose use gives it one (see [Functions](04-functions.md)).
 
 `match`, `if let`, `while let` and `let` read through every reference of their subject before matching, so a `&` at the head of the pattern may be left out there. With a subject that is a reference to a reference, `&q` cannot name the inner reference; bind it first with `let q = *r`.
 
