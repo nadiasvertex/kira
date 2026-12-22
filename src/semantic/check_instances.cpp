@@ -664,6 +664,7 @@ auto checker::solve_from_argument_types(
   const auto &args_by_param = mapping->second.args_by_param;
   auto arg_types = std::vector<type_id>(params.size(), k_unknown_type);
   auto open_leaf = false;
+  auto owed_shape = std::vector<size_t>{};
   for (size_t i = 0; i < params.size(); ++i) {
     const auto *argument = ufcs_argument_for(i, args_by_param, ufcs_receiver);
     if (argument == nullptr) {
@@ -688,7 +689,13 @@ auto checker::solve_from_argument_types(
             session_.types_.entry(strip_refs(params[i].type)).kind;
         param_kind != type_kind::type_param_kind &&
         param_kind != type_kind::type_var_kind) {
-      arg_types[i] = demand_shape(arg_types[i]);
+      if (open_lambda_params_at(arg_types[i]).empty()) {
+        arg_types[i] = demand_shape(arg_types[i]);
+      } else {
+        // `g` in `apply((1, 2), g)`, a lambda parameter nothing has typed:
+        // the other arguments may say what it is, below.
+        owed_shape.push_back(i);
+      }
     }
     auto seen = std::unordered_set<type_id>{};
     open_leaf = open_leaf || mentions_type_var(arg_types[i], seen);
@@ -719,6 +726,27 @@ auto checker::solve_from_argument_types(
         solve_leaves(expected, arg_types[i]);
         arg_types[i] = settle(arg_types[i]);
       }
+    }
+  }
+  if (!owed_shape.empty()) {
+    auto known = bindings;
+    for (size_t i = 0; i < params.size(); ++i) {
+      if (arg_types[i] == k_unknown_type ||
+          std::ranges::contains(owed_shape, i)) {
+        continue;
+      }
+      const auto matched =
+          infer::match_pattern(session_.types_, params[i].type, arg_types[i]);
+      for (const auto &[param, solved] : matched.bindings) {
+        known.try_emplace(param, solved);
+      }
+    }
+    for (const auto i : owed_shape) {
+      const auto expected = substitute_solved(params[i].type, known);
+      if (open_foreign_params(expected) == expected) {
+        solve_leaves(expected, arg_types[i]);
+      }
+      arg_types[i] = demand_shape(arg_types[i]);
     }
   }
   for (size_t i = 0; i < params.size(); ++i) {

@@ -22,8 +22,8 @@ def untyped(&v) -> int32:
     return 1
 
 def untyped_lambda(n: &int32) -> int32:
-    let f = (&v) => 1
-    return f(n)
+    let fs = [(&v) => 1]
+    return *n
 
 def reference_to_reference(r: & &int32) -> int32:
     return match r:

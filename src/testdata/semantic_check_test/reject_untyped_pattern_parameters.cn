@@ -39,9 +39,9 @@ trait scaled:
 
 # The lambda's use expects no function type.
 def lambdas() -> int32:
-    let f = ((a, b)) => a + b
+    let fs = [((a, b)) => a + b]
     let gs = [(_) => 1]
-    return f((4, 2))
+    return 1
 
 def main() -> int32:
     let p = point { x: 1, y: 2 }

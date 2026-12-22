@@ -2307,8 +2307,8 @@ auto test_reports_nested_match_not_covered() -> void {
 }
 
 // A parameter written as a pattern needs a type, since nothing infers one
-// from the pattern's shape (todo 120). A lambda needs one where its use
-// expects no function type.
+// from the pattern's shape (todo 120). A lambda needs one where nothing it
+// is used for gives it.
 auto test_reports_untyped_pattern_parameters() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_untyped_pattern_parameters.cn");
@@ -2333,7 +2333,7 @@ auto test_reports_untyped_pattern_parameters() -> void {
       "reject_untyped_pattern_parameters.cn:30:26",
       "reject_untyped_pattern_parameters.cn:34:23",
       "reject_untyped_pattern_parameters.cn:38:21",
-      "reject_untyped_pattern_parameters.cn:42:14",
+      "reject_untyped_pattern_parameters.cn:42:16",
       "reject_untyped_pattern_parameters.cn:43:16",
   };
   for (const auto needle : expected) {
@@ -2343,6 +2343,46 @@ auto test_reports_untyped_pattern_parameters() -> void {
   if (analyzed.error_count != 12) {
     std::cerr << analyzed.diagnostics << '\n';
     fail(std::format("expected exactly one error per parameter (12), got {}",
+                     analyzed.error_count));
+  }
+}
+
+// A lambda parameter that neither the lambda's body nor its uses give a type
+// is reported at the parameter (todo 123).
+auto test_reports_untyped_lambda_parameters() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_untyped_lambda_parameters.cn");
+  const auto expected = std::vector<std::string_view>{
+      "cannot tell the type of `x`",
+      "nothing says what type this parameter has",
+      "help: Write its type, as in `(x: int32) => ...`, or pass the lambda "
+      "where a function type is expected.",
+      "the lambda's body needs this type, and nothing before it says what it "
+      "is",
+      "cannot tell what this call returns",
+      "undefined name `nope`",
+      "missing argument `#2` in call to `f`",
+      "reject_untyped_lambda_parameters.cn:12:15",
+      "reject_untyped_lambda_parameters.cn:13:17",
+      "reject_untyped_lambda_parameters.cn:14:19",
+      "reject_untyped_lambda_parameters.cn:15:16",
+      "reject_untyped_lambda_parameters.cn:16:19",
+      "reject_untyped_lambda_parameters.cn:17:18",
+      "reject_untyped_lambda_parameters.cn:18:18",
+      "reject_untyped_lambda_parameters.cn:19:17",
+      "reject_untyped_lambda_parameters.cn:20:21",
+      "reject_untyped_lambda_parameters.cn:21:25",
+      "reject_untyped_lambda_parameters.cn:23:15",
+      "reject_untyped_lambda_parameters.cn:23:35",
+  };
+  for (const auto needle : expected) {
+    expect_diagnostic(analyzed, needle,
+                      "expected the untyped lambda parameter to be reported");
+  }
+  // Twelve for the types, one for `nope`, and one for the missing argument.
+  if (analyzed.error_count != 14) {
+    std::cerr << analyzed.diagnostics << '\n';
+    fail(std::format("expected exactly one error per mistake (14), got {}",
                      analyzed.error_count));
   }
 }
@@ -2416,7 +2456,7 @@ auto test_reports_reference_pattern_problems() -> void {
           {"a parameter written as a `&` pattern needs a type",
            "reject_reference_pattern_problems.cn:21:13"},
           {"a parameter written as a `&` pattern needs a type",
-           "reject_reference_pattern_problems.cn:25:14"},
+           "reject_reference_pattern_problems.cn:25:16"},
           {"this name cannot bind the `&int32` behind the `&`",
            "reject_reference_pattern_problems.cn:30:10"},
           {"cannot assign to immutable binding `v`",
@@ -7130,6 +7170,7 @@ auto main() -> int {
       {"test_reports_refutable_patterns", test_reports_refutable_patterns},
       {"test_accepts_irrefutable_patterns", test_accepts_irrefutable_patterns},
       {"test_reports_untyped_pattern_parameters", test_reports_untyped_pattern_parameters},
+      {"test_reports_untyped_lambda_parameters", test_reports_untyped_lambda_parameters},
       {"test_accepts_nested_match_covered", test_accepts_nested_match_covered},
       {"test_reports_block_bound_at_call", test_reports_block_bound_at_call},
       {"test_accepts_block_bound_at_call", test_accepts_block_bound_at_call},

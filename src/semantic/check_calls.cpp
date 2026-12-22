@@ -73,7 +73,8 @@ auto checker::explicit_value_bindings(const generic_call_context *generic)
 auto checker::check_call_args_against(
     const ast::call_expr &call, const std::vector<fn_param_info> &params,
     std::string_view callee_name, source_location decl_location,
-    value_bindings *solved_out, const generic_call_context *generic) -> void {
+    value_bindings *solved_out, const generic_call_context *generic,
+    const std::function<void()> &check_body) -> void {
   auto param_used = std::vector<bool>(params.size(), false);
   auto args_by_param = std::vector<const ast::expr *>(params.size(), nullptr);
   auto next_positional = size_t{0};
@@ -224,6 +225,15 @@ auto checker::check_call_args_against(
     if (item.target == nullptr) {
       return;
     }
+    if (found == k_unknown_type || found == k_error_type) {
+      excuse_open_lambda_params(expected);
+    }
+    // `g` in `apply((1, 2), g)`, where nothing has said what `g` is: the
+    // opened type would answer it with holes. The other arguments
+    // answer it (`solve_from_argument_types`).
+    if (declared != expected && is_open_value(found)) {
+      return;
+    }
     // Checked against the opened type; reported, if it fails even so,
     // against the callee's own spelling (`vec[T, n + 1]`, not `vec[_, ...]`),
     // which is what the reader can find in its signature.
@@ -280,6 +290,10 @@ auto checker::check_call_args_against(
   // lambdas are visited, it does not visit them twice: `infer_expr` mints
   // symbols and declares locals, and running it twice over one lambda would
   // register its parameters two times over.
+  //
+  // When the callee is itself a lambda, its body is checked between the two
+  // (`check_body`): the first arguments say what its parameters are, and it
+  // says what the function type of a lambda argument is.
   // Brackets are known before any argument is seen, so a literal argument
   // is typed by them (`ident[int64](2000000000)` is an `int64` literal).
   // Only a concrete bracket hints: one that failed to resolve
@@ -294,21 +308,38 @@ auto checker::check_call_args_against(
       }
     }
   }
+  // A lambda with every parameter annotated has a type of its own to tell a
+  // body that calls it.
+  const auto goes_last = [&](const pending_argument &item) -> bool {
+    return takes_type_from_use(*item.value,
+                               /*unannotated_only=*/bool(check_body));
+  };
   for (const auto &item : pending) {
-    if (item.value->kind != ast::node_kind::lambda_expr) {
+    if (!goes_last(item)) {
       check_argument(item, no_bindings, bracketed);
     }
   }
-  auto bindings = param_subst{};
-  if (generic != nullptr) {
-    // Not a point of demand: the lambda is checked against these, and a
-    // parameter still answered by a literal's leaf is exactly what its
-    // body may be about to say (phase 11, defect 2).
-    bindings = preliminary_type_bindings(call, params, *generic);
+  // A missing argument is the mistake, not the type it leaves open.
+  for (size_t i = 0; i < params.size(); ++i) {
+    if (!param_used[i]) {
+      excuse_open_lambda_params(params[i].type);
+    }
+  }
+  if (check_body) {
+    check_body();
   }
   for (const auto &item : pending) {
-    if (item.value->kind == ast::node_kind::lambda_expr) {
-      check_argument(item, bindings, no_bindings);
+    if (goes_last(item)) {
+      // Not a point of demand: the lambda is checked against these, and a
+      // parameter still answered by a literal's leaf is exactly what its
+      // body may be about to say (phase 11, defect 2). Read again for each
+      // lambda, since the one before may have answered a parameter
+      // (`compose(x => (x, 1), p => p.0, 4)`).
+      check_argument(item,
+                     generic != nullptr
+                         ? preliminary_type_bindings(call, params, *generic)
+                         : param_subst{},
+                     no_bindings);
     }
   }
 
@@ -536,8 +567,8 @@ auto checker::bind_explicit_args(const ast::call_expr & /*call*/,
 }
 
 auto checker::check_call_arguments(const ast::call_expr &call,
-                                   const call_callee &callee,
-                                   call_signature &sig) -> value_bindings {
+                                   call_callee &callee, call_signature &sig)
+    -> value_bindings {
   if (callee.form == callee_form::fn_value) {
     return check_fn_value_arguments(call, callee, sig);
   }
@@ -584,9 +615,14 @@ auto checker::check_call_arguments(const ast::call_expr &call,
 }
 
 auto checker::check_fn_value_arguments(const ast::call_expr &call,
-                                       const call_callee &callee,
+                                       call_callee &callee,
                                        const call_signature &sig)
     -> value_bindings {
+  const auto check_body = [&callee] -> void {
+    if (callee.check_body) {
+      callee.fn_type = callee.check_body();
+    }
+  };
   // A `fn` type names no parameters, so there is nothing for a name to
   // pick out.
   const auto named = std::ranges::find_if(
@@ -606,10 +642,14 @@ auto checker::check_fn_value_arguments(const ast::call_expr &call,
         "A function value's type lists only its parameters' types, not their "
         "names. Drop the names and pass the arguments in order.");
     infer_call_args_loosely(call);
+    for (const auto &param : sig.params) {
+      excuse_open_lambda_params(param.type);
+    }
+    check_body();
     return {};
   }
   check_call_args_against(call, sig.params, callee.display_name,
-                          source_location{});
+                          source_location{}, nullptr, nullptr, check_body);
   return {};
 }
 

@@ -414,7 +414,17 @@ auto checker::demand_shape(type_id id) -> type_id {
     if (probing_decl_ != nullptr) {
       probe_demands_.emplace_back(probing_decl_, settled);
     }
-    return demand_until(settled, [&]() -> bool { return !head_open(); });
+    const auto answer =
+        demand_until(settled, [&]() -> bool { return !head_open(); });
+    // Nothing checked so far says what this lambda parameter is, and the
+    // body cannot go on without it.
+    if (const auto params = open_lambda_params_at(answer); !params.empty()) {
+      if (std::ranges::none_of(params, &open_lambda_param::done)) {
+        report_open_lambda_param(*params.front(), /*demanded=*/true);
+      }
+      return k_error_type;
+    }
+    return report_open_call_result(answer) ? k_error_type : answer;
   }
   return settled;
 }

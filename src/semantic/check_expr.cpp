@@ -693,8 +693,156 @@ auto checker::check_capture_list(const ast::lambda_expr &lambda)
   return invalid;
 }
 
+auto checker::lambda_param_types(const ast::lambda_expr &lambda,
+                                 type_id expected) -> std::vector<type_id> {
+  const auto &entry = session_.types_.entry(strip_refs(expected));
+  const auto given = entry.kind == type_kind::fn_kind ? entry.args
+                                                      : std::vector<type_id>{};
+  auto types = std::vector<type_id>{};
+  types.reserve(lambda.params.size());
+  for (size_t i = 0; i < lambda.params.size(); ++i) {
+    const auto &param = lambda.params[i];
+    if (param.type_annotation != nullptr) {
+      types.push_back(
+          resolve_type(*param.type_annotation, current_resolve_ctx()));
+      continue;
+    }
+    if (i < given.size() && given[i] != k_unknown_type) {
+      types.push_back(given[i]);
+      continue;
+    }
+    const auto leaf = leaf_ctxt_.fresh_type(
+        "a parameter of this lambda",
+        source_location{.file_id = file_.file_id_, .span = param.span});
+    open_lambda_params_.push_back(open_lambda_param{
+        .pattern = ast::as<const ast::pattern>(param.pattern.get()),
+        .span = param.span,
+        .leaf = leaf,
+        .file = file_.file_id_,
+        .module = file_.module_,
+        .sites = session_.instantiation_sites_,
+        .probe = probing_decl_});
+    types.push_back(leaf);
+  }
+  return types;
+}
+
+auto checker::open_lambda_params_at(type_id type)
+    -> std::vector<open_lambda_param *> {
+  const auto shape = strip_refs(leaf_ctxt_.zonk(type));
+  auto found = std::vector<open_lambda_param *>{};
+  if (session_.types_.entry(shape).kind != type_kind::type_var_kind ||
+      is_probed_param(shape)) {
+    return found;
+  }
+  const auto root = leaf_ctxt_.find(shape);
+  for (auto &param : open_lambda_params_) {
+    if (leaf_ctxt_.find(strip_refs(leaf_ctxt_.zonk(param.leaf))) == root) {
+      found.push_back(&param);
+    }
+  }
+  return found;
+}
+
+auto checker::is_open_value(type_id type) -> bool {
+  const auto shape = settle(type);
+  return session_.types_.entry(shape).kind == type_kind::type_var_kind &&
+         !integer_literal_leaves_.contains(leaf_ctxt_.find(shape));
+}
+
+auto checker::is_probed_param(type_id open) -> bool {
+  if (probing_decl_ == nullptr) {
+    return false;
+  }
+  const auto params = cache_.inferred_param_types_.find(probing_decl_);
+  return params != cache_.inferred_param_types_.end() &&
+         std::ranges::any_of(params->second, [&](type_id param) -> bool {
+           return leaf_ctxt_.find(strip_refs(leaf_ctxt_.zonk(param))) ==
+                  leaf_ctxt_.find(open);
+         });
+}
+
+auto checker::excuse_open_lambda_params(type_id expected) -> void {
+  auto vars = std::vector<type_id>{};
+  auto seen = std::unordered_set<type_id>{};
+  collect_type_vars(leaf_ctxt_.zonk(expected), vars, seen);
+  for (const auto var : vars) {
+    for (auto *param : open_lambda_params_at(var)) {
+      param->done = true;
+    }
+  }
+}
+
+auto checker::report_open_lambda_param(const open_lambda_param &param,
+                                       bool demanded) -> void {
+  // Lambdas in one list share the type of each parameter.
+  excuse_open_lambda_params(param.leaf);
+  const auto saved_file = std::exchange(file_.file_id_, param.file);
+  const auto *saved_module = std::exchange(file_.module_, param.module);
+  auto saved_sites = std::exchange(session_.instantiation_sites_, param.sites);
+  const auto *binding = ast::as<const ast::binding_pattern>(param.pattern);
+  if (param.pattern != nullptr && binding == nullptr) {
+    report_untyped_pattern_parameter(*param.pattern, /*of_lambda=*/true);
+  } else if (binding != nullptr) {
+    error_with_help(
+        param.span,
+        std::format("cannot tell the type of `{}`", binding->name),
+        demanded ? "the lambda's body needs this type, and nothing before it "
+                   "says what it is"
+                 : "nothing says what type this parameter has",
+        std::format("Write its type, as in `({}: int32) => ...`, or pass the "
+                    "lambda where a function type is expected.",
+                    binding->name));
+  }
+  file_.file_id_ = saved_file;
+  file_.module_ = saved_module;
+  session_.instantiation_sites_ = std::move(saved_sites);
+}
+
+auto checker::report_lambda_params_open_in(type_id type) -> bool {
+  auto vars = std::vector<type_id>{};
+  auto seen = std::unordered_set<type_id>{};
+  collect_type_vars(leaf_ctxt_.zonk(type), vars, seen);
+  auto any = false;
+  for (const auto var : vars) {
+    const auto params = open_lambda_params_at(var);
+    any = any || !params.empty();
+    if (!params.empty() &&
+        std::ranges::none_of(params, &open_lambda_param::done)) {
+      report_open_lambda_param(*params.front(), /*demanded=*/false);
+    }
+  }
+  return any;
+}
+
+auto checker::report_open_lambda_params() -> void {
+  for (const auto &param : open_lambda_params_) {
+    const auto open = leaf_ctxt_.open_vars(settle(param.leaf));
+    if (param.done ||
+        std::ranges::all_of(open, [this](type_id var) -> bool {
+          return reported_elements_.contains(leaf_ctxt_.find(var));
+        })) {
+      continue;
+    }
+    if (param.probe != nullptr) {
+      // Each instance of an implicit generic checks its own copy of the
+      // lambda.
+      const auto verdict = open_param_decls_.find(param.probe);
+      if (verdict != open_param_decls_.end() && verdict->second) {
+        continue;
+      }
+    }
+    report_open_lambda_param(param, /*demanded=*/false);
+  }
+  open_lambda_params_.clear();
+  open_call_results_.clear();
+  reported_elements_.clear();
+}
+
 auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
     -> type_id {
+  // Settled: a call in the callee's body may have said what this argument is.
+  expected = settle(expected);
   const auto &expected_entry = session_.types_.entry(strip_refs(expected));
   const auto expected_is_fn = expected_entry.kind == type_kind::fn_kind;
 
@@ -715,15 +863,14 @@ auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
       .invalid = std::move(invalid_captures),
   });
   auto param_types = std::vector<type_id>{};
+  if (auto called = called_lambda_params_.extract(&lambda); !called.empty()) {
+    param_types = std::move(called.mapped());
+  } else {
+    param_types = lambda_param_types(lambda, expected);
+  }
   for (size_t i = 0; i < lambda.params.size(); ++i) {
     const auto &param = lambda.params[i];
-    auto type = k_unknown_type;
-    if (param.type_annotation != nullptr) {
-      type = resolve_type(*param.type_annotation, current_resolve_ctx());
-    } else if (expected_is_fn && i < expected_entry.args.size()) {
-      type = expected_entry.args[i];
-    }
-    param_types.push_back(type);
+    auto type = param_types[i];
     if (param.pattern != nullptr &&
         param.pattern->kind == ast::node_kind::binding_pattern) {
       const auto &binding =

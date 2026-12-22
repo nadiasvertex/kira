@@ -59,7 +59,26 @@ let doubled = numbers.map(x => x * 2)
 let evens   = numbers.filter(x => x % 2 == 0)
 ```
 
-A parameter's type, when omitted, is inferred the same way an unannotated function parameter is — see [Functions](04-functions.md). A parameter written as a pattern, such as `(a, b)`, can leave its type out only where the lambda is used as a function type that gives it, as in `apply((40, 2), ((a, b)) => a + b)`. Elsewhere it needs a type, as in `((a, b): (int32, int32)) => a + b`. A parameter that is only `_` may also leave its type to the calls of the lambda.
+## Parameter types
+
+A parameter whose type is omitted takes it from the lambda's use or from its body:
+
+- **A function type.** Where a function type is expected, as for an argument of `map` or an annotated `let`, it gives each parameter its type.
+- **A call.** The arguments of a call of the lambda give the parameters their types, and are checked before the lambda's body. A lambda bound by `let` is generic, and each call has its own types, as for an unannotated function parameter (see [Functions](04-functions.md)).
+- **The body or a later use.** In `[x => x + 1]` the body says that `x` is an integer. A later use may say which: `fs[0](n)` with an `int64` makes it an `int64`. With no such use the literal's default, `int32`, applies.
+
+```cinder
+let sum = p => p.0 + p.1        # `p` is the tuple each call passes
+let a = sum((40, 2))
+let b = ((x, y) => x * y)(6, 7)
+
+let fs = [x => x + 1]
+let c: int64 = fs[0](3)         # `x` is an `int64`
+```
+
+A body that reads a field of a parameter, indexes it, loops over it or destructures it needs the parameter's type at that point, so a later use is too late to give it. `[p => p.0]` needs an annotation, as in `[(p: (int32, int32)) => p.0]`. A parameter that nothing gives a type is an error, reported at the parameter. An unannotated parameter of a called function gives a lambda no type: after `def ap(g, t): g(t)`, the call `ap(x => x, 41)` is an error, since inference does not cross a call.
+
+A parameter written as a pattern, such as `(a, b)`, follows the same rules. `let add = ((a, b)) => a + b` takes the shape from each call.
 
 ## See also
 

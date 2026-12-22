@@ -1,0 +1,10 @@
+# todo: 128
+# tier: both
+# currently-error: operator `*` requires numeric operands, found `never`
+# want: main returns 42.
+module known_gaps.lambda_return_without_result_type
+
+def main() -> int32:
+    let f = (x: int32) =>:
+        return x + 1
+    return f(20) * 2

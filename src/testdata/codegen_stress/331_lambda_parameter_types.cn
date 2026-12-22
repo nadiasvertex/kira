@@ -1,0 +1,98 @@
+module codegen_stress.lambda_parameter_types
+
+# expect: 42341287
+
+# A lambda parameter without a type takes it from the arguments of the
+# lambda's call, from its body, or from a later use.
+
+def ap(g, t) -> int32:
+    return g(t)
+
+def apply[T](t: T, g: fn(T) -> int32) -> int32:
+    return g(t)
+
+def two[T](t: T, u: T, g: fn(T) -> int32) -> int32:
+    return g(t) + g(u)
+
+def compose[A, B, C](f: fn(A) -> B, g: fn(B) -> C, a: A) -> C:
+    return g(f(a))
+
+# Lambdas in a generic and in an implicit generic function.
+def sum_pair[T](p: (T, T)) -> T where T: add:
+    let f = (q) => q.0 + q.1
+    let same = [z => z]
+    return same[0](f(p))
+
+def sum_open(ps):
+    let f = ((a, b)) => a + b
+    f(ps)
+
+type point = { x: int32, y: int32 }
+
+extend point:
+    def sum(self) -> int32:
+        return self.x + self.y
+
+# The arguments are checked before the lambda's body: 42341146.
+def called() -> int32:
+    let f = (g, t) -> int32 =>:
+        return g(t)
+    let a = f(x => x + 2, 40)
+    let b = f((p => p.0), (3, 4))
+    let k = (g, t, u) -> int32 =>:
+        return two(t, u, g)
+    let c = k(p => p.0 + p.1, (1, 2), (0, 1))
+    let big: int64 = 7
+    let d = (v => v)(1)
+    let outer = 100
+    let n = (x) => ((y) => x.0 + y.1 + outer)((1, x.1))
+    let e = n((5, 6))
+    let gs = [q => q * 2]
+    let s = gs[0](big)
+    let m = (x: int64, h) -> int64 =>:
+        return h(x)
+    let o = m(3, z => z + 1) as int32
+    let dbl = x => x + x
+    let nest = dbl(dbl(3))
+    let len = (s, t) => s.len() + t.len()
+    let l = len("abc", "de") as int32
+    return a * 1000000 + b * 100000 + c * 10000 + d * 1000 + e + s as int32 + o + nest + l
+
+# 35
+def patterns() -> int32:
+    let f = ((a, b)) => a + b
+    let g = ({x, y}) => x * y
+    let h = (((a, b)) => a - b)((9, 2))
+    let r = 7
+    let i = (&v) => v
+    let j = (p) => p.sum()
+    return f((4, 5)) + g(point { x: 3, y: 2 }) + h + i(&r) + j(point { x: 2, y: 4 })
+
+# 96
+def values() -> int32:
+    let direct = ap(x => x + 1, 41)
+    let fs = [x => x + 1, y => y * 2]
+    let wide: int64 = fs[0](3)
+    let ones = [p => 1]
+    let one = ones[0]((1, 2))
+    let pair = p => p.0 + p.1
+    let given = apply((3, 4), pair)
+    let chained = compose(x => (x, 1), p => p.0 + p.1, 4)
+    let generic = sum_pair((1, 2)) + sum_pair((3 as int64, 4 as int64)) as int32
+    return direct + wide as int32 + fs[1](5) as int32 + one + given + chained + generic + sum_open((8, 9))
+
+type owner = { id: int32, data: list[int32] }
+
+# 10. An owned argument is moved into the lambda argument and dropped there.
+def owned() -> int32:
+    let f = (g, v) -> int32 =>:
+        return g(v)
+    let l = [1, 2, 3]
+    let lent = f((v: &list[int32]) => v.len() as int32, l)
+    let id = (v) -> int32 =>:
+        return v.id
+    let moved = f(id, owner { id: 7, data: [7] })
+    return lent + moved
+
+def main() -> int32:
+    return called() + patterns() + values() + owned()

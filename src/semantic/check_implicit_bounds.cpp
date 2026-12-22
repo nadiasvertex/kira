@@ -417,6 +417,7 @@ auto checker::run_implicit_rechecks() -> void {
       probe_capture_ = &diags;
       const auto literal_begin = pending_leaf_literals_.size();
       const auto call_begin = pending_method_calls_.size();
+      const auto param_begin = open_lambda_params_.size();
       check_function_impl(*decl, recheck.at_module_scope);
       probe_capture_ = nullptr;
 
@@ -451,6 +452,9 @@ auto checker::run_implicit_rechecks() -> void {
         signature.per_instance = true;
         for (auto i = literal_begin; i < pending_leaf_literals_.size(); ++i) {
           pending_leaf_literals_[i].skip = true;
+        }
+        for (auto i = param_begin; i < open_lambda_params_.size(); ++i) {
+          open_lambda_params_[i].done = true;
         }
         for (auto i = call_begin; i < pending_method_calls_.size(); ++i) {
           pending_method_calls_[i].finish = [](type_id) -> void {};

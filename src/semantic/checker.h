@@ -2336,7 +2336,8 @@ private:
                                std::string_view callee_name,
                                source_location decl_location,
                                value_bindings *solved_out = nullptr,
-                               const generic_call_context *generic = nullptr)
+                               const generic_call_context *generic = nullptr,
+                               const std::function<void()> &check_body = {})
       -> void;
 
   // ------------------------------------------------------------------
@@ -2386,6 +2387,10 @@ private:
     const ast::expr *callee_node = nullptr; ///< Gets the callee's `fn` type.
     std::string display_name{};               ///< `f`, `box.make`, `T.zero`.
     type_id fn_type = k_unknown_type;       ///< `fn_value` only.
+    /// `fn_value` only: checks the body of the lambda being called and
+    /// answers its `fn` type. Run once the arguments that have a type of
+    /// their own are checked, so the body sees what its parameters are.
+    std::function<type_id()> check_body{};
     bool opaque_result = false;             ///< Existential receiver: a result
                                             ///< equal to the hidden type is
                                             ///< reported as the existential.
@@ -2437,14 +2442,14 @@ private:
   /// whenever `sig.generic`, and `check_call_preconditions`. Returns the
   /// value bindings the arguments determined.
   auto check_call_arguments(const ast::call_expr &call,
-                            const call_callee &callee, call_signature &sig)
+                            call_callee &callee, call_signature &sig)
       -> value_bindings;
 
   /// Stage 3 for a `fn_value`: positional arguments only, against the
   /// parameter types the `fn` type lists.
   auto check_fn_value_arguments(const ast::call_expr &call,
-                                const call_callee &callee,
-                                const call_signature &sig) -> value_bindings;
+                                call_callee &callee, const call_signature &sig)
+      -> value_bindings;
 
   /// Stage 4. Solves the callee's compile-time parameters: a free function's
   /// through `solve_generic_call`; a member's block parameters from
@@ -2774,6 +2779,78 @@ private:
 
   auto settle_leaf_literal(const pending_leaf_literal &leaf) -> void;
 
+  /// A lambda parameter whose type neither an annotation nor the lambda's
+  /// use gave, with the leaf standing for it.
+  ///
+  /// The body, a call of the lambda, or the type the lambda is later given
+  /// may solve the leaf. One that nothing solves is reported at the
+  /// parameter: by `demand_shape` where the body needs its shape, or by
+  /// `report_open_lambda_params` once everything has had its say.
+  struct open_lambda_param {
+    const ast::pattern *pattern = nullptr;
+    source_span span;
+    type_id leaf = k_unknown_type;
+    file_id_type file = 0;
+    const module_members *module = nullptr;
+    /// The uses that asked for the copy this parameter belongs to.
+    std::vector<instantiation_frame> sites;
+    /// The probed function whose body holds the lambda, if any.
+    const ast::func_decl *probe = nullptr;
+    /// Reported already, or left open by an error reported elsewhere.
+    bool done = false;
+  };
+
+  std::vector<open_lambda_param> open_lambda_params_;
+
+  /// The element types of the empty literals reported as open, which are
+  /// not reported again in a lambda parameter's type.
+  std::unordered_set<type_id> reported_elements_;
+
+  /// The parameter types of a lambda whose call is being checked, by
+  /// lambda. The call reads them before its arguments, and `infer_lambda`
+  /// takes them from here so that no annotation is resolved twice.
+  std::unordered_map<const ast::lambda_expr *, std::vector<type_id>>
+      called_lambda_params_;
+
+  /// The type of each of `lambda`'s parameters: its annotation, or what
+  /// `expected` says, or a fresh leaf.
+  auto lambda_param_types(const ast::lambda_expr &lambda, type_id expected)
+      -> std::vector<type_id>;
+
+  /// The lambda parameters whose type is the open leaf `type`.
+  auto open_lambda_params_at(type_id type) -> std::vector<open_lambda_param *>;
+
+  /// Whether `type` is a leaf nothing has solved, other than a literal's.
+  auto is_open_value(type_id type) -> bool;
+
+  /// Whether the open leaf `open` is the type of an unannotated parameter of
+  /// the function being probed.
+  auto is_probed_param(type_id open) -> bool;
+
+  /// Reports a lambda parameter whose type is still open. `demanded` says
+  /// the body needs it now, whatever a later use would say.
+  auto report_open_lambda_param(const open_lambda_param &param, bool demanded)
+      -> void;
+
+  /// Reports the lambda parameters whose types are open in `type`, unless
+  /// they were reported already. Answers whether there are any.
+  auto report_lambda_params_open_in(type_id type) -> bool;
+
+  /// The results of calls to a value whose type is open (`call_open_value`),
+  /// by leaf: the call's callee, for a body that needs the result's shape.
+  std::vector<std::pair<type_id, source_location>> open_call_results_;
+
+  /// Reports a call whose result's shape is needed before anything says what
+  /// the function it calls returns. Answers whether `open` is such a result.
+  auto report_open_call_result(type_id open) -> bool;
+
+  /// Reports each lambda parameter that nothing gave a type.
+  auto report_open_lambda_params() -> void;
+
+  /// Says that an argument with an error was meant for the parameters open
+  /// in `expected`, so that they are not reported as well.
+  auto excuse_open_lambda_params(type_id expected) -> void;
+
   /// The one queue for decisions that cannot be made yet (phase 4).
   ///
   /// It borrows the leaf store and the unifier because their postponed
@@ -2966,16 +3043,34 @@ private:
     source_span span;
   };
 
-  auto instantiate_generic_lambda(const ast::lambda_expr &tmpl,
-                                  const generic_lambda_use &ident,
-                                  const std::vector<type_id> *params)
-      -> type_id;
+  auto copy_generic_lambda(const ast::lambda_expr &tmpl,
+                           const generic_lambda_use &ident)
+      -> const ast::lambda_expr *;
+
+  auto check_generic_lambda_copy(const ast::lambda_expr &tmpl,
+                                 const ast::lambda_expr &copy,
+                                 const generic_lambda_use &ident,
+                                 type_id expected) -> type_id;
+
+  auto call_generic_lambda(const ast::call_expr &call,
+                           const ast::ident_expr &ident,
+                           const ast::lambda_expr &tmpl) -> type_id;
+
+  auto call_written_lambda(const ast::call_expr &call,
+                           const ast::lambda_expr &lambda) -> type_id;
+
+  auto call_open_value(const ast::call_expr &call, type_id callee)
+      -> std::optional<type_id>;
 
   auto generic_lambda_value(const generic_lambda_use &ident,
                             const value_binding &binding, type_id expected)
       -> type_id;
 
-  auto invoked_lambda_expectation(const ast::expr &callee) -> type_id;
+  static auto written_lambda(const ast::expr &callee)
+      -> const ast::lambda_expr *;
+
+  auto takes_type_from_use(const ast::expr &argument, bool unannotated_only)
+      -> bool;
 
   auto clone_generic_lambdas_for(pending_instance &item) -> void;
 

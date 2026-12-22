@@ -1913,8 +1913,13 @@ auto checker::infer_call_unguarded(const ast::call_expr &call, type_id expected)
   }
 
   if (call.callee->kind != ast::node_kind::ident_expr) {
-    const auto callee =
-        infer_expr(*call.callee, invoked_lambda_expectation(*call.callee));
+    if (const auto *lambda = written_lambda(*call.callee)) {
+      return call_written_lambda(call, *lambda);
+    }
+    const auto callee = settle(infer_expr(*call.callee, k_unknown_type));
+    if (const auto result = call_open_value(call, callee)) {
+      return *result;
+    }
     const auto &entry = session_.types_.entry(strip_refs(callee));
     if (entry.kind == type_kind::fn_kind) {
       return check_call(call,
@@ -1942,33 +1947,29 @@ auto checker::infer_call_unguarded(const ast::call_expr &call, type_id expected)
 
   if (const auto *binding = lookup_value(name)) {
     if (binding->generic_lambda != nullptr) {
-      const auto copy = record_expr_type(
-          ident, instantiate_generic_lambda(
-                     *binding->generic_lambda,
-                     {.node = &ident, .name = ident.name, .span = ident.span},
-                     /*params=*/nullptr));
-      if (session_.types_.entry(copy).kind != type_kind::fn_kind) {
-        infer_call_args_loosely(call);
-        return k_error_type;
-      }
-      return check_call(call, call_callee{.form = callee_form::fn_value,
-                                          .callee_node = &ident,
-                                          .display_name = name,
-                                          .fn_type = copy});
+      return call_generic_lambda(call, ident, *binding->generic_lambda);
     }
-    const auto &entry = session_.types_.entry(strip_refs(binding->type));
+    // Settled: a call before this one may have said it is a function.
+    const auto callee = settle(binding->type);
+    const auto &entry = session_.types_.entry(strip_refs(callee));
     if (entry.kind == type_kind::fn_kind) {
       // The callee ident is resolved straight from the scope binding
       // here, not through `infer_expr`, so (like the other direct-
       // resolution bypasses this chokepoint doc comment lists) it needs
       // its own persistence hook.
-      record_expr_type(ident, binding->type);
+      record_expr_type(ident, callee);
       return check_call(call, call_callee{.form = callee_form::fn_value,
                                           .callee_node = &ident,
                                           .display_name = name,
-                                          .fn_type = binding->type});
+                                          .fn_type = callee});
     }
-    if (session_.types_.is_unknown(binding->type)) {
+    if (leaf_ctxt_.is_meta(strip_refs(callee))) {
+      record_expr_type(ident, callee);
+      if (const auto result = call_open_value(call, callee)) {
+        return *result;
+      }
+    }
+    if (session_.types_.is_unknown(callee)) {
       infer_call_args_loosely(call);
       return k_unknown_type;
     }

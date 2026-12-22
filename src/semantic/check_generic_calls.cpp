@@ -318,7 +318,12 @@ auto checker::settle_leaf_literal(const pending_leaf_literal &leaf) -> void {
   file_.file_id_ = leaf.file;
   file_.module_ = leaf.module;
   function_.current_template_ = leaf.current_template;
+  if (leaf.literal != nullptr && mentions_type_var(element) &&
+      report_lambda_params_open_in(element)) {
+    return;
+  }
   if (element == leaf.element) {
+    reported_elements_.insert(leaf_ctxt_.find(element));
     error_with_help(
         leaf.span, "cannot tell what an empty `[]` is a list of",
         "nothing here ever says what this list holds",
@@ -481,15 +486,11 @@ auto checker::bind_generic_lambda(const ast::let_stmt &stmt,
   }
 }
 
-/// Checks a fresh copy of the generic lambda `tmpl` for the use `ident`,
-/// and returns the copy's `fn` type. `params` gives the parameter types a
-/// use in value position expects; a call passes `nullopt`, and each
-/// unannotated parameter starts as a fresh leaf its arguments then solve.
-auto checker::instantiate_generic_lambda(const ast::lambda_expr &tmpl,
-                                         const generic_lambda_use &ident,
-                                         const std::vector<type_id> *params)
-    -> type_id {
-  auto &site = generic_lambda_sites_.at(&tmpl);
+/// Makes the copy of the generic lambda `tmpl` that the use `ident` checks,
+/// or reports that it cannot be copied.
+auto checker::copy_generic_lambda(const ast::lambda_expr &tmpl,
+                                  const generic_lambda_use &ident)
+    -> const ast::lambda_expr * {
   auto cloned = ast::clone_expr(tmpl);
   if (!cloned.has_value()) {
     error_with_help(
@@ -499,24 +500,20 @@ auto checker::instantiate_generic_lambda(const ast::lambda_expr &tmpl,
         "this part of the lambda",
         "A lambda with an unannotated parameter is copied for each use. "
         "Annotate its parameters so it has a single type instead.");
-    return k_error_type;
+    return nullptr;
   }
   const auto &copy = ast::cast<const ast::lambda_expr>(**cloned);
   synthesized_lambdas_.push_back(std::move(*cloned));
+  return &copy;
+}
 
-  auto param_types = std::vector<type_id>{};
-  for (size_t i = 0; i < copy.params.size(); ++i) {
-    if (copy.params[i].type_annotation != nullptr) {
-      param_types.push_back(k_unknown_type);
-    } else if (params != nullptr && i < params->size()) {
-      param_types.push_back((*params)[i]);
-    } else {
-      param_types.push_back(leaf_ctxt_.fresh_type(
-          std::format("a parameter of `{}` in this use", ident.name),
-          source_location{.file_id = file_.file_id_, .span = ident.span}));
-    }
-  }
-
+/// Checks `copy`, made from the generic lambda `tmpl` for the use `ident`,
+/// where `tmpl` was bound, and returns its `fn` type.
+auto checker::check_generic_lambda_copy(const ast::lambda_expr &tmpl,
+                                        const ast::lambda_expr &copy,
+                                        const generic_lambda_use &ident,
+                                        type_id expected) -> type_id {
+  auto &site = generic_lambda_sites_.at(&tmpl);
   session_.instantiation_sites_.push_back(
       instantiation_frame{.call_span = ident.span,
                           .call_file = file_.file_id_,
@@ -524,8 +521,7 @@ auto checker::instantiate_generic_lambda(const ast::lambda_expr &tmpl,
                           .context_solutions = {},
                           .lambda_use = true});
   swap_body_context(site.context);
-  const auto type = infer_expr(
-      copy, session_.types_.fn_of(std::move(param_types), k_unknown_type));
+  const auto type = infer_expr(copy, expected);
   swap_body_context(site.context);
   session_.instantiation_sites_.pop_back();
 
@@ -553,17 +549,135 @@ auto checker::instantiate_generic_lambda(const ast::lambda_expr &tmpl,
   return type;
 }
 
+/// A call of the generic lambda `tmpl` by its name. Its parameters are read
+/// first, then the arguments, then the body, so the body knows what each
+/// argument said.
+auto checker::call_generic_lambda(const ast::call_expr &call,
+                                  const ast::ident_expr &ident,
+                                  const ast::lambda_expr &tmpl) -> type_id {
+  const auto use = generic_lambda_use{
+      .node = &ident, .name = ident.name, .span = ident.span};
+  const auto *copy = copy_generic_lambda(tmpl, use);
+  if (copy == nullptr) {
+    infer_call_args_loosely(call);
+    return k_error_type;
+  }
+  // An annotation is read where the lambda was written.
+  auto &site = generic_lambda_sites_.at(&tmpl);
+  session_.instantiation_sites_.push_back(
+      instantiation_frame{.call_span = ident.span,
+                          .call_file = file_.file_id_,
+                          .instance_name = ident.name,
+                          .context_solutions = {},
+                          .lambda_use = true});
+  swap_body_context(site.context);
+  auto params = lambda_param_types(*copy, k_unknown_type);
+  swap_body_context(site.context);
+  session_.instantiation_sites_.pop_back();
+  called_lambda_params_.insert_or_assign(copy, params);
+  return check_call(
+      call, call_callee{.form = callee_form::fn_value,
+                        .callee_node = &ident,
+                        .display_name = ident.name,
+                        .fn_type = session_.types_.fn_of(std::move(params),
+                                                         k_unknown_type),
+                        .check_body = [&, copy] -> type_id {
+                          return record_expr_type(
+                              ident, check_generic_lambda_copy(
+                                         tmpl, *copy, use, k_unknown_type));
+                        }});
+}
+
+/// A lambda called where it is written (`((x) => x + 1)(0)`). It has one
+/// use, so it needs no copy, and is checked in the order
+/// `call_generic_lambda` checks one.
+auto checker::call_written_lambda(const ast::call_expr &call,
+                                  const ast::lambda_expr &lambda) -> type_id {
+  auto params = lambda_param_types(lambda, k_unknown_type);
+  called_lambda_params_.insert_or_assign(&lambda, params);
+  return check_call(
+      call, call_callee{.form = callee_form::fn_value,
+                        .callee_node = call.callee.get(),
+                        .display_name = "this function value",
+                        .fn_type = session_.types_.fn_of(std::move(params),
+                                                         k_unknown_type),
+                        .check_body = [&] -> type_id {
+                          return infer_expr(*call.callee, k_unknown_type);
+                        }});
+}
+
+/// A call of a value whose type is still an open leaf, such as `g(40)` in
+/// the body of `g => g(40)`: the call says it is a function of these
+/// arguments. `nullopt` when `callee` is not open, or is an unannotated
+/// parameter of a function being probed, whose calls each instance checks.
+auto checker::call_open_value(const ast::call_expr &call, type_id callee)
+    -> std::optional<type_id> {
+  const auto open = strip_refs(leaf_ctxt_.zonk(callee));
+  if (session_.types_.entry(open).kind != type_kind::type_var_kind ||
+      std::ranges::any_of(call.args, [](const ast::call_arg &arg) -> bool {
+        return arg.name.has_value() || arg.value == nullptr;
+      })) {
+    return std::nullopt;
+  }
+  if (is_probed_param(open)) {
+    return std::nullopt;
+  }
+  auto args = std::vector<type_id>{};
+  for (const auto &arg : call.args) {
+    args.push_back(infer_expr(*arg.value, k_unknown_type));
+  }
+  const auto result = leaf_ctxt_.fresh_type(
+      "the result of this call",
+      source_location{.file_id = file_.file_id_, .span = call.span});
+  const auto fn_type = session_.types_.fn_of(std::move(args), result);
+  (void)leaf_engine_.unify(open, fn_type, infer::k_no_cause);
+  open_call_results_.emplace_back(
+      result, source_location{.file_id = file_.file_id_,
+                              .span = call.callee->span});
+  record_through(*call.callee, callee);
+  return result;
+}
+
+auto checker::report_open_call_result(type_id open) -> bool {
+  const auto shape = strip_refs(leaf_ctxt_.zonk(open));
+  if (session_.types_.entry(shape).kind != type_kind::type_var_kind) {
+    return false;
+  }
+  const auto found =
+      std::ranges::find_if(open_call_results_, [&](const auto &item) -> bool {
+        return leaf_ctxt_.find(strip_refs(leaf_ctxt_.zonk(item.first))) ==
+               leaf_ctxt_.find(shape);
+      });
+  if (found == open_call_results_.end()) {
+    return false;
+  }
+  const auto saved_file =
+      std::exchange(file_.file_id_, found->second.file_id);
+  error_with_help(
+      found->second.span, "cannot tell what this call returns",
+      "nothing before this says what function is called here",
+      "The code that follows needs the type of the result. Write the "
+      "function's type where it is a parameter, as in "
+      "`(g: fn(int32) -> str) => ...`.");
+  file_.file_id_ = saved_file;
+  return true;
+}
+
 /// A use of a generic lambda's name anywhere but as a call's callee. Only
 /// a use that expects a function type says what the copy's parameters are.
 auto checker::generic_lambda_value(const generic_lambda_use &ident,
                                    const value_binding &binding,
                                    type_id expected) -> type_id {
   const auto &lambda = *binding.generic_lambda;
-  const auto &entry = session_.types_.entry(strip_refs(expected));
+  const auto &entry = session_.types_.entry(strip_refs(settle(expected)));
   if (entry.kind == type_kind::fn_kind &&
       entry.args.size() == lambda.params.size()) {
-    const auto params = entry.args;
-    return instantiate_generic_lambda(lambda, ident, &params);
+    const auto *copy = copy_generic_lambda(lambda, ident);
+    return copy != nullptr
+               ? check_generic_lambda_copy(
+                     lambda, *copy, ident,
+                     session_.types_.fn_of(entry.args, k_unknown_type))
+               : k_error_type;
   }
   auto unannotated = std::string{};
   for (const auto &param : lambda.params) {
@@ -594,36 +708,40 @@ auto checker::generic_lambda_value(const generic_lambda_use &ident,
   return k_error_type;
 }
 
-/// What a lambda called where it is written (`((x) => x + 1)(0)`) is
-/// checked against. It has exactly one use, so it needs no copies: each
-/// unannotated parameter is a fresh leaf, solved by this call's arguments.
-/// `k_unknown_type` for any other callee.
-auto checker::invoked_lambda_expectation(const ast::expr &callee) -> type_id {
+/// The lambda a call's callee is, when it is one with an unannotated
+/// parameter, written in place.
+auto checker::written_lambda(const ast::expr &callee)
+    -> const ast::lambda_expr * {
   const auto *inner = &callee;
-  while (inner->kind == ast::node_kind::group_expr) {
-    const auto &group = ast::cast<const ast::group_expr>(*inner);
-    if (group.inner == nullptr) {
-      return k_unknown_type;
-    }
-    inner = group.inner.get();
+  while (inner != nullptr && inner->kind == ast::node_kind::group_expr) {
+    inner = ast::cast<const ast::group_expr>(*inner).inner.get();
   }
-  if (inner->kind != ast::node_kind::lambda_expr) {
-    return k_unknown_type;
+  const auto *lambda = ast::as<const ast::lambda_expr>(inner);
+  return lambda != nullptr && has_unannotated_param(*lambda) ? lambda
+                                                             : nullptr;
+}
+
+/// Whether `argument` is typed by the parameter it is passed to rather than
+/// by what it contains: a lambda, or the name of a generic one. With
+/// `unannotated_only`, a lambda counts only if some parameter has no type.
+auto checker::takes_type_from_use(const ast::expr &argument,
+                                  bool unannotated_only) -> bool {
+  const auto *inner = &argument;
+  while (inner != nullptr && inner->kind == ast::node_kind::group_expr) {
+    inner = ast::cast<const ast::group_expr>(*inner).inner.get();
   }
-  const auto &lambda = ast::cast<const ast::lambda_expr>(*inner);
-  if (!has_unannotated_param(lambda)) {
-    return k_unknown_type;
+  if (inner == nullptr) {
+    return false;
   }
-  auto params = std::vector<type_id>{};
-  for (const auto &param : lambda.params) {
-    params.push_back(
-        param.type_annotation != nullptr
-            ? k_unknown_type
-            : leaf_ctxt_.fresh_type("a parameter of this lambda",
-                                    source_location{.file_id = file_.file_id_,
-                                                    .span = param.span}));
+  if (const auto *lambda = ast::as<const ast::lambda_expr>(inner)) {
+    return !unannotated_only || has_unannotated_param(*lambda);
   }
-  return session_.types_.fn_of(std::move(params), k_unknown_type);
+  const auto *ident = ast::as<const ast::ident_expr>(inner);
+  if (ident == nullptr) {
+    return false;
+  }
+  const auto *binding = lookup_value(ident->name);
+  return binding != nullptr && binding->generic_lambda != nullptr;
 }
 
 /// Gives an explicit generic instance its own copies of every generic
@@ -1682,6 +1800,7 @@ auto checker::flush_deferred() -> void {
     finish_open_results();
     finish_pending_interp_segments();
   }
+  report_open_lambda_params();
   finish_param_probes();
 }
 
