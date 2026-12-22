@@ -28,6 +28,8 @@ var ys = [1, 2, 3]
 ys.push(4)          # fine
 ```
 
+A `let` can destructure its value with a pattern that matches every value of the type, as `let (a, b) = pair` does. A pattern that can fail needs an `else` block (see [Patterns that must match](09-pattern-matching.md#patterns-that-must-match)). A `var` takes only a name.
+
 ## Pattern bindings
 
 A name bound by a `match` arm, `if let`, `while let`, or `for` pattern cannot change, the same as a `let`: it cannot be reassigned, written in place, borrowed with `&mut`, or have a `mut self` method called on it. Writing `mut` before the name (`@some(mut xs)`, `for mut xs in v`) makes it changeable. A binding reached through a reference names part of what the reference points at, so through a `&mut` subject (`match o` with `o: &mut option[list[int64]]`) it can be written, and through a `&` it cannot. A name below a `&` pattern is the exception: it copies a `copy` part and only reads any other (see [Reference patterns](09-pattern-matching.md#reference-patterns)).

@@ -1,0 +1,10 @@
+# todo: 126
+# tier: both
+# currently-error: missing record: shapes (no shape for `int32`)
+# want: a diagnostic at `@some(x)`, which cannot match an `int32`.
+module known_gaps.pattern_of_wrong_shape
+
+def main() -> int32:
+    return match 3:
+        @some(x) => 1
+        _ => 2

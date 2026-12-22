@@ -1,0 +1,13 @@
+# todo: 125
+# tier: both
+# currently-error: uses a feature the compiler does not build yet
+# want: 3
+module known_gaps.array_pattern_on_list
+
+def sum(xs: list[int32]) -> int32:
+    return match xs:
+        [a, b] => a + b
+        _ => 0
+
+def main() -> int32:
+    return sum([1, 2])

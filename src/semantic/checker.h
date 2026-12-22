@@ -282,11 +282,34 @@ struct coverage_split {
   /// The type whose values divide this way; it decides how a product
   /// is spelled.
   type_id type = k_unknown_type;
+  /// The length of a fixed array too long to divide into its elements.
+  std::optional<std::uint64_t> long_array;
 };
 
 /// One row of the coverage matrix: a pattern per column, null for a
 /// column the row leaves open.
 using coverage_row = std::vector<const ast::pattern *>;
+
+/// A search for a value that no row matches.
+struct coverage_search {
+  /// Units left to spend; once they are spent the rows count as covering.
+  std::size_t budget = 100000;
+  /// Names an integer that no row lists, rather than `_`, for a part whose
+  /// rows test only integer literals.
+  bool names_integers = false;
+  /// Set with `names_integers` when the value found has a `_` for a part
+  /// that some row tests, so it says little about what is not matched.
+  bool vague = false;
+};
+
+/// Where a pattern stands that has no other branch to take when it fails,
+/// and so must match every value of its type.
+enum class irrefutable_position : std::uint8_t {
+  parameter,
+  let_binding,
+  loop_head,
+  comprehension_head,
+};
 
 /// Where a member lookup that may go through `deref` reads its receiver:
 /// a `field_expr`'s `object` (field access and method calls alike), or
@@ -2917,6 +2940,10 @@ private:
 
   ast::ptr_vec<ast::expr> synthesized_lambdas_;
 
+  /// The literals of literal patterns, as the expressions `infer_literal`
+  /// reads. One whose type is still open is read again when it settles.
+  std::deque<ast::literal_expr> pattern_literals_;
+
   [[nodiscard]] static auto generic_lambda_of(const ast::let_stmt &stmt)
       -> const ast::lambda_expr *;
 
@@ -4973,7 +5000,8 @@ private:
 
   auto
   check_loop_head_patterns(const std::vector<const ast::pattern *> &patterns,
-                           type_id raw_element) -> void;
+                           type_id raw_element, irrefutable_position position)
+      -> void;
 
   auto check_pattern(const ast::pattern &pattern, type_id raw_subject) -> void;
   auto check_pattern_node(const ast::pattern &pattern, type_id raw_subject)
@@ -4991,6 +5019,12 @@ private:
                                         bool of_lambda) -> void;
   auto check_owning_pattern(const ast::pattern &pattern, type_id raw_subject,
                             type_id subject, binding_origin origin) -> void;
+  /// `check_owning_pattern` for a pattern at `position`, which must match
+  /// every value of `subject`; one that does not is reported.
+  auto check_irrefutable_pattern(const ast::pattern &pattern,
+                                 type_id raw_subject, type_id subject,
+                                 binding_origin origin,
+                                 irrefutable_position position) -> void;
   /// How a name `pattern` binds is held: `mut`, `let`, or a pattern
   /// binding. Records a `let` one under `key`.
   auto pattern_binding_origin(bool is_mut, const void *key, type_id type)
@@ -5003,11 +5037,10 @@ private:
 
   /// A value of `columns` that no row of `rows` matches, spelled one
   /// pattern per column, or none when the rows cover every value. Each call
-  /// spends one unit of `budget`; once it is spent the rows count as
-  /// covering.
+  /// spends one unit of `search`'s budget.
   auto uncovered_values(const std::vector<coverage_row> &rows,
                         const std::vector<type_id> &columns,
-                        std::size_t &budget)
+                        coverage_search &search)
       -> std::optional<std::vector<std::string>>;
 
   auto check_match_exhaustiveness(type_id subject, source_span span,

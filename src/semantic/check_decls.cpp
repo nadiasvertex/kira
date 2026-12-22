@@ -387,8 +387,9 @@ auto checker::check_function_impl(const ast::func_decl &decl,
           }
           type = k_error_type;
         }
-        check_owning_pattern(*param.pattern, type, type,
-                             binding_origin::parameter);
+        check_irrefutable_pattern(*param.pattern, type, type,
+                                  binding_origin::parameter,
+                                  irrefutable_position::parameter);
         // A pattern records the type it matches, which is what a reference
         // points at; the parameter is the reference.
         record_expr_type(*param.pattern, type);

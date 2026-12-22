@@ -2347,6 +2347,58 @@ auto test_reports_untyped_pattern_parameters() -> void {
   }
 }
 
+// A pattern in a parameter, a loop head or a `let` without `else` must match
+// every value of its type (todo 121).
+auto test_reports_refutable_patterns() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_refutable_patterns.cn");
+  const auto at = [](std::string_view place) -> std::string {
+    return std::format("reject_refutable_patterns.cn:{}", place);
+  };
+  const auto expected = std::vector<std::string>{
+      "every value of `int32`: `1` is not matched",
+      "every value of `option[int32]`: `@none` is not matched",
+      "every value of `(int32, bool)`: `(_, false)` is not matched",
+      "every value of `shape`: `@circle(0)` is not matched",
+      "every value of `(option[T], int32)`: `(@none, _)` is not matched",
+      "every value of `result[int32, str]`: `@err(_)` is not matched",
+      "every value of `point`: `{ y: @none, .. }` is not matched",
+      "every value of `option[int32]`: `@some(_)` is not matched",
+      "a `list[int32]` can have any length",
+      "the pattern lists 2 elements, and the array has 3",
+      "this pattern does not match every value of `str`\n",
+      "a parameter's pattern must match every argument",
+      "a `for` head must match every element",
+      "a `let` without `else` must match every value",
+      "take its value apart in the body with `match` or `if let`.",
+      "take it apart in the loop's body with `if let` or `match`.",
+      "take it apart after the `=>` with `match`.",
+      "Add an `else:` block that leaves",
+      "type mismatch: expected `str`, found `int32`",
+      "this loop binds 2 names, but `int32` is not a tuple",
+      at("12:13"), at("15:13"), at("18:12"), at("21:12"), at("24:17"),
+      at("27:20"), at("33:19"), at("37:20"), at("43:14"), at("44:43"),
+      at("48:9"),  at("50:9"),  at("52:18"), at("57:9"),  at("58:9"),
+      at("59:9"),  at("60:9"),  at("61:9"),  at("62:9"),  at("63:9"),
+      at("64:9"),  at("70:9"),  at("71:9"),  at("73:9"),
+  };
+  for (const auto &needle : expected) {
+    expect_diagnostic(analyzed, needle,
+                      "expected the refutable pattern to be reported");
+  }
+  if (analyzed.error_count != 24) {
+    std::cerr << analyzed.diagnostics << '\n';
+    fail(std::format("expected exactly one error per pattern (24), got {}",
+                     analyzed.error_count));
+  }
+}
+
+auto test_accepts_irrefutable_patterns() -> void {
+  expect_clean(analyze_test_data_file("accept_irrefutable_patterns.cn"),
+               "expected patterns that match every value, and refutable ones "
+               "with a branch to take, to check cleanly");
+}
+
 // `&p` matches only a reference, needs a type to match against, and gives
 // `p`'s names no way to change what the reference points at (todo 119).
 auto test_reports_reference_pattern_problems() -> void {
@@ -7075,6 +7127,8 @@ auto main() -> int {
       {"test_reports_non_exhaustive_match", test_reports_non_exhaustive_match},
       {"test_reports_nested_match_not_covered", test_reports_nested_match_not_covered},
       {"test_reports_reference_pattern_problems", test_reports_reference_pattern_problems},
+      {"test_reports_refutable_patterns", test_reports_refutable_patterns},
+      {"test_accepts_irrefutable_patterns", test_accepts_irrefutable_patterns},
       {"test_reports_untyped_pattern_parameters", test_reports_untyped_pattern_parameters},
       {"test_accepts_nested_match_covered", test_accepts_nested_match_covered},
       {"test_reports_block_bound_at_call", test_reports_block_bound_at_call},

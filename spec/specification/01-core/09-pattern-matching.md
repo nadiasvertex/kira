@@ -90,6 +90,20 @@ match maybe_ref:            # an option[&int32]
 
 `match`, `if let`, `while let` and `let` read through every reference of their subject before matching, so a `&` at the head of the pattern may be left out there. With a subject that is a reference to a reference, `&q` cannot name the inner reference; bind it first with `let q = *r`.
 
+## Patterns that must match
+
+A parameter of a function, method or lambda, a `for` head (in a loop or a comprehension) and a `let` without `else` have no branch to take when a pattern fails. A pattern there must be irrefutable: it must match every value of its type. One that does not is a compile error, and the error names a value it misses where it can.
+
+```cinder
+def value(@some(x): option[int32]) -> int32:
+    return x
+# error: this pattern does not match every value of `option[int32]`: `@none` is not matched
+```
+
+The rule is the one a `match` uses, applied to a single pattern (see [Exhaustiveness](#exhaustiveness)). Names, `_`, and tuple, struct and fixed-length array patterns made of irrefutable parts qualify. So does the variant of a sum that has only one, and a `|` whose alternatives together cover the type. A literal, a range, a variant of a larger sum and an array pattern on a list or slice do not.
+
+To handle a value that may not match, give it a plain name and use `match` or `if let`, or write `let ... else:`.
+
 ## `if let` and `while let`
 
 `if let` matches a single pattern and binds on success, running its block only when the match holds:

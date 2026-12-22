@@ -809,13 +809,14 @@ range_pattern
 
 (* A pattern is irrefutable when it is guaranteed to match any value of its
    subject's type: "_", a plain or "mut" binding, a tuple/struct/array
-   pattern whose own subpatterns are all irrefutable, or an or-pattern
-   whose alternatives all are. A literal, a variant constructor ("@..."),
-   a range pattern, or an or-pattern with a refutable alternative is
-   refutable. `let`/`var`, function parameters, and for-loop heads
-   (for_vars) all require an irrefutable pattern; `match` arms, `if let`,
-   and `while let` are the only positions where a refutable pattern is
-   meaningful. *)
+   pattern whose own subpatterns are all irrefutable, the variant ("@...")
+   of a sum with only one variant when its own subpatterns are, or an
+   or-pattern whose alternatives together match every value. A literal, a
+   range pattern, a variant of a larger sum, or an array pattern on a list
+   or slice is refutable. A `let` without `else`, function and lambda
+   parameters, and for-loop heads (for_vars) all require an irrefutable
+   pattern; `match` arms, `if let`, `while let`, and `let ... else` are the
+   only positions where a refutable pattern is meaningful. *)
 
 
 (* ----------------------------------------------------------------- *)

@@ -746,8 +746,9 @@ auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
           type = k_error_type;
         }
       }
-      check_owning_pattern(ast::cast<const ast::pattern>(*param.pattern), type,
-                           type, binding_origin::parameter);
+      check_irrefutable_pattern(ast::cast<const ast::pattern>(*param.pattern),
+                                type, type, binding_origin::parameter,
+                                irrefutable_position::parameter);
     }
   }
 
@@ -1233,7 +1234,8 @@ auto checker::infer_for_expr(const ast::for_expr &expr) -> type_id {
     for (const auto &pattern : clause.patterns) {
       patterns.push_back(ast::as<const ast::pattern>(pattern.get()));
     }
-    check_loop_head_patterns(patterns, element);
+    check_loop_head_patterns(patterns, element,
+                             irrefutable_position::comprehension_head);
   }
   if (expr.guard != nullptr) {
     require_bool(*expr.guard, "a `for` guard");

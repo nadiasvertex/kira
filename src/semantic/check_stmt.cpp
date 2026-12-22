@@ -510,9 +510,16 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
       } else {
         // The bindings own what they bind unless the value is reached
         // through a reference (`let (a, b) = &mut pair`).
-        check_owning_pattern(*stmt.pattern, binding_type,
-                             strip_refs(binding_type),
-                             binding_origin::let_binding);
+        if (stmt.else_body.empty()) {
+          check_irrefutable_pattern(*stmt.pattern, binding_type,
+                                    strip_refs(binding_type),
+                                    binding_origin::let_binding,
+                                    irrefutable_position::let_binding);
+        } else {
+          check_owning_pattern(*stmt.pattern, binding_type,
+                               strip_refs(binding_type),
+                               binding_origin::let_binding);
+        }
       }
     }
     return unit;
@@ -770,7 +777,8 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
       for (const auto &pattern : stmt.patterns) {
         patterns.push_back(pattern.get());
       }
-      check_loop_head_patterns(patterns, element);
+      check_loop_head_patterns(patterns, element,
+                               irrefutable_position::loop_head);
     }
     if (stmt.guard != nullptr) {
       require_bool(*stmt.guard, "a `for` guard");

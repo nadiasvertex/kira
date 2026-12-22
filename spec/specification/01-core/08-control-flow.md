@@ -83,14 +83,14 @@ for (x, y) in points:
     println("{x}, {y}")
 ```
 
-This pattern must be **irrefutable** — guaranteed to match every element the iterable produces (see the note on irrefutability in `spec/cinder-grammar.ebnf`). `for` has no "skip elements that don't match" mode the way `while let` does for a single scrutinee; a `for` head is a destructuring bind repeated per element, not a per-element test. To drop non-matching elements, filter with a guard instead:
+This pattern must be **irrefutable** — guaranteed to match every element the iterable produces (see [Patterns that must match](09-pattern-matching.md#patterns-that-must-match)). `for` has no "skip elements that don't match" mode the way `while let` does for a single scrutinee; a `for` head is a destructuring bind repeated per element, not a per-element test. To drop non-matching elements, filter with a guard instead:
 
 ```cinder
 for x in xs if keep(x):
     ...
 ```
 
-or, when the source is naturally an iterator that eventually stops matching, drive it with `while let` against `.next()` directly rather than a `for` loop.
+Or name the whole element and take it apart in the body with `if let` or `match`, or, when the source is naturally an iterator that eventually stops matching, drive it with `while let` against `.next()` directly rather than a `for` loop.
 
 ### `for` as an expression (comprehension)
 
@@ -141,7 +141,7 @@ process_next_step()
 ## Implementation status
 
 - `if`, `while` (including `while let`), both forms of `for`, and `break`/`continue` are implemented end-to-end.
-- The irrefutability rule for a `for` head (and for `let`/`var`) is not yet enforced: the checker records a for-loop pattern's bindings without checking that it can't fail, and lowering (`hir/lower.cpp`) assumes it never does — passing a refutable pattern (e.g. `for @some(x) in xs:`) currently compiles instead of being rejected, and its runtime behavior on a non-matching element is unspecified. Treat this as a checker gap against the rule stated above, not a supported way to filter a loop.
+- A `for` head that can fail to match an element, such as `for @some(x) in xs:`, is an error in both forms of `for`. A head written with `|` alternatives that together cover the element type passes the check but does not build yet.
 - `scope` is implemented end-to-end on both backends (`src/testdata/std_test/scope_block.cn`). It is a statement with no value, so a `scope` block cannot be used as an expression. Its bindings end at the `DEDENT` and drop in reverse order there, including on an early `return`.
 
 ## See also

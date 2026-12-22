@@ -2608,6 +2608,17 @@ private:
     return std::nullopt;
   }
 
+  /// Whether `t` tests a fixed array of type `id` that is too long to split
+  /// into its parts, and every part matches anything.
+  [[nodiscard]] auto covers_long_array(type_id id, const pattern_test &t) const -> bool {
+    const auto &e = entry(id);
+    return e.kind == type_kind::array_kind && e.array_size &&
+           *e.array_size > k_max_covered_array && t.parts.size() == *e.array_size &&
+           std::ranges::all_of(t.parts, [](const pattern_test &part) {
+             return part.kind == pattern_test::form::any;
+           });
+  }
+
   /// The rows that match constructor `c` of the first column, each with
   /// that column replaced by the tests of `c`'s `arity` parts.
   [[nodiscard]] static auto specialize(const std::vector<coverage_row> &rows,
@@ -2707,7 +2718,7 @@ private:
   /// per column, or none when the rows cover every value (Maranget's
   /// usefulness of the all-wildcard row). Each call spends one unit of
   /// `coverage_budget_`; once it is spent the rows count as covering.
-  [[nodiscard]] auto uncovered(const std::vector<coverage_row> &rows,
+  [[nodiscard]] auto uncovered(std::vector<coverage_row> rows,
                                const std::vector<type_id> &columns)
       -> std::optional<std::vector<std::string>> {
     if (coverage_budget_ == 0) {
@@ -2720,6 +2731,11 @@ private:
     const auto first = columns.front();
     const auto rest = std::vector<type_id>(columns.begin() + 1, columns.end());
     const auto split = split_of(first);
+    for (auto &row : rows) {
+      if (row.front() != nullptr && covers_long_array(first, *row.front())) {
+        row.front() = nullptr;
+      }
+    }
     auto used = std::vector<bool>(split.parts.size(), false);
     for (const auto &row : rows) {
       if (row.front() != nullptr) {
@@ -2775,7 +2791,7 @@ private:
       }
     }
     coverage_budget_ = k_coverage_budget;
-    const auto missing = uncovered(rows, {m.subject.type()});
+    const auto missing = uncovered(std::move(rows), {m.subject.type()});
     if (missing && !missing->empty()) {
       report("M1", m.span,
              std::format("a match on `{}` does not cover `{}`", show(m.subject.type()),

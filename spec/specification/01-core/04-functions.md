@@ -36,7 +36,7 @@ Two rules bound inference:
 1. **`pub` functions must annotate every parameter and the return type.** Diagnosed at the declaration (`public function \`{name}\` must annotate its parameters ...`, `src/semantic/check.cpp`). An exported function's signature is a contract for external callers, so it is written down rather than inferred.
 2. **Inference never crosses a call.** A function's types are determined by its own body alone. When the body underdetermines a type, the compiler reports it and asks for an annotation rather than inferring from callers.
 
-Only a parameter that is a plain name can leave its type out. A parameter written as a pattern (`(a, b)`, `{x, y}`, `[a, b]`, `&v`, `_`) needs a type, as in `(a, b): (int32, int32)`, since the compiler does not infer a type from the shape of a pattern. A missing one is reported at the pattern. A lambda's parameter may be a pattern without a type where the lambda's use supplies the type (see [Lambdas](05-lambdas.md)).
+Only a parameter that is a plain name can leave its type out. A parameter written as a pattern (`(a, b)`, `{x, y}`, `[a, b]`, `&v`, `_`) needs a type, as in `(a, b): (int32, int32)`, since the compiler does not infer a type from the shape of a pattern. A missing one is reported at the pattern. The pattern must also match every value of that type (see [Patterns that must match](09-pattern-matching.md#patterns-that-must-match)). A lambda's parameter may be a pattern without a type where the lambda's use supplies the type (see [Lambdas](05-lambdas.md)).
 
 ### Bounds of implicit generics
 

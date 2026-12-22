@@ -25,15 +25,15 @@ namespace cinder::semantic::detail {
 /// that is not a tuple, or into the wrong number of pieces, is a mistake
 /// worth naming rather than papering over.
 auto checker::check_loop_head_patterns(
-    const std::vector<const ast::pattern *> &patterns, type_id raw_element)
-    -> void {
+    const std::vector<const ast::pattern *> &patterns, type_id raw_element,
+    irrefutable_position position) -> void {
   if (patterns.empty()) {
     return;
   }
   if (patterns.size() == 1) {
     if (patterns.front() != nullptr) {
-      check_owning_pattern(*patterns.front(), raw_element, raw_element,
-                           binding_origin::pattern_binding);
+      check_irrefutable_pattern(*patterns.front(), raw_element, raw_element,
+                                binding_origin::pattern_binding, position);
     }
     return;
   }
@@ -81,8 +81,8 @@ auto checker::check_loop_head_patterns(
     const auto component = is_tuple && i < element_entry.args.size()
                                ? element_entry.args[i]
                                : k_unknown_type;
-    check_owning_pattern(*patterns[i], component, component,
-                         binding_origin::pattern_binding);
+    check_irrefutable_pattern(*patterns[i], component, component,
+                              binding_origin::pattern_binding, position);
   }
 }
 
@@ -360,7 +360,7 @@ auto checker::check_pattern_node(const ast::pattern &pattern,
   }
   case ast::node_kind::literal_pattern: {
     const auto &literal = ast::cast<const ast::literal_pattern>(pattern);
-    auto lit = ast::literal_expr{};
+    auto &lit = pattern_literals_.emplace_back();
     lit.lit_kind = literal.lit_kind;
     lit.value = literal.value;
     lit.span = literal.span;
@@ -670,6 +670,18 @@ auto classify_head(const coverage_split &split,
   case coverage_form::trusted:
     return {};
   case coverage_form::open:
+    if (split.long_array.has_value() &&
+        head->kind == ast::node_kind::array_pattern) {
+      const auto &elements = ast::cast<const ast::array_pattern>(*head).elements;
+      if (elements.size() != *split.long_array) {
+        return {.kind = k::never};
+      }
+      if (std::ranges::all_of(elements, [](const auto &element) -> bool {
+            return coverage_head(element.get()) == nullptr;
+          })) {
+        return {};
+      }
+    }
     return {.kind = k::test};
   case coverage_form::sum:
     return head->kind == ast::node_kind::constructor_pattern
@@ -783,6 +795,38 @@ auto default_rows(const std::vector<coverage_row> &rows,
   return out;
 }
 
+/// The smallest integer that no row's first column lists, or none when a row
+/// tests something other than an integer literal there.
+auto unlisted_integer(const std::vector<coverage_row> &rows)
+    -> std::optional<std::string> {
+  auto listed = std::vector<std::string>{};
+  for (const auto &row : rows) {
+    const auto *head = row.front();
+    if (head == nullptr) {
+      continue;
+    }
+    if (head->kind != ast::node_kind::literal_pattern) {
+      return std::nullopt;
+    }
+    const auto &literal = ast::cast<const ast::literal_pattern>(*head);
+    if (literal.lit_kind != token_kind::int_lit ||
+        !std::ranges::all_of(literal.value, [](char c) -> bool {
+          return c >= '0' && c <= '9';
+        })) {
+      return std::nullopt;
+    }
+    listed.push_back(literal.value);
+  }
+  // Every integer type holds these.
+  for (int value = 0; value <= 127; ++value) {
+    auto spelled = std::to_string(value);
+    if (!std::ranges::contains(listed, spelled)) {
+      return spelled;
+    }
+  }
+  return std::nullopt;
+}
+
 auto join_spellings(std::span<const std::string> parts) -> std::string {
   auto out = std::string{};
   for (const auto &part : parts) {
@@ -880,6 +924,7 @@ auto checker::coverage_split_of(type_id id) -> coverage_split {
           static_cast<std::size_t>(*entry.array_size), entry.result)};
     } else {
       split.kind = coverage_form::open;
+      split.long_array = entry.array_size;
     }
     return split;
   case type_kind::fn_kind:
@@ -896,13 +941,13 @@ auto checker::coverage_split_of(type_id id) -> coverage_split {
 /// other column keeps only the rows that match anything there.
 auto checker::uncovered_values(const std::vector<coverage_row> &rows,
                                const std::vector<type_id> &columns,
-                               std::size_t &budget)
+                               coverage_search &search)
     -> std::optional<std::vector<std::string>> {
   using k = coverage_head_kind::form;
-  if (budget == 0) {
+  if (search.budget == 0) {
     return std::nullopt;
   }
-  --budget;
+  --search.budget;
   if (columns.empty()) {
     return rows.empty() ? std::optional(std::vector<std::string>{})
                         : std::nullopt;
@@ -932,7 +977,7 @@ auto checker::uncovered_values(const std::vector<coverage_row> &rows,
       sub_columns.insert(sub_columns.end(), rest.begin(), rest.end());
       auto found = uncovered_values(
           specialize_rows(expanded, split, c, parts.size()), sub_columns,
-          budget);
+          search);
       if (found) {
         const auto arity = static_cast<std::ptrdiff_t>(parts.size());
         auto head = std::string{};
@@ -976,7 +1021,7 @@ auto checker::uncovered_values(const std::vector<coverage_row> &rows,
     }
     return std::nullopt;
   }
-  auto found = uncovered_values(default_rows(expanded, split), rest, budget);
+  auto found = uncovered_values(default_rows(expanded, split), rest, search);
   if (!found) {
     return std::nullopt;
   }
@@ -993,6 +1038,13 @@ auto checker::uncovered_values(const std::vector<coverage_row> &rows,
                : std::format("@{}({})", split.names[c],
                              join_spellings(
                                  std::vector<std::string>(arity, "_")));
+  } else if (split.kind == coverage_form::open && search.names_integers &&
+             std::ranges::any_of(expanded, [](const coverage_row &row) -> bool {
+               return row.front() != nullptr;
+             })) {
+    const auto named = unlisted_integer(expanded);
+    search.vague = search.vague || !named.has_value();
+    head = named.value_or(head);
   }
   found->insert(found->begin(), std::move(head));
   return found;
@@ -1062,9 +1114,8 @@ auto checker::check_match_exhaustiveness(
     }
   }
 
-  constexpr std::size_t k_coverage_budget = 100000;
-  auto budget = k_coverage_budget;
-  const auto found = uncovered_values(rows, {subject}, budget);
+  auto search = coverage_search{};
+  const auto found = uncovered_values(rows, {subject}, search);
   if (!found || found->empty()) {
     return;
   }
@@ -1090,6 +1141,81 @@ auto checker::check_match_exhaustiveness(
   }
   diag.with_help(std::format(
       "Add an arm for `{}`, or a final `_ => ...` arm.", witness));
+  emit_diag(diag);
+  mark_error();
+}
+
+auto checker::check_irrefutable_pattern(const ast::pattern &pattern,
+                                        type_id raw_subject, type_id subject,
+                                        binding_origin origin,
+                                        irrefutable_position position)
+    -> void {
+  const auto errors_before = errors_emitted_;
+  check_owning_pattern(pattern, raw_subject, subject, origin);
+  // A pattern of the wrong shape or type has had its error.
+  if (errors_emitted_ != errors_before) {
+    return;
+  }
+  auto search = coverage_search{.names_integers = true};
+  const auto found =
+      uncovered_values({coverage_row{&pattern}}, {subject}, search);
+  if (!found || found->empty()) {
+    return;
+  }
+  const auto &witness = found->front();
+  const auto split = coverage_split_of(subject);
+  const auto shown = session_.types_.display(split.type);
+  auto label = std::string_view{};
+  auto help = std::string_view{};
+  switch (position) {
+  case irrefutable_position::parameter:
+    label = "a parameter's pattern must match every argument";
+    help = "Give the parameter a plain name, and take its value apart in the "
+           "body with `match` or `if let`.";
+    break;
+  case irrefutable_position::let_binding:
+    label = "a `let` without `else` must match every value";
+    help = "Add an `else:` block that leaves, as in `let ... = ... else:`, or "
+           "use `if let` or `match`.";
+    break;
+  case irrefutable_position::loop_head:
+    label = "a `for` head must match every element";
+    help = "Give the element a plain name, and take it apart in the loop's "
+           "body with `if let` or `match`.";
+    break;
+  case irrefutable_position::comprehension_head:
+    label = "a `for` head must match every element";
+    help = "Give the element a plain name, and take it apart after the `=>` "
+           "with `match`.";
+    break;
+  }
+  auto diag = diagnostic(
+      diagnostic_level::error,
+      search.vague || witness == "_"
+          ? std::format("this pattern does not match every value of `{}`",
+                        shown)
+          : std::format("this pattern does not match every value of `{}`: "
+                        "`{}` is not matched",
+                        shown, witness),
+      file_.file_id_);
+  diag.with_label(pattern.span, std::string(label));
+  if (const auto *head = coverage_head(&pattern);
+      head != nullptr && head->kind == ast::node_kind::array_pattern) {
+    const auto listed =
+        ast::cast<const ast::array_pattern>(*head).elements.size();
+    const auto &entry = session_.types_.entry(split.type);
+    if (entry.kind != type_kind::array_kind) {
+      diag.with_note(std::format("the pattern matches only a length of {}, and "
+                                 "a `{}` can have any length",
+                                 listed, shown));
+    } else if (entry.array_size.has_value() && *entry.array_size != listed) {
+      diag.with_note(std::format("the pattern lists {} element{}, and the "
+                                 "array has {}",
+                                 listed, listed == 1 ? "" : "s",
+                                 *entry.array_size));
+    }
+  }
+  diag.with_help(std::string(help));
   emit_diag(diag);
   mark_error();
 }
