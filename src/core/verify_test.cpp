@@ -1299,6 +1299,13 @@ auto test_a2_moves() -> void {
                             BINDS(bnd(bound, w.i32, STEPS(element_step(w.i32, idx())),
                                       pattern_binding::mode::copy))))),
         "E8", "a `copy` binding through an array element");
+    // Below a `&` pattern the name copies the part.
+    auto below = bnd(bound, w.i32, STEPS(element_step(w.i32, idx())),
+                     pattern_binding::mode::copy);
+    below.below_ref = true;
+    ok(run_std(w, S(match1(w, loc(w, sym::arr), t_any(w.arr),
+                           BINDS(std::move(below))))),
+       "a `copy` binding below a `&` pattern");
   }
 
   // A `move` pattern binding.

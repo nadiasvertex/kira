@@ -1221,6 +1221,24 @@ auto test_overlapping_owned_binding_is_rejected() -> void {
              analyzed.diagnostics);
 }
 
+// The names below a `&` pattern do not own what the reference points at, so
+// they cannot be moved or changed; an owned part beside one moves as usual.
+auto test_reference_pattern_names_only_read() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_reference_pattern_move_or_change.cn");
+  expect_diagnostic(analyzed, "cannot move out of `xs`",
+                    "expected a move of a name below `&` to be rejected");
+  expect_diagnostic(analyzed,
+                    "this value is behind a reference, which does not own it",
+                    "expected the label not to name a compiler-made local");
+  expect_diagnostic(analyzed,
+                    "cannot call `push` on `ys` — it is bound by a `&` pattern",
+                    "expected a change to a name below `&` to be rejected");
+  expect(analyzed.error_count == 2,
+         std::string("expected only the move and the change to be rejected:\n") +
+             analyzed.diagnostics);
+}
+
 auto test_reuse_after_move_capture_is_rejected() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_reuse_after_move_capture.cn");
@@ -1857,6 +1875,7 @@ auto main() -> int {
     test_spliced_impl_moving_out_of_self_is_rejected();
     test_callback_capture_names_the_closure();
     test_overlapping_owned_binding_is_rejected();
+    test_reference_pattern_names_only_read();
     test_reuse_after_move_capture_is_rejected();
     test_reuse_after_plain_value_capture_is_accepted();
     test_reuse_after_for_x_in_ref_is_accepted();

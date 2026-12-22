@@ -1,0 +1,131 @@
+module codegen_stress.reference_patterns
+
+# expect: 1222222
+
+# `&p` matches a reference and matches `p` against what it points at
+# (chapter 9). A `copy` part is copied; any other part is read in place, so
+# its owner still drops it.
+
+type rec = { name: string, n: int32 }
+type held = @here(&int32) | @own(int32)
+
+def total(&xs: &list[int32]) -> int32:
+    return xs.len() as int32
+
+def swap_digits(&(a, b): &(int32, int32)) -> int32:
+    return b * 10 + a
+
+def named(&{name, n}: &rec) -> int32:
+    return name.len() as int32 * 10 + n
+
+def first[T](&xs: &list[T]) -> int32:
+    return xs.len() as int32
+
+def twice(&&(a, b): & &(int32, int32)) -> int32:
+    return a + b
+
+# The parameter's own copy changes; the caller's value does not.
+def bumped(&mut v: &mut int32) -> int32:
+    v += 1
+    return v
+
+def parameters() -> int32:
+    let xs: list[int32] = [7, 8]
+    let p: (int32, int32) = (4, 3)
+    let r = rec { name: "ab{1}", n: 5 }
+    let q = &p
+    var k: int32 = 20
+    if total(&xs) != 2 or swap_digits(&p) != 34 or named(&r) != 35:
+        return 0
+    if first(&xs) != 2 or twice(&q) != 7 or bumped(&mut k) != 21:
+        return 0
+    return if k == 20 and xs[1] == 8 and r.name.len() == 3: 2 else: 0
+
+def arms(r: &int32) -> int32:
+    return match r:
+        &1 | &2 => 10
+        &v if v > 100 => 20
+        &v => v
+
+def inside(o: option[&int32]) -> int32:
+    return match o:
+        @some(&(3 | 4)) => 40
+        @some(&v) => v
+        @none => 0
+
+def either(h: &held) -> int32:
+    return match h:
+        @here(&v) | @own(v) => v
+
+def matches() -> int32:
+    let one: int32 = 1
+    let big: int32 = 200
+    let six: int32 = 6
+    let four: int32 = 4
+    let words: list[int32] = [1, 2, 3]
+    let o: option[&list[int32]] = @some(&words)
+    let len = match o:
+        @some(&ws) => ws.len() as int32
+        @none => 0
+    if arms(&one) != 10 or arms(&big) != 20 or arms(&six) != 6:
+        return 0
+    if inside(@some(&four)) != 40 or inside(@some(&six)) != 6:
+        return 0
+    if either(&@here(&six)) != 6 or either(&@own(9)) != 9:
+        return 0
+    return if len == 3: 2 else: 0
+
+# A `copy` name is a copy: a later write to the value is not seen.
+def copied() -> int32:
+    var x: int32 = 4
+    let r = &mut x
+    let before = match r:
+        &v => :
+            *r = 9
+            v
+    var y: int32 = 5
+    let &w = &y
+    y = 8
+    return if before == 4 and x == 9 and w == 5 and y == 8: 2 else: 0
+
+def lets() -> int32:
+    let x: int32 = 7
+    let words: list[int32] = [1, 2, 3]
+    # The list beside the reference is owned and moves out as usual.
+    let (&v, owned) = (&x, [5, 6])
+    let &ws = &words
+    let maybe: option[int32] = @some(6)
+    let &@some(inner) = &maybe else:
+        return 0
+    if let &@some(again) = &maybe:
+        if v + inner + again != 19:
+            return 0
+    return if owned.len() == 2 and ws.len() == 3: 2 else: 0
+
+def loops() -> int32:
+    let a: int32 = 7
+    let b: int32 = 5
+    var t: int32 = 0
+    for &v in [&a, &b]:
+        t += v
+    for i, &v in [(1, &a), (2, &b)]:
+        t += v * i
+    let lists: list[list[int32]] = [[1], [2, 3]]
+    for &xs in &lists:
+        t += xs.len() as int32
+    let doubled = for &v in [&a, &b] => v * 2
+    return if t == 32 and doubled[0] + doubled[1] == 24: 2 else: 0
+
+def lambdas() -> int32:
+    let words: list[int32] = [1, 2, 3]
+    let x: int32 = 7
+    let len = (&ws: &list[int32]) => ws.len() as int32
+    let add = (&v: &int32) => v + 1
+    let found = words.iter().values().find((&w) => w % 2 == 0)
+    let even = match found:
+        @some(w) => w
+        @none => 0
+    return if len(&words) == 3 and add(&x) == 8 and even == 2: 2 else: 0
+
+def main() -> int32:
+    return 1000000 + parameters() * 100000 + matches() * 10000 + copied() * 1000 + lets() * 100 + loops() * 10 + lambdas()

@@ -1,0 +1,46 @@
+module codegen_stress.name_or_parts_through_reference
+
+# expect: 222222
+
+# Patterns without a `&` that reach their value through a reference: a
+# destructuring parameter, a name for a whole matched value that needs a
+# drop, an `as` name, and `let ... else`. Each reads the value in place.
+
+type rec = { name: string, n: int32 }
+
+def parts({name, n}: &rec) -> int32:
+    return name.len() as int32 + n
+
+def whole(xs: &list[int32]) -> int32:
+    return match xs:
+        ys => ys.len() as int32
+
+def struct_arms(r: &rec) -> int32:
+    return match r:
+        {name, n: 2 | 3} => name.len() as int32
+        {name, n} => n * 100 + name.len() as int32
+
+def or_return(o: &option[list[int32]]) -> int32:
+    let @some(xs) = o else:
+        return -1
+    return xs.len() as int32
+
+def main() -> int32:
+    let r = rec { name: "ab{1}", n: 2 }
+    let other = rec { name: "x{1}", n: 1 }
+    let xs: list[int32] = [4, 5]
+    let full: option[list[int32]] = @some([4, 5])
+    let empty: option[list[int32]] = @none
+    let a = if parts(&r) == 5 and parts(&other) == 3: 2 else: 0
+    let b = if whole(&xs) == 2: 2 else: 0
+    let c = if struct_arms(&r) == 3 and struct_arms(&other) == 102: 2 else: 0
+    let d = if or_return(&full) == 2 and or_return(&empty) == -1: 2 else: 0
+    let pair: (list[int32], int32) = ([5], 2)
+    let (first, n) as both = &pair
+    let e = if first[0] + n + both.1 == 9: 2 else: 0
+    let held: (int32, int32) = (5, 1)
+    let o: option[&(int32, int32)] = @some(&held)
+    let f = match o:
+        @some((_, 1 | 2) as p) => if p.0 == 5: 2 else: 0
+        _ => 0
+    return a * 100000 + b * 10000 + c * 1000 + d * 100 + e * 10 + f

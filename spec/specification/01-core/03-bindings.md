@@ -30,7 +30,7 @@ ys.push(4)          # fine
 
 ## Pattern bindings
 
-A name bound by a `match` arm, `if let`, `while let`, or `for` pattern cannot change, the same as a `let`: it cannot be reassigned, written in place, borrowed with `&mut`, or have a `mut self` method called on it. Writing `mut` before the name (`@some(mut xs)`, `for mut xs in v`) makes it changeable. A binding reached through a reference names part of what the reference points at, so through a `&mut` subject (`match o` with `o: &mut option[list[int64]]`) it can be written, and through a `&` it cannot.
+A name bound by a `match` arm, `if let`, `while let`, or `for` pattern cannot change, the same as a `let`: it cannot be reassigned, written in place, borrowed with `&mut`, or have a `mut self` method called on it. Writing `mut` before the name (`@some(mut xs)`, `for mut xs in v`) makes it changeable. A binding reached through a reference names part of what the reference points at, so through a `&mut` subject (`match o` with `o: &mut option[list[int64]]`) it can be written, and through a `&` it cannot. A name below a `&` pattern is the exception: it copies a `copy` part and only reads any other (see [Reference patterns](09-pattern-matching.md#reference-patterns)).
 
 ```cinder
 for xs in lists:

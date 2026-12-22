@@ -414,6 +414,7 @@ auto clone_node(const hir_node &node, symbol_renamer &rename) -> ptr<hir_node> {
     auto cloned = hir::make<hir_let>(span, rename(n.symbol), n.name,
                                      std::move(initializer), n.is_mut);
     cloned->declared_type = n.declared_type;
+    cloned->how = n.how;
     return cloned;
   }
   case hir_node_kind::hir_let_else: {

@@ -138,15 +138,26 @@ auto checker::check_owning_pattern(const ast::pattern &pattern,
   function_.pattern_through_shared_ =
       !function_.owning_pattern_origin_.has_value() &&
       reaches_through_shared(pattern, raw_subject);
+  const auto saved_head = function_.pattern_head_;
+  if (raw_subject != subject) {
+    function_.pattern_head_ = {.raw = raw_subject, .below_ref = false};
+  } else {
+    function_.pattern_head_.reset();
+  }
   check_pattern(pattern, subject);
+  function_.pattern_head_ = saved_head;
   function_.owning_pattern_origin_ = saved;
   function_.pattern_through_shared_ = saved_shared;
 }
 
-auto checker::pattern_binding_origin(bool is_mut, const void *key)
+auto checker::pattern_binding_origin(bool is_mut, const void *key, type_id type)
     -> binding_origin {
   if (is_mut) {
     return binding_origin::mut_binding;
+  }
+  if (function_.below_ref_pattern_) {
+    return value_is_copy(type) ? binding_origin::pattern_binding
+                               : binding_origin::ref_pattern;
   }
   if (!function_.owning_pattern_origin_.has_value()) {
     return function_.pattern_through_shared_ ? binding_origin::pattern_alias
@@ -161,11 +172,91 @@ auto checker::pattern_binding_origin(bool is_mut, const void *key)
   return origin;
 }
 
+/// Checks a `&p` pattern: the value must be a reference, and `p` is matched
+/// against what it points at. A `match`, `if let`, `while let` or `let`
+/// reads through every reference of its subject before the pattern's head is
+/// tested, so a `&` at the head names one of the references already read.
+auto checker::check_ref_pattern(const ast::ref_pattern &pattern,
+                                type_id raw_subject) -> void {
+  const auto head = std::exchange(function_.pattern_head_, std::nullopt);
+  const auto matched =
+      demand_shape(head.has_value() ? head->raw : raw_subject);
+  const auto entry = session_.types_.entry(matched);
+  record_expr_type(pattern, matched);
+  if (pattern.inner == nullptr) {
+    return;
+  }
+  if (entry.kind != type_kind::ref_kind) {
+    if (!session_.types_.is_unknown(matched)) {
+      const auto shown = session_.types_.display(matched);
+      error_with_help(
+          pattern.span,
+          std::format("a `&` pattern matches a reference, but this value is "
+                      "a `{}`",
+                      shown),
+          std::format("`{}` is not a reference", shown),
+          "Remove the `&`: the pattern after it matches the value itself.");
+    }
+    check_pattern(*pattern.inner, matched);
+    return;
+  }
+  const auto referent = entry.result;
+  const auto saved_below = std::exchange(function_.below_ref_pattern_, true);
+  if (!head.has_value()) {
+    check_pattern(*pattern.inner, referent);
+    function_.below_ref_pattern_ = saved_below;
+    return;
+  }
+  function_.pattern_head_ = {.raw = referent, .below_ref = true};
+  check_pattern(*pattern.inner, strip_refs(referent));
+  function_.pattern_head_.reset();
+  function_.below_ref_pattern_ = saved_below;
+}
+
+auto checker::report_untyped_ref_parameter(const ast::pattern &pattern)
+    -> void {
+  error_with_help(pattern.span,
+                  "a parameter written as a `&` pattern needs a type",
+                  "nothing says what this reference points at",
+                  "Write the reference type after the pattern, as in "
+                  "`&v: &int32`.");
+}
+
 auto checker::check_pattern_node(const ast::pattern &pattern,
                                  type_id raw_subject) -> void {
   if (pattern.has_error) {
     return;
   }
+  if (pattern.kind == ast::node_kind::ref_pattern) {
+    check_ref_pattern(ast::cast<const ast::ref_pattern>(pattern), raw_subject);
+    return;
+  }
+  // Only a group's or `|`'s own parts are still the pattern's head.
+  const auto head = std::exchange(function_.pattern_head_, std::nullopt);
+  const auto check_whole = [&](const ast::pattern &part, type_id type) {
+    function_.pattern_head_ = head;
+    check_pattern(part, type);
+    function_.pattern_head_.reset();
+  };
+  // `&q` against a `& &T` subject: the subject has been read through both
+  // references, so there is no `&T` left for a name to bind.
+  const auto refuse_read_reference = [&](source_span span) -> bool {
+    if (!head.has_value() || !head->below_ref) {
+      return false;
+    }
+    const auto left = demand_shape(head->raw);
+    if (session_.types_.entry(left).kind != type_kind::ref_kind) {
+      return false;
+    }
+    error_with_help(
+        span,
+        std::format("this name cannot bind the `{}` behind the `&`",
+                    session_.types_.display(left)),
+        "the subject is read through all of its references before it is "
+        "matched",
+        "Read one reference first, as in `let q = *r`, and use `q`.");
+    return true;
+  };
   // A structural pattern has to know the shape it destructures, so it is a
   // point of demand; a binding or wildcard names the value whatever it is
   // and leaves the type open for a later use to say.
@@ -197,8 +288,25 @@ auto checker::check_pattern_node(const ast::pattern &pattern,
     // had nothing to dereference and reached lowering with no concrete
     // type at all. That is the shape every `iter_mut` yields.
     record_expr_type(pattern, subject);
+    if (refuse_read_reference(pattern.span)) {
+      bind_value(binding.name, k_error_type, binding_origin::pattern_alias,
+                 binding.span);
+      return;
+    }
+    if (binding.is_mut && function_.below_ref_pattern_ &&
+        !session_.types_.is_unknown(subject) && !value_is_copy(subject)) {
+      error_with_help(
+          pattern.span,
+          std::format("`mut {}` cannot name a `{}` behind a reference",
+                      binding.name, session_.types_.display(subject)),
+          "only a `copy` value is copied out of a reference, and this type "
+          "is not `copy`",
+          "Remove the `mut` to read the value. To change it, bind the "
+          "reference itself, without the `&`.");
+    }
     bind_value(binding.name, subject,
-               pattern_binding_origin(binding.is_mut, &pattern), binding.span);
+               pattern_binding_origin(binding.is_mut, &pattern, subject),
+               binding.span);
     // The name a pattern binds carries its type's facts, exactly as a `let`
     // does. This is what makes `try_from` work: after
     // `@some(i) => ...`, `i` has type `index[8]`, and it is *this* line that
@@ -284,7 +392,7 @@ auto checker::check_pattern_node(const ast::pattern &pattern,
         check_pattern(*field.pattern, field_type);
       } else if (!field.name.empty()) {
         bind_value(field.name, field_type,
-                   pattern_binding_origin(false, &field), field.span);
+                   pattern_binding_origin(false, &field, field_type), field.span);
       }
     }
     return;
@@ -312,29 +420,28 @@ auto checker::check_pattern_node(const ast::pattern &pattern,
     }
     return;
   }
-  case ast::node_kind::ref_pattern: {
-    const auto &ref = ast::cast<const ast::ref_pattern>(pattern);
-    if (ref.inner != nullptr) {
-      check_pattern(*ref.inner, stripped);
-    }
-    return;
-  }
+  // A `|` or a group takes nothing apart: its parts match the value it was
+  // handed, a reference included, and an `as` name binds that value.
   case ast::node_kind::or_pattern: {
+    record_expr_type(pattern, subject);
     const auto &alternatives = ast::cast<const ast::or_pattern>(pattern);
     for (const auto &alternative : alternatives.alternatives) {
       if (alternative != nullptr) {
-        check_pattern(*alternative, stripped);
+        check_whole(*alternative, subject);
       }
     }
     return;
   }
   case ast::node_kind::group_pattern: {
+    record_expr_type(pattern, subject);
     const auto &group = ast::cast<const ast::group_pattern>(pattern);
     if (group.inner != nullptr) {
-      check_pattern(*group.inner, stripped);
+      check_whole(*group.inner, subject);
     }
     if (group.alias.has_value()) {
-      bind_value(*group.alias, stripped, pattern_binding_origin(false, &group),
+      bind_value(*group.alias,
+                 refuse_read_reference(group.span) ? k_error_type : subject,
+                 pattern_binding_origin(false, &group, subject),
                  group.span);
     }
     return;

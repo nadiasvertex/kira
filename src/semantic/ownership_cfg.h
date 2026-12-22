@@ -309,6 +309,9 @@ struct let_write_event {
   source_span declared = source_span::dummy();
   /// A `match`, `if let`, `while let` or `for` pattern bound it.
   bool by_pattern = false;
+  /// It names part of what a `&` pattern's reference points at, so no `mut`
+  /// would let it change.
+  bool below_ref = false;
 };
 
 /// A write, `&mut`, or `mut self` call that would change something behind a

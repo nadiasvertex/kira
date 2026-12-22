@@ -1007,8 +1007,13 @@ private:
       break;
     case move_block::deref:
       message = std::format("cannot move out of `{}`", m.place);
-      label = std::format("this value is behind `{}`, which does not own it",
-                          m.owner);
+      // A subject the compiler named (`<param 0>`) has no spelling.
+      label = m.owner.starts_with('<')
+                  ? std::string("this value is behind a reference, which does "
+                                "not own it")
+                  : std::format("this value is behind `{}`, which does not "
+                                "own it",
+                                m.owner);
       help = "borrow the value instead of moving it, or take it with "
              "`replace(&mut place, new_value)`, which leaves a new value "
              "behind";
@@ -1134,8 +1139,9 @@ private:
   /// A `&mut` of, or a `mut self` call on, a `let` binding.
   auto report_let_write(const let_write_event &w) -> void {
     const auto receiver = w.kind == static_write::receiver;
-    const auto bound = w.by_pattern ? std::string_view("bound by a pattern")
-                                    : std::string_view("bound with `let`");
+    const auto bound = w.below_ref ? std::string_view("bound by a `&` pattern")
+                       : w.by_pattern ? std::string_view("bound by a pattern")
+                                      : std::string_view("bound with `let`");
     auto d = diagnostic(
         diagnostic_level::error,
         receiver ? std::format("cannot call `{}` on `{}` — it is {}", w.method,
@@ -1153,7 +1159,11 @@ private:
             file_id_)
             .with_label(w.declared, "binding declared here"));
     d.with_help(
-        w.by_pattern
+        w.below_ref
+            ? std::string("A name below a `&` pattern only reads what the "
+                          "reference points at. To change the value, bind the "
+                          "reference itself, without the `&`.")
+        : w.by_pattern
             ? std::format("Bind it as `mut {}` in the pattern to allow "
                           "changing it.",
                           w.name)

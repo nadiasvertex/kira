@@ -1,0 +1,17 @@
+module main
+
+# A name below a `&` pattern reads a value its owner keeps, so it cannot be
+# moved or changed. The list beside `&n` is owned and may move.
+
+def take(xs: list[int32]) -> usize:
+    return xs.len()
+
+def moves(&xs: &list[int32]) -> usize:
+    return take(xs)
+
+def changes(&ys: &mut list[int32]) -> unit:
+    ys.push(1)
+
+def beside(p: (&int32, list[int32])) -> usize:
+    let (&n, owned) = p
+    return take(owned) + n as usize

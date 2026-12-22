@@ -1,0 +1,11 @@
+# todo: 120
+# tier: both
+# currently-error: no concrete checked type is available for this node
+# want: main returns 42, or a diagnostic at the parameter's `(a, b)` pattern.
+module known_gaps.unannotated_destructuring_parameter
+
+def f((a, b)) -> int32:
+    return a * 10 + b
+
+def main() -> int32:
+    return f((4, 2))

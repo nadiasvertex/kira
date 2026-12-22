@@ -18,6 +18,8 @@ auto checker::binding_origin_description(binding_origin origin)
   case binding_origin::pattern_alias:
   case binding_origin::pattern_alias_mut:
     return "bound by a pattern";
+  case binding_origin::ref_pattern:
+    return "bound by a `&` pattern";
   case binding_origin::parameter:
     return "a parameter";
   case binding_origin::var_binding:
@@ -88,7 +90,8 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
         record_expr_type(ident, target_type);
         if (binding->origin == binding_origin::let_binding ||
             binding->origin == binding_origin::pattern_binding ||
-            binding->origin == binding_origin::pattern_alias) {
+            binding->origin == binding_origin::pattern_alias ||
+            binding->origin == binding_origin::ref_pattern) {
           auto diag =
               diagnostic(diagnostic_level::error,
                          std::format("cannot assign to immutable binding `{}`",
@@ -108,6 +111,10 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
                 "reference, which cannot be written through. Match on a "
                 "`&mut` reference to write it.",
                 ident.name));
+          } else if (binding->origin == binding_origin::ref_pattern) {
+            diag.with_help("A name below a `&` pattern only reads what the "
+                           "reference points at. To change the value, bind "
+                           "the reference itself, without the `&`.");
           } else if (binding->origin == binding_origin::pattern_binding) {
             diag.with_help(std::format(
                 "Bind it as `mut {}` in the pattern to allow assignment.",

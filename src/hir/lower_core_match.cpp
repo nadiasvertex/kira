@@ -352,8 +352,12 @@ auto core_lowerer::pattern(const core::pattern_test &test,
       continue;
     }
     const auto symbol = declare(binding.symbol, binding.name);
-    pending.push_back(
-        hir::make<hir_let>(binding.span, symbol, binding.name, part()));
+    auto bound = hir::make<hir_let>(binding.span, symbol, binding.name, part());
+    using mode = core::pattern_binding::mode;
+    bound->how = binding.how == mode::alias  ? hir_let::form::alias
+                 : binding.how == mode::copy ? hir_let::form::copy
+                                             : hir_let::form::value;
+    pending.push_back(std::move(bound));
     if (own_bindings &&
         drops_.schedule().owned_bindings.contains(binding.key)) {
       own(binding.key, symbol);
@@ -681,10 +685,20 @@ auto core_lowerer::let_pattern_into(const core::match_expr &source,
   if (!value.has_value()) {
     return std::unexpected(value.error());
   }
+  // A `let` on a reference matches what it points at. Its bindings live in
+  // the enclosing block, outside the node that tests the pattern, so the
+  // dereference is written here rather than left to
+  // `make_references_explicit`.
+  const auto stype = hir_type(source.subject.type());
+  for (std::size_t i = 0; i < source.subject_derefs; ++i) {
+    const auto referent = facts_.types().entry((*value)->type).result;
+    const auto at = (*value)->span;
+    *value = hir::make<hir_unary>(at, referent, ast::unary_op::deref,
+                                  std::move(*value));
+  }
   const auto symbol = mint();
   const auto name = std::string("<let subject>");
   names_.insert_or_assign(symbol, name);
-  const auto stype = subject_type(source);
   const auto span = source.span;
   const place_fn subject = [symbol, stype, span, name]() -> ptr<hir_expr> {
     return hir::make<hir_local_ref>(span, stype, symbol, name);

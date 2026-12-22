@@ -522,10 +522,13 @@ struct pattern_test {
 /// subject.
 struct pattern_binding {
   enum class mode : std::uint8_t {
-    copy,  ///< The part is `copy`.
+    /// The part is `copy`, and the name has a value of its own. A part
+    /// behind a reference is copied only under a `&` pattern.
+    copy,
     move,  ///< The part moves out of the subject.
     /// The part cannot be moved (verifier rule A2): it is behind a
-    /// reference, an element, or part of a static. The name is that part.
+    /// reference, an element, or part of a static, and no `&` pattern copies
+    /// it. The name is that part.
     alias,
   };
   symbol_id symbol = semantic::k_invalid_symbol_id;
@@ -537,6 +540,9 @@ struct pattern_binding {
   /// The name may be assigned through: declared `mut`, or an `alias` of a
   /// part reached through `&mut`.
   bool writable = false;
+  /// The name is written below a `&` pattern, so it only reads what the
+  /// reference points at.
+  bool below_ref = false;
   source_span span;
   /// The drop schedule's key for the binding, as `node::key` is for a node.
   /// Bindings of one name in the alternatives of a `|` share it.

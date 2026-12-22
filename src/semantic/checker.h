@@ -74,6 +74,8 @@ enum class binding_origin : uint8_t {
                      ///< through `&mut` (`match &mut opt`): it names that
                      ///< part, and assigning to it writes the part
                      ///< (ch. 3; plan decision 3).
+  ref_pattern,     ///< Bound below a `&` pattern to a part that is not
+                   ///< `copy`: it only reads that part.
   mut_binding,     ///< A pattern binding written with a leading `mut`
                    ///< (`let mut x`, `mut self`) — mutable like `var`.
   synthetic,       ///< Introduced by the checker itself (e.g. a `crew`/`cancel`
@@ -1085,6 +1087,18 @@ private:
     /// Whether the pattern being checked reached its value through a shared
     /// reference somewhere above it, which makes its aliases read-only.
     bool pattern_through_shared_ = false;
+    /// The type of the subject as written, when a matching form read through
+    /// its references before the head of the pattern is checked. A `&`
+    /// pattern there matches the outermost of those references.
+    struct pattern_head {
+      type_id raw = k_unknown_type;
+      /// A `&` pattern above has already matched a reference of the subject.
+      bool below_ref = false;
+    };
+    std::optional<pattern_head> pattern_head_{};
+    /// Whether the pattern being checked is below a `&` pattern, whose names
+    /// copy the `copy` parts of the referent and only read the others.
+    bool below_ref_pattern_ = false;
 
     /// How many block `static for` bodies enclose the code being checked. A
     /// nested one is unrolled by the outermost, once per its iteration.
@@ -4969,11 +4983,16 @@ private:
   /// value is reached through a reference.
   [[nodiscard]] auto reaches_through_shared(const ast::pattern &pattern,
                                             type_id raw_subject) const -> bool;
+  auto check_ref_pattern(const ast::ref_pattern &pattern, type_id raw_subject)
+      -> void;
+  /// Reports a parameter written as a `&` pattern whose type nothing gives.
+  auto report_untyped_ref_parameter(const ast::pattern &pattern) -> void;
   auto check_owning_pattern(const ast::pattern &pattern, type_id raw_subject,
                             type_id subject, binding_origin origin) -> void;
   /// How a name `pattern` binds is held: `mut`, `let`, or a pattern
   /// binding. Records a `let` one under `key`.
-  auto pattern_binding_origin(bool is_mut, const void *key) -> binding_origin;
+  auto pattern_binding_origin(bool is_mut, const void *key, type_id type)
+      -> binding_origin;
 
   auto check_constructor_pattern(const ast::constructor_pattern &ctor,
                                  type_id subject) -> void;

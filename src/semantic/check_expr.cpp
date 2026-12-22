@@ -730,6 +730,15 @@ auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
           ast::cast<const ast::binding_pattern>(*param.pattern);
       bind_value(binding.name, type, binding_origin::parameter, param.span);
     } else if (param.pattern != nullptr) {
+      if (param.pattern->kind == ast::node_kind::ref_pattern &&
+          param.type_annotation == nullptr) {
+        const auto known = demand_shape(type);
+        if (session_.types_.is_unknown(known)) {
+          report_untyped_ref_parameter(
+              ast::cast<const ast::pattern>(*param.pattern));
+          type = k_error_type;
+        }
+      }
       check_owning_pattern(ast::cast<const ast::pattern>(*param.pattern), type,
                            type, binding_origin::parameter);
     }

@@ -87,8 +87,9 @@ auto disjoint(const ast::node *node) -> bool {
     const auto &group = ast::cast<const ast::group_pattern>(*node);
     return !group.alias.has_value() && disjoint(group.inner.get());
   }
-  case ast::node_kind::or_pattern:
   case ast::node_kind::ref_pattern:
+    return disjoint(ast::cast<const ast::ref_pattern>(*node).inner.get());
+  case ast::node_kind::or_pattern:
   case ast::node_kind::array_pattern:
     return false;
   default:

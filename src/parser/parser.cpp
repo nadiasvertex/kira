@@ -6428,7 +6428,8 @@ auto parser::parse_ref_pattern() -> ast::ptr<ast::pattern> {
   auto start = peek().span;
   advance(); // consume `&`
 
-  auto inner = parse_pattern();
+  // `&` binds tighter than `|` and `as`: `&1 | &2` is two alternatives.
+  auto inner = parse_atomic_pattern();
   if (!inner) {
     emit_unexpected("a pattern after `&`");
     inner = make_error_pattern(start);

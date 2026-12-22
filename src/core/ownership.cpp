@@ -143,6 +143,7 @@ struct resolved_place {
   bool alias_writable = true;
   source_span alias_span = source_span::dummy();
   bool alias_by_pattern = false;
+  bool alias_below_ref = false; ///< `pattern_binding::below_ref`.
 
   [[nodiscard]] auto type() const -> type_id {
     return steps.empty() ? root_type : steps.back().type;
@@ -1049,12 +1050,14 @@ private:
         const auto writable = entry.alias.alias_writable;
         const auto span = entry.alias.alias_span;
         const auto by_pattern = entry.alias.alias_by_pattern;
+        const auto below_ref = entry.alias.alias_below_ref;
         out = entry.alias;
         out.alias_name = base_name(p.root.name);
         out.alias_depth = out.steps.size();
         out.alias_writable = writable;
         out.alias_span = span;
         out.alias_by_pattern = by_pattern;
+        out.alias_below_ref = below_ref;
         break;
       }
       case sym::form::capture:
@@ -1712,7 +1715,8 @@ private:
                          .name = info.name,
                          .method = std::string(method),
                          .declared = info.span,
-                         .by_pattern = info.by_pattern});
+                         .by_pattern = info.by_pattern,
+                         .below_ref = false});
   }
 
   auto reject_alias_write(const resolved_place &r, static_write kind,
@@ -1734,7 +1738,8 @@ private:
                          .name = r.alias_name,
                          .method = std::string(method),
                          .declared = r.alias_span,
-                         .by_pattern = r.alias_by_pattern});
+                         .by_pattern = r.alias_by_pattern,
+                         .below_ref = r.alias_below_ref});
   }
 
   /// The checks a write, `&mut` or `mut self` call on `r` gets before it
@@ -3056,6 +3061,7 @@ private:
         aliased.alias_writable = b.writable;
         aliased.alias_span = b.span;
         aliased.alias_by_pattern = by_pattern;
+        aliased.alias_below_ref = b.below_ref;
         for (const auto &step : b.path) {
           aliased.steps.push_back(
               step_of(step));
@@ -3078,7 +3084,7 @@ private:
       const auto local =
           declare(b.name, b.type, b.span, whole, b.key, owned);
       cfg_.locals[local].immutable = !b.writable;
-      cfg_.locals[local].by_pattern = by_pattern;
+      cfg_.locals[local].by_pattern = by_pattern || b.below_ref;
       symbols_.insert_or_assign(b.symbol, sym{.kind = sym::form::local,
                                               .local = local,
                                               .alias = {},

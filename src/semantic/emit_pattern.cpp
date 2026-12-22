@@ -131,24 +131,29 @@ auto body_builder::binding_of(const std::string &name, const void *key,
   made.span = span;
   made.key = key_of(key);
   // Rule A2 decides: a part that could not be moved out of the subject is
-  // the part itself; otherwise the binding copies or moves it.
+  // the part itself; otherwise the binding copies or moves it. A `&` pattern
+  // takes the value out of the reference, so a `copy` part under one is
+  // copied.
   auto access = context.subject_access;
   auto before = context.subject_type;
   for (const auto &step : path) {
     walk_access(access, before, step);
     before = step.type;
   }
-  if (!access.movable) {
+  if (!access.movable && !(context.below_ref && is_copy(type))) {
     made.how = pattern_binding::mode::alias;
   } else {
     made.how = is_copy(type) ? pattern_binding::mode::copy
                                       : pattern_binding::mode::move;
   }
   const auto declared_mut =
-      context.parameter ||
+      (context.parameter && !context.below_ref) ||
       (is_mut && !src_.immutable_pattern_bindings.contains(key));
+  // Below a `&` pattern a name only reads what the reference points at.
+  made.below_ref = context.below_ref;
   made.writable = made.how == pattern_binding::mode::alias
-                      ? access.writable && (declared_mut || access.through_ref)
+                      ? !context.below_ref && access.writable &&
+                            (declared_mut || access.through_ref)
                       : declared_mut;
   return made;
 }
@@ -230,20 +235,21 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
   // A structural pattern the checker matched through a reference has the
   // referent as its recorded type: it tests the value the reference points
   // at, through a `deref` test.
+  const auto through_reference =
+      [&](const ast::node &matched) -> result<pattern_test> {
+    const auto referent = src_.types.entry(type).result;
+    CORE_TRY(inner,
+             test_of(matched, referent,
+                     extended(path, step_of(projection::step::deref, referent)),
+                     context, bindings));
+    auto through = any_test(type, pattern.span);
+    through.kind = pattern_test::form::deref;
+    through.disjoint = inner.disjoint;
+    through.parts.push_back(std::move(inner));
+    return through;
+  };
   if (is_ref(type) && destructures(pattern.kind)) {
-    CORE_TRY(matched, part_type(pattern));
-    if (matched != type) {
-      const auto referent = src_.types.entry(type).result;
-      CORE_TRY(inner, test_of(pattern, referent,
-                              extended(path, step_of(projection::step::deref,
-                                                     referent)),
-                              context, bindings));
-      auto through = any_test(type, pattern.span);
-      through.kind = pattern_test::form::deref;
-      through.disjoint = inner.disjoint;
-      through.parts.push_back(std::move(inner));
-      return through;
-    }
+    return through_reference(pattern);
   }
   auto test = any_test(type, pattern.span);
   test.key = key_of(&pattern);
@@ -311,14 +317,14 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
     if (ref.inner == nullptr) {
       return fail("ref_pattern", "no inner pattern", pattern.span);
     }
-    const auto &entry = src_.types.entry(type);
-    if (entry.kind != type_kind::ref_kind) {
-      return test_of(*ref.inner, type, path, context,
-                     bindings);
-    }
-    // A test of the referenced value: the core has no test of a reference
-    // itself, so the pattern's test moves past the `deref`.
-    return fail("ref_pattern", "a `&` pattern on a reference", pattern.span);
+    // At the head of a `match` or `let` the subject was already read through
+    // its references (`subject_of`), so the `&` matches one of those.
+    const auto saved = std::exchange(context.below_ref, true);
+    auto made = is_ref(type)
+                    ? through_reference(*ref.inner)
+                    : test_of(*ref.inner, type, path, context, bindings);
+    context.below_ref = saved;
+    return made;
   }
   case ast::node_kind::or_pattern: {
     // A nested `|`: the alternative `alternatives_of` chose for this
@@ -646,6 +652,24 @@ auto body_builder::alternatives_of(const ast::node &pattern, type_id subject,
       }
       if (!advanced) {
         break;
+      }
+    }
+  }
+  // A name copied in one alternative (`@a(&v) | @b(v)`) is copied in all.
+  using mode = pattern_binding::mode;
+  for (const auto &one : out) {
+    for (const auto &copied : one.bindings) {
+      if (copied.how != mode::copy) {
+        continue;
+      }
+      for (auto &other : out) {
+        for (auto &binding : other.bindings) {
+          if (binding.symbol == copied.symbol && binding.how == mode::alias) {
+            binding.how = mode::copy;
+            binding.writable = copied.writable;
+            binding.below_ref = copied.below_ref;
+          }
+        }
       }
     }
   }

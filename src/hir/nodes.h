@@ -932,6 +932,12 @@ struct hir_let : hir_stmt {
   bool is_mut = false;
   type_id declared_type = k_unknown_type;
 
+  /// What the name is to its initializer. A pattern binding the core made an
+  /// alias names the part itself, one it made a copy is a value of its own
+  /// even where the part is behind a reference (a `&` pattern).
+  enum class form : std::uint8_t { value, alias, copy };
+  form how = form::value;
+
   /// The local's type, whichever way it was given.
   [[nodiscard]] auto type() const -> type_id {
     return initializer != nullptr ? initializer->type : declared_type;

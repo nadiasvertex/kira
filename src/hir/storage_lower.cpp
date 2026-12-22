@@ -3206,7 +3206,9 @@ private:
         return flush_pending(let.span);
       }
     }
-    if (let.initializer != nullptr && rooted_at_subject(*let.initializer)) {
+    if (let.initializer != nullptr && let.how != hir_let::form::copy &&
+        (let.how == hir_let::form::alias ||
+         rooted_at_subject(*let.initializer))) {
       // A pattern binding reached through a reference names part of what the
       // reference points at (ch. 3): it reads and, through a `&mut`, writes
       // that place, and never owns or drops it.
@@ -3586,7 +3588,9 @@ private:
                                              const hir_pattern &pattern,
                                              const source_span &span)
       -> result {
-    if (!env_.needs_drop(subject.type)) {
+    // A value behind a reference is only read: no arm moves or drops a part
+    // of it, so any pattern may test it.
+    if (!env_.needs_drop(subject.type) || reached_through_reference(subject)) {
       return {};
     }
     const auto layout = layout_of(subject.type, span);

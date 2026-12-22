@@ -2306,6 +2306,51 @@ auto test_reports_nested_match_not_covered() -> void {
   }
 }
 
+// `&p` matches only a reference, needs a type to match against, and gives
+// `p`'s names no way to change what the reference points at (todo 119).
+auto test_reports_reference_pattern_problems() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_reference_pattern_problems.cn");
+  const auto expected =
+      std::vector<std::pair<std::string_view, std::string_view>>{
+          {"a `&` pattern matches a reference, but this value is a `int32`",
+           "reject_reference_pattern_problems.cn:9:9"},
+          {"a `&` pattern matches a reference, but this value is a `T`",
+           "reject_reference_pattern_problems.cn:12:21"},
+          {"help: Remove the `&`: the pattern after it matches the value "
+           "itself.",
+           "reject_reference_pattern_problems.cn:17:13"},
+          {"a parameter written as a `&` pattern needs a type",
+           "reject_reference_pattern_problems.cn:21:13"},
+          {"a parameter written as a `&` pattern needs a type",
+           "reject_reference_pattern_problems.cn:25:14"},
+          {"this name cannot bind the `&int32` behind the `&`",
+           "reject_reference_pattern_problems.cn:30:10"},
+          {"cannot assign to immutable binding `v`",
+           "reject_reference_pattern_problems.cn:33:5"},
+          {"help: Bind it as `mut v` in the pattern to allow assignment.",
+           "reject_reference_pattern_problems.cn:33:5"},
+          {"cannot assign to immutable binding `xs`",
+           "reject_reference_pattern_problems.cn:36:5"},
+          {"help: A name below a `&` pattern only reads what the reference "
+           "points at.",
+           "reject_reference_pattern_problems.cn:36:5"},
+          {"`mut xs` cannot name a `list[int32]` behind a reference",
+           "reject_reference_pattern_problems.cn:38:15"},
+      };
+  for (const auto &[message, place] : expected) {
+    expect_diagnostic(analyzed, message,
+                      "expected the reference pattern to be reported");
+    expect_diagnostic(analyzed, place,
+                      "expected the report to point at the pattern or write");
+  }
+  if (analyzed.error_count != 9) {
+    std::cerr << analyzed.diagnostics << '\n';
+    fail(std::format("expected exactly nine errors, got {}",
+                     analyzed.error_count));
+  }
+}
+
 auto test_accepts_nested_match_covered() -> void {
   expect_clean(analyze_test_data_file("accept_nested_match_covered.cn"),
                "expected matches covered through nested patterns, or-patterns "
@@ -6988,6 +7033,7 @@ auto main() -> int {
       {"test_reports_unknown_field_on_builtin_generic", test_reports_unknown_field_on_builtin_generic},
       {"test_reports_non_exhaustive_match", test_reports_non_exhaustive_match},
       {"test_reports_nested_match_not_covered", test_reports_nested_match_not_covered},
+      {"test_reports_reference_pattern_problems", test_reports_reference_pattern_problems},
       {"test_accepts_nested_match_covered", test_accepts_nested_match_covered},
       {"test_reports_block_bound_at_call", test_reports_block_bound_at_call},
       {"test_accepts_block_bound_at_call", test_accepts_block_bound_at_call},

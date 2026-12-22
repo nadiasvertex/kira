@@ -2475,7 +2475,7 @@ private:
         report("E8", b.span,
                std::format("binding `{}` copies `{}`, which is not `copy`", b.name, show(b.type)));
       }
-      if (!facts.move_block.empty()) {
+      if (!facts.move_block.empty() && !b.below_ref) {
         report("E8", b.span,
                std::format("binding `{}` is a `copy` binding of a place {}; it must be an `alias`",
                            b.name, facts.move_block));

@@ -379,8 +379,15 @@ auto checker::check_function_impl(const ast::func_decl &decl,
       } else {
         // A by-value parameter's parts are the function's own, and may
         // change like the parameter itself.
-        check_owning_pattern(*param.pattern, type, strip_refs(type),
+        if (param.pattern->kind == ast::node_kind::ref_pattern &&
+            param.type_annotation == nullptr) {
+          report_untyped_ref_parameter(*param.pattern);
+        }
+        check_owning_pattern(*param.pattern, type, type,
                              binding_origin::parameter);
+        // A pattern records the type it matches, which is what a reference
+        // points at; the parameter is the reference.
+        record_expr_type(*param.pattern, type);
       }
     }
     if (param.default_value != nullptr) {

@@ -504,6 +504,9 @@ public:
     /// A destructuring parameter's pattern: a by-value parameter is always
     /// mutable, so every name it binds is too.
     bool parameter = false;
+    /// The pattern being built is below a `&` pattern, whose names copy the
+    /// `copy` parts of what the reference points at.
+    bool below_ref = false;
   };
   /// One arm alternative for `pattern` against a subject of type `subject`.
   [[nodiscard]] auto alternative_of(const ast::node &pattern, type_id subject,

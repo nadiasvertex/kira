@@ -2135,7 +2135,8 @@ auto checker::record_handle_deref_mut(const ast::expr &handle_node,
         binding != nullptr &&
         (binding->origin == binding_origin::let_binding ||
          binding->origin == binding_origin::pattern_binding ||
-         binding->origin == binding_origin::pattern_alias)) {
+         binding->origin == binding_origin::pattern_alias ||
+         binding->origin == binding_origin::ref_pattern)) {
       error_with_help(
           span,
           std::format("cannot {} a value reached through `{}`", what,
@@ -2217,7 +2218,8 @@ auto checker::record_path_write_through_deref_mut(
         binding != nullptr &&
         (binding->origin == binding_origin::let_binding ||
          binding->origin == binding_origin::pattern_binding ||
-         binding->origin == binding_origin::pattern_alias)) {
+         binding->origin == binding_origin::pattern_alias ||
+         binding->origin == binding_origin::ref_pattern)) {
       error_with_help(
           path.span,
           std::format("cannot {} a value reached through `{}`", what, root),

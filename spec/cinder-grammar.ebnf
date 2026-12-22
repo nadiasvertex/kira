@@ -788,7 +788,7 @@ atomic_pattern
     | "{" field_pattern { "," field_pattern } [ "," ] "}"  (* struct        *)
     | "[" [ pattern { "," pattern } ] "]"              (* array / slice      *)
     | range_pattern
-    | "&" pattern                                      (* reference pattern  *)
+    | "&" atomic_pattern                               (* reference pattern  *)
     | "(" pattern ")"
     ;
 

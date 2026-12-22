@@ -1,0 +1,39 @@
+module check.reference_pattern_problems
+
+# `&p` matches a reference. Each function below has one mistake, reported at
+# the pattern or at the write.
+
+type pair = { a: int32, b: &int32 }
+
+def not_a_reference(n: int32) -> int32:
+    let &v = n
+    return v
+
+def of_parameter[T](&v: T) -> int32:
+    return 1
+
+def in_a_struct(p: pair) -> int32:
+    return match p:
+        {a: &x, b: &y} => x + y
+
+# Nothing gives these parameters a type.
+
+def untyped(&v) -> int32:
+    return 1
+
+def untyped_lambda(n: &int32) -> int32:
+    let f = (&v) => 1
+    return f(n)
+
+def reference_to_reference(r: & &int32) -> int32:
+    return match r:
+        &q => 1
+
+def assigns_copy(&v: &mut int32) -> unit:
+    v = 3
+
+def assigns_list(&xs: &mut list[int32]) -> unit:
+    xs = [1]
+
+def mut_list(&mut xs: &mut list[int32]) -> usize:
+    return xs.len()

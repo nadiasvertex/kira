@@ -2,7 +2,7 @@
 
 **Status:** Implemented
 
-Covers `match`, guard clauses, destructuring of tuples and structs, and `if let`/`while let`.
+Covers `match`, guard clauses, destructuring of tuples, structs and references, and `if let`/`while let`.
 
 ## `match`
 
@@ -67,6 +67,28 @@ let (x, y) = point
 type person = { name: str, age: int32 }
 let { name, age } = someone
 ```
+
+## Reference patterns
+
+`&p` matches a reference (`&T` or `&mut T`) and matches `p` against the value it points at. It can be written wherever a pattern can: a parameter, a `match` arm, a `let`, a `for` head, or inside another pattern.
+
+```cinder
+def total(&xs: &list[int32]) -> int32:
+    return xs.len() as int32
+
+match maybe_ref:            # an option[&int32]
+    @some(&0) => "zero"
+    @some(&n) => "{n}"
+    @none     => "nothing"
+```
+
+- A `copy` part that `p` names is copied. The name has a value of its own, and `&mut n` makes that copy changeable.
+- Any other part is read in place and still belongs to its owner. The name cannot be moved, changed or bound with `mut`. To change the value, bind the reference itself, without the `&`.
+- A `&` pattern on a value that is not a reference is an error. A loop over a borrowed collection of `copy` elements yields the elements themselves, so its head takes no `&`.
+- `&` binds tighter than `|` and `as`: `&1 | &2` is two alternatives, and `&(1 | 2)` is one reference to either value.
+- A parameter written as a `&` pattern needs a type, except in a lambda whose use gives it one.
+
+`match`, `if let`, `while let` and `let` read through every reference of their subject before matching, so a `&` at the head of the pattern may be left out there. With a subject that is a reference to a reference, `&q` cannot name the inner reference; bind it first with `let q = *r`.
 
 ## `if let` and `while let`
 
