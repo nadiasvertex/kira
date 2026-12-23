@@ -8406,7 +8406,7 @@ function codegen_stress.instances_by_substitution.pair_of
         %1 out: list[T] is_mut=yes binding_origin=k3
         call : list[T] origin=k4 continues=no
           context_origin=-
-          callee form=function name=list[T]::new owner_module=std.list impl_target=list[T] trait_name= decl=new instance_of=null
+          callee form=function name=list::new owner_module=std.list impl_target=list[T] trait_name= decl=new instance_of=null
             generic_args=[T]
             signature=fn() -> list[T] receiver=none
       expr_stmt origin=k5 continues=no
@@ -17000,7 +17000,7 @@ function main.double_at
         literal : bool origin=k19 continues=no
           token=`false` spelling=false
   parameters_scope=k20
-function main.main
+function main.main#2
   declared_name=main decl=set instance_of=null
   generic_params=[]
   return_type=int32 body_type=int32 yield_type=<unknown>
@@ -27281,7 +27281,7 @@ function std.algo.sorted
                         root_value
                           call : slice_mut[T] origin=- continues=no
                             context_origin=-
-                            callee form=function name=list::at_mut owner_module=std.list impl_target=list trait_name= decl=at_mut instance_of=null
+                            callee form=function name=list::at_mut#2 owner_module=std.list impl_target=list trait_name= decl=at_mut instance_of=null
                               generic_args=[T]
                               signature=fn(&mut list[T], range[usize]) -> slice_mut[T] receiver=exclusive
                             arg
@@ -35581,7 +35581,7 @@ function std.list.list::at
                   mode=copy
                   place root=local symbol=%1 name=i module= type=usize
   parameters_scope=k15
-function std.list.list::at
+function std.list.list::at#2
   declared_name=at decl=set instance_of=null
   generic_params=[T]
   return_type=slice[T] body_type=slice[T] yield_type=<unknown>
@@ -35727,7 +35727,7 @@ function std.list.list::at$list__usize__usize__$usize
                   place root=local symbol=%1 name=i module= type=usize
   parameters_scope=k15
 function std.list.list::at$list_int32_$range_usize_
-  declared_name=list::at$list_int32_$range_usize_ decl=set instance_of=std.list.list::at
+  declared_name=list::at$list_int32_$range_usize_ decl=set instance_of=std.list.list::at#2
   generic_params=[]
   return_type=slice[int32] body_type=slice[int32] yield_type=<unknown>
   receiver=shared receiver_type=<unknown> coroutine=none
@@ -36025,7 +36025,7 @@ function std.list.list::at$list_test_case_$usize
                   place root=local symbol=%1 name=i module= type=usize
   parameters_scope=k15
 function std.list.list::at$list_uint32_$range_usize_
-  declared_name=list::at$list_uint32_$range_usize_ decl=set instance_of=std.list.list::at
+  declared_name=list::at$list_uint32_$range_usize_ decl=set instance_of=std.list.list::at#2
   generic_params=[]
   return_type=slice[uint32] body_type=slice[uint32] yield_type=<unknown>
   receiver=shared receiver_type=<unknown> coroutine=none
@@ -36271,7 +36271,7 @@ function std.list.list::at_mut
                   mode=copy
                   place root=local symbol=%1 name=i module= type=usize
   parameters_scope=k15
-function std.list.list::at_mut
+function std.list.list::at_mut#2
   declared_name=at_mut decl=set instance_of=null
   generic_params=[T]
   return_type=slice_mut[T] body_type=slice_mut[T] yield_type=<unknown>
@@ -36416,7 +36416,7 @@ function std.list.list::at_mut$list__usize__usize__$usize
                   place root=local symbol=%1 name=i module= type=usize
   parameters_scope=k15
 function std.list.list::at_mut$list_int32_$range_usize_
-  declared_name=list::at_mut$list_int32_$range_usize_ decl=set instance_of=std.list.list::at_mut
+  declared_name=list::at_mut$list_int32_$range_usize_ decl=set instance_of=std.list.list::at_mut#2
   generic_params=[]
   return_type=slice_mut[int32] body_type=slice_mut[int32] yield_type=<unknown>
   receiver=exclusive receiver_type=<unknown> coroutine=none
@@ -36713,7 +36713,7 @@ function std.list.list::at_mut$list_test_case_$usize
                   place root=local symbol=%1 name=i module= type=usize
   parameters_scope=k15
 function std.list.list::at_mut$list_uint32_$range_usize_
-  declared_name=list::at_mut$list_uint32_$range_usize_ decl=set instance_of=std.list.list::at_mut
+  declared_name=list::at_mut$list_uint32_$range_usize_ decl=set instance_of=std.list.list::at_mut#2
   generic_params=[]
   return_type=slice_mut[uint32] body_type=slice_mut[uint32] yield_type=<unknown>
   receiver=exclusive receiver_type=<unknown> coroutine=none
@@ -38361,7 +38361,7 @@ function std.list.list::from_array
         %1 out: list[T] is_mut=yes binding_origin=k3
         call : list[T] origin=k4 continues=no
           context_origin=-
-          callee form=function name=list[T]::new owner_module=std.list impl_target=list[T] trait_name= decl=new instance_of=null
+          callee form=function name=list::new owner_module=std.list impl_target=list[T] trait_name= decl=new instance_of=null
             generic_args=[T]
             signature=fn() -> list[T] receiver=none
       expr_stmt origin=k5 continues=no
@@ -52151,7 +52151,7 @@ function std.shared.share
         suspension=-
         call : shared[T] origin=k4 continues=no
           context_origin=-
-          callee form=function name=shared[T]::new owner_module=std.shared impl_target=shared[T] trait_name= decl=new instance_of=null
+          callee form=function name=shared::new owner_module=std.shared impl_target=shared[T] trait_name= decl=new instance_of=null
             generic_args=[T]
             signature=fn(T) -> shared[T] receiver=none
           arg

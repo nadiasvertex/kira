@@ -1,0 +1,33 @@
+# expect: 67
+# max-live-blocks: 0
+module codegen_stress.generic_lambda_per_iteration
+
+# A generic lambda in an unrolled loop, or in a generic function, builds only
+# the copies that iteration or instance uses. Each lambda here moves `r`, so
+# a second copy would move it twice.
+
+static let kinds: list[int32] = [0, 1, 2]
+
+def in_generic[T](x: T) -> int32:
+    let r = 5
+    let g = y => r + (if y == y: 1 else: 0)
+    static if T.name() == "int32":
+        return g(1) + g(2)
+    else:
+        return g("s")
+
+def main() -> int32:
+    var t: int32 = 0
+    static for i in kinds:
+        let r = [5 + i]
+        let g = move y => r[0] + (if y == y: 1 else: 0)
+        let f = y => g(y) + 1
+        static if i == 0:
+            t = t + g(1)
+        else:
+            static for j in [1, 2]:
+                static if j == i:
+                    t = t * 2 + f("s")
+                else:
+                    t = t + 0
+    return t + in_generic(1) + in_generic("a")

@@ -3680,6 +3680,8 @@ auto verify_error_kind_name(verify_error_kind kind) -> const char * {
     return "code_after_return";
   case verify_error_kind::layout_failed:
     return "layout_failed";
+  case verify_error_kind::duplicate_name:
+    return "duplicate_name";
   }
   return "?";
 }
@@ -3693,7 +3695,17 @@ auto verify(const storage_function &function, storage_env &env,
 auto verify(const storage_module &module, storage_env &env,
             const verify_options &options)
     -> std::expected<void, verify_error> {
+  // A call names the function it reaches, so a second one with its name would
+  // be reached as the first, or replace it.
+  auto names = std::unordered_set<std::string_view>{};
   for (const auto &function : module.functions) {
+    if (!names.insert(function.name).second) {
+      return std::unexpected(verify_error{
+          .kind = verify_error_kind::duplicate_name,
+          .function = function.name,
+          .span = {},
+          .message = "another function of the module has this name"});
+    }
     if (auto ok = verify(function, env, &module, options); !ok.has_value()) {
       return ok;
     }

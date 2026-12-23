@@ -706,6 +706,11 @@ private:
     /// into `session_.synthesized_decls_`.
     std::unordered_map<std::string, const ast::func_decl *> hk_instance_cache_;
 
+    /// The name each function is compiled under, by its declaration, and
+    /// every `module::name` given out (`function_name`).
+    std::unordered_map<const ast::func_decl *, std::string> function_names_;
+    std::unordered_set<std::string> taken_function_names_;
+
     std::unordered_map<std::string, int64_t> const_param_values_;
 
     /// Nesting depth of `name_generic_call`, bounding a template
@@ -858,13 +863,6 @@ private:
 
     /// Each file's module-import aliases, for `validate_module_path`.
     std::unordered_map<file_id_type, module_alias_map> file_module_aliases_;
-
-    /// While a functor instantiation's body is checked, the module that
-    /// declared the functor: `file_.module_name_` is then the instance's
-    /// synthetic name, which the module graph has never heard of, but the body
-    /// was written in — and sees what is visible from — the declaring module.
-    /// Empty outside a functor body.
-    std::string functor_owner_module_;
 
     /// Every ordinary-code call to a comptime-only `static def` instance that
     /// `fold_static_call` ran while compiling, mapped to its result. The call
@@ -2283,7 +2281,42 @@ private:
   auto member_resolve_ctx(const type_entry &instance,
                           const type_scope &bindings) -> resolve_ctx;
 
-  [[nodiscard]] auto enter_declaring_file(const type_entry &instance);
+  /// While it lives, the checker stands in the module and the file a
+  /// declaration was written in, so the names in it are looked up there and
+  /// not where the declaration is used.
+  class [[nodiscard]] declaring_scope {
+  public:
+    declaring_scope(checker &self, const module_members *module,
+                    std::optional<file_id_type> file)
+        : self_(self), saved_module_(self.file_.module_),
+          saved_name_(self.file_.module_name_),
+          saved_file_(self.file_.file_id_) {
+      if (module != nullptr) {
+        self.file_.module_ = module;
+        self.file_.module_name_ = module->module_name;
+      }
+      self.file_.file_id_ = file.value_or(saved_file_);
+    }
+    declaring_scope(const declaring_scope &) = delete;
+    auto operator=(const declaring_scope &) -> declaring_scope & = delete;
+    declaring_scope(declaring_scope &&) = delete;
+    auto operator=(declaring_scope &&) -> declaring_scope & = delete;
+    ~declaring_scope() {
+      self_.file_.module_ = saved_module_;
+      self_.file_.module_name_ = saved_name_;
+      self_.file_.file_id_ = saved_file_;
+    }
+
+  private:
+    checker &self_;
+    const module_members *saved_module_;
+    std::string saved_name_;
+    file_id_type saved_file_;
+  };
+
+  /// The scope the type `decl` of `module_name` was declared in.
+  auto declaring_scope_of(const ast::type_decl *decl,
+                          std::string_view module_name) -> declaring_scope;
 
   auto struct_fields_of(const type_entry &instance)
       -> const std::vector<ast::struct_field> *;
@@ -3849,6 +3882,22 @@ private:
 
   auto mangle_type_for_instance(type_id id) -> std::string;
 
+  /// The name `decl` is compiled under in `owner_module`: `written`, or
+  /// `written#2`, `written#3`, ... when another function of the module has
+  /// that name already. A written name does not identify a function: two
+  /// impls of one type can each have a method `m`, and two types can be
+  /// spelled alike. Every stage that names a function asks here, so no two
+  /// functions share a name.
+  auto function_name(const ast::func_decl &decl, std::string_view owner_module,
+                     std::string written) -> std::string;
+
+  /// What tells one generic instance from another: the template and the
+  /// types it is instantiated at. `name` is for reading and is not enough.
+  auto instance_key(const ast::func_decl &tmpl, std::string_view name,
+                    const generic_solution &solution,
+                    const type_scope *fixed_type_params, type_id self_type,
+                    const std::vector<type_id> *param_types) -> std::string;
+
   auto check_call_preconditions(const ast::call_expr &call,
                                 const ast::func_decl &decl,
                                 const std::vector<fn_param_info> &params,
@@ -4787,20 +4836,31 @@ private:
     }
     const auto saved_module = file_.module_;
     const auto saved_module_name = file_.module_name_;
-    const auto saved_functor_owner = session_.functor_owner_module_;
     const auto saved_file = file_.file_id_;
     file_.module_ = &owner;
     file_.module_name_ = owner.module_name;
-    session_.functor_owner_module_.clear();
     file_.file_id_ = file;
     comptime_eval_.set_file(file_.file_id_);
     auto result = std::forward<F>(body)();
     file_.module_ = saved_module;
     file_.module_name_ = saved_module_name;
-    session_.functor_owner_module_ = saved_functor_owner;
     file_.file_id_ = saved_file;
     comptime_eval_.set_file(file_.file_id_);
     return result;
+  }
+
+  /// `body` run where `decl` was written. The types of a signature name what
+  /// is in scope at the declaration (`super.item`, a functor's `DB.conn`),
+  /// wherever the caller is. A declaration with no recorded home, such as a
+  /// trait's default method, is read where the checker already is.
+  template <typename F>
+  auto in_declaring_context(const ast::func_decl &decl, F &&body)
+      -> decltype(body()) {
+    if (const auto home = function_owner(decl)) {
+      return in_module_context(*home->first, home->second,
+                               std::forward<F>(body));
+    }
+    return std::forward<F>(body)();
   }
 
   auto function_owner(const ast::func_decl &fn)

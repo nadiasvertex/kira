@@ -1,0 +1,46 @@
+# expect: 63
+# max-live-blocks: 0
+module codegen_stress.same_named_types_in_one_generic
+
+# Two modules each declare a `bag`. Each generic function, trait method,
+# static and drop below is made once for each, under a name of its own.
+
+pub trait size:
+    def size(self) -> int32
+
+module left:
+    pub type bag = { pub n: int32 }
+    static let bags: list[bag] = [bag { n: 1 }, bag { n: 2 }]
+    pub def total() -> int32:
+        var t: int32 = 0
+        static for b in bags:
+            t = t + b.n
+        return t
+
+module right:
+    pub type bag = { pub xs: list[int32], pub n: int32 }
+    static let bags: list[bag] = [bag { xs: [1], n: 1 }, bag { xs: [1, 2, 3], n: 2 }]
+    pub def total() -> int32:
+        var t: int32 = 0
+        static for b in bags:
+            t = t + b.n + b.xs.len() as int32
+        return t
+
+# An impl outside the module of its target, which it names by path.
+impl size for left.bag:
+    def size(self) -> int32: self.n
+impl size for right.bag:
+    def size(self) -> int32: self.xs.len() as int32
+
+def same[T](x: T) -> T: x
+def held[T](x: T) -> list[T]: [x]
+def size_of_it[T: size](x: &T) -> int32: x.size()
+
+def main() -> int32:
+    let p = same(left.bag { n: 7 })
+    let q = same(right.bag { xs: [1, 2], n: 4 })
+    let ps = held(left.bag { n: 5 })
+    let qs = held(right.bag { xs: [6], n: 8 })
+    let sizes = p.size() + q.size() + size_of_it(&p) + size_of_it(&q)
+    let parts = ps[0].n + qs[0].xs[0] + qs[0].n + q.n
+    return sizes + parts + left.total() + right.total() + 12

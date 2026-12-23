@@ -195,6 +195,8 @@
 ///       generic parameters mentions none (T3).
 ///   F4  A static's value has the static's type and is built only from
 ///       literals, aggregate and variant construction, and calls.
+///   F5  No two functions of a module have one name: a call names the function
+///       it reaches, so a second one would be reached as the first.
 ///
 /// Bounds (over `function::bounds`, `arm_facts::bounds` and the impl table,
 /// `program_facts::bounds()`; the verifier's own satisfaction check, not the

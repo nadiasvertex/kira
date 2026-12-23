@@ -1055,6 +1055,13 @@ auto test_calls_between_modules_name_the_owner() -> void {
       hir::verify(skewed, *program->env, &program->lowering.module);
   expect(trusted.has_value(),
          "expected a call into a module not given to be taken on trust");
+  // A call names the function it reaches, so a name is one function's.
+  auto doubled = program->lowering.module;
+  doubled.functions.push_back(doubled.functions.front());
+  const auto twice = hir::verify(doubled, *program->env);
+  expect(!twice.has_value() &&
+             twice.error().kind == hir::verify_error_kind::duplicate_name,
+         "expected two functions with one name to be refused");
   // The same-named local function is not what the call is compared with.
   auto local = *total;
   local.ops[find_op(local, hir::op_kind::call_into, 2)].signature.params[0] =

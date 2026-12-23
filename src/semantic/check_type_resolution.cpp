@@ -631,28 +631,23 @@ auto checker::member_resolve_ctx(const type_entry &instance,
                      .quiet = true};
 }
 
-/// Makes `file_.file_id_` the file `instance`'s declaration was written in for
-/// the lifetime of the returned guard. Name resolution reads imports out
-/// of `file_.file_id_`, so a member type written with an imported name
-/// (`inner: shared[noisy]` under `use std.shared.shared`) resolved under
-/// whatever file the checker last stood in, often unknown, which left the
-/// type undroppable.
-auto checker::enter_declaring_file(const type_entry &instance) {
-  struct guard {
-    file_id_type &slot;
-    file_id_type saved;
-    ~guard() { slot = saved; }
-  };
-  auto result = guard{.slot = file_.file_id_, .saved = file_.file_id_};
-  if (instance.decl != nullptr) {
-    if (const auto *module = index_.find_module(instance.module_name)) {
-      if (const auto it = module->types.find(instance.decl->name);
-          it != module->types.end() && it->second.decl == instance.decl) {
-        file_.file_id_ = it->second.file_id;
-      }
+/// A member type can be written with a name its file imports (`inner:
+/// shared[noisy]` under `use std.shared.shared`) or its module gives a
+/// meaning (a functor's `DB.conn`). Read from wherever the checker last
+/// stood, such a type is unknown, which leaves the type undroppable.
+auto checker::declaring_scope_of(const ast::type_decl *decl,
+                                 std::string_view module_name)
+    -> declaring_scope {
+  const auto *module =
+      decl != nullptr ? index_.find_module(module_name) : nullptr;
+  auto file = std::optional<file_id_type>{};
+  if (module != nullptr) {
+    if (const auto it = module->types.find(decl->name);
+        it != module->types.end() && it->second.decl == decl) {
+      file = it->second.file_id;
     }
   }
-  return result;
+  return {*this, module, file};
 }
 
 /// Returns the field list of a struct-kind instance, or `nullptr` if
@@ -685,7 +680,8 @@ auto checker::struct_field_type(const type_entry &instance,
         return k_unknown_type;
       }
       const auto bindings = param_bindings_for_instance(instance);
-      const auto in_declaring_file = enter_declaring_file(instance);
+      const auto scope =
+      declaring_scope_of(instance.decl, instance.module_name);
       return resolve_type(*field.type, member_resolve_ctx(instance, bindings));
     }
   }
@@ -727,7 +723,8 @@ auto checker::check_field_visible(const type_entry &instance,
   auto visible = false;
   if (field->visibility == ast::visibility::file) {
     const auto here = file_.file_id_;
-    const auto in_declaring_file = enter_declaring_file(instance);
+    const auto scope =
+      declaring_scope_of(instance.decl, instance.module_name);
     visible = file_.file_id_ == here;
   } else {
     visible = sees_privates_of(instance.module_name);
@@ -839,7 +836,8 @@ auto checker::variant_payload_types(const type_entry &instance,
   payload.reserve(variant.payload_types.size());
   const auto bindings = param_bindings_for_instance(instance);
   const auto ctx = member_resolve_ctx(instance, bindings);
-  const auto in_declaring_file = enter_declaring_file(instance);
+  const auto scope =
+      declaring_scope_of(instance.decl, instance.module_name);
   for (const auto &type : variant.payload_types) {
     payload.push_back(type != nullptr ? resolve_type(*type, ctx)
                                       : k_unknown_type);
@@ -1216,10 +1214,11 @@ auto checker::resolve_drop_plan(type_id id,
   auto plan = drop_plan{.own_drop = resolve_own_drop(entry, id)};
   if (plan.own_drop.has_value()) {
     const auto &own = *plan.own_drop;
-    plan.own_drop_name = own.impl_target_type.empty()
-                             ? own.decl->name
-                             : std::format("{}::{}", own.impl_target_type,
-                                           own.decl->name);
+    plan.own_drop_name = function_name(
+        *own.decl, own.owner_module,
+        own.impl_target_type.empty()
+            ? own.decl->name
+            : std::format("{}::{}", own.impl_target_type, own.decl->name));
   }
   if (is_prelude_sum) {
     // `option`/`result` have no declaration to read variants from; their
@@ -1616,7 +1615,9 @@ auto checker::signature_params(
     }
     auto type = k_unknown_type;
     if (param.type_annotation != nullptr) {
-      type = resolve_type(*param.type_annotation, ctx);
+      type = in_declaring_context(decl, [&] -> type_id {
+        return resolve_type(*param.type_annotation, ctx);
+      });
     } else if (i < inferred.size()) {
       type = inferred[i];
       // A caller gets its own copy of an unannotated parameter's leaf, so
@@ -1757,7 +1758,9 @@ auto checker::signature_return_type(
                   .quiet = true,
                   .existential_allowed = true,
                   .is_generator_return = decl.modifiers.is_generator};
-  const auto declared = resolve_type(*decl.return_type, ctx);
+  const auto declared = in_declaring_context(decl, [&] -> type_id {
+    return resolve_type(*decl.return_type, ctx);
+  });
   return decl.modifiers.is_async && !is_entry_main
              ? task_of_declared_result(declared)
              : declared;

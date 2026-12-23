@@ -58,15 +58,20 @@ auto body_builder::static_fold(const ast::expr &source) const
   return &found->second;
 }
 
-auto body_builder::static_if_taken(const ast::static_decl &decl)
-    -> result<bool> {
+auto body_builder::known_static_if(const ast::static_decl &decl) const
+    -> std::optional<bool> {
   for (const auto *frame : static_frames_ | std::views::reverse) {
     if (const auto found = frame->static_ifs.find(&decl);
         found != frame->static_ifs.end()) {
       return found->second;
     }
   }
-  const auto taken = src_.settled(src_.static_if_taken_branch, &decl);
+  return src_.settled(src_.static_if_taken_branch, &decl);
+}
+
+auto body_builder::static_if_taken(const ast::static_decl &decl)
+    -> result<bool> {
+  const auto taken = known_static_if(decl);
   if (!taken.has_value()) {
     return std::unexpected(
         failure{.construct = "missing record: static_if_taken_branch",
@@ -136,8 +141,11 @@ auto body_builder::static_if_of(const ast::static_decl &decl, type_id type,
 
 auto body_builder::iteration_of(
     const semantic::static_for_iteration &iteration, source_span span,
+    std::vector<const ast::node *> source,
     const std::function<result<ptr<expr>>()> &body) -> result<ptr<expr>> {
   push_scope();
+  auto enclosing_source = std::exchange(built_source_, std::move(source));
+  auto enclosing_uses = std::exchange(lambda_uses_, std::nullopt);
   // Every iteration is a copy of one body: a frame of its own gives the
   // nodes built from that body keys the other copies do not have.
   key_frames_.emplace_back();
@@ -167,6 +175,8 @@ auto body_builder::iteration_of(
     return {};
   }();
   key_frames_.pop_back();
+  built_source_ = std::move(enclosing_source);
+  lambda_uses_ = std::move(enclosing_uses);
   pop_scope();
   if (!built.has_value()) {
     return std::unexpected(built.error());
@@ -199,7 +209,12 @@ auto body_builder::static_for_block_into(const ast::static_decl &decl,
                 decl.span);
   }
   for (const auto &iteration : *iterations) {
-    CORE_TRY(copy, iteration_of(iteration, decl.span, [&]() -> result<ptr<expr>> {
+    auto source = std::vector<const ast::node *>{};
+    for (const auto &item : decl.for_body) {
+      source.push_back(item.get());
+    }
+    CORE_TRY(copy, iteration_of(iteration, decl.span, std::move(source),
+                                [&]() -> result<ptr<expr>> {
       CORE_TRY(body, block_of(decl.for_body, decl.span, unit_type()));
       return ptr<expr>(std::move(body));
     }));
@@ -244,7 +259,7 @@ auto body_builder::static_for_inline_of(const ast::static_decl &decl)
       }
     } else {
       for (const auto &iteration : (*iterations)) {
-        CORE_TRY(value, iteration_of(iteration, span, [&]() {
+        CORE_TRY(value, iteration_of(iteration, span, {decl.for_yield.get()}, [&]() {
                    return value_of(*decl.for_yield);
                  }));
         CORE_TRY(push,

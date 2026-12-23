@@ -2327,7 +2327,13 @@ auto checker::materialize_functor(
     const std::vector<functor_arg_binding> &module_bindings,
     const std::string &instantiation_key, source_span use_span)
     -> std::optional<std::string> {
+  // Two instantiations can be spelled alike once sanitized (`m[a.b]` and
+  // `m[a_b]`), and each is a module of its own.
   auto synth_name = sanitize_module_name(instantiation_key);
+  for (auto copy = 2; index_.modules.contains(synth_name); ++copy) {
+    synth_name =
+        std::format("{}_{}", sanitize_module_name(instantiation_key), copy);
+  }
 
   // Clone each member of the functor body. Materialization covers `def`,
   // `type`, `static` (binding), `impl`, `extend`, and `trait` members;
@@ -2462,6 +2468,27 @@ auto checker::materialize_functor(
   // resolves against them.
   auto &synth = index_.modules[synth_name];
   synth.module_name = synth_name;
+  // The members keep their lexical scope: a name declared beside the functor
+  // (a sibling `trait`, `type`, ...) resolves, and each module parameter is
+  // its argument module, so `DB.conn` and `DB.query(...)` do, wherever a
+  // member or its signature is read from.
+  synth.functor_owner = functor.owner_module;
+  if (!functor.owner_module.empty()) {
+    synth.functor_imports.push_back(
+        import_binding{.local_name = {},
+                       .path = split_module_name(functor.owner_module),
+                       .leaf_name = {},
+                       .is_wildcard = true,
+                       .span = source_span::dummy()});
+  }
+  for (const auto &binding : module_bindings) {
+    synth.functor_imports.push_back(
+        import_binding{.local_name = binding.param_name,
+                       .path = split_module_name(binding.arg_module_name),
+                       .leaf_name = {},
+                       .is_wildcard = false,
+                       .span = source_span::dummy()});
+  }
   for (const auto *tr : cloned_traits) {
     synth.traits.insert_or_assign(
         tr->name, trait_decl_ref{.decl = tr, .file_id = functor.ref->file_id});
@@ -2509,7 +2536,10 @@ auto checker::materialize_functor(
         functor_.functor_instance_decls_.push_back(
             functor_instance{.decl = &ast::cast<const ast::func_decl>(*member),
                              .owner_module = synth_name,
-                             .impl_target = target});
+                             .impl_target = target,
+                             .block_type_params = id->type_params.empty()
+                                                      ? nullptr
+                                                      : &id->type_params});
       }
     }
   }
@@ -2523,7 +2553,10 @@ auto checker::materialize_functor(
         functor_.functor_instance_decls_.push_back(
             functor_instance{.decl = &ast::cast<const ast::func_decl>(*member),
                              .owner_module = synth_name,
-                             .impl_target = target});
+                             .impl_target = target,
+                             .block_type_params = ed->type_params.empty()
+                                                      ? nullptr
+                                                      : &ed->type_params});
       }
     }
   }
@@ -2545,10 +2578,8 @@ auto checker::materialize_functor(
 }
 
 /// Checks every deferred functor-instantiation body (recorded by
-/// `materialize_functor`), after the method table and coherence build. Each
-/// module parameter is temporarily bound as an import alias to its argument
-/// module in the functor's own file so the cloned bodies' `DB.conn` /
-/// `DB.query(...)` projections resolve; the binding is restored afterward.
+/// `materialize_functor`), after the method table and coherence build, each
+/// in its synthetic module, whose `functor_imports` name the arguments.
 auto checker::check_pending_functor_bodies() -> void {
   const auto *saved_module = file_.module_;
   const auto saved_module_name = file_.module_name_;
@@ -2558,36 +2589,9 @@ auto checker::check_pending_functor_bodies() -> void {
     if (synth_it == index_.modules.end()) {
       continue;
     }
-    auto *synth = &synth_it->second;
-    auto &functor_imports = index_.imports[pending.functor_file];
-    const auto saved_import_count = functor_imports.size();
-    // Give the cloned body its original lexical scope: a `use owner.*`
-    // wildcard so a name declared alongside the functor (a sibling `trait`,
-    // `type`, ...) resolves while checking the instantiation in its own
-    // synthetic module. Then bind each module parameter as an import alias
-    // to its argument module so `DB.conn` / `DB.query(...)` projections
-    // resolve. Both are restored afterward.
-    if (!pending.owner_module.empty()) {
-      functor_imports.push_back(
-          import_binding{.local_name = {},
-                         .path = split_module_name(pending.owner_module),
-                         .leaf_name = {},
-                         .is_wildcard = true,
-                         .span = source_span::dummy()});
-    }
-    for (const auto &binding : pending.module_bindings) {
-      functor_imports.push_back(import_binding{
-          .local_name = binding.param_name,
-          .path = split_module_name(binding.arg_module_name),
-          .leaf_name = {},
-          .is_wildcard = false,
-          .span = source_span::dummy(),
-      });
-    }
-
+    const auto *synth = &synth_it->second;
     file_.module_ = synth;
     file_.module_name_ = pending.synth_name;
-    session_.functor_owner_module_ = pending.owner_module;
     file_.file_id_ = pending.functor_file;
     for (const auto *tr : pending.traits) {
       check_trait_decl(*tr);
@@ -2607,12 +2611,9 @@ auto checker::check_pending_functor_bodies() -> void {
     for (const auto *ed : pending.extends) {
       check_extend_decl(*ed);
     }
-
-    functor_imports.resize(saved_import_count);
   }
   file_.module_ = saved_module;
   file_.module_name_ = saved_module_name;
-  session_.functor_owner_module_.clear();
   file_.file_id_ = saved_file_id;
 }
 

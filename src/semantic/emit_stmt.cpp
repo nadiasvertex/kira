@@ -714,6 +714,13 @@ auto body_builder::function_of(const ast::func_decl &decl, std::string name,
                 decl.span);
   }
   CORE_TRY(sig, signature_of(decl));
+  built_source_ = {decl.body_expr.get()};
+  for (const auto &item : decl.body_stmts) {
+    built_source_.push_back(item.get());
+  }
+  for (const auto &contract : decl.contracts) {
+    built_source_.push_back(contract.condition.get());
+  }
   post_contracts_.clear();
   for (const auto &contract : decl.contracts) {
     if (!contract_checks_) {
@@ -1088,6 +1095,7 @@ auto build_expression_function(const emit_source &source,
   auto builder = body_builder(source);
   builder.compile_time_ = true;
   builder.fresh_static_reads_ = true;
+  builder.built_source_ = {&expr};
   CORE_TRY(type, builder.type_of(expr));
   auto made = make_node<function>();
   made->name = std::move(name);

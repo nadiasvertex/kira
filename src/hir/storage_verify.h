@@ -40,6 +40,7 @@ enum class verify_error_kind : uint8_t {
   missing_return,    ///< The function can fall off its end.
   code_after_return, ///< An operation follows `return_value`.
   layout_failed,     ///< A type in the form has no layout.
+  duplicate_name,    ///< Two functions of a module share a name.
 };
 
 [[nodiscard]] auto verify_error_kind_name(verify_error_kind kind) -> const

@@ -354,8 +354,11 @@ auto body_builder::generic_copy_of(const ast::lambda_expr &lambda)
       out.name = (*use).name;
       out.use = (*use).span;
     }
-    if (at != copies.begin()) {
-      if (const auto prior = src_.settled(records.generic_lambda_uses, *(at - 1));
+    const auto built = copies_in_use(*written);
+    const auto here = std::ranges::find(built, &lambda);
+    if (here != built.end() && here != built.begin()) {
+      if (const auto prior =
+              src_.settled(records.generic_lambda_uses, *(here - 1));
           prior.has_value()) {
         out.previous_use = (*prior).span;
       }
@@ -508,9 +511,7 @@ auto body_builder::generic_lambda_let(const ast::let_stmt &let,
                 let.span);
   }
   auto names = std::vector<std::string>{};
-  // A copy: building a lambda can check a callee, which writes the tables.
-  const auto copies = src_.generic_lambda_instances.at(&written);
-  for (const auto *copy : copies) {
+  for (const auto *copy : copies_in_use(written)) {
     CORE_TRY(closure, lambda_of(*copy));
     auto name = copy_name(binding->name, *copy);
     const auto type = closure->type;
@@ -527,6 +528,111 @@ auto body_builder::generic_lambda_let(const ast::let_stmt &let,
   }
   generic_lambda_names_.insert_or_assign(binding->name, std::move(names));
   return {};
+}
+
+auto body_builder::note_lambda_uses(const ast::node &node) -> void {
+  const auto use = [&](const void *site) -> void {
+    const auto found = src_.generic_lambda_refs.find(site);
+    if (found != src_.generic_lambda_refs.end() &&
+        lambda_uses_->insert(found->second).second) {
+      // The copy is built too, with whatever its body uses.
+      note_lambda_uses(*found->second);
+    }
+  };
+  const auto each = [&](const std::vector<ast::ptr<ast::node>> &items) -> void {
+    for (const auto &item : items) {
+      if (item != nullptr) {
+        note_lambda_uses(*item);
+      }
+    }
+  };
+  ast::walk(node, [&](const ast::node &at) -> bool {
+    use(&at);
+    if (const auto found = src_.spliced_fragments.find(&at);
+        found != src_.spliced_fragments.end() && found->second != nullptr) {
+      note_lambda_uses(*found->second);
+      return false;
+    }
+    if (const auto *literal = ast::as<const ast::struct_expr>(&at)) {
+      for (const auto &field : literal->fields) {
+        use(&field);
+      }
+    }
+    if (const auto *lambda = ast::as<const ast::lambda_expr>(&at)) {
+      // A generic lambda is built only as its copies.
+      return !src_.generic_lambda_instances.contains(lambda);
+    }
+    const auto *decl = ast::as<const ast::static_decl>(&at);
+    if (decl == nullptr) {
+      return true;
+    }
+    switch (decl->decl_kind) {
+    case ast::static_decl_kind::conditional_compilation: {
+      const auto taken = known_static_if(*decl);
+      if (taken.value_or(true)) {
+        each(decl->if_body);
+      }
+      if (!taken.value_or(false)) {
+        each(decl->else_body);
+      }
+      return false;
+    }
+    case ast::static_decl_kind::for_block:
+    case ast::static_decl_kind::for_inline: {
+      const std::vector<semantic::static_for_iteration> *iterations = nullptr;
+      if (!static_frames_.empty()) {
+        for (const auto &[nested, unrolled] : static_frames_.back()->nested) {
+          if (nested == decl) {
+            iterations = &unrolled;
+          }
+        }
+      }
+      if (const auto found = src_.static_for_iterations.find(decl);
+          iterations == nullptr && found != src_.static_for_iterations.end()) {
+        iterations = &found->second;
+      }
+      if (iterations == nullptr) {
+        // Not unrolled: a list of values, or a template's.
+        return true;
+      }
+      for (const auto &iteration : *iterations) {
+        static_frames_.push_back(&iteration);
+        each(decl->for_body);
+        if (decl->for_yield != nullptr) {
+          note_lambda_uses(*decl->for_yield);
+        }
+        static_frames_.pop_back();
+      }
+      return false;
+    }
+    case ast::static_decl_kind::assertion:
+      return false;
+    case ast::static_decl_kind::binding:
+      return true;
+    }
+    return true;
+  });
+}
+
+auto body_builder::copies_in_use(const ast::lambda_expr &written)
+    -> std::vector<const ast::lambda_expr *> {
+  if (!lambda_uses_.has_value()) {
+    lambda_uses_.emplace();
+    for (const auto *node : built_source_) {
+      if (node != nullptr) {
+        note_lambda_uses(*node);
+      }
+    }
+  }
+  // Copied out: building a lambda can check a callee, which writes the
+  // tables.
+  auto out = std::vector<const ast::lambda_expr *>{};
+  for (const auto *copy : src_.generic_lambda_instances.at(&written)) {
+    if (lambda_uses_->contains(copy)) {
+      out.push_back(copy);
+    }
+  }
+  return out;
 }
 
 auto body_builder::copy_name(const std::string &name,

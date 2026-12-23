@@ -351,7 +351,9 @@ auto checker::resolve_impl_trait_key(const impl_ref &impl,
                           param.name, param.higher_kinded_arity, &param));
     }
   }
-  const auto ctx = resolve_ctx{.module = index_.find_module(impl.module_name),
+  const auto *home = index_.find_module(impl.module_name);
+  const auto scope = declaring_scope(*this, home, impl.file_id);
+  const auto ctx = resolve_ctx{.module = home,
                                .param_bindings = &param_bindings,
                                .use_type_param_stack = false,
                                .quiet = true};
@@ -387,7 +389,9 @@ auto checker::resolve_impl_trait_argument(const impl_ref &impl) -> type_id {
                           param.name, param.higher_kinded_arity, &param));
     }
   }
-  const auto ctx = resolve_ctx{.module = index_.find_module(impl.module_name),
+  const auto *home = index_.find_module(impl.module_name);
+  const auto scope = declaring_scope(*this, home, impl.file_id);
+  const auto ctx = resolve_ctx{.module = home,
                                .param_bindings = &param_bindings,
                                .use_type_param_stack = false,
                                .quiet = true};
@@ -407,6 +411,7 @@ auto checker::resolve_impl_target(const impl_ref &impl) -> type_id {
     }
   }
   const auto *home = index_.find_module(impl.module_name);
+  const auto scope = declaring_scope(*this, home, impl.file_id);
   const auto ctx = resolve_ctx{.module = home,
                                .param_bindings = &param_bindings,
                                .use_type_param_stack = false,
@@ -434,7 +439,9 @@ auto checker::resolve_extend_target(const extend_ref &ext) -> type_id {
                           param.name, param.higher_kinded_arity, &param));
     }
   }
-  const auto ctx = resolve_ctx{.module = index_.find_module(ext.module_name),
+  const auto *home = index_.find_module(ext.module_name);
+  const auto scope = declaring_scope(*this, home, ext.file_id);
+  const auto ctx = resolve_ctx{.module = home,
                                .param_bindings = &param_bindings,
                                .use_type_param_stack = false,
                                .quiet = true};
@@ -2914,11 +2921,12 @@ auto checker::infer_value_rooted_path(const ast::module_path_expr &path)
 }
 
 /// The module whose "Visible Modules" set applies to the code being
-/// checked — see `session_.functor_owner_module_`.
+/// checked: the declaring module for a functor's instance, whose own name
+/// the module graph has never heard of.
 auto checker::visibility_module() const -> const std::string & {
-  return session_.functor_owner_module_.empty()
+  return file_.module_ == nullptr || file_.module_->functor_owner.empty()
              ? file_.module_name_
-             : session_.functor_owner_module_;
+             : file_.module_->functor_owner;
 }
 
 /// Validates a module-rooted dotted path against the module graph, once

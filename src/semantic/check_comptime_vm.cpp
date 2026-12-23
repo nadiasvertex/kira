@@ -235,6 +235,7 @@ auto checker::comptime_instance(
   // Named the way `find_or_check_generic_instance` names it: the template's
   // name and one `$<type>` per type parameter, in declaration order.
   auto name = fn.name;
+  auto solution = generic_solution{};
   for (const auto &param : fn.type_params) {
     const auto bound =
         std::ranges::find_if(type_args, [&](const auto &arg) -> bool {
@@ -245,10 +246,13 @@ auto checker::comptime_instance(
         bound->second.checked_type == k_unknown_type) {
       return nullptr;
     }
-    name += "$" + mangle_type_for_instance(settle(bound->second.checked_type));
+    const auto type = settle(bound->second.checked_type);
+    name += "$" + mangle_type_for_instance(type);
+    solution.type_slots.emplace(param.name, type);
   }
   const auto found = session_.hk_instance_cache_.find(
-      std::format("{}#{}", static_cast<const void *>(&fn), name));
+      instance_key(fn, name, solution, /*fixed_type_params=*/nullptr,
+                   k_unknown_type, /*param_types=*/nullptr));
   return found != session_.hk_instance_cache_.end() ? found->second : nullptr;
 }
 
@@ -612,6 +616,11 @@ auto checker::live_source(bool compile_time, const emit_tables &tables)
   }
   return core::emit_source{
       .types = session_.types_,
+      .function_name = [this](const ast::func_decl &decl,
+                              std::string_view owner_module,
+                              std::string written) -> std::string {
+        return function_name(decl, owner_module, std::move(written));
+      },
       .shapes = tables.shapes,
       .open_shapes = tables.open_shapes,
       .node_types = session_.node_types_,
@@ -1197,12 +1206,15 @@ auto checker::refresh_function_index() -> void {
     return named->path.back();
   };
   const auto add_methods =
-      [&](std::unordered_map<std::string, const ast::func_decl *> &into,
+      [&](const std::string &module,
           const std::vector<ast::ptr<ast::node>> &items,
           const std::string &target) -> void {
+    auto &into = index[module];
     for (const auto &item : items) {
       if (const auto *method = ast::as<const ast::func_decl>(item.get())) {
-        into.emplace(std::format("{}::{}", target, method->name), method);
+        into.emplace(function_name(*method, module,
+                                   std::format("{}::{}", target, method->name)),
+                     method);
       }
     }
   };
@@ -1210,7 +1222,7 @@ auto checker::refresh_function_index() -> void {
     auto &into = index[module_name];
     for (const auto &[name, ref] : members.functions) {
       if (ref.decl != nullptr) {
-        into.emplace(name, ref.decl);
+        into.emplace(function_name(*ref.decl, module_name, name), ref.decl);
       }
     }
     for (const auto &ref : members.impls) {
@@ -1218,7 +1230,7 @@ auto checker::refresh_function_index() -> void {
         continue;
       }
       if (const auto target = target_name(ref.decl->for_type.get())) {
-        add_methods(index[ref.module_name], ref.decl->items, *target);
+        add_methods(ref.module_name, ref.decl->items, *target);
       }
     }
     for (const auto &ref : members.extends) {
@@ -1226,15 +1238,16 @@ auto checker::refresh_function_index() -> void {
         continue;
       }
       if (const auto target = target_name(ref.decl->for_type.get())) {
-        add_methods(index[ref.module_name], ref.decl->items, *target);
+        add_methods(ref.module_name, ref.decl->items, *target);
       }
     }
   }
   for (const auto &synthesized : session_.synthesized_trait_defaults_) {
     if (synthesized.decl != nullptr) {
       index[synthesized.owner_module].emplace(
-          std::format("{}::{}", synthesized.target_type_name,
-                      synthesized.decl->name),
+          function_name(*synthesized.decl, synthesized.owner_module,
+                        std::format("{}::{}", synthesized.target_type_name,
+                                    synthesized.decl->name)),
           synthesized.decl);
     }
   }
@@ -1248,9 +1261,11 @@ auto checker::refresh_function_index() -> void {
       continue;
     }
     index[instance.owner_module].emplace(
-        instance.impl_target.empty()
-            ? instance.decl->name
-            : std::format("{}::{}", instance.impl_target, instance.decl->name),
+        function_name(*instance.decl, instance.owner_module,
+                      instance.impl_target.empty()
+                          ? instance.decl->name
+                          : std::format("{}::{}", instance.impl_target,
+                                        instance.decl->name)),
         instance.decl);
   }
   for (const auto &splice : session_.synthesized_item_splices_) {
@@ -1258,7 +1273,7 @@ auto checker::refresh_function_index() -> void {
       continue;
     }
     if (const auto target = target_name(splice.impl->for_type.get())) {
-      add_methods(index[splice.owner_module], splice.impl->items, *target);
+      add_methods(splice.owner_module, splice.impl->items, *target);
     }
   }
   index_names(index, state.names_by_decl);

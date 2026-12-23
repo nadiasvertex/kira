@@ -1,0 +1,38 @@
+# expect: 60
+# max-live-blocks: 0
+module codegen_stress.functor_signatures
+
+# The types in a signature of a functor's member are read where the functor is
+# declared, with its parameter bound to the argument, wherever the caller is.
+
+signature backend:
+    type conn
+    def connect(url: str) -> conn
+    def size(c: &conn) -> int32
+module postgres:
+    pub type conn = { pub n: int32 }
+    pub def connect(url: str) -> conn: conn { n: 3 }
+    pub def size(c: &conn) -> int32: c.n
+module lite:
+    pub type conn = list[int32]
+    pub def connect(url: str) -> conn: [1, 2]
+    pub def size(c: &conn) -> int32: c.len() as int32
+type tag = { k: int32 }
+module audited[DB: backend]:
+    pub type handle = { pub c: DB.conn, pub t: int32 }
+    pub def connect(url: str) -> DB.conn:
+        DB.connect(url)
+    pub def open(url: str) -> handle:
+        return handle { c: DB.connect(url), t: 7 }
+    pub def size(c: &DB.conn) -> int32: DB.size(c) + 1
+    pub def pair(c: DB.conn) -> (DB.conn, tag): (c, tag { k: 1 })
+    pub def twice[T](x: T, c: &DB.conn) -> (T, int32): (x, DB.size(c) * 2)
+use codegen_stress.functor_signatures.audited[codegen_stress.functor_signatures.postgres] as db
+use codegen_stress.functor_signatures.audited[codegen_stress.functor_signatures.lite] as ldb
+def main() -> int32:
+    let c = db.connect("x")
+    let l = ldb.connect("x")
+    let (d, t) = db.pair(db.connect("y"))
+    let h = ldb.open("z")
+    let (q, w) = ldb.twice("a", &l)
+    return db.size(&c) * 10 + ldb.size(&l) + d.n + t.k + h.t + h.c[0] + w + q.len() as int32

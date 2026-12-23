@@ -1,8 +1,8 @@
-# todo: 191
-# tier: both
-# currently-error: cannot tell the type of this expression
-# want: `super` in `widen`'s result type is read from `sibling`, and main returns 3.
-module known_gaps.super_in_result_type
+# expect: 3
+module codegen_stress.super_in_result_type
+
+# `super` in a signature is the parent of the module that declares it, also
+# when the call is in another module.
 
 module inner:
     pub type holder = { pub cur: int32 }

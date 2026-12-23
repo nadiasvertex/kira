@@ -1356,14 +1356,18 @@ auto checker::solved_signature(const ast::func_decl &decl,
                                .existential_allowed = true};
   const auto saved_signature_file = file_.file_id_;
   file_.file_id_ = decl_file;
+  const auto declared = [&](const ast::type_expr &type) -> type_id {
+    return in_declaring_context(
+        decl, [&] -> type_id { return resolve_type(type, ctx); });
+  };
   auto param_types = std::vector<type_id>{};
   for (const auto &param : decl.params) {
     param_types.push_back(param.type_annotation != nullptr
-                              ? resolve_type(*param.type_annotation, ctx)
+                              ? declared(*param.type_annotation)
                               : k_unknown_type);
   }
   auto result = decl.return_type != nullptr
-                    ? resolve_type(*decl.return_type, ctx)
+                    ? declared(*decl.return_type)
                     : k_unknown_type;
   // An `async def` gives its caller a task (`signature_return_type`).
   if (decl.modifiers.is_async && result != k_unknown_type) {
@@ -1459,6 +1463,52 @@ auto checker::mangle_type_for_instance(type_id id) -> std::string {
     out += std::isalnum(static_cast<unsigned char>(c)) != 0 ? c : '_';
   }
   return out;
+}
+
+auto checker::function_name(const ast::func_decl &decl,
+                            std::string_view owner_module, std::string written)
+    -> std::string {
+  if (const auto found = session_.function_names_.find(&decl);
+      found != session_.function_names_.end()) {
+    return found->second;
+  }
+  auto name = written;
+  for (auto copy = 2; !session_.taken_function_names_
+                           .insert(std::format("{}::{}", owner_module, name))
+                           .second;
+       ++copy) {
+    name = std::format("{}#{}", written, copy);
+  }
+  session_.function_names_.emplace(&decl, name);
+  return name;
+}
+
+auto checker::instance_key(const ast::func_decl &tmpl, std::string_view name,
+                           const generic_solution &solution,
+                           const type_scope *fixed_type_params,
+                           type_id self_type,
+                           const std::vector<type_id> *param_types)
+    -> std::string {
+  auto answers = std::map<std::string, type_id>{};
+  if (fixed_type_params != nullptr) {
+    answers.insert(fixed_type_params->begin(), fixed_type_params->end());
+  }
+  for (const auto *slots : {&solution.type_slots, &solution.const_slots}) {
+    for (const auto &[param, type] : *slots) {
+      answers.insert_or_assign(param, type);
+    }
+  }
+  auto key = std::format("{}#{}#{}", static_cast<const void *>(&tmpl), name,
+                         settle(self_type));
+  for (const auto &[param, type] : answers) {
+    key += std::format("#{}={}", param, settle(type));
+  }
+  if (param_types != nullptr) {
+    for (const auto type : *param_types) {
+      key += std::format("#{}", settle(type));
+    }
+  }
+  return key;
 }
 
 /// Holds a callee's `pre` conditions to account at the call site.

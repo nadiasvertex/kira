@@ -324,6 +324,7 @@ public:
         continue;
       }
       module_ = m->name;
+      auto names = std::unordered_set<std::string_view>{};
       for (const auto &f : m->functions) {
         if (f == nullptr) {
           function_.clear();
@@ -331,6 +332,11 @@ public:
           continue;
         }
         check_function(*f);
+        if (!names.insert(f->name).second) {
+          report("F5", f->span,
+                 std::format("another function of the module is named `{}`",
+                             f->name));
+        }
       }
       for (const auto &s : m->statics) {
         check_static(s);

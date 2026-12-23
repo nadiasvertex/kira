@@ -46,9 +46,9 @@ Done 2026-12-23. One set of functions builds the test, the bindings and the drop
 
 ## Smaller causes
 
-Items 76, 88 and 110 need a type for an associated type of a type parameter, such as `T.item`, that stays abstract in a template. Item 114 is related.
+Items 76 and 110 need a type for an associated type of a type parameter, such as `T.item`, that stays abstract in a template. Item 114 is related.
 
-Items 86, 87 and 96, and possibly 84, key generated copies by source position. They should be keyed by instance or iteration.
+Items 84, 86, 87 and 96 keyed generated copies by source position or by the spelling of a type. They are fixed: a copy is keyed by its instance or iteration, and no two functions of a module share a name (rule F5 of the core verifier). Item 88 was not a projection problem. A signature was read in the caller's module instead of its own.
 
 Items 140, 141 and 143 come from parser context inside brackets. The lambda flag for a `for` head can be reset inside any bracket. Telling an index from compile-time arguments should move to the checker.
 

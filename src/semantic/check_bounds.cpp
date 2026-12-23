@@ -2671,10 +2671,14 @@ auto checker::instantiate_solved_call(const ast::call_expr &call,
   // signature is not the caller's to interpret.
   const auto saved_signature_file = file_.file_id_;
   file_.file_id_ = decl_file;
+  const auto declared = [&](const ast::type_expr &type) -> type_id {
+    return in_declaring_context(
+        decl, [&] -> type_id { return resolve_type(type, ctx); });
+  };
   auto param_types = std::vector<type_id>{};
   for (const auto &param : decl.params) {
     param_types.push_back(param.type_annotation != nullptr
-                              ? resolve_type(*param.type_annotation, ctx)
+                              ? declared(*param.type_annotation)
                               : k_unknown_type);
   }
   // An omitted return type is inferred from `instance`'s own body
@@ -2690,7 +2694,7 @@ auto checker::instantiate_solved_call(const ast::call_expr &call,
   auto result_pending = false;
   type_id result = k_unknown_type;
   if (decl.return_type != nullptr) {
-    result = resolve_type(*decl.return_type, ctx);
+    result = declared(*decl.return_type);
     // An `async def` gives its caller a task (`signature_return_type`).
     if (decl.modifiers.is_async) {
       result = task_of_declared_result(result);

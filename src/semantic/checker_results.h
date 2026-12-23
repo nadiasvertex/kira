@@ -462,6 +462,8 @@ struct functor_instance {
   /// `receiver.method()` call site records for it — instead of a bare
   /// free-function name. Empty for an ordinary functor-body `def`.
   std::string impl_target{};
+  /// That block's type parameters; null for a `def` or a block with none.
+  const std::vector<ast::type_param> *block_type_params = nullptr;
 };
 
 /// Type ids for `std.fmt`'s runtime-support types (`src/std/fmt.cn`),

@@ -115,19 +115,11 @@ auto static_value(const core::expr &value)
 }
 
 /// Moves the functions lowering made inside `functions` (task blocks, see
-/// `hir_function::nested`) into the list, skipping a name already there.
+/// `hir_function::nested`) into the list.
 auto hoist_nested(ptr_vec<hir_function> &functions) -> void {
-  auto names = std::unordered_set<std::string>{};
-  for (const auto &function : functions) {
-    names.insert(function->name);
-  }
   for (std::size_t i = 0; i < functions.size(); ++i) {
-    auto nested = std::move(functions[i]->nested);
-    functions[i]->nested.clear();
-    for (auto &function : nested) {
-      if (names.insert(function->name).second) {
-        functions.push_back(std::move(function));
-      }
+    for (auto &function : std::exchange(functions[i]->nested, {})) {
+      functions.push_back(std::move(function));
     }
   }
 }

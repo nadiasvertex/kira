@@ -3522,6 +3522,19 @@ auto test_template_forms() -> void {
       "an arm that narrows a parameter the function does not list");
 }
 
+auto test_f5_names() -> void {
+  begin("F5");
+  auto w = world{};
+  const auto named = [&](std::string first, std::string second) {
+    auto fs = std::vector<ptr<function>>{};
+    fs.push_back(make_fn(std::move(first), {}, w.unit, blk(w.unit)));
+    fs.push_back(make_fn(std::move(second), {}, w.unit, blk(w.unit)));
+    return verify_all(w, std::move(fs));
+  };
+  ok(named("f", "f#2"), "two functions with two names");
+  bad(named("f", "f"), "F5", "two functions with one name");
+}
+
 auto test_f4_statics() -> void {
   begin("F4");
   auto w = world{};
@@ -4021,6 +4034,7 @@ auto main() -> int {
   test_f2_body();
   test_f3_receiver_and_generics();
   test_f4_statics();
+  test_f5_names();
   test_template_forms();
   test_b_bounds();
   test_m1_exhaustive();

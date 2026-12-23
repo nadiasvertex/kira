@@ -108,6 +108,12 @@ struct module_members {
   std::unordered_map<std::string, variant_ref> variants;
   std::vector<impl_ref> impls;
   std::vector<extend_ref> extends;
+  /// For the module an instantiated functor makes: the module that declares
+  /// the functor, whose names its members are written with, and the names
+  /// only they see: each module parameter, bound to its argument, and the
+  /// declaring module's own members.
+  std::string functor_owner;
+  std::vector<import_binding> functor_imports;
 };
 
 /// Session-wide index of every module's declarations and every file's

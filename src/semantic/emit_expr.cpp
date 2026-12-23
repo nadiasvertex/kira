@@ -2288,6 +2288,8 @@ auto body_builder::callee_of(const semantic::resolved_callee &resolved,
     target.kind = callee::form::intrinsic;
     return target;
   }
+  target.name = src_.function_name(*resolved.decl, resolved.owner_module,
+                                   std::move(target.name));
   target.kind = callee::form::function;
   target.decl = resolved.decl;
   if (const auto tmpl = src_.settled(src_.instance_templates, resolved.decl);

@@ -366,6 +366,7 @@ auto checker::make_refinement_type(const ast::type_decl &decl,
                   .param_bindings = &bindings,
                   .use_type_param_stack = false,
                   .quiet = true};
+  const auto scope = declaring_scope_of(&decl, owner_module);
   const auto base = refinement.base != nullptr
                         ? resolve_type(*refinement.base, ctx)
                         : k_unknown_type;
@@ -421,6 +422,7 @@ auto checker::make_user_type(const ast::type_decl &decl,
                          .param_bindings = &param_bindings,
                          .use_type_param_stack = false,
                          .quiet = true};
+  const auto scope = declaring_scope_of(&decl, owner_module);
   auto resolved = k_unknown_type;
   switch (decl.definition->kind) {
   case ast::node_kind::named_type:

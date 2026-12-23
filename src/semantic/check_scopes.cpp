@@ -499,16 +499,21 @@ auto checker::find_renamed_import(std::string_view name) const
 /// in the current file.
 auto checker::find_import(std::string_view name) const
     -> const import_binding * {
-  const auto *imports = imports_for_current_file();
-  if (imports == nullptr) {
-    return nullptr;
-  }
-  for (const auto &binding : *imports) {
-    if (!binding.is_wildcard && binding.local_name == name) {
-      return &binding;
+  const auto named = [&](const std::vector<import_binding> &imports)
+      -> const import_binding * {
+    const auto found =
+        std::ranges::find_if(imports, [&](const import_binding &binding) {
+          return !binding.is_wildcard && binding.local_name == name;
+        });
+    return found != imports.end() ? &*found : nullptr;
+  };
+  if (file_.module_ != nullptr) {
+    if (const auto *binding = named(file_.module_->functor_imports)) {
+      return binding;
     }
   }
-  return nullptr;
+  const auto *imports = imports_for_current_file();
+  return imports != nullptr ? named(*imports) : nullptr;
 }
 
 /// The session-owned modules whose members a wildcard import
@@ -520,18 +525,22 @@ auto checker::find_import(std::string_view name) const
 auto checker::wildcard_import_sources() const
     -> std::vector<const module_members *> {
   auto sources = std::vector<const module_members *>{};
-  const auto *imports = imports_for_current_file();
-  if (imports == nullptr) {
-    return sources;
+  const auto add = [&](const std::vector<import_binding> &imports) -> void {
+    for (const auto &binding : imports) {
+      if (!binding.is_wildcard) {
+        continue;
+      }
+      if (const auto *source =
+              index_.find_module(join_strings(binding.path, "."))) {
+        sources.push_back(source);
+      }
+    }
+  };
+  if (file_.module_ != nullptr) {
+    add(file_.module_->functor_imports);
   }
-  for (const auto &binding : *imports) {
-    if (!binding.is_wildcard) {
-      continue;
-    }
-    if (const auto *source =
-            index_.find_module(join_strings(binding.path, "."))) {
-      sources.push_back(source);
-    }
+  if (const auto *imports = imports_for_current_file()) {
+    add(*imports);
   }
   return sources;
 }

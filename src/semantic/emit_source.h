@@ -26,6 +26,10 @@ using semantic::type_id;
 /// `need_signature` run can insert into the tables being read.
 struct emit_source {
   semantic::type_table &types;
+  /// The name a function is compiled under (`checker::function_name`).
+  std::function<std::string(const ast::func_decl &decl,
+                            std::string_view owner_module, std::string written)>
+      function_name;
   /// Written by the emitter for an `option` it makes (`for` over an
   /// iterator), and read for every struct and sum it builds.
   semantic::aggregate_shapes &shapes;

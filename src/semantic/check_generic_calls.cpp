@@ -147,7 +147,8 @@ auto checker::find_or_check_generic_instance(
        mentions_template_param(self_type))) {
     return nullptr;
   }
-  const auto key = std::format("{}#{}", static_cast<const void *>(&decl), name);
+  const auto key = instance_key(decl, name, solution, fixed_type_params,
+                                self_type, param_types);
   if (const auto found = session_.hk_instance_cache_.find(key);
       found != session_.hk_instance_cache_.end()) {
     return found->second;
@@ -191,8 +192,10 @@ auto checker::find_or_check_generic_instance(
     return nullptr;
   }
 
-  (*cloned)->name = name;
   const auto *instance = cloned->get();
+  (*cloned)->name = function_name(
+      *instance, owner != nullptr ? std::string_view(owner->module_name) : "",
+      name);
   session_.synthesized_decls_.push_back(std::move(*cloned));
   session_.hk_instance_cache_.emplace(key, instance);
   // A compile-time call into the instance runs where its template was

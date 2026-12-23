@@ -719,13 +719,16 @@ public:
   /// it reads the loop bindings, else `static_if_taken_branch`.
   [[nodiscard]] auto static_if_taken(const ast::static_decl &decl)
       -> result<bool>;
+  /// The same, or `nullopt` when only an instance of the template decides.
+  [[nodiscard]] auto known_static_if(const ast::static_decl &decl) const
+      -> std::optional<bool>;
   /// One unrolled iteration: a block of a `let` per binding with a run-time
   /// form, then `body` built with the iteration's folds and decisions. The
   /// iteration is built in a key frame of its own (`key_of`), so the copies
-  /// of one body do not share keys.
+  /// of one body do not share keys. `source` is what `body` builds.
   [[nodiscard]] auto
   iteration_of(const semantic::static_for_iteration &iteration,
-               source_span span,
+               source_span span, std::vector<const ast::node *> source,
                const std::function<result<ptr<expr>>()> &body)
       -> result<ptr<expr>>;
   auto static_for_block_into(const ast::static_decl &decl, ptr_vec<stmt> &out)
@@ -831,6 +834,14 @@ public:
   [[nodiscard]] auto generic_lambda_let(const ast::let_stmt &let,
                                         const ast::lambda_expr &written,
                                         ptr_vec<stmt> &out) -> result<void>;
+  /// The copies of the generic lambda `written` that the code being built
+  /// uses, in the order the checker made them. The checker makes one copy
+  /// per use as written; one iteration of a `static for`, or one instance of
+  /// a template, holds only the uses its `static if`s keep.
+  [[nodiscard]] auto copies_in_use(const ast::lambda_expr &written)
+      -> std::vector<const ast::lambda_expr *>;
+  /// Adds the copies `node` uses, as it will be built, to `lambda_uses_`.
+  auto note_lambda_uses(const ast::node &node) -> void;
   /// The local name a use of a generic lambda's copy is declared under.
   [[nodiscard]] static auto copy_name(const std::string &name,
                                       const ast::lambda_expr &copy)
@@ -856,6 +867,11 @@ public:
   /// Each generic lambda's name, to the local names of its copies.
   std::unordered_map<std::string, std::vector<std::string>>
       generic_lambda_names_;
+  /// What is being built, as written: the function's body, or the innermost
+  /// `static for` iteration's. A use of a local declared in it is in it.
+  std::vector<const ast::node *> built_source_;
+  /// The generic lambda copies used in `built_source_`, once asked for.
+  std::optional<std::unordered_set<const ast::lambda_expr *>> lambda_uses_;
   /// The `static for` iterations being built, innermost last, and the
   /// folded reads of the innermost.
   std::vector<const semantic::static_for_iteration *> static_frames_;

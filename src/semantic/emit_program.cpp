@@ -187,25 +187,32 @@ public:
           // Compile-time only, generic or not: no runtime body to hold.
           break;
         }
-        if (src_.is_open_param_template(decl)) {
-          out.push_back({.decl = &decl,
-                         .name = decl.name,
-                         .generic = template_kind::implicit});
-          break;
-        }
-        if (is_generic_template(decl)) {
-          out.push_back({.decl = &decl,
-                         .name = decl.name,
-                         .generic = template_kind::declared});
-          break;
-        }
-        out.push_back({.decl = &decl, .name = decl.name});
+        out.push_back(planned(decl, decl.name));
         break;
       }
       default:
         break;
       }
     }
+  }
+
+  /// `decl` as the function `name`: a template when it, or the `impl` or
+  /// `extend` block `block_params` belongs to, has type parameters.
+  [[nodiscard]] auto
+  planned(const ast::func_decl &decl, std::string name,
+          const std::vector<ast::type_param> *block_params = nullptr,
+          bool generated = false) const -> planned_function {
+    auto generic = template_kind::none;
+    if (src_.is_open_param_template(decl)) {
+      generic = template_kind::implicit;
+    } else if (block_params != nullptr || is_generic_template(decl)) {
+      generic = template_kind::declared;
+    }
+    return {.decl = &decl,
+            .name = std::move(name),
+            .generated = generated,
+            .generic = generic,
+            .block_params = block_params};
   }
 
   auto plan_synthesized(const std::string &module_name,
@@ -292,18 +299,9 @@ private:
              .block_params = generic_block ? &block_params : nullptr});
         continue;
       }
-      auto generic = template_kind::none;
-      if (src_.is_open_param_template(decl)) {
-        generic = template_kind::implicit;
-      } else if (generic_block || !decl.type_params.empty()) {
-        generic = template_kind::declared;
-      }
-      plan.functions.push_back(
-          {.decl = &decl,
-           .name = name,
-           .generated = generated,
-           .generic = generic,
-           .block_params = generic_block ? &block_params : nullptr});
+      plan.functions.push_back(planned(decl, name,
+                                       generic_block ? &block_params : nullptr,
+                                       generated));
     }
   }
 
@@ -433,6 +431,10 @@ public:
   }
 
   auto add_plan(module_plan plan) -> void {
+    for (auto &planned : plan.functions) {
+      planned.name = src_.function_name(*planned.decl, plan.name,
+                                        std::move(planned.name));
+    }
     register_templates(plan);
     plans_.push_back(std::move(plan));
   }
@@ -588,15 +590,18 @@ public:
         order.push_back(instance.owner_module);
         it->second.name = instance.owner_module;
       }
-      it->second.functions.push_back(
-          {.decl = instance.decl,
-           .name = instance.impl_target.empty()
-                       ? instance.decl->name
-                       : std::format("{}::{}", instance.impl_target,
-                                     instance.decl->name)});
+      it->second.functions.push_back(planner_.planned(
+          *instance.decl,
+          instance.impl_target.empty()
+              ? instance.decl->name
+              : std::format("{}::{}", instance.impl_target,
+                            instance.decl->name),
+          instance.block_type_params));
     }
     for (const auto &name : order) {
-      add_plan(std::move(grouped.at(name)));
+      auto &plan = grouped.at(name);
+      planner_.plan_synthesized(name, plan);
+      add_plan(std::move(plan));
     }
   }
 

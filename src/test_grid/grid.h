@@ -88,6 +88,9 @@ fill(std::string_view text,
 [[nodiscard]] auto construct_cells() -> std::vector<cell>;
 /// Patterns, in each context that takes a pattern.
 [[nodiscard]] auto pattern_cells() -> std::vector<cell>;
+/// What the compiler makes copies of: a generic function for each type, and the
+/// body of an unrolled loop for each iteration.
+[[nodiscard]] auto copy_cells() -> std::vector<cell>;
 /// Mistakes in each type state, and mistakes and features the compiler does
 /// not build yet in each kind of body. The checker must report every program.
 [[nodiscard]] auto mistake_cells() -> std::vector<cell>;
