@@ -539,6 +539,128 @@ auto test_a_cancelled_task_stops_at_a_yield() -> void {
   sched::wait_idle();
 }
 
+// ---- A cancel that arrives while the task is running ----------------------
+
+std::atomic<bool> g_in_step{false};
+std::atomic<bool> g_cancel_sent{false};
+
+// Holds a step open until the test has cancelled the task running it.
+auto wait_for_cancel_mid_step() -> void {
+  g_in_step.store(true);
+  while (!g_cancel_sent.load()) {
+    std::this_thread::yield();
+  }
+}
+
+auto cancel_mid_step(fake_task &task) -> void {
+  g_in_step.store(false);
+  g_cancel_sent.store(false);
+  sched::spawn(task.raw(), sched::pool::cpu, fake_runner());
+  while (!g_in_step.load()) {
+    std::this_thread::yield();
+  }
+  (void)sched::cancel(task.raw());
+  g_cancel_sent.store(true);
+}
+
+auto saw_cancel(const fake_task &t) -> uint64_t {
+  return t.slots[co::k_status_slot] == co::raw(co::status::cancel_requested)
+             ? 1
+             : 0;
+}
+
+auto test_a_running_task_sees_a_cancel_at_a_finished_await() -> void {
+  auto inner = fake_task{.body = double_body};
+  sched::block_on(inner.raw(), sched::pool::cpu, fake_runner());
+  auto task = fake_task{.body = [](fake_task &t) -> uint64_t {
+                          wait_for_cancel_mid_step();
+                          if (!sched::await_poll(t.raw(), t.other->raw())) {
+                            return co::raw(co::status::pending);
+                          }
+                          t.input = saw_cancel(t);
+                          return co::raw(co::status::done);
+                        },
+                        .other = &inner};
+  cancel_mid_step(task);
+  sched::wait_idle();
+  expect(task.input == 1, "a task cancelled while it runs should see the "
+                          "cancel at an await that does not suspend");
+}
+
+auto test_a_running_task_sees_a_cancel_as_it_resumes_from_a_yield() -> void {
+  auto task = fake_task{.body = [](fake_task &t) -> uint64_t {
+    if (t.cursor == 1) {
+      wait_for_cancel_mid_step();
+    }
+    t.cursor = 1;
+    if (!sched::yield_poll(t.raw())) {
+      return co::raw(co::status::pending);
+    }
+    t.input = saw_cancel(t);
+    return co::raw(co::status::done);
+  }};
+  cancel_mid_step(task);
+  sched::wait_idle();
+  expect(task.input == 1, "a task cancelled as it resumes from a yield should "
+                          "see the cancel there");
+}
+
+auto test_a_pending_cancel_reaches_a_task_spawned_after_it() -> void {
+  auto child = fake_task{.body = [](fake_task &t) -> uint64_t {
+    return saw_cancel(t) == 1 ? co::raw(co::status::done)
+                              : co::raw(co::status::pending);
+  }};
+  // Asked to stop, but only does so once `child` has, or after a while.
+  auto gate = fake_task{.body = [](fake_task &t) -> uint64_t {
+                          if (saw_cancel(t) == 0) {
+                            return co::raw(co::status::pending);
+                          }
+                          const auto deadline =
+                              std::chrono::steady_clock::now() +
+                              std::chrono::seconds(5);
+                          while (!sched::is_finished(t.other->raw()) &&
+                                 std::chrono::steady_clock::now() < deadline) {
+                            std::this_thread::sleep_for(
+                                std::chrono::milliseconds(1));
+                          }
+                          t.input = sched::is_finished(t.other->raw()) ? 1 : 0;
+                          return co::raw(co::status::done);
+                        },
+                        .other = &child};
+  auto parent = fake_task{
+      .body = [](fake_task &t) -> uint64_t {
+        if (t.cursor == 0) {
+          t.cursor = 1;
+          auto *group = sched::crew_new();
+          t.input = reinterpret_cast<uint64_t>(group); // NOLINT
+          wait_for_cancel_mid_step();
+          sched::crew_spawn(group, t.other->raw(), sched::pool::cpu,
+                            fake_runner());
+        }
+        if (t.cursor == 1) {
+          if (!sched::await_poll(t.raw(), t.many[0]->raw())) {
+            return co::raw(co::status::pending);
+          }
+          t.cursor = 2;
+        }
+        auto *group = reinterpret_cast<sched::crew *>(t.input); // NOLINT
+        if (!sched::crew_join_poll(t.raw(), group)) {
+          return co::raw(co::status::pending);
+        }
+        sched::crew_free(group);
+        return co::raw(co::status::done);
+      },
+      .other = &child};
+  parent.many.push_back(&gate);
+  // `gate` is running before the parent waits for it, so it has something to
+  // stop.
+  sched::spawn(gate.raw(), sched::pool::cpu, fake_runner());
+  cancel_mid_step(parent);
+  sched::wait_idle();
+  expect(gate.input == 1, "a cancel should reach a crew task spawned before "
+                          "the cancelled body next waits");
+}
+
 auto main() -> int {
   // Read when the cpu pool first starts, so set before any test spawns.
   setenv("CINDER_CPU_WORKERS", "4", 1);
@@ -558,6 +680,9 @@ auto main() -> int {
   test_a_group_failure_waits_for_the_others();
   test_yielding_tasks_take_turns_on_one_worker();
   test_a_cancelled_task_stops_at_a_yield();
+  test_a_running_task_sees_a_cancel_at_a_finished_await();
+  test_a_running_task_sees_a_cancel_as_it_resumes_from_a_yield();
+  test_a_pending_cancel_reaches_a_task_spawned_after_it();
   test_shutdown_stops_a_detached_task();
   test_shutdown_gives_up_on_a_task_that_will_not_stop();
   return 0;

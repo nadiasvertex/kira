@@ -4,49 +4,38 @@ module codegen_stress.crew_every_exit_joins
 
 # A `crew` waits for its tasks however its body is left. Each function here
 # leaves one with a child still running, and the caller reads what the child
-# did straight afterwards. The waits run on the cpu pool so that a child is
-# still going when the parent reaches its exit.
+# did straight afterwards.
+#
+# The order is fixed by atomics rather than by how long a loop takes: a busy
+# machine can run a long loop before a short one, and an optimizing build
+# removes a loop that only counts. A child waits for its parent to
+# say it is leaving, then takes `turns` more turns at `await yield` before it
+# adds to the total, so a crew that did not join is read too early.
 
-use std.mem.{alloc, atomic_fetch_add, free}
 use std.shared.shared
+use std.sync.atomic
+use std.time.{duration, sleep}
+use std.traits.drop
 
-type counter = {
-    cell: *mut usize,
-}
+def counter(value: int32) -> shared[atomic[int32]]:
+    return shared[atomic[int32]].new(atomic.new(value))
 
-# The cell is only touched through atomics, so tasks may share the counter.
-impl send for counter:
-
-impl share for counter:
-
-# The counter owns its cell, which is freed when the last `shared` handle to
-# it drops.
-impl drop for counter:
-    machine def drop(mut self):
-        free(self.cell, 1)
-
-extend counter:
-    machine def make() -> counter:
-        return counter { cell: alloc[usize](1) }
-
-    machine def add(self, n: usize) -> unit:
-        let _ = atomic_fetch_add(self.cell, n)
-
-    machine def total(self) -> usize:
-        return self.cell[0]
-
-async def child(c: shared[counter], n: usize) -> int32:
-    let _ = await on(cpu):
-        var i: int64 = 0
-        while i < 2000000:
-            i = i + 1
-        1
-    c.add(n)
+async def child(total: shared[atomic[int32]], leaving: shared[atomic[int32]],
+                turns: int32, n: int32) -> int32:
+    while leaving.load() == 0:
+        await yield
+    var taken: int32 = 0
+    while taken < turns:
+        await yield
+        taken += 1
+    total.fetch_add(n)
     return 1
 
-async def leaves_by_return(c: shared[counter]) -> int32:
+async def leaves_by_return(total: shared[atomic[int32]]) -> int32:
+    let leaving = counter(0)
     crew k:
-        let _ = k.spawn(child(c.clone(), 1))
+        let _ = k.spawn(child(total.clone(), leaving.clone(), 5000, 1))
+        leaving.store(1)
         return 5
     return 6
 
@@ -57,57 +46,112 @@ async def try_outside_crew() -> result[int32, int32]:
     let value = (await fails())?
     return @ok(value + 100)
 
-async def leaves_by_try(c: shared[counter]) -> result[int32, int32]:
+async def leaves_by_try(total: shared[atomic[int32]]) -> result[int32, int32]:
+    let leaving = counter(0)
     crew k:
-        let _ = k.spawn(child(c.clone(), 10))
-        let value = (await fails())?
+        let _ = k.spawn(child(total.clone(), leaving.clone(), 5000, 10))
+        let outcome = await fails()
+        leaving.store(1)
+        let value = outcome?
         return @ok(value)
     return @ok(0)
 
-async def leaves_by_break(c: shared[counter]) -> int32:
+# The first turn runs to the end of its crew, and the second breaks out of it.
+async def leaves_by_break(total: shared[atomic[int32]]) -> int32:
+    let before = total.load()
     var turns = 0
     for i in 0..3:
         turns = turns + 1
+        let leaving = counter(0)
         crew k:
-            let _ = k.spawn(child(c.clone(), 100))
+            let _ = k.spawn(child(total.clone(), leaving.clone(), 5000, 100))
+            leaving.store(1)
             if i == 1:
                 break
+        if total.load() != before + 100:
+            return 90
     return turns
 
-async def leaves_nested(c: shared[counter]) -> int32:
+# Leaves two crews at once. The caller makes one child or the other the slow
+# one, so that the join of one crew does not stand in for the other's.
+async def leaves_nested(total: shared[atomic[int32]], outer_turns: int32,
+                        inner_turns: int32) -> int32:
+    let leaving = counter(0)
     crew outer:
-        let _ = outer.spawn(child(c.clone(), 1000))
+        let _ = outer.spawn(child(total.clone(), leaving.clone(), outer_turns, 1000))
         crew inner:
-            let _ = inner.spawn(child(c.clone(), 1000))
+            let _ = inner.spawn(child(total.clone(), leaving.clone(), inner_turns, 1000))
+            leaving.store(1)
             return 7
     return 8
 
-async def quick() -> int32:
-    let spun = await on(cpu):
-        var i: int64 = 0
-        while i < 100000:
-            i = i + 1
-        1
-    return spun
+# Counts a child as stopped when the child drops it, after `loads` loads. They
+# make a child slow to stop.
+type stop_mark = {
+    loads: int32,
+    stopped: shared[atomic[int32]],
+}
 
-# Loses a race while waiting inside its crew. Cancelling it reaches the child,
-# which stops before it adds anything.
-async def cancelled_in_body(c: shared[counter]) -> int32:
+impl drop for stop_mark:
+    def drop(mut self):
+        var i: int32 = 0
+        while i < self.loads:
+            let _ = self.stopped.load()
+            i += 1
+        let _ = self.stopped.fetch_add(1)
+
+# Records how many children had stopped when the parent dropped it.
+type leave_mark = {
+    stopped: shared[atomic[int32]],
+    seen: shared[atomic[int32]],
+}
+
+impl drop for leave_mark:
+    def drop(mut self):
+        self.seen.store(self.stopped.load())
+
+# Runs until it is cancelled, or until `open` is set.
+async def stays(total: shared[atomic[int32]], started: shared[atomic[int32]],
+                open: shared[atomic[int32]], mark: stop_mark) -> int32:
+    started.fetch_add(1)
+    while open.load() == 0:
+        await yield
+    total.fetch_add(10000)
+    return 1
+
+# Wins its race, once both children of the loser are running.
+async def wins(started: shared[atomic[int32]]) -> int32:
+    while started.load() < 2:
+        await yield
+    return 1
+
+# Loses a race while waiting inside its crew. Cancelling it reaches the crew's
+# task and the one it awaits, which stop before they add anything, and it
+# leaves only once both have. The crew's task is the slower to stop, so a crew
+# that did not wait for it is seen to leave first.
+async def cancelled_in_body(total: shared[atomic[int32]],
+                            started: shared[atomic[int32]],
+                            open: shared[atomic[int32]],
+                            stopped: shared[atomic[int32]],
+                            seen: shared[atomic[int32]]) -> int32:
+    let mark = leave_mark { stopped: stopped.clone(), seen: seen.clone() }
     crew k:
-        let _ = k.spawn(child(c.clone(), 10000))
-        let _ = await child(c.clone(), 10000)
+        let _ = k.spawn(stays(total.clone(), started.clone(), open.clone(),
+                              stop_mark { loads: 200000, stopped: stopped.clone() }))
+        let _ = await stays(total.clone(), started.clone(), open.clone(),
+                            stop_mark { loads: 0, stopped: stopped.clone() })
         return 2
     return 3
 
 async def main() -> int32:
-    let c = shared[counter].new(counter.make())
+    let total = counter(0)
 
-    let returned = await leaves_by_return(c.clone())
-    if c.total() != 1:
+    let returned = await leaves_by_return(total.clone())
+    if total.load() != 1:
         return 101
 
-    let tried = await leaves_by_try(c.clone())
-    if c.total() != 11:
+    let tried = await leaves_by_try(total.clone())
+    if total.load() != 11:
         return 102
     let failure = match tried:
         @err(e) => e
@@ -118,23 +162,37 @@ async def main() -> int32:
         @err(e) => e
         @ok(_) => 0
 
-    let turns = await leaves_by_break(c.clone())
-    if c.total() != 211:
+    let turns = await leaves_by_break(total.clone())
+    if total.load() != 211:
         return 103
 
-    let nested = await leaves_nested(c.clone())
-    if c.total() != 2211:
+    let nested = await leaves_nested(total.clone(), 5000, 0)
+    if total.load() != 2211:
         return 104
-
-    let winner = await race:
-        quick()
-        cancelled_in_body(c.clone())
-    let _ = await on(cpu):
-        var i: int64 = 0
-        while i < 20000000:
-            i = i + 1
-        1
-    if c.total() != 2211:
+    let nested_again = await leaves_nested(total.clone(), 0, 5000)
+    if total.load() != 4211 or nested_again != nested:
         return 105
+
+    let started = counter(0)
+    let open = counter(0)
+    let stopped = counter(0)
+    let seen = counter(-1)
+    let winner = await race:
+        wins(started.clone())
+        cancelled_in_body(total.clone(), started.clone(), open.clone(),
+                          stopped.clone(), seen.clone())
+    # A race does not wait for its losers, so wait for this one to leave. The
+    # wait is bounded, so a cancel that does not arrive fails the program
+    # instead of hanging it.
+    var waited: int32 = 0
+    while seen.load() == -1 and waited < 20000:
+        await sleep(duration.from_millis(1))
+        waited += 1
+    let at_leave = seen.load()
+    open.store(1)
+    if at_leave != 2:
+        return 106
+    if total.load() != 4211:
+        return 107
 
     return returned + failure + turns + nested + winner + plain_failure

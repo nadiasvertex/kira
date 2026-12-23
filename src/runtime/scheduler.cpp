@@ -55,8 +55,8 @@ struct task_record {
   /// A wake arrived while the task was running. When the step function then
   /// returns `pending`, the task is queued again at once instead of waiting.
   bool notified = false;
-  /// A cancel arrived while the task was running. It is applied once the
-  /// step function returns.
+  /// A cancel arrived while the task was running. It is applied at the
+  /// step's next poll, or when the step returns (`apply_cancel_locked`).
   bool cancel_pending = false;
   /// Spawned into a `crew`, which keeps the task alive until the block ends
   /// even when the program drops its handle.
@@ -341,10 +341,10 @@ void finish_locked(scheduler_state &s, uint64_t *task, task_record &rec) {
   free_if_unused_locked(task, rec);
 }
 
-/// Asks a task to unwind, along with the tasks of every crew it has open:
-/// they stop together, whichever `await` the body is at. A task already asked
-/// is left where it is, so a repeated cancel does not requeue it.
-void cancel_locked(scheduler_state &s, uint64_t *task, task_record &rec) {
+void cancel_locked(scheduler_state &s, uint64_t *task, task_record &rec);
+
+/// Cancels the tasks of every crew `rec`'s task has open. Lock held.
+void cancel_crews_locked(scheduler_state &s, const task_record &rec) {
   for (const auto *group : rec.open_crews) {
     for (auto *member : group->tasks) {
       if (auto *member_rec = record_of(member); member_rec != nullptr) {
@@ -352,6 +352,27 @@ void cancel_locked(scheduler_state &s, uint64_t *task, task_record &rec) {
       }
     }
   }
+}
+
+/// Marks a task cancelled if a cancel arrived while it was running. Every
+/// poll does this first, so the check after an `await` sees the cancel even
+/// when the `await` does not suspend. The step may have spawned into a crew
+/// since the cancel, so the crews are cancelled again. Lock held.
+void apply_cancel_locked(scheduler_state &s, uint64_t *task) {
+  auto *rec = record_of(task);
+  if (rec == nullptr || !rec->cancel_pending) {
+    return;
+  }
+  rec->cancel_pending = false;
+  set_status(task, co::status::cancel_requested);
+  cancel_crews_locked(s, *rec);
+}
+
+/// Asks a task to unwind, along with the tasks of every crew it has open:
+/// they stop together, whichever `await` the body is at. A task already asked
+/// is left where it is, so a repeated cancel does not requeue it.
+void cancel_locked(scheduler_state &s, uint64_t *task, task_record &rec) {
+  cancel_crews_locked(s, rec);
   switch (rec.state) {
   case task_state::running:
     rec.cancel_pending = true;
@@ -449,8 +470,7 @@ void worker_loop(pool where) {
       unwind_locked(s, task, rec);
     } else if (status == co::raw(co::status::pending)) {
       if (rec.cancel_pending) {
-        rec.cancel_pending = false;
-        set_status(task, co::status::cancel_requested);
+        apply_cancel_locked(s, task);
         push_locked(s, task, rec);
       } else if (rec.notified) {
         push_locked(s, task, rec);
@@ -766,6 +786,7 @@ void stop_all_locked(scheduler_state &s, std::unique_lock<std::mutex> &lock,
 auto await_poll(uint64_t *self, uint64_t *awaited) -> bool {
   auto &s = state();
   auto lock = std::unique_lock(s.mutex);
+  apply_cancel_locked(s, self);
   const auto tasks = std::span<uint64_t *const>(&awaited, 1);
   const auto failure = first_failure(tasks);
   if (!wait_on_locked(s, self, tasks, is_cancelled(self))) {
@@ -782,6 +803,7 @@ auto yield_poll(uint64_t *self) -> bool {
     // Nothing schedules the task, so there is no queue to go back to.
     return true;
   }
+  apply_cancel_locked(s, self);
   if (rec->rescheduled) {
     rec->rescheduled = false;
     return true;
@@ -797,6 +819,7 @@ auto await_all_poll(uint64_t *self, uint64_t *const *tasks, size_t count)
     -> bool {
   auto &s = state();
   auto lock = std::unique_lock(s.mutex);
+  apply_cancel_locked(s, self);
   const auto all = std::span(tasks, count);
   const auto failure = first_failure(all);
   if (!wait_on_locked(s, self, all, failure != nullptr || is_cancelled(self))) {
@@ -875,6 +898,7 @@ auto await_any_poll(uint64_t *self, uint64_t *const *tasks, size_t count)
     -> bool {
   auto &s = state();
   auto lock = std::unique_lock(s.mutex);
+  apply_cancel_locked(s, self);
   const auto all = std::span(tasks, count);
   const auto failure = first_failure(all);
   const auto cancelled = is_cancelled(self);

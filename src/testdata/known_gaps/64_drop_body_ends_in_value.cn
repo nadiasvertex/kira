@@ -1,0 +1,20 @@
+# todo: 64
+# tier: both
+# currently-error: the call to `mark::drop` is (address) -> zero_sized but the function is (address) -> scalar
+# want: main returns 1, or a diagnostic at `drop` that says it returns `unit`.
+module known_gaps.drop_body_ends_in_value
+
+use std.traits.drop
+
+type mark = { id: int32 }
+
+def three() -> int32:
+    return 3
+
+impl drop for mark:
+    def drop(mut self):
+        three()
+
+def main() -> int32:
+    let m = mark { id: 1 }
+    return m.id
