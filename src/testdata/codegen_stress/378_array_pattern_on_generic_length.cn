@@ -1,0 +1,40 @@
+module codegen_stress.array_pattern_on_generic_length
+
+# The length of the array is a value parameter, so an array pattern matches in
+# the copies of the function whose length is the pattern's, and in no other.
+# expect: 32523101
+
+type counter = { drops: *mut int32, id: int32 }
+
+impl drop for counter:
+    machine def drop(mut self):
+        self.drops[0] = self.drops[0] + self.id
+
+def sum[n: usize](xs: array[int32, n]) -> int32:
+    return match xs:
+        [a, b] => a + b
+        _ => 2
+
+def first[n: usize](xs: array[counter, n]) -> int32:
+    if let [a] = xs:
+        return a.id
+    let [a, _] = xs else:
+        return 0
+    return a.id + 1
+
+def looped[n: usize](xs: array[int32, n]) -> int32:
+    while let [a, _, _] = xs:
+        return a
+    return 5
+
+machine def main() -> int32:
+    var drops = [0]
+    let p = drops.as_mut_ptr()
+    let make = (id: int32) => counter { drops: p, id: id }
+    var r = sum([1, 2]) * 10 + sum([1, 2, 3])
+    r = r * 10 + looped([1])
+    r = r * 10 + looped([2, 1, 1])
+    r = r * 10 + first([make(2), make(1)])
+    r = r * 10 + first([make(1)])
+    r = r * 10 + first([make(1), make(2), make(4)])
+    return r * 10 + drops[0] / 11

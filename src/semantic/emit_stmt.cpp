@@ -848,9 +848,7 @@ auto body_builder::destructured_body(
   context.subject_access = access_of(subject);
   context.subject_type = subject.type();
   context.parameter = true;
-  CORE_TRY(alternative, alternative_of(pattern, subject.type(), context));
-  auto alternatives = std::vector<pattern_alternative>{};
-  alternatives.push_back(std::move(alternative));
+  CORE_TRY(alternatives, alternatives_of(pattern, subject.type(), context));
   CORE_TRY(arm, arm_of(
                     std::move(alternatives), nullptr,
                     [&]() {

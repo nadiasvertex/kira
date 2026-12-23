@@ -6,10 +6,6 @@ namespace cinder::core {
 
 auto describe(unbuilt feature) -> unbuilt_feature {
   switch (feature) {
-  case unbuilt::alternatives_outside_match:
-    return {.what = "a `|` pattern outside `match` and `if let`",
-            .help = "Match the value with a `match`, which takes a "
-                    "`|` pattern in an arm."};
   case unbuilt::asm_block:
     return {.what = "an `asm` block",
             .help = "Call a function from the standard library instead."};
@@ -70,16 +66,6 @@ auto describe(unbuilt feature) -> unbuilt_feature {
     return {.what = "a default value that depends on a parameter in the "
                     "function's brackets",
             .help = "Make this parameter required."};
-  case unbuilt::generic_length_pattern:
-    return {.what = "an array pattern on an array whose length is a "
-                    "value parameter",
-            .help = "Compare the length with an `if`, and read the "
-                    "elements by index."};
-  case unbuilt::guard_on_owned_part:
-    return {.what = "a guard on an arm whose pattern takes or skips "
-                    "a part that needs a drop",
-            .help = "Test the condition with an `if` inside the "
-                    "arm."};
   case unbuilt::infallible_result_task:
     return {.what = "a task that returns a `result` whose error is "
                     "`never`",
@@ -100,19 +86,11 @@ auto describe(unbuilt feature) -> unbuilt_feature {
     return {.what = "a range without both ends",
             .help = "Write both ends, like `0..n`. To count without an end, "
                     "use a `while` loop."};
-  case unbuilt::owned_alternatives:
-    return {.what = "a `|` that binds a name in a value that needs "
-                    "a drop",
-            .help = "Write one arm for each alternative."};
   case unbuilt::owned_array_iteration:
     return {.what = "a `for` loop over an array or a slice whose elements "
                     "need a drop",
             .help = "Use a `list`, or loop over the positions, like "
                     "`for i in 0..2`, and read `xs[i]`."};
-  case unbuilt::owned_array_pattern:
-    return {.what = "an array pattern on elements that need a drop",
-            .help = "Match a reference to the array, like `match "
-                    "&xs`, or read the elements by index."};
   case unbuilt::owned_array_task_result:
     return {.what = "a task whose result holds an array of elements "
                     "that need a drop",
@@ -120,11 +98,6 @@ auto describe(unbuilt feature) -> unbuilt_feature {
   case unbuilt::owned_element_write:
     return {.what = "writing an array element that needs a drop",
             .help = "Use a `list`, whose elements can be replaced."};
-  case unbuilt::owned_part_test:
-    return {.what = "this pattern on a value that needs a drop",
-            .help = "Match a reference, like `match &x`, or bind "
-                    "the value to a name and test its parts with "
-                    "`if`."};
   case unbuilt::pipe:
     return {.what = "the operator `|` between two values",
             .help = "Call the function that does the same work."};
@@ -140,10 +113,6 @@ auto describe(unbuilt feature) -> unbuilt_feature {
     return {.what = "a method that takes `self` by value",
             .help = "Write `self` to read the value or `mut self` to change "
                     "it, or take the value as a parameter of a function."};
-  case unbuilt::sequence_pattern:
-    return {.what = "an array pattern on a list or a slice",
-            .help = "Compare the length with an `if`, and read the "
-                    "elements by index."};
   case unbuilt::static_expression:
     return {.what = "a `static` expression in a function",
             .help = "Write the value as a `static let` at the top of the file, "

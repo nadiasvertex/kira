@@ -1,0 +1,15 @@
+# todo: 220
+# tier: both
+# currently-accepted
+# currently-result: 9
+# want: the write through `r` is rejected while `k` is in use, or, if a name for a `copy` part is decided to be a copy, 5.
+module known_gaps.write_under_pattern_name
+
+def f(r: &mut (int32, int32)) -> int32:
+    let (_, k) = *r
+    *r = (1, 9)
+    return k
+
+def main() -> int32:
+    var p = (1, 5)
+    return f(&mut p)

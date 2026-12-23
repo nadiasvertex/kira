@@ -1,0 +1,12 @@
+module codegen_stress.while_let_binding_alternatives
+
+# The body of a `while let` whose `|` binds a name may leave the function.
+# expect: 1
+
+type s = @left(int32) | @right(int32)
+
+def main() -> int32:
+    var p = @left(1)
+    while let @left(n) | @right(n) = p:
+        return n
+    return 0

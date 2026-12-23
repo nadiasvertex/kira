@@ -539,27 +539,24 @@ auto test_lowers_pattern_alias_to_synthetic_let() -> void {
       dynamic_cast<const hir::hir_return &>(*function.body->stmts.front());
   const auto &match = dynamic_cast<const hir::hir_match &>(*ret.value);
 
-  // The core gives each alternative of `0 | 1` an arm of its own, so the
-  // alias is bound once per alternative: two literal arms, each with a
-  // synthetic let for `small`, then the wildcard.
-  expect(match.arms.size() == 3,
-         "expected one arm per alternative of `0 | 1`, plus the wildcard");
-  for (std::size_t i = 0; i < 2; ++i) {
-    expect(match.arms[i].pattern->kind ==
-               hir::hir_node_kind::hir_literal_pattern,
-           "expected each alternative of the aliased arm to be a literal "
-           "pattern");
-    expect(match.arms[i].body->stmts.size() == 2,
-           "expected the synthetic alias let plus the arm's yielded "
-           "expression");
-    const auto &let =
-        dynamic_cast<const hir::hir_let &>(*match.arms[i].body->stmts.front());
-    expect(let.name == "small", "expected the synthetic let to bind `small`");
-    const auto &subject_ref =
-        dynamic_cast<const hir::hir_local_ref &>(*let.initializer);
-    expect(subject_ref.symbol == match.subject_symbol,
-           "expected the alias let to reference the match's subject_symbol");
-  }
+  // `0 | 1` binds no name, so it is one test, and the alias is bound once.
+  expect(match.arms.size() == 2,
+         "expected one arm for `0 | 1`, plus the wildcard");
+  expect(match.arms[0].pattern->kind == hir::hir_node_kind::hir_or_pattern,
+         "expected the aliased arm to test an or-pattern");
+  const auto &either =
+      dynamic_cast<const hir::hir_or_pattern &>(*match.arms[0].pattern);
+  expect(either.alternatives.size() == 2 && either.binds.empty(),
+         "expected two alternatives that bind nothing");
+  expect(match.arms[0].body->stmts.size() == 2,
+         "expected the synthetic alias let plus the arm's yielded expression");
+  const auto &let =
+      dynamic_cast<const hir::hir_let &>(*match.arms[0].body->stmts.front());
+  expect(let.name == "small", "expected the synthetic let to bind `small`");
+  const auto &subject_ref =
+      dynamic_cast<const hir::hir_local_ref &>(*let.initializer);
+  expect(subject_ref.symbol == match.subject_symbol,
+         "expected the alias let to reference the match's subject_symbol");
 }
 
 auto test_lowers_struct_pattern_field_destructuring() -> void {

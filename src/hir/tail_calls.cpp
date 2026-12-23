@@ -39,7 +39,10 @@ auto collect_bound_symbols(const hir_node &node,
     const auto &let_else = dynamic_cast<const hir_let_else &>(node);
     bound.insert(let_else.subject_symbol);
     collect_bound_symbols(*let_else.initializer, bound);
-    collect_bound_symbols(*let_else.else_body, bound);
+    collect_bound_symbols(*let_else.pattern, bound);
+    if (let_else.else_body != nullptr) {
+      collect_bound_symbols(*let_else.else_body, bound);
+    }
     return;
   }
   case hir_node_kind::hir_assign: {
@@ -80,6 +83,7 @@ auto collect_bound_symbols(const hir_node &node,
     const auto &loop = dynamic_cast<const hir_while_let &>(node);
     bound.insert(loop.subject_symbol);
     collect_bound_symbols(*loop.subject, bound);
+    collect_bound_symbols(*loop.pattern, bound);
     collect_bound_symbols(*loop.body, bound);
     return;
   }
@@ -104,6 +108,7 @@ auto collect_bound_symbols(const hir_node &node,
     bound.insert(match.subject_symbol);
     collect_bound_symbols(*match.subject, bound);
     for (const auto &arm : match.arms) {
+      collect_bound_symbols(*arm.pattern, bound);
       if (arm.guard != nullptr) {
         collect_bound_symbols(*arm.guard, bound);
       }
@@ -237,6 +242,17 @@ auto collect_bound_symbols(const hir_node &node,
                           bound);
     return;
   }
+  case hir_node_kind::hir_or_pattern: {
+    for (const auto &lets : dynamic_cast<const hir_or_pattern &>(node).binds) {
+      for (const auto &let : lets.names) {
+        collect_bound_symbols(*let, bound);
+      }
+      for (const auto &let : lets.taken) {
+        collect_bound_symbols(*let, bound);
+      }
+    }
+    return;
+  }
   // A lambda is a separate scope compiled as its own function — see
   // `mark_tail_calls`'s doc comment on why its body is never descended
   // into. Its own captures/params contribute nothing to this function's
@@ -249,7 +265,6 @@ auto collect_bound_symbols(const hir_node &node,
   case hir_node_kind::hir_break:
   case hir_node_kind::hir_wildcard_pattern:
   case hir_node_kind::hir_literal_pattern:
-  case hir_node_kind::hir_or_pattern:
   case hir_node_kind::hir_tuple_pattern:
   case hir_node_kind::hir_struct_pattern:
   case hir_node_kind::hir_constructor_pattern:

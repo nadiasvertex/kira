@@ -117,7 +117,7 @@ public:
     for (op_index_ = 0; op_index_ < fn_.ops.size(); ++op_index_) {
       const auto &op = fn_.ops[op_index_];
       span_ = op.span;
-      if (ruled_out_ && skips(op.kind)) {
+      if (ruled_out_ && skips(op)) {
         continue;
       }
       if (!reachable_ && !continues_dead_path(op.kind)) {
@@ -672,9 +672,19 @@ private:
       node.whole = false;
       return {};
     }
+    if (found.kind == runtime::value_layout_kind::array &&
+        step.kind == projection_kind::element) {
+      for (size_t i = 0; i < found.count; ++i) {
+        auto &element = node.children[element_key(i)];
+        element.whole = true;
+        element.owes_nothing = node.owes_nothing;
+      }
+      node.whole = false;
+      return {};
+    }
     return fail(verify_error_kind::partial_move,
                 "cannot take part of " + name_of(type) +
-                    "; a sum or an array is moved or dropped whole");
+                    "; it is moved or dropped whole");
   }
 
   /// Marks the first `count` steps of `where` as holding no value.
@@ -1169,9 +1179,9 @@ private:
       return do_string_literal(op);
     case op_kind::unreachable:
       // Only a call that does not return may precede it (the ends of the
-      // call's outgoing slots aside), so nothing on this path is checked
-      // further.
-      {
+      // call's outgoing slots aside), or patterns that cover every value, so
+      // nothing on this path is checked further.
+      if (!op.covered) {
         auto before = op_index_;
         while (before > 0 &&
                fn_.ops[before - 1].kind == op_kind::storage_dead) {
@@ -1383,6 +1393,8 @@ private:
     bool has_else = false;
     /// A loop or block: the join of the states at each `exit` that reaches it.
     maybe_flow exits{};
+    /// A path that the variant tests before it rule out leaves this region.
+    bool ruled_out_exit = false;
     /// A branch on a variant test of a sum that needs a drop, held in a slot
     /// or in a payload or member of one: what each side learns.
     std::optional<place> tested_place{};
@@ -1405,12 +1417,15 @@ private:
   /// passed over: every one but the `else` or the end of the region the path
   /// is in. A pattern tests a sum it has tested already (the drop of what a
   /// nested pattern left behind), so one side of the second test never runs.
-  [[nodiscard]] auto skips(op_kind kind) -> bool {
-    switch (kind) {
+  [[nodiscard]] auto skips(const storage_op &op) -> bool {
+    const auto is_frame =
+        op.kind != op_kind::if_begin && op.kind != op_kind::if_end;
+    switch (op.kind) {
     case op_kind::if_begin:
     case op_kind::loop_begin:
     case op_kind::block_begin:
       ++skipped_regions_;
+      skipped_frames_ += is_frame ? 1U : 0U;
       return true;
     case op_kind::if_end:
     case op_kind::loop_end:
@@ -1419,6 +1434,15 @@ private:
         return false;
       }
       --skipped_regions_;
+      skipped_frames_ -= is_frame ? 1U : 0U;
+      return true;
+    case op_kind::exit:
+      if (op.depth >= skipped_frames_) {
+        if (auto *left = frame_at(op.depth - skipped_frames_);
+            left != nullptr) {
+          left->ruled_out_exit = true;
+        }
+      }
       return true;
     case op_kind::else_begin:
       return skipped_regions_ != 0;
@@ -1431,6 +1455,17 @@ private:
     reachable_ = false;
     ruled_out_ = true;
     skipped_regions_ = 0;
+    skipped_frames_ = 0;
+  }
+
+  /// The open loop or block that `exit depth` leaves, or null.
+  [[nodiscard]] auto frame_at(size_t depth) -> region * {
+    for (auto it = regions_.rbegin(); it != regions_.rend(); ++it) {
+      if (it->kind != region_kind::branch && depth-- == 0) {
+        return &*it;
+      }
+    }
+    return nullptr;
   }
 
   [[nodiscard]] auto snapshot() const -> flow_state {
@@ -1623,6 +1658,9 @@ private:
       if (index < found.members.size()) {
         return found.members[index].type;
       }
+    } else if (key[0] == 'e' &&
+               found.kind == runtime::value_layout_kind::array) {
+      return found.element;
     } else if (key[0] == 'p') {
       const auto colon = key.rfind(':');
       const auto *variant = found.find_variant(key.substr(1, colon - 1));
@@ -1842,7 +1880,7 @@ private:
   /// Where two paths meet, the state of the part at `path` of a value that
   /// needs a drop, and the drops recorded under it (added to `dropped`). Each
   /// part settles on its own: a part in the same state on both paths keeps
-  /// it, a structure or tuple joins member by member, and a part that owes
+  /// it, a structure, tuple or array joins part by part, and a part that owes
   /// nothing on either path is spent. Null nodes are parts that were never
   /// written or were moved out. Unset when one path owes a drop the other
   /// does not.
@@ -1873,7 +1911,7 @@ private:
     if (!owes_a.has_value() && !owes_b.has_value()) {
       return init_node{}; // Neither path owes anything.
     }
-    // A structure or tuple with no drop of its own settles member by member.
+    // A structure, tuple or array with no drop of its own settles part by part.
     const auto stripped = types().strip_refinement(type);
     const auto *plan = env_.drop_plan(stripped);
     const auto own = plan != nullptr && (plan->own_drop.has_value() ||
@@ -1882,7 +1920,8 @@ private:
     const auto layout = env_.layouts.layout(stripped);
     if (own || !layout.has_value() || (node_a.whole && node_b.whole) ||
         ((*layout)->kind != runtime::value_layout_kind::structure &&
-         (*layout)->kind != runtime::value_layout_kind::tuple)) {
+         (*layout)->kind != runtime::value_layout_kind::tuple &&
+         (*layout)->kind != runtime::value_layout_kind::array)) {
       return std::nullopt;
     }
     static const auto whole_value = [] {
@@ -1898,12 +1937,15 @@ private:
       const auto found = node.children.find(key);
       return found == node.children.end() ? nullptr : &found->second;
     };
+    const auto is_array = (*layout)->kind == runtime::value_layout_kind::array;
+    const auto count = is_array ? (*layout)->count : (*layout)->members.size();
     auto out = init_node{};
-    for (size_t m = 0; m < (*layout)->members.size(); ++m) {
-      const auto key = member_key(m);
-      auto part = join_part((*layout)->members[m].type, slot, path + "/" + key,
-                            child(node_a, key), dropped_a, child(node_b, key),
-                            dropped_b, dropped);
+    for (size_t m = 0; m < count; ++m) {
+      const auto key = is_array ? element_key(m) : member_key(m);
+      auto part =
+          join_part(is_array ? (*layout)->element : (*layout)->members[m].type,
+                    slot, path + "/" + key, child(node_a, key), dropped_a,
+                    child(node_b, key), dropped_b, dropped);
       if (!part.has_value()) {
         return std::nullopt;
       }
@@ -2019,6 +2061,7 @@ private:
               test.source.steps,
               [](const projection &step) {
                 return step.kind == projection_kind::member ||
+                       step.kind == projection_kind::element ||
                        step.kind == projection_kind::payload;
               }) &&
           env_.needs_drop(fn_.slots[test.source.base].type) &&
@@ -2176,6 +2219,9 @@ private:
       }
     }
     resume(reg.exits);
+    if (!reachable_ && reg.ruled_out_exit) {
+      rule_out();
+    }
     return {};
   }
 
@@ -2190,24 +2236,21 @@ private:
     if (!joined.has_value()) {
       return std::unexpected(joined.error());
     }
+    const auto ruled_out = ruled_out_ || reg.ruled_out_exit;
     resume(*joined);
+    if (!reachable_ && ruled_out) {
+      rule_out(); // Only paths that cannot run go on after the block.
+    }
     return {};
   }
 
   [[nodiscard]] auto do_exit(const storage_op &op) -> result {
-    auto seen = size_t{0};
-    for (auto it = regions_.rbegin(); it != regions_.rend(); ++it) {
-      if (it->kind == region_kind::branch) {
-        continue;
-      }
-      if (seen++ != op.depth) {
-        continue;
-      }
-      const auto joined = join(it->exits, current());
+    if (auto *left = frame_at(op.depth); left != nullptr) {
+      const auto joined = join(left->exits, current());
       if (!joined.has_value()) {
         return std::unexpected(joined.error());
       }
-      it->exits = *joined;
+      left->exits = *joined;
       reachable_ = false;
       return {};
     }
@@ -3580,6 +3623,8 @@ private:
   bool ruled_out_ = false;
   /// Regions opened on that path and not closed yet.
   int skipped_regions_ = 0;
+  /// How many of them are loops or blocks, which `exit` counts.
+  size_t skipped_frames_ = 0;
   std::vector<region> regions_;
 };
 

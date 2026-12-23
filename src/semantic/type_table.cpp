@@ -571,6 +571,18 @@ auto type_table::is_view(type_id id) const -> bool {
          (item.name == "slice" || item.name == "slice_mut");
 }
 
+auto type_table::sequence_element(type_id id) const -> std::optional<type_id> {
+  const auto &item = entry(strip_refinement(id));
+  const auto is_list =
+      item.name == "list" &&
+      (item.kind == type_kind::builtin_generic_kind ||
+       (item.kind == type_kind::struct_kind && item.module_name == "std.list"));
+  if (item.args.size() != 1 || (!is_list && !is_view(id))) {
+    return std::nullopt;
+  }
+  return item.args.front();
+}
+
 auto type_table::is_str(type_id id) const -> bool {
   const auto &item = entry(strip_refinement(id));
   return item.kind == type_kind::builtin_kind && item.name == "str";

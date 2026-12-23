@@ -1,0 +1,57 @@
+module codegen_stress.array_pattern_on_sequences
+
+# An array pattern on a list or a slice matches when it has as many elements as
+# the pattern. A list keeps its elements: a name copies a `copy` element, and
+# is the element itself otherwise.
+# expect: 1957280945
+
+type token = @word(string) | @number(int32)
+
+def sum(xs: list[int32]) -> int32:
+    return match xs:
+        [] => 9
+        [a] => a
+        [a, 2] | [2, a] => a
+        [a, b] if a > b => a - b
+        [_, _] => 8
+        _ => 0
+
+def middle(xs: slice[int32]) -> int32:
+    if let [_, b, _] = xs:
+        return b
+    return 0
+
+def lengths(xs: list[string]) -> usize:
+    return match xs:
+        [a, b] => a.len() * 2 + b.len()
+        _ => 0
+
+def parse(xs: &list[token]) -> int32:
+    return match xs:
+        [@word(w), @number(n)] if w.len() == 3 => n
+        [@number(a), @number(b)] => a + b
+        _ => 1
+
+def nested(xs: (list[int32], list[list[int32]])) -> int32:
+    let ([a], [[b, _], _]) = xs else:
+        return 0
+    return a + b
+
+def main() -> int32:
+    var r = sum([1, 2])
+    r = r * 10 + sum([])
+    r = r * 10 + sum([2, 5])
+    r = r * 10 + sum([9, 2]) - 2
+    let data: array[int32, 3] = [1, 2, 3]
+    r = r * 10 + middle(data[0..3])
+    r = r * 10 + lengths(["ab".to_string(), "cdef".to_string()]) as int32
+    r = r * 10 + parse(&[@word("abc".to_string()), @number(0)])
+    r = r * 10 + parse(&[@number(4), @number(5)])
+    r = r * 10 + nested(([1], [[3, 4], []]))
+    var xs = [5, 6]
+    if let [a, _] = xs:
+        # The list may move its storage; `a` is a copy.
+        for i in 0..20:
+            xs.push(i)
+        r = r * 10 + a
+    return r

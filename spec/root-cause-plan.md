@@ -42,6 +42,8 @@ The emitter expands `|` into a flat list of alternatives, `let` and `while let` 
 
 The fix is one pattern compiler that turns arms into a decision tree of place tests and then binds or drops the parts, used by every position that takes a pattern. It is medium to large, with moderate risk around drops. The class is closed when the pattern grid passes on both tiers with no live blocks.
 
+Done 2026-12-23. One set of functions builds the test, the bindings and the drops of a pattern for every position that takes one. A test that fails goes on to the next one, so each arm is compiled once, and compile time grows with the size of the source: a test program with 64 alternatives builds in about five seconds, where one with six took 36 seconds before. Items 59, 124, 125, 129, 132, 148 and 178 to 181 are fixed. An arm takes parts from its subject only after its guard holds. Item 220, found on the way, is about names for parts behind a reference; it belongs to the ownership check and needs a decision. Items 182 and 183 concern how patterns are parsed and stay open, as do items 210 and 211.
+
 ## Smaller causes
 
 Items 76, 88 and 110 need a type for an associated type of a type parameter, such as `T.item`, that stays abstract in a template. Item 114 is related.

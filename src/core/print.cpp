@@ -142,6 +142,8 @@ auto test_form_name(pattern_test::form f) -> std::string_view {
   case pattern_test::form::record: return "record";
   case pattern_test::form::array: return "array";
   case pattern_test::form::deref: return "deref";
+  case pattern_test::form::any_of:
+    return "any_of";
   }
   return "?";
 }

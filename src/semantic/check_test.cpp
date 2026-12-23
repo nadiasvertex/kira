@@ -2753,14 +2753,9 @@ auto test_accepts_irrefutable_patterns() -> void {
                "with a branch to take, to check cleanly");
 }
 
-auto test_reports_unbuilt_alternatives_outside_match() -> void {
-  const auto analyzed =
-      analyze_test_data_file("unbuilt_alternatives_outside_match.cn");
-  expect(analyzed.error_count == 2,
-         "expected one error for each `|` outside a `match`:\n" +
-             analyzed.diagnostics);
-  expect_diagnostic(analyzed, "is not supported yet",
-                    "expected the checker to say the pattern is not built");
+auto test_accepts_alternatives_outside_match() -> void {
+  expect_clean(analyze_test_data_file("accept_alternatives_outside_match.cn"),
+               "expected a `|` pattern in a parameter and a loop");
 }
 
 // `&p` matches only a reference, needs a type to match against, and gives
@@ -7693,8 +7688,8 @@ auto main() -> int {
          test_reports_calls_of_stored_values},
         {"test_accepts_irrefutable_patterns",
          test_accepts_irrefutable_patterns},
-        {"test_reports_unbuilt_alternatives_outside_match",
-         test_reports_unbuilt_alternatives_outside_match},
+        {"test_accepts_alternatives_outside_match",
+         test_accepts_alternatives_outside_match},
         {"test_reports_untyped_pattern_parameters",
          test_reports_untyped_pattern_parameters},
         {"test_reports_untyped_lambda_parameters",

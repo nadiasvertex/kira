@@ -139,9 +139,17 @@ auto disjoint(const ast::node *node) -> bool {
   }
   case ast::node_kind::ref_pattern:
     return disjoint(ast::cast<const ast::ref_pattern>(*node).inner.get());
-  case ast::node_kind::or_pattern:
-  case ast::node_kind::array_pattern:
-    return false;
+  case ast::node_kind::array_pattern: {
+    const auto &array = ast::cast<const ast::array_pattern>(*node);
+    return std::ranges::all_of(array.elements,
+                               [](const auto &e) { return disjoint(e.get()); });
+  }
+  case ast::node_kind::or_pattern: {
+    // A `|` that binds nothing skips the part it tests, as `_` does.
+    auto bound = std::vector<pattern_binding>{};
+    collect(*node, bound);
+    return bound.empty();
+  }
   default:
     return true;
   }

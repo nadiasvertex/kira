@@ -486,8 +486,9 @@ struct pattern_test {
     variant, ///< Is variant `variant_index`; `parts` test its payloads.
     tuple,   ///< `parts` test the elements.
     record,  ///< `parts` test the fields named by `field_indices`.
-    array,   ///< `parts` test the elements.
+    array,   ///< `parts` test the elements. A list or slice has as many.
     deref,   ///< `parts[0]` tests the value a reference points at.
+    any_of,  ///< One of `parts`, each a test of this same value, holds.
   };
   form kind = form::any;
   source_span span;
@@ -504,11 +505,12 @@ struct pattern_test {
   /// (`leftover_drops`), as `node::key` names a node.
   node_key key = node_key::none;
   /// A written test only: the names its pattern binds are disjoint parts of
-  /// the subject (no `as` alias, `|`, `&` or array pattern inside it). A
-  /// made-up test's bindings are disjoint when its parts' are.
+  /// the subject (no `as` alias, no `|` that binds names, and no array
+  /// pattern on a list or a slice, inside it). A made-up test's bindings are
+  /// disjoint when its parts' are.
   bool disjoint = true;
   /// What a written pattern leaves unbound, which the drop of an owned
-  /// subject still drops: the whole part (`_`), or the fields a struct
+  /// subject still drops: the whole part (`_` or a `|`), or the fields a struct
   /// pattern's `..` skips (those not in `named_fields`).
   enum class unbound : std::uint8_t { none, whole, unnamed_fields };
   unbound leaves = unbound::none;

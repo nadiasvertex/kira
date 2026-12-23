@@ -68,6 +68,8 @@ struct place_facts {
   type_id type = k_unknown_type;
   writability access = writability::writable;
   std::string_view move_block = {};
+  /// An element of a list that could move but for being an element.
+  bool list_element = false;
   bool valid = true;
 };
 
@@ -748,8 +750,8 @@ private:
       }
       return e.result;
     case projection::step::element:
-      test = nullptr;
-      return element_target(facts, step, span, base);
+      test = element_part(test, step);
+      return element_target(facts, step, span, base, in_binding);
     }
     report("F0", span, "a projection has an unknown step kind");
     return std::nullopt;
@@ -767,6 +769,25 @@ private:
       }
     }
     return nullptr;
+  }
+
+  /// The part of an `array` test that tests the element `step` names, if any.
+  [[nodiscard]] static auto element_part(const pattern_test *test, const projection &step)
+      -> const pattern_test * {
+    if (test == nullptr || test->kind != pattern_test::form::array || !is_literal_index(step)) {
+      return nullptr;
+    }
+    const auto &spelling = static_cast<const literal &>(*step.subscript).spelling;
+    for (std::size_t k = 0; k < test->parts.size(); ++k) {
+      if (std::to_string(k) == spelling) {
+        return &test->parts[k];
+      }
+    }
+    return nullptr;
+  }
+
+  [[nodiscard]] static auto is_literal_index(const projection &step) -> bool {
+    return step.subscript != nullptr && step.subscript->kind == node_kind::literal;
   }
 
   auto payload_target(const projection &step, source_span span, type_id base,
@@ -813,7 +834,7 @@ private:
   }
 
   auto element_target(place_facts &facts, const projection &step, source_span span,
-                      type_id base) -> std::optional<type_id> {
+                      type_id base, bool in_binding) -> std::optional<type_id> {
     if (step.subscript == nullptr) {
       report("P2", span, "an element step has no subscript");
     } else {
@@ -826,6 +847,8 @@ private:
     }
     // A2: an element of an array, a slice or `str` cannot be moved; an element
     // of a raw pointer or an `uninit` buffer can (the machine layer's read).
+    // A pattern names an array's elements one by one, as it does a tuple's, so
+    // a binding may move one.
     const auto block_move = [&] {
       if (facts.move_block.empty()) {
         facts.move_block = "an element";
@@ -833,8 +856,17 @@ private:
     };
     const auto &e = entry(base);
     if (e.kind == type_kind::array_kind) {
-      block_move();
+      if (!in_binding || !is_literal_index(step)) {
+        block_move();
+      }
       return e.result;
+    }
+    if (in_binding && !types_.is_view(base) && types_.sequence_element(base)) {
+      // A list still holds the elements a pattern names. A `copy` one is
+      // copied, since the list may move its storage while the name lives.
+      facts.list_element = facts.move_block.empty();
+      block_move();
+      return e.args[0];
     }
     if ((is_generic(base, "slice") || is_generic(base, "slice_mut")) && e.args.size() == 1) {
       block_move();
@@ -2445,8 +2477,18 @@ private:
       }
       return;
     }
+    case pattern_test::form::any_of:
+      if (t.parts.empty()) {
+        bad("a test of no alternatives");
+      }
+      for (const auto &alternative : t.parts) {
+        check_test(alternative, part);
+      }
+      return;
     case pattern_test::form::array:
-      if (e.kind != type_kind::array_kind || !e.array_size) {
+      if (const auto element = types_.sequence_element(part)) {
+        each(std::vector<type_id>(t.parts.size(), *element));
+      } else if (e.kind != type_kind::array_kind || !e.array_size) {
         bad(std::format("an array test of `{}`, which is not an array of known length", show(part)));
       } else {
         each(std::vector<type_id>(static_cast<std::size_t>(*e.array_size), e.result));
@@ -2475,7 +2517,7 @@ private:
         report("E8", b.span,
                std::format("binding `{}` copies `{}`, which is not `copy`", b.name, show(b.type)));
       }
-      if (!facts.move_block.empty() && !b.below_ref) {
+      if (!facts.move_block.empty() && !b.below_ref && !facts.list_element) {
         report("E8", b.span,
                std::format("binding `{}` is a `copy` binding of a place {}; it must be an `alias`",
                            b.name, facts.move_block));
@@ -2714,6 +2756,28 @@ private:
     }
   }
 
+  /// `rows` with a row for each alternative of an `any_of` in the first column.
+  [[nodiscard]] static auto one_test_each(std::vector<coverage_row> rows)
+      -> std::vector<coverage_row> {
+    auto out = std::vector<coverage_row>{};
+    const auto add = [&](const auto &self, coverage_row row) -> void {
+      const auto *front = row.front();
+      if (front == nullptr || front->kind != pattern_test::form::any_of) {
+        out.push_back(std::move(row));
+        return;
+      }
+      for (const auto &alternative : front->parts) {
+        auto one = row;
+        one.front() = &alternative;
+        self(self, std::move(one));
+      }
+    };
+    for (auto &row : rows) {
+      add(add, std::move(row));
+    }
+    return out;
+  }
+
   /// A value of `columns` that no row of `rows` matches, spelled one pattern
   /// per column, or none when the rows cover every value (Maranget's
   /// usefulness of the all-wildcard row). Each call spends one unit of
@@ -2728,6 +2792,7 @@ private:
     if (columns.empty()) {
       return rows.empty() ? std::optional(std::vector<std::string>{}) : std::nullopt;
     }
+    rows = one_test_each(std::move(rows));
     const auto first = columns.front();
     const auto rest = std::vector<type_id>(columns.begin() + 1, columns.end());
     const auto split = split_of(first);

@@ -32,6 +32,16 @@ const auto k_patterns = std::vector<pattern>{
      "(1 | 2, n)",
      "n",
      "(3, 5)"},
+    {"tuple_name_alternatives",
+     {"(int32, int32)", "(5, 1)"},
+     "(1, n) | (n, 1)",
+     "n",
+     "(2, 3)"},
+    {"tuple_owned_alternatives",
+     {"(list[int32], int32)", "([5], 2)"},
+     "(xs, 1 | 2)",
+     "xs[0]",
+     "([5], 3)"},
     {"tuple_owned",
      {"(list[int32], int32)", "([5], 1)"},
      "(xs, a)",
@@ -66,7 +76,22 @@ const auto k_patterns = std::vector<pattern>{
      "[a, b]",
      "b[0]",
      ""},
+    {"array_owned_test",
+     {"array[option[list[int32]], 2]", "[@some([1]), @some([5])]"},
+     "[_, @some(b)]",
+     "b[0]",
+     "[@some([1]), @none]"},
     {"list", {"list[int32]", "[1, 5]"}, "[1, n]", "n", "[1]"},
+    {"list_owned",
+     {"list[list[int32]]", "[[1], [5]]"},
+     "[_, b]",
+     "b[0]",
+     "[[1]]"},
+    {"variant_owned_alternatives",
+     {"sm", "@own([5])"},
+     "@left(n) | @own([n])",
+     "n",
+     "@own([5, 6])"},
     {"variant", {"sm", "@left(5)"}, "@left(n)", "n", "@right(5)"},
     {"variant_literal", {"sm", "@left(1)"}, "@left(1)", "5", "@left(2)"},
     {"variant_owned", {"sm", "@own([5])"}, "@own(xs)", "xs[0]", "@left(5)"},
@@ -211,6 +236,17 @@ pub def answer() -> int32:
 )"},
 };
 
+/// An arm whose pattern matches and whose guard does not hold: the arm after
+/// it still owns the whole value, which must be dropped once.
+const auto k_failing_guard = context{"match_guard_fails", R"(
+def run(p: {type}, g: bool) -> int32:
+    return match p:
+        ({pattern}) if g => {matched}
+        _ => 9
+pub def answer() -> int32:
+    return run({value}, false)
+)"};
+
 /// Contexts that need a pattern that always matches. The checker must reject
 /// any other at the line marked as the mistake.
 const auto k_irrefutable = std::vector<context>{
@@ -265,6 +301,8 @@ auto pattern_cells() -> std::vector<cell> {
     for (const auto &in : k_refutable) {
       cells.push_back(make_cell(row, in, row.of.value, in.name, 5));
     }
+    cells.push_back(
+        make_cell(row, k_failing_guard, row.of.value, k_failing_guard.name, 9));
     // The other way out, where the value must also be dropped once.
     if (!row.other.empty()) {
       for (const auto &in : k_refutable) {

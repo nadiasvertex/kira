@@ -102,12 +102,14 @@ auto body_builder::bind_element(place element,
   auto context = binding_context{};
   context.subject_access = access_of(element);
   context.subject_type = element.type();
-  auto alternative = pattern_alternative{};
-  CORE_TRY(test, head_test(patterns, element.type(), {}, context,
-                           alternative.bindings));
-  alternative.test = std::move(test);
-  auto alternatives = std::vector<pattern_alternative>{};
-  alternatives.push_back(std::move(alternative));
+  const auto build = [&]() -> result<pattern_alternative> {
+    auto alternative = pattern_alternative{};
+    CORE_TRY(test, head_test(patterns, element.type(), {}, context,
+                             alternative.bindings));
+    alternative.test = std::move(test);
+    return alternative;
+  };
+  CORE_TRY(alternatives, alternatives_from(build, context, span));
   CORE_TRY(arm, arm_of(std::move(alternatives), nullptr, body, span, nullptr));
   auto made = make_node<match_expr>(span, unit_type());
   made->subject = std::move(element);
@@ -127,11 +129,6 @@ auto body_builder::next_loop(ptr<expr> next, type_id element_type,
   auto subject = temporary(std::move(next));
   context.subject_access = access_of(subject);
   context.subject_type = option_type;
-  auto alternative = pattern_alternative{};
-  alternative.test.kind = pattern_test::form::variant;
-  alternative.test.span = span;
-  alternative.test.subject_type = option_type;
-  alternative.test.variant_index = some;
   auto step = projection{};
   step.kind = projection::step::variant_payload;
   step.type = copied ? src_.types.ref_to(element_type, false)
@@ -145,26 +142,33 @@ auto body_builder::next_loop(ptr<expr> next, type_id element_type,
     through.type = element_type;
     path.push_back(std::move(through));
   }
-  CORE_TRY(part, head_test(patterns, element_type, path, context,
-                           alternative.bindings));
-  if (copied) {
-    // The payload is the `&T`, and the pattern binds the `T` behind it: a
-    // name directly, a destructuring pattern through a `deref` test.
-    if (part.kind == pattern_test::form::any) {
-      part.subject_type = path.front().type;
-    } else {
-      auto through = pattern_test{};
-      through.kind = pattern_test::form::deref;
-      through.span = part.span;
-      through.subject_type = path.front().type;
-      through.disjoint = part.disjoint;
-      through.parts.push_back(std::move(part));
-      part = std::move(through);
+  const auto build = [&]() -> result<pattern_alternative> {
+    auto alternative = pattern_alternative{};
+    alternative.test.kind = pattern_test::form::variant;
+    alternative.test.span = span;
+    alternative.test.subject_type = option_type;
+    alternative.test.variant_index = some;
+    CORE_TRY(part, head_test(patterns, element_type, path, context,
+                             alternative.bindings));
+    if (copied) {
+      // The payload is the `&T`, and the pattern binds the `T` behind it: a
+      // name directly, a destructuring pattern through a `deref` test.
+      if (part.kind == pattern_test::form::any) {
+        part.subject_type = path.front().type;
+      } else {
+        auto through = pattern_test{};
+        through.kind = pattern_test::form::deref;
+        through.span = part.span;
+        through.subject_type = path.front().type;
+        through.disjoint = part.disjoint;
+        through.parts.push_back(std::move(part));
+        part = std::move(through);
+      }
     }
-  }
-  alternative.test.parts.push_back(std::move(part));
-  auto alternatives = std::vector<pattern_alternative>{};
-  alternatives.push_back(std::move(alternative));
+    alternative.test.parts.push_back(std::move(part));
+    return alternative;
+  };
+  CORE_TRY(alternatives, alternatives_from(build, context, span));
   CORE_TRY(arm, arm_of(std::move(alternatives), nullptr, body, span, nullptr));
   auto matched = make_node<match_expr>(span, unit_type());
   matched->subject = std::move(subject);
@@ -277,22 +281,25 @@ auto body_builder::loop_of(const ast::expr &iterable,
       auto context = binding_context{};
       context.subject_access = access_of(subject);
       context.subject_type = iterable_type;
-      auto alternative = pattern_alternative{};
-      alternative.test.kind = pattern_test::form::variant;
-      alternative.test.span = span;
-      alternative.test.subject_type = iterable_type;
-      alternative.test.variant_index = some;
       auto step = projection{};
       step.kind = projection::step::variant_payload;
       step.type = entry.args[0];
       step.name = "some";
       auto path = std::vector<projection>{};
       path.push_back(std::move(step));
-      CORE_TRY(part, head_test(patterns, entry.args[0], path, context,
-                               alternative.bindings));
-      alternative.test.parts.push_back(std::move(part));
-      auto alternatives = std::vector<pattern_alternative>{};
-      alternatives.push_back(std::move(alternative));
+      const auto element_type = entry.args[0];
+      const auto build = [&]() -> result<pattern_alternative> {
+        auto alternative = pattern_alternative{};
+        alternative.test.kind = pattern_test::form::variant;
+        alternative.test.span = span;
+        alternative.test.subject_type = iterable_type;
+        alternative.test.variant_index = some;
+        CORE_TRY(part, head_test(patterns, element_type, path, context,
+                                 alternative.bindings));
+        alternative.test.parts.push_back(std::move(part));
+        return alternative;
+      };
+      CORE_TRY(alternatives, alternatives_from(build, context, span));
       CORE_TRY(arm,
                arm_of(std::move(alternatives), nullptr, body, span, nullptr));
       auto matched = make_node<match_expr>(span, unit_type());

@@ -152,6 +152,10 @@ template <typename F> auto for_each_child(hir_node &node, F &&f) -> void {
     return;
   case hir_node_kind::hir_or_pattern:
     visit_all(dynamic_cast<hir_or_pattern &>(node).alternatives);
+    for (auto &lets : dynamic_cast<hir_or_pattern &>(node).binds) {
+      visit_all(lets.names);
+      visit_all(lets.taken);
+    }
     return;
   case hir_node_kind::hir_tuple_pattern:
     visit_all(dynamic_cast<hir_tuple_pattern &>(node).elements);

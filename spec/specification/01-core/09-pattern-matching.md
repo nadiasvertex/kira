@@ -49,6 +49,8 @@ When the arms never name some variants of a sum (or `true` or `false`), the erro
 
 An `if` condition after a pattern further restricts when that arm matches; the pattern must still match, and the guard must also hold. A guarded arm does not count toward exhaustiveness on its own — a following unguarded arm for the same shape is required (as `@circle(r)` is, above).
 
+An arm takes parts out of its subject only once its guard holds. The guard can read the names the pattern binds and borrow them, but it cannot move them or change them, because a later arm may still match the whole value. In an arm with `|`, the guard is asked again for each alternative that matches, until one holds.
+
 ```cinder
 match s:
     @circle(r) if r <= 0.0 => 0.0
@@ -167,11 +169,11 @@ When the whole point is to unwrap one `option` or `result` and give a fallback, 
 
 ## Implementation status
 
-The checker accepts every pattern above. These are not built yet, and the checker reports each at the pattern as not supported yet (todo 124, 125, 129, 132, 148 and 178 to 181):
+Every pattern above works in every position that takes one: `match`, `if let`, `while let`, `let`, `let ... else`, `for` heads, comprehensions and parameters. The test grid (`src/test_grid/patterns.cpp`) crosses the patterns with the positions on both tiers.
 
-- a `|` pattern outside `match` and `if let`;
-- an array pattern on a list or a slice, on an array whose length is a value parameter, or on elements that need a drop;
-- a pattern that can fail after it has reached into a value that needs a drop, a `|` that binds a name in such a value, and a guard on an arm that takes a part of one.
+- An arm whose `|` binds names may have at most 64 combinations of alternatives. A `|` that binds nothing has no limit. The checker reports an arm over the limit as not supported yet.
+- A part of a value that a lambda captured cannot be taken out by a pattern yet (todo 210).
+- A name for a part reached through a reference is another name for that part, and the compiler does not yet reject a write to the part while the name is in use (todo 220).
 
 ## See also
 

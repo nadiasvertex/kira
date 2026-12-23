@@ -46,26 +46,30 @@ namespace {
   return "<match subject>";
 }
 
-/// Whether `test` or a part of it leaves a part for a drop
-/// (`leftover_drops`).
-[[nodiscard]] auto leaves_parts(const core::pattern_test &test,
-                                const drop_schedule &schedule) -> bool {
-  if (test.key != node_key::none && schedule.leftover_drops.contains(test.key)) {
-    return true;
-  }
-  for (const auto &part : test.parts) {
-    if (leaves_parts(part, schedule)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 /// The arm an elaboration made up for "anything else".
 [[nodiscard]] auto is_fallback(const core::match_arm &arm) -> bool {
   return arm.key == node_key::none && arm.alternatives.size() == 1 &&
          arm.alternatives.front().test.kind == core::pattern_test::form::any &&
          arm.alternatives.front().bindings.empty() && arm.guard == nullptr;
+}
+
+/// The test of an arm's whole subject.
+[[nodiscard]] auto whole_test(const core::pattern_alternative &alternative)
+    -> const core::pattern_test & {
+  return alternative.test;
+}
+
+/// The test of the element a loop takes out of its `option`.
+[[nodiscard]] auto payload_test(const core::pattern_alternative &alternative)
+    -> const core::pattern_test & {
+  return alternative.test.parts.front();
+}
+
+/// Moves the statements of `from` to the end of `out`.
+auto splice(ptr_vec<hir_node> &from, ptr_vec<hir_node> &out) -> void {
+  out.insert(out.end(), std::make_move_iterator(from.begin()),
+             std::make_move_iterator(from.end()));
+  from.clear();
 }
 
 } // namespace
@@ -109,12 +113,10 @@ auto core_lowerer::subject_value(const core::match_expr &source)
   return std::move(*cleared);
 }
 
-auto core_lowerer::pattern(const core::pattern_test &test,
-                           const place_fn &part,
+auto core_lowerer::pattern(const core::pattern_test &test, const place_fn &part,
                            std::vector<pattern_step> &path,
                            const core::pattern_alternative &alternative,
-                           std::size_t &next_binding, bool own_bindings,
-                           ptr_vec<hir_node> &pending)
+                           std::size_t &next_binding, arm_lets &lets)
     -> core_result<ptr<hir_pattern>> {
   using form = core::pattern_test::form;
   const auto span = test.span;
@@ -130,8 +132,8 @@ auto core_lowerer::pattern(const core::pattern_test &test,
         return projection(part(), inner_type, i, span);
       };
       path.push_back(step_of(i));
-      auto lowered = pattern(inner, inner_place, path, alternative,
-                             next_binding, own_bindings, pending);
+      auto lowered =
+          pattern(inner, inner_place, path, alternative, next_binding, lets);
       path.pop_back();
       if (!lowered.has_value()) {
         return std::unexpected(lowered.error());
@@ -144,17 +146,25 @@ auto core_lowerer::pattern(const core::pattern_test &test,
                              source_span at) -> ptr<hir_expr> {
     return hir::make<hir_tuple_index>(at, type, std::move(of), i);
   };
+  // `_` and a `|` with no names bind nothing, so nothing else would drop this
+  // part.
+  const auto drop_left_whole = [&]() -> core_result<void> {
+    if (test.key == node_key::none ||
+        !drops_.schedule().leftover_drops.contains(test.key)) {
+      return {};
+    }
+    auto dropped = drops_.build_drop_calls(part, hir_type(test.subject_type),
+                                           span, lets.taken);
+    if (!dropped.has_value()) {
+      return refuse_drop(dropped.error());
+    }
+    return {};
+  };
   auto made = ptr<hir_pattern>{};
   switch (test.kind) {
   case form::any:
-    // `_` binds nothing, so nothing else would drop this part.
-    if (test.key != node_key::none &&
-        drops_.schedule().leftover_drops.contains(test.key)) {
-      auto dropped = drops_.build_drop_calls(part, hir_type(test.subject_type),
-                                             span, pending);
-      if (!dropped.has_value()) {
-        return refuse_drop(dropped.error());
-      }
+    if (auto dropped = drop_left_whole(); !dropped) {
+      return std::unexpected(dropped.error());
     }
     made = hir::make<hir_wildcard_pattern>(span);
     break;
@@ -222,12 +232,28 @@ auto core_lowerer::pattern(const core::pattern_test &test,
     path.push_back(pattern_step{
         .kind = core::projection::step::deref, .index = 0, .name = {}});
     auto lowered = pattern(test.parts.front(), inner_place, path, alternative,
-                           next_binding, own_bindings, pending);
+                           next_binding, lets);
     path.pop_back();
     if (!lowered.has_value()) {
       return std::unexpected(lowered.error());
     }
     made = std::move(*lowered);
+    break;
+  }
+  case form::any_of: {
+    // Each alternative tests this same part, and none binds a name.
+    auto alternatives = ptr_vec<hir_pattern>{};
+    for (const auto &one : test.parts) {
+      auto lowered = pattern(one, part, path, alternative, next_binding, lets);
+      if (!lowered.has_value()) {
+        return std::unexpected(lowered.error());
+      }
+      alternatives.push_back(std::move(*lowered));
+    }
+    if (auto dropped = drop_left_whole(); !dropped) {
+      return std::unexpected(dropped.error());
+    }
+    made = hir::make<hir_or_pattern>(span, std::move(alternatives));
     break;
   }
   case form::tuple:
@@ -244,7 +270,10 @@ auto core_lowerer::pattern(const core::pattern_test &test,
     if (test.kind == form::tuple) {
       made = hir::make<hir_tuple_pattern>(span, std::move(*elements));
     } else {
-      made = hir::make<hir_array_pattern>(span, std::move(*elements));
+      auto sequence = hir::make<hir_array_pattern>(span, std::move(*elements));
+      sequence->tests_length =
+          facts_.types().sequence_element(test.subject_type).has_value();
+      made = std::move(sequence);
     }
     break;
   }
@@ -298,7 +327,7 @@ auto core_lowerer::pattern(const core::pattern_test &test,
             return hir::make<hir_field>(span, field_type, part(), field_name);
           };
           auto dropped =
-              drops_.build_drop_calls(skipped, field_type, span, pending);
+              drops_.build_drop_calls(skipped, field_type, span, lets.taken);
           if (!dropped.has_value()) {
             return refuse_drop(dropped.error());
           }
@@ -345,134 +374,199 @@ auto core_lowerer::pattern(const core::pattern_test &test,
   };
   const auto &bindings = alternative.bindings;
   while (next_binding < bindings.size() && at_path(bindings[next_binding])) {
-    const auto &binding = bindings[next_binding++];
-    if (binding.key == node_key::none) {
-      // A name the elaboration made up: the part itself.
-      aliases_.insert_or_assign(binding.symbol, part);
-      continue;
-    }
-    const auto symbol = declare(binding.symbol, binding.name);
-    auto bound = hir::make<hir_let>(binding.span, symbol, binding.name, part());
-    using mode = core::pattern_binding::mode;
-    bound->how = binding.how == mode::alias  ? hir_let::form::alias
-                 : binding.how == mode::copy ? hir_let::form::copy
-                                             : hir_let::form::value;
-    pending.push_back(std::move(bound));
-    if (own_bindings &&
-        drops_.schedule().owned_bindings.contains(binding.key)) {
-      own(binding.key, symbol);
-      drops_.declare_flags(binding.key, binding.span, pending);
+    if (auto done = bind_part(bindings[next_binding++], part, lets); !done) {
+      return std::unexpected(done.error());
     }
   }
   return made;
 }
 
-auto core_lowerer::alternative_pattern(
-    const core::pattern_alternative &alternative, const place_fn &subject,
-    bool own_bindings, ptr_vec<hir_node> &pending)
-    -> core_result<ptr<hir_pattern>> {
-  auto path = std::vector<pattern_step>{};
-  auto next = std::size_t{0};
-  auto made = pattern(alternative.test, subject, path, alternative, next,
-                      own_bindings, pending);
-  if (made.has_value() && next != alternative.bindings.size()) {
-    return refuse("pattern bindings out of order", alternative.test.span);
-  }
-  return made;
-}
-
-auto core_lowerer::arm_into(const core::match_expr &source,
-                            const core::match_arm &arm,
-                            const place_fn &subject, type_id body_type,
-                            std::vector<hir_match_arm> &out)
+auto core_lowerer::bind_part(const core::pattern_binding &binding,
+                             const place_fn &part, arm_lets &lets)
     -> core_result<void> {
-  // An or-pattern stays one arm unless an alternative binds a name or
-  // drops a part; then each alternative is an arm with its own copy of the
-  // body.
-  auto split = false;
-  if (arm.alternatives.size() > 1) {
-    for (const auto &alternative : arm.alternatives) {
-      split = split || !alternative.bindings.empty() ||
-              leaves_parts(alternative.test, drops_.schedule());
+  using mode = core::pattern_binding::mode;
+  if (binding.key == node_key::none) {
+    // A name the elaboration made up: the part itself.
+    if (lets.shares_symbols) {
+      return refuse("a made-up name in a `|`", binding.span);
     }
+    aliases_.insert_or_assign(binding.symbol, part);
+    return {};
   }
-  const auto one_arm = [&](std::span<const core::pattern_alternative>
-                               alternatives) -> core_result<void> {
-    push_scope();
-    auto done = [&]() -> core_result<void> {
-      auto pending = ptr_vec<hir_node>{};
-      // The arm owns the whole subject: a `<subject>` local drops it with
-      // the arm's scope.
-      if (arm.key != node_key::none &&
-          drops_.schedule().owning_subjects.contains(arm.key)) {
-        const auto symbol = mint();
-        names_.insert_or_assign(symbol, "<subject>");
-        pending.push_back(
-            hir::make<hir_let>(arm.span, symbol, "<subject>", subject()));
-        own(arm.key, symbol);
-        drops_.declare_flags(arm.key, arm.span, pending);
-      }
-      auto patterns = ptr_vec<hir_pattern>{};
-      for (const auto &alternative : alternatives) {
-        auto lowered =
-            alternative_pattern(alternative, subject, true, pending);
-        if (!lowered.has_value()) {
-          return std::unexpected(lowered.error());
-        }
-        patterns.push_back(std::move(*lowered));
-      }
-      auto made = patterns.size() == 1
-                      ? std::move(patterns.front())
-                      : ptr<hir_pattern>(hir::make<hir_or_pattern>(
-                            arm.span, std::move(patterns)));
-      auto guard = ptr<hir_expr>{};
-      if (arm.guard != nullptr) {
-        ++conditional_depth_;
-        auto lowered = expr(*arm.guard);
-        --conditional_depth_;
-        if (!lowered.has_value()) {
-          return std::unexpected(lowered.error());
-        }
-        guard = std::move(*lowered);
-        // The guard reads the arm's bindings, so their `hir_let`s run
-        // ahead of it.
-        if (!pending.empty()) {
-          const auto guard_span = guard->span;
-          const auto guard_type = guard->type;
-          auto stmts = std::move(pending);
-          pending.clear();
-          stmts.push_back(hir::make<hir_expr_stmt>(guard_span, std::move(guard)));
-          guard = hir::make<hir_block>(guard_span, guard_type, std::move(stmts));
-        }
-      }
-      auto body = block_in_scope(*arm.body, body_type);
-      if (!body.has_value()) {
-        return std::unexpected(body.error());
-      }
-      if (!pending.empty()) {
-        for (auto &stmt : (*body)->stmts) {
-          pending.push_back(std::move(stmt));
-        }
-        (*body)->stmts = std::move(pending);
-      }
-      out.push_back(hir_match_arm{.pattern = std::move(made),
-                                  .guard = std::move(guard),
-                                  .body = std::move(*body)});
-      return {};
-    }();
-    pop_scope();
-    return done;
+  const auto symbol = lets.shares_symbols
+                          ? symbols_.at(binding.symbol)
+                          : declare(binding.symbol, binding.name);
+  const auto let = [&](symbol_id as, hir_let::form how) -> ptr<hir_node> {
+    auto bound = hir::make<hir_let>(binding.span, as, binding.name, part());
+    bound->how = how;
+    return bound;
   };
-  (void)source;
-  if (!split) {
-    return one_arm(arm.alternatives);
+  if (binding.how == mode::copy || lets.copied.contains(binding.symbol)) {
+    lets.names.push_back(let(symbol, hir_let::form::copy));
+    return {};
   }
-  for (std::size_t i = 0; i < arm.alternatives.size(); ++i) {
-    if (auto done = one_arm(std::span(arm.alternatives).subspan(i, 1)); !done) {
-      return done;
+  if (binding.how == mode::alias && !lets.owner.has_value()) {
+    lets.names.push_back(let(symbol, hir_let::form::alias));
+    return {};
+  }
+  // The name takes a part of the subject, or names a part of what the arm
+  // takes: the guard sees the part where it stands.
+  if (lets.guarded) {
+    const auto known = std::ranges::find(lets.guard_names, binding.symbol,
+                                         &arm_lets::guard_name::core);
+    auto view = symbol_id{};
+    if (known != lets.guard_names.end()) {
+      view = known->guard;
+    } else {
+      view = mint();
+      names_.insert_or_assign(view, binding.name);
+      lets.guard_names.push_back(
+          {.core = binding.symbol, .guard = view, .body = symbol});
     }
+    lets.names.push_back(let(view, hir_let::form::alias));
+  }
+  *lets.from_owner = lets.owner.has_value();
+  lets.taken.push_back(let(symbol, binding.how == mode::alias
+                                       ? hir_let::form::alias
+                                       : hir_let::form::value));
+  *lets.from_owner = false;
+  if (!lets.shares_symbols &&
+      drops_.schedule().owned_bindings.contains(binding.key)) {
+    own(binding.key, symbol);
+    drops_.declare_flags(binding.key, binding.span, lets.flags);
   }
   return {};
+}
+
+auto core_lowerer::open_arm(const core::match_arm &arm, const place_fn &subject,
+                            arm_lets &lets) -> place_fn {
+  lets.guarded = arm.guard != nullptr;
+  if (arm.key == node_key::none ||
+      !drops_.schedule().owning_subjects.contains(arm.key)) {
+    return subject;
+  }
+  const auto owner = mint();
+  const auto name = std::string("<subject>");
+  names_.insert_or_assign(owner, name);
+  lets.owner = owner;
+  own(arm.key, owner);
+  drops_.declare_flags(arm.key, arm.span, lets.flags);
+  return [subject, owner, name, from_owner = lets.from_owner,
+          span = arm.span]() -> ptr<hir_expr> {
+    auto made = subject();
+    if (*from_owner) {
+      const auto type = made->type;
+      return hir::make<hir_local_ref>(span, type, owner, name);
+    }
+    return made;
+  };
+}
+
+auto core_lowerer::arm_pattern(const core::match_arm &arm, const place_fn &part,
+                               const head_fn &head,
+                               const std::vector<pattern_step> &prefix,
+                               arm_lets &lets)
+    -> core_result<ptr<hir_pattern>> {
+  const auto several = arm.alternatives.size() > 1;
+  auto binds_names = false;
+  for (const auto &alternative : arm.alternatives) {
+    for (const auto &binding : alternative.bindings) {
+      binds_names = true;
+      if (several && binding.how == core::pattern_binding::mode::copy) {
+        lets.copied.insert(binding.symbol);
+      }
+    }
+  }
+  auto patterns = ptr_vec<hir_pattern>{};
+  auto binds = std::vector<hir_alternative_binds>{};
+  for (const auto &alternative : arm.alternatives) {
+    if (lets.owner.has_value() && (patterns.empty() || binds_names)) {
+      lets.taken.push_back(
+          hir::make<hir_let>(arm.span, *lets.owner, "<subject>", part()));
+    }
+    auto path = prefix;
+    auto next = std::size_t{0};
+    auto lowered =
+        pattern(head(alternative), part, path, alternative, next, lets);
+    if (!lowered.has_value()) {
+      return lowered;
+    }
+    if (next != alternative.bindings.size()) {
+      return refuse("pattern bindings out of order", alternative.test.span);
+    }
+    patterns.push_back(std::move(*lowered));
+    if (several && binds_names) {
+      binds.push_back(
+          hir_alternative_binds{.names = std::exchange(lets.names, {}),
+                                .taken = std::exchange(lets.taken, {})});
+    }
+    lets.shares_symbols = true;
+  }
+  lets.shares_symbols = false;
+  if (!several) {
+    return std::move(patterns.front());
+  }
+  return ptr<hir_pattern>(hir::make<hir_or_pattern>(
+      arm.span, std::move(patterns), std::move(binds)));
+}
+
+auto core_lowerer::arm_into(const core::match_arm &arm, const place_fn &subject,
+                            type_id body_type, std::vector<hir_match_arm> &out)
+    -> core_result<void> {
+  push_scope();
+  auto done = [&]() -> core_result<void> {
+    auto lets = arm_lets{};
+    const auto part = open_arm(arm, subject, lets);
+    auto made = arm_pattern(arm, part, whole_test, {}, lets);
+    if (!made.has_value()) {
+      return std::unexpected(made.error());
+    }
+    auto guard = ptr<hir_expr>{};
+    if (arm.guard != nullptr) {
+      // Leaving from inside the guard drops the subject, which no arm has.
+      if (const auto whole = subject();
+          whole->kind == hir_node_kind::hir_local_ref) {
+        own(arm.guard->key, static_cast<const hir_local_ref &>(*whole).symbol);
+      }
+      for (const auto &name : lets.guard_names) {
+        symbols_.insert_or_assign(name.core, name.guard);
+      }
+      ++conditional_depth_;
+      auto lowered = expr(*arm.guard);
+      --conditional_depth_;
+      for (const auto &name : lets.guard_names) {
+        symbols_.insert_or_assign(name.core, name.body);
+      }
+      if (!lowered.has_value()) {
+        return std::unexpected(lowered.error());
+      }
+      guard = std::move(*lowered);
+      // The guard reads the arm's names, so their `hir_let`s run ahead of it.
+      if (!lets.names.empty()) {
+        const auto guard_span = guard->span;
+        const auto guard_type = guard->type;
+        auto stmts = std::exchange(lets.names, {});
+        stmts.push_back(hir::make<hir_expr_stmt>(guard_span, std::move(guard)));
+        guard = hir::make<hir_block>(guard_span, guard_type, std::move(stmts));
+      }
+    }
+    auto body = block_in_scope(*arm.body, body_type);
+    if (!body.has_value()) {
+      return std::unexpected(body.error());
+    }
+    auto stmts = ptr_vec<hir_node>{};
+    splice(lets.names, stmts);
+    splice(lets.taken, stmts);
+    splice(lets.flags, stmts);
+    splice((*body)->stmts, stmts);
+    (*body)->stmts = std::move(stmts);
+    out.push_back(hir_match_arm{.pattern = std::move(*made),
+                                .guard = std::move(guard),
+                                .body = std::move(*body)});
+    return {};
+  }();
+  pop_scope();
+  return done;
 }
 
 auto core_lowerer::match(const core::match_expr &source, type_id type)
@@ -540,7 +634,7 @@ auto core_lowerer::match(const core::match_expr &source, type_id type)
       push_scope();
       auto stmts = ptr_vec<hir_node>{};
       auto done = loop_body_into(
-          arm, element, alternative.test.parts[0],
+          arm, element, payload_test,
           {pattern_step{.kind = core::projection::step::variant_payload,
                         .index = 0,
                         .name = "some"}},
@@ -578,9 +672,8 @@ auto core_lowerer::match(const core::match_expr &source, type_id type)
                     .from.root.symbol ==
                 arm.alternatives.front().bindings.front().symbol));
       if (unconverted) {
-        auto pending = ptr_vec<hir_node>{};
-        auto made = alternative_pattern(arm.alternatives.front(), subject,
-                                        true, pending);
+        auto lets = arm_lets{};
+        auto made = arm_pattern(arm, subject, whole_test, {}, lets);
         if (!made.has_value()) {
           return std::unexpected(made.error());
         }
@@ -612,7 +705,7 @@ auto core_lowerer::match(const core::match_expr &source, type_id type)
                                      source.form == f::try_operator
                                  ? k_unknown_type
                                  : type;
-      if (auto done = arm_into(source, arm, subject, body_type, arms); !done) {
+      if (auto done = arm_into(arm, subject, body_type, arms); !done) {
         return std::unexpected(done.error());
       }
       continue;
@@ -678,8 +771,8 @@ auto core_lowerer::let_pattern_into(const core::match_expr &source,
                                     ptr_vec<hir_node> &out)
     -> core_result<const core::block *> {
   const auto &arm = source.arms.front();
-  if (arm.alternatives.size() != 1 || arm.guard != nullptr) {
-    return refuse("pattern let with alternatives", source.span);
+  if (arm.alternatives.empty() || arm.guard != nullptr) {
+    return refuse("pattern let with a guard", source.span);
   }
   auto value = subject_value(source);
   if (!value.has_value()) {
@@ -704,21 +797,18 @@ auto core_lowerer::let_pattern_into(const core::match_expr &source,
     return hir::make<hir_local_ref>(span, stype, symbol, name);
   };
   // The bindings live in the enclosing block's scope.
-  auto pending = ptr_vec<hir_node>{};
-  if (arm.key != node_key::none &&
-      drops_.schedule().owning_subjects.contains(arm.key)) {
-    const auto whole = mint();
-    names_.insert_or_assign(whole, "<subject>");
-    pending.push_back(hir::make<hir_let>(span, whole, "<subject>", subject()));
-    own(arm.key, whole);
-    drops_.declare_flags(arm.key, span, pending);
-  }
-  auto made =
-      alternative_pattern(arm.alternatives.front(), subject, true, pending);
+  auto lets = arm_lets{};
+  const auto part = open_arm(arm, subject, lets);
+  auto made = arm_pattern(arm, part, whole_test, {}, lets);
   if (!made.has_value()) {
     return std::unexpected(made.error());
   }
-  if (source.arms.size() == 1) {
+  if (source.arms.size() == 1 && arm.alternatives.size() > 1) {
+    // Which alternative held says what the names read, so the pattern is
+    // tested though one of them always holds.
+    out.push_back(hir::make<hir_let_else>(span, symbol, std::move(*value),
+                                          std::move(*made), nullptr));
+  } else if (source.arms.size() == 1) {
     out.push_back(hir::make<hir_let>(span, symbol, name, std::move(*value)));
   } else {
     auto otherwise = block(*source.arms[1].body, k_unknown_type);
@@ -741,26 +831,26 @@ auto core_lowerer::let_pattern_into(const core::match_expr &source,
                                           std::move(*made),
                                           std::move(*otherwise)));
   }
-  for (auto &stmt : pending) {
-    out.push_back(std::move(stmt));
-  }
+  splice(lets.names, out);
+  splice(lets.taken, out);
+  splice(lets.flags, out);
   return arm.body.get();
 }
 
 auto core_lowerer::loop_body_into(const core::match_arm &arm,
-                                  const place_fn &element,
-                                  const core::pattern_test &head,
-                                  std::vector<pattern_step> prefix,
+                                  const place_fn &element, const head_fn &head,
+                                  const std::vector<pattern_step> &prefix,
                                   bool own_plain, ptr_vec<hir_node> &out)
     -> core_result<void> {
-  const auto &alternative = arm.alternatives.front();
-  const auto &bindings = alternative.bindings;
+  const auto &bindings = arm.alternatives.front().bindings;
+  const auto &first = head(arm.alternatives.front());
   const auto span = arm.span;
-  const auto plain = head.kind == core::pattern_test::form::any &&
+  const auto plain = arm.alternatives.size() == 1 &&
+                     first.kind == core::pattern_test::form::any &&
                      bindings.size() == 1 &&
                      bindings.front().path.size() == prefix.size() &&
                      bindings.front().key != node_key::none &&
-                     !drops_.schedule().leftover_drops.contains(head.key);
+                     !drops_.schedule().leftover_drops.contains(first.key);
   if (plain) {
     const auto &binding = bindings.front();
     const auto symbol = declare(binding.symbol, binding.name);
@@ -782,15 +872,18 @@ auto core_lowerer::loop_body_into(const core::match_arm &arm,
     const place_fn subject = [symbol, type, span, name]() -> ptr<hir_expr> {
       return hir::make<hir_local_ref>(span, type, symbol, name);
     };
-    auto next = std::size_t{0};
-    auto made =
-        pattern(head, subject, prefix, alternative, next, true, out);
+    auto lets = arm_lets{};
+    auto made = arm_pattern(arm, subject, head, prefix, lets);
     if (!made.has_value()) {
       return std::unexpected(made.error());
     }
-    if (next != bindings.size()) {
-      return refuse("loop pattern bindings out of order", span);
+    if (arm.alternatives.size() > 1) {
+      out.push_back(hir::make<hir_let_else>(span, mint(), subject(),
+                                            std::move(*made), nullptr));
     }
+    splice(lets.names, out);
+    splice(lets.taken, out);
+    splice(lets.flags, out);
   }
   // The body's own block, spliced; a guard wraps it in an `if`.
   if (arm.body->key != node_key::none) {
@@ -814,7 +907,7 @@ auto core_lowerer::loop_body_into(const core::match_arm &arm,
 auto core_lowerer::for_element_into(const core::match_expr &source,
                                     ptr_vec<hir_node> &out)
     -> core_result<void> {
-  if (source.arms.size() != 1 || source.arms[0].alternatives.size() != 1) {
+  if (source.arms.size() != 1 || source.arms[0].alternatives.empty()) {
     return refuse("loop element match", source.span);
   }
   auto element = place(source.subject, source.span);
@@ -825,8 +918,7 @@ auto core_lowerer::for_element_into(const core::match_expr &source,
   auto held = std::make_shared<ptr<hir_expr>>(std::move(*element));
   const place_fn read = [held]() -> ptr<hir_expr> { return std::move(*held); };
   const auto &arm = source.arms[0];
-  return loop_body_into(arm, read, arm.alternatives.front().test, {}, false,
-                        out);
+  return loop_body_into(arm, read, whole_test, {}, false, out);
 }
 
 auto core_lowerer::while_let_into(const core::match_expr &source,
@@ -897,8 +989,7 @@ auto core_lowerer::while_let_into(const core::match_expr &source,
     }
     push_scope();
     auto stmts = ptr_vec<hir_node>{};
-    auto done = loop_body_into(arm, element, test.parts[0], std::move(prefix),
-                               true, stmts);
+    auto done = loop_body_into(arm, element, payload_test, prefix, true, stmts);
     pop_scope();
     if (!done.has_value()) {
       return done;
@@ -912,11 +1003,8 @@ auto core_lowerer::while_let_into(const core::match_expr &source,
     return {};
   }
   auto arms = std::vector<hir_match_arm>{};
-  if (auto done = arm_into(source, arm, subject, k_unknown_type, arms); !done) {
+  if (auto done = arm_into(arm, subject, k_unknown_type, arms); !done) {
     return done;
-  }
-  if (arms.size() != 1) {
-    return refuse("while let with binding alternatives", span);
   }
   const auto drops_unmatched =
       drops_.schedule().unmatched_drops.contains(arm.key);

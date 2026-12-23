@@ -148,14 +148,12 @@ const auto k_built_forms = std::vector<form>{
      "for y in &ys: # unbuilt\n    break"},
     {"owned_element_write",
      "var ys: array[list[int32], 2] = [[1], [2]]\nys[0] = [3] # unbuilt"},
-    {"owned_part_test", "let k = bag { v: [1], n: x }\nlet r = match k:\n"
-                        "    {n: 1, ..} => 1 # unbuilt\n    _ => 2"},
-    {"owned_alternatives",
-     "let r = match @some((x, [x])):\n"
-     "    @some((n, _)) | @some((_, [n])) => n # unbuilt\n    _ => 2"},
-    {"owned_guard",
+    {"moved_in_guard",
      "let k: option[list[int32]] = @some([x])\nlet r = match k:\n"
-     "    @some(v) if x > 0 => v[0] # unbuilt\n    _ => 2"},
+     "    @some(v) if @some(v) == k => 1 # mistake\n    _ => 2"},
+    {"changed_in_guard",
+     "let k: option[list[int32]] = @some([x])\nlet r = match k:\n"
+     "    @some(mut v) if v.pop() == @none => 1 # mistake\n    _ => 2"},
     {"captured_part", "let k = @some([x])\nlet f = () => match k: # unbuilt\n"
                       "    @some(v) => v[0]\n    @none => 2"},
     {"function_without_type", "let r = @some(println) # mistake"},
@@ -299,9 +297,6 @@ const auto k_declarations = std::vector<form>{
      "def f[T](a: T, b: option[T] = @none) -> int32: 1 # unbuilt\n"},
     {"default_names_length",
      "def f[n: usize](a: int32, b: usize = n) -> int32: 1 # unbuilt\n"},
-    {"alternatives_in_let_else",
-     "def f(x: int32) -> int32:\n    let 4 | 5 = x else: # unbuilt\n"
-     "        return 1\n    return 2\n"},
     {"drop_ends_in_value",
      "use std.traits.drop\ntype r = { v: int32 }\nimpl drop for r:\n"
      "    def drop(mut self): # mistake\n        self.v\n"},

@@ -568,9 +568,9 @@ auto test_open_range(const session &s) -> void {
 auto test_element_binding(const session &s) -> void {
   const auto &m = match_in(function_named(s, "first"), 0);
   const auto &binding = m.arms.at(0).alternatives.at(0).bindings.at(0);
-  expect(binding.how == core::pattern_binding::mode::alias,
-         "first: a binding of an array element is an alias");
-  expect(!binding.writable, "first: an undeclared alias is not writable");
+  expect(binding.how == core::pattern_binding::mode::copy,
+         "first: a `copy` element of an array is copied, as a tuple's is");
+  expect(!binding.writable, "first: an undeclared copy is not writable");
 }
 
 /// The block a `for` statement of `f` becomes: an expression statement

@@ -823,16 +823,29 @@ struct hir_literal_pattern : hir_pattern {
         value(std::move(v)) {}
 };
 
-/// `a | b | c` — matches if any alternative matches. Lowering rejects an
-/// alternative that binds a name: a binding in one `|` branch but not the
-/// others has no sound meaning without richer exhaustiveness bookkeeping
-/// this milestone doesn't implement.
+/// What one alternative of a `|` binds. `names` run where the alternative
+/// matched, ahead of the arm's guard; `taken`, which take parts out of the
+/// subject, run once the guard held.
+struct hir_alternative_binds {
+  ptr_vec<hir_node> names;
+  ptr_vec<hir_node> taken;
+};
+
+/// `a | b | c` — matches if any alternative matches, trying them in order.
+/// The one pattern that binds names: which part a name reads depends on the
+/// alternative that held, so `binds[i]` holds the `hir_let`s of
+/// `alternatives[i]`. Every alternative binds the same symbols. Empty when
+/// the alternatives bind nothing. A `|` with `binds` is only ever a whole
+/// pattern: one that binds inside another pattern was written out as the
+/// alternatives of the whole.
 struct hir_or_pattern : hir_pattern {
   ptr_vec<hir_pattern> alternatives;
+  std::vector<hir_alternative_binds> binds;
 
-  hir_or_pattern(source_span s, ptr_vec<hir_pattern> alts)
+  hir_or_pattern(source_span s, ptr_vec<hir_pattern> alts,
+                 std::vector<hir_alternative_binds> lets = {})
       : hir_pattern(hir_node_kind::hir_or_pattern, s),
-        alternatives(std::move(alts)) {}
+        alternatives(std::move(alts)), binds(std::move(lets)) {}
 };
 
 /// Structural test on a tuple's elements, e.g. `(1, y)`. Always matches
@@ -853,6 +866,9 @@ struct hir_tuple_pattern : hir_pattern {
 /// `hir_tuple_pattern` never needs a length check, but this may, depending
 /// on whether the subject's length is statically known.
 struct hir_array_pattern : hir_pattern {
+  /// The subject is a list or a slice: whether it has as many elements as the
+  /// pattern is part of the test.
+  bool tests_length = false;
   ptr_vec<hir_pattern> elements;
 
   hir_array_pattern(source_span s, ptr_vec<hir_pattern> elems)
@@ -965,6 +981,8 @@ struct hir_let : hir_stmt {
 /// reach the statements after this one with `pattern`'s bindings left
 /// uninitialized. This is a language-level requirement the checker is
 /// responsible for enforcing, not something represented or verified here.
+/// `else_body` is null for a `let`, a parameter or a loop head whose pattern
+/// is a `|` that covers the type: the pattern always holds.
 struct hir_let_else : hir_stmt {
   symbol_id subject_symbol = k_invalid_symbol_id;
   ptr<hir_expr> initializer;

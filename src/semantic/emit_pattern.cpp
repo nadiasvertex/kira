@@ -136,11 +136,27 @@ auto body_builder::binding_of(const std::string &name, const void *key,
   // copied.
   auto access = context.subject_access;
   auto before = context.subject_type;
+  auto copies_element = false;
   for (const auto &step : path) {
+    const auto movable = access.movable;
+    const auto writable = access.writable;
     walk_access(access, before, step);
+    if (step.kind == projection::step::element) {
+      // A pattern names the elements of an array one by one, as it does a
+      // tuple's, so each is a part that can move. A list keeps its elements,
+      // and may move their storage while the name lives, so a `copy` one is
+      // copied.
+      if (src_.types.entry(before).kind == type_kind::array_kind) {
+        access.movable = movable;
+      } else if (!src_.types.is_view(before)) {
+        access.writable = writable;
+        copies_element = movable;
+      }
+    }
     before = step.type;
   }
-  if (!access.movable && !(context.below_ref && is_copy(type))) {
+  if (!access.movable &&
+      !(is_copy(type) && (context.below_ref || copies_element))) {
     made.how = pattern_binding::mode::alias;
   } else {
     made.how = is_copy(type) ? pattern_binding::mode::copy
@@ -164,6 +180,14 @@ auto body_builder::array_test_of(
     std::vector<pattern_binding> &bindings, pattern_test test,
     source_span span) -> result<pattern_test> {
   test.kind = pattern_test::form::array;
+  const auto &array = src_.types.entry(test.subject_type);
+  if (array.kind == type_kind::array_kind &&
+      array.array_size != elements.size()) {
+    context.impossible = true;
+    return any_test(test.subject_type, span);
+  }
+  // The names in a list or a slice name elements it keeps.
+  test.disjoint = test.disjoint && array.kind == type_kind::array_kind;
   for (std::size_t i = 0; i < elements.size(); ++i) {
     if (elements[i] == nullptr) {
       return fail("array_pattern", "a missing element", span);
@@ -178,14 +202,15 @@ auto body_builder::array_test_of(
     CORE_TRY(recorded, settle((*found), element.span));
     // A destructuring element the checker matched through a reference is
     // tested through a `deref` (`test_of`).
-    const auto &array_entry = src_.types.entry(test.subject_type);
+    const auto stored =
+        src_.types.sequence_element(test.subject_type)
+            .value_or(src_.types.entry(test.subject_type).result);
     const auto element_type =
-        array_entry.kind == type_kind::array_kind &&
-                is_ref(array_entry.result) &&
+        stored != k_unknown_type && is_ref(stored) &&
                 (destructures(element.kind) ||
                  element.kind == ast::node_kind::wildcard_pattern) &&
-                strip_refs(array_entry.result) == recorded
-            ? array_entry.result
+                strip_refs(stored) == recorded
+            ? stored
             : recorded;
     auto subscript =
         make_node<literal>(element.span, src_.types.usize_type());
@@ -195,6 +220,7 @@ auto body_builder::array_test_of(
     step.subscript = std::move(subscript);
     CORE_TRY(part, test_of(element, element_type,
                            extended(path, std::move(step)), context, bindings));
+    test.disjoint = test.disjoint && part.disjoint;
     test.parts.push_back(std::move(part));
   }
   return test;
@@ -330,32 +356,41 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
     return made;
   }
   case ast::node_kind::or_pattern: {
-    // A nested `|`: the alternative `alternatives_of` chose for this
-    // build. A destructuring parameter or a `for` pattern is not expanded.
     const auto &alternatives =
         ast::cast<const ast::or_pattern>(pattern).alternatives;
-    if (or_choices_ == nullptr) {
-      return fail_unbuilt(unbuilt::alternatives_outside_match, pattern.span);
-    }
-    if (alternatives.empty()) {
+    if (alternatives.empty() || or_choices_ == nullptr) {
       return fail("or_pattern", "no alternatives", pattern.span);
     }
-    const auto taken = or_choices_->taken.find(&pattern);
-    const auto index =
-        taken == or_choices_->taken.end() ? std::size_t{0} : taken->second;
-    or_choices_->met.emplace_back(&pattern, alternatives.size());
-    if (alternatives[index] == nullptr) {
+    if (std::ranges::contains(alternatives, nullptr)) {
       return fail("or_pattern", "a missing alternative", pattern.span);
     }
-    return test_of(*alternatives[index], type, path, context, bindings);
+    if (written != nullptr &&
+        !semantic::collect_pattern_bindings(*written).empty()) {
+      // The alternative `alternatives_from` chose for this build.
+      const auto taken = or_choices_->taken.find(&pattern);
+      const auto index =
+          taken == or_choices_->taken.end() ? std::size_t{0} : taken->second;
+      or_choices_->met.emplace_back(&pattern, alternatives.size());
+      return test_of(*alternatives[index], type, path, context, bindings);
+    }
+    test.kind = pattern_test::form::any_of;
+    test.leaves = pattern_test::unbound::whole;
+    const auto impossible = std::exchange(context.impossible, false);
+    for (const auto &alternative : alternatives) {
+      CORE_TRY(one, test_of(*alternative, type, path, context, bindings));
+      if (!std::exchange(context.impossible, false)) {
+        test.parts.push_back(std::move(one));
+      }
+    }
+    context.impossible = impossible || test.parts.empty();
+    return test;
   }
   case ast::node_kind::tuple_pattern: {
     const auto &tuple = ast::cast<const ast::tuple_pattern>(pattern);
     const auto &entry = src_.types.entry(type);
     // `(a, b)` against an array of that length tests its elements, as an
     // array pattern does.
-    if (entry.kind == type_kind::array_kind &&
-        entry.array_size == tuple.elements.size()) {
+    if (entry.kind == type_kind::array_kind) {
       return array_test_of(tuple.elements, path, context, bindings,
                            std::move(test), pattern.span);
     }
@@ -531,6 +566,20 @@ auto body_builder::subject_of(const ast::expr &subject,
   return p;
 }
 
+namespace {
+
+/// Whether no part of `test` is an array pattern on a list or a slice.
+[[nodiscard]] auto keeps_no_elements(const pattern_test &test) -> bool {
+  return test.disjoint && std::ranges::all_of(test.parts, keeps_no_elements);
+}
+
+[[nodiscard]] auto names_disjoint_parts(const pattern_alternative &alternative)
+    -> bool {
+  return keeps_no_elements(alternative.test);
+}
+
+} // namespace
+
 auto body_builder::arm_of(std::vector<pattern_alternative> alternatives,
                           const ast::expr *guard,
                           const std::function<result<ptr<block>>()> &body,
@@ -540,7 +589,8 @@ auto body_builder::arm_of(std::vector<pattern_alternative> alternatives,
   arm.span = span;
   arm.key = key_of(pattern);
   if (const auto *written = ast::as<const ast::pattern>(pattern)) {
-    arm.disjoint = semantic::pattern_bindings_are_disjoint(*written);
+    arm.disjoint = semantic::pattern_bindings_are_disjoint(*written) &&
+                   std::ranges::all_of(alternatives, names_disjoint_parts);
   }
   push_scope();
   if (!alternatives.empty()) {
@@ -580,74 +630,50 @@ auto body_builder::fallback_arm(type_id subject, ptr<block> body,
 
 namespace {
 
-/// The patterns of one arm: each alternative of a top-level `|`, or the
-/// pattern itself.
-[[nodiscard]] auto top_alternatives(const ast::node &pattern)
-    -> std::vector<const ast::node *> {
-  const auto *node = &pattern;
-  while (node->kind == ast::node_kind::group_pattern) {
-    const auto &group = ast::cast<const ast::group_pattern>(*node);
-    if (group.alias.has_value() || group.inner == nullptr) {
-      break;
-    }
-    node = group.inner.get();
-  }
-  if (node->kind != ast::node_kind::or_pattern) {
-    return {&pattern};
-  }
-  auto out = std::vector<const ast::node *>{};
-  for (const auto &alternative :
-       ast::cast<const ast::or_pattern>(*node).alternatives) {
-    out.push_back(alternative.get());
-  }
-  return out;
-}
-
 /// The most arm alternatives one arm's nested `|`s may expand to.
 constexpr auto k_max_or_alternatives = std::size_t{64};
 
 } // namespace
 
-auto body_builder::alternatives_of(const ast::node &pattern, type_id subject,
-                                   binding_context &context, source_span span)
+auto body_builder::alternatives_from(const alternative_builder &build,
+                                     binding_context &context, source_span span)
     -> result<std::vector<pattern_alternative>> {
   auto out = std::vector<pattern_alternative>{};
-  for (const auto *top : top_alternatives(pattern)) {
-    if (top == nullptr) {
-      return fail("or_pattern", "a missing alternative", span);
+  // An odometer over the `|`s that bind names, the leftmost slowest: each
+  // build records the `|`s it met; the next advances the last one that has an
+  // alternative left and forgets the choices after it, which belonged to the
+  // alternative it moved away from.
+  auto choices = or_choices{};
+  auto built = std::size_t{0};
+  while (true) {
+    choices.met.clear();
+    context.impossible = false;
+    auto *const outer = std::exchange(or_choices_, &choices);
+    auto made = build();
+    or_choices_ = outer;
+    if (!made.has_value()) {
+      return std::unexpected(made.error());
     }
-    // An odometer over the nested `|`s, the leftmost slowest: each build
-    // records the `|`s it met; the next advances the last one that has an
-    // alternative left and forgets the choices after it, which belonged
-    // to the alternative it moved away from.
-    auto choices = or_choices{};
-    while (true) {
-      choices.met.clear();
-      or_choices_ = &choices;
-      auto made = alternative_of(*top, subject, context);
-      or_choices_ = nullptr;
-      if (!made.has_value()) {
-        return std::unexpected(made.error());
-      }
+    if (++built > k_max_or_alternatives) {
+      return fail_unbuilt(unbuilt::too_many_alternatives, span);
+    }
+    if (!std::exchange(context.impossible, false)) {
       out.push_back(std::move(*made));
-      if (out.size() > k_max_or_alternatives) {
-        return fail_unbuilt(unbuilt::too_many_alternatives, pattern.span);
-      }
-      auto advanced = false;
-      for (auto i = choices.met.size(); i > 0 && !advanced; --i) {
-        const auto [node, count] = choices.met[i - 1];
-        auto &index = choices.taken[node];
-        if (index + 1 < count) {
-          ++index;
-          for (auto j = i; j < choices.met.size(); ++j) {
-            choices.taken.erase(choices.met[j].first);
-          }
-          advanced = true;
+    }
+    auto advanced = false;
+    for (auto i = choices.met.size(); i > 0 && !advanced; --i) {
+      const auto [node, count] = choices.met[i - 1];
+      auto &index = choices.taken[node];
+      if (index + 1 < count) {
+        ++index;
+        for (auto j = i; j < choices.met.size(); ++j) {
+          choices.taken.erase(choices.met[j].first);
         }
+        advanced = true;
       }
-      if (!advanced) {
-        break;
-      }
+    }
+    if (!advanced) {
+      break;
     }
   }
   // A name copied in one alternative (`@a(&v) | @b(v)`) is copied in all.
@@ -671,6 +697,32 @@ auto body_builder::alternatives_of(const ast::node &pattern, type_id subject,
   return out;
 }
 
+auto body_builder::alternatives_of(const ast::node &pattern, type_id subject,
+                                   binding_context &context)
+    -> result<std::vector<pattern_alternative>> {
+  return alternatives_from(
+      [&] { return alternative_of(pattern, subject, context); }, context,
+      pattern.span);
+}
+
+auto body_builder::unmatched(place subject, const ast::expr &written,
+                             const binding_context &context,
+                             ptr<block> otherwise, const ast::node &pattern,
+                             type_id type) -> ptr<match_expr> {
+  const auto span = pattern.span;
+  auto made = make_node<match_expr>(span, type);
+  auto arm = fallback_arm(subject.type(), std::move(otherwise), span);
+  arm.key = key_of(&pattern);
+  auto &test = arm.alternatives.front().test;
+  test.key = arm.key;
+  test.leaves = pattern_test::unbound::whole;
+  made->subject = std::move(subject);
+  made->subject_key = key_of(&written);
+  made->subject_derefs = context.subject_derefs;
+  made->arms.push_back(std::move(arm));
+  return made;
+}
+
 auto body_builder::match_of(const ast::expr &subject,
                             const std::vector<ast::match_arm> &arms,
                             source_span span, type_id type)
@@ -690,8 +742,11 @@ auto body_builder::match_of(const ast::expr &subject,
         .symbols = {},
         .subject_access = context.subject_access,
         .subject_type = context.subject_type};
-    CORE_TRY(alternatives, alternatives_of(*arm_ast.pattern, subject_type,
-                                           arm_context, arm_ast.span));
+    CORE_TRY(alternatives,
+             alternatives_of(*arm_ast.pattern, subject_type, arm_context));
+    if (alternatives.empty()) {
+      continue;
+    }
     CORE_TRY(arm, arm_of(
                       std::move(alternatives), arm_ast.guard.get(),
                       [&]() -> result<ptr<block>> {
@@ -737,12 +792,16 @@ auto body_builder::if_let_of(const std::vector<ast::if_branch> &branches,
   made->subject_key = key_of(branch.let_expr.get());
   made->subject_derefs = context.subject_derefs;
   CORE_TRY(alternatives,
-           alternatives_of(*branch.let_pattern, subject_type, context, branch.span));
-  CORE_TRY(arm, arm_of(
-                    std::move(alternatives), nullptr,
-                    [&]() { return block_of(branch.body, branch.span, type); },
-                    branch.span, branch.let_pattern.get()));
-  made->arms.push_back(std::move(arm));
+           alternatives_of(*branch.let_pattern, subject_type, context));
+  const auto possible = !alternatives.empty();
+  if (possible) {
+    CORE_TRY(arm,
+             arm_of(
+                 std::move(alternatives), nullptr,
+                 [&]() { return block_of(branch.body, branch.span, type); },
+                 branch.span, branch.let_pattern.get()));
+    made->arms.push_back(std::move(arm));
+  }
   auto otherwise = ptr<block>{};
   if (index + 1 < branches.size()) {
     CORE_TRY(rest, if_of(branches, else_body, index + 1, span, type));
@@ -755,6 +814,11 @@ auto body_builder::if_let_of(const std::vector<ast::if_branch> &branches,
   } else {
     CORE_TRY(rest, block_of(else_body, span, type));
     otherwise = std::move(rest);
+  }
+  if (!possible) {
+    return ptr<expr>(unmatched(std::move(made->subject), *branch.let_expr,
+                               context, std::move(otherwise),
+                               *branch.let_pattern, type));
   }
   made->arms.push_back(fallback_arm(subject_type, std::move(otherwise), span));
   return ptr<expr>(std::move(made));
@@ -775,14 +839,23 @@ auto body_builder::while_let_of(const ast::while_stmt &loop)
   matched->subject_key = key_of(loop.let_expr.get());
   matched->subject_derefs = context.subject_derefs;
   CORE_TRY(alternatives,
-           alternatives_of(*loop.let_pattern, subject_type, context, loop.span));
+           alternatives_of(*loop.let_pattern, subject_type, context));
+  auto stop = make_node<block>(loop.span, unit);
+  stop->statements.push_back(make_node<jump>(node_kind::break_stmt, loop.span));
+  if (alternatives.empty()) {
+    auto made = make_node<while_loop>(loop.span);
+    made->body = make_node<block>(loop.span, unit);
+    made->body->statements.push_back(expr_stmt_of(
+        unmatched(std::move(matched->subject), *loop.let_expr, context,
+                  std::move(stop), *loop.let_pattern, unit),
+        loop.span));
+    return ptr<stmt>(std::move(made));
+  }
   CORE_TRY(arm, arm_of(
                     std::move(alternatives), nullptr,
                     [&]() { return block_of(loop.body, loop.span, unit); },
                     loop.span, loop.let_pattern.get()));
   matched->arms.push_back(std::move(arm));
-  auto stop = make_node<block>(loop.span, unit);
-  stop->statements.push_back(make_node<jump>(node_kind::break_stmt, loop.span));
   matched->arms.push_back(fallback_arm(subject_type, std::move(stop), loop.span));
   auto made = make_node<while_loop>(loop.span);
   made->body = make_node<block>(loop.span, unit);
@@ -807,7 +880,18 @@ auto body_builder::let_pattern_of(const ast::let_stmt &let_ast,
   made->subject_key = key_of(let_ast.initializer.get());
   made->subject_derefs = context.subject_derefs;
   CORE_TRY(alternatives,
-           alternatives_of(*let_ast.pattern, subject_type, context, let_ast.span));
+           alternatives_of(*let_ast.pattern, subject_type, context));
+  if (alternatives.empty()) {
+    if (let_ast.else_body.empty()) {
+      return fail("let pattern", "a pattern that matches no value",
+                  let_ast.span);
+    }
+    CORE_TRY(otherwise, block_of(let_ast.else_body, let_ast.span, unit_type()));
+    otherwise->type = block_type;
+    return ptr<expr>(unmatched(std::move(made->subject), *let_ast.initializer,
+                               context, std::move(otherwise), *let_ast.pattern,
+                               block_type));
+  }
   CORE_TRY(arm, arm_of(
                     std::move(alternatives), nullptr,
                     [&]() {

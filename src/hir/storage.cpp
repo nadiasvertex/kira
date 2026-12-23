@@ -458,7 +458,7 @@ namespace {
     return op.value.has_value() ? "return " + render_operand(*op.value)
                                 : std::string{"return"};
   case op_kind::unreachable:
-    return "unreachable";
+    return op.covered ? "unreachable covered" : "unreachable";
   case op_kind::check: {
     const auto *what = op.contract == check_kind::precondition    ? "pre"
                        : op.contract == check_kind::postcondition ? "post"

@@ -196,6 +196,15 @@ struct collector {
            dynamic_cast<const hir_or_pattern &>(pattern).alternatives) {
         walk_pattern(*alt);
       }
+      for (const auto &lets :
+           dynamic_cast<const hir_or_pattern &>(pattern).binds) {
+        for (const auto &let : lets.names) {
+          walk_stmt(*let);
+        }
+        for (const auto &let : lets.taken) {
+          walk_stmt(*let);
+        }
+      }
       return;
     case hir_node_kind::hir_tuple_pattern:
       for (const auto &elem :
@@ -248,8 +257,10 @@ struct collector {
       const auto &node2 = dynamic_cast<const hir_let_else &>(node);
       walk_expr(*node2.initializer);
       walk_pattern(*node2.pattern);
-      for (const auto &stmt : node2.else_body->stmts) {
-        walk_stmt(*stmt);
+      if (node2.else_body != nullptr) {
+        for (const auto &stmt : node2.else_body->stmts) {
+          walk_stmt(*stmt);
+        }
       }
       return;
     }

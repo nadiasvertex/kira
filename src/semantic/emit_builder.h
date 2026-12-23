@@ -509,21 +509,37 @@ public:
     /// The pattern being built is below a `&` pattern, whose names copy the
     /// `copy` parts of what the reference points at.
     bool below_ref = false;
+    /// The pattern being built can match no value: it lists other than the
+    /// number of elements the array has. Only an instance of a function that
+    /// is generic over the length has such a pattern.
+    bool impossible = false;
   };
   /// One arm alternative for `pattern` against a subject of type `subject`.
   [[nodiscard]] auto alternative_of(const ast::node &pattern, type_id subject,
                                     binding_context &context)
       -> result<pattern_alternative>;
-  /// The arm alternatives `pattern` stands for: one per alternative of a
-  /// top-level `|`, and each of those expanded over the `|`s nested inside
-  /// it, the product of the choices at each position in source order.
-  [[nodiscard]] auto alternatives_of(const ast::node &pattern,
-                                     type_id subject,
-                                     binding_context &context,
-                                     source_span span)
+  /// The arm alternatives of the pattern `build` builds, in any position: the
+  /// product of the choices at each `|` that binds names, in source order. A
+  /// `|` that binds none is a test like any other (`any_of`) and multiplies
+  /// nothing. Empty when the pattern can match no value.
+  using alternative_builder = std::function<result<pattern_alternative>()>;
+  [[nodiscard]] auto alternatives_from(const alternative_builder &build,
+                                       binding_context &context,
+                                       source_span span)
       -> result<std::vector<pattern_alternative>>;
-  /// The choices made at the nested `|`s of the alternative being built
-  /// (`alternatives_of`): the alternative taken at each `|` met so far,
+  /// `alternatives_from` for `pattern` against a subject of type `subject`.
+  [[nodiscard]] auto alternatives_of(const ast::node &pattern, type_id subject,
+                                     binding_context &context)
+      -> result<std::vector<pattern_alternative>>;
+  /// `subject` matched by `_`, for a form whose own pattern can match no
+  /// value: `otherwise` runs, and what the pattern would have taken is
+  /// dropped. `pattern` gives the `_` its key.
+  [[nodiscard]] auto unmatched(place subject, const ast::expr &written,
+                               const binding_context &context,
+                               ptr<block> otherwise, const ast::node &pattern,
+                               type_id type) -> ptr<match_expr>;
+  /// The choices made at the `|`s of the alternative being built
+  /// (`alternatives_from`): the alternative taken at each `|` met so far,
   /// and the `|`s this build met, in source order, with their sizes.
   struct or_choices {
     std::unordered_map<const ast::node *, std::size_t> taken;

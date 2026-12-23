@@ -1,7 +1,7 @@
 module main
 
-# A pattern whose bindings overlap (an `as` alias, a `|` or an array
-# pattern) cannot give two names one value, so besides an alias of the whole
+# A pattern whose bindings overlap (an `as` alias, a `|` that binds names, or
+# an array pattern on a list) cannot give two names one value, so besides an alias of the whole
 # value, which owns it, it may bind only copies (ch. 17).
 
 type res = { id: int32 }

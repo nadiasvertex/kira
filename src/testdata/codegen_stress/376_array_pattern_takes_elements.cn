@@ -1,0 +1,39 @@
+module codegen_stress.array_pattern_takes_elements
+
+# An array pattern on an owned array takes its elements apart as a tuple
+# pattern does: a name owns its element, and an element that no name takes is
+# dropped by the arm that runs.
+# expect: 10032141
+
+type counter = { drops: *mut int32, id: int32 }
+
+impl drop for counter:
+    machine def drop(mut self):
+        self.drops[0] = self.drops[0] + self.id
+
+def ends(xs: array[counter, 3]) -> int32:
+    let [a, _, b] = xs
+    return a.id * 10 + b.id
+
+def tested(xs: array[option[counter], 2]) -> int32:
+    return match xs:
+        [@some(a), @some(b)] if a.id > b.id => a.id - b.id
+        [@some(a), _] => a.id
+        [_, @some(b)] => b.id * 2
+        _ => 0
+
+def kept(xs: array[counter, 2]) -> counter:
+    return match xs:
+        [a, b] => if a.id > b.id: a else: b
+
+machine def main() -> int32:
+    var drops = [0]
+    let p = drops.as_mut_ptr()
+    let make = (id: int32) => counter { drops: p, id: id }
+    var r = ends([make(1), make(5), make(3)]) - 3
+    r = r * 100 + tested([@some(make(4)), @some(make(1))])
+    r = r * 10 + tested([@some(make(2)), @none])
+    r = r * 10 + tested([@none, @some(make(2))]) / 4
+    let k = kept([make(1), make(7)])
+    r = r * 100 + drops[0] + k.id + 15
+    return r

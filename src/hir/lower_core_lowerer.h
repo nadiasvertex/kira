@@ -127,9 +127,6 @@ public:
   /// The type of the subject as the source wrote it.
   [[nodiscard]] auto subject_type(const core::match_expr &source) const
       -> type_id;
-  /// The HIR pattern for `test`, the part `part` names. The bindings of
-  /// `alternative` at each part become `hir_let`s in `pending`, with the
-  /// drops of what a `_` or `..` leaves, in the old lowerer's order.
   /// One step of the path from a match subject to the part a pattern
   /// tests, as a binding's `path` spells it.
   struct pattern_step {
@@ -137,24 +134,67 @@ public:
     std::size_t index = 0;
     std::string name;
   };
+  /// The `hir_let`s of an arm. Names that copy or name a part are bound where
+  /// the pattern held, and what the arm takes out of the subject is taken once
+  /// its guard held too: until then the arms after it may still match.
+  struct arm_lets {
+    ptr_vec<hir_node> names; ///< Bound ahead of the guard.
+    ptr_vec<hir_node> taken; ///< The moves, and drops of what no name takes.
+    ptr_vec<hir_node> flags; ///< Drop flags, declared once after both.
+    /// The local that owns the whole subject for the arm, when one does
+    /// (`drop_schedule::owning_subjects`).
+    std::optional<symbol_id> owner{};
+    /// Whether the subject is read from `owner`, which has it by then.
+    std::shared_ptr<bool> from_owner = std::make_shared<bool>(false);
+    /// The guard's own symbol for each name bound only after it: it names the
+    /// part in place, and takes nothing.
+    struct guard_name {
+      symbol_id core;
+      symbol_id guard;
+      symbol_id body;
+    };
+    bool guarded = false;
+    std::vector<guard_name> guard_names{};
+    /// An alternative of a `|` after the first binds the first one's symbols.
+    bool shares_symbols = false;
+    /// Names some alternative copies, which every alternative then copies.
+    std::unordered_set<symbol_id> copied{};
+  };
+  /// The HIR pattern for `test`, the part `part` names. The bindings of
+  /// `alternative` at each part are appended to `lets`, with the drops of what
+  /// a `_` or `..` leaves.
   [[nodiscard]] auto pattern(const core::pattern_test &test,
                              const place_fn &part,
                              std::vector<pattern_step> &path,
                              const core::pattern_alternative &alternative,
-                             std::size_t &next_binding, bool own_bindings,
-                             ptr_vec<hir_node> &pending)
+                             std::size_t &next_binding, arm_lets &lets)
       -> core_result<ptr<hir_pattern>>;
-  /// `pattern` from the top of `alternative`, checking every binding was
-  /// placed.
-  [[nodiscard]] auto alternative_pattern(
-      const core::pattern_alternative &alternative, const place_fn &subject,
-      bool own_bindings, ptr_vec<hir_node> &pending)
+  /// Binds `binding`, whose part is `part`.
+  auto bind_part(const core::pattern_binding &binding, const place_fn &part,
+                 arm_lets &lets) -> core_result<void>;
+  /// The part of an alternative that `arm_pattern` lowers: its test, or, in
+  /// the head of a loop that takes elements out of an `option`, the test of
+  /// the payload.
+  using head_fn = std::function<const core::pattern_test &(
+      const core::pattern_alternative &)>;
+  /// The pattern of `arm`, whatever its position: one pattern, or a `|` that
+  /// holds each alternative's bindings. `prefix` is the path from the subject
+  /// to the part `part` names.
+  [[nodiscard]] auto arm_pattern(const core::match_arm &arm,
+                                 const place_fn &part, const head_fn &head,
+                                 const std::vector<pattern_step> &prefix,
+                                 arm_lets &lets)
       -> core_result<ptr<hir_pattern>>;
-  /// The HIR arms of `arm`: one, or one per `|` alternative when they bind
-  /// names. `before_body` are statements the body starts with.
-  auto arm_into(const core::match_expr &source, const core::match_arm &arm,
-                const place_fn &subject, type_id body_type,
-                std::vector<hir_match_arm> &out) -> core_result<void>;
+  /// Starts the lets of `arm`: a `<subject>` local where the arm owns the
+  /// whole subject, `subject`. The place it returns reads the subject, or that
+  /// local once it has it.
+  [[nodiscard]] auto open_arm(const core::match_arm &arm,
+                              const place_fn &subject, arm_lets &lets)
+      -> place_fn;
+  /// The HIR arm of `arm`, appended to `out`.
+  auto arm_into(const core::match_arm &arm, const place_fn &subject,
+                type_id body_type, std::vector<hir_match_arm> &out)
+      -> core_result<void>;
   /// A destructuring `let` or `let ... else`: the statements it lowers to,
   /// then the rest of the block (the first arm's body) in the same scope.
   /// Returns that block, whose statements the caller lowers next.
@@ -170,11 +210,12 @@ public:
   auto for_element_into(const core::match_expr &source,
                         ptr_vec<hir_node> &out) -> core_result<void>;
   /// The loop variables of a `for` from `element`, then the body of `arm`.
-  /// `prefix` is the path from the match subject to the element; a single
-  /// plain loop variable owns what it binds only when `own_plain`.
+  /// `prefix` is the path from the match subject to the element, whose test is
+  /// `head`; a single plain loop variable owns what it binds only when
+  /// `own_plain`.
   auto loop_body_into(const core::match_arm &arm, const place_fn &element,
-                      const core::pattern_test &head,
-                      std::vector<pattern_step> prefix, bool own_plain,
+                      const head_fn &head,
+                      const std::vector<pattern_step> &prefix, bool own_plain,
                       ptr_vec<hir_node> &out) -> core_result<void>;
 
   // ---- statements (lower_core_stmt.cpp) ----------------------------------

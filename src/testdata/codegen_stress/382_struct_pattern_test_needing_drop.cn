@@ -1,8 +1,7 @@
-# todo: 132
-# tier: both
-# currently-error: this pattern on a value that needs a drop is not supported yet
-# want: 1
-module known_gaps.struct_pattern_test_needing_drop
+module codegen_stress.struct_pattern_test_needing_drop
+
+# A field may be tested in a struct that holds a value needing a drop.
+# expect: 1
 
 type bag = { v: list[int32], n: int32 }
 

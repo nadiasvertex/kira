@@ -1,0 +1,12 @@
+module codegen_stress.array_pattern_on_generic_length
+
+# `[a, b]` does not match an array of three, so the `_` arm runs.
+# expect: 32
+
+def sum[n: usize](xs: array[int32, n]) -> int32:
+    return match xs:
+        [a, b] => a + b
+        _ => 2
+
+def main() -> int32:
+    return sum([1, 2]) * 10 + sum([1, 2, 3])

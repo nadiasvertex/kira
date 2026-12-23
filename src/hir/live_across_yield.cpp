@@ -18,9 +18,10 @@ auto stmt_contains_yield(const hir_node &node) -> bool {
   switch (node.kind) {
   case hir_node_kind::hir_yield:
     return true;
-  case hir_node_kind::hir_let_else:
-    return block_contains_yield(
-        *dynamic_cast<const hir_let_else &>(node).else_body);
+  case hir_node_kind::hir_let_else: {
+    const auto &fallback = dynamic_cast<const hir_let_else &>(node).else_body;
+    return fallback != nullptr && block_contains_yield(*fallback);
+  }
   case hir_node_kind::hir_while:
     return block_contains_yield(*dynamic_cast<const hir_while &>(node).body);
   case hir_node_kind::hir_while_let:
@@ -267,6 +268,15 @@ struct walker {
            dynamic_cast<const hir_or_pattern &>(pattern).alternatives) {
         walk_pattern(*alt);
       }
+      for (const auto &lets :
+           dynamic_cast<const hir_or_pattern &>(pattern).binds) {
+        for (const auto &let : lets.names) {
+          walk_stmt(*let);
+        }
+        for (const auto &let : lets.taken) {
+          walk_stmt(*let);
+        }
+      }
       return;
     case hir_node_kind::hir_tuple_pattern:
       for (const auto &elem :
@@ -322,8 +332,10 @@ struct walker {
       walk_expr(*node2.initializer);
       bind(node2.subject_symbol);
       walk_pattern(*node2.pattern);
-      for (const auto &stmt : node2.else_body->stmts) {
-        walk_stmt(*stmt);
+      if (node2.else_body != nullptr) {
+        for (const auto &stmt : node2.else_body->stmts) {
+          walk_stmt(*stmt);
+        }
       }
       return;
     }

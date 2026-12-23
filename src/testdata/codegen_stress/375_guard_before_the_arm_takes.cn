@@ -1,0 +1,61 @@
+module codegen_stress.guard_before_the_arm_takes
+
+# An arm takes parts out of its subject only once its guard holds. Until then
+# the guard reads them where they stand, the arms after it can still match the
+# whole value, and leaving from inside the guard drops it. The guard of a `|`
+# is asked again for each alternative that holds.
+# expect: 734201329
+
+type counter = { drops: *mut int32, id: int32 }
+
+impl drop for counter:
+    machine def drop(mut self):
+        self.drops[0] = self.drops[0] + self.id
+
+type s =
+    | @one(counter)
+    | @two(counter, counter)
+    | @none_left
+
+def even(c: &counter) -> result[bool, int32]:
+    if c.id == 99:
+        return @err(1)
+    return @ok(c.id % 2 == 0)
+
+def pick(v: s) -> result[int32, int32]:
+    return match v:
+        @one(c) if even(&c)? => @ok(c.id)
+        @two(a, _) if a.id > 5 => @ok(a.id)
+        @two(a, b) if a.id + b.id > 5 => @ok(b.id)
+        @one(_) => @ok(3)
+        @two(_, _) => @ok(4)
+        @none_left => @ok(0)
+
+def whole(v: s) -> int32:
+    return match v:
+        (@one(_) | @two(_, _)) as kept if size(&kept) == 2 => size(&kept)
+        _ => 0
+
+def size(v: &s) -> int32:
+    return match v:
+        @one(_) => 1
+        @two(_, _) => 2
+        @none_left => 0
+
+def larger(p: (int32, int32)) -> int32:
+    return match p:
+        (n, _) | (_, n) if n > 3 => n
+        _ => 0
+
+machine def main() -> int32:
+    var drops = [0]
+    let p = drops.as_mut_ptr()
+    let make = (id: int32) => counter { drops: p, id: id }
+    var r = pick(@two(make(7), make(1))) or else 0
+    r = r * 10 + (pick(@one(make(1))) or else 0)
+    r = r * 10 + (pick(@two(make(2), make(4))) or else 0)
+    r = r * 10 + whole(@two(make(1), make(1)))
+    r = r * 10 + whole(@one(make(1)))
+    r = r * 10 + (pick(@one(make(99))) or else 1)
+    r = r * 1000 + drops[0] + larger((1, 200)) + larger((12, 5)) + larger((1, 2))
+    return r

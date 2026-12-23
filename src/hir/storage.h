@@ -289,7 +289,9 @@ enum class op_kind : uint8_t {
   storage_dead,        ///< Ends the lifetime of slot `slot`.
   return_value,        ///< Leaves the function; see `value`.
   unreachable,         ///< Never runs: the operation before it (a call that
-                       ///< returns `never`) does not return. Ends the path.
+                       ///< returns `never`) does not return, or the patterns
+                       ///< before it take every value (`covered`). Ends the
+                       ///< path.
   check,               ///< Panics, naming `contract`, unless `condition` (a
                        ///< `bool`) is true.
   // Structured control flow. The markers nest like brackets in the flat
@@ -361,6 +363,10 @@ struct storage_op {
   operand condition{};
   // check
   check_kind contract = check_kind::precondition;
+  // unreachable
+  /// The patterns tested before it take every value, which rule M1 of the
+  /// core verifier showed.
+  bool covered = false;
   // exit
   size_t depth = 0;
   // coroutine_await, task_block_on_group

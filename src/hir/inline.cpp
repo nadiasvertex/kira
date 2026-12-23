@@ -370,8 +370,16 @@ auto clone_node(const hir_node &node, symbol_renamer &rename) -> ptr<hir_node> {
   }
   case hir_node_kind::hir_or_pattern: {
     const auto &n = dynamic_cast<const hir_or_pattern &>(node);
+    auto binds = std::vector<hir_alternative_binds>{};
+    for (const auto &lets : n.binds) {
+      binds.push_back(
+          hir_alternative_binds{.names = clone_all(lets.names, rename),
+                                .taken = clone_all(lets.taken, rename)});
+    }
     return with_subject(
-        hir::make<hir_or_pattern>(span, clone_all(n.alternatives, rename)), n);
+        hir::make<hir_or_pattern>(span, clone_all(n.alternatives, rename),
+                                  std::move(binds)),
+        n);
   }
   case hir_node_kind::hir_tuple_pattern: {
     const auto &n = dynamic_cast<const hir_tuple_pattern &>(node);
@@ -380,8 +388,10 @@ auto clone_node(const hir_node &node, symbol_renamer &rename) -> ptr<hir_node> {
   }
   case hir_node_kind::hir_array_pattern: {
     const auto &n = dynamic_cast<const hir_array_pattern &>(node);
-    return with_subject(
-        hir::make<hir_array_pattern>(span, clone_all(n.elements, rename)), n);
+    auto sequence =
+        hir::make<hir_array_pattern>(span, clone_all(n.elements, rename));
+    sequence->tests_length = n.tests_length;
+    return with_subject(std::move(sequence), n);
   }
   case hir_node_kind::hir_struct_pattern: {
     const auto &n = dynamic_cast<const hir_struct_pattern &>(node);
@@ -423,7 +433,7 @@ auto clone_node(const hir_node &node, symbol_renamer &rename) -> ptr<hir_node> {
     const auto subject_symbol = rename(n.subject_symbol);
     return hir::make<hir_let_else>(span, subject_symbol, std::move(initializer),
                                    clone_as(*n.pattern, rename),
-                                   clone_as(*n.else_body, rename));
+                                   clone_opt(n.else_body, rename));
   }
   case hir_node_kind::hir_assign: {
     const auto &n = dynamic_cast<const hir_assign &>(node);

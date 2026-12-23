@@ -204,6 +204,7 @@ enum class move_block : std::uint8_t {
   fill,          ///< `[v; n]` duplicates `v`, which is not `copy`.
   overlapping, ///< A non-`copy` name bound by a pattern whose bindings overlap.
   captured,    ///< A closure's capture: the closure keeps it between calls.
+  guard, ///< A name in its arm's guard: the arm takes it once the guard holds.
 };
 
 /// A by-value use of a non-`copy` place the rules forbid moving out of.
@@ -312,6 +313,8 @@ struct let_write_event {
   /// It names part of what a `&` pattern's reference points at, so no `mut`
   /// would let it change.
   bool below_ref = false;
+  /// The write is in the guard of the arm whose pattern binds the name.
+  bool in_guard = false;
 };
 
 /// A write, `&mut`, or `mut self` call that would change something behind a

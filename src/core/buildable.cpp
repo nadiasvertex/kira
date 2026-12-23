@@ -116,29 +116,6 @@ private:
   }
 };
 
-/// Whether some value of the subject's type fails `test`.
-[[nodiscard]] auto can_fail(const pattern_test &test) -> bool {
-  switch (test.kind) {
-  case pattern_test::form::any:
-    return false;
-  case pattern_test::form::literal:
-  case pattern_test::form::range:
-  case pattern_test::form::variant:
-    return true;
-  default:
-    return std::ranges::any_of(test.parts, can_fail);
-  }
-}
-
-template <typename Predicate>
-[[nodiscard]] auto any_test(const pattern_test &test, Predicate &&holds)
-    -> bool {
-  return holds(test) ||
-         std::ranges::any_of(test.parts, [&](const auto &part) -> bool {
-           return any_test(part, holds);
-         });
-}
-
 /// Reads one function's body, tracking what a wait or a jump at each node
 /// would have to leave.
 class body_scan {
@@ -507,115 +484,22 @@ private:
     });
   }
 
-  /// Whether `test` skips a part that needs a drop.
-  [[nodiscard]] auto skips_droppable(const pattern_test &test) -> bool {
-    return any_test(test, [&](const pattern_test &part) -> bool {
-      return part.leaves != pattern_test::unbound::none &&
-             needs_drop(part.subject_type);
-    });
-  }
-
+  /// A capture cannot be matched by a pattern that takes parts of it.
   auto check_patterns(const match_expr &source) -> void {
-    const auto tested =
-        source.form == match_form::match || source.form == match_form::if_let ||
-        source.form == match_form::while_let ||
-        (source.form == match_form::let_pattern && source.arms.size() > 1);
-    const auto type = source.subject.type();
-    const auto owned = needs_drop(type) && !behind_reference(source.subject);
-    const auto temporary =
-        source.subject.root.kind == place_root::origin::temporary;
-    // Whether an arm takes the value apart, which ends the subject. A
-    // temporary always ends here.
-    const auto consumed =
-        temporary || std::ranges::any_of(source.arms, [&](const auto &arm) {
+    if (!needs_drop(source.subject.type()) ||
+        behind_reference(source.subject) ||
+        !context_.captures.contains(source.subject.root.symbol)) {
+      return;
+    }
+    const auto taken =
+        source.subject.root.kind == place_root::origin::temporary ||
+        std::ranges::any_of(source.arms, [&](const auto &arm) {
           return std::ranges::any_of(arm.alternatives, [&](const auto &one) {
             return binds_droppable(one);
           });
         });
-    if (owned && context_.captures.contains(source.subject.root.symbol) &&
-        consumed) {
+    if (taken) {
       report(unbuilt::captured_part, source.span);
-      return;
-    }
-    for (const auto &arm : source.arms) {
-      check_alternatives(source, arm, owned && consumed);
-      for (const auto &one : arm.alternatives) {
-        check_array_tests(one.test, owned);
-        if (!owned || !tested) {
-          continue;
-        }
-        if (!is_sum(type) || any_test(one.test, [](const auto &part) {
-              return part.kind == pattern_test::form::range;
-            })) {
-          report(unbuilt::owned_part_test, one.test.span);
-          return;
-        }
-      }
-      check_guard(arm, owned && consumed);
-      if (arm.guard == nullptr &&
-          std::ranges::any_of(arm.alternatives, [](const auto &one) {
-            return !can_fail(one.test);
-          })) {
-        return; // It takes every value, so no later arm is built.
-      }
-    }
-  }
-
-  auto check_alternatives(const match_expr &source, const match_arm &arm,
-                          bool consumed) -> void {
-    if (arm.alternatives.size() < 2) {
-      return;
-    }
-    const auto binds =
-        std::ranges::any_of(arm.alternatives, [](const auto &one) {
-          return !one.bindings.empty();
-        });
-    if (source.form == match_form::let_pattern ||
-        (source.form == match_form::while_let && binds)) {
-      report(unbuilt::alternatives_outside_match, arm.span);
-    } else if (binds && consumed) {
-      report(unbuilt::owned_alternatives, arm.span);
-    }
-  }
-
-  auto check_array_tests(const pattern_test &test, bool owned) -> void {
-    if (test.kind == pattern_test::form::array ||
-        test.kind == pattern_test::form::tuple) {
-      const auto &entry = facts_.types().entry(
-          facts_.types().strip_refinement(test.subject_type));
-      const auto is_array = entry.kind == type_kind::array_kind;
-      if (test.kind == pattern_test::form::array && !is_array) {
-        report(unbuilt::sequence_pattern, test.span);
-        return;
-      }
-      if (is_array && entry.array_size != test.parts.size()) {
-        report(unbuilt::generic_length_pattern, test.span);
-        return;
-      }
-      if (is_array && owned && needs_drop(entry.result)) {
-        report(unbuilt::owned_array_pattern, test.span);
-        return;
-      }
-    }
-    const auto inside = owned && test.kind != pattern_test::form::deref;
-    for (const auto &part : test.parts) {
-      check_array_tests(part, inside);
-    }
-  }
-
-  auto check_guard(const match_arm &arm, bool consumed) -> void {
-    if (arm.guard == nullptr) {
-      return;
-    }
-    for (const auto &one : arm.alternatives) {
-      if (binds_droppable(one) || (consumed && skips_droppable(one.test))) {
-        report(unbuilt::guard_on_owned_part, arm.guard->span);
-        return;
-      }
-    }
-    // An arm whose names are not separate parts holds the whole value.
-    if (consumed && arm.key != node_key::none && !arm.disjoint) {
-      report(unbuilt::guard_on_owned_part, arm.guard->span);
     }
   }
 

@@ -401,6 +401,11 @@ public:
   /// borrowing values allowed to outlive a call. `str` is a view too, but
   /// not of elements: `bears_as_view` covers both.
   [[nodiscard]] auto is_view(type_id id) const -> bool;
+  /// The element type of `id` when it is a `slice`, a `mut slice` or the
+  /// standard library's `list`: a sequence whose length only the running
+  /// program knows.
+  [[nodiscard]] auto sequence_element(type_id id) const
+      -> std::optional<type_id>;
   /// Whether `id` is the builtin `str`.
   [[nodiscard]] auto is_str(type_id id) const -> bool;
   /// Whether `id` is the standard library's owned `string` (`std.string`),

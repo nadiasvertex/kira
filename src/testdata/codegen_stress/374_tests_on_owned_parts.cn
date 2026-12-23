@@ -1,0 +1,48 @@
+module codegen_stress.tests_on_owned_parts
+
+# A literal, a range or a variant may be tested inside a struct or a tuple that
+# holds values needing a drop. The arm that runs drops what it does not bind,
+# once, whichever tests came before it.
+# expect: 1242315332
+
+type counter = { drops: *mut int32, id: int32 }
+
+impl drop for counter:
+    machine def drop(mut self):
+        self.drops[0] = self.drops[0] + self.id
+
+type bag = { v: counter, n: int32 }
+
+def fields(b: bag) -> int32:
+    return match b:
+        {n: 1, v} => v.id
+        {n: 2..=4, ..} => 2
+        {v, n: 9} => v.id + 1
+        _ => 4
+
+def pairs(p: (option[counter], option[counter])) -> int32:
+    return match p:
+        (@some(a), @some(b)) => a.id - b.id
+        (@some(a), @none) => a.id
+        (@none, @some(_)) => 3
+        _ => 1
+
+def one_of(p: (counter, int32)) -> int32:
+    return match p:
+        (c, 5 | 6) => c.id
+        (c, 7) => c.id + 1
+        _ => 5
+
+machine def main() -> int32:
+    var drops = [0]
+    let p = drops.as_mut_ptr()
+    let make = (id: int32) => counter { drops: p, id: id }
+    var r = fields(bag { v: make(1), n: 1 })
+    r = r * 10 + fields(bag { v: make(100), n: 3 })
+    r = r * 10 + fields(bag { v: make(3), n: 9 })
+    r = r * 10 + fields(bag { v: make(100), n: 0 }) / 2
+    r = r * 10 + pairs((@some(make(8)), @some(make(5))))
+    r = r * 10 + pairs((@some(make(1)), @none))
+    r = r * 10 + one_of((make(4), 6)) + pairs((@none, @some(make(100)))) - 2
+    r = r * 1000 + one_of((make(1), 7)) + one_of((make(1), 8))
+    return r + pairs((@none, @none)) + drops[0]

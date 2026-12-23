@@ -288,7 +288,9 @@ private:
     return {};
   }
 
-  enum class loop_frame_kind : uint8_t { loop, body };
+  /// `join` is the block a pattern test leaves: where its arm goes on once an
+  /// alternative held, or where the next arm starts.
+  enum class loop_frame_kind : uint8_t { loop, body, join };
 
   struct pending_temp {
     storage_id slot = k_invalid_storage;
@@ -629,8 +631,11 @@ private:
             projection{.kind = projection_kind::element, .index = index.index},
             found.element)};
       }
-      return refuse(expr.span, "a positional element of `" +
-                                   types().display(object.type) + "`");
+      auto element = sequence_element_place(object, index.index, expr.span);
+      if (!element.has_value()) {
+        return std::unexpected(element.error());
+      }
+      return std::optional<place>{std::move(*element)};
     }
     case hir_node_kind::hir_variant_payload: {
       const auto &payload = as<hir_variant_payload>(expr);
@@ -897,6 +902,72 @@ private:
     return temp;
   }
 
+  /// The view of the sequence at `object`: `view_of`, or a list's length and
+  /// storage. Nullopt for a type that is neither.
+  [[nodiscard]] auto sequence_view(const place &object, const source_span &span)
+      -> std::expected<std::optional<container_view>, storage_lower_error> {
+    const auto element = types().sequence_element(object.type);
+    if (!element.has_value() || types().is_view(object.type)) {
+      return view_of(object, span);
+    }
+    const auto layout = layout_of(object.type, span);
+    if (!layout.has_value()) {
+      return std::unexpected(layout.error());
+    }
+    const auto size = env_.layouts.size_of(*element);
+    if (!size.has_value()) {
+      return layout_failure(span, size.error());
+    }
+    auto view = container_view{};
+    view.element = *element;
+    view.stride = *size;
+    const auto &members = (*layout)->members;
+    for (size_t i = 0; i < members.size(); ++i) {
+      auto word = read_of(
+          project(object, member_step(i, members[i].name), members[i].type),
+          false);
+      if (members[i].name == "len") {
+        view.length = std::move(word);
+      } else if (members[i].name == "data") {
+        view.pointer = members[i].type;
+        view.data = std::move(word);
+      }
+    }
+    if (view.pointer == semantic::k_unknown_type) {
+      return malformed(span, "`" + types().display(object.type) +
+                                 "` has no storage to match");
+    }
+    return std::optional<container_view>{std::move(view)};
+  }
+
+  /// Element `index` of the list or slice at `object`, which a pattern showed
+  /// is that long. The address lasts as long as the names bound through it.
+  [[nodiscard]] auto sequence_element_place(const place &object, size_t index,
+                                            const source_span &span)
+      -> std::expected<place, storage_lower_error> {
+    auto view = sequence_view(object, span);
+    if (!view.has_value()) {
+      return std::unexpected(view.error());
+    }
+    if (!view->has_value()) {
+      return refuse(span, "a positional element of `" +
+                              types().display(object.type) + "`");
+    }
+    auto &found = **view;
+    const auto first = pending_.size();
+    const auto at = new_temp(found.pointer, span);
+    keep_for_scope(first);
+    auto op = storage_op{.kind = op_kind::compute};
+    op.dest = whole(at);
+    op.computation = compute_kind::pointer_offset;
+    op.stride = found.stride;
+    op.operands.push_back(std::move(found.data));
+    op.operands.push_back(word_constant(index));
+    emit(std::move(op), span);
+    return project(whole(at), projection{.kind = projection_kind::deref},
+                   found.element);
+  }
+
   /// `xs[i]` at an index known only at run time: the index is checked against
   /// the length, and the element is the slot that many strides past the data
   /// pointer.
@@ -1099,10 +1170,8 @@ private:
     case pass_class::handle:
     case pass_class::descriptor:
     case pass_class::aggregate:
-      op.kind = env_.is_copy(dest.type) ||
-                        (keeps_subject_ && !env_.needs_drop(dest.type))
-                    ? op_kind::copy_into
-                    : op_kind::move_into;
+      op.kind =
+          env_.is_copy(dest.type) ? op_kind::copy_into : op_kind::move_into;
       op.source = source;
       break;
     }
@@ -3200,21 +3269,22 @@ private:
         return flush_pending(let.span);
       }
     }
+    if (shares_names_) {
+      return lower_shared_let(let);
+    }
     if (let.initializer != nullptr && let.how == hir_let::form::alias) {
-      // A pattern binding reached through a reference names part of what the
-      // reference points at (ch. 3): it reads and, through a `&mut`, writes
-      // that place, and never owns or drops it.
+      // The name is a part of a value where it stands: one a pattern reached
+      // through a reference (ch. 3) or in a list, or one a guard sees before
+      // its arm takes it. It never owns or drops the part.
+      const auto first_temp = pending_.size();
       auto named = lower_place(*let.initializer);
       if (!named.has_value()) {
         return std::unexpected(named.error());
       }
-      if (named->has_value() &&
-          (reached_through_reference(*let.initializer) ||
-           std::ranges::any_of((*named)->steps, [](const projection &step) {
-             return step.kind == projection_kind::deref;
-           }))) {
+      if (named->has_value()) {
         subjects_[let.symbol] = **named;
         borrowed_subjects_.insert(let.symbol);
+        keep_for_scope(first_temp);
         return flush_pending(let.span);
       }
     }
@@ -3234,6 +3304,55 @@ private:
       return ended;
     }
     return {};
+  }
+
+  /// One alternative's binding of a name that every alternative of a `|`
+  /// binds: into the slot the first of them made. The part an alias names
+  /// differs by alternative, so its slot holds the part's address.
+  [[nodiscard]] auto lower_shared_let(const hir_let &let) -> result {
+    auto alias = std::optional<place>{};
+    if (let.how == hir_let::form::alias) {
+      auto named = lower_place(*let.initializer);
+      if (!named.has_value()) {
+        return std::unexpected(named.error());
+      }
+      alias = std::move(*named);
+    }
+    const auto type = alias.has_value()
+                          ? env_.facts.types().ref_to(let.type(), true)
+                          : let.type();
+    auto found = shared_names_.find(let.symbol);
+    if (found == shared_names_.end()) {
+      const auto slot = new_slot(storage_class::frame_local, type, let.name,
+                                 let.symbol, let.span, false);
+      found = shared_names_.emplace(let.symbol, slot).first;
+      if (alias.has_value()) {
+        subjects_[let.symbol] =
+            project(whole(slot), projection{.kind = projection_kind::deref},
+                    let.type());
+        borrowed_subjects_.insert(let.symbol);
+      } else {
+        locals_[let.symbol] = slot;
+      }
+      if (!scopes_.empty()) {
+        scopes_.back().push_back(slot);
+      }
+    }
+    if (!alias.has_value()) {
+      if (auto ok = lower_into(*let.initializer, whole(found->second));
+          !ok.has_value()) {
+        return ok;
+      }
+      return flush_pending(let.span);
+    }
+    auto op = storage_op{.kind = op_kind::compute};
+    op.dest = whole(found->second);
+    op.computation = compute_kind::copy;
+    op.operands.push_back(operand{.kind = operand_kind::address_of,
+                                  .where = std::move(*alias),
+                                  .type = type});
+    emit(std::move(op), let.span);
+    return flush_pending(let.span);
   }
 
   [[nodiscard]] auto lower_discarded(const hir_expr &expr) -> result {
@@ -3520,6 +3639,14 @@ private:
 
   // ------------------------------------------------------------------
   //  Patterns: match, while let, let else
+  //
+  //  Every position that takes a pattern lowers through one scheme. A
+  //  pattern is a list of tests of places, each nested in the one before
+  //  (`emit_tests`); what runs where all hold is emitted once, and a test
+  //  that fails falls through to the code after the pattern. An arm that
+  //  falls through reaches the next arm, so the arms of a `match` are one
+  //  chain and nothing is emitted twice. `select` adds the alternatives of a
+  //  `|` that binds names, and the guard.
   // ------------------------------------------------------------------
 
   /// A part of the subject and the pattern it must satisfy.
@@ -3528,6 +3655,8 @@ private:
     place where{};
   };
   using continuation = std::function<result()>;
+  /// Emits a guard and, where it holds, what the argument emits.
+  using guard_test = std::function<result(const continuation &)>;
 
   /// The subject of a pattern test. A subject that is a local is used where
   /// it stands, and a computed one is built in `held`, which the caller ends.
@@ -3536,70 +3665,32 @@ private:
     storage_id held = k_invalid_storage;
   };
 
-  /// Whether a sum that owes drops can be tested with `pattern`: variant tests
-  /// (nested ones too), literals on scalars, the structure around them, and
-  /// or-patterns of those. The verifier learns which variant a sum holds only
-  /// from an `if` directly on the tag test; each alternative of an or-pattern
-  /// gets its own copy of the arm (`emit_alternatives`), so each copy knows the
-  /// variant its alternative tested.
-  [[nodiscard]] auto
-  tests_supported_on_droppable(const hir_pattern &pattern) const -> bool {
-    switch (pattern.kind) {
-    case hir_node_kind::hir_wildcard_pattern:
-    case hir_node_kind::hir_literal_pattern:
-      return true;
-    case hir_node_kind::hir_or_pattern:
-      return std::ranges::all_of(
-          as<hir_or_pattern>(pattern).alternatives,
-          [&](const auto &alt) { return tests_supported_on_droppable(*alt); });
-    case hir_node_kind::hir_constructor_pattern:
-      return std::ranges::all_of(
-          as<hir_constructor_pattern>(pattern).args,
-          [&](const auto &arg) { return tests_supported_on_droppable(*arg); });
-    case hir_node_kind::hir_tuple_pattern:
-      return std::ranges::all_of(
-          as<hir_tuple_pattern>(pattern).elements,
-          [&](const auto &arg) { return tests_supported_on_droppable(*arg); });
-    case hir_node_kind::hir_array_pattern:
-      return std::ranges::all_of(
-          as<hir_array_pattern>(pattern).elements,
-          [&](const auto &arg) { return tests_supported_on_droppable(*arg); });
-    case hir_node_kind::hir_struct_pattern:
-      return std::ranges::all_of(
-          as<hir_struct_pattern>(pattern).fields, [&](const auto &field) {
-            return tests_supported_on_droppable(*field.pattern);
-          });
-    default:
-      return false;
+  /// Runs `body` inside a block that `leave` can leave, given the block's
+  /// index in `frames_`.
+  template <typename F>
+  [[nodiscard]] auto in_block(const source_span &span, F &&body) -> result {
+    emit(storage_op{.kind = op_kind::block_begin}, span);
+    const auto at = frames_.size();
+    frames_.push_back(loop_frame{.kind = loop_frame_kind::join,
+                                 .partials = partials_.size()});
+    auto ok = body(at);
+    const auto reached = frames_.back().reached;
+    frames_.pop_back();
+    if (!ok.has_value()) {
+      return ok;
     }
+    emit(storage_op{.kind = op_kind::block_end}, span);
+    terminated_ = terminated_ && !reached;
+    return {};
   }
 
-  /// A sum that needs a drop can be tested by its variants. Its payloads are
-  /// moved or dropped inside the arm that tested for them.
-  [[nodiscard]] auto check_droppable_subject(const hir_expr &subject,
-                                             const hir_pattern &pattern,
-                                             const source_span &span)
-      -> result {
-    // A value behind a reference is only read: no arm moves or drops a part
-    // of it, so any pattern may test it.
-    if (!env_.needs_drop(subject.type) || reached_through_reference(subject)) {
-      return {};
-    }
-    const auto layout = layout_of(subject.type, span);
-    if (!layout.has_value()) {
-      return std::unexpected(layout.error());
-    }
-    if ((*layout)->kind != runtime::value_layout_kind::sum) {
-      return refuse(span, "a pattern test on `" +
-                              types().display(subject.type) +
-                              "`, which needs a drop");
-    }
-    if (!tests_supported_on_droppable(pattern)) {
-      return refuse(span, "a pattern on `" + types().display(subject.type) +
-                              "`, which needs a drop, that uses an "
-                              "or-pattern or a range");
-    }
-    return {};
+  /// Goes to the end of the open region `frames_[at]`.
+  auto leave(size_t at, const source_span &span) -> void {
+    auto op = storage_op{.kind = op_kind::exit};
+    op.depth = frames_.size() - 1 - at;
+    emit(std::move(op), span);
+    frames_[at].reached = true;
+    terminated_ = true;
   }
 
   [[nodiscard]] auto bind_subject(const hir_expr &subject, symbol_id symbol,
@@ -3645,8 +3736,8 @@ private:
     emit(std::move(op), span);
   }
 
-  /// Emits `test` into a flag, then `then_side` where it holds and `else_side`
-  /// where it does not. The flag ends on both sides.
+  /// Emits `test` into a flag, then `then_side` where it holds and `else_side`,
+  /// if any, where it does not. The flag ends on both sides.
   template <typename Test>
   [[nodiscard]] auto branch_on(const source_span &span, Test &&test,
                                const continuation &then_side,
@@ -3661,12 +3752,16 @@ private:
     if (auto ok = then_side(); !ok.has_value()) {
       return ok;
     }
+    const auto then_terminated = std::exchange(terminated_, false);
     emit(storage_op{.kind = op_kind::else_begin}, span);
     kill(flag, span);
-    if (auto ok = else_side(); !ok.has_value()) {
-      return ok;
+    if (else_side) {
+      if (auto ok = else_side(); !ok.has_value()) {
+        return ok;
+      }
     }
     emit(storage_op{.kind = op_kind::if_end}, span);
+    terminated_ = then_terminated && terminated_;
     return {};
   }
 
@@ -3677,7 +3772,7 @@ private:
                                            const obligation &next,
                                            std::vector<obligation> todo,
                                            const continuation &success,
-                                           const continuation &failure,
+                                           const continuation &otherwise,
                                            const source_span &span) -> result {
     auto text = decode_string_literal(literal.value);
     if (!text.has_value()) {
@@ -3721,15 +3816,18 @@ private:
           kill(subject, span);
           kill(expected, span);
         },
-        [&] { return emit_tests(std::move(todo), success, failure); }, failure);
+        [&] { return emit_tests(std::move(todo), success, otherwise); },
+        otherwise);
   }
 
   /// Emits the tests of `todo` in order, each nested in the one before so a
-  /// payload is read only where its variant was confirmed. `success` runs where
-  /// all of them hold and `failure` where one does not.
+  /// payload is read only where its variant was confirmed. `success` is emitted
+  /// once, where all of them hold; where one does not, the path falls through
+  /// to what is emitted next. `otherwise`, which only a pattern of one test may
+  /// be given (`test_count`), is emitted where that test fails.
   [[nodiscard]] auto emit_tests(std::vector<obligation> todo,
                                 const continuation &success,
-                                const continuation &failure) -> result {
+                                const continuation &otherwise) -> result {
     if (todo.empty()) {
       return success();
     }
@@ -3739,7 +3837,7 @@ private:
     const auto span = pattern.span;
     switch (pattern.kind) {
     case hir_node_kind::hir_wildcard_pattern:
-      return emit_tests(std::move(todo), success, failure);
+      return emit_tests(std::move(todo), success, otherwise);
     case hir_node_kind::hir_constructor_pattern: {
       const auto &ctor = as<hir_constructor_pattern>(pattern);
       auto object = auto_deref(next.where);
@@ -3775,7 +3873,7 @@ private:
             op.variant = ctor.variant_name;
             emit(std::move(op), span);
           },
-          [&] { return emit_tests(inner, success, failure); }, failure);
+          [&] { return emit_tests(inner, success, otherwise); }, otherwise);
     }
     case hir_node_kind::hir_literal_pattern: {
       const auto &literal = as<hir_literal_pattern>(pattern);
@@ -3790,7 +3888,7 @@ private:
       if (literal.lit_kind == token_kind::string_lit &&
           types().entry(types().strip_refinement(subject.where.type)).name ==
               "str") {
-        return emit_str_literal_test(literal, subject, todo, success, failure,
+        return emit_str_literal_test(literal, subject, todo, success, otherwise,
                                      span);
       }
       if (*cls != pass_class::scalar ||
@@ -3812,7 +3910,7 @@ private:
                                           .text = literal.value});
             emit(std::move(op), span);
           },
-          [&] { return emit_tests(todo, success, failure); }, failure);
+          [&] { return emit_tests(todo, success, otherwise); }, otherwise);
     }
     case hir_node_kind::hir_tuple_pattern:
     case hir_node_kind::hir_array_pattern: {
@@ -3844,9 +3942,8 @@ private:
                   found.element)});
         }
       } else if (pattern.kind == hir_node_kind::hir_array_pattern) {
-        return refuse(span, "an array pattern on `" +
-                                types().display(object.type) +
-                                "`, whose length is not part of its type");
+        return emit_sequence_test(as<hir_array_pattern>(pattern), object, todo,
+                                  success, otherwise);
       } else {
         const auto &members = found.members;
         if (members.size() != elements.size()) {
@@ -3860,7 +3957,7 @@ private:
         }
       }
       inner.insert(inner.end(), todo.begin(), todo.end());
-      return emit_tests(std::move(inner), success, failure);
+      return emit_tests(std::move(inner), success, otherwise);
     }
     case hir_node_kind::hir_struct_pattern: {
       const auto &record = as<hir_struct_pattern>(pattern);
@@ -3889,16 +3986,16 @@ private:
         }
       }
       inner.insert(inner.end(), todo.begin(), todo.end());
-      return emit_tests(std::move(inner), success, failure);
+      return emit_tests(std::move(inner), success, otherwise);
     }
     case hir_node_kind::hir_or_pattern:
-      return emit_alternatives(as<hir_or_pattern>(pattern), 0, next.where, todo,
-                               success, failure);
+      return emit_alternatives(as<hir_or_pattern>(pattern), next.where, todo,
+                               success);
     case hir_node_kind::hir_range_pattern:
       return emit_range_test(
           as<hir_range_pattern>(pattern),
           obligation{.pattern = next.pattern, .where = auto_deref(next.where)},
-          std::move(todo), success, failure);
+          std::move(todo), success, otherwise);
     default:
       return refuse(span, "this kind of pattern is not part of storage "
                           "lowering");
@@ -3911,7 +4008,7 @@ private:
                                      const obligation &next,
                                      std::vector<obligation> todo,
                                      const continuation &success,
-                                     const continuation &failure) -> result {
+                                     const continuation &otherwise) -> result {
     const auto span = range.span;
     const auto cls = class_of(next.where.type, span);
     if (!cls.has_value()) {
@@ -3938,7 +4035,7 @@ private:
                                           : ast::binary_op::lt,
                           std::move(*high));
     }
-    return emit_bound_tests(bounds, 0, next.where, todo, success, failure,
+    return emit_bound_tests(bounds, 0, next.where, todo, success, otherwise,
                             span);
   }
 
@@ -3947,10 +4044,10 @@ private:
   [[nodiscard]] auto emit_bound_tests(
       const std::vector<std::pair<ast::binary_op, operand>> &bounds,
       size_t index, const place &where, const std::vector<obligation> &todo,
-      const continuation &success, const continuation &failure,
+      const continuation &success, const continuation &otherwise,
       const source_span &span) -> result {
     if (index == bounds.size()) {
-      return emit_tests(todo, success, failure);
+      return emit_tests(todo, success, otherwise);
     }
     return branch_on(
         span,
@@ -3965,27 +4062,90 @@ private:
         },
         [&] {
           return emit_bound_tests(bounds, index + 1, where, todo, success,
-                                  failure, span);
+                                  otherwise, span);
         },
-        failure);
+        otherwise);
   }
 
-  /// `a | b | c`: each alternative is tried in turn against the same part of
-  /// the subject, and the first that holds continues with the rest.
-  [[nodiscard]] auto emit_alternatives(const hir_or_pattern &any, size_t index,
+  /// `a | b | c`, which binds nothing: the alternatives are tried in turn, and
+  /// the first that holds goes on with the rest of the tests, which are
+  /// emitted once. The rest does not depend on which alternative held, so when
+  /// it fails no other alternative is tried.
+  [[nodiscard]] auto emit_alternatives(const hir_or_pattern &any,
                                        const place &where,
                                        const std::vector<obligation> &rest,
-                                       const continuation &success,
-                                       const continuation &failure) -> result {
-    if (index == any.alternatives.size()) {
-      return failure();
+                                       const continuation &success) -> result {
+    if (always_matches(any)) {
+      return emit_tests(rest, success, {});
     }
-    auto todo = std::vector<obligation>{
-        obligation{.pattern = any.alternatives[index].get(), .where = where}};
-    todo.insert(todo.end(), rest.begin(), rest.end());
-    return emit_tests(std::move(todo), success, [&, index] {
-      return emit_alternatives(any, index + 1, where, rest, success, failure);
+    return in_block(any.span, [&](size_t failed) -> result {
+      auto ok = in_block(any.span, [&](size_t held) -> result {
+        for (const auto &alternative : any.alternatives) {
+          auto tested = emit_tests(
+              {obligation{.pattern = alternative.get(), .where = where}},
+              [&]() -> result {
+                leave(held, any.span);
+                return {};
+              },
+              {});
+          if (!tested.has_value()) {
+            return tested;
+          }
+        }
+        leave(failed, any.span);
+        return {};
+      });
+      if (!ok.has_value()) {
+        return ok;
+      }
+      return emit_tests(rest, success, {});
     });
+  }
+
+  /// `[a, b]` on a list or a slice: that it has as many elements as the
+  /// pattern, then each of them.
+  [[nodiscard]] auto
+  emit_sequence_test(const hir_array_pattern &pattern, const place &object,
+                     const std::vector<obligation> &todo,
+                     const continuation &success, const continuation &otherwise)
+      -> result {
+    const auto span = pattern.span;
+    auto view = sequence_view(object, span);
+    if (!view.has_value()) {
+      return std::unexpected(view.error());
+    }
+    if (!view->has_value()) {
+      return malformed(span, "an array pattern does not match `" +
+                                 types().display(object.type) + "`");
+    }
+    return branch_on(
+        span,
+        [&](const place &flag) {
+          auto op = storage_op{.kind = op_kind::compute};
+          op.dest = flag;
+          op.computation = compute_kind::binary;
+          op.binary = ast::binary_op::eq_eq;
+          op.operands.push_back(std::move((**view).length));
+          op.operands.push_back(word_constant(pattern.elements.size()));
+          emit(std::move(op), span);
+        },
+        [&]() -> result {
+          auto inner = std::vector<obligation>{};
+          for (size_t i = 0; i < pattern.elements.size(); ++i) {
+            if (always_matches(*pattern.elements[i])) {
+              continue;
+            }
+            auto element = sequence_element_place(object, i, span);
+            if (!element.has_value()) {
+              return std::unexpected(element.error());
+            }
+            inner.push_back(obligation{.pattern = pattern.elements[i].get(),
+                                       .where = std::move(*element)});
+          }
+          inner.insert(inner.end(), todo.begin(), todo.end());
+          return emit_tests(std::move(inner), success, otherwise);
+        },
+        otherwise);
   }
 
   /// Whether the pattern holds for every value of its type.
@@ -4001,6 +4161,11 @@ private:
       return std::ranges::all_of(
           as<hir_struct_pattern>(pattern).fields,
           [&](const auto &field) { return always_matches(*field.pattern); });
+    case hir_node_kind::hir_array_pattern:
+      return !as<hir_array_pattern>(pattern).tests_length &&
+             std::ranges::all_of(
+                 as<hir_array_pattern>(pattern).elements,
+                 [&](const auto &element) { return always_matches(*element); });
     case hir_node_kind::hir_or_pattern:
       return std::ranges::any_of(as<hir_or_pattern>(pattern).alternatives,
                                  [&](const auto &alternative) {
@@ -4011,37 +4176,195 @@ private:
     }
   }
 
-  /// Sets `flag` to whether `pattern` holds for `where`.
-  [[nodiscard]] auto test_pattern(const hir_pattern &pattern,
-                                  const place &where, const place &flag)
-      -> result {
-    const auto span = pattern.span;
-    return emit_tests(
-        {obligation{.pattern = &pattern, .where = where}},
-        [&] {
-          set_bool(flag, true, span);
-          return result{};
-        },
-        [&] {
-          set_bool(flag, false, span);
-          return result{};
-        });
+  /// The most tests `pattern` emits: 0 when it always matches, and 2 for any
+  /// number above one, whose failures do not all meet at one `else`.
+  [[nodiscard]] auto test_count(const hir_pattern &pattern) const -> size_t {
+    const auto sum = [&](const auto &parts, size_t own) -> size_t {
+      for (const auto &part : parts) {
+        own += test_count(*part);
+      }
+      return std::min(own, size_t{2});
+    };
+    switch (pattern.kind) {
+    case hir_node_kind::hir_wildcard_pattern:
+      return 0;
+    case hir_node_kind::hir_literal_pattern:
+      return 1;
+    case hir_node_kind::hir_constructor_pattern:
+      return sum(as<hir_constructor_pattern>(pattern).args, 1);
+    case hir_node_kind::hir_tuple_pattern:
+      return sum(as<hir_tuple_pattern>(pattern).elements, 0);
+    case hir_node_kind::hir_struct_pattern: {
+      auto count = size_t{0};
+      for (const auto &field : as<hir_struct_pattern>(pattern).fields) {
+        count += test_count(*field.pattern);
+      }
+      return std::min(count, size_t{2});
+    }
+    default:
+      return always_matches(pattern) ? 0 : 2;
+    }
   }
 
-  /// `match`: the arms are tried in order, and the first whose pattern holds
-  /// runs. An arm that holds for every value, and the last arm, need no test.
-  [[nodiscard]] auto lower_match(const hir_match &node,
-                                 const std::optional<place> &dest) -> result {
-    for (const auto &arm : node.arms) {
-      if (auto ok = check_droppable_subject(*node.subject, *arm.pattern,
-                                            arm.pattern->span);
-          !ok.has_value()) {
+  /// `pattern` as a `|` whose alternatives bind names, or null.
+  [[nodiscard]] static auto binding_alternatives(const hir_pattern &pattern)
+      -> const hir_or_pattern * {
+    if (pattern.kind != hir_node_kind::hir_or_pattern) {
+      return nullptr;
+    }
+    const auto &any = as<hir_or_pattern>(pattern);
+    return any.binds.empty() ? nullptr : &any;
+  }
+
+  /// The path cannot be reached: the checker showed that a pattern before it
+  /// holds.
+  auto cannot_reach(const source_span &span) -> void {
+    if (!terminated_) {
+      auto op = storage_op{.kind = op_kind::unreachable};
+      op.covered = true;
+      emit(std::move(op), span);
+      terminated_ = true;
+    }
+  }
+
+  /// Whether a pattern known to hold must still be tested. A value that needs
+  /// a drop is taken apart only where a test has shown which variant it holds.
+  [[nodiscard]] auto needs_proof(const hir_pattern &pattern, const place &where)
+      -> bool {
+    return !always_matches(pattern) && env_.needs_drop(where.type) &&
+           std::ranges::none_of(where.steps, [](const projection &step) {
+             return step.kind == projection_kind::deref;
+           });
+  }
+
+  /// Emits the test of one alternative, and `hit` where it holds. With
+  /// `certain` it always holds when control gets here.
+  [[nodiscard]] auto select_one(const hir_pattern &pattern, const place &where,
+                                bool certain, const continuation &hit)
+      -> result {
+    if (always_matches(pattern) || (certain && !needs_proof(pattern, where))) {
+      return hit();
+    }
+    const auto test =
+        std::vector{obligation{.pattern = &pattern, .where = where}};
+    if (!certain) {
+      return emit_tests(test, hit, {});
+    }
+    const auto missed = continuation{[&]() -> result {
+      cannot_reach(pattern.span);
+      return {};
+    }};
+    if (test_count(pattern) == 1) {
+      return emit_tests(test, hit, missed);
+    }
+    return in_block(pattern.span, [&](size_t done) -> result {
+      auto ok = emit_tests(test,
+                           [&]() -> result {
+                             auto ran = hit();
+                             if (ran.has_value() && !terminated_) {
+                               leave(done, pattern.span);
+                             }
+                             return ran;
+                           },
+                           {});
+      return ok.has_value() ? missed() : ok;
+    });
+  }
+
+  /// Emits the test of `pattern` and, once, what `hit` emits where the pattern
+  /// and the guard hold. Where they do not, the path falls through. Names
+  /// bound by the alternatives of a `|` are bound where each one held, before
+  /// the guard, so a guard that refuses one alternative tries the next. What
+  /// an alternative takes out of the subject is taken after the guard.
+  [[nodiscard]] auto select(const hir_pattern &pattern, const place &where,
+                            const guard_test &guard, bool certain,
+                            const continuation &hit) -> result {
+    const auto *any = binding_alternatives(pattern);
+    if (any == nullptr) {
+      return select_one(pattern, where, certain,
+                        [&]() -> result { return guard ? guard(hit) : hit(); });
+    }
+    const auto span = pattern.span;
+    return in_block(span, [&](size_t failed) -> result {
+      auto ok = in_block(span, [&](size_t held) -> result {
+        for (size_t i = 0; i < any->alternatives.size() && !terminated_; ++i) {
+          const auto found = continuation{[&]() -> result {
+            if (auto taken = bind_alternative(any->binds[i].taken);
+                !taken.has_value()) {
+              return taken;
+            }
+            leave(held, span);
+            return {};
+          }};
+          const auto last = certain && i + 1 == any->alternatives.size();
+          auto tested =
+              select_one(*any->alternatives[i], where, last, [&]() -> result {
+                if (auto bound = bind_alternative(any->binds[i].names);
+                    !bound.has_value()) {
+                  return bound;
+                }
+                return guard ? guard(found) : found();
+              });
+          if (!tested.has_value()) {
+            return tested;
+          }
+        }
+        if (!terminated_) {
+          leave(failed, span);
+        }
+        return {};
+      });
+      return ok.has_value() ? hit() : ok;
+    });
+  }
+
+  /// Binds the names of the alternative that held. Every alternative binds
+  /// the same names, each in one slot they share.
+  [[nodiscard]] auto bind_alternative(const ptr_vec<hir_node> &lets) -> result {
+    const auto outer = std::exchange(shares_names_, true);
+    for (const auto &let : lets) {
+      if (auto ok = lower_stmt(*let); !ok.has_value()) {
         return ok;
       }
-      if (arm.guard == nullptr && always_matches(*arm.pattern)) {
-        break; // No later arm is built.
-      }
     }
+    shares_names_ = outer;
+    return {};
+  }
+
+  /// Emits the test of `pattern` so that the code after it runs only where it
+  /// holds. `miss` is emitted where it does not, and must leave.
+  [[nodiscard]] auto require(const hir_pattern &pattern, const place &where,
+                             bool certain, const continuation &miss) -> result {
+    const auto binds = binding_alternatives(pattern) != nullptr;
+    auto ok = result{};
+    if (!binds && (always_matches(pattern) ||
+                   (certain && !needs_proof(pattern, where)))) {
+      return {};
+    }
+    if (!binds && !certain && test_count(pattern) == 1) {
+      ok = emit_tests(
+          {obligation{.pattern = &pattern, .where = where}},
+          []() -> result { return {}; }, miss);
+    } else {
+      ok = in_block(pattern.span, [&](size_t held) -> result {
+        auto tested = select(pattern, where, {}, certain, [&]() -> result {
+          leave(held, pattern.span);
+          return {};
+        });
+        if (!tested.has_value() || terminated_) {
+          return tested;
+        }
+        return miss();
+      });
+    }
+    terminated_ = false;
+    return ok;
+  }
+
+  /// `match`: the arms are tried in order, and the first whose pattern and
+  /// guard hold runs.
+  [[nodiscard]] auto lower_match(const hir_match &node,
+                                 const std::optional<place> &dest) -> result {
     auto subject = bind_subject(*node.subject, node.subject_symbol, node.span);
     if (!subject.has_value()) {
       return std::unexpected(subject.error());
@@ -4064,266 +4387,145 @@ private:
     return {};
   }
 
+  /// Whether the arms before `index` take every variant but the one that arm
+  /// tests for, so what reaches it is already known to hold that variant.
+  [[nodiscard]] auto left_by_elimination(const hir_match &node, size_t index,
+                                         const place &subject) -> bool {
+    const auto whole_variant =
+        [&](const hir_match_arm &arm) -> const hir_constructor_pattern * {
+      return arm.pattern->kind == hir_node_kind::hir_constructor_pattern &&
+                     test_count(*arm.pattern) == 1
+                 ? &as<hir_constructor_pattern>(*arm.pattern)
+                 : nullptr;
+    };
+    const auto *own = whole_variant(node.arms[index]);
+    const auto layout = env_.layouts.layout(subject.type);
+    if (own == nullptr || !layout.has_value()) {
+      return false;
+    }
+    return std::ranges::all_of((*layout)->variants, [&](const auto &variant) {
+      return variant.name == own->variant_name ||
+             std::ranges::any_of(
+                 node.arms.begin(),
+                 node.arms.begin() + static_cast<std::ptrdiff_t>(index),
+                 [&](const hir_match_arm &arm) {
+                   const auto *earlier = whole_variant(arm);
+                   return arm.guard == nullptr && earlier != nullptr &&
+                          earlier->variant_name == variant.name;
+                 });
+    });
+  }
+
   [[nodiscard]] auto lower_arms(const hir_match &node, size_t index,
                                 const place &subject,
                                 const std::optional<place> &dest) -> result {
     if (index == node.arms.size()) {
+      cannot_reach(node.span);
       return {};
     }
     const auto &arm = node.arms[index];
-    const auto last = index + 1 == node.arms.size();
-    if (arm.guard != nullptr) {
-      return lower_guarded_arm(node, index, subject, dest);
-    }
-    // The checker requires a `match` to cover every value, so the last arm
-    // holds wherever the earlier ones did not.
-    if (always_matches(*arm.pattern) || last) {
-      return lower_arm(*arm.body, dest);
-    }
-    if (env_.needs_drop(subject.type)) {
-      // Test the tag directly in the `if`, so each side knows the variant.
-      auto arm_terminated = false;
-      auto ok = emit_tests(
-          {obligation{.pattern = arm.pattern.get(), .where = subject}},
-          [&]() -> result {
-            auto ran = lower_arm(*arm.body, dest);
-            arm_terminated = terminated_;
-            terminated_ = false;
-            return ran;
-          },
-          [&]() -> result {
-            // Each failure site holds a copy of the remaining arms.
-            terminated_ = false;
-            return in_region(node.span, [&] {
-              return lower_arms(node, index + 1, subject, dest);
-            });
-          });
-      if (!ok.has_value()) {
-        return ok;
-      }
-      terminated_ = arm_terminated && terminated_;
-      return {};
-    }
-    const auto flag =
-        new_slot(storage_class::frame_local, types().bool_type(), "",
-                 k_invalid_symbol_id, arm.pattern->span, false);
-    if (auto ok = test_pattern(*arm.pattern, subject, whole(flag));
-        !ok.has_value()) {
-      return ok;
-    }
-    auto head = storage_op{.kind = op_kind::if_begin};
-    head.condition = read_of(whole(flag), false);
-    emit(std::move(head), arm.pattern->span);
-    kill(flag, arm.pattern->span);
-    if (auto ok = lower_arm(*arm.body, dest); !ok.has_value()) {
-      return ok;
-    }
-    const auto arm_terminated = terminated_;
-    terminated_ = false;
-    emit(storage_op{.kind = op_kind::else_begin}, node.span);
-    kill(flag, arm.pattern->span);
-    if (!last) {
-      auto ok = in_region(node.span, [&] {
+    const auto rest = [&]() -> result {
+      return in_region(node.span, [&] {
         return lower_arms(node, index + 1, subject, dest);
       });
-      if (!ok.has_value()) {
+    };
+    if (arm.guard == nullptr && binding_alternatives(*arm.pattern) == nullptr) {
+      // The checker requires a `match` to cover every value, so the last arm
+      // holds wherever the earlier ones did not.
+      const auto last = index + 1 == node.arms.size();
+      if (always_matches(*arm.pattern) ||
+          (last && left_by_elimination(node, index, subject))) {
+        return lower_arm(*arm.body, dest);
+      }
+      if (last) {
+        return select_one(*arm.pattern, subject, true,
+                          [&] { return lower_arm(*arm.body, dest); });
+      }
+      if (test_count(*arm.pattern) == 1) {
+        return emit_tests(
+            {obligation{.pattern = arm.pattern.get(), .where = subject}},
+            [&] { return lower_arm(*arm.body, dest); }, rest);
+      }
+    }
+    return in_block(node.span, [&](size_t done) -> result {
+      const auto guard =
+          arm.guard == nullptr
+              ? guard_test{}
+              : guard_test{[&](const continuation &holds) -> result {
+                  return lower_guard(*arm.guard, holds);
+                }};
+      auto ok = select(*arm.pattern, subject, guard,
+                       arm.guard == nullptr && index + 1 == node.arms.size(),
+                       [&]() -> result {
+                         auto ran = lower_arm(*arm.body, dest);
+                         if (ran.has_value() && !terminated_) {
+                           leave(done, node.span);
+                         }
+                         return ran;
+                       });
+      if (!ok.has_value() || terminated_) {
         return ok;
       }
-    }
-    emit(storage_op{.kind = op_kind::if_end}, node.span);
-    terminated_ = arm_terminated && terminated_;
-    return {};
+      return rest();
+    });
   }
 
-  /// The local a synthesized drop statement drops (part of), if `stmt` is one.
-  [[nodiscard]] static auto guard_temporary_drop(const hir_node &stmt)
-      -> std::optional<symbol_id> {
-    if (stmt.kind != hir_node_kind::hir_expr_stmt) {
-      return std::nullopt;
-    }
-    const auto *expr = as<hir_expr_stmt>(stmt).expr.get();
-    if (expr == nullptr || expr->kind != hir_node_kind::hir_call) {
-      return std::nullopt;
-    }
-    const auto &call = as<hir_call>(*expr);
-    if (!call.is_drop || call.args.size() != 1 || call.args[0] == nullptr) {
-      return std::nullopt;
-    }
-    const auto *target = call.args[0].get();
-    if (target->kind == hir_node_kind::hir_unary &&
-        (as<hir_unary>(*target).op == ast::unary_op::addr_of ||
-         as<hir_unary>(*target).op == ast::unary_op::addr_of_mut) &&
-        as<hir_unary>(*target).operand != nullptr) {
-      target = as<hir_unary>(*target).operand.get();
-    }
-    return root_symbol(*target);
-  }
-
-  /// An arm with a guard. The pattern is tested, then the bindings HIR placed
-  /// ahead of the guard run and the guard is evaluated; the body runs when it
-  /// holds. A pattern that does not hold, and a guard that does not, both go on
-  /// to the remaining arms, so those are built at each of the two places.
-  ///
-  /// A failed guard leaves the subject as it was, so the bindings must not take
-  /// anything from it that needs a drop.
-  [[nodiscard]] auto lower_guarded_arm(const hir_match &node, size_t index,
-                                       const place &subject,
-                                       const std::optional<place> &dest)
-      -> result {
-    const auto &arm = node.arms[index];
-    const auto last = index + 1 == node.arms.size();
-    const auto *condition_expr = arm.guard.get();
-    const hir_block *bindings = nullptr;
-    if (arm.guard->kind == hir_node_kind::hir_block) {
-      bindings = &as<hir_block>(*arm.guard);
-      const auto &stmts = bindings->stmts;
-      const auto *tail = stmts.empty() ? nullptr : stmts.back().get();
+  /// A guard: the names HIR placed ahead of it, then its condition. `holds` is
+  /// emitted where it is true. A guard that is false leaves the subject as it
+  /// was, for the arms after it.
+  [[nodiscard]] auto lower_guard(const hir_expr &guard,
+                                 const continuation &holds) -> result {
+    const auto *condition = &guard;
+    const hir_block *names = nullptr;
+    if (guard.kind == hir_node_kind::hir_block) {
+      names = &as<hir_block>(guard);
+      const auto *tail =
+          names->stmts.empty() ? nullptr : names->stmts.back().get();
       if (tail == nullptr || tail->kind != hir_node_kind::hir_expr_stmt) {
-        return malformed(arm.guard->span, "a `match` arm guard with no value");
+        return malformed(guard.span, "a `match` arm guard with no value");
       }
-      condition_expr = as<hir_expr_stmt>(*tail).expr.get();
-      // A failed guard must leave the subject whole, so nothing before the
-      // guard's value may drop the subject or a pattern binding taken from
-      // it. The guard's own temporaries (`mk(14)` in `2 if mk(14).get() ==
-      // 14`) are another matter: the block drops them before its value.
-      auto from_subject = std::vector<symbol_id>{node.subject_symbol};
-      if (node.subject != nullptr) {
-        if (const auto root = root_symbol(*node.subject); root.has_value()) {
-          from_subject.push_back(*root);
-        }
-      }
-      const auto dropped_here = [&](symbol_id symbol) -> bool {
-        return std::ranges::any_of(stmts, [&](const auto &stmt) {
-          return guard_temporary_drop(*stmt) == symbol;
-        });
-      };
-      for (size_t i = 0; i + 1 < stmts.size(); ++i) {
-        if (stmts[i]->kind == hir_node_kind::hir_let) {
-          const auto &let = as<hir_let>(*stmts[i]);
-          const auto root = let.initializer != nullptr
-                                ? root_symbol(*let.initializer)
-                                : std::nullopt;
-          const auto binds =
-              root.has_value() && std::ranges::contains(from_subject, *root);
-          if (binds) {
-            from_subject.push_back(let.symbol);
-          }
-          if (env_.needs_drop(let.type()) &&
-              (binds || !dropped_here(let.symbol))) {
-            return refuse(stmts[i]->span,
-                          "a `match` arm guard on a pattern that binds `" +
-                              let.name + "`, a value that needs a drop");
-          }
-          continue;
-        }
-        const auto dropped = guard_temporary_drop(*stmts[i]);
-        if (!dropped.has_value() ||
-            std::ranges::contains(from_subject, *dropped)) {
-          // Something HIR runs before the guard, such as the drop of a payload
-          // the pattern does not name; a failed guard would find it done.
-          return refuse(stmts[i]->span,
-                        "a `match` arm guard on a pattern that drops part of "
-                        "the value before the guard is tested");
-        }
-      }
+      condition = as<hir_expr_stmt>(*tail).expr.get();
     }
-    auto arm_terminated = false;
-    auto succeed = [&]() -> result {
-      return in_region(arm.guard->span, [&]() -> result {
-        if (bindings != nullptr) {
-          const auto outer = std::exchange(keeps_subject_, !last);
-          for (size_t i = 0; i + 1 < bindings->stmts.size() && !terminated_;
-               ++i) {
-            if (auto ok = lower_stmt(*bindings->stmts[i]); !ok.has_value()) {
-              return ok;
-            }
-          }
-          keeps_subject_ = outer;
-        }
-        if (last) {
-          // Nothing follows the last arm: the checker has shown the earlier
-          // ones leave no value for it to refuse.
-          if (auto ok = lower_discarded(*condition_expr); !ok.has_value()) {
+    return in_region(guard.span, [&]() -> result {
+      if (names != nullptr) {
+        for (size_t i = 0; i + 1 < names->stmts.size() && !terminated_; ++i) {
+          if (auto ok = lower_stmt(*names->stmts[i]); !ok.has_value()) {
             return ok;
           }
-          auto ran = lower_arm(*arm.body, dest);
-          arm_terminated = terminated_;
-          return ran;
         }
-        auto test = lower_condition(*condition_expr);
-        if (!test.has_value()) {
-          return std::unexpected(test.error());
-        }
-        auto head = storage_op{.kind = op_kind::if_begin};
-        head.condition = test->value;
-        emit(std::move(head), arm.guard->span);
-        if (test->hold != k_invalid_storage) {
-          kill(test->hold, arm.guard->span);
-        }
-        if (auto ok = lower_arm(*arm.body, dest); !ok.has_value()) {
-          return ok;
-        }
-        const auto body_terminated = terminated_;
-        terminated_ = false;
-        emit(storage_op{.kind = op_kind::else_begin}, arm.guard->span);
-        if (test->hold != k_invalid_storage) {
-          kill(test->hold, arm.guard->span);
-        }
-        auto rest = in_region(node.span, [&] {
-          return lower_arms(node, index + 1, subject, dest);
-        });
-        if (!rest.has_value()) {
-          return rest;
-        }
-        emit(storage_op{.kind = op_kind::if_end}, arm.guard->span);
-        arm_terminated = body_terminated && terminated_;
-        return result{};
-      });
-    };
-    if (always_matches(*arm.pattern) || last) {
-      auto ok = succeed();
-      terminated_ = arm_terminated;
-      return ok;
-    }
-    auto ok = emit_tests(
-        {obligation{.pattern = arm.pattern.get(), .where = subject}},
-        [&]() -> result {
-          auto ran = succeed();
-          terminated_ = false;
-          return ran;
-        },
-        [&]() -> result {
-          terminated_ = false;
-          return in_region(node.span, [&] {
-            return lower_arms(node, index + 1, subject, dest);
-          });
-        });
-    if (!ok.has_value()) {
-      return ok;
-    }
-    terminated_ = arm_terminated && terminated_;
-    return {};
+      }
+      auto test = lower_condition(*condition);
+      if (!test.has_value()) {
+        return std::unexpected(test.error());
+      }
+      auto head = storage_op{.kind = op_kind::if_begin};
+      head.condition = test->value;
+      emit(std::move(head), guard.span);
+      if (test->hold != k_invalid_storage) {
+        kill(test->hold, guard.span);
+      }
+      if (auto ok = holds(); !ok.has_value()) {
+        return ok;
+      }
+      terminated_ = false;
+      emit(storage_op{.kind = op_kind::else_begin}, guard.span);
+      if (test->hold != k_invalid_storage) {
+        kill(test->hold, guard.span);
+      }
+      emit(storage_op{.kind = op_kind::if_end}, guard.span);
+      return {};
+    });
   }
 
   /// `while let`: a loop that evaluates the subject, leaves when the pattern
   /// does not hold, and otherwise runs the body.
   [[nodiscard]] auto lower_while_let(const hir_while_let &loop) -> result {
     emit(storage_op{.kind = op_kind::loop_begin}, loop.span);
+    const auto at = frames_.size();
     frames_.push_back(loop_frame{.kind = loop_frame_kind::loop,
                                  .partials = partials_.size()});
     scopes_.emplace_back();
-    // A pattern that always matches never leaves the loop.
-    auto can_miss = false;
     auto head = in_region(loop.span, [&]() -> result {
-      // A `for` over values that need a drop arrives here as a `while let`
-      // over the iterator's `option`. Its variants are tested like a `let
-      // else`: the payload is moved or dropped in the body, and the loop is
-      // left where the pattern fails.
-      if (auto ok =
-              check_droppable_subject(*loop.subject, *loop.pattern, loop.span);
-          !ok.has_value()) {
-        return ok;
-      }
       auto subject =
           bind_subject(*loop.subject, loop.subject_symbol, loop.span);
       if (!subject.has_value()) {
@@ -4332,58 +4534,23 @@ private:
       if (subject->held != k_invalid_storage) {
         scopes_.back().push_back(subject->held);
       }
-      if (env_.needs_drop(subject->where.type)) {
-        auto ok = emit_tests(
-            {obligation{.pattern = loop.pattern.get(),
-                        .where = subject->where}},
-            []() -> result { return {}; },
-            [&]() -> result {
-              auto leave = storage_op{.kind = op_kind::exit};
-              leave.depth = 0;
-              emit(std::move(leave), loop.span);
-              can_miss = true;
-              return {};
-            });
-        terminated_ = false;
-        return ok;
-      }
-      can_miss = true;
-      const auto flag =
-          new_slot(storage_class::frame_local, types().bool_type(), "",
-                   k_invalid_symbol_id, loop.span, false);
-      if (auto ok = test_pattern(*loop.pattern, subject->where, whole(flag));
-          !ok.has_value()) {
-        return ok;
-      }
-      auto test = storage_op{.kind = op_kind::if_begin};
-      test.condition = read_of(whole(flag), false);
-      emit(std::move(test), loop.span);
-      kill(flag, loop.span);
-      emit(storage_op{.kind = op_kind::else_begin}, loop.span);
-      kill(flag, loop.span);
       // The subject stays as it is, like any other storage the body declares:
       // a `break` leaves it live, and the paths that leave the loop must agree.
-      auto leave = storage_op{.kind = op_kind::exit};
-      leave.depth = 0;
-      emit(std::move(leave), loop.span);
-      emit(storage_op{.kind = op_kind::if_end}, loop.span);
-      return {};
+      return require(*loop.pattern, subject->where, false, [&]() -> result {
+        leave(at, loop.span);
+        return {};
+      });
     });
     if (!head.has_value()) {
       return head;
     }
-    frames_.back().reached = frames_.back().reached || can_miss;
     return finish_loop(*loop.body, nullptr, loop.span);
   }
 
   /// `let pattern = value else { ... }`: the else block leaves, so the code
-  /// after this statement runs only where the pattern held.
+  /// after this statement runs only where the pattern held. Without an `else`
+  /// the pattern always holds.
   [[nodiscard]] auto lower_let_else(const hir_let_else &node) -> result {
-    if (auto ok = check_droppable_subject(*node.initializer, *node.pattern,
-                                          node.span);
-        !ok.has_value()) {
-      return ok;
-    }
     auto subject =
         bind_subject(*node.initializer, node.subject_symbol, node.span);
     if (!subject.has_value()) {
@@ -4392,37 +4559,9 @@ private:
     if (subject->held != k_invalid_storage && !scopes_.empty()) {
       scopes_.back().push_back(subject->held);
     }
-    if (env_.needs_drop(subject->where.type)) {
-      auto ok = emit_tests(
-          {obligation{.pattern = node.pattern.get(), .where = subject->where}},
-          []() -> result { return {}; },
-          [&]() -> result {
-            // A nested pattern has several failure sites, each a copy of the
-            // `else` block; one that leaves must not hide the next.
-            terminated_ = false;
-            return lower_arm(*node.else_body, std::nullopt);
-          });
-      terminated_ = false;
-      return ok;
-    }
-    const auto flag = new_slot(storage_class::frame_local, types().bool_type(),
-                               "", k_invalid_symbol_id, node.span, false);
-    if (auto ok = test_pattern(*node.pattern, subject->where, whole(flag));
-        !ok.has_value()) {
-      return ok;
-    }
-    auto head = storage_op{.kind = op_kind::if_begin};
-    head.condition = read_of(whole(flag), false);
-    emit(std::move(head), node.span);
-    kill(flag, node.span);
-    emit(storage_op{.kind = op_kind::else_begin}, node.span);
-    kill(flag, node.span);
-    if (auto ok = lower_arm(*node.else_body, std::nullopt); !ok.has_value()) {
-      return ok;
-    }
-    emit(storage_op{.kind = op_kind::if_end}, node.span);
-    terminated_ = false;
-    return {};
+    return require(
+        *node.pattern, subject->where, node.else_body == nullptr,
+        [&]() -> result { return lower_arm(*node.else_body, std::nullopt); });
   }
 
   /// `break` leaves the innermost loop; `continue` leaves its body block.
@@ -4818,6 +4957,8 @@ private:
   /// `match *r`, or a binding inside one of those): bindings read from them
   /// name places and never own what they name (ch. 3).
   std::unordered_set<symbol_id> borrowed_subjects_;
+  /// The slots of the names bound by the alternatives of a `|`.
+  std::unordered_map<symbol_id, storage_id> shared_names_;
   std::unordered_map<std::string, storage_id> globals_;
   std::vector<pending_temp> pending_;
   /// Temporaries of enclosing expressions, set aside while a nested region
@@ -4841,13 +4982,13 @@ private:
   std::vector<place> partials_;
   /// Whether the path being lowered has left the function or the loop body.
   bool terminated_ = false;
-  /// The names an arm binds ahead of its guard are being lowered: a guard that
-  /// fails leaves the subject to the next arm, so a part that needs no drop is
-  /// copied out of it.
-  bool keeps_subject_ = false;
+  /// The names of one alternative of a `|` are being bound: a name an earlier
+  /// alternative bound has its slot already.
+  bool shares_names_ = false;
 
-  /// An open region that an `exit` can leave: a loop, or the block that holds
-  /// its body. `reached` records that some `exit` targets it.
+  /// An open region that an `exit` can leave: a loop, the block that holds
+  /// its body, or the block around a pattern test. `reached` records that some
+  /// `exit` targets it.
   struct loop_frame {
     loop_frame_kind kind = loop_frame_kind::loop;
     bool reached = false;

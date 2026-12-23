@@ -1,7 +1,7 @@
-module unbuilt_alternatives_outside_match
+module accept_alternatives_outside_match
 
 # A pattern with `|` that matches every value is valid anywhere a pattern is
-# (chapter 14), and is built only in a `match`.
+# (chapter 9).
 
 type dir =
     | @left(int32)

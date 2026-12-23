@@ -57,9 +57,10 @@ repeated_bindings(std::span<const ast::pattern *const> patterns)
 /// Whether every name `pattern` binds is its own copy of a distinct part of
 /// the subject, so that owning each one owns the subject's parts exactly
 /// once. False for a pattern with an alias (`(p) as x` binds the whole and
-/// the parts), an or-pattern (alternatives bind the same names), a `&`
-/// pattern (binds through a reference) or an array pattern (element and rest
-/// bindings are not one slot each).
+/// the parts) and an or-pattern whose alternatives bind
+/// names (each binds the same ones). An array
+/// pattern's elements are parts as a tuple's are; on a list or a slice, which
+/// keeps its elements, the emitter says they are not (`array_test_of`).
 [[nodiscard]] auto pattern_bindings_are_disjoint(const ast::pattern &pattern)
     -> bool;
 

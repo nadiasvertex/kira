@@ -532,6 +532,11 @@ auto t_deref(tid t, pattern_test inner) -> pattern_test {
   p.parts.push_back(std::move(inner));
   return p;
 }
+auto t_any_of(tid t, std::vector<pattern_test> parts) -> pattern_test {
+  auto p = make_test(pattern_test::form::any_of, t);
+  p.parts = std::move(parts);
+  return p;
+}
 auto t_lit(tid t, ptr<literal> low) -> pattern_test {
   auto p = make_test(pattern_test::form::literal, t);
   p.low = std::move(low);
@@ -1295,10 +1300,14 @@ auto test_a2_moves() -> void {
                            BINDS(bnd(bound, w.i32, STEPS(element_step(w.i32, idx())),
                                      pattern_binding::mode::copy))))),
        "a `copy` binding through a raw-pointer element");
-    bad(run_std(w, S(match1(w, loc(w, sym::arr), t_any(w.arr),
+    ok(run_std(w, S(match1(w, loc(w, sym::arr), t_any(w.arr),
+                           BINDS(bnd(bound, w.i32, STEPS(element_step(w.i32, idx())),
+                                     pattern_binding::mode::copy))))),
+       "a `copy` binding of an array element");
+    bad(run_std(w, S(match1(w, loc(w, sym::sl), t_any(w.slice),
                             BINDS(bnd(bound, w.i32, STEPS(element_step(w.i32, idx())),
                                       pattern_binding::mode::copy))))),
-        "E8", "a `copy` binding through an array element");
+        "E8", "a `copy` binding through a slice element");
     // Below a `&` pattern the name copies the part.
     auto below = bnd(bound, w.i32, STEPS(element_step(w.i32, idx())),
                      pattern_binding::mode::copy);
@@ -2784,6 +2793,12 @@ auto test_e7_match_tests() -> void {
   bad(on(sym::arr, t_array(w.arr, TESTS(t_any(w.i32), t_any(w.i32)))), "E7",
       "an array test with too few parts");
   bad(on(sym::n, t_array(w.i32, TESTS(t_any(w.i32)))), "E7", "an array test of an integer");
+  ok(on(sym::sl, t_array(w.slice, TESTS(t_any(w.i32)))), "an array test of a slice");
+  ok(on(sym::n, t_any_of(w.i32, TESTS(t_lit(w.i32, subject_lit(w.i32)), t_any(w.i32)))),
+     "a test of two alternatives");
+  bad(on(sym::n, t_any_of(w.i32, {})), "E7", "a test of no alternatives");
+  bad(on(sym::n, t_any_of(w.i32, TESTS(t_any(w.i32), t_array(w.i32, TESTS(t_any(w.i32)))))), "E7",
+      "a wrong alternative of a test");
   // A deref test matches its one part against what the reference points at.
   ok(on(sym::rsh, t_deref(w.ref_shape, t_variant(w.shape, 1))), "a deref test of a reference");
   ok(on(sym::ri, t_deref(w.ref_i32, t_lit(w.i32, subject_lit(w.i32)))),
@@ -2872,10 +2887,10 @@ auto test_e8_bindings() -> void {
               bnd(x, w.i32, STEPS(deref_step(w.pair), field_step(w.i32, "a", 0)),
                   pattern_binding::mode::copy)),
       "E8", "a `copy` binding of a part behind a reference");
-  bad(bind_on(sym::arr, t_any(w.arr),
-              bnd(x, w.i32, STEPS(element_step(w.i32, ilit(w.usize, "0"))),
-                  pattern_binding::mode::copy)),
-      "E8", "a `copy` binding of an array element");
+  ok(bind_on(sym::arr, t_any(w.arr),
+             bnd(x, w.i32, STEPS(element_step(w.i32, ilit(w.usize, "0"))),
+                 pattern_binding::mode::copy)),
+     "a `copy` binding of an element of an owned array");
   bad(run_std(w, S(match1(w, global_pl("m", "gp", w.pair), t_any(w.pair),
                           BINDS(bnd(x, w.i32, STEPS(field_step(w.i32, "a", 0)),
                                     pattern_binding::mode::copy))))),
@@ -3914,6 +3929,10 @@ auto test_m1_exhaustive() -> void {
   // `bool`.
   ok(cover(loc(w, sym::b), TESTS(yes(), no())), "both values of a `bool`");
   bad(cover(loc(w, sym::b), TESTS(yes())), "M1", "a `bool` with `false` left out");
+  ok(cover(loc(w, sym::b), TESTS(t_any_of(w.boolean, TESTS(yes(), no())))),
+     "alternatives of one test that cover a `bool`");
+  bad(cover(loc(w, sym::b), TESTS(t_any_of(w.boolean, TESTS(yes(), yes())))), "M1",
+      "alternatives of one test that leave `false` out");
   // Products: tuples and structs.
   ok(cover(loc(w, sym::tup), TESTS(t_tuple(w.tuple, TESTS(t_any(w.i32), yes())),
                                    t_tuple(w.tuple, TESTS(t_any(w.i32), no())))),

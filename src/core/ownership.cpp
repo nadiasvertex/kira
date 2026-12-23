@@ -144,6 +144,9 @@ struct resolved_place {
   source_span alias_span = source_span::dummy();
   bool alias_by_pattern = false;
   bool alias_below_ref = false; ///< `pattern_binding::below_ref`.
+  /// The alias stands, in an arm's guard, for a name the arm binds only once
+  /// the guard holds.
+  bool alias_in_guard = false;
 
   [[nodiscard]] auto type() const -> type_id {
     return steps.empty() ? root_type : steps.back().type;
@@ -1535,6 +1538,10 @@ private:
       }
       return {};
     }
+    if (moving && r.alias_in_guard) {
+      emit(guard_move(r, span));
+      moving = false;
+    }
     if (moving && !r.steps.empty()) {
       if (auto blocked = move_blocker(r, span)) {
         emit(std::move(*blocked));
@@ -1578,6 +1585,14 @@ private:
                  .inside_strip = r.steps.empty() || derefs_root(r)
                                      ? storage_of(r.local)
                                      : k_no_local};
+  }
+
+  [[nodiscard]] auto guard_move(const resolved_place &r, source_span span) const
+      -> invalid_move_event {
+    return {.span = span,
+            .reason = move_block::guard,
+            .place = spell(r, r.steps.size()),
+            .owner = r.alias_name};
   }
 
   /// The `parameter_storage` of a parameter or owned capture's local.
@@ -1720,7 +1735,8 @@ private:
                          .method = std::string(method),
                          .declared = info.span,
                          .by_pattern = info.by_pattern,
-                         .below_ref = false});
+                         .below_ref = false,
+                         .in_guard = false});
   }
 
   auto reject_alias_write(const resolved_place &r, static_write kind,
@@ -1743,7 +1759,8 @@ private:
                          .method = std::string(method),
                          .declared = r.alias_span,
                          .by_pattern = r.alias_by_pattern,
-                         .below_ref = r.alias_below_ref});
+                         .below_ref = r.alias_below_ref,
+                         .in_guard = r.alias_in_guard});
   }
 
   /// The checks a write, `&mut` or `mut self` call on `r` gets before it
@@ -2646,6 +2663,10 @@ private:
         if (r.kind != resolved_place::root::local) {
           break;
         }
+        if (movable(c.type) && r.alias_in_guard) {
+          emit(guard_move(r, span));
+          break;
+        }
         access_place(r, movable(c.type) ? access_kind::move : access_kind::read,
                      span, made.closure_key, k_no_loan,
                      made.copy_of.has_value() ? &*made.copy_of : nullptr);
@@ -2816,6 +2837,13 @@ private:
     return value::from_holder(join);
   }
 
+  /// Whether a `|` stands anywhere in `test`.
+  [[nodiscard]] static auto tests_alternatives(const pattern_test &test)
+      -> bool {
+    return test.kind == pattern_test::form::any_of ||
+           std::ranges::any_of(test.parts, tests_alternatives);
+  }
+
   /// Whether an arm's bindings are disjoint parts of the subject, as
   /// written: no `as` alias, `|`, `&` or array pattern.
   [[nodiscard]] static auto disjoint(const match_arm &arm) -> bool {
@@ -2835,11 +2863,14 @@ private:
   }
 
   /// Records the parts of an owned pattern that nothing binds but that still
-  /// need a drop: a `_` at a droppable position, and the droppable fields a
-  /// struct pattern's `..` skips.
+  /// need a drop: a `_` or a `|` at a droppable position, and the droppable
+  /// fields a struct pattern's `..` skips.
   auto record_leftovers(const pattern_test &test) -> void {
-    for (const auto &part : test.parts) {
-      record_leftovers(part);
+    // The parts of an `any_of` test the same value, which it leaves whole.
+    if (test.kind != pattern_test::form::any_of) {
+      for (const auto &part : test.parts) {
+        record_leftovers(part);
+      }
     }
     if (test.key == node_key::none) {
       return;
@@ -2977,14 +3008,14 @@ private:
       // match is built, so an `else` arm, which runs without them, does
       // not see them.
       const auto let_arm = let_like && i == 0;
-      push_scope(let_arm ? node_key::none : arm.body->key);
-      bind_arm(m, arm, subject, held, owns);
       if (arm.guard != nullptr) {
-        static_cast<void>(eval_full(*arm.guard));
+        eval_guard(m, arm, subject, held, owns);
         const auto guarded = new_block();
         fork(guarded, next);
         current_ = guarded;
       }
+      push_scope(let_arm ? node_key::none : arm.body->key);
+      bind_arm(m, arm, subject, held, owns);
       auto tail = eval_arm_body(*arm.body);
       flow(join, tail, /*replace=*/true);
       if (let_arm) {
@@ -3021,6 +3052,75 @@ private:
     return eval_block(b);
   }
 
+  /// Evaluates an arm's guard. The guard sees the names the pattern binds,
+  /// but the arm takes nothing until the guard holds: a name it will take
+  /// stands for the part of the subject, which the guard may read. A subject
+  /// the match owns has no other owner here, so a jump out of the guard drops
+  /// it whole.
+  auto eval_guard(const match_expr &m, const match_arm &arm,
+                  const resolved_place &subject, local_id held, bool owns)
+      -> void {
+    push_scope(node_key::none);
+    auto whole = subject;
+    if (owns) {
+      const auto type = source_subject_type(m);
+      const auto owner =
+          declare("<subject>", type, arm.span, droppable(type), arm.guard->key);
+      bind_value(owner, value::from_holder(held));
+      whole = resolved_place{};
+      whole.local = owner;
+      whole.name = cfg_.locals[owner].name;
+      whole.root_type = type;
+    }
+    const auto &alt = arm.alternatives.front();
+    for (const auto &b : alt.bindings) {
+      if (b.how == pattern_binding::mode::copy) {
+        declare_name(m, b, held, /*whole=*/false, /*owned=*/false);
+      } else {
+        name_part(m, b, b.how == pattern_binding::mode::move ? whole : subject,
+                  b.how == pattern_binding::mode::move);
+      }
+    }
+    static_cast<void>(eval_full(*arm.guard));
+    if (owns) {
+      access(whole.local, access_kind::move, arm.span);
+    }
+    pop_scope();
+  }
+
+  /// `b` as another name for its part of `subject`.
+  auto name_part(const match_expr &m, const pattern_binding &b,
+                 const resolved_place &subject, bool in_guard) -> void {
+    auto aliased = subject;
+    aliased.alias_name.clear();
+    aliased.alias_writable = b.writable && !in_guard;
+    aliased.alias_span = b.span;
+    aliased.alias_by_pattern = m.form != match_form::let_pattern;
+    aliased.alias_below_ref = b.below_ref;
+    aliased.alias_in_guard = in_guard;
+    for (const auto &step : b.path) {
+      aliased.steps.push_back(step_of(step));
+    }
+    symbols_.insert_or_assign(b.symbol, sym{.kind = sym::form::alias,
+                                            .local = k_no_local,
+                                            .alias = std::move(aliased),
+                                            .capture = {}});
+  }
+
+  /// `b` as a local of its own.
+  auto declare_name(const match_expr &m, const pattern_binding &b,
+                    local_id held, bool whole, bool owned) -> void {
+    const auto local = declare(b.name, b.type, b.span, whole, b.key, owned);
+    cfg_.locals[local].immutable = !b.writable;
+    cfg_.locals[local].by_pattern =
+        m.form != match_form::let_pattern || b.below_ref;
+    symbols_.insert_or_assign(b.symbol, sym{.kind = sym::form::local,
+                                            .local = local,
+                                            .alias = {},
+                                            .capture = {}});
+    bind_value(local, value::from_holder(held));
+  }
+
   /// Declares an arm's bindings. Bindings that move parts of an owned
   /// subject own them; an arm whose bindings overlap owns the whole subject
   /// instead, and may bind only copies besides.
@@ -3031,8 +3131,18 @@ private:
       return;
     }
     const auto &alt = arm.alternatives.front();
-    const auto is_disjoint = disjoint(arm);
-    const auto by_pattern = m.form != match_form::let_pattern;
+    const auto takes_part =
+        std::ranges::any_of(alt.bindings, [](const pattern_binding &b) -> bool {
+          return b.how == pattern_binding::mode::move;
+        });
+    // An arm with a `|` that takes nothing keeps the subject whole until its
+    // body has run.
+    const auto is_disjoint =
+        disjoint(arm) &&
+        (takes_part ||
+         std::ranges::none_of(arm.alternatives, [](const auto &a) {
+           return tests_alternatives(a.test);
+         }));
     const auto owned = owns && is_disjoint;
     if (owned) {
       for (const auto &a : arm.alternatives) {
@@ -3062,20 +3172,7 @@ private:
     auto whole_is_taken = false;
     for (const auto &b : alt.bindings) {
       if (b.how == pattern_binding::mode::alias) {
-        auto aliased = subject;
-        aliased.alias_name.clear();
-        aliased.alias_writable = b.writable;
-        aliased.alias_span = b.span;
-        aliased.alias_by_pattern = by_pattern;
-        aliased.alias_below_ref = b.below_ref;
-        for (const auto &step : b.path) {
-          aliased.steps.push_back(
-              step_of(step));
-        }
-        symbols_.insert_or_assign(b.symbol, sym{.kind = sym::form::alias,
-                                                .local = k_no_local,
-                                                .alias = std::move(aliased),
-                                                .capture = {}});
+        name_part(m, b, subject, /*in_guard=*/false);
         continue;
       }
       // An alias of the whole value (`@some(_) as whole`) owns it, but two
@@ -3091,15 +3188,7 @@ private:
                                 .owner = {}});
       }
       const auto whole = (owned && droppable(b.type)) || (owns && is_owner(b));
-      const auto local =
-          declare(b.name, b.type, b.span, whole, b.key, owned);
-      cfg_.locals[local].immutable = !b.writable;
-      cfg_.locals[local].by_pattern = by_pattern || b.below_ref;
-      symbols_.insert_or_assign(b.symbol, sym{.kind = sym::form::local,
-                                              .local = local,
-                                              .alias = {},
-                                              .capture = {}});
-      bind_value(local, value::from_holder(held));
+      declare_name(m, b, held, whole, owned);
     }
   }
 

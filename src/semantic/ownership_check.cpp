@@ -1053,10 +1053,19 @@ private:
       message =
           std::format("cannot move `{}` out of the matched value", m.place);
       label = std::format("`{}` is not `copy`, and a pattern with an `as` "
-                          "alias, a `|` or an array pattern binds only copies",
+                          "alias, a `|` that binds names, or an array pattern "
+                          "on a list binds only copies",
                           m.place);
       help = "match a borrow of the value instead (`match &value:`), or "
              "bind the parts without the alias";
+      break;
+    case move_block::guard:
+      message = std::format("cannot move `{}` inside a guard", m.place);
+      label =
+          std::format("the arm takes `{}` only once its guard holds", m.owner);
+      help = std::format("borrow it here with `&{}`, or move it in the arm's "
+                         "body",
+                         m.place);
       break;
     case move_block::own_drop:
       message = std::format("cannot move out of `{}`", m.place);
@@ -1080,6 +1089,9 @@ private:
     d.with_note(m.reason == move_block::fill
                     ? "a value that is not `copy` has one owner, so it cannot "
                       "be in several elements at once"
+                : m.reason == move_block::guard
+                    ? "when a guard is false the arms after it are tried, and "
+                      "they need the whole value"
                 : m.reason == move_block::captured
                     ? "a closure can be called more than once, and every call "
                       "uses the same captured value, so no call can take it"
@@ -1139,6 +1151,25 @@ private:
   /// A `&mut` of, or a `mut self` call on, a `let` binding.
   auto report_let_write(const let_write_event &w) -> void {
     const auto receiver = w.kind == static_write::receiver;
+    if (w.in_guard) {
+      auto d = diagnostic(
+          diagnostic_level::error,
+          receiver ? std::format("cannot call `{}` on `{}` inside a guard",
+                                 w.method, w.name)
+                   : std::format("cannot borrow `{}` mutably inside a guard",
+                                 w.name),
+          file_id_);
+      d.with_label(w.span,
+                   receiver ? std::format("`{}` changes its receiver", w.method)
+                            : std::string("this would let it be changed"));
+      d.with_note("when a guard is false the arms after it are tried, and they "
+                  "need the value as it was");
+      d.with_help(std::format("only read `{}` here, and change it in the arm's "
+                              "body",
+                              w.name));
+      diag_.emit(d);
+      return;
+    }
     const auto bound = w.below_ref ? std::string_view("bound by a `&` pattern")
                        : w.by_pattern ? std::string_view("bound by a pattern")
                                       : std::string_view("bound with `let`");

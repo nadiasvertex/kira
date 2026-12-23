@@ -1,0 +1,66 @@
+module codegen_stress.alternatives_in_every_position
+
+# A `|` that binds names takes any position a pattern does: a parameter, a
+# lambda's, a `let`, a `let ... else`, a `for` head, a comprehension, an
+# `if let` and a `while let`. The name reads the part of the alternative that
+# held, the subject may be a value that needs a drop, and the block after the
+# pattern may leave.
+# expect: 2458
+
+type dir =
+    | @left(int32)
+    | @right(list[int32], int32)
+
+type side = @a((int32, str)) | @b((str, int32))
+
+def in_param(@left(n) | @right(_, n): dir) -> int32:
+    return n
+
+def in_let(d: dir) -> int32:
+    let @left(n) | @right(_, n) = d
+    return n
+
+def in_let_else(p: (int32, int32)) -> int32:
+    let (1, n) | (n, 1) = p else:
+        return 9
+    return n
+
+def in_if_let(s: side) -> int32:
+    if let @a((n, _)) | @b((_, n)) = s:
+        return n
+    return 0
+
+def in_while_let() -> int32:
+    var d = @right([1, 2], 3)
+    var total = 0
+    while let @left(n) | @right(_, n) = d:
+        total += n
+        if n == 0:
+            break
+        d = @left(n - 1)
+    return total
+
+def in_loops() -> int32:
+    let xs = [(1, 5), (6, 7)]
+    var total = 0
+    for (1, k) | (k, _) in xs:
+        total += k
+    let ys = for (1, k) | (k, _) in [(1, 5), (6, 7)] => k * 10
+    for (0, k) | (k, _) in @some((3, 4)):
+        total += k
+    return total + ys[0] + ys[1]
+
+def twice(xs: &(list[int32], list[int32])) -> usize:
+    # Each alternative names a part behind the reference.
+    return match xs:
+        ([], v) | (v, []) => v.len()
+        _ => 0
+
+def main() -> int32:
+    let f = ((0, k) | (k, _): (int32, int32)) => k
+    let a = in_param(@right([1], 7)) + in_let(@left(1)) + in_let(@right([2], 2))
+    let b = in_let_else((1, 4)) + in_let_else((5, 1)) + in_let_else((3, 3))
+    let c = in_if_let(@a((3, "x"))) + in_if_let(@b(("y", 4)))
+    let d = twice(&([], [1, 2])) + twice(&([1, 2, 3], [])) + twice(&([1], [1]))
+    let e = in_loops() + f((0, 5)) + f((6, 7)) + d as int32
+    return a * 100 + b + c * 100 + in_while_let() * 100 + e

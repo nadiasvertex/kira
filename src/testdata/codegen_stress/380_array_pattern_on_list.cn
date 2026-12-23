@@ -1,0 +1,12 @@
+module codegen_stress.array_pattern_on_list
+
+# An array pattern matches a list that has as many elements.
+# expect: 3
+
+def sum(xs: list[int32]) -> int32:
+    return match xs:
+        [a, b] => a + b
+        _ => 0
+
+def main() -> int32:
+    return sum([1, 2])
