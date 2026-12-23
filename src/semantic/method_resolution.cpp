@@ -74,7 +74,7 @@ auto method_resolver::resolve(const type_entry &entry, type_id instance,
   // one a method call would dispatch to.
   const auto *impl = resolve_builtin_impl(entry, instance, name);
   const auto *extend =
-      impl == nullptr ? resolve_builtin_extend(entry, name) : nullptr;
+      impl == nullptr ? resolve_builtin_extend(entry, instance, name) : nullptr;
   const auto *declared = impl != nullptr ? impl : extend;
   if (has_inherent_ != nullptr && has_inherent_(entry, name)) {
     return {method_origin::builtin_inherent, declared};
@@ -130,16 +130,20 @@ auto method_resolver::resolve_declared(const type_entry &entry,
     if (accepts && !accepts(method)) {
       continue;
     }
-    if (method.is_extension) {
-      if (extension_fallback == nullptr) {
-        extension_fallback = &method;
-      }
-      continue;
-    }
     const auto applies =
         types_->is_unknown(instance) ||
         target_pattern_matches(method.impl_target_pattern, instance);
     if (!applies) {
+      continue;
+    }
+    if (method.is_extension) {
+      // A block for this very instantiation (`extend cell[int32]`) comes
+      // before one for every instantiation.
+      if (extension_fallback == nullptr ||
+          (mentions_param(extension_fallback->impl_target_pattern) &&
+           !mentions_param(method.impl_target_pattern))) {
+        extension_fallback = &method;
+      }
       continue;
     }
     if (method.from_trait == nullptr) {
@@ -219,18 +223,28 @@ auto method_resolver::constructor_method(std::string_view constructor,
 }
 
 auto method_resolver::resolve_builtin_extend(const type_entry &entry,
+                                             type_id instance,
                                              std::string_view name) const
     -> const method_entry * {
   const auto it = tables_->extend_by_builtin.find(entry.name);
   if (it == tables_->extend_by_builtin.end()) {
     return nullptr;
   }
+  const method_entry *generic_match = nullptr;
   for (const auto &method : it->second) {
-    if (method.decl->name == name) {
+    if (method.decl->name != name ||
+        (!types_->is_unknown(instance) &&
+         !target_pattern_matches(method.impl_target_pattern, instance))) {
+      continue;
+    }
+    if (!mentions_param(method.impl_target_pattern)) {
       return &method;
     }
+    if (generic_match == nullptr) {
+      generic_match = &method;
+    }
   }
-  return nullptr;
+  return generic_match;
 }
 
 } // namespace cinder::semantic::detail

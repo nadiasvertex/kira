@@ -1,0 +1,55 @@
+module codegen_stress.arguments_before_an_early_return
+
+# A `?` or `or else return` in a later argument leaves before the call is made.
+# The values the earlier arguments hold are dropped then, each one once, and
+# only the call takes them otherwise. The same holds for the parts of a list, a
+# struct or a tuple.
+# expect: 1907
+
+type counter = { drops: *mut int32, id: int32 }
+
+impl drop for counter:
+    machine def drop(mut self):
+        self.drops[0] = self.drops[0] + self.id
+
+def keep(a: counter, b: list[int32], c: int32) -> int32:
+    return a.id + b[0] + c
+
+def pick(good: bool) -> option[int32]:
+    if good:
+        return @some(5)
+    return @none
+
+def by_try(p: *mut int32, good: bool) -> option[int32]:
+    let k = keep(counter { drops: p, id: 1 }, [1], pick(good)?)
+    return @some(k)
+
+def by_return(p: *mut int32, good: bool) -> int32:
+    return keep(counter { drops: p, id: 10 }, [1],
+                pick(good) or else return 3)
+
+def in_list(p: *mut int32, good: bool) -> option[int32]:
+    let k = [
+        [counter { drops: p, id: 100 }],
+        [counter { drops: p, id: 200 + pick(good)? }],
+    ]
+    return @some(k.len() as int32)
+
+def temporary_after(good: bool) -> int32:
+    let k = keep_two(pick(good) or else return 1, [4][0])
+    return k
+
+def keep_two(a: int32, b: int32) -> int32:
+    return a + b
+
+machine def main() -> int32:
+    var drops = [0]
+    let p = drops.as_mut_ptr()
+    var total = by_try(p, true) or else 70
+    total += by_try(p, false) or else 70
+    total += by_return(p, true)
+    total += by_return(p, false)
+    total += in_list(p, true) or else 40
+    total += in_list(p, false) or else 40
+    total += temporary_after(true) + temporary_after(false)
+    return total * 10 + drops[0]

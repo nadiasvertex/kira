@@ -340,8 +340,6 @@ auto test_rejects_function_whose_return_type_cannot_be_inferred() -> void {
   const auto *failure = failure_for(lowered, "forever");
   expect(failure != nullptr,
          "expected a function with no inferable return type to be refused");
-  expect(!failure->feature,
-         "expected the checker's own report to be the one the user reads");
 }
 
 auto test_preserves_source_spans() -> void {

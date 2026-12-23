@@ -1,0 +1,89 @@
+module codegen_stress.awaited_values_used_in_place
+
+# The value an `await` or a `?` gives can be read where it stands: a field, an
+# element, a method call or a borrow. It is dropped at the end of its statement,
+# or when a later part of the statement leaves the task. Operands run in the
+# order they are written, so one before an `await` is read before it.
+# expect: 2226
+
+type pair = { items: list[int32], n: int32 }
+
+type counter = { drops: *mut int32, id: int32 }
+
+impl drop for counter:
+    machine def drop(mut self):
+        self.drops[0] = self.drops[0] + self.id
+
+async def items() -> list[int32]:
+    return [1, 2]
+
+async def both() -> pair:
+    return pair { items: [3], n: 4 }
+
+async def maybe(good: bool) -> result[list[int32], string]:
+    if good:
+        return @ok([5])
+    return @err("none{1}")
+
+async def count(p: *mut int32, id: int32) -> counter:
+    return counter { drops: p, id: id }
+
+async def number(good: bool) -> option[int32]:
+    if good:
+        return @some(6)
+    return @none
+
+async def grow(x: &mut int32) -> int32:
+    *x = *x + 100
+    return 1
+
+def first(xs: &list[int32]) -> int32:
+    return xs[0]
+
+def take(xs: list[int32], n: int32) -> int32:
+    return xs[0] + n
+
+def ids(a: counter, b: counter, n: int32) -> int32:
+    return a.id + b.id + n
+
+async def parts() -> int32:
+    let a = (await items())[1]
+    let b = (await both()).n + (await both()).items[0]
+    var c = 0
+    c = first(&(await items())) + (await items()).len() as int32
+    await items()
+    let d = take((await both()).items, (await items())[0])
+    let e = if (await items())[0] == 1: (await both()).n else: 0
+    return a + b + c + d + e
+
+async def tried(good: bool) -> result[int32, string]:
+    return @ok((await items())[0] + (await maybe(good))?[0])
+
+async def left(p: *mut int32, good: bool) -> int32:
+    return ids(await count(p, 1), counter { drops: p, id: 10 },
+               (await number(good)) or else return 2)
+
+def id_of(a: &counter) -> option[int32]:
+    return @some(a.id)
+
+async def kept_by_the_test(p: *mut int32) -> int32:
+    if let @some(n) = id_of(&counter { drops: p, id: 4 }):
+        return n
+    return 0
+
+async def in_order() -> int32:
+    var x = 1
+    let k = x + await grow(&mut x)
+    return k * 10 + x
+
+machine async def main() -> int32:
+    var drops = [0]
+    let p = drops.as_mut_ptr()
+    var total = await parts()
+    total += (await tried(true)) or else 50
+    total += (await tried(false)) or else 50
+    total += await left(p, true)
+    total += await left(p, false)
+    total += await kept_by_the_test(p)
+    total += await in_order()
+    return total * 10 + drops[0]

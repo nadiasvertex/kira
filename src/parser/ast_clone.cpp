@@ -1100,9 +1100,6 @@ clone_format_count(const std::variant<std::monostate, size_t, ptr<expr>> &slot)
   }
   case node_kind::let_stmt: {
     const auto &let = cast<let_stmt>(n);
-    if (!let.else_body.empty()) {
-      return unsupported(n, "a `let ... else` statement");
-    }
     auto pattern = clone_optional(let.pattern);
     if (!pattern.has_value()) {
       return std::unexpected(pattern.error());
@@ -1115,8 +1112,13 @@ clone_format_count(const std::variant<std::monostate, size_t, ptr<expr>> &slot)
     if (!initializer.has_value()) {
       return std::unexpected(initializer.error());
     }
+    auto else_body = clone_node_list(let.else_body);
+    if (!else_body.has_value()) {
+      return std::unexpected(else_body.error());
+    }
     auto cloned = make<let_stmt>();
     cloned->span = let.span;
+    cloned->else_body = std::move(*else_body);
     cloned->pattern = std::move(*pattern);
     cloned->type_annotation = std::move(*type_annotation);
     cloned->initializer = std::move(*initializer);
@@ -1176,6 +1178,16 @@ clone_format_count(const std::variant<std::monostate, size_t, ptr<expr>> &slot)
     auto cloned = make<return_stmt>();
     cloned->span = ret.span;
     cloned->value = std::move(*value);
+    return ptr<node>(std::move(cloned));
+  }
+  case node_kind::break_stmt: {
+    auto cloned = make<break_stmt>();
+    cloned->span = n.span;
+    return ptr<node>(std::move(cloned));
+  }
+  case node_kind::continue_stmt: {
+    auto cloned = make<continue_stmt>();
+    cloned->span = n.span;
     return ptr<node>(std::move(cloned));
   }
   case node_kind::if_stmt: {
@@ -1434,8 +1446,9 @@ auto clone_func_decl_unmapped(const func_decl &decl)
   }
 
   for (const auto &param : decl.params) {
-    if (param.default_value != nullptr) {
-      return unsupported(decl, "a parameter with a default value");
+    auto default_value = clone_optional(param.default_value);
+    if (!default_value.has_value()) {
+      return std::unexpected(default_value.error());
     }
     auto pattern = clone_optional(param.pattern);
     if (!pattern.has_value()) {
@@ -1449,7 +1462,7 @@ auto clone_func_decl_unmapped(const func_decl &decl)
         ast::param{.span = param.span,
                    .pattern = std::move(*pattern),
                    .type_annotation = std::move(*type_annotation),
-                   .default_value = nullptr});
+                   .default_value = std::move(*default_value)});
   }
 
   auto return_type = clone_optional(decl.return_type);

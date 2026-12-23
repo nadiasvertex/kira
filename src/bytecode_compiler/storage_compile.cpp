@@ -283,8 +283,7 @@ private:
     if (!kind.has_value()) {
       return fail(compile_error_kind::unsupported_type, span,
                   std::format("type `{}` has no numeric bytecode "
-                              "representation yet — 128-bit floats are not "
-                              "supported by the bytecode VM yet",
+                              "representation",
                               types().display(type)));
     }
     return *kind;

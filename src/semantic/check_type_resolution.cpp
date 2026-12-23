@@ -13,6 +13,56 @@ auto checker::current_resolve_ctx() -> resolve_ctx {
                      .quiet = false};
 }
 
+/// The context of a type written where a bound belongs.
+auto checker::bound_resolve_ctx() -> resolve_ctx {
+  auto ctx = current_resolve_ctx();
+  ctx.names_bound = true;
+  return ctx;
+}
+
+/// The context of a declared type that nothing completes later.
+auto checker::declared_resolve_ctx() -> resolve_ctx {
+  auto ctx = current_resolve_ctx();
+  ctx.needs_arguments = true;
+  return ctx;
+}
+
+/// What a trait's name resolves to: nothing where a bound belongs, and an
+/// error where a type does.
+auto checker::unresolved_trait_name(const ast::named_type &named,
+                                    const resolve_ctx &ctx) -> type_id {
+  if (ctx.quiet || ctx.names_bound) {
+    return k_unknown_type;
+  }
+  const auto name = join_strings(named.path, ".");
+  error_with_help(named.span, std::format("`{}` is a trait, not a type", name),
+                  "expected a type here",
+                  std::format("Take a value of any type that implements it "
+                              "through a type parameter, as in "
+                              "`def f[T: {0}](x: T)`.",
+                              name));
+  return k_error_type;
+}
+
+/// Reports a generic type written without its arguments where nothing can
+/// tell them.
+auto checker::missing_type_arguments(const ast::named_type &named,
+                                     std::size_t wanted, const resolve_ctx &ctx)
+    -> bool {
+  if (ctx.quiet || !ctx.needs_arguments || !named.type_args.empty() ||
+      wanted == 0 || ctx.expected_ctor_arity.has_value()) {
+    return false;
+  }
+  const auto name = join_strings(named.path, ".");
+  error_with_help(named.span,
+                  std::format("type `{}` needs {} type argument{}", name,
+                              wanted, wanted == 1 ? "" : "s"),
+                  "its arguments are missing",
+                  std::format("Write them in brackets, as in `{}[int32{}]`.",
+                              name, wanted == 1 ? "" : ", ..."));
+  return true;
+}
+
 // ==========================================================================
 //  Compile-time value slots (`spec/dependent-types-design.md` §2)
 //
@@ -139,7 +189,15 @@ auto checker::resolve_value_arg(const ast::node &node,
       declared_entry.decl != nullptr) {
     const auto name = value_arg_name(node);
     if (!name.has_value()) {
-      return k_unknown_type;
+      if (!ctx.quiet) {
+        error_with_help(span,
+                        std::format("the `{}` parameter takes a state of `{}`",
+                                    param.name, declared_entry.name),
+                        "not the name of a variant",
+                        std::format("Write one of the variants of `{}` here.",
+                                    declared_entry.name));
+      }
+      return k_error_type;
     }
     const auto &sum =
         ast::cast<const ast::sum_type_def>(*declared_entry.decl->definition);
@@ -173,8 +231,7 @@ auto checker::resolve_value_arg(const ast::node &node,
     return resolve_bool_value_arg(node, param, ctx, span);
   }
 
-  const auto poly = value_poly(node, ctx);
-  if (!poly.has_value()) {
+  if (!value_poly(node, ctx).has_value()) {
     if (is_bool_literal(node) && session_.types_.is_integer(declared)) {
       if (!ctx.quiet) {
         auto diag = diagnostic(
@@ -188,9 +245,203 @@ auto checker::resolve_value_arg(const ast::node &node,
       }
       return k_error_type;
     }
-    return k_unknown_type;
+  }
+  return value_slot_of(node, declared, ctx);
+}
+
+/// The value slot `node` denotes for an integer of type `declared`: a
+/// constant or a linear expression over value parameters. Anything else is
+/// an error where it is written, since a slot nothing is known about would
+/// match every length.
+auto checker::value_slot_of(const ast::node &node, type_id declared,
+                            const resolve_ctx &ctx) -> type_id {
+  const auto poly = value_poly(node, ctx);
+  if (!poly.has_value()) {
+    if (!ctx.quiet) {
+      report_value_arg(node, ctx);
+    }
+    return k_error_type;
+  }
+  const auto &wanted = session_.types_.entry(declared);
+  if (poly->is_constant() && poly->constant < 0 &&
+      session_.types_.is_integer(declared) &&
+      !is_signed_integer_name(wanted.name)) {
+    if (!ctx.quiet) {
+      error_with_help(
+          node.span,
+          std::format("`{}` does not fit in `{}`", poly->constant, wanted.name),
+          "negative", "A length or a value of this type cannot be negative.");
+    }
+    return k_error_type;
   }
   return session_.types_.symbolic_value(declared, *poly);
+}
+
+/// What a name written in a type's value slot is, when it is not a value
+/// parameter in scope.
+auto checker::name_in_value_arg(const std::vector<std::string> &path,
+                                source_span span, const resolve_ctx &ctx)
+    -> value_arg_problem {
+  const auto name = join_strings(path, ".");
+  const auto slot = lookup_value_binding(path.front(), ctx);
+  if (slot.has_value() && path.size() == 1 &&
+      name_poly(name, ctx).has_value()) {
+    return value_arg_problem::none;
+  }
+  if (lookup_value(path.front()) != nullptr) {
+    error_with_help(span,
+                    std::format("the value of `{}` is not known at compile "
+                                "time",
+                                name),
+                    "a type cannot depend on it",
+                    "Write a number here, or a value parameter such as the "
+                    "`n` of `def f[n: usize]`.");
+    return value_arg_problem::reported;
+  }
+  const auto is_constant = path.size() == 1
+                               ? find_module_scope_value(name).has_value()
+                               : find_static_owner_of_path(path) != nullptr;
+  if (is_constant) {
+    return value_arg_problem::computed;
+  }
+  if (slot.has_value() || (path.size() == 1 && is_type_like_name(name))) {
+    error_with_help(span, std::format("`{}` is a type, not a value", name),
+                    "expected a number here",
+                    "This position takes a whole number, such as an array's "
+                    "length, or a value parameter.");
+    return value_arg_problem::reported;
+  }
+  emit_undefined_name(span, name);
+  return value_arg_problem::reported;
+}
+
+/// Why `value_poly` refuses `node`. A part that is wrong by itself is
+/// reported here, at that part.
+auto checker::value_arg_problem_of(const ast::node &node,
+                                   const resolve_ctx &ctx)
+    -> value_arg_problem {
+  using problem = value_arg_problem;
+  if (value_poly(node, ctx).has_value()) {
+    return problem::none;
+  }
+  switch (node.kind) {
+  case ast::node_kind::ident_expr:
+    return name_in_value_arg({ast::cast<const ast::ident_expr>(node).name},
+                             node.span, ctx);
+  case ast::node_kind::named_type: {
+    const auto &named = ast::cast<const ast::named_type>(node);
+    if (named.type_args.empty() && !named.path.empty()) {
+      return name_in_value_arg(named.path, node.span, ctx);
+    }
+    break;
+  }
+  case ast::node_kind::binary_expr: {
+    const auto &binary = ast::cast<const ast::binary_expr>(node);
+    if (binary.lhs == nullptr || binary.rhs == nullptr) {
+      return problem::reported;
+    }
+    const auto left = value_arg_problem_of(*binary.lhs, ctx);
+    const auto right = value_arg_problem_of(*binary.rhs, ctx);
+    if (left != problem::none) {
+      return left;
+    }
+    if (right != problem::none) {
+      return right;
+    }
+    const auto closed = [&](const ast::node &side) -> bool {
+      const auto poly = value_poly(side, ctx);
+      return poly.has_value() && poly->is_constant();
+    };
+    return closed(*binary.lhs) && closed(*binary.rhs) ? problem::computed
+                                                      : problem::open;
+  }
+  case ast::node_kind::unary_expr: {
+    const auto &unary = ast::cast<const ast::unary_expr>(node);
+    if (unary.operand != nullptr) {
+      const auto inner = value_arg_problem_of(*unary.operand, ctx);
+      return inner == problem::none ? problem::computed : inner;
+    }
+    return problem::reported;
+  }
+  case ast::node_kind::literal_expr:
+    if (ast::cast<const ast::literal_expr>(node).lit_kind ==
+        token_kind::int_lit) {
+      error_with_help(node.span, "this number is too large for a type",
+                      "does not fit in 64 bits", "Write a smaller number.");
+      return problem::reported;
+    }
+    break;
+  case ast::node_kind::call_expr:
+  case ast::node_kind::field_expr:
+  case ast::node_kind::if_expr:
+  case ast::node_kind::match_expr: {
+    // A run-time value in it can never be computed here. A name the
+    // expression binds itself (a lambda's parameter) is not in scope yet.
+    auto found = problem::computed;
+    ast::walk(node, [&](const ast::node &part) -> bool {
+      const auto *ident = ast::as<const ast::ident_expr>(&part);
+      if (ident != nullptr && found == problem::computed &&
+          lookup_value(ident->name) != nullptr) {
+        const auto why = name_in_value_arg({ident->name}, part.span, ctx);
+        found = why == problem::reported ? why : found;
+      }
+      return found == problem::computed;
+    });
+    return found;
+  }
+  default:
+    break;
+  }
+  error_with_help(node.span, "this is not a whole number",
+                  "expected a number here",
+                  "This position takes a whole number, such as an array's "
+                  "length, or a value parameter.");
+  return problem::reported;
+}
+
+/// Reports a value in a type that `value_poly` cannot read.
+auto checker::report_value_arg(const ast::node &node, const resolve_ctx &ctx)
+    -> void {
+  switch (value_arg_problem_of(node, ctx)) {
+  case value_arg_problem::computed:
+    report_unbuilt(core::unbuilt::computed_value_in_type, file_.file_id_,
+                   node.span);
+    mark_error();
+    return;
+  case value_arg_problem::open:
+    error_with_help(
+        node.span, "a type cannot hold this arithmetic on value parameters",
+        "not a sum of parameters",
+        "In a type, a value parameter can be added, subtracted, or "
+        "multiplied by a number. Take the result as another value parameter "
+        "instead.");
+    return;
+  case value_arg_problem::none:
+  case value_arg_problem::reported:
+    return;
+  }
+}
+
+/// `found`, resolved from `node` where a type belongs; an error when it is a
+/// value.
+auto checker::require_type_arg(type_id found, const ast::node &node,
+                               const resolve_ctx &ctx) -> type_id {
+  const auto kind = session_.types_.entry(found).kind;
+  const auto is_type = ast::as<const ast::type_expr>(&node) != nullptr;
+  const auto is_value = kind == type_kind::const_value_kind ||
+                        kind == type_kind::symbolic_value_kind ||
+                        kind == type_kind::const_variant_kind ||
+                        (found == k_unknown_type && !is_type);
+  if (!is_value) {
+    return found;
+  }
+  if (!ctx.quiet) {
+    error_with_help(node.span, "this is a value, not a type",
+                    "expected a type here",
+                    "Write a type name in this position, such as `int32` or "
+                    "a declared `type`.");
+  }
+  return k_error_type;
 }
 
 /// A `bool` value argument is `true`, `false`, or the name of a value in
@@ -241,10 +492,7 @@ auto checker::quiet_ctx(const resolve_ctx &ctx) -> resolve_ctx {
 /// generic argument, over `usize` (an array length has no other type).
 auto checker::resolve_length_arg(const ast::node &node, const resolve_ctx &ctx)
     -> type_id {
-  const auto poly = value_poly(node, ctx);
-  return poly.has_value() ? session_.types_.symbolic_value(
-                                session_.types_.usize_type(), *poly)
-                          : k_unknown_type;
+  return value_slot_of(node, session_.types_.usize_type(), ctx);
 }
 
 /// The closed length of a value slot, when it has one — what layout and
@@ -277,8 +525,8 @@ auto checker::array_with_length(type_id element, type_id length) -> type_id {
 /// in-scope value parameter still lands as a value.
 auto checker::resolve_type_args(const std::vector<ast::type_arg> &type_args,
                                 const resolve_ctx &ctx,
-                                const std::vector<ast::type_param> *decl_params)
-    -> std::vector<type_id> {
+                                const std::vector<ast::type_param> *decl_params,
+                                bool takes_types) -> std::vector<type_id> {
   auto args = std::vector<type_id>{};
   args.reserve(type_args.size());
   for (size_t i = 0; i < type_args.size(); ++i) {
@@ -332,11 +580,20 @@ auto checker::resolve_type_args(const std::vector<ast::type_arg> &type_args,
       // whose parameter list we couldn't consult): the value's own type
       // isn't declared anywhere, so it takes the `usize` the language uses
       // for every unannotated compile-time count.
-      args.push_back(resolve_length_arg(*arg.value, ctx));
+      args.push_back(
+          resolve_length_arg(*arg.value, takes_types ? quiet_ctx(ctx) : ctx));
       break;
     default:
       args.push_back(k_unknown_type);
       break;
+    }
+    if (param != nullptr || takes_types) {
+      const auto found =
+          args.back() == k_error_type &&
+                  ast::as<const ast::type_expr>(arg.value.get()) == nullptr
+              ? k_unknown_type
+              : args.back();
+      args.back() = require_type_arg(found, *arg.value, ctx);
     }
   }
   return args;
@@ -1444,7 +1701,20 @@ auto checker::inferred_return_of(const ast::func_decl &decl,
   }
   const auto listed = owner->functions.find(decl.name);
   if (listed == owner->functions.end() || listed->second.decl != &decl) {
-    return k_unknown_type;
+    // A method is checked in its block, for what `self` and the block's
+    // parameters are.
+    const auto home = home_of(decl);
+    if (!can_check_out_of_turn(home)) {
+      return k_unknown_type;
+    }
+    early_checked_.insert(&decl);
+    auto *const outer_probe = std::exchange(probe_capture_, nullptr);
+    const auto *const outer_only = std::exchange(only_method_, &decl);
+    check_out_of_turn(home);
+    only_method_ = outer_only;
+    probe_capture_ = outer_probe;
+    const auto result = inferred_returns_.find(&decl);
+    return result != inferred_returns_.end() ? result->second : k_unknown_type;
   }
   early_checked_.insert(&decl);
   const auto saved_module = file_.module_;

@@ -269,6 +269,9 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
   }
   case ast::node_kind::literal_pattern: {
     const auto &lit = ast::cast<const ast::literal_pattern>(pattern);
+    if (src_.types.is_unit(type)) {
+      return test; // The one value of `unit` always matches.
+    }
     test.kind = pattern_test::form::literal;
     test.low = make_node<literal>(pattern.span, type);
     test.low->token = lit.lit_kind;
@@ -332,8 +335,7 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
     const auto &alternatives =
         ast::cast<const ast::or_pattern>(pattern).alternatives;
     if (or_choices_ == nullptr) {
-      return fail("nested or pattern", "a `|` below the top of a pattern",
-                  pattern.span);
+      return fail_unbuilt(unbuilt::alternatives_outside_match, pattern.span);
     }
     if (alternatives.empty()) {
       return fail("or_pattern", "no alternatives", pattern.span);
@@ -816,7 +818,9 @@ auto body_builder::let_pattern_of(const ast::let_stmt &let_ast,
                     let_ast.span, let_ast.pattern.get()));
   made->arms.push_back(std::move(arm));
   if (!let_ast.else_body.empty()) {
-    CORE_TRY(otherwise, block_of(let_ast.else_body, let_ast.span, block_type));
+    // The checker made sure this block leaves, so it gives no value.
+    CORE_TRY(otherwise, block_of(let_ast.else_body, let_ast.span, unit_type()));
+    otherwise->type = block_type;
     made->arms.push_back(
         fallback_arm(subject_type, std::move(otherwise), let_ast.span));
   }

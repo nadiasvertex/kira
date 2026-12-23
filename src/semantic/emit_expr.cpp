@@ -431,6 +431,8 @@ auto body_builder::signature_of(const ast::func_decl &decl)
         sig.receiver = src_.types.entry(type).is_mut
                            ? receiver_mode::exclusive
                            : receiver_mode::shared;
+      } else if (!is_copy(type)) {
+        return fail_unbuilt(unbuilt::self_by_value, param.span);
       } else {
         sig.receiver = receiver_mode::by_value;
       }
@@ -939,6 +941,7 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
     }
     const auto value_path = src_.settled(src_.value_path_types, &path);
     if (!value_path.has_value()) {
+      CORE_CHECK(type_of(source));
       return fail("missing record: value_path_types",
                   "a module path that names no value", source.span);
     }
@@ -1457,6 +1460,16 @@ auto body_builder::ident_value(const ast::ident_expr &ident)
     made->param = *param;
     made->name = ident.name;
     return ptr<expr>(std::move(made));
+  }
+  CORE_CHECK(type_of(ident));
+  if (compile_time_) {
+    // An expression run on its own names a local of the function around it.
+    return std::unexpected(failure{
+        .construct = "run-time value",
+        .detail =
+            std::format("`{}` is known only when the program runs", ident.name),
+        .span = ident.span,
+        .unsettled = unsettled_part::run_time_value});
   }
   return fail("missing record: resolved_fn_values",
               std::format("`{}` names no local and no recorded function",
@@ -2239,7 +2252,12 @@ auto body_builder::callee_of(const semantic::resolved_callee &resolved,
     open_params_ = std::move(*saved_open);
   }
   if (!sig_result.has_value()) {
-    return std::unexpected(std::move(sig_result.error()));
+    auto why = std::move(sig_result.error());
+    // The callee's parameters are open because this call names no instance.
+    if (why.unsettled == unsettled_part::type) {
+      why.span = span;
+    }
+    return std::unexpected(std::move(why));
   }
   const auto &sig = *sig_result;
   auto target = callee{};
@@ -2984,6 +3002,11 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
     if (!callee_type.has_value() ||
         src_.types.entry(strip_refs((*callee_type))).kind !=
             type_kind::fn_kind) {
+      // A method is found once its receiver's type is told.
+      if (const auto *field = ast::as<const ast::field_expr>(call.callee.get());
+          field != nullptr && field->object != nullptr) {
+        CORE_CHECK(type_of(*field->object));
+      }
       return fail("missing record: resolved_callees",
                   "a call with no resolved callee and no `fn` type", call.span);
     }

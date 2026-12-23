@@ -1,0 +1,67 @@
+module codegen_stress.nested_variant_tests
+
+# expect: 123456789
+
+# A pattern that tests a variant inside a variant can fail after the outer
+# test, with a part that still needs a drop. Each function below reaches one of
+# those paths, and the caller takes both sides of it.
+
+type shape = @one(list[int32]) | @two(int32) | @three(list[int32])
+
+def outer_differs(q: result[option[list[int32]], list[str]]) -> int32:
+    if let @ok(@some(v)) = q:
+        return v[0]
+    return 2
+
+def inner_differs(q: option[result[list[int32], list[str]]]) -> int32:
+    if let @some(@ok(v)) = q:
+        return v[0]
+    return 4
+
+def moved_after_miss(q: option[option[list[int32]]]) -> int32:
+    if let @some(@none) = q:
+        return 5
+    elif let v = q:
+        return match v:
+            @some(@some(xs)) => xs[0]
+            _ => 0
+    return 0
+
+def repeated(q: option[list[int32]]) -> int32:
+    return match q:
+        @some(v) => v[0]
+        @some(_) => 0
+        @none => 8
+
+def mixed(q: result[option[int32], list[int32]]) -> int32:
+    return match q:
+        @ok(@none) => 9
+        @ok(@some(n)) => n
+        @err(v) => v[0]
+
+def kept(q: option[shape]) -> int32:
+    while let @none | @some(@two(_)) = q:
+        return 1
+    return 0
+
+def always(q: option[shape]) -> int32:
+    while let _ = q:
+        return 1
+    return 0
+
+def main() -> int32:
+    var n = outer_differs(@ok(@some([1])))
+    n = n * 10 + outer_differs(@err(["a"]))
+    n = n * 10 + inner_differs(@some(@ok([3])))
+    n = n * 10 + inner_differs(@some(@err(["a"])))
+    n = n * 10 + moved_after_miss(@some(@none))
+    n = n * 10 + moved_after_miss(@some(@some([6])))
+    n = n * 10 + repeated(@some([7]))
+    n = n * 10 + repeated(@none)
+    n = n * 10 + mixed(@ok(@none))
+    n += outer_differs(@ok(@none)) - 2
+    n += inner_differs(@none) - 4
+    n += mixed(@err([3])) - 3 + mixed(@ok(@some(4))) - 4
+    n += kept(@some(@one([1]))) + kept(@some(@two(2))) - 1
+    n += always(@some(@three([1]))) - 1
+    return n

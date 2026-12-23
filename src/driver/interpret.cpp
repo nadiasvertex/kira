@@ -186,18 +186,21 @@ run_hir_module(std::span<const hir::hir_module *const> modules,
   auto program = hir::prepare_storage_program(modules, facts);
   if (!program.has_value()) {
     return run_outcome{.succeeded = false,
-                       .message = std::format("failed to compile `{}`: {}",
-                                              function_name, program.error())};
+                       .message = std::move(program.error())};
   }
   auto compiled = bytecode_compiler::compile_storage_module(
       std::span<const hir::storage_module *const>((*program)->modules),
       *(*program)->env);
   if (!compiled) {
-    return run_outcome{.succeeded = false,
-                       .message = std::format("failed to compile `{}` to "
-                                              "bytecode: {}",
-                                              function_name,
-                                              compiled.error().message)};
+    // The VM's own limits, such as the size of a frame, are not a bug.
+    const auto &why = compiled.error();
+    const auto what = std::format("compile `{}` to bytecode", function_name);
+    return run_outcome{
+        .succeeded = false,
+        .message = why.kind == bytecode_compiler::compile_error_kind::
+                                   encoding_limit_exceeded
+                       ? std::format("could not {}: {}", what, why.message)
+                       : hir::internal_compiler_error(what, why.message)};
   }
 
   auto index = uint16_t{0};

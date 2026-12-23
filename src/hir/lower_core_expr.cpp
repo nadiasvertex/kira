@@ -51,7 +51,7 @@ auto core_lowerer::expr(const core::expr &source)
         // waits are suspension points.
         if (in_task_body_) {
           if (cannot_hoist()) {
-            return refuse_feature("crew where it cannot go ahead of its statement", k_conditional_await_message,
+            return refuse("crew where it cannot go ahead of its statement",
                           source.span);
           }
           auto result = crew_into(*crew, type, *hoist_);
@@ -247,7 +247,7 @@ auto core_lowerer::place(const core::place &source, source_span span)
       if (step.subscript == nullptr) {
         return refuse("element step with no subscript", span);
       }
-      auto index = expr(*step.subscript);
+      auto index = later_operand(*step.subscript, {}, &made);
       if (!index.has_value()) {
         return std::unexpected(index.error());
       }
@@ -261,6 +261,122 @@ auto core_lowerer::place(const core::place &source, source_span span)
     }
   }
   return made;
+}
+
+auto core_lowerer::later_operand(const core::expr &source,
+                                 std::vector<ptr<hir_expr> *> earlier,
+                                 ptr<hir_expr> *in_place)
+    -> core_result<ptr<hir_expr>> {
+  const auto first = hoist_ != nullptr ? hoist_->size() : std::size_t{0};
+  auto made = expr(source);
+  if (made.has_value() && went_ahead(first)) {
+    hold_ahead_of(first, earlier, in_place);
+  }
+  return made;
+}
+
+auto core_lowerer::went_ahead(std::size_t first) const -> bool {
+  return in_task_body_ && hoist_ != nullptr && hoist_->size() > first;
+}
+
+auto core_lowerer::hold_ahead_of(std::size_t first,
+                                 std::span<ptr<hir_expr> *const> earlier,
+                                 ptr<hir_expr> *in_place) -> void {
+  auto waits = ptr_vec<hir_node>{};
+  for (auto i = first; i < hoist_->size(); ++i) {
+    waits.push_back(std::move((*hoist_)[i]));
+  }
+  hoist_->resize(first);
+  if (in_place != nullptr) {
+    hold_in_place(*in_place);
+  }
+  for (auto *one : earlier) {
+    hold_operand(*one);
+  }
+  for (auto &wait : waits) {
+    hoist_->push_back(std::move(wait));
+  }
+}
+
+auto core_lowerer::hold_operand(ptr<hir_expr> &operand) -> void {
+  if (operand->kind == hir_node_kind::hir_literal ||
+      facts_.types().is_unknown(operand->type)) {
+    return;
+  }
+  // The address of a value is taken again; only the value is held.
+  if (operand->kind == hir_node_kind::hir_unary) {
+    auto &unary = dynamic_cast<hir_unary &>(*operand);
+    if (unary.op == ast::unary_op::addr_of ||
+        unary.op == ast::unary_op::addr_of_mut) {
+      hold_in_place(unary.operand);
+      return;
+    }
+  }
+  if (operand->kind == hir_node_kind::hir_local_ref) {
+    const auto &ref = dynamic_cast<const hir_local_ref &>(*operand);
+    // A function's own name, or a value already held.
+    if (!names_.contains(ref.symbol) || held_results_.contains(ref.symbol)) {
+      return;
+    }
+  }
+  const auto type = operand->type;
+  const auto span = operand->span;
+  operand = hold_result(*hoist_, std::move(operand), type, span);
+}
+
+auto core_lowerer::hold_in_place(ptr<hir_expr> &operand) -> void {
+  switch (operand->kind) {
+  case hir_node_kind::hir_local_ref:
+  case hir_node_kind::hir_global_ref:
+    return;
+  case hir_node_kind::hir_field:
+    hold_in_place(dynamic_cast<hir_field &>(*operand).object);
+    return;
+  case hir_node_kind::hir_tuple_index:
+    hold_in_place(dynamic_cast<hir_tuple_index &>(*operand).object);
+    return;
+  case hir_node_kind::hir_variant_payload:
+    hold_in_place(dynamic_cast<hir_variant_payload &>(*operand).object);
+    return;
+  case hir_node_kind::hir_index: {
+    auto &element = dynamic_cast<hir_index &>(*operand);
+    hold_in_place(element.object);
+    hold_operand(element.index);
+    return;
+  }
+  case hir_node_kind::hir_unary:
+    if (auto &unary = dynamic_cast<hir_unary &>(*operand);
+        unary.op == ast::unary_op::deref) {
+      hold_in_place(unary.operand);
+      return;
+    }
+    break;
+  default:
+    break;
+  }
+  hold_operand(operand);
+}
+
+auto core_lowerer::operands_into(const ptr_vec<core::expr> &sources,
+                                 ptr_vec<hir_expr> &out, ptr<hir_expr> *callee)
+    -> core_result<void> {
+  for (const auto &source : sources) {
+    const auto first = hoist_ != nullptr ? hoist_->size() : std::size_t{0};
+    auto made = expr(*source);
+    if (!made.has_value()) {
+      return std::unexpected(made.error());
+    }
+    // Only then, so a long list costs no more than its elements.
+    if (went_ahead(first)) {
+      auto earlier = std::vector<ptr<hir_expr> *>{};
+      for (auto &one : out) {
+        earlier.push_back(&one);
+      }
+      hold_ahead_of(first, earlier, callee);
+    }
+    out.push_back(std::move(*made));
+  }
+  return {};
 }
 
 auto core_lowerer::use(const core::use &source) -> core_result<ptr<hir_expr>> {
@@ -345,12 +461,8 @@ auto core_lowerer::call(const core::call &source)
       return callee;
     }
     auto args = ptr_vec<hir_expr>{};
-    for (const auto &arg : source.args) {
-      auto lowered = expr(*arg);
-      if (!lowered.has_value()) {
-        return std::unexpected(lowered.error());
-      }
-      args.push_back(std::move(*lowered));
+    if (auto done = operands_into(source.args, args, &*callee); !done) {
+      return std::unexpected(done.error());
     }
     return ptr<hir_expr>(hir::make<hir_call>(source.span,
                                              hir_type(source.type),
@@ -369,12 +481,8 @@ auto core_lowerer::call(const core::call &source)
   }
   auto args = ptr_vec<hir_expr>{};
   args.reserve(source.args.size());
-  for (const auto &arg : source.args) {
-    auto lowered = expr(*arg);
-    if (!lowered.has_value()) {
-      return std::unexpected(lowered.error());
-    }
-    args.push_back(std::move(*lowered));
+  if (auto done = operands_into(source.args, args); !done) {
+    return std::unexpected(done.error());
   }
   auto made = hir::make<hir_call>(source.span, hir_type(source.type),
                              function_callee(target, source.span),
@@ -434,7 +542,7 @@ auto core_lowerer::intrinsic_call(const core::call &source)
     if (!pointer.has_value()) {
       return std::unexpected(pointer.error());
     }
-    auto len = expr(*source.args[1]);
+    auto len = later_operand(*source.args[1], {&*pointer});
     if (!len.has_value()) {
       return std::unexpected(len.error());
     }
@@ -512,7 +620,7 @@ auto core_lowerer::intrinsic_call(const core::call &source)
     if (!object.has_value()) {
       return object;
     }
-    auto offset = expr(*source.args[1]);
+    auto offset = later_operand(*source.args[1], {}, &*object);
     if (!offset.has_value()) {
       return offset;
     }
@@ -533,7 +641,7 @@ auto core_lowerer::intrinsic_call(const core::call &source)
     if (!pointer.has_value()) {
       return pointer;
     }
-    auto offset = expr(*source.args[1]);
+    auto offset = later_operand(*source.args[1], {&*pointer});
     if (!offset.has_value()) {
       return offset;
     }
@@ -557,11 +665,11 @@ auto core_lowerer::intrinsic_call(const core::call &source)
     if (!object.has_value()) {
       return object;
     }
-    auto start = expr(*source.args[1]);
+    auto start = later_operand(*source.args[1], {}, &*object);
     if (!start.has_value()) {
       return start;
     }
-    auto end = expr(*source.args[2]);
+    auto end = later_operand(*source.args[2], {&*start}, &*object);
     if (!end.has_value()) {
       return end;
     }
@@ -580,12 +688,8 @@ auto core_lowerer::intrinsic_call(const core::call &source)
       return refuse_operands();
     }
     auto args = ptr_vec<hir_expr>{};
-    for (const auto &arg : source.args) {
-      auto made = expr(*arg);
-      if (!made.has_value()) {
-        return made;
-      }
-      args.push_back(std::move(*made));
+    if (auto done = operands_into(source.args, args); !done) {
+      return std::unexpected(done.error());
     }
     // A call written in the source names the declaration; one an
     // interpolation made names the helper in `std.fmt`.
@@ -643,7 +747,7 @@ auto core_lowerer::primitive(const core::primitive &source)
     const auto short_circuit = *source.binary == ast::binary_op::logical_and ||
                                *source.binary == ast::binary_op::logical_or;
     conditional_depth_ += short_circuit ? 1 : 0;
-    auto rhs = expr(*source.operands[1]);
+    auto rhs = later_operand(*source.operands[1], {&*lhs});
     conditional_depth_ -= short_circuit ? 1 : 0;
     if (!rhs.has_value()) {
       return std::unexpected(rhs.error());
@@ -685,12 +789,8 @@ auto core_lowerer::aggregate(const core::aggregate_init &source)
   const auto type = hir_type(source.type);
   auto elements = ptr_vec<hir_expr>{};
   elements.reserve(source.elements.size());
-  for (const auto &element : source.elements) {
-    auto lowered = expr(*element);
-    if (!lowered.has_value()) {
-      return std::unexpected(lowered.error());
-    }
-    elements.push_back(std::move(*lowered));
+  if (auto done = operands_into(source.elements, elements); !done) {
+    return std::unexpected(done.error());
   }
   switch (source.kind) {
   case core::node_kind::tuple_init:
@@ -742,12 +842,8 @@ auto core_lowerer::aggregate(const core::aggregate_init &source)
 auto core_lowerer::variant(const core::variant_init &source)
     -> core_result<ptr<hir_expr>> {
   auto args = ptr_vec<hir_expr>{};
-  for (const auto &part : source.payload) {
-    auto lowered = expr(*part);
-    if (!lowered.has_value()) {
-      return std::unexpected(lowered.error());
-    }
-    args.push_back(std::move(*lowered));
+  if (auto done = operands_into(source.payload, args); !done) {
+    return std::unexpected(done.error());
   }
   return ptr<hir_expr>(hir::make<hir_variant_init>(
       source.span, hir_type(source.type), source.variant, std::move(args)));

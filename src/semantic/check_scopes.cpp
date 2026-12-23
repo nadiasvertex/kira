@@ -1096,6 +1096,17 @@ auto checker::fn_value_type(const ast::func_decl &decl,
 auto checker::record_fn_value_reference(const ast::expr &reference,
                                         const ast::func_decl &decl,
                                         std::string_view owner_module) -> void {
+  if (session_.comptime_only_functions_.contains(&decl) &&
+      !function_.in_comptime_only_function_ && comptime_expr_depth_ == 0) {
+    error_with_help(
+        reference.span,
+        std::format("`{}` is a `static def`, which the finished program does "
+                    "not have as a value",
+                    decl.name),
+        "used as a value here",
+        "A `static def` runs while the program is compiled. Call it here, or "
+        "write it as a `def` to pass it to other code.");
+  }
   session_.resolved_fn_values_[&reference] =
       resolved_callee{.decl = &decl,
                       .owner_module = std::string(owner_module),

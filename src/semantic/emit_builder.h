@@ -33,7 +33,7 @@ struct failure {
   std::string detail;
   source_span span;
   /// The feature the program uses that the compiler does not build yet.
-  std::optional<unbuilt> feature;
+  std::optional<unbuilt> feature = std::nullopt;
   /// What the checker never settled. The user hears that it cannot be told
   /// (`report_gaps`).
   unsettled_part unsettled = unsettled_part::none;

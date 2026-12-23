@@ -192,6 +192,10 @@ auto body_builder::interpolation_of(const ast::interpolated_string_expr &node)
     }
     const auto found = src_.settled(src_.interp_dispatches, seg.value.get());
     if (!found.has_value()) {
+      // A value with no type has no way to be formatted (`"{str}"`); its type
+      // is what is missing then.
+      CORE_TRY(type, type_of(*seg.value));
+      static_cast<void>(type);
       return fail("missing record: interp_dispatches",
                   "an interpolated expression", seg.value->span);
     }

@@ -653,6 +653,9 @@ auto core_lowerer::while_into(const core::while_loop &source,
     hoisted.push_back(hir::make<hir_expr_stmt>(
         source.span, hir::make<hir_if>(source.span, k_unknown_type,
                                        std::move(branches), nullptr)));
+    for (std::size_t i = 1; i < hoisted.size(); ++i) {
+      hoisted[i]->continues_statement = true;
+    }
     for (auto &stmt : (*body)->stmts) {
       hoisted.push_back(std::move(stmt));
     }
@@ -701,9 +704,15 @@ auto core_lowerer::jump_into(const core::jump &source, ptr_vec<hir_node> &out)
     // With drops scheduled, the value is read into a temporary first: the
     // drops run after the read, and the return yields the temporary.
     const auto scheduled = drops_.schedule().exits.find(source.key);
-    if (source.key != node_key::none &&
-        scheduled != drops_.schedule().exits.end() &&
-        !scheduled->second.empty() && (*value)->type != k_unknown_type) {
+    // A task's result is handed over by a `yield` ahead of its `return`, so
+    // the temporaries of an expression around this one (`f(xs, o or else
+    // return 1)`) have to drop before that.
+    const auto drops_first =
+        (scheduled != drops_.schedule().exits.end() &&
+         !scheduled->second.empty()) ||
+        (in_task_body_ && (*value)->kind != hir_node_kind::hir_literal);
+    if (source.key != node_key::none && drops_first &&
+        (*value)->type != k_unknown_type) {
       const auto value_type = (*value)->type;
       const auto temp = mint();
       const auto temp_name = std::format("<return value {}>", temp);
@@ -717,6 +726,12 @@ auto core_lowerer::jump_into(const core::jump &source, ptr_vec<hir_node> &out)
     }
     // A task hands its result over with a `yield`, then finishes.
     if (in_task_body_) {
+      if ((*value)->kind == hir_node_kind::hir_literal) {
+        auto exit = hir::make<hir_block>(source.span, k_unknown_type,
+                                         ptr_vec<hir_node>{});
+        exit->exit = jump_exit::function;
+        out.push_back(hir::make<hir_expr_stmt>(source.span, std::move(exit)));
+      }
       out.push_back(hir::make<hir_yield>(source.span, std::move(*value)));
       out.push_back(hir::make<hir_return>(source.span, nullptr));
       return {};
@@ -726,7 +741,7 @@ auto core_lowerer::jump_into(const core::jump &source, ptr_vec<hir_node> &out)
   }
   case core::node_kind::yield_stmt: {
     if (source.value == nullptr) {
-      return refuse_feature("yield with no value", "`yield` with no value is not supported", source.span);
+      return refuse("yield with no value", source.span);
     }
     auto value = expr(*source.value);
     if (!value.has_value()) {

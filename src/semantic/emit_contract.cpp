@@ -208,10 +208,7 @@ auto body_builder::checked_construction(ptr<expr> value)
 auto body_builder::clone_place(const place &p, source_span span)
     -> result<place> {
   if (p.root.kind == place_root::origin::temporary) {
-    return fail("type invariant",
-                "a field write to a type with an invariant through a "
-                "temporary, which cannot be read again",
-                span);
+    return fail_unbuilt(unbuilt::field_write_with_invariant, span);
   }
   auto copy = place{};
   copy.root.kind = p.root.kind;
@@ -221,10 +218,7 @@ auto body_builder::clone_place(const place &p, source_span span)
   copy.root.type = p.root.type;
   for (const auto &step : p.path) {
     if (step.kind == projection::step::element) {
-      return fail("type invariant",
-                  "a field write to a type with an invariant through an "
-                  "element, which cannot be read again",
-                  span);
+      return fail_unbuilt(unbuilt::field_write_with_invariant, span);
     }
     auto next = projection{};
     next.kind = step.kind;

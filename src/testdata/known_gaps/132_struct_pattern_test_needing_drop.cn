@@ -1,6 +1,6 @@
 # todo: 132
 # tier: both
-# currently-error: which needs a drop
+# currently-error: this pattern on a value that needs a drop is not supported yet
 # want: 1
 module known_gaps.struct_pattern_test_needing_drop
 

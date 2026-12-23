@@ -1206,6 +1206,9 @@ private:
     /// function is not a loop this body can break out of.
     unsigned loop_depth_ = 0;
 
+    /// The innermost loop, when `loop_depth_` is not 0.
+    const ast::node *loop_ = nullptr;
+
     /// Enclosing `async:` and `on(...)` blocks in the body being checked. Each
     /// runs as a task of its own, so `return` and `?` cannot leave it. Reset
     /// across a lambda body, like `loop_depth_`.
@@ -1307,6 +1310,10 @@ private:
 
     std::unordered_map<const ast::static_decl *, static_for_reads>
         static_for_reads_;
+
+    /// The `static if`s in a `static for` reported as undecided, once for
+    /// all iterations.
+    std::unordered_set<const ast::static_decl *> undecided_static_ifs_;
 
     /// A call to a `static def` in a block `static for`'s body that reads the
     /// loop bindings, so it is folded once per iteration
@@ -1499,6 +1506,9 @@ private:
   /// a number: dispatched to the operator's trait method when the target's
   /// type has one (`compound_dispatches_`), reported otherwise. `value` is
   /// the type of `y`.
+  auto check_assignment_to_reference(const ast::assign_stmt &stmt,
+                                     type_id target) -> void;
+
   auto check_compound_dispatch(const ast::assign_stmt &stmt, type_id target,
                                type_id value) -> void;
 
@@ -1659,6 +1669,12 @@ private:
     /// there is no monomorphization to give it meaning anywhere else (see
     /// the existential-type-system plan's scope notes).
     bool existential_allowed = false;
+    /// Set where a bound belongs (`T: show`, an impl's trait). A trait named
+    /// anywhere else is an error, since a trait is not a type.
+    bool names_bound = false;
+    /// Set for a declared type nothing can complete later: a parameter, a
+    /// return type, a field. A generic type there needs its arguments.
+    bool needs_arguments = false;
     /// When set, a *bare* generic name (`option`, a user generic struct/sum)
     /// may resolve to an unapplied constructor (`ctor_ref_kind`) of this
     /// arity — kind-directed resolution, only enabled where a higher-kinded
@@ -1686,6 +1702,16 @@ private:
   // ==========================================================================
 
   auto current_resolve_ctx() -> resolve_ctx;
+
+  auto bound_resolve_ctx() -> resolve_ctx;
+
+  auto declared_resolve_ctx() -> resolve_ctx;
+
+  auto unresolved_trait_name(const ast::named_type &named,
+                             const resolve_ctx &ctx) -> type_id;
+
+  auto missing_type_arguments(const ast::named_type &named, std::size_t wanted,
+                              const resolve_ctx &ctx) -> bool;
 
   // ==========================================================================
   //  Facts about type parameters (ch. 19, Bounded Generics,
@@ -2033,6 +2059,28 @@ private:
 
   auto quiet_ctx(const resolve_ctx &ctx) -> resolve_ctx;
 
+  auto value_slot_of(const ast::node &node, type_id declared,
+                     const resolve_ctx &ctx) -> type_id;
+
+  /// How a value written in a type falls outside what a type can hold.
+  enum class value_arg_problem : std::uint8_t {
+    none,     ///< Nothing is wrong with this part of it.
+    computed, ///< A `static` or a call: a constant, but one to compute.
+    open,     ///< Arithmetic on value parameters that is not linear.
+    reported, ///< The user has been told.
+  };
+
+  auto value_arg_problem_of(const ast::node &node, const resolve_ctx &ctx)
+      -> value_arg_problem;
+
+  auto name_in_value_arg(const std::vector<std::string> &path, source_span span,
+                         const resolve_ctx &ctx) -> value_arg_problem;
+
+  auto report_value_arg(const ast::node &node, const resolve_ctx &ctx) -> void;
+
+  auto require_type_arg(type_id found, const ast::node &node,
+                        const resolve_ctx &ctx) -> type_id;
+
   auto resolve_length_arg(const ast::node &node, const resolve_ctx &ctx)
       -> type_id;
 
@@ -2043,8 +2091,8 @@ private:
   auto
   resolve_type_args(const std::vector<ast::type_arg> &type_args,
                     const resolve_ctx &ctx,
-                    const std::vector<ast::type_param> *decl_params = nullptr)
-      -> std::vector<type_id>;
+                    const std::vector<ast::type_param> *decl_params = nullptr,
+                    bool takes_types = false) -> std::vector<type_id>;
 
   // ==========================================================================
   //  Reasoning — building facts and goals from source
@@ -2361,11 +2409,31 @@ private:
 
   std::unordered_map<const ast::func_decl *, type_id> inferred_returns_;
 
+  /// What a trait says an impl's method returns, for a method that does not
+  /// write it.
+  struct trait_result {
+    type_id type = k_unknown_type;
+    std::string trait_name;
+  };
+  std::unordered_map<const ast::func_decl *, trait_result> trait_results_;
+
+  /// Reports `fn` when its body gives another type than its trait declares.
+  /// Says nothing until both are known.
+  auto require_trait_result(const ast::func_decl &fn) -> void;
+
   std::unordered_set<const ast::func_decl *> return_inference_started_;
 
   std::unordered_map<const ast::func_decl *, type_id> recursive_returns_;
 
   std::unordered_set<const ast::func_decl *> early_checked_;
+
+  /// The one method the next `impl` or `extend` block checked is checked
+  /// for: a call needs its result before the block's turn.
+  const ast::func_decl *only_method_ = nullptr;
+
+  /// The functions whose bodies are being checked. Compile-time code cannot
+  /// run one: its records are not complete.
+  std::unordered_set<const ast::func_decl *> bodies_in_progress_;
 
   auto signature_return_type(
       const ast::func_decl &decl, const module_members *owner,
@@ -4868,6 +4936,22 @@ private:
   /// before file order would reach it. File order then skips the item.
   auto check_item_for_comptime(const ast::func_decl &decl) -> void;
 
+  /// The module-level item that holds a function (itself, or its `impl` or
+  /// `extend` block), and where the item is written.
+  struct item_home {
+    const ast::node *item = nullptr;
+    const module_members *owner = nullptr;
+    file_id_type file{0};
+  };
+  [[nodiscard]] auto home_of(const ast::func_decl &decl) const -> item_home;
+
+  /// Whether `home` was found, in a file that parsed.
+  [[nodiscard]] auto can_check_out_of_turn(const item_home &home) const -> bool;
+
+  /// Checks an item now, in its own module and file and in no function's
+  /// body.
+  auto check_out_of_turn(const item_home &home) -> void;
+
   /// Gives every literal leaf still open in `root`'s records its default
   /// (`int32`, `float64`), as the end-of-file flush would. Compile-time code
   /// is about to run `root`, so its types must be final now. Leaves of other
@@ -5041,6 +5125,11 @@ private:
   /// `c.errors()`: the `list[E]` of errors the crew's tasks finished with.
   auto infer_crew_errors(const ast::call_expr &call, const ast::expr &crew,
                          source_span span) -> type_id;
+
+  /// Reports a lambda with a block body that promises a value and can end
+  /// without one.
+  auto require_lambda_value(const ast::lambda_expr &lambda, type_id promised,
+                            type_id tail) -> void;
 
   auto check_body_nodes(const std::vector<ast::ptr<ast::node>> &items,
                         type_id expected_tail) -> type_id;
@@ -5439,9 +5528,36 @@ private:
   block_provides_function_value(const std::vector<ast::ptr<ast::node>> &stmts)
       -> bool;
 
-  static auto is_while_true(const ast::node &node) -> bool;
+  /// Whether `node` is a `while true:` that no `break` leaves.
+  [[nodiscard]] auto never_ends(const ast::node &node) const -> bool;
+
+  /// The loops whose body, once checked, holds a `break` of their own.
+  std::unordered_set<const ast::node *> broken_loops_;
+
+  /// Reports an `else` block of a `let` that can end without leaving. `tail`
+  /// is what `check_body_nodes` gave for it.
+  auto require_leaving(const std::vector<ast::ptr<ast::node>> &body,
+                       type_id tail) -> void;
 
   static auto node_provides_function_value(const ast::node &node) -> bool;
+
+  /// Whether control can reach the end of a body that has to give a value.
+  /// `tail` is what `check_body_nodes` gave for it.
+  [[nodiscard]] auto
+  can_end_without_value(const std::vector<ast::ptr<ast::node>> &stmts,
+                        type_id tail) const -> bool;
+
+  /// Reports a body with no declared result in which some `return` gives a
+  /// value and another path ends without one.
+  auto require_inferred_value(const std::string &owner,
+                              const std::vector<ast::ptr<ast::node>> &stmts,
+                              source_span span, type_id tail) -> void;
+
+  /// Reports that `owner`, "function `f`" or "this lambda", promises a value
+  /// and can end without one at `end`.
+  auto report_missing_value(const std::string &owner, source_span end,
+                            type_id promised, const ast::type_expr *annotation)
+      -> void;
 
   auto check_function(const ast::func_decl &decl, bool at_module_scope) -> void;
 
@@ -5680,6 +5796,10 @@ private:
       const static_for_scope &scope,
       const std::unordered_set<std::string> &compile_time_only,
       static_for_iteration &iteration) -> bool;
+
+  auto default_depends_on_params(const ast::param &param) -> bool;
+
+  auto reads_run_time_value(const ast::expr &condition) -> bool;
 
   auto defer_static_if(const ast::static_decl &decl) -> void;
 

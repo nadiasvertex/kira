@@ -1,6 +1,6 @@
 # todo: 95
 # tier: both
-# currently-error: `@ok` does not construct `int32`
+# currently-error: a task that returns a `result` whose error is `never` is not supported yet
 # want: awaiting a task whose body returns `result[int32, never]` gives the `int32`; main returns 42.
 module known_gaps.task_never_error_result
 

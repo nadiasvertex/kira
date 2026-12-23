@@ -498,8 +498,7 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
       return generic_lambda_let(let_ast, *written, out);
     }
     if (is_pattern_let(node)) {
-      return fail("let_stmt", "a destructuring `let` outside a block",
-                  node.span);
+      return fail_unbuilt(unbuilt::destructuring_in_spliced_code, node.span);
     }
     const auto &binding =
         ast::cast<const ast::binding_pattern>(*let_ast.pattern);
@@ -599,7 +598,10 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
     return {};
   case ast::node_kind::crew_stmt: {
     const auto &crew = ast::cast<const ast::crew_stmt>(node);
+    CORE_TRY(type, type_of(node));
     CORE_TRY(made, crew_of(&node, crew.name, crew.body, node.span, unit_type()));
+    // `never` when the body always leaves, so nothing after it is needed.
+    made->type = type;
     out.push_back(expr_stmt_of(std::move(made), node.span));
     return {};
   }
@@ -687,7 +689,7 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
       return {};
     }
     if (is_pattern_let(*(*found))) {
-      return fail("let_stmt", "a spliced destructuring `let`", node.span);
+      return fail_unbuilt(unbuilt::destructuring_in_spliced_code, node.span);
     }
     return stmt_into(**found, out);
   }
@@ -1098,6 +1100,9 @@ auto build_expression_function(const emit_source &source,
   made->return_type = type;
   made->body_type = type;
   made->compile_time = true;
+  // The drop schedule names the parameters by their keys, and drops them
+  // after the value is worked out.
+  made->key = builder.key_of(made.get());
   builder.body_type_ = type;
   builder.push_scope();
   for (const auto &capture : captures) {
@@ -1106,7 +1111,7 @@ auto build_expression_function(const emit_source &source,
         param{.symbol = builder.declare(capture.name, param_type, true),
               .name = capture.name,
               .type = param_type,
-              .key = node_key::none,
+              .key = builder.key_of(&capture),
               .span = expr.span});
   }
   auto value = builder.value_as(expr, type);

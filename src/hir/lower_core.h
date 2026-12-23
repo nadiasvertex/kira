@@ -27,9 +27,9 @@
 /// already made (no inference, name lookup or dispatch). When it needs
 /// something the core does not hold, that is a gap in the core.
 ///
-/// A construct the checker accepts and the compiler does not build is
-/// refused with a user-facing "not implemented" message (`unsupported::
-/// message`). Any other refusal is an internal compiler error.
+/// A refusal is an internal compiler error. A feature the compiler does not
+/// build is reported by the checker (`core::unbuilt`), so its core never
+/// arrives here.
 namespace cinder::hir {
 
 /// A core construct lowering refused: the core node kind (or a narrower
@@ -37,10 +37,6 @@ namespace cinder::hir {
 struct unsupported {
   std::string kind{};
   source_span span = source_span::dummy();
-  /// The message the user sees when the program uses a feature the
-  /// compiler does not build yet. Empty when the refusal is an internal
-  /// compiler error: a verified core tree the lowering should handle.
-  std::string message{};
 };
 
 /// Lowers a function the checker emitted on demand for compile-time code
@@ -63,7 +59,7 @@ struct core_lowering_input {
 };
 
 /// Why lowering could not make one module: a function the emitter left out,
-/// or a construct lowering refused.
+/// or a construct lowering refused. Either is an internal compiler error.
 struct core_module_failure {
   /// The HIR name of the module.
   std::string module;
@@ -72,10 +68,7 @@ struct core_module_failure {
   std::string message;
   source_span span = source_span::dummy();
   std::optional<file_id_type> file_id;
-  /// The program uses a feature the compiler does not build yet, and
-  /// `message` says which. Otherwise the failure is an internal compiler
-  /// error, and `construct` names what could not be built.
-  bool feature = false;
+  /// What could not be built.
   std::string construct;
 };
 

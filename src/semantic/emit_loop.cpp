@@ -305,9 +305,18 @@ auto body_builder::loop_of(const ast::expr &iterable,
       made->statements.push_back(expr_stmt_of(std::move(matched), span));
       return {};
     }
-    // A generator: `let mut g = e; while: match generator_next(&mut g)`.
-    if (generic_named("generator")) {
-      if (entry.args.empty()) {
+    // A generator, or a `&mut` of one, which the loop advances:
+    // `let mut g = e; while: match generator_next(&mut g)`.
+    auto generator_type = iterable_type;
+    auto derefs = std::size_t{0};
+    while (is_ref(generator_type) && src_.types.entry(generator_type).is_mut) {
+      generator_type = src_.types.entry(generator_type).result;
+      ++derefs;
+    }
+    if (const auto generator = src_.types.entry(generator_type);
+        generator.kind == type_kind::builtin_generic_kind &&
+        generator.name == "generator") {
+      if (generator.args.empty()) {
         return fail("for_stmt", "a generator with no item type", span);
       }
       CORE_TRY(handle, value_of(iterable));
@@ -317,7 +326,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
       // The checker never names `option[T]` for a loop over a generator,
       // so it may have no shape yet. The shape of an `option` is fixed by
       // the language: `some(T)`, then `none`.
-      const auto item_type = entry.args[0];
+      const auto item_type = generator.args[0];
       const auto option_type =
           src_.types.builtin_generic("option", {item_type});
       if (!src_.shapes.contains(option_type)) {
@@ -329,13 +338,13 @@ auto body_builder::loop_of(const ast::expr &iterable,
         src_.shapes.emplace(option_type, std::move(shape));
       }
       auto args = ptr_vec<expr>{};
-      CORE_TRY(handle_arg, lend(local_root(*handle_let), 0,
-                                src_.types.ref_to(iterable_type, true), span));
+      CORE_TRY(handle_arg, lend(local_root(*handle_let), derefs,
+                                src_.types.ref_to(generator_type, true), span));
       args.push_back(std::move(handle_arg));
       auto next = intrinsic_call("generator_next", option_type, std::move(args),
                                  {}, span);
-      CORE_TRY(loop, next_loop(std::move(next), entry.args[0], patterns, body,
-                               span));
+      CORE_TRY(loop,
+               next_loop(std::move(next), item_type, patterns, body, span));
       made->statements.push_back(std::move(handle_let));
       loop->key = key_of(loop_key);
       made->statements.push_back(std::move(loop));
@@ -390,7 +399,14 @@ auto body_builder::loop_of(const ast::expr &iterable,
                     "`next` does not take one parameter", span);
       }
       auto args = ptr_vec<expr>{};
-      CORE_TRY(handle_arg, lend(local_root(*handle_let), 0, params[0], span));
+      // A loop over `&mut it` advances the iterator the reference points at.
+      auto reads = std::size_t{0};
+      for (auto held = handle_type; is_ref(held);
+           held = src_.types.entry(held).result) {
+        ++reads;
+      }
+      CORE_TRY(handle_arg,
+               lend(local_root(*handle_let), reads, params[0], span));
       args.push_back(std::move(handle_arg));
       auto next = direct_call(std::move(next_target), std::move(args), span);
       CORE_TRY(loop, next_loop(std::move(next), element_type, patterns, body,
@@ -487,6 +503,12 @@ auto body_builder::loop_of(const ast::expr &iterable,
                               "through",
                               src_.types.display(iterable_type)),
                   span);
+    } else if (is_ref(iterable_type) && (stripped_entry.name == "option" ||
+                                         stripped_entry.name == "generator" ||
+                                         stripped_entry.name == "range")) {
+      return fail_unbuilt(unbuilt::borrowed_loop, span);
+    } else if (stripped_entry.name == "range") {
+      return fail_unbuilt(unbuilt::range_value_loop, span);
     } else {
       return fail("for_stmt",
                   std::format("`{}` has no iterator",

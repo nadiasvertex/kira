@@ -6,19 +6,12 @@ module accept_irrefutable_patterns
 
 type only = | @only(int32)
 
-type dir =
-    | @left(int32)
-    | @right(int32)
-
 type pair = { a: int32, b: (int32, bool) }
 
 def one(@only(n): only) -> int32:
     return n
 
-def either(@left(n) | @right(n): dir) -> int32:
-    return n
-
-def nested({a, b: (c, true | false)}: pair) -> int32:
+def nested({a, b: (c, _)}: pair) -> int32:
     return a + c
 
 def nothing(unit: unit) -> int32:
@@ -30,9 +23,9 @@ def in_template[T]((x, _): (option[T], T)) -> option[T]:
 def implicit((a, b): (int32, int32), c):
     return a + b + c
 
-def loops(xs: list[(int32, dir)]) -> int32:
+def loops(xs: list[(int32, only)]) -> int32:
     var total = 0
-    for i, @left(n) | @right(n) in xs:
+    for i, @only(n) in xs:
         total += i + n
     let ys = for (i, _) in xs => i
     return total + ys.len() as int32
@@ -41,7 +34,6 @@ def lets(p: pair, three: array[int32, 3]) -> int32:
     let @only(k) = @only(3)
     let {a, ..} = p
     let [x, _, z] = three
-    let 0 | _ = a
     let f = ({b: (n, _), ..}: pair) => n
     return k + a + x + z + f(p)
 

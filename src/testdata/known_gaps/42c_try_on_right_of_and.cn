@@ -1,6 +1,6 @@
 # todo: 42
 # tier: both
-# currently-error: from a place where a task cannot suspend
+# currently-error: waiting for a task in a part of a statement that may not run is not supported yet
 # want: a `?` on the right side of `and` inside a task compiles, and main returns 7.
 module known_gaps.try_on_right_of_and
 

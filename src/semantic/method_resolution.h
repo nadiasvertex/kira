@@ -221,6 +221,7 @@ private:
                                           std::string_view name) const
       -> const method_entry *;
   [[nodiscard]] auto resolve_builtin_extend(const type_entry &entry,
+                                            type_id instance,
                                             std::string_view name) const
       -> const method_entry *;
 

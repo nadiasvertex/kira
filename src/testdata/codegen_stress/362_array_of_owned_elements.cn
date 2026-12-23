@@ -1,0 +1,30 @@
+module codegen_stress.array_of_owned_elements
+
+# expect: 12345
+
+# An element that needs a drop is read, lent and changed in place at an index
+# known only when the program runs.
+
+type part = { pub items: list[int32], pub count: int32 }
+
+def first(xs: &list[int32]) -> int32:
+    return xs[0]
+
+def at(xs: &array[list[int32], 2], i: usize) -> int32:
+    return xs[i][0]
+
+def main() -> int32:
+    var xs: array[list[int32], 2] = [[1], [2]]
+    var ps: array[part, 2] = [
+        part { items: [7], count: 7 }, part { items: [7], count: 7 }
+    ]
+    var i: usize = 0
+    var n = at(&xs, i)
+    i += 1
+    n = n * 10 + first(&xs[i])
+    xs[i].push(3)
+    n = n * 10 + xs[i][1]
+    ps[i].count = 4
+    n = n * 10 + ps[i].count
+    ps[i].items.push(5)
+    return n * 10 + ps[i].items[1]

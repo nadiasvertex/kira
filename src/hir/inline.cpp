@@ -550,6 +550,11 @@ auto always_returns(const hir_block &block) -> bool {
     auto &stmt = stmts[i];
     if (stmt->kind == hir_node_kind::hir_return) {
       auto &ret = dynamic_cast<hir_return &>(*stmt);
+      // The value may leave the function itself, as `return @some(o? + 1)`
+      // does.
+      if (ret.value != nullptr && contains_return(*ret.value)) {
+        return std::nullopt;
+      }
       auto value = ret.value != nullptr ? std::move(ret.value)
                                         : unit_value(ret.span, result);
       out.push_back(hir::make<hir_expr_stmt>(ret.span, std::move(value)));
@@ -564,7 +569,9 @@ auto always_returns(const hir_block &block) -> bool {
     if (iff == nullptr ||
         !std::ranges::all_of(iff->branches,
                              [](const hir_if_branch &branch) -> bool {
-                               return always_returns(*branch.body);
+                               return always_returns(*branch.body) &&
+                                      (branch.condition == nullptr ||
+                                       !contains_return(*branch.condition));
                              })) {
       return std::nullopt;
     }
@@ -879,6 +886,11 @@ private:
     }
     for (size_t i = 0; i < call.args.size(); ++i) {
       if (!same_representation(call.args[i]->type, candidate.params[i].type)) {
+        return nullptr;
+      }
+      // `f(xs, o?)`: leaving here drops the arguments before this one, which
+      // only a call knows are not the callee's yet.
+      if (i > 0 && contains_return(*call.args[i])) {
         return nullptr;
       }
     }

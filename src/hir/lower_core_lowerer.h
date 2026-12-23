@@ -4,11 +4,12 @@
 #include <format>
 #include <functional>
 #include <optional>
-#include <utility>
-#include <vector>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "src/core/nodes.h"
 #include "src/hir/drop_emission.h"
@@ -22,22 +23,6 @@
 /// (expressions, places, calls), `lower_core_stmt.cpp` (statements and
 /// blocks), and one file each for matches, lambdas, contracts and tasks.
 namespace cinder::hir {
-
-/// The message for an `await` the lowering cannot put ahead of its
-/// statement, as the old lowerer words it.
-inline constexpr const char *k_conditional_await_message =
-    "an `await` that is evaluated conditionally or repeatedly (the right "
-    "side of `&&`/`||`, an `elif` condition, a loop condition, a match guard, "
-    "or inside an `if`/`match` that produces a value) is not lowered yet; "
-    "await into a `let` first";
-
-/// The message for a `?` in a task, or a `crew` exit, the lowering cannot
-/// make a statement, as the old lowerer words it.
-inline constexpr const char *k_crew_exit_message =
-    "a `?` in a task, or leaving a `crew` block, from a place where a task "
-    "cannot suspend (the right side of `&&`/`||`, an `elif` condition, a loop "
-    "condition, a match guard, or inside an `if`/`match` that produces a "
-    "value) is not lowered yet; move it into a statement";
 
 template <typename T> using core_result = std::expected<T, unsupported>;
 
@@ -237,13 +222,9 @@ public:
   /// The symbol calls name the function `name` by: one per name.
   [[nodiscard]] auto callee_symbol(std::string_view name) -> symbol_id;
   /// `drop_emitter`'s error as this lowering's: the schedule asked for a
-  /// drop it cannot make here. Its message is the one the old lowerer
-  /// gives for the same place.
+  /// drop it cannot make here.
   [[nodiscard]] static auto refuse_drop(const lowering_error &error)
       -> std::unexpected<unsupported> {
-    if (error.feature) {
-      return refuse_feature("drop", error.message, error.span);
-    }
     return refuse(std::format("drop: {}", error.message), error.span);
   }
 
@@ -345,6 +326,36 @@ public:
                                source_span task_span, type_id type,
                                type_id task_type, ptr<hir_expr> task,
                                bool consumes) -> core_result<ptr<hir_expr>>;
+  /// Lowers `source`, an operand evaluated after `earlier`. In a task, what
+  /// `source` waits for goes ahead of the statement, so the earlier ones are
+  /// held ahead of that: operands run in the order they are written.
+  /// `in_place` is an earlier one that is read where it is, not copied or
+  /// moved.
+  [[nodiscard]] auto later_operand(const core::expr &source,
+                                   std::vector<ptr<hir_expr> *> earlier,
+                                   ptr<hir_expr> *in_place = nullptr)
+      -> core_result<ptr<hir_expr>>;
+  /// Whether something was placed ahead of the statement since `hoist_` held
+  /// `first` statements.
+  [[nodiscard]] auto went_ahead(std::size_t first) const -> bool;
+  /// Holds `earlier` and `in_place` ahead of what was placed since then.
+  auto hold_ahead_of(std::size_t first, std::span<ptr<hir_expr> *const> earlier,
+                     ptr<hir_expr> *in_place) -> void;
+  /// Lowers each of `sources` after the ones before it and those in `out`.
+  [[nodiscard]] auto operands_into(const ptr_vec<core::expr> &sources,
+                                   ptr_vec<hir_expr> &out,
+                                   ptr<hir_expr> *callee = nullptr)
+      -> core_result<void>;
+  /// Evaluates `operand` ahead of the statement, unless reading it later
+  /// gives the same.
+  auto hold_operand(ptr<hir_expr> &operand) -> void;
+  /// Holds the parts of the place `operand` that a later read could change.
+  auto hold_in_place(ptr<hir_expr> &operand) -> void;
+  /// `let <await result> = value` in `stmts`, and a reference to it. In a task
+  /// the name is a temporary of the statement `stmts` goes ahead of.
+  [[nodiscard]] auto hold_result(ptr_vec<hir_node> &stmts, ptr<hir_expr> value,
+                                 type_id type, source_span span)
+      -> ptr<hir_expr>;
   /// `let <await result> = read`, then the cancel of each of `tasks`.
   [[nodiscard]] auto read_then_drop_tasks(ptr_vec<hir_node> &stmts,
                                           ptr<hir_expr> read,
@@ -360,6 +371,10 @@ public:
                                     node_key wait_key, source_span span)
       -> core_result<ptr<hir_expr>>;
   /// `on(ctx, ...)` not awaited: a task that awaits the one it holds.
+  /// `<what function@offset>`, a name no other task function of this
+  /// function has: the copies of a generic lambda hold the same block.
+  [[nodiscard]] auto task_name(std::string_view what, source_span span)
+      -> std::string;
   [[nodiscard]] auto on_task(const core::call &source)
       -> core_result<ptr<hir_expr>>;
   /// The task a `task_block` lambda makes: a function of its own, named
@@ -431,21 +446,11 @@ public:
   auto declare(symbol_id symbol, const std::string &name) -> symbol_id;
   [[nodiscard]] static auto refuse(std::string kind, source_span span)
       -> std::unexpected<unsupported> {
-    return std::unexpected(
-        unsupported{.kind = std::move(kind), .span = span, .message = {}});
+    return std::unexpected(unsupported{.kind = std::move(kind), .span = span});
   }
   [[nodiscard]] static auto refuse(const core::node &node)
       -> std::unexpected<unsupported> {
     return refuse(core_kind_name(node.kind), node.span);
-  }
-  /// A construct the user sees refused with `message`: a feature the
-  /// compiler does not build yet.
-  [[nodiscard]] static auto refuse_feature(std::string kind,
-                                           std::string message,
-                                           source_span span)
-      -> std::unexpected<unsupported> {
-    return std::unexpected(unsupported{
-        .kind = std::move(kind), .span = span, .message = std::move(message)});
   }
 
 private:
@@ -486,12 +491,16 @@ private:
   /// Where a suspension inside the statement being lowered goes
   /// (`hoisting`); null outside a task body.
   ptr_vec<hir_node> *hoist_ = nullptr;
+  /// The names `hold_result` made.
+  std::unordered_set<symbol_id> held_results_;
   /// How many value-producing `if`/`match` expressions enclose the point
   /// being lowered (`branch_value_suspends`).
   int value_branch_depth_ = 0;
   /// The function's own name, without its type: task functions are named
   /// after it.
   std::string function_name_;
+  /// How many task functions have each name so far (`task_name`).
+  std::unordered_map<std::string, int> task_names_;
   /// The functions task blocks made.
   ptr_vec<hir_function> nested_;
   /// The crews open at the point being lowered, outermost first: a cancel

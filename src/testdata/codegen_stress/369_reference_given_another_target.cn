@@ -1,0 +1,38 @@
+# expect: 7352
+# A `var` that holds a reference can be given another one, and so can a
+# reference in a field, a tuple or an array, and one lent with `&mut`.
+module stress.reference_given_another_target
+
+type holder = { to: &int32 }
+
+def point_at(out: &mut &int32, target: &int32) -> unit:
+    *out = target
+
+def in_places(a: &int32, b: &int32) -> int32:
+    var h = holder { to: a }
+    h.to = b
+    var pair = (a, 1)
+    pair.0 = b
+    var all = [a, a]
+    all[1] = b
+    return *h.to + *pair.0 + *all[0] + *all[1] - 14
+
+def main() -> int32:
+    let one: int32 = 1
+    let five: int32 = 5
+    var r: &int32 = &one
+    point_at(&mut r, &five)
+    let first = *r
+
+    var x: int32 = 10
+    var y: int32 = 20
+    var w = &mut x
+    w = &mut y
+    *w = 35
+
+    let ys = ["a{1}", "b{2}", "c{3}"]
+    let zs = ["d{1}"]
+    var view = &zs
+    view = &ys
+    let many = view.len() as int32
+    return (y + x - 10) * 200 + in_places(&one, &five) * 170 + many * 4 + first - 5

@@ -376,8 +376,7 @@ private:
   [[nodiscard]] auto unsupported(type_id type) const
       -> std::unexpected<std::string> {
     return std::unexpected(std::format(
-        "a value of type `{}` cannot be passed between the compiler and the "
-        "VM yet",
+        "compile-time code cannot take or return a value of type `{}`",
         types_.display(type)));
   }
 

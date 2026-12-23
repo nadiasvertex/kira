@@ -1,0 +1,30 @@
+module codegen_stress.patterns_before_a_guard
+
+# expect: 531
+
+# A name bound ahead of a guard that fails leaves the value to the next arm,
+# also when its type is not `copy`. `unit` as a pattern matches its one value.
+
+type point = @at(int32, int32) | @nowhere
+
+def whole(p: (point, int32), g: bool) -> int32:
+    return match p:
+        q if g => 0
+        (@at(x, y), k) => x + y + k
+        r => 0
+
+def part(p: option[point], g: bool) -> int32:
+    return match p:
+        @some(q) if g => 0
+        @some(@at(x, _)) => x
+        _ => 0
+
+def one(u: unit) -> int32:
+    return match u:
+        unit => 1
+        _ => 0
+
+def main() -> int32:
+    let a = whole((@at(1, 2), 2), false)
+    let b = part(@some(@at(3, 4)), false)
+    return a * 100 + b * 10 + one(unit)

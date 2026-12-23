@@ -50,6 +50,9 @@ private:
   std::unique_ptr<semantic::checker_output> output_;
 };
 
+/// The facts in the checker's results, as the stages after it read them.
+[[nodiscard]] auto facts_of(semantic::checker_output &out) -> program_facts;
+
 /// Checks a program as `semantic::validate_semantics` does, and emits its
 /// core when it has no errors.
 [[nodiscard]] auto

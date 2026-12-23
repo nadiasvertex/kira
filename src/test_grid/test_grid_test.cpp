@@ -112,9 +112,6 @@ auto later_stage_kind(std::string_view text) -> std::string_view {
       text.contains("internal error")) {
     return "internal";
   }
-  if (text.contains("cannot be compiled yet")) {
-    return "gap";
-  }
   return {};
 }
 
@@ -537,6 +534,12 @@ auto read_known_failures() -> std::map<std::string, known_failure> {
            std::format("known_failures.txt: expected `<todo item> <kind> "
                        "<cell>`, got `{}`",
                        line));
+    // A stage after the checker never refuses a program, so no todo item can
+    // cover a cell where one does.
+    expect(entry.kind != "internal",
+           std::format("known_failures.txt lists `{}` as `internal`: the "
+                       "checker has to report it, or the compiler to build it",
+                       name));
     expect(known.emplace(name, entry).second,
            std::format("known_failures.txt lists `{}` twice", name));
   }

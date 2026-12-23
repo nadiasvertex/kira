@@ -932,9 +932,18 @@ auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
       std::exchange(function_.return_type_, declared_result);
   const auto saved_annotated = std::exchange(function_.return_annotated_,
                                              declared_result != k_unknown_type);
-  const auto saved_inferring =
-      std::exchange(function_.inferring_return_, false);
+  // With no result from anywhere else, the body's `return`s and its final
+  // expression say what it is, as for a function without a return type.
+  const auto saved_inferring = std::exchange(
+      function_.inferring_return_,
+      declared_result == k_unknown_type && lambda.body_expr == nullptr);
+  const auto saved_inferred =
+      std::exchange(function_.inferred_return_, k_unknown_type);
+  const auto saved_inferred_seen =
+      std::exchange(function_.inferred_return_seen_, false);
   const auto restore_return = [&] -> void {
+    function_.inferred_return_ = saved_inferred;
+    function_.inferred_return_seen_ = saved_inferred_seen;
     function_.return_type_ = saved_return;
     function_.return_annotated_ = saved_annotated;
     function_.inferring_return_ = saved_inferring;
@@ -949,6 +958,20 @@ auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
     }
   } else {
     body_result = check_body_nodes(lambda.body_stmts, body_expectation);
+    require_lambda_value(lambda, body_expectation, body_result);
+    if (function_.inferring_return_ && function_.inferred_return_seen_) {
+      if (!session_.types_.is_unit(body_result)) {
+        note_inferred_return(body_result,
+                             !lambda.body_stmts.empty() &&
+                                     lambda.body_stmts.back() != nullptr
+                                 ? lambda.body_stmts.back()->span
+                                 : lambda.span,
+                             nullptr);
+      }
+      require_inferred_value("this lambda", lambda.body_stmts, lambda.span,
+                             body_result);
+      body_result = function_.inferred_return_;
+    }
     record_tail_conversions(lambda.body_stmts,
                             body_expectation != k_unknown_type
                                 ? body_expectation
@@ -980,6 +1003,31 @@ auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
     result = body_result;
   }
   return session_.types_.fn_of(std::move(param_types), result);
+}
+
+auto checker::require_lambda_value(const ast::lambda_expr &lambda,
+                                   type_id promised, type_id tail) -> void {
+  const auto known = [&](type_id type) -> bool {
+    return type != k_unknown_type && type != k_error_type;
+  };
+  if (!known(promised) || !known(tail) || session_.types_.is_unit(promised)) {
+    return;
+  }
+  const auto end =
+      !lambda.body_stmts.empty() && lambda.body_stmts.back() != nullptr
+          ? lambda.body_stmts.back()->span
+          : lambda.span;
+  if (!session_.types_.is_unit(tail) && !accept(tail, promised, nullptr)) {
+    error(end,
+          std::format("this lambda returns `{}`, but its final expression has "
+                      "type `{}`",
+                      session_.types_.display(demand(promised)),
+                      session_.types_.display(demand(tail))),
+          "mismatched final expression");
+  } else if (can_end_without_value(lambda.body_stmts, tail)) {
+    report_missing_value("this lambda", end, promised,
+                         lambda.return_type.get());
+  }
 }
 
 /// Checks an `if`/`elif` branch's condition (requiring `bool`) or, for an
@@ -1564,7 +1612,9 @@ auto checker::infer_try(const ast::try_expr &expr) -> type_id {
   }
 
   if (function_.return_annotated_) {
-    const auto return_type = strip_refs(function_.return_type_);
+    // Through a `&` there would be nothing to point at but the failure itself,
+    // which ends with the call.
+    const auto return_type = settle(function_.return_type_);
     const auto &return_entry = session_.types_.entry(return_type);
     const auto returns_wrapper =
         return_entry.kind == type_kind::builtin_generic_kind &&

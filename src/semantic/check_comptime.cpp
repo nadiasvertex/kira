@@ -425,38 +425,86 @@ auto checker::fold_static_for_reads(
   return ok;
 }
 
+/// Reports a `static if` condition that reads a `var` or a parameter: no
+/// instance knows its value.
+auto checker::reads_run_time_value(const ast::expr &condition) -> bool {
+  const ast::ident_expr *found = nullptr;
+  ast::walk(condition, [&](const ast::node &node) -> bool {
+    if (const auto *ident = ast::as<const ast::ident_expr>(&node);
+        ident != nullptr && found == nullptr) {
+      const auto *binding = lookup_value(ident->name);
+      if (binding != nullptr && !lookup_type_param(ident->name).has_value() &&
+          (binding->origin == binding_origin::var_binding ||
+           binding->origin == binding_origin::parameter)) {
+        found = ident;
+      }
+    }
+    return found == nullptr;
+  });
+  if (found == nullptr) {
+    return false;
+  }
+  error_with_help(condition.span,
+                  std::format("this expression cannot run at compile time: "
+                              "`{}` is known only when the program runs",
+                              found->name),
+                  "evaluated at compile time here",
+                  "Use an ordinary `if` for a condition on a run-time value.");
+  return true;
+}
+
 /// A `static if` the template could not decide, decided by each instance:
 /// the branch it does not take is dead there — never elaborated, and its
 /// records dropped.
 auto checker::defer_static_if(const ast::static_decl &decl) -> void {
-  defer_to_instances(decl, [this, &decl](instance_subst &subst) -> void {
-    const auto &clone = *clone_of(subst, &decl);
-    if (clone.if_condition == nullptr) {
-      return;
+  // The body of a `static for` is decided per iteration, which reports what
+  // it cannot decide.
+  const auto per_iteration = function_.static_for_block_depth_ > 0;
+  if (!inside_unbound_generic_scope()) {
+    // No instance will decide it, so say why it cannot be decided.
+    if (!per_iteration && decl.if_condition != nullptr &&
+        !decl.if_condition->has_error &&
+        !function_.in_known_unreachable_code_) {
+      static_cast<void>(comptime_eval_.evaluate(*decl.if_condition));
     }
-    const auto evaluated = comptime_eval_.try_evaluate(*clone.if_condition);
-    if (!evaluated.has_value() ||
-        evaluated->kind != comptime::value_kind::boolean) {
-      return;
-    }
-    const auto taken = evaluated->is_true();
-    session_.static_if_taken_branch_.insert_or_assign(&clone, taken);
-    const auto &dead = taken ? decl.else_body : decl.if_body;
-    auto range = std::optional<source_span>{};
-    for (const auto &item : dead) {
-      if (item == nullptr || item->span.empty()) {
-        continue;
-      }
-      range =
-          range.has_value()
-              ? source_span{.start = std::min(range->start, item->span.start),
-                            .end = std::max(range->end, item->span.end)}
-              : item->span;
-    }
-    if (range.has_value()) {
-      subst.dead.push_back(*range);
-    }
-  });
+    return;
+  }
+  if (decl.if_condition != nullptr && !decl.if_condition->has_error &&
+      reads_run_time_value(*decl.if_condition)) {
+    return;
+  }
+  defer_to_instances(
+      decl, [this, &decl, per_iteration](instance_subst &subst) -> void {
+        const auto &clone = *clone_of(subst, &decl);
+        if (clone.if_condition == nullptr) {
+          return;
+        }
+        const auto evaluated = comptime_eval_.try_evaluate(*clone.if_condition);
+        if (!evaluated.has_value() ||
+            evaluated->kind != comptime::value_kind::boolean) {
+          if (!per_iteration) {
+            static_cast<void>(comptime_eval_.evaluate(*clone.if_condition));
+          }
+          return;
+        }
+        const auto taken = evaluated->is_true();
+        session_.static_if_taken_branch_.insert_or_assign(&clone, taken);
+        const auto &dead = taken ? decl.else_body : decl.if_body;
+        auto range = std::optional<source_span>{};
+        for (const auto &item : dead) {
+          if (item == nullptr || item->span.empty()) {
+            continue;
+          }
+          range = range.has_value()
+                      ? source_span{.start = std::min(range->start,
+                                                      item->span.start),
+                                    .end = std::max(range->end, item->span.end)}
+                      : item->span;
+        }
+        if (range.has_value()) {
+          subst.dead.push_back(*range);
+        }
+      });
 }
 
 auto checker::resolve_static_if_branch(const ast::static_decl &decl)
@@ -836,6 +884,9 @@ auto checker::static_for_block_iterations(
       if (condition.has_value() &&
           condition->kind == comptime::value_kind::boolean) {
         iteration.static_ifs.emplace(nested, condition->boolean);
+      } else if (!session_.static_if_taken_branch_.contains(nested) &&
+                 cache_.undecided_static_ifs_.insert(nested).second) {
+        static_cast<void>(comptime_eval_.evaluate(*nested->if_condition));
       }
     }
     // A `static def` call reading the loop bindings runs in each iteration.

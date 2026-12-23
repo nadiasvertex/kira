@@ -244,8 +244,8 @@ auto core_lowerer::function(const core::function &source)
 
 auto core_lowerer::expression_function(const core::function &source)
     -> core_result<ptr<hir_function>> {
-  // Nothing it owns is dropped: it runs once, while compiling.
-  drops_.start({});
+  drops_.start(
+      compute_drop_schedule(core::ownership_graphs(source, facts_), facts_));
   compile_time_ = true;
   function_name_ = source.name;
   if (source.body == nullptr || source.body->result == nullptr ||
@@ -254,19 +254,26 @@ auto core_lowerer::expression_function(const core::function &source)
   }
   push_scope();
   auto params = std::vector<hir_param>{};
+  auto stmts = ptr_vec<hir_node>{};
   for (const auto &param : source.params) {
     const auto symbol = declare(param.symbol, param.name);
     params.push_back(hir_param{
         .symbol = symbol, .name = param.name, .type = hir_type(param.type)});
+    own(param.key, symbol);
+    drops_.declare_flags(param.key, param.span, stmts);
   }
   auto value = expr(*source.body->result);
-  pop_scope();
   if (!value.has_value()) {
+    pop_scope();
     return std::unexpected(value.error());
   }
   const auto return_type = hir_type(source.return_type);
-  auto stmts = ptr_vec<hir_node>{};
-  stmts.push_back(hir::make<hir_return>(source.span, std::move(*value)));
+  stmts.push_back(hir::make<hir_expr_stmt>(source.span, std::move(*value)));
+  auto dropped = drops_.emit_tail_scope_exit_drops(source.key, stmts);
+  pop_scope();
+  if (!dropped.has_value()) {
+    return refuse_drop(dropped.error());
+  }
   auto made = hir::make<hir_function>(
       source.span, source.name, std::move(params), return_type,
       hir::make<hir_block>(source.span, return_type, std::move(stmts)),

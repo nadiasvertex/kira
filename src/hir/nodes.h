@@ -938,6 +938,11 @@ struct hir_let : hir_stmt {
   enum class form : std::uint8_t { value, alias, copy };
   form how = form::value;
 
+  /// The name holds a value of the statement it is part of, which a task
+  /// computed ahead of the rest to wait for it. Unless the statement moves it,
+  /// it is a temporary and is dropped with the others.
+  bool holds_temporary = false;
+
   /// The local's type, whichever way it was given.
   [[nodiscard]] auto type() const -> type_id {
     return initializer != nullptr ? initializer->type : declared_type;

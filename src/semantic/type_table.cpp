@@ -810,6 +810,14 @@ auto type_table::compatible_impl(type_id expected, type_id found,
                              found_entry.args.front(), values));
   case type_kind::ref_kind:
   case type_kind::ptr_kind:
+    // Through a `&mut &T` the reference itself can be changed, so it takes
+    // the place of a reference, not of a `T`.
+    if (expected_entry.is_mut &&
+        entry(expected_entry.result).kind == type_kind::ref_kind &&
+        !is_unknown(found_entry.result) &&
+        entry(found_entry.result).kind != type_kind::ref_kind) {
+      return false;
+    }
     return compatible_impl(expected_entry.result, found_entry.result,
                            values) &&
            (found_entry.is_mut || !expected_entry.is_mut);

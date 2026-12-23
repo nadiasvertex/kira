@@ -2774,6 +2774,12 @@ auto checker::infer_module_path(const ast::module_path_expr &path) -> type_id {
         report_missing_member(module_path, member, path.span)) {
       return k_error_type;
     }
+    if (!is_type_like_name(root) && !lookup_type_param(root).has_value() &&
+        find_import(root) == nullptr && !session_owns_path_root({root}) &&
+        find_submodule_of_current_module(path.segments) == nullptr) {
+      emit_undefined_name(path.span, root);
+      return k_error_type;
+    }
   }
   return projected;
 }

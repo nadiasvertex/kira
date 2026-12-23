@@ -1,0 +1,30 @@
+module codegen_stress.return_inside_a_returned_value
+
+# A small function whose returned value or `if` condition can itself return,
+# through `?` or `or else return`, leaves only that function when the call is
+# inlined.
+# expect: 7654
+
+def try_in_value(o: option[int32]) -> option[int32]:
+    return @some(o? + 1)
+
+def try_through_reference(o: &option[int32]) -> option[int32]:
+    return @some(o? + 1)
+
+def fallback_in_value(o: option[int32]) -> int32:
+    return (o or else return 5) + 1
+
+def fallback_in_condition(o: option[int32]) -> int32:
+    if (o or else return 6) == 9:
+        return 1
+    return 2
+
+def main() -> int32:
+    let there: option[int32] = @some(3)
+    let missing: option[int32] = @none
+    let a = try_in_value(there) or else 0
+    let b = fallback_in_value(missing)
+    let c = fallback_in_condition(missing)
+    let d = try_in_value(missing) or else 3
+    let e = (try_through_reference(&there) or else 0) + d
+    return a + b * 10 + c * 100 + e * 1000

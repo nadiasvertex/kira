@@ -6,9 +6,13 @@ load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 # checks this.
 cc_library(
     name = "core",
-    srcs = ["unbuilt.cpp"],
+    srcs = [
+        "buildable.cpp",
+        "unbuilt.cpp",
+    ],
     hdrs = [
         "bounds.h",
+        "buildable.h",
         "facts.h",
         "nodes.h",
         "program.h",

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -51,6 +52,15 @@ struct temporary {
   /// The temporary's live flag, when a jump can leave it alive or it is a
   /// `while let` subject's: set once it is stored, cleared once dropped.
   symbol_id live = k_invalid_symbol_id;
+  /// Its place in evaluation order among the temporaries and the jumps.
+  std::size_t order = 0;
+  /// Where the statement moved the whole value, for a temporary that has a
+  /// name (`hir_let::holds_temporary`): only a jump before that drops it.
+  std::size_t moved_at = k_never;
+  /// Where `moved_paths` left: a jump before that drops the whole value.
+  std::size_t parts_moved_at = k_never;
+
+  static constexpr auto k_never = std::numeric_limits<std::size_t>::max();
 };
 
 /// Appends the drop of one temporary to a statement list.

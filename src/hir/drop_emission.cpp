@@ -19,13 +19,6 @@ using semantic::type_kind;
       lowering_error{.span = span, .message = std::move(message)});
 }
 
-/// A drop the compiler does not build yet.
-[[nodiscard]] auto fail_feature(source_span span, std::string message)
-    -> std::unexpected<lowering_error> {
-  return std::unexpected(lowering_error{
-      .span = span, .message = std::move(message), .feature = true});
-}
-
 /// A direct call to `decl`, recording it as the call's `target`.
 [[nodiscard]] auto direct_call(source_span span, type_id type,
                                ptr<hir_expr> callee, ptr_vec<hir_expr> args,
@@ -146,7 +139,7 @@ auto clone_place(const hir_expr &place)
   case hir_node_kind::hir_unary: {
     const auto &unary = dynamic_cast<const hir_unary &>(place);
     if (unary.op != ast::unary_op::deref || unary.operand == nullptr) {
-      return fail_feature(place.span,
+      return fail(place.span,
                   "this place cannot be read again: only a local, a field "
                   "or tuple projection of one, or a `*` through a "
                   "reference can");
@@ -159,7 +152,7 @@ auto clone_place(const hir_expr &place)
                                               unary.op, std::move(*operand)));
   }
   default:
-    return fail_feature(place.span,
+    return fail(place.span,
                 "this value's type declares an `invariant`, but the "
                 "expression being assigned through is not a simple place "
                 "(a local, or a field/tuple projection of one), so the "

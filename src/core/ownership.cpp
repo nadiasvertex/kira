@@ -1623,7 +1623,9 @@ private:
   /// the place's own type too: a method receiver is reached through it.
   [[nodiscard]] auto through_indirection(const resolved_place &r,
                                          bool through_place) const -> bool {
-    if (indirect(r.root_type)) {
+    // `&mut r` with no steps lends the reference `r` holds, not what it
+    // points at.
+    if ((through_place || !r.steps.empty()) && indirect(r.root_type)) {
       return true;
     }
     for (std::size_t i = 0; i < r.steps.size(); ++i) {
@@ -1661,7 +1663,9 @@ private:
         shared = type;
       }
     };
-    cross(r.root_type);
+    if (through_place || !r.steps.empty()) {
+      cross(r.root_type);
+    }
     for (std::size_t i = 0; i < r.steps.size(); ++i) {
       if (through_place || i + 1 < r.steps.size()) {
         cross(r.steps[i].type);
@@ -3034,9 +3038,10 @@ private:
       for (const auto &a : arm.alternatives) {
         record_leftovers(a.test);
       }
-      if (arm.key != node_key::none && droppable(source_subject_type(m))) {
-        cfg_.unmatched_drops.insert(arm.key);
-      }
+    }
+    if (owns && arm.key != node_key::none &&
+        droppable(source_subject_type(m))) {
+      cfg_.unmatched_drops.insert(arm.key);
     }
     // An alias of the whole value (`@some(_) as whole`) owns it; without
     // one, a `<subject>` local does.
@@ -3054,6 +3059,7 @@ private:
                                  /*whole=*/true, arm.key);
       bind_value(whole, value::from_holder(held));
     }
+    auto whole_is_taken = false;
     for (const auto &b : alt.bindings) {
       if (b.how == pattern_binding::mode::alias) {
         auto aliased = subject;
@@ -3072,9 +3078,13 @@ private:
                                                 .capture = {}});
         continue;
       }
-      // An alias of the whole value (`@some(_) as whole`) owns it.
-      if (!is_disjoint && b.how == pattern_binding::mode::move &&
-          movable(b.type) && !b.path.empty()) {
+      // An alias of the whole value (`@some(_) as whole`) owns it, but two
+      // names for it (`a as b`) cannot.
+      const auto takes = !is_disjoint && b.how == pattern_binding::mode::move &&
+                         movable(b.type);
+      const auto takes_again =
+          takes && (!b.path.empty() || std::exchange(whole_is_taken, true));
+      if (takes_again) {
         emit(invalid_move_event{.span = b.span,
                                 .reason = move_block::overlapping,
                                 .place = b.name,
@@ -3871,6 +3881,14 @@ auto check_ownership(emitted_program &program,
     if (diag.error_count() > errors_before &&
         static_cast<std::size_t>(u.file) < file_has_errors.size()) {
       file_has_errors[static_cast<std::size_t>(u.file)] = true;
+    }
+  }
+  if (diag.error_count() == 0) {
+    for (const auto &held : program.held_errors) {
+      diag.emit(held);
+      if (static_cast<std::size_t>(held.file_id) < file_has_errors.size()) {
+        file_has_errors[static_cast<std::size_t>(held.file_id)] = true;
+      }
     }
   }
   return std::move(table);

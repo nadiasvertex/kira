@@ -165,15 +165,13 @@ auto lower_core_program(const core_lowering_input &input,
     const auto &hir_name = names.at(module);
     auto failed = false;
     const auto fail = [&](std::string item, std::string message,
-                          source_span span, bool feature,
-                          std::string construct) {
+                          source_span span, std::string construct) {
       result.failures.push_back(
           core_module_failure{.module = hir_name,
                               .item = std::move(item),
                               .message = std::move(message),
                               .span = span,
                               .file_id = module->file_id,
-                              .feature = feature,
                               .construct = std::move(construct)});
       failed = true;
     };
@@ -185,7 +183,7 @@ auto lower_core_program(const core_lowering_input &input,
         continue;
       }
       fail(gap.function, std::format("{} ({})", gap.construct, gap.detail),
-           gap.span, false, gap.construct);
+           gap.span, gap.construct);
     }
     auto functions = ptr_vec<hir_function>{};
     for (const auto &function : module->functions) {
@@ -195,10 +193,8 @@ auto lower_core_program(const core_lowering_input &input,
       auto lowered = lower_core_function(*function, module->name, hir_name,
                                          facts, options);
       if (!lowered.has_value()) {
-        const auto feature = !lowered.error().message.empty();
-        fail(function->name,
-             feature ? lowered.error().message : lowered.error().kind,
-             lowered.error().span, feature, lowered.error().kind);
+        fail(function->name, lowered.error().kind, lowered.error().span,
+             lowered.error().kind);
         continue;
       }
       functions.push_back(std::move(*lowered));
@@ -207,10 +203,8 @@ auto lower_core_program(const core_lowering_input &input,
     for (const auto &global : module->statics) {
       auto lowered = lower_core_static(global);
       if (!lowered.has_value()) {
-        const auto feature = !lowered.error().message.empty();
-        fail(global.name,
-             feature ? lowered.error().message : lowered.error().kind,
-             lowered.error().span, feature, lowered.error().kind);
+        fail(global.name, lowered.error().kind, lowered.error().span,
+             lowered.error().kind);
         continue;
       }
       statics.push_back(std::move(*lowered));
@@ -283,7 +277,6 @@ auto lower_emitted_program(const core::emitted_program &core,
                                  v.rule, v.message),
           .span = v.span,
           .file_id = file,
-          .feature = false,
           .construct = std::format("core verifier rule {}", v.rule)});
     }
   }

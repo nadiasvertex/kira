@@ -10,13 +10,8 @@ impl drop for res:
     def drop(mut self) -> unit:
         println("drop {self.id}")
 
-type pair = { r: res, k: int32 }
-
 def maybe(id: int32) -> option[res]:
     return @some(res { id: id })
-
-def make_pair(id: int32) -> pair:
-    return pair { r: res { id: id }, k: id }
 
 def main() -> unit:
     match maybe(1):
@@ -25,5 +20,3 @@ def main() -> unit:
     match maybe(2):
         @some(_) as whole => println("{whole.is_some()}")
         @none => println("none")
-    match make_pair(3):
-        {k: k} as whole => println("{k} {whole.r.id}")

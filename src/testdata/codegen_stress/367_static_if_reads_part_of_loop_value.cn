@@ -1,0 +1,31 @@
+module codegen_stress.static_if_reads_part_of_loop_value
+
+# The condition of a `static if` in a `static for` may read a part of the loop
+# variable, also when its value needs a drop.
+# expect: 1532
+
+type item = { name: string, first: bool }
+
+static def items() -> list[item]:
+    return [item { name: "a{1}", first: true }, item { name: "b{1}", first: false }]
+
+def by_length() -> int32:
+    var total: int32 = 0
+    static for r in [[1, 2, 3], [4, 5]]:
+        static if r.len() == 3:
+            total = total + r[1]
+        else:
+            total = total + r[1] * 6
+    return total
+
+def by_field() -> int32:
+    var total: int32 = 0
+    static for r in items():
+        static if r.first and r.name.len() == 2:
+            total = total + 5
+        else:
+            total = total + 10
+    return total
+
+def main() -> int32:
+    return by_length() + by_field() * 100

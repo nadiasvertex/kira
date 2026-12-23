@@ -26,10 +26,16 @@ struct storage_program {
   std::vector<const hir::storage_module *> modules;
 };
 
+/// The error for a stage after the checker that cannot build `what`, for the
+/// reason `why`. The checker reports every mistake in a program and every
+/// feature the compiler does not build (`core::unbuilt`), so this is always a
+/// bug in the compiler.
+[[nodiscard]] auto internal_compiler_error(std::string_view what,
+                                           std::string_view why) -> std::string;
+
 /// Lowers `modules` (the entry module first, then every module it reaches)
-/// to the storage form and verifies each one. A function the storage form
-/// cannot express yet, or a verifier failure, is a gap in the compiler; the
-/// error names it.
+/// to the storage form and verifies each one. A failure is an internal
+/// compiler error, which names the function.
 [[nodiscard]] auto
 prepare_storage_program(std::span<const hir::hir_module *const> modules,
                         const core::program_facts &facts)

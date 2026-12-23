@@ -489,14 +489,38 @@ auto checker::solve_generic_params(const ast::call_expr &call,
         // written in the caller's own value parameters, a symbolic answer
         // like any other a generic body's call has.
         if (!constant.has_value() && explicit_arg->value != nullptr) {
-          const auto symbolic =
-              resolve_length_arg(*explicit_arg->value, current_resolve_ctx());
+          const auto symbolic = resolve_length_arg(
+              *explicit_arg->value, quiet_ctx(current_resolve_ctx()));
           if (session_.types_.entry(symbolic).kind ==
               type_kind::symbolic_value_kind) {
             solution.const_slots.emplace(param.name, symbolic);
             solution.suffix += "$?";
             continue;
           }
+        }
+        if (!constant.has_value() && explicit_arg->value != nullptr) {
+          const auto why =
+              value_arg_problem_of(*explicit_arg->value, current_resolve_ctx());
+          if (why == value_arg_problem::reported) {
+            return std::nullopt;
+          }
+          if (why == value_arg_problem::computed) {
+            report_unbuilt(core::unbuilt::computed_value_in_type,
+                           file_.file_id_, explicit_arg->span);
+            mark_error();
+            return std::nullopt;
+          }
+        }
+        if (constant.has_value() && *constant < 0 &&
+            !is_signed_integer_name(session_.types_.entry(*underlying).name)) {
+          error_with_help(explicit_arg->span,
+                          std::format("`{}` does not fit in `{}`", *constant,
+                                      session_.types_.display(*underlying)),
+                          "negative",
+                          std::format("`{}`'s compile-time argument `{}` "
+                                      "cannot be negative.",
+                                      decl.name, param.name));
+          return std::nullopt;
         }
         if (!constant.has_value()) {
           error_with_help(

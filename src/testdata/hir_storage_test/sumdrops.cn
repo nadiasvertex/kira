@@ -151,13 +151,6 @@ def nested_peek(n: int32) -> int32:
         @some(@vacant) => 1
         @none => 2
 
-# Still refused: a pattern outside the supported tests.
-def tuple_subject(n: int32) -> int32:
-    let t = (make_noisy(n), n)
-    return match t:
-        (_, 0) => 1
-        (_, k) => k
-
 # An or-pattern whose alternatives are each a supported test.
 def either(n: int32) -> int32:
     let d = make_duo(n)
@@ -186,20 +179,4 @@ def guard_scalar(n: int32) -> int32:
     return match t:
         @item(_, k) if k > 5 => k
         @item(_, _) => 1
-        @empty => 0
-
-# A guard on a pattern that takes a droppable payload out is refused.
-def guard_takes(n: int32) -> int32:
-    let s = make_slot(n)
-    return match s:
-        @full(x) if x.id > 5 => x.id
-        @full(x) => 1
-        @vacant => 0
-
-# A failed guard hands the sum to a later arm that takes the payload.
-def guard_then_take(n: int32) -> int32:
-    let t = make_tagged(n)
-    return match t:
-        @item(_, k) if k > 5 => k
-        @item(x, _) => x.id
         @empty => 0

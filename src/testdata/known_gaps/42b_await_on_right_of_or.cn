@@ -1,6 +1,6 @@
 # todo: 42
 # tier: both
-# currently-error: an `await` that is evaluated conditionally or repeatedly
+# currently-error: waiting for a task in a part of a statement that may not run is not supported yet
 # want: an `await` on the right side of `or` inside a task compiles, and main returns 7.
 module known_gaps.await_on_right_of_or
 

@@ -1,6 +1,7 @@
 #include "checker.h"
-#include "src/semantic/emit_builder.h"
+#include "src/core/buildable.h"
 #include "src/parser/ast_traversal.h"
+#include "src/semantic/emit_builder.h"
 
 namespace cinder::semantic {
 namespace detail {
@@ -113,6 +114,20 @@ auto checker::report_gaps(std::span<const core::emission_gap> gaps,
         !options.report_unsettled_types) {
       continue;
     }
+    if (gap.unsettled == core::unsettled_part::branch) {
+      auto undecided =
+          diagnostic(diagnostic_level::error,
+                     "cannot decide this `static if` at compile time", file);
+      undecided.with_label(gap.span, gap.detail);
+      undecided.with_help("The condition can use type parameters, `static` "
+                          "values, and functions that can run at compile "
+                          "time. Use an ordinary `if` for anything else.");
+      emit_diag(undecided);
+      if (static_cast<size_t>(file) < file_has_errors_.size()) {
+        file_has_errors_[file] = true;
+      }
+      continue;
+    }
     const auto of_result = gap.unsettled == core::unsettled_part::result;
     auto diag = diagnostic(
         diagnostic_level::error,
@@ -179,7 +194,11 @@ auto checker::finish(const std::vector<parsed_module> &inputs,
         source, inputs, file_has_errors_,
         core::emit_options{.contract_checks = options.contract_checks},
         &comptime_.modules);
-    report_gaps(out.core.gaps, inputs, options);
+    out.core.held_errors = comptime_eval_.held_errors();
+    // A static whose value is missing would be reported as a gap.
+    if (out.core.held_errors.empty()) {
+      report_gaps(out.core.gaps, inputs, options);
+    }
   }
   comptime_.functions.clear();
   comptime_.modules.clear();
@@ -236,6 +255,10 @@ auto checker::finish(const std::vector<parsed_module> &inputs,
   out.synthesized_fragments = take_synthesized_fragments();
   out.static_conversion_literals =
       std::move(session_.static_conversion_literals_);
+  if (diag_.error_count() == 0) {
+    report_gaps(core::find_unbuilt(out.core, core::facts_of(out)), inputs,
+                options);
+  }
   return out;
 }
 

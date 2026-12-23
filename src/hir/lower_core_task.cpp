@@ -5,6 +5,7 @@
 #include <unordered_set>
 #include <utility>
 
+#include "src/core/buildable.h"
 #include "src/hir/captures.h"
 #include "src/hir/lower_core_lowerer.h"
 #include "src/hir/reference_check.h"
@@ -69,10 +70,13 @@ auto assign_branch_values(hir_block &block, symbol_id slot, type_id type)
   if (value.type != type) {
     return;
   }
-  last = hir::make<hir_assign>(
+  auto assigned = hir::make<hir_assign>(
       stmt.span, ast::assign_op::assign,
       hir::make<hir_local_ref>(stmt.span, type, slot, "<branch value>"),
       std::move(stmt.expr));
+  assigned->key = stmt.key;
+  assigned->continues_statement = stmt.continues_statement;
+  last = std::move(assigned);
 }
 
 [[nodiscard]] auto intrinsic_named(const core::node &node,
@@ -82,144 +86,6 @@ auto assign_branch_values(hir_block &block, symbol_id slot, type_id type)
   }
   const auto &target = static_cast<const core::call &>(node).target;
   return target.kind == core::callee::form::intrinsic && target.name == name;
-}
-
-/// Whether evaluating `node` may suspend the task or leave it from inside
-/// a branch: an `await`, `par` or `race`, a crew, a `?`, or a `return`,
-/// `break` or `continue` the source wrote. A lambda or task block is a body
-/// of its own, which suspends its own task.
-[[nodiscard]] auto may_suspend(const core::node &node) -> bool;
-
-[[nodiscard]] auto place_may_suspend(const core::place &at) -> bool {
-  if (at.root.value != nullptr && may_suspend(*at.root.value)) {
-    return true;
-  }
-  for (const auto &step : at.path) {
-    if (step.subscript != nullptr && may_suspend(*step.subscript)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-[[nodiscard]] auto any_may_suspend(const ptr_vec<core::expr> &all) -> bool {
-  for (const auto &one : all) {
-    if (one != nullptr && may_suspend(*one)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-auto may_suspend(const core::node &node) -> bool {
-  using k = core::node_kind;
-  switch (node.kind) {
-  case k::await_expr:
-    return true;
-  case k::return_stmt:
-  case k::break_stmt:
-  case k::continue_stmt:
-    // A jump the elaboration made up (a loop's exit) is no source jump.
-    return node.key != node_key::none;
-  case k::lambda:
-    return false;
-  case k::literal:
-  case k::value_param:
-  case k::function_ref:
-  case k::yield_stmt:
-    return false;
-  case k::host_call:
-    return any_may_suspend(static_cast<const core::host_call &>(node).args);
-  case k::use:
-    return place_may_suspend(static_cast<const core::use &>(node).from);
-  case k::borrow:
-    return place_may_suspend(static_cast<const core::borrow &>(node).of);
-  case k::call: {
-    const auto &made = static_cast<const core::call &>(node);
-    if (made.target.kind == core::callee::form::intrinsic) {
-      const auto &name = made.target.name;
-      if (name == "await_par" || name == "await_race" || name == "crew_new" ||
-          name == "task_yield") {
-        return true;
-      }
-      // `on(...)` not awaited makes a task of its own.
-      if (name == "on_cpu" || name == "on_io" || name == "task_block") {
-        return false;
-      }
-    }
-    if (made.target.value != nullptr && may_suspend(*made.target.value)) {
-      return true;
-    }
-    return any_may_suspend(made.args);
-  }
-  case k::primitive:
-    return any_may_suspend(static_cast<const core::primitive &>(node).operands);
-  case k::cast:
-    return may_suspend(*static_cast<const core::cast &>(node).operand);
-  case k::tuple_init:
-  case k::array_init:
-  case k::struct_init:
-    return any_may_suspend(
-        static_cast<const core::aggregate_init &>(node).elements);
-  case k::variant_init:
-    return any_may_suspend(static_cast<const core::variant_init &>(node).payload);
-  case k::block: {
-    const auto &inner = static_cast<const core::block &>(node);
-    for (const auto &statement : inner.statements) {
-      if (may_suspend(*statement)) {
-        return true;
-      }
-    }
-    return inner.result != nullptr && may_suspend(*inner.result);
-  }
-  case k::if_expr: {
-    const auto &branching = static_cast<const core::if_expr &>(node);
-    return may_suspend(*branching.condition) ||
-           may_suspend(*branching.then_branch) ||
-           (branching.else_branch != nullptr &&
-            may_suspend(*branching.else_branch));
-  }
-  case k::match_expr: {
-    const auto &matched = static_cast<const core::match_expr &>(node);
-    if (matched.form == core::match_form::try_operator) {
-      return true;
-    }
-    if (place_may_suspend(matched.subject)) {
-      return true;
-    }
-    for (const auto &arm : matched.arms) {
-      if ((arm.guard != nullptr && may_suspend(*arm.guard)) ||
-          (arm.body != nullptr && may_suspend(*arm.body))) {
-        return true;
-      }
-    }
-    return false;
-  }
-  case k::let: {
-    const auto &bound = static_cast<const core::let &>(node);
-    return bound.value != nullptr && may_suspend(*bound.value);
-  }
-  case k::assign: {
-    const auto &assigned = static_cast<const core::assign &>(node);
-    return place_may_suspend(assigned.target) ||
-           (assigned.value != nullptr && may_suspend(*assigned.value));
-  }
-  case k::expr_stmt: {
-    const auto &statement = static_cast<const core::expr_stmt &>(node);
-    return statement.value != nullptr && may_suspend(*statement.value);
-  }
-  case k::while_loop: {
-    const auto &loop = static_cast<const core::while_loop &>(node);
-    return (loop.condition != nullptr && may_suspend(*loop.condition)) ||
-           may_suspend(*loop.body) ||
-           (loop.step != nullptr && may_suspend(*loop.step));
-  }
-  case k::contract_check: {
-    const auto &check = static_cast<const core::contract_check &>(node);
-    return check.condition != nullptr && may_suspend(*check.condition);
-  }
-  }
-  return false;
 }
 
 /// The value a task of type `task_type` hands over: `T`, or `result[T, E]`
@@ -260,7 +126,7 @@ auto core_lowerer::cancel_check(node_key key, source_span span,
   // Returning leaves every open crew, which ends first, innermost first.
   if (!open_crews_.empty() &&
       (value_branch_depth_ > 0 || conditional_depth_ > 0)) {
-    return refuse_feature("crew exit where it cannot be a statement", k_crew_exit_message, span);
+    return refuse("crew exit where it cannot be a statement", span);
   }
   for (auto crew = open_crews_.rbegin(); crew != open_crews_.rend(); ++crew) {
     if (auto ended = crew_end_into(*crew, span, exit); !ended) {
@@ -309,7 +175,7 @@ auto core_lowerer::branch_value_suspends(const core::expr &source,
       facts_.types().is_unit(type)) {
     return false;
   }
-  return may_suspend(source);
+  return core::may_suspend(source);
 }
 
 auto core_lowerer::suspending_branch_value(
@@ -336,8 +202,9 @@ auto core_lowerer::suspending_branch_value(
   for (auto &stmt : wrapper.stmts) {
     prelude->push_back(std::move(stmt));
   }
-  return ptr<hir_expr>(
-      hir::make<hir_local_ref>(span, type, slot, "<branch value>"));
+  return hold_result(
+      *prelude, hir::make<hir_local_ref>(span, type, slot, "<branch value>"),
+      type, span);
 }
 
 auto core_lowerer::runtime_call(source_span span, std::string_view name,
@@ -376,20 +243,30 @@ auto core_lowerer::task_wait_into(ptr_vec<hir_node> &stmts, ptr<hir_expr> task,
   return {};
 }
 
+auto core_lowerer::hold_result(ptr_vec<hir_node> &stmts, ptr<hir_expr> value,
+                               type_id type, source_span span)
+    -> ptr<hir_expr> {
+  const auto symbol = mint();
+  names_.insert_or_assign(symbol, "<await result>");
+  auto held =
+      hir::make<hir_let>(span, symbol, "<await result>", std::move(value));
+  held->holds_temporary = in_task_body_;
+  held_results_.insert(symbol);
+  stmts.push_back(std::move(held));
+  return hir::make<hir_local_ref>(span, type, symbol, "<await result>");
+}
+
 auto core_lowerer::read_then_drop_tasks(ptr_vec<hir_node> &stmts,
                                         ptr<hir_expr> read,
                                         ptr_vec<hir_expr> tasks, type_id type,
                                         source_span span) -> ptr<hir_expr> {
-  const auto result = mint();
-  names_.insert_or_assign(result, "<await result>");
-  stmts.push_back(
-      hir::make<hir_let>(span, result, "<await result>", std::move(read)));
+  auto result = hold_result(stmts, std::move(read), type, span);
   for (auto &task : tasks) {
     stmts.push_back(hir::make<hir_expr_stmt>(
         span, hir::make<hir_coroutine_cancel>(span, k_unknown_type,
                                               std::move(task))));
   }
-  return hir::make<hir_local_ref>(span, type, result, "<await result>");
+  return result;
 }
 
 auto core_lowerer::task_read(node_key key, source_span span,
@@ -426,7 +303,7 @@ auto core_lowerer::task_read(node_key key, source_span span,
     return ptr<hir_expr>(hir::make<hir_block>(span, type, std::move(stmts)));
   }
   if (cannot_hoist()) {
-    return refuse_feature("await where it cannot go ahead of its statement", k_conditional_await_message, span);
+    return refuse("await where it cannot go ahead of its statement", span);
   }
   // `await e` waits for `e` in statements ahead of the one that uses its
   // result. `t.get()` on a local waits on `t` where it stands.
@@ -469,7 +346,7 @@ auto core_lowerer::task_read(node_key key, source_span span,
 auto core_lowerer::try_in_task(const core::match_expr &source, type_id type)
     -> core_result<ptr<hir_expr>> {
   if (cannot_hoist()) {
-    return refuse_feature("? where it cannot go ahead of its statement", k_crew_exit_message, source.span);
+    return refuse("? where it cannot go ahead of its statement", source.span);
   }
   auto made = match(source, type);
   if (!made.has_value()) {
@@ -502,8 +379,10 @@ auto core_lowerer::try_in_task(const core::match_expr &source, type_id type)
                                    ptr_vec<hir_node>{})});
   hoist_->push_back(hir::make<hir_match>(source.span, k_unknown_type, read(),
                                          mint(), std::move(arms)));
-  return ptr<hir_expr>(
-      hir::make<hir_variant_payload>(source.span, type, read(), success, 0));
+  return hold_result(
+      *hoist_,
+      hir::make<hir_variant_payload>(source.span, type, read(), success, 0),
+      type, source.span);
 }
 
 auto core_lowerer::await_value(const core::await_expr &source)
@@ -520,7 +399,7 @@ auto core_lowerer::await_value(const core::await_expr &source)
                            ? runtime::scheduler::pool::io
                            : runtime::scheduler::pool::cpu;
     if (in_task_body_ && cannot_hoist()) {
-      return refuse_feature("await where it cannot go ahead of its statement", k_conditional_await_message,
+      return refuse("await where it cannot go ahead of its statement",
                     source.span);
     }
     const auto &sender = *on.args.front();
@@ -549,7 +428,7 @@ auto core_lowerer::spawn_and_wait(ptr<hir_expr> made, type_id task_type,
   const auto in_task = in_task_body_;
   auto local_setup = ptr_vec<hir_node>{};
   if (in_task && hoist_ == nullptr) {
-    return refuse_feature("await where it cannot go ahead of its statement", k_conditional_await_message, span);
+    return refuse("await where it cannot go ahead of its statement", span);
   }
   auto &setup = in_task ? *hoist_ : local_setup;
   const auto symbol = mint();
@@ -600,7 +479,7 @@ auto core_lowerer::await_group(const core::call &source)
   }
   const auto in_task = in_task_body_;
   if (in_task && cannot_hoist()) {
-    return refuse_feature("await where it cannot go ahead of its statement", k_conditional_await_message, span);
+    return refuse("await where it cannot go ahead of its statement", span);
   }
   auto local_setup = ptr_vec<hir_node>{};
   auto &setup = in_task ? *hoist_ : local_setup;
@@ -738,7 +617,9 @@ auto core_lowerer::await_group(const core::call &source)
           span,
           hir::make<hir_coroutine_cancel>(span, k_unknown_type, member(i))));
     }
-    result = hir::make<hir_local_ref>(span, type, winner, "<race winner>");
+    result = hold_result(
+        setup, hir::make<hir_local_ref>(span, type, winner, "<race winner>"),
+        type, span);
   }
   if (in_task) {
     return result;
@@ -956,10 +837,16 @@ auto core_lowerer::task_block(const core::call &source)
     return refuse("task_block without its start key", source.span);
   }
   return task_function(
-      key, body.task_start,
-      std::format("<task block {}@{}>", function_name_, body.span.start),
+      key, body.task_start, task_name("task block", body.span),
       [&] { return block(*body.body, declared); }, declared,
       hir_type(source.type), source.span, outer);
+}
+
+auto core_lowerer::task_name(std::string_view what, source_span span)
+    -> std::string {
+  const auto name = std::format("<{} {}@{}", what, function_name_, span.start);
+  const auto copy = ++task_names_[name];
+  return copy == 1 ? name + ">" : std::format("{}#{}>", name, copy);
 }
 
 auto core_lowerer::on_task(const core::call &source)
@@ -997,7 +884,7 @@ auto core_lowerer::on_task(const core::call &source)
   auto outer = std::vector<hir_param>{
       hir_param{.symbol = held, .name = "<capture>", .type = task_type}};
   auto wrapper = task_function(
-      key, key, std::format("<on {}@{}>", function_name_, span.start),
+      key, key, task_name("on", span),
       [&]() -> core_result<ptr<hir_block>> {
         auto stmts = ptr_vec<hir_node>{};
         auto *const enclosing = std::exchange(hoist_, &stmts);
@@ -1042,7 +929,10 @@ auto core_lowerer::crew_into(const core::block &source, type_id type,
   auto &types = interning_types();
   const auto unit_type = types.builtin("unit");
   const auto crew_type = types.builtin_generic("crew", {});
-  const auto has_value = type != k_unknown_type && type != unit_type;
+  // A body that always leaves ends the crew at each place it leaves from.
+  const auto always_leaves = facts_.types().entry(source.type).name == "never";
+  const auto has_value =
+      type != k_unknown_type && type != unit_type && !always_leaves;
   const auto span = source.span;
   const auto &bound = static_cast<const core::let &>(*source.statements[0]);
   // The body: the value of `let <crew result> = body`, or `body` alone.
@@ -1107,6 +997,9 @@ auto core_lowerer::crew_into(const core::block &source, type_id type,
     out.push_back(hir::make<hir_expr_stmt>(span, std::move(*body)));
   }
 
+  if (always_leaves) {
+    return result;
+  }
   auto end = crew_end_into(crew, span, out);
   if (!end.has_value()) {
     return std::unexpected(end.error());
@@ -1200,7 +1093,7 @@ auto core_lowerer::crew_end_call_into(const core::call &source,
     return refuse("crew_end of no crew", source.span);
   }
   if (in_task_body_ && (value_branch_depth_ > 0 || conditional_depth_ > 0)) {
-    return refuse_feature("crew exit where it cannot be a statement", k_crew_exit_message, source.span);
+    return refuse("crew exit where it cannot be a statement", source.span);
   }
   return crew_end_into(found->second, source.span, out);
 }
@@ -1231,7 +1124,7 @@ auto core_lowerer::crew_errors(const core::call &source)
   const auto bool_type = facts_.types().bool_type();
   const auto in_task = in_task_body_;
   if (in_task && cannot_hoist()) {
-    return refuse_feature("await where it cannot go ahead of its statement", k_conditional_await_message, span);
+    return refuse("await where it cannot go ahead of its statement", span);
   }
   auto crew_value = receiver_operand(*source.args.front());
   if (!crew_value.has_value()) {
@@ -1399,8 +1292,7 @@ auto core_lowerer::task_yield(const core::call &source)
     return unit;
   }
   if (cannot_hoist()) {
-    return refuse_feature("await where it cannot go ahead of its statement",
-                          k_conditional_await_message, span);
+    return refuse("await where it cannot go ahead of its statement", span);
   }
   if (auto waited = task_wait_into(*hoist_, nullptr, source.key, span,
                                    /*all=*/false, {});

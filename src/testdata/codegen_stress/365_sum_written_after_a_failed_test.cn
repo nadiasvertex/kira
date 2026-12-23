@@ -1,0 +1,48 @@
+module codegen_stress.sum_written_after_a_failed_test
+
+# After `if let` on an owned sum found no match, the sum owes no drop and may
+# be written again, in place, from another variant or from none.
+# expect: 7654
+# max-live-blocks: 0
+
+type item = @many(list[int32], int32) | @one(int32)
+
+type holder = { held: option[list[int32]], n: int32 }
+
+def from_none() -> int32:
+    var x: option[list[int32]] = @none
+    if let @some(p) = x:
+        return p[0]
+    x = @some([4])
+    if let @some(p) = x:
+        return p[0]
+    return 0
+
+def from_variant() -> int32:
+    var x: item = @one(1)
+    if let @many(p, _) = x:
+        return p[0]
+    x = @many([2], 3)
+    if let @many(p, n) = x:
+        return p[0] + n
+    return 0
+
+def in_field() -> int32:
+    var h = holder { held: @none, n: 5 }
+    if let @some(p) = h.held:
+        return p[0]
+    h.held = @some([1])
+    if let @some(p) = h.held:
+        return p[0] + h.n
+    return 0
+
+def in_loop() -> int32:
+    var x: option[list[int32]] = @none
+    for i in 0..3:
+        if let @some(p) = x:
+            return p[0] + i
+        x = @some([6])
+    return 0
+
+def main() -> int32:
+    return from_none() + from_variant() * 10 + in_field() * 100 + in_loop() * 1000

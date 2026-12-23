@@ -1,6 +1,6 @@
 # todo: 148
 # tier: both
-# currently-error: while let with binding alternatives
+# currently-error: a `|` pattern outside `match` and `if let` is not supported yet
 # want: main returns 1.
 module known_gaps.while_let_binding_alternatives
 

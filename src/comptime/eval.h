@@ -70,6 +70,13 @@ public:
     value result{};
     std::string message{};
     std::vector<diagnostic> notes{};
+    /// The code could not be prepared, and an error reported earlier may be
+    /// why, so nothing more is said.
+    bool already_reported = false;
+    /// The code could not be prepared, and nothing has been reported yet. The
+    /// ownership check, which runs after the checker, may still say why
+    /// (`held_errors`).
+    bool held = false;
   };
 
   /// Runs a call to `fn` with `args` (in parameter order, every parameter
@@ -83,6 +90,12 @@ public:
   /// Runs a whole expression on the VM, reading the bindings it uses from
   /// `local_value`. A `failed` outcome's `message` is the whole error.
   using vm_eval_fn = std::function<vm_call_outcome(const ast::expr &expr)>;
+
+  /// The errors of `held` outcomes. They stand only when no other error is
+  /// reported.
+  [[nodiscard]] auto held_errors() const -> const std::vector<diagnostic> & {
+    return held_errors_;
+  }
 
   /// Installs the VM. Unset, compile-time code is reported as unable to
   /// run.
@@ -220,6 +233,7 @@ private:
 
   /// While set, `report` emits nothing.
   bool diagnostics_suppressed_ = false;
+  std::vector<diagnostic> held_errors_;
 };
 
 } // namespace cinder::comptime

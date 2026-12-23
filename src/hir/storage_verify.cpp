@@ -26,6 +26,10 @@ struct init_node {
   /// `if` on a variant test has narrowed them. Unset means any variant. A write
   /// builds a fresh node, so it starts over.
   std::optional<std::set<std::string>> variants;
+  /// The value is readable and has nothing left to drop: it was one of two
+  /// variants of a nested sum, on two paths that met, and neither held a part
+  /// that needs a drop.
+  bool owes_nothing = false;
 
   [[nodiscard]] auto empty() const -> bool {
     return !whole && children.empty();
@@ -113,6 +117,9 @@ public:
     for (op_index_ = 0; op_index_ < fn_.ops.size(); ++op_index_) {
       const auto &op = fn_.ops[op_index_];
       span_ = op.span;
+      if (ruled_out_ && skips(op.kind)) {
+        continue;
+      }
       if (!reachable_ && !continues_dead_path(op.kind)) {
         return fail(verify_error_kind::code_after_return,
                     "an operation follows a return or an exit");
@@ -502,6 +509,25 @@ private:
     case runtime::value_layout_kind::descriptor:
       // Both words are scalars, so each part is whole once written.
       return node.children.contains("len") && node.children.contains("data");
+    case runtime::value_layout_kind::sum: {
+      // A pattern split it to test a payload, and every payload is there.
+      if (!node.variants.has_value() || node.variants->size() != 1) {
+        return false;
+      }
+      const auto &name = *node.variants->begin();
+      const auto *variant = found.find_variant(name);
+      if (variant == nullptr) {
+        return false;
+      }
+      for (size_t i = 0; i < variant->payload.size(); ++i) {
+        const auto child = node.children.find(payload_key(name, i));
+        if (child == node.children.end() ||
+            !covered(child->second, variant->payload[i].type)) {
+          return false;
+        }
+      }
+      return true;
+    }
     default:
       return false;
     }
@@ -600,6 +626,7 @@ private:
     node->whole = true;
     node->children.clear();
     node->variants.reset();
+    node->owes_nothing = false;
   }
 
   /// Splits a whole value into its members so one can leave.
@@ -627,7 +654,9 @@ private:
       const auto *variant = found.find_variant(step.name);
       if (variant != nullptr) {
         for (size_t i = 0; i < variant->payload.size(); ++i) {
-          node.children[payload_key(step.name, i)].whole = true;
+          auto &payload = node.children[payload_key(step.name, i)];
+          payload.whole = true;
+          payload.owes_nothing = node.owes_nothing;
         }
         node.whole = false;
         return {};
@@ -636,7 +665,9 @@ private:
     if (found.kind == runtime::value_layout_kind::structure ||
         found.kind == runtime::value_layout_kind::tuple) {
       for (size_t i = 0; i < found.members.size(); ++i) {
-        node.children[member_key(i)].whole = true;
+        auto &member = node.children[member_key(i)];
+        member.whole = true;
+        member.owes_nothing = node.owes_nothing;
       }
       node.whole = false;
       return {};
@@ -737,8 +768,31 @@ private:
                     " already holds a value; drop it before writing again");
   }
 
+  /// Writing a payload builds a new value in the sum around it, so a sum that
+  /// was whole and owes nothing (`require_writable`) holds no value until it
+  /// is published again.
+  auto forget_replaced_sum(const place &where, const resolved_place &at)
+      -> void {
+    auto *node = &state_[where.base];
+    for (size_t i = 0; i < at.tracked; ++i) {
+      if (node->whole) {
+        if (where.steps[i].kind == projection_kind::payload &&
+            env_.needs_drop(at.types[i])) {
+          *node = init_node{};
+        }
+        return;
+      }
+      const auto child = node->children.find(step_key(where.steps[i]));
+      if (child == node->children.end()) {
+        return;
+      }
+      node = &child->second;
+    }
+  }
+
   auto commit_write(const place &where, const resolved_place &at) -> void {
     if (!at.through_deref) {
+      forget_replaced_sum(where, at);
       mark_init(where, at.tracked);
       forget_drops(where, at.tracked);
     }
@@ -814,7 +868,7 @@ private:
       node.whole = true;
       return node;
     }();
-    if (node == nullptr || node->empty() ||
+    if (node == nullptr || node->empty() || node->owes_nothing ||
         (slot < fn_.slots.size() && fn_.slots[slot].owns_nothing)) {
       return std::nullopt;
     }
@@ -834,7 +888,9 @@ private:
       const auto has_own = plan->own_drop.has_value() ||
                            plan->closure_glue.has_value() ||
                            plan->cancels_generator;
-      if (has_own && !dropped.contains(path)) {
+      // One left while it was built has no value for its own `drop` yet, only
+      // the parts it got so far.
+      if (has_own && !dropped.contains(path) && covered(*node, stripped)) {
         return here;
       }
       if (plan->closure_glue.has_value() || plan->cancels_generator) {
@@ -921,7 +977,17 @@ private:
       }
     } else if (found.kind == runtime::value_layout_kind::array &&
                env_.needs_drop(found.element)) {
-      return here; // Only `drop_in_place` ends an array's elements.
+      if (node->whole) {
+        return here; // Only `drop_in_place` ends a finished array's elements.
+      }
+      // One left while it was built owes the elements it got so far.
+      for (const auto &[key, element] : node->children) {
+        if (auto owed = first_owed(&element, found.element, slot,
+                                   path + "/" + key, dropped);
+            owed.has_value()) {
+          return owed;
+        }
+      }
     }
     return std::nullopt;
   }
@@ -930,16 +996,27 @@ private:
   [[nodiscard]] auto owed_drop(const place &where, size_t count)
       -> std::optional<std::string> {
     const auto *node = &state_[where.base];
+    auto type = std::optional{fn_.slots[where.base].type};
     for (size_t i = 0; i < count; ++i) {
       if (node->whole) {
+        // Nothing inside a value that owes nothing owes a drop, such as a
+        // payload of a variant the value does not hold.
+        if (type.has_value() &&
+            !first_owed(node, *type, where.base, path_key(where, i),
+                        dropped_[where.base])
+                 .has_value()) {
+          return std::nullopt;
+        }
         node = nullptr;
         break;
       }
-      const auto child = node->children.find(step_key(where.steps[i]));
+      const auto key = step_key(where.steps[i]);
+      const auto child = node->children.find(key);
       if (child == node->children.end()) {
         return std::nullopt;
       }
       node = &child->second;
+      type = type.has_value() ? part_type(*type, key) : std::nullopt;
     }
     if (node == nullptr) {
       // A whole ancestor: the value here is initialized and untouched.
@@ -1301,6 +1378,8 @@ private:
     flow_state entry{};
     /// A branch: the state at the end of the `then` side, once `else` began.
     maybe_flow then_end{};
+    /// The `then` side ended on a path that is ruled out (`skips`).
+    bool then_ruled_out = false;
     bool has_else = false;
     /// A loop or block: the join of the states at each `exit` that reaches it.
     maybe_flow exits{};
@@ -1320,6 +1399,38 @@ private:
   [[nodiscard]] static auto continues_dead_path(op_kind kind) -> bool {
     return kind == op_kind::else_begin || kind == op_kind::if_end ||
            kind == op_kind::loop_end || kind == op_kind::block_end;
+  }
+
+  /// Whether an operation on a path the variant tests before it rule out is
+  /// passed over: every one but the `else` or the end of the region the path
+  /// is in. A pattern tests a sum it has tested already (the drop of what a
+  /// nested pattern left behind), so one side of the second test never runs.
+  [[nodiscard]] auto skips(op_kind kind) -> bool {
+    switch (kind) {
+    case op_kind::if_begin:
+    case op_kind::loop_begin:
+    case op_kind::block_begin:
+      ++skipped_regions_;
+      return true;
+    case op_kind::if_end:
+    case op_kind::loop_end:
+    case op_kind::block_end:
+      if (skipped_regions_ == 0) {
+        return false;
+      }
+      --skipped_regions_;
+      return true;
+    case op_kind::else_begin:
+      return skipped_regions_ != 0;
+    default:
+      return true;
+    }
+  }
+
+  auto rule_out() -> void {
+    reachable_ = false;
+    ruled_out_ = true;
+    skipped_regions_ = 0;
   }
 
   [[nodiscard]] auto snapshot() const -> flow_state {
@@ -1552,6 +1663,7 @@ private:
     auto out = init_node{};
     out.whole = true;
     out.variants = node.variants;
+    out.owes_nothing = node.owes_nothing;
     return out;
   }
 
@@ -1562,7 +1674,12 @@ private:
   [[nodiscard]] auto merge_nodes(type_id type, const init_node &a,
                                  const init_node &b)
       -> std::optional<init_node> {
-    if (a.whole != b.whole) {
+    // Two paths that split a sum into different variants have no part in
+    // common.
+    const auto other_parts = !a.whole && !b.whole && a.variants.has_value() &&
+                             b.variants.has_value() &&
+                             *a.variants != *b.variants;
+    if (a.whole != b.whole || other_parts) {
       const auto whole_a = rejoined(type, a);
       const auto whole_b = rejoined(type, b);
       if (!whole_a.has_value() || !whole_b.has_value()) {
@@ -1571,6 +1688,7 @@ private:
       return merge_nodes(type, *whole_a, *whole_b);
     }
     auto out = a;
+    out.owes_nothing = a.owes_nothing && b.owes_nothing;
     if (a.whole) {
       out.variants = merge_variants(type, a, b);
       return out;
@@ -1661,7 +1779,10 @@ private:
       }
       if (a.dead[i] != b.dead[i]) {
         const auto &live = a.dead[i] ? state_b : state_a;
-        if (!live.empty()) {
+        // A value whose parts were all dropped in place holds nothing.
+        const auto spent =
+            env_.needs_drop(slot.type) && !owes(a.dead[i] ? b : a);
+        if (!live.empty() && !spent) {
           return fail(verify_error_kind::join_mismatch,
                       "s" + std::to_string(i) +
                           " ends on one path while still holding a value on "
@@ -1738,16 +1859,17 @@ private:
     }
     const auto under_a = dropped_under(dropped_a, path);
     const auto under_b = dropped_under(dropped_b, path);
+    const auto owes_a = first_owed(&node_a, type, slot, path, dropped_a);
+    const auto owes_b = first_owed(&node_b, type, slot, path, dropped_b);
     if (under_a == under_b) {
       // Two sums that differ only in which variants they can still be are one
       // sum that can be either.
       if (auto merged = merge_nodes(type, node_a, node_b); merged.has_value()) {
+        merged->owes_nothing = !owes_a.has_value() && !owes_b.has_value();
         dropped.insert(under_a.begin(), under_a.end());
         return merged;
       }
     }
-    const auto owes_a = first_owed(&node_a, type, slot, path, dropped_a);
-    const auto owes_b = first_owed(&node_b, type, slot, path, dropped_b);
     if (!owes_a.has_value() && !owes_b.has_value()) {
       return init_node{}; // Neither path owes anything.
     }
@@ -1811,6 +1933,7 @@ private:
   auto resume(maybe_flow where) -> void {
     reachable_ = where.has_value();
     if (where.has_value()) {
+      ruled_out_ = false;
       restore(std::move(*where));
     }
   }
@@ -1898,7 +2021,8 @@ private:
                 return step.kind == projection_kind::member ||
                        step.kind == projection_kind::payload;
               }) &&
-          env_.needs_drop(test.source.type) && !dead_[test.source.base]) {
+          env_.needs_drop(fn_.slots[test.source.base].type) &&
+          !dead_[test.source.base]) {
         auto &reg = regions_.back();
         reg.tested_place = test.source;
         reg.tested_variant = test.variant;
@@ -1923,9 +2047,6 @@ private:
     }
     auto *node = &state_[where.base];
     for (size_t i = 0; i < where.steps.size(); ++i) {
-      if (node->variants.has_value() && node->variants->empty()) {
-        return {}; // No variant is possible here, so no code runs.
-      }
       if (node->whole) {
         if (auto ok = explode(*node, at->types[i], where.steps[i]);
             !ok.has_value()) {
@@ -1939,6 +2060,11 @@ private:
       node = &child->second;
     }
     if (!node->whole) {
+      if (node->variants.has_value() &&
+          (is_it ? !node->variants->contains(variant)
+                 : *node->variants == std::set<std::string>{variant})) {
+        rule_out();
+      }
       return {};
     }
     const auto layout = layout_of(at->types.back());
@@ -1959,6 +2085,10 @@ private:
     } else {
       possible.erase(variant);
     }
+    if (possible.empty()) {
+      rule_out();
+      return {};
+    }
     node->variants = std::move(possible);
     return {};
   }
@@ -1974,6 +2104,7 @@ private:
     }
     reg.has_else = true;
     reg.then_end = current();
+    reg.then_ruled_out = ruled_out_;
     resume(reg.entry);
     if (reg.known_side == std::optional<bool>{true}) {
       reachable_ = false;
@@ -2009,7 +2140,11 @@ private:
     if (!joined.has_value()) {
       return std::unexpected(joined.error());
     }
+    const auto ruled_out = ruled_out_ || reg.then_ruled_out;
     resume(*joined);
+    if (!reachable_ && ruled_out) {
+      rule_out(); // The side that can run has left.
+    }
     return {};
   }
 
@@ -2291,7 +2426,10 @@ private:
                     "a shallow copy reads through a reference into an "
                     "outgoing argument");
       }
-    } else if (!env_.is_copy(op.source.type)) {
+    } else if (!env_.is_copy(op.source.type) &&
+               env_.needs_drop(op.source.type)) {
+      // A name bound ahead of a guard is a copy of a part that needs no drop,
+      // whether or not the language lets the program copy it.
       return fail(verify_error_kind::not_copy,
                   name_of(op.source.type) +
                       " is moved, not copied; use a move or an explicit clone");
@@ -2463,6 +2601,11 @@ private:
         break;
       }
       node = &child->second;
+    }
+    // A value that has nothing left to drop may be replaced.
+    if (node != nullptr && node->whole && env_.needs_drop(op.dest.type) &&
+        !owed_drop(op.dest, at->tracked).has_value()) {
+      *node = init_node{};
     }
     if (node != nullptr && node->whole) {
       return fail(verify_error_kind::already_initialized,
@@ -3384,8 +3527,13 @@ private:
                     "s" + std::to_string(slot.id) +
                         " may still owe its drop at return");
       }
+      // A later argument can return before the call: what the earlier ones
+      // hold is dropped first, and bytes that owe no drop are just left.
       if (slot.cls == storage_class::outgoing_argument &&
-          !state_[slot.id].empty()) {
+          env_.needs_drop(slot.type) &&
+          first_owed(&state_[slot.id], slot.type, slot.id, "",
+                     dropped_[slot.id])
+              .has_value()) {
         return fail(verify_error_kind::bad_lifetime_end,
                     "outgoing slot s" + std::to_string(slot.id) +
                         " still holds an argument no call consumed");
@@ -3428,6 +3576,10 @@ private:
   size_t op_index_ = static_cast<size_t>(-1);
   source_span span_;
   bool reachable_ = true;
+  /// The path being read is one the variant tests before it rule out.
+  bool ruled_out_ = false;
+  /// Regions opened on that path and not closed yet.
+  int skipped_regions_ = 0;
   std::vector<region> regions_;
 };
 

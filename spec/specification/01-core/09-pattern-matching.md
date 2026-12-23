@@ -165,6 +165,14 @@ def first_even(xs: list[int32]) -> int32:
 
 When the whole point is to unwrap one `option` or `result` and give a fallback, [`or else`](11-error-handling.md#or-else) is shorter. `let ... else:` stays the form for other patterns, and for failure handling that takes several statements.
 
+## Implementation status
+
+The checker accepts every pattern above. These are not built yet, and the checker reports each at the pattern as not supported yet (todo 124, 125, 129, 132, 148 and 178 to 181):
+
+- a `|` pattern outside `match` and `if let`;
+- an array pattern on a list or a slice, on an array whose length is a value parameter, or on elements that need a drop;
+- a pattern that can fail after it has reached into a value that needs a drop, a `|` that binds a name in such a value, and a guard on an arm that takes a part of one.
+
 ## See also
 
 - [Type Declarations](10-type-declarations.md) — sum types and structs, `match`'s primary subjects.

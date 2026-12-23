@@ -9,6 +9,13 @@
 
 namespace cinder::hir {
 
+auto internal_compiler_error(std::string_view what, std::string_view why)
+    -> std::string {
+  return std::format("internal compiler error: could not {}: {}; this is a bug "
+                     "in the compiler, not in your program",
+                     what, why);
+}
+
 auto prepare_storage_program(std::span<const hir::hir_module *const> modules,
                              const core::program_facts &facts)
     -> std::expected<std::unique_ptr<storage_program>, std::string> {
@@ -23,10 +30,9 @@ auto prepare_storage_program(std::span<const hir::hir_module *const> modules,
     const auto &lowering = program->lowerings.back();
     if (!lowering.refused.empty()) {
       const auto &first = lowering.refused.front();
-      return std::unexpected(std::format(
-          "`{}.{}` cannot be compiled yet: {} (a gap in the compiler, not a "
-          "mistake in your program)",
-          module->module_name, first.name, first.error.message));
+      return std::unexpected(internal_compiler_error(
+          std::format("lower `{}.{}`", module->module_name, first.name),
+          first.error.message));
     }
   }
   for (const auto &lowering : program->lowerings) {
@@ -55,9 +61,9 @@ auto prepare_storage_program(std::span<const hir::hir_module *const> modules,
           }
         }
       }
-      return std::unexpected(std::format(
-          "internal error: the storage form of `{}.{}` did not verify: {}",
-          module->name, checked_module.error().function,
+      return std::unexpected(internal_compiler_error(
+          std::format("verify the storage form of `{}.{}`", module->name,
+                      checked_module.error().function),
           checked_module.error().message));
     }
   }

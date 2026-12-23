@@ -68,8 +68,12 @@ auto body_builder::static_if_taken(const ast::static_decl &decl)
   }
   const auto taken = src_.settled(src_.static_if_taken_branch, &decl);
   if (!taken.has_value()) {
-    return fail("missing record: static_if_taken_branch",
-                "an unresolved `static if`", decl.span);
+    return std::unexpected(
+        failure{.construct = "missing record: static_if_taken_branch",
+                .detail = "this condition is not known at compile time",
+                .span = decl.if_condition != nullptr ? decl.if_condition->span
+                                                     : decl.span,
+                .unsettled = unsettled_part::branch});
   }
   return (*taken);
 }
@@ -295,8 +299,8 @@ auto body_builder::static_decl_into(const ast::static_decl &decl,
         continue;
       }
       if (is_pattern_let(*inner)) {
-        return fail("let_stmt", "a destructuring `let` inside `static if`",
-                    inner->span);
+        return fail_unbuilt(unbuilt::destructuring_in_spliced_code,
+                            inner->span);
       }
       CORE_CHECK(stmt_into(*inner, out));
     }

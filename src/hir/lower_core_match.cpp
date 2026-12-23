@@ -945,6 +945,9 @@ auto core_lowerer::while_let_into(const core::match_expr &source,
   body.push_back(hir::make<hir_expr_stmt>(
       span, hir::make<hir_match>(span, k_unknown_type, std::move(*value),
                                  symbol, std::move(arms))));
+  for (std::size_t i = 1; i < body.size(); ++i) {
+    body[i]->continues_statement = true;
+  }
   out.push_back(hir::make<hir_while>(
       span,
       hir::make<hir_literal>(span, facts_.types().bool_type(),

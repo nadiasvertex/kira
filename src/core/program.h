@@ -7,6 +7,7 @@
 
 #include "src/core/nodes.h"
 #include "src/core/unbuilt.h"
+#include "src/parser/diagnostic.h"
 #include "src/parser/source_location.h"
 
 /// The typed core of a whole program, as the checker emits it.
@@ -19,6 +20,10 @@ enum class unsettled_part : std::uint8_t {
   type,
   /// What a function without a declared return type returns.
   result,
+  /// Which branch a `static if` takes.
+  branch,
+  /// A value compile-time code reads and only the running program has.
+  run_time_value,
 };
 
 /// A function the emitter could not build.
@@ -76,6 +81,10 @@ struct emitted_program {
   /// Why a `static def` could not be built. Not reported: one the emitter
   /// cannot build never ran at compile time either.
   std::vector<emission_gap> compile_time_gaps;
+  /// Compile-time code the VM could not prepare, when nothing the checker
+  /// reported explains it. The ownership check reports these unless it finds
+  /// the mistake that does.
+  std::vector<diagnostic> held_errors;
   /// The functions the ownership check met only by their signature: each
   /// was called but not built, so its calls use the summary its signature
   /// allows (`check_ownership`), by declared name, sorted.

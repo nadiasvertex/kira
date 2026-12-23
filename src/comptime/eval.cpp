@@ -117,6 +117,20 @@ auto evaluator::use_vm_outcome(vm_call_outcome outcome, std::string_view what,
   case vm_call_outcome::kind::not_run:
     break;
   }
+  if (outcome.already_reported) {
+    return value::make_error();
+  }
+  if (outcome.held) {
+    if (!diagnostics_suppressed_) {
+      held_errors_.push_back(
+          diagnostic(diagnostic_level::error,
+                     std::format("{} cannot run at compile time: {}", what,
+                                 outcome.message),
+                     file_id_)
+              .with_label(span, "evaluated at compile time here"));
+    }
+    return value::make_error();
+  }
   return report(span, outcome.message.empty()
                           ? std::format("{} cannot run at compile time", what)
                           : std::format("{} cannot run at compile time: {}",

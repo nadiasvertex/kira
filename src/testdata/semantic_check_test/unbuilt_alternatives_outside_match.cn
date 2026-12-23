@@ -1,0 +1,21 @@
+module unbuilt_alternatives_outside_match
+
+# A pattern with `|` that matches every value is valid anywhere a pattern is
+# (chapter 14), and is built only in a `match`.
+
+type dir =
+    | @left(int32)
+    | @right(int32)
+
+def in_param(@left(n) | @right(n): dir) -> int32:
+    return n
+
+def in_loop(xs: list[(int32, dir)]) -> int32:
+    var total = 0
+    for i, @left(n) | @right(n) in xs:
+        total += i + n
+    return total
+
+def in_match(d: dir) -> int32:
+    return match d:
+        @left(n) | @right(n) => n

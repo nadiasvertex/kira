@@ -369,9 +369,13 @@ auto checker::require_operand_trait(const ast::binary_expr &binary,
     return k_error_type;
   }
   if ((trait_name == "eq" || trait_name == "ord") &&
-      (entry.kind == type_kind::fn_kind ||
+      (entry.kind == type_kind::fn_kind || entry.kind == type_kind::ptr_kind ||
        entry.kind == type_kind::builtin_generic_kind)) {
     report_incomparable(binary, op_name, target);
+    return k_error_type;
+  }
+  if (entry.kind == type_kind::ptr_kind) {
+    report_non_numeric_arithmetic(binary, op_name, target);
     return k_error_type;
   }
   return k_unknown_type;
@@ -388,13 +392,17 @@ auto checker::report_incomparable(const ast::binary_expr &binary,
       binary.span,
       std::format("operator `{}` is not defined for `{}`", op_name,
                   session_.types_.display(operand)),
-      entry.kind == type_kind::fn_kind ? "functions cannot be compared"
+      entry.kind == type_kind::fn_kind    ? "functions cannot be compared"
+      : entry.kind == type_kind::ptr_kind ? "raw pointers cannot be compared"
       : session_.types_.is_unit(operand)
           ? "`unit` has only one value"
           : std::format("a `{}` cannot be compared", entry.name),
       entry.kind == type_kind::fn_kind
           ? "Compare what the functions return, or compare a value that says "
             "which function was chosen."
+      : entry.kind == type_kind::ptr_kind
+          ? "Compare the values they point at, or the positions they were "
+            "made from."
       : is_slice ? "Compare the elements one at a time in a loop."
                  : "Compare the values it gives or holds instead.");
 }
@@ -1449,6 +1457,9 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
                                            ? expected
                                            : k_unknown_type)
           : k_unknown_type;
+  if (operand == k_error_type) {
+    return k_error_type; // Its own report is enough.
+  }
   // `not` is defined on `bool` alone, so it fixes an open operand to `bool`,
   // as passing it to a `bool` parameter would.
   const auto stripped = unary.op == ast::unary_op::logical_not
@@ -1794,6 +1805,15 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
           }
         }
       }
+    }
+    // `&mut r` with an `r` that holds a reference lends what `r` points at,
+    // unless a `&mut` to the reference itself is asked for.
+    const auto &wanted = session_.types_.entry(settle(expected));
+    if (wanted.kind == type_kind::ref_kind && wanted.is_mut &&
+        session_.types_.entry(settle(wanted.result)).kind ==
+            type_kind::ref_kind &&
+        session_.types_.entry(settle(operand)).kind == type_kind::ref_kind) {
+      return session_.types_.ref_to(settle(operand), true);
     }
     return session_.types_.ref_to(stripped, true);
   }

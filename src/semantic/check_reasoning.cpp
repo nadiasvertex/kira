@@ -310,6 +310,9 @@ auto checker::instantiate_user_type(const ast::type_decl &decl,
                                  decl.type_params.size()),
         decl.name, decl.type_params.size(), named.span, ctx);
   }
+  if (missing_type_arguments(named, decl.type_params.size(), ctx)) {
+    return k_error_type;
+  }
   const auto args = resolve_type_args(named.type_args, ctx, &decl.type_params);
 
   if (!ctx.quiet && !named.type_args.empty() &&
@@ -622,7 +625,8 @@ auto checker::resolve_named_type(const ast::named_type &named,
     if (const auto found = find_type_decl_by_path(named.path)) {
       return instantiate_user_type(*found->first, found->second, named, ctx);
     }
-    return k_unknown_type;
+    return names_trait_or_concept(named) ? unresolved_trait_name(named, ctx)
+                                         : k_unknown_type;
   }
 
   const auto &name = named.path.front();
@@ -645,6 +649,12 @@ auto checker::resolve_named_type(const ast::named_type &named,
 
   // `self` names the implementing type inside impls and traits.
   if (name == "self") {
+    if (function_.self_type_ == k_unknown_type && !ctx.quiet) {
+      error_with_help(named.span, "there is no `self` type here",
+                      "not inside an `impl`, an `extend` or a trait",
+                      "Write the type's name.");
+      return k_error_type;
+    }
     return function_.self_type_;
   }
 
@@ -687,7 +697,11 @@ auto checker::resolve_named_type(const ast::named_type &named,
             session_.types_.ctor_ref(name, "", nullptr, arity->first), name,
             arity->first, named.span, ctx);
       }
-      auto args = resolve_type_args(named.type_args, ctx);
+      if (missing_type_arguments(named, arity->first, ctx)) {
+        return k_error_type;
+      }
+      auto args = resolve_type_args(named.type_args, ctx, nullptr,
+                                    /*takes_types=*/true);
       if (!ctx.quiet && !named.type_args.empty() &&
           (named.type_args.size() < arity->first ||
            named.type_args.size() > arity->second)) {
@@ -715,7 +729,7 @@ auto checker::resolve_named_type(const ast::named_type &named,
                                    named, ctx);
     }
     if (members->traits.contains(name) || members->concepts.contains(name)) {
-      return k_unknown_type; // trait/concept used in a bound position
+      return unresolved_trait_name(named, ctx);
     }
   }
 
@@ -727,6 +741,10 @@ auto checker::resolve_named_type(const ast::named_type &named,
           it != source->types.end()) {
         return instantiate_user_type(*it->second.decl, source->module_name,
                                      named, ctx);
+      }
+      if (source->traits.contains(member) ||
+          source->concepts.contains(member)) {
+        return unresolved_trait_name(named, ctx);
       }
     }
     return k_unknown_type; // external or non-type import; trust it
@@ -741,7 +759,7 @@ auto checker::resolve_named_type(const ast::named_type &named,
     }
     if (source->traits.contains(std::string(name)) ||
         source->concepts.contains(std::string(name))) {
-      return k_unknown_type; // trait/concept used in a bound position
+      return unresolved_trait_name(named, ctx);
     }
   }
 
@@ -750,7 +768,7 @@ auto checker::resolve_named_type(const ast::named_type &named,
   if (find_prelude_trait(name).has_value() ||
       find_prelude_concept(name).has_value() || name == "send" ||
       name == "share" || name == "pool" || name == "copy") {
-    return k_unknown_type;
+    return unresolved_trait_name(named, ctx);
   }
 
   // A `type` the prelude re-exports — `ordering`, which used to be a
@@ -762,6 +780,11 @@ auto checker::resolve_named_type(const ast::named_type &named,
 
   if (ctx.quiet || file_.file_has_external_wildcard_) {
     return k_unknown_type;
+  }
+  if (name == "unique") {
+    report_unbuilt(core::unbuilt::trait_object, file_.file_id_, named.span);
+    mark_error();
+    return k_error_type;
   }
 
   emit_undefined_type(named, name);
@@ -796,7 +819,8 @@ auto checker::resolve_mut_type(const ast::mut_type &mt, const resolve_ctx &ctx)
       named->path.front() == "slice") {
     const auto mut_name = named->path.front() + "_mut";
     const auto arity = builtin_generic_arity(mut_name);
-    auto args = resolve_type_args(named->type_args, ctx);
+    auto args = resolve_type_args(named->type_args, ctx, nullptr,
+                                  /*takes_types=*/true);
     if (!ctx.quiet && arity.has_value() && !named->type_args.empty() &&
         (named->type_args.size() < arity->first ||
          named->type_args.size() > arity->second)) {

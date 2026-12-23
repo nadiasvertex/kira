@@ -256,6 +256,20 @@ void parser::synchronize_to_newline() {
   match(token_kind::newline);
 }
 
+auto parser::more_items(block_item &item) -> bool {
+  // Reading an item that starts with a token no item can start with leaves
+  // the parser where it was, with its error reported.
+  if (item.start == pos_ && !at_eof()) {
+    if (at(token_kind::indent)) {
+      skip_block();
+    } else if (!at(token_kind::dedent)) {
+      advance();
+    }
+  }
+  item.start = pos_;
+  return !at_any(token_kind::dedent, token_kind::eof);
+}
+
 void parser::skip_block() {
   // Skip a NEWLINE INDENT ... DEDENT sequence.
   skip_newlines();
@@ -337,7 +351,7 @@ auto parser::parse_block(std::string_view construct_name,
     -> std::vector<ast::ptr<T>> {
   std::vector<ast::ptr<T>> items;
 
-  while (!at_any(token_kind::dedent, token_kind::eof)) {
+  for (auto progress = block_item{}; more_items(progress);) {
     skip_newlines();
     if (at_any(token_kind::dedent, token_kind::eof)) {
       break;
@@ -389,7 +403,7 @@ auto parser::parse_body(std::string_view construct_name)
       advance(); // consume INDENT
       result.is_block = true;
 
-      while (!at_any(token_kind::dedent, token_kind::eof)) {
+      for (auto progress = block_item{}; more_items(progress);) {
         skip_newlines();
         if (at_any(token_kind::dedent, token_kind::eof)) {
           break;
@@ -1162,7 +1176,7 @@ auto parser::parse_sub_module_decl(ast::visibility vis)
     skip_newlines();
 
     if (match(token_kind::indent)) {
-      while (!at_any(token_kind::dedent, token_kind::eof)) {
+      for (auto progress = block_item{}; more_items(progress);) {
         skip_newlines();
         if (at_any(token_kind::dedent, token_kind::eof)) {
           break;
@@ -1211,7 +1225,7 @@ auto parser::parse_dep_decl() -> ast::ptr<ast::dep_decl> {
   skip_newlines();
 
   if (match(token_kind::indent)) {
-    while (!at_any(token_kind::dedent, token_kind::eof)) {
+    for (auto progress = block_item{}; more_items(progress);) {
       skip_newlines();
       if (at_any(token_kind::dedent, token_kind::eof)) {
         break;
@@ -1356,7 +1370,7 @@ auto parser::parse_type_decl(ast::visibility vis, ast::type_modifiers mods)
 
 void parser::parse_type_decl_block_clauses(ast::type_decl &decl) {
   // Look for deriving and invariant clauses.
-  while (!at_any(token_kind::dedent, token_kind::eof)) {
+  for (auto progress = block_item{}; more_items(progress);) {
     skip_newlines();
     if (at_any(token_kind::dedent, token_kind::eof)) {
       break;
@@ -1497,7 +1511,7 @@ auto parser::parse_indented_sum_def() -> ast::ptr<ast::node> {
   // The caller consumed the INDENT and checked that a `|` opens the block
   // (past any `#:` doc comment), so the first iteration always yields a
   // variant.
-  while (!at_any(token_kind::dedent, token_kind::eof)) {
+  for (auto progress = block_item{}; more_items(progress);) {
     // A `#:` line above a variant documents that variant. It sits before the
     // `|`, so it is collected here rather than inside `parse_sum_variant`.
     auto doc = collect_doc_comments();
@@ -2123,7 +2137,7 @@ auto parser::parse_trait_decl(ast::visibility vis)
   skip_newlines();
 
   if (match(token_kind::indent)) {
-    while (!at_any(token_kind::dedent, token_kind::eof)) {
+    for (auto progress = block_item{}; more_items(progress);) {
       skip_newlines();
       if (at_any(token_kind::dedent, token_kind::eof)) {
         break;
@@ -2197,7 +2211,7 @@ auto parser::parse_signature_decl(ast::visibility vis)
   skip_newlines();
 
   if (match(token_kind::indent)) {
-    while (!at_any(token_kind::dedent, token_kind::eof)) {
+    for (auto progress = block_item{}; more_items(progress);) {
       skip_newlines();
       if (at_any(token_kind::dedent, token_kind::eof)) {
         break;
@@ -2320,7 +2334,7 @@ auto parser::parse_concept_decl(ast::visibility vis)
   skip_newlines();
 
   if (match(token_kind::indent)) {
-    while (!at_any(token_kind::dedent, token_kind::eof)) {
+    for (auto progress = block_item{}; more_items(progress);) {
       skip_newlines();
       if (at_any(token_kind::dedent, token_kind::eof)) {
         break;
@@ -2386,7 +2400,7 @@ auto parser::parse_impl_decl() -> ast::ptr<ast::impl_decl> {
   skip_newlines();
 
   if (match(token_kind::indent)) {
-    while (!at_any(token_kind::dedent, token_kind::eof)) {
+    for (auto progress = block_item{}; more_items(progress);) {
       skip_newlines();
       if (at_any(token_kind::dedent, token_kind::eof)) {
         break;
@@ -2462,7 +2476,7 @@ auto parser::parse_extend_decl() -> ast::ptr<ast::extend_decl> {
   skip_newlines();
 
   if (match(token_kind::indent)) {
-    while (!at_any(token_kind::dedent, token_kind::eof)) {
+    for (auto progress = block_item{}; more_items(progress);) {
       skip_newlines();
       if (at_any(token_kind::dedent, token_kind::eof)) {
         break;
@@ -2837,7 +2851,7 @@ auto parser::parse_static_decl(ast::visibility vis)
     skip_newlines();
 
     if (match(token_kind::indent)) {
-      while (!at_any(token_kind::dedent, token_kind::eof)) {
+      for (auto progress = block_item{}; more_items(progress);) {
         skip_newlines();
         if (at_any(token_kind::dedent, token_kind::eof)) {
           break;
@@ -2858,7 +2872,7 @@ auto parser::parse_static_decl(ast::visibility vis)
       skip_newlines();
 
       if (match(token_kind::indent)) {
-        while (!at_any(token_kind::dedent, token_kind::eof)) {
+        for (auto progress = block_item{}; more_items(progress);) {
           skip_newlines();
           if (at_any(token_kind::dedent, token_kind::eof)) {
             break;
@@ -2900,7 +2914,7 @@ auto parser::parse_static_decl(ast::visibility vis)
       expect(token_kind::colon);
       skip_newlines();
       if (match(token_kind::indent)) {
-        while (!at_any(token_kind::dedent, token_kind::eof)) {
+        for (auto progress = block_item{}; more_items(progress);) {
           skip_newlines();
           if (at_any(token_kind::dedent, token_kind::eof)) {
             break;
@@ -3083,7 +3097,7 @@ auto parser::parse_let_stmt() -> ast::ptr<ast::let_stmt> {
     skip_newlines();
 
     if (match(token_kind::indent)) {
-      while (!at_any(token_kind::dedent, token_kind::eof)) {
+      for (auto progress = block_item{}; more_items(progress);) {
         skip_newlines();
         if (at_any(token_kind::dedent, token_kind::eof)) {
           break;
@@ -3277,7 +3291,7 @@ auto parser::parse_match_stmt() -> ast::ptr<ast::match_stmt> {
   skip_newlines();
 
   if (match(token_kind::indent)) {
-    while (!at_any(token_kind::dedent, token_kind::eof)) {
+    for (auto progress = block_item{}; more_items(progress);) {
       skip_newlines();
       if (at_any(token_kind::dedent, token_kind::eof)) {
         break;
@@ -5096,7 +5110,7 @@ auto parser::parse_lambda_expr() -> ast::ptr<ast::expr> {
     advance(); // consume `:`
     skip_newlines();
     if (match(token_kind::indent)) {
-      while (!at_any(token_kind::dedent, token_kind::eof)) {
+      for (auto progress = block_item{}; more_items(progress);) {
         skip_newlines();
         if (at_any(token_kind::dedent, token_kind::eof)) {
           break;
@@ -5128,7 +5142,7 @@ auto parser::parse_match_expr() -> ast::ptr<ast::match_expr> {
   skip_newlines();
 
   if (match(token_kind::indent)) {
-    while (!at_any(token_kind::dedent, token_kind::eof)) {
+    for (auto progress = block_item{}; more_items(progress);) {
       skip_newlines();
       if (at_any(token_kind::dedent, token_kind::eof)) {
         break;
@@ -5176,7 +5190,7 @@ auto parser::parse_match_arm() -> ast::match_arm {
     advance(); // consume `:`
     skip_newlines();
     if (match(token_kind::indent)) {
-      while (!at_any(token_kind::dedent, token_kind::eof)) {
+      for (auto progress = block_item{}; more_items(progress);) {
         skip_newlines();
         if (at_any(token_kind::dedent, token_kind::eof)) {
           break;
@@ -5454,7 +5468,7 @@ auto parser::parse_async_expr() -> ast::ptr<ast::async_expr> {
   skip_newlines();
 
   if (match(token_kind::indent)) {
-    while (!at_any(token_kind::dedent, token_kind::eof)) {
+    for (auto progress = block_item{}; more_items(progress);) {
       skip_newlines();
       if (at_any(token_kind::dedent, token_kind::eof)) {
         break;
@@ -5499,7 +5513,7 @@ auto parser::parse_par_expr() -> ast::ptr<ast::par_expr> {
   skip_newlines();
 
   if (match(token_kind::indent)) {
-    while (!at_any(token_kind::dedent, token_kind::eof)) {
+    for (auto progress = block_item{}; more_items(progress);) {
       skip_newlines();
       if (at_any(token_kind::dedent, token_kind::eof)) {
         break;
@@ -5526,7 +5540,7 @@ auto parser::parse_race_expr() -> ast::ptr<ast::race_expr> {
   skip_newlines();
 
   if (match(token_kind::indent)) {
-    while (!at_any(token_kind::dedent, token_kind::eof)) {
+    for (auto progress = block_item{}; more_items(progress);) {
       skip_newlines();
       if (at_any(token_kind::dedent, token_kind::eof)) {
         break;
@@ -5594,7 +5608,7 @@ auto parser::parse_on_expr() -> ast::ptr<ast::on_expr> {
     if (at(token_kind::newline)) {
       skip_newlines();
       if (match(token_kind::indent)) {
-        while (!at_any(token_kind::dedent, token_kind::eof)) {
+        for (auto progress = block_item{}; more_items(progress);) {
           skip_newlines();
           if (at_any(token_kind::dedent, token_kind::eof)) {
             break;
@@ -5645,7 +5659,7 @@ auto parser::parse_block_expr() -> ast::ptr<ast::block_expr> {
   skip_newlines();
 
   if (match(token_kind::indent)) {
-    while (!at_any(token_kind::dedent, token_kind::eof)) {
+    for (auto progress = block_item{}; more_items(progress);) {
       skip_newlines();
       if (at_any(token_kind::dedent, token_kind::eof)) {
         break;
@@ -5934,7 +5948,7 @@ auto parser::parse_where_expr(ast::ptr<ast::expr> inner)
       advance();
       match(token_kind::indent);
 
-      while (!at_any(token_kind::dedent, token_kind::eof)) {
+      for (auto progress = block_item{}; more_items(progress);) {
         skip_newlines();
         if (at_any(token_kind::dedent, token_kind::eof)) {
           break;
@@ -6002,7 +6016,7 @@ auto parser::parse_where_expr(ast::ptr<ast::expr> inner)
   }
 
   // Parse one or more `name = expr NEWLINE` bindings.
-  while (!at_any(token_kind::dedent, token_kind::eof)) {
+  for (auto progress = block_item{}; more_items(progress);) {
     skip_newlines();
     if (at_any(token_kind::dedent, token_kind::eof)) {
       break;

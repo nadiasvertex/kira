@@ -344,8 +344,12 @@ private:
     std::size_t boundary = 0;
     /// How many frames enclose it that have not closed yet.
     std::size_t depth = 0;
+    /// Its place in evaluation order: a temporary made later does not exist
+    /// yet when it jumps.
+    std::size_t order = 0;
     ptr_vec<hir_node> drops;
   };
+  std::size_t next_order_ = 0;
   std::vector<exit_point> exits_;
   /// The frame count at each enclosing loop's body, innermost last.
   std::vector<std::size_t> loop_bases_;
@@ -361,16 +365,20 @@ private:
   }
 
   /// Notes `symbol`, a local holding the value of `value` (a temporary), to
-  /// be dropped when the frame the ownership checker ends it with closes.
+  /// be dropped when the frame the ownership checker ends it with closes. One
+  /// with a name of its own (no `creation`) ends with its statement.
   auto note_temporary(symbol_id symbol, type_id type, hir_block *creation,
                       const hir_expr &value) -> void {
     if (!needs_drop(type) || frames_.empty()) {
       return;
     }
-    frames_[end_frame(value)].temps.push_back(temporary{.symbol = symbol,
-                                                        .type = type,
-                                                        .moved_paths = {},
-                                                        .creation = creation});
+    const auto frame_index =
+        creation == nullptr ? frames_.size() - 1 : end_frame(value);
+    frames_[frame_index].temps.push_back(temporary{.symbol = symbol,
+                                                   .type = type,
+                                                   .moved_paths = {},
+                                                   .creation = creation,
+                                                   .order = next_order_++});
   }
 
   /// The frame a temporary holding `value` is dropped with: the one the
@@ -403,11 +411,25 @@ private:
     return nullptr;
   }
 
+  /// The temporary `expr` names, one a task holds under a name
+  /// (`hir_let::holds_temporary`).
+  auto named_temporary(const hir_expr &expr) -> temporary * {
+    if (expr.kind != hir_node_kind::hir_local_ref) {
+      return nullptr;
+    }
+    auto *temp =
+        find_temporary(dynamic_cast<const hir_local_ref &>(expr).symbol);
+    return temp != nullptr && temp->creation == nullptr ? temp : nullptr;
+  }
+
   /// The temporary a place made of fields and tuple elements of
   /// `*{let t = ...; &t}` is part of, with the names (an element's is its
   /// position) down to `expr`.
   auto temporary_root(const hir_expr &expr, std::vector<std::string> &path)
       -> temporary * {
+    if (expr.kind == hir_node_kind::hir_local_ref) {
+      return named_temporary(expr);
+    }
     if (expr.kind == hir_node_kind::hir_field) {
       const auto &field = dynamic_cast<const hir_field &>(expr);
       auto *temp = field.object != nullptr ? temporary_root(*field.object, path)
@@ -472,9 +494,17 @@ private:
   }
 
   /// Appends the drops of `temps` to `out`, last made first: under its live
-  /// flag, which it clears, for a temporary that has one.
-  auto drop_all(std::vector<temporary> &temps, ptr_vec<hir_node> &out) -> void {
-    for (auto &temp : std::views::reverse(temps)) {
+  /// flag, which it clears, for a temporary that has one. `before` is where a
+  /// jump leaves, for the state each is in there; the default is the end.
+  auto drop_all(std::vector<temporary> &temps, ptr_vec<hir_node> &out,
+                std::size_t before = temporary::k_never) -> void {
+    for (auto temp : std::views::reverse(temps)) {
+      if (temp.order >= before || temp.moved_at < before) {
+        continue;
+      }
+      if (temp.parts_moved_at >= before) {
+        temp.moved_paths.clear();
+      }
       auto drops = drop_one(temp);
       if (temp.live == k_invalid_symbol_id) {
         for (auto &drop : drops) {
@@ -550,7 +580,7 @@ private:
       }
       for (auto &e : exits_) {
         if (leaves(e)) {
-          drop_all(out.temps, e.drops);
+          drop_all(out.temps, e.drops, e.order);
         }
       }
     }
@@ -610,7 +640,30 @@ private:
                                 .ret = ret,
                                 .boundary = boundary,
                                 .depth = frames_.size(),
+                                .order = next_order_++,
                                 .drops = {}});
+  }
+
+  /// Puts a task's result back in its `yield` where nothing is dropped
+  /// between reading the result into a name and handing it over.
+  static auto hand_over_directly(ptr_vec<hir_node> &stmts) -> void {
+    for (auto i = std::size_t{0}; i + 1 < stmts.size(); ++i) {
+      if (stmts[i]->kind != hir_node_kind::hir_let ||
+          stmts[i + 1]->kind != hir_node_kind::hir_yield) {
+        continue;
+      }
+      auto &held = dynamic_cast<hir_let &>(*stmts[i]);
+      auto &yielded = dynamic_cast<hir_yield &>(*stmts[i + 1]);
+      if (!held.name.starts_with("<return value") ||
+          held.initializer == nullptr || yielded.value == nullptr ||
+          yielded.value->kind != hir_node_kind::hir_local_ref ||
+          dynamic_cast<const hir_local_ref &>(*yielded.value).symbol !=
+              held.symbol) {
+        continue;
+      }
+      yielded.value = std::move(held.initializer);
+      stmts.erase(stmts.begin() + static_cast<std::ptrdiff_t>(i));
+    }
   }
 
   /// Removes the placeholders no temporary needed.
@@ -629,6 +682,7 @@ private:
             const auto &block = dynamic_cast<const hir_block &>(*expr);
             return block.exit != jump_exit::none && block.stmts.empty();
           });
+      hand_over_directly(dynamic_cast<hir_block &>(node).stmts);
     }
     for_each_child(node,
                    [](auto &child) -> void { remove_empty_exits(*child); });
@@ -711,6 +765,13 @@ private:
             continue;
           }
           visit(*stmt);
+          if (expr != nullptr && named_temporary(*expr) != nullptr) {
+            // Discarded: nothing is left to do but its drop.
+            leave_in_temporary(*expr);
+            expr = ptr<hir_expr>(hir::make<hir_block>(
+                expr->span, semantic::k_unknown_type, ptr_vec<hir_node>{}));
+            continue;
+          }
           if (expr != nullptr && has_value && !is_place(*expr) &&
               needs_drop(expr->type)) {
             const auto symbol = mint_();
@@ -887,9 +948,24 @@ private:
     auto path = std::vector<std::string>{};
     if (auto *temp = temporary_root(part, path); temp != nullptr) {
       temp->moved_paths.clear();
+      temp->moved_at = temporary::k_never;
+      temp->parts_moved_at = temporary::k_never;
       if (!types_.is_copy(part.type)) {
         temp->moved_paths.push_back(std::move(path));
+        temp->parts_moved_at = next_order_++;
       }
+    }
+  }
+
+  /// Notes that the callee owns `receiver`, which it was passed as `&value`.
+  auto note_consumed(const hir_expr &receiver) -> void {
+    if (receiver.kind != hir_node_kind::hir_unary) {
+      return;
+    }
+    const auto &operand = dynamic_cast<const hir_unary &>(receiver).operand;
+    if (auto *temp = operand != nullptr ? named_temporary(*operand) : nullptr;
+        temp != nullptr) {
+      temp->moved_at = next_order_++;
     }
   }
 
@@ -898,6 +974,8 @@ private:
     auto path = std::vector<std::string>{};
     if (auto *temp = temporary_root(part, path); temp != nullptr) {
       temp->moved_paths.clear();
+      temp->moved_at = temporary::k_never;
+      temp->parts_moved_at = temporary::k_never;
     }
   }
 
@@ -934,6 +1012,9 @@ private:
   }
 
   auto project(ptr<hir_expr> &object) -> void {
+    if (object != nullptr && named_temporary(*object) != nullptr) {
+      leave_in_temporary(*object); // Read where it is, not moved.
+    }
     if (object != nullptr && is_ref(object->type)) {
       object = deref(std::move(object));
     }
@@ -996,6 +1077,24 @@ private:
       return;
     }
     switch (node.kind) {
+    case hir_node_kind::hir_local_ref:
+      // A move, unless what it is part of reads it in place.
+      if (auto *temp = named_temporary(dynamic_cast<hir_expr &>(node));
+          temp != nullptr) {
+        temp->moved_at = next_order_++;
+      }
+      return;
+    case hir_node_kind::hir_let: {
+      auto &let = dynamic_cast<hir_let &>(node);
+      if (let.initializer != nullptr) {
+        visit(*let.initializer);
+        if (let.holds_temporary) {
+          note_temporary(let.symbol, let.initializer->type, nullptr,
+                         *let.initializer);
+        }
+      }
+      return;
+    }
     case hir_node_kind::hir_block: {
       auto &block = dynamic_cast<hir_block &>(node);
       if (block.exit != jump_exit::none) {
@@ -1234,6 +1333,7 @@ private:
                                     .discard = true});
             coerce(call.args[i], params[i]);
             frames_.pop_back();
+            note_consumed(*call.args[i]);
             continue;
           }
           coerce(call.args[i], params[i]);

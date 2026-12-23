@@ -72,6 +72,20 @@ const auto k_constructs = std::vector<construct>{
      "total",
      7,
      true},
+    {"for_loop_left_early",
+     {"list[{N}]", "[3, 4, 9]"},
+     "var total = 0\nfor e in p:\n    if total == 0:\n"
+     "        total = 1\n        continue\n"
+     "    total = total + e{as}\n    break",
+     "total",
+     5},
+    {"for_iterator_reference",
+     {"list[{N}]", "[3, 4, 1]"},
+     "var ends = p.iter()\nvar total = 0\nfor e in &mut ends:\n"
+     "    total = (*e){as}\n    if total == 4:\n        break\n"
+     "for e in &mut ends:\n    total = total + (*e){as}",
+     "total",
+     5},
     {"for_range",
      {"int32", "3"},
      "var total = 0\nfor i in 0..p:\n    total = total + i",
@@ -88,6 +102,23 @@ const auto k_constructs = std::vector<construct>{
      "let m = match p:\n    @some(n) => n{as}\n    @none => 9",
      "m",
      3},
+    {"let_else_panic",
+     {"option[{N}]", "@some(3)"},
+     "let @some(n) = p else:\n    panic(\"none\")",
+     "n{as}",
+     3},
+    {"let_else_branches",
+     {"option[{N}]", "@some(3)"},
+     "let @some(n) = p else:\n    match 1:\n        1 => return 9\n"
+     "        _ => panic(\"none\")",
+     "n{as}",
+     3},
+    {"lambda_with_returns",
+     {"({N}, {N})", "(3, 4)"},
+     "let g = (k: int32) =>:\n    if k == 1:\n        return k\n"
+     "    return p.1{as}",
+     "g(2)",
+     4},
     {"match_tuple",
      {"({N}, {N})", "(3, 4)"},
      "let m = match p:\n    (3, n) => n{as}\n    _ => 9",
@@ -209,6 +240,115 @@ auto make_cell(std::string_view plane, std::string_view column,
           .result = row.result};
 }
 
+/// A value that needs a drop, made as the first part of an expression.
+struct owned_part {
+  std::string_view name;
+  std::string_view text; ///< A `list[int32]` whose element is 1.
+};
+
+const auto k_owned_parts = std::vector<owned_part>{
+    {"call", "ones()"},
+    {"literal", "[1]"},
+    {"local", "xs"},
+    {"awaited", "(await ones_later())"},
+};
+
+/// A later part of the same expression that may leave the function or wait,
+/// and what the function gives when it leaves.
+struct leaving_part {
+  std::string_view name;
+  std::string_view text; ///< An `int32`, 5 when `o` is `@some(5)`.
+  int without;           ///< The result, plus 1, when `o` is `@none`.
+};
+
+const auto k_leaving_parts = std::vector<leaving_part>{
+    {"try", "o?", 1},
+    {"return", "(o or else return @some(3))", 4},
+    {"await", "(await five_later(o))", 7},
+    {"await_try", "(await later(o))?", 1},
+};
+
+/// An expression made of an owned part `{first}` and then `{second}`, which
+/// gives 6.
+struct pairing {
+  std::string_view name;
+  std::string_view expression;
+};
+
+const auto k_pairings = std::vector<pairing>{
+    {"arguments", "head_and({first}, {second})"},
+    {"tuple", "({first}, {second}).1 + 1"},
+    {"struct", "bag { v: {first}, n: {second} }.n + 1"},
+    {"list", "[{first}, [{second}]][1][0] + 1"},
+    {"operands", "{first}[0] + {second}"},
+    {"borrowed", "head(&{first}) + {second}"},
+    {"nested_call", "same(head_and({first}, same({second})))"},
+};
+
+constexpr auto k_ordered_program = std::string_view{R"(
+def ones() -> list[int32]:
+    return [1]
+async def ones_later() -> list[int32]:
+    return [1]
+async def later(o: option[int32]) -> option[int32]:
+    return o
+async def five_later(o: option[int32]) -> int32:
+    return 5
+def head(xs: &list[int32]) -> int32:
+    return xs[0]
+def head_and(xs: list[int32], n: int32) -> int32:
+    return xs[0] + n
+{async}def run(o: option[int32]) -> option[int32]:
+    let xs = [1]
+    {body}
+pub {async}def answer() -> int32:
+    let given = {await}run(@some(5))
+    let missing = {await}run(@none)
+    var total = 0
+    if let @some(n) = given:
+        total = n * 10
+    if let @some(n) = missing:
+        total = total + n + 1
+    else:
+        total = total + 1
+    return total
+)"};
+
+/// Every owned part followed by every leaving part, in every pairing, as a
+/// `let` and as the returned value, in a function and in a task.
+auto ordered_cells() -> std::vector<cell> {
+  auto cells = std::vector<cell>{};
+  for (const auto &pair : k_pairings) {
+    for (const auto &first : k_owned_parts) {
+      for (const auto &second : k_leaving_parts) {
+        const auto value = fill(
+            pair.expression, {{"first", first.text}, {"second", second.text}});
+        for (const auto in_task : {false, true}) {
+          if (!in_task && value.contains("await")) {
+            continue;
+          }
+          for (const auto returned : {false, true}) {
+            const auto body =
+                returned ? std::format("return @some({})", value)
+                         : std::format("let r = {}\nreturn @some(r)", value);
+            cells.push_back(
+                {.name =
+                     std::format("ordered/{}/{}_{}/{}{}", pair.name, first.name,
+                                 second.name, in_task ? "task" : "function",
+                                 returned ? "_return" : "_let"),
+                 .program = program_of(fill(
+                     k_ordered_program, {{"body", body},
+                                         {"async", in_task ? "async " : ""},
+                                         {"await", in_task ? "await " : ""}})),
+                 .result = 60 + second.without});
+          }
+        }
+      }
+    }
+  }
+  return cells;
+}
+
 } // namespace
 
 // A cell varies two of the three axes and keeps the third at its plainest
@@ -252,6 +392,9 @@ auto construct_cells() -> std::vector<cell> {
         cells.push_back(std::move(made));
       }
     }
+  }
+  for (auto &made : ordered_cells()) {
+    cells.push_back(std::move(made));
   }
   return cells;
 }

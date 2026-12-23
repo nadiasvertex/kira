@@ -691,7 +691,8 @@ auto checker::needs_explicit_deref(type_id id) -> bool {
 /// and what they *do* share is this one question.
 auto checker::report_deref_if_missing(const ast::expr *value, type_id expected,
                                       type_id found) -> bool {
-  if (value == nullptr || !needs_explicit_deref(found)) {
+  if (value == nullptr || !needs_explicit_deref(found) ||
+      session_.types_.entry(settle(expected)).kind == type_kind::ref_kind) {
     return false;
   }
   // Only when the `*` is the whole story. A `&int32` where a `str` was

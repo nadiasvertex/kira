@@ -1,0 +1,12 @@
+module codegen_stress.generic_lambda_task_block
+
+# expect: 14
+
+# A generic lambda used at two types makes a task block of its own for each.
+
+async def main() -> int32:
+    let f = y => async:
+        y + y
+    let a = await f(3)
+    let b = await f(4 as int64)
+    return a + (b as int32)

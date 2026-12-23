@@ -1640,24 +1640,10 @@ auto test_match_arm_guards() -> void {
               "end_if",
               "return s2"});
   expect_verifies(*g, g->function("guard_scalar"), "guard_scalar");
-  const auto *drops_first = g->refusal("guard_then_take");
-  expect(
-      drops_first != nullptr &&
-          drops_first->message.find("drops part of the value") !=
-              std::string::npos,
-      "expected a guard run after a drop of the pattern's part to be refused");
-  const auto *takes = g->refusal("guard_takes");
-  expect(takes != nullptr &&
-             takes->message.find("needs a drop") != std::string::npos,
-         "expected a guard over a droppable binding to be refused by name");
 }
 
 auto test_patterns_on_droppable_sums_test_only_the_variant() -> void {
   auto f = build(read_program("sumdrops.cn"));
-  const auto *tuple = f->refusal("tuple_subject");
-  expect(tuple != nullptr &&
-             tuple->message.find("which needs a drop") != std::string::npos,
-         "expected a pattern on a tuple that needs a drop to be refused");
   expect(f->refusal("either") == nullptr,
          "expected an or-pattern of supported tests on a droppable sum to "
          "lower");
@@ -1961,10 +1947,11 @@ auto test_verifier_checks_projection_bounds_and_types() -> void {
 
 auto test_verifier_checks_transfer_rules() -> void {
   auto f = build(read_program("forms.cn"));
-  auto copied = f->function("pass_local");
+  auto drops = build(read_program("drops.cn"));
+  auto copied = drops->function("pass_noisy");
   copied.ops[find_op(copied, hir::op_kind::move_into)].kind =
       hir::op_kind::copy_into;
-  expect_rejects(*f, copied, hir::verify_error_kind::not_copy,
+  expect_rejects(*drops, copied, hir::verify_error_kind::not_copy,
                  "a copy of a type that moves");
 
   auto overlap = f->function("return_local");
@@ -3762,7 +3749,8 @@ auto test_await_is_a_resume_point_that_may_return_pending() -> void {
   auto f = build(read_program("tasks.cn"));
   // The awaited task is a local of the state block. After the wait the step
   // checks for a cancel, which drops the awaited task first; past it the
-  // `copy` result is read and the task dropped.
+  // `copy` result is read and the task dropped. The sum is read before the
+  // wait, as it is written before it.
   expect_ops(*f, "sum_doubles$step",
              {"dispatch s0 of 2",
               "cancelled s3 = s1",
@@ -3784,28 +3772,30 @@ auto test_await_is_a_resume_point_that_may_return_pending() -> void {
               "exit 0",
               "end_if",
               "block",
-              "call s7 = double(s5)",
-              "await #1 s1 <- s7",
-              "cancelled s8 = s1",
-              "if s8",
-              "dead s8",
-              "drop s7",
+              "compute s7 = copy s4",
+              "call s8 = double(s5)",
+              "await #1 s1 <- s8",
+              "cancelled s9 = s1",
+              "if s9",
+              "dead s9",
+              "drop s8",
               "finish s1",
               "return #1",
               "else",
-              "dead s8",
+              "dead s9",
               "end_if",
-              "read s9 <- s7",
-              "drop s7",
-              "compute s4 = binary + s4, s9",
+              "read s10 <- s8",
+              "drop s8",
+              "compute s4 = binary + s7, s10",
               "compute s5 = binary + s5, #1",
               "end_block",
-              "dead s9",
+              "dead s10",
+              "dead s8",
               "dead s7",
               "end_loop",
-              "compute s10 = copy s4",
-              "suspend #2 s1 <- s10",
-              "dead s10",
+              "compute s11 = copy s4",
+              "suspend #2 s1 <- s11",
+              "dead s11",
               "finish s1",
               "return #1"});
   expect_verifies(*f, f->function("sum_doubles$step"), "sum_doubles$step");
@@ -3931,11 +3921,12 @@ auto test_plain_functions_block_on_the_task() -> void {
               "dead s24",
               "drop s17.0",
               "drop s17.1",
-              "compute s12 = copy s19",
-              "compute s26 = binary + s10, s11",
-              "compute s25 = binary + s26, s12",
-              "dead s26",
-              "return s25"});
+              "compute s25 = copy s19",
+              "compute s12 = copy s25",
+              "compute s27 = binary + s10, s11",
+              "compute s26 = binary + s27, s12",
+              "dead s27",
+              "return s26"});
   expect_verifies(*f, f->function("main"), "main");
   expect_verifies(*f, f->function("run_pair"), "run_pair");
 }

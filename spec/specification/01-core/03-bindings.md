@@ -19,7 +19,7 @@ var remaining: int32 = 10
 
 Reassigning a `let` binding (`name = ...` after its declaration) is a compile error; only `var` may be the target of `assign_stmt`.
 
-A `let` binding also cannot be changed in place. Writing to one of its fields or elements (`xs[0] = 4`), borrowing it with `&mut`, and calling a `mut self` method on it (`xs.push(4)`) are compile errors, in the function itself and in a lambda that captures it. The bindings a destructuring `let` makes (`let (a, b) = pair`) follow the same rule. A `let` that holds a reference changes what it points at, not itself, so `let r = &mut xs` followed by `r.push(4)` is allowed, and so is destructuring through one (`let (a, b) = &mut pair`).
+A `let` binding also cannot be changed in place. Writing to one of its fields or elements (`xs[0] = 4`), borrowing it with `&mut`, and calling a `mut self` method on it (`xs.push(4)`) are compile errors, in the function itself and in a lambda that captures it. The bindings a destructuring `let` makes (`let (a, b) = pair`) follow the same rule. A `let` that holds a reference changes what it points at, not itself, so `let r = &mut xs` followed by `r.push(4)` is allowed, and so is destructuring through one (`let (a, b) = &mut pair`). A `var` that holds a reference can be given another one, `r = &mut ys`, and then points at `ys`; `*r = value` writes the value it points at. `&mut r` lends the reference itself only where a reference to a reference, such as `&mut &int32`, is expected.
 
 ```cinder
 let xs = [1, 2, 3]

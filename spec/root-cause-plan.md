@@ -32,6 +32,8 @@ The unified checker plan intended lowering to be total once the core verifies. T
 
 The fix classifies each site. An illegal program is reported by the checker. An unbuilt feature is reported by the checker from one list. An impossible case becomes an assertion. Items 43 to 46 and 48 also need a decision to build or forbid the feature. The work is medium sized, mostly mechanical and low risk. The class is closed when no error text comes from a stage after the checker.
 
+Done 2026-12-23. The emitter, HIR lowering, storage lowering, the verifier and the backends no longer report anything about the user's program; what they refuse is an internal compiler error. Illegal programs have checker diagnostics, and the features that are not built are in one list, `core::unbuilt`, reported at the construct as not supported yet. The `mistakes` grid covers both kinds in every form of function, and an internal compiler error fails any cell. Items 47, 49, 50, 51, 60, 62, 149 and 172 are fixed, as are 64, 78, 82, 86, 93, 96, 116, 128, 133 and 176, found to have simple causes on the way. Items 42 to 46, 48, 95 and 175 are reported by the checker and stay open, as does pattern lowering, whose cases are now all reported as not supported yet. Two size limits are still found after the checker (item 207). Random edits of the corpus programs were used to look for remaining internal errors.
+
 ## Pattern lowering
 
 Items 59, 124, 125, 129, 132, 133 and 148.

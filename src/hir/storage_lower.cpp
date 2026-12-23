@@ -473,16 +473,6 @@ private:
   //  Places read from expressions
   // ------------------------------------------------------------------
 
-  /// Whether `expr` projects a pattern subject: fields, elements, payloads
-  /// and dereferences down to a subject `match`, `while let` or `let ...
-  /// else` named in place. A subject reached through a reference counts even
-  /// when it names a whole local (`match &keep`), which `locals_` holds.
-  [[nodiscard]] auto rooted_at_subject(const hir_expr &expr) const -> bool {
-    const auto root = root_symbol(expr);
-    return root.has_value() && (subjects_.contains(*root) ||
-                                borrowed_subjects_.contains(*root));
-  }
-
   /// Whether `expr` is `&e` or `&mut e`.
   [[nodiscard]] static auto is_address_of(const hir_expr &expr) -> bool {
     return expr.kind == hir_node_kind::hir_unary &&
@@ -909,8 +899,7 @@ private:
 
   /// `xs[i]` at an index known only at run time: the index is checked against
   /// the length, and the element is the slot that many strides past the data
-  /// pointer. An element that needs a drop is refused, since a write through
-  /// this place would not drop the value it replaces.
+  /// pointer.
   [[nodiscard]] auto lower_checked_index(const hir_index &index)
       -> std::expected<std::optional<place>, storage_lower_error> {
     auto object = container_place(*index.object);
@@ -925,12 +914,6 @@ private:
       return std::optional<place>{};
     }
     auto &found = **view;
-    if (env_.needs_drop(found.element)) {
-      return refuse(index.span, "an element of `" +
-                                    types().display(object->type) +
-                                    "` at a run-time index, whose elements "
-                                    "need a drop");
-    }
     auto at = lower_operand(*index.index, false);
     if (!at.has_value()) {
       return std::unexpected(at.error());
@@ -1116,8 +1099,10 @@ private:
     case pass_class::handle:
     case pass_class::descriptor:
     case pass_class::aggregate:
-      op.kind =
-          env_.is_copy(dest.type) ? op_kind::copy_into : op_kind::move_into;
+      op.kind = env_.is_copy(dest.type) ||
+                        (keeps_subject_ && !env_.needs_drop(dest.type))
+                    ? op_kind::copy_into
+                    : op_kind::move_into;
       op.source = source;
       break;
     }
@@ -1323,8 +1308,8 @@ private:
       return lower_slice_from_raw_parts(as<hir_slice_from_raw_parts>(expr),
                                         dest);
     default:
-      return refuse(expr.span, describe(expr.kind) +
-                                   " is not part of storage lowering yet");
+      return refuse(expr.span,
+                    describe(expr.kind) + " is not part of storage lowering");
     }
   }
 
@@ -2966,6 +2951,9 @@ private:
     // A candidate only: `confirm_tail_calls` keeps it where it is safe.
     op.tail_call = call.is_tail_call;
     auto outgoing = std::vector<storage_id>{};
+    // A later argument can leave the function (`f(xs, o?)`), which drops the
+    // ones the callee has not taken yet.
+    const auto mark = partials_.size();
     for (size_t i = 0; i < call.args.size(); ++i) {
       const auto &arg =
           i == 0 && owned_receiver != nullptr ? *owned_receiver : *call.args[i];
@@ -3016,6 +3004,7 @@ private:
         // the callee, which drops it.
         if (env_.needs_drop(arg.type)) {
           lowered.slot = whole(temp);
+          note_built(lowered.slot);
         }
         consumed(temp);
       } else if (is_indirect(param.cls)) {
@@ -3026,6 +3015,7 @@ private:
         if (auto ok = lower_into(arg, lowered.slot); !ok.has_value()) {
           return ok;
         }
+        note_built(lowered.slot);
       } else {
         auto later_effects = false;
         for (size_t j = i + 1; j < call.args.size(); ++j) {
@@ -3040,9 +3030,13 @@ private:
           return std::unexpected(value.error());
         }
         lowered.value = std::move(*value);
+        if (later_effects && lowered.value.consume) {
+          note_built(lowered.value.where);
+        }
       }
       op.args.push_back(std::move(lowered));
     }
+    forget_built(mark);
     const auto crew_task = target.name == "rt_crew_task";
     op.callee = std::move(target);
     op.signature = std::move(*signature);
@@ -3153,8 +3147,8 @@ private:
       if (const auto *expr = dynamic_cast<const hir_expr *>(&node)) {
         return lower_discarded(*expr);
       }
-      return refuse(node.span, describe(node.kind) +
-                                   " is not part of storage lowering yet");
+      return refuse(node.span,
+                    describe(node.kind) + " is not part of storage lowering");
     }
   }
 
@@ -3206,9 +3200,7 @@ private:
         return flush_pending(let.span);
       }
     }
-    if (let.initializer != nullptr && let.how != hir_let::form::copy &&
-        (let.how == hir_let::form::alias ||
-         rooted_at_subject(*let.initializer))) {
+    if (let.initializer != nullptr && let.how == hir_let::form::alias) {
       // A pattern binding reached through a reference names part of what the
       // reference points at (ch. 3): it reads and, through a `&mut`, writes
       // that place, and never owns or drops it.
@@ -3909,7 +3901,7 @@ private:
           std::move(todo), success, failure);
     default:
       return refuse(span, "this kind of pattern is not part of storage "
-                          "lowering yet");
+                          "lowering");
     }
   }
 
@@ -4009,6 +4001,11 @@ private:
       return std::ranges::all_of(
           as<hir_struct_pattern>(pattern).fields,
           [&](const auto &field) { return always_matches(*field.pattern); });
+    case hir_node_kind::hir_or_pattern:
+      return std::ranges::any_of(as<hir_or_pattern>(pattern).alternatives,
+                                 [&](const auto &alternative) {
+                                   return always_matches(*alternative);
+                                 });
     default:
       return false;
     }
@@ -4040,6 +4037,9 @@ private:
                                             arm.pattern->span);
           !ok.has_value()) {
         return ok;
+      }
+      if (arm.guard == nullptr && always_matches(*arm.pattern)) {
+        break; // No later arm is built.
       }
     }
     auto subject = bind_subject(*node.subject, node.subject_symbol, node.span);
@@ -4231,12 +4231,14 @@ private:
     auto succeed = [&]() -> result {
       return in_region(arm.guard->span, [&]() -> result {
         if (bindings != nullptr) {
+          const auto outer = std::exchange(keeps_subject_, !last);
           for (size_t i = 0; i + 1 < bindings->stmts.size() && !terminated_;
                ++i) {
             if (auto ok = lower_stmt(*bindings->stmts[i]); !ok.has_value()) {
               return ok;
             }
           }
+          keeps_subject_ = outer;
         }
         if (last) {
           // Nothing follows the last arm: the checker has shown the earlier
@@ -4310,6 +4312,8 @@ private:
     frames_.push_back(loop_frame{.kind = loop_frame_kind::loop,
                                  .partials = partials_.size()});
     scopes_.emplace_back();
+    // A pattern that always matches never leaves the loop.
+    auto can_miss = false;
     auto head = in_region(loop.span, [&]() -> result {
       // A `for` over values that need a drop arrives here as a `while let`
       // over the iterator's `option`. Its variants are tested like a `let
@@ -4337,11 +4341,13 @@ private:
               auto leave = storage_op{.kind = op_kind::exit};
               leave.depth = 0;
               emit(std::move(leave), loop.span);
+              can_miss = true;
               return {};
             });
         terminated_ = false;
         return ok;
       }
+      can_miss = true;
       const auto flag =
           new_slot(storage_class::frame_local, types().bool_type(), "",
                    k_invalid_symbol_id, loop.span, false);
@@ -4366,7 +4372,7 @@ private:
     if (!head.has_value()) {
       return head;
     }
-    frames_.back().reached = true;
+    frames_.back().reached = frames_.back().reached || can_miss;
     return finish_loop(*loop.body, nullptr, loop.span);
   }
 
@@ -4835,6 +4841,10 @@ private:
   std::vector<place> partials_;
   /// Whether the path being lowered has left the function or the loop body.
   bool terminated_ = false;
+  /// The names an arm binds ahead of its guard are being lowered: a guard that
+  /// fails leaves the subject to the next arm, so a part that needs no drop is
+  /// copied out of it.
+  bool keeps_subject_ = false;
 
   /// An open region that an `exit` can leave: a loop, or the block that holds
   /// its body. `reached` records that some `exit` targets it.

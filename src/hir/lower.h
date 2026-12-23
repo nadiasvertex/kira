@@ -13,9 +13,6 @@ namespace cinder::hir {
 struct lowering_error {
   source_span span;
   std::string message;
-  /// A feature the compiler does not build yet, which the user can avoid.
-  /// Otherwise the error is a compiler bug.
-  bool feature = false;
 };
 
 /// Knobs the driver hands lowering, as opposed to facts it reads out of the

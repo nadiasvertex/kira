@@ -49,6 +49,8 @@ const auto k_mistakes = std::vector<mistake>{
     {"variant_pattern",
      "let r = match p:\n    @zz(n) => 1 # mistake\n    _ => 2"},
     {"tuple_pattern", "let (a, b) = p # mistake"},
+    {"match_without_arms", "match p: # mistake"},
+    {"lambda_result", "let f = () -> str =>:\n    p # mistake"},
 };
 
 struct wrong_subject {
@@ -94,6 +96,10 @@ const auto k_forms = std::vector<form>{
      "    @ok(a) | @err(a) => 1 # mistake"},
     {"repeated_lambda_parameter",
      "let f = (a: int32, a: int32) => a # mistake"},
+    {"assign_to_reference", "var a = 1\nlet r = &mut a\nr = 5 # mistake"},
+    {"add_to_reference", "var a = 1\nlet r = &mut a\nr += 5 # mistake"},
+    {"static_if_on_local",
+     "var a = 1\na = 2\nstatic if a == 2: # mistake\n    let r = 1"},
     {"nested_def",
      "def g(y: int32) -> int32: # unbuilt\n    return y\nlet r = g(1)"},
     {"nested_type", "type q = { v: int32 } # unbuilt\nlet r = q { v: 1 }"},
@@ -110,6 +116,52 @@ const auto k_forms = std::vector<form>{
     {"in", "let ys = [1, 2]\nlet r = x in ys # unbuilt"},
     {"float128", "let r: float128 = 1.0 # unbuilt"},
     {"static_expression", "let r = static 1 + 2 # unbuilt"},
+    {"undefined_root", "let r = zz.value # mistake"},
+    {"let_else_goes_on",
+     "let o: option[int32] = @some(1)\nlet @some(v) = o else:\n"
+     "    inc(1) # mistake"},
+    {"let_else_goes_on_after_if",
+     "let o: option[int32] = @some(1)\nlet @some(v) = o else:\n"
+     "    if x == 1: # mistake\n        return 1"},
+    {"lambda_without_value",
+     "let f = (k: int32) -> int32 =>:\n    let q = k # mistake"},
+    {"lambda_loop_that_ends",
+     "let f = (k: int32) -> int32 =>:\n    while true: # mistake\n"
+     "        break"},
+    {"lambda_some_returns", "let f = (k: int32) =>:\n    if k == 1: # mistake\n"
+                            "        return k"},
+    {"lambda_mixed_returns",
+     "let f = (k: int32) =>:\n    if k == 1:\n        return \"a\"\n"
+     "    return k # mistake"},
+    {"borrowed_option_loop",
+     "let o: option[int32] = @some(1)\nfor v in &o: # unbuilt\n    break"},
+    {"range_value_loop", "let k = 0..3\nfor v in k: # unbuilt\n    break"},
+};
+
+/// Forms that are reported only when every type is known, so a template that
+/// nothing calls is not reported.
+const auto k_built_forms = std::vector<form>{
+    {"owned_array_loop", "let ys: array[list[int32], 2] = [[1], [2]]\n"
+                         "for y in ys: # unbuilt\n    break"},
+    {"owned_array_loop_reference",
+     "let ys: array[list[int32], 2] = [[1], [2]]\n"
+     "for y in &ys: # unbuilt\n    break"},
+    {"owned_element_write",
+     "var ys: array[list[int32], 2] = [[1], [2]]\nys[0] = [3] # unbuilt"},
+    {"owned_part_test", "let k = bag { v: [1], n: x }\nlet r = match k:\n"
+                        "    {n: 1, ..} => 1 # unbuilt\n    _ => 2"},
+    {"owned_alternatives",
+     "let r = match @some((x, [x])):\n"
+     "    @some((n, _)) | @some((_, [n])) => n # unbuilt\n    _ => 2"},
+    {"owned_guard",
+     "let k: option[list[int32]] = @some([x])\nlet r = match k:\n"
+     "    @some(v) if x > 0 => v[0] # unbuilt\n    _ => 2"},
+    {"captured_part", "let k = @some([x])\nlet f = () => match k: # unbuilt\n"
+                      "    @some(v) => v[0]\n    @none => 2"},
+    {"function_without_type", "let r = @some(println) # mistake"},
+    {"exit_from_value", "let o: option[int32] = @some(1)\nwhile true:\n"
+                        "    let k = ([1], o or else break) # unbuilt"},
+    {"unnamed_get", "let r = one().get() # unbuilt"},
 };
 
 /// Where a form stands. `{body}` is the form and a `return`.
@@ -160,6 +212,14 @@ const auto k_declarations = std::vector<form>{
      "def f(a: int32, a: int32) -> int32: # mistake\n    return a\n"},
     {"result_not_inferred",
      "def f(n: int32): # mistake\n    return f(n - 1)\n"},
+    {"some_returns",
+     "def f(n: int32):\n    if n == 1: # mistake\n        return n\n"},
+    {"bare_return_beside_value",
+     "def f(n: int32):\n    if n == 1:\n        return\n"
+     "    return n # mistake\n"},
+    {"loop_that_ends", "def f(n: int32) -> int32:\n    while true: # mistake\n"
+                       "        break\n"},
+    {"literal_result", "def f() -> str:\n    let s = 0\n    s # mistake\n"},
     {"await_yield_outside_task",
      "def f() -> int32:\n    await yield # mistake\n    return 1\n"},
     {"yield_without_value",
@@ -179,6 +239,98 @@ const auto k_declarations = std::vector<form>{
     {"yield_in_arm",
      "generator def f(c: bool) -> some iterator[int32]:\n    match c:\n"
      "        true => yield 3 # unbuilt\n        false => yield 4\n"},
+    {"await_on_right", "async def f(x: int32) -> bool:\n"
+                       "    return x > 0 and (await one()) > 0 # unbuilt\n"},
+    {"length_undefined", "type r = { v: array[int32, zz] } # mistake\n"},
+    {"length_negative", "def f(v: array[int32, -1]) -> int32: 1 # mistake\n"},
+    {"length_float", "def f(v: array[int32, 1.5]) -> int32: 1 # mistake\n"},
+    {"length_is_type", "def f(v: array[int32, str]) -> int32: 1 # mistake\n"},
+    {"length_parameter",
+     "def f(n: usize, v: int32) -> int32:\n"
+     "    let a: array[int32, n] = [v] # mistake\n    return 1\n"},
+    {"length_product",
+     "def f[n: usize](v: array[int32, n * n]) -> int32: 1 # mistake\n"},
+    {"length_static", "static let k: usize = 1\n"
+                      "def f(v: array[int32, k]) -> int32: 1 # unbuilt\n"},
+    {"length_call", "def k() -> usize: 1\n"
+                    "def f(v: array[int32, k()]) -> int32: 1 # unbuilt\n"},
+    {"value_as_type", "def f(v: list[3]) -> int32: 1 # mistake\n"},
+    {"call_argument_negative", "def g[n: usize]() -> usize: n\n"
+                               "def f() -> usize: g[-1]() # mistake\n"},
+    {"trait_as_type", "def f(v: eq) -> int32: 1 # mistake\n"},
+    {"trait_as_field", "type r = { v: list[eq] } # mistake\n"},
+    {"trait_behind_reference", "def f(v: &eq) -> int32: 1 # mistake\n"},
+    {"trait_object", "def f(v: unique[eq]) -> int32: 1 # unbuilt\n"},
+    {"self_outside_impl", "def f(v: self) -> int32: 1 # mistake\n"},
+    {"type_arguments_missing", "def f(v: list) -> int32: 1 # mistake\n"},
+    {"method_of_other_instance",
+     "type cell[T] = { v: T }\nextend cell[int32]:\n"
+     "    def twice(self) -> int32: self.v * 2\n"
+     "def f(c: cell[bool]) -> int32: c.twice() # mistake\n"},
+    {"impl_result_differs",
+     "trait size:\n    def size(self) -> int32\ntype r = { v: int32 }\n"
+     "impl size for r:\n    def size(self): \"a\" # mistake\n"},
+    {"method_result_declared_later",
+     "type r = { v: int32 }\n"
+     "def f(k: r) -> int64: k.pair() # mistake\n"
+     "extend r:\n    def pair(self): (self.v, 1)\n"},
+    {"method_without_body",
+     "trait size:\n    def size(self) -> int32\ntype r = { v: int32 }\n"
+     "impl size for r:\n    def size(self) -> int32 # mistake\n"},
+    {"static_function_as_value",
+     "static def g() -> int32: 5\n"
+     "def f() -> int32:\n    let h = g # mistake\n    return h()\n"},
+    {"static_needs_itself", "def f() -> int32: k + 1\n"
+                            "static let k: int32 = f() # mistake\n"},
+    {"compare_pointers",
+     "machine def f(a: *int32, b: *int32) -> bool: a == b # mistake\n"},
+    {"try_in_function_returning_reference",
+     "def f(o: &option[int32]) -> &option[int32]:\n"
+     "    let k = o? # mistake\n    return o\n"},
+    {"value_lent_for_a_reference", "def f(out: &mut &int32) -> int32: 1\n"
+                                   "def g() -> int32:\n    var a: int32 = 1\n"
+                                   "    return f(&mut a) # mistake\n"},
+    {"value_given_to_a_reference",
+     "def f() -> int32:\n    let a: int32 = 1\n    var r = &a\n"
+     "    r = 5 # mistake\n    return *r\n"},
+    {"type_in_an_interpolation",
+     "def f() -> usize:\n    return \"{str}\".len() # mistake\n"},
+    {"default_names_type",
+     "def f[T](a: T, b: option[T] = @none) -> int32: 1 # unbuilt\n"},
+    {"default_names_length",
+     "def f[n: usize](a: int32, b: usize = n) -> int32: 1 # unbuilt\n"},
+    {"alternatives_in_let_else",
+     "def f(x: int32) -> int32:\n    let 4 | 5 = x else: # unbuilt\n"
+     "        return 1\n    return 2\n"},
+    {"drop_ends_in_value",
+     "use std.traits.drop\ntype r = { v: int32 }\nimpl drop for r:\n"
+     "    def drop(mut self): # mistake\n        self.v\n"},
+    {"impl_receiver_differs",
+     "trait size:\n    def size(self) -> int32\ntype r = { v: int32 }\n"
+     "impl size for r:\n    def size(v: r) -> int32: 1 # mistake\n"},
+    {"static_moved_value",
+     "static def g() -> int32:\n    let v = [5]\n    let w = v\n"
+     "    return v[0] # mistake\nstatic let k = g()\n"},
+    {"captured_value_moved", "def f(v: list[int32]) -> fn() -> fn() -> int32:\n"
+                             "    return () => move () => v[0] # mistake\n"},
+    {"await_in_guard",
+     "async def f(x: int32) -> int32:\n    return match x:\n"
+     "        1 if (await one()) > 0 => 1 # unbuilt\n        _ => 2\n"},
+    {"try_on_right",
+     "async def f(x: result[bool, str], b: bool) -> result[bool, str]:\n"
+     "    return @ok(b and x?) # unbuilt\n"},
+    {"infallible_task",
+     "async def f(x: int32) -> result[int32, never]: # unbuilt\n"
+     "    return @ok(x)\n"},
+    {"owned_array_task", "async def f() -> array[list[int32], 1]: # unbuilt\n"
+                         "    return [[1]]\n"},
+    {"invariant_field_write",
+     "type pos = { x: int32 }\n    invariant self.x > 0\n"
+     "def f() -> int32:\n    var v = [pos { x: 1 }]\n"
+     "    v[0].x = 5 # unbuilt\n    return v[0].x\n"},
+    {"pattern_in_static_if",
+     "def f() -> int32:\n    static if true:\n"
+     "        let (a, b) = (5, 1) # unbuilt\n    return 1\n"},
     {"asm_block",
      "machine def f() -> int32:\n    asm { nop } # unbuilt\n    return 1\n"},
     {"float128_parameter",
@@ -208,15 +360,23 @@ auto mistake_cells() -> std::vector<cell> {
       }
     }
   }
-  for (const auto &row : k_forms) {
-    for (const auto &place : k_places) {
-      cells.push_back(
-          {.name = std::format("form/{}/{}", row.name, place.name),
-           .program = program_of(fill(
-                          place.body,
-                          {{"body", std::format("{}\nreturn 1", row.body)}})) +
-                      std::string(k_answer),
-           .result = std::nullopt});
+  const auto place_form = [&](const form &row, const form &place) -> void {
+    cells.push_back(
+        {.name = std::format("form/{}/{}", row.name, place.name),
+         .program = program_of(fill(
+                        place.body,
+                        {{"body", std::format("{}\nreturn 1", row.body)}})) +
+                    std::string(k_answer),
+         .result = std::nullopt});
+  };
+  for (const auto &place : k_places) {
+    for (const auto &row : k_forms) {
+      place_form(row, place);
+    }
+    if (place.name != "template") {
+      for (const auto &row : k_built_forms) {
+        place_form(row, place);
+      }
     }
   }
   for (const auto &row : k_declarations) {

@@ -31,11 +31,10 @@ source_stem_or_default(const std::filesystem::path &source_path)
 /// Reports a module lowering could not make as an error against the user's
 /// source.
 ///
-/// A program that checked can still fail here in two ways. It can use a
-/// feature the compiler does not build yet (`core_module_failure::feature`):
-/// the message says which, and the user can avoid it. Or lowering refused a
-/// construct it should handle: an internal compiler error, which names the
-/// construct and says it is a bug in the compiler, not in the program.
+/// This is always an internal compiler error: the checker has reported every
+/// mistake in the program and every feature the compiler does not build
+/// (`core::unbuilt`). The message names the construct and says the bug is in
+/// the compiler, not in the program.
 ///
 /// Reported only when code was actually asked for (`--run`/`--compile`).
 /// That is the case where the failure is load-bearing: the user wanted
@@ -51,19 +50,6 @@ static auto report_lowering_failure(const cli_config &cfg,
                                     const diagnostic_renderer &renderer,
                                     compile_report &report) -> void {
   if (!cfg.run && !cfg.build) {
-    return;
-  }
-  if (failure.feature) {
-    auto diag = diagnostic(diagnostic_level::error,
-                           std::format("`{}` uses a feature the compiler "
-                                       "does not build yet",
-                                       failure.item),
-                           file_id);
-    diag.with_label(failure.span, failure.message);
-    diag.with_note("the program is valid; the compiler cannot generate code "
-                   "for this construct yet");
-    append_text(report.diagnostics, renderer.render(diag));
-    ++report.error_count;
     return;
   }
   auto diag = diagnostic(

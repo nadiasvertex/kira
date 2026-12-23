@@ -146,6 +146,8 @@ let result = apply(double, 5)   # result = 10
 
 ## Implementation status
 
+A default value that depends on a parameter in the function's brackets, such as `def f[T](a: T, b: option[T] = @none)`, is not built yet, and the checker reports it as not supported yet (todo 203).
+
 Bounds of implicit generics (the section above) are implemented (stage S10 of `spec/adapter-removal-plan.md`). The differences from the section are these:
 
 - Iteration and indexing are among the uses that imply no bound because the compiler cannot infer one for them yet (todo 110). The bound each would imply names a type that is not one of the function's parameters: the element `E` of `into_iterator[E]`, and the index type and the `output` of `index[I]`. An implicit generic has one type parameter per unannotated parameter, so it has no parameter for the element, and a use of the element would have to imply bounds on it. The compiler also has no type for an associated type of a type parameter that has no default, such as `index`'s `output`, so `xs[0]` has no type in a template even under an explicit `where C: index[usize]`. A loop through `into_iterator` has a further gap: the trait does not declare its `iter` type as an `iterator[E]`, so a template has no bound to call `next` through. With an explicit bound, a loop over a parameter bounded by `iterator[E]` or `into_iterator[E]` gives its variable the type `E`, and the body is checked once against it.

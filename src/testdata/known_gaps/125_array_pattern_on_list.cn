@@ -1,6 +1,6 @@
 # todo: 125
 # tier: both
-# currently-error: an array test of `list[int32]`, which is not an array of known length
+# currently-error: an array pattern on a list or a slice is not supported yet
 # want: 3
 module known_gaps.array_pattern_on_list
 

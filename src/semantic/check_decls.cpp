@@ -91,17 +91,75 @@ auto checker::block_provides_function_value(
   return true;
 }
 
-/// True for a tail `while true:` — the one unit-typed statement control
-/// never falls past, since Cinder has no `break`: the loop can only be
-/// left by `return`ing out of the enclosing function.
-auto checker::is_while_true(const ast::node &node) -> bool {
+/// The one unit-typed statement control never falls past: the loop can only
+/// be left by `return`ing out of the enclosing function.
+auto checker::never_ends(const ast::node &node) const -> bool {
   const auto *stmt = ast::as<const ast::while_stmt>(&node);
   if (stmt == nullptr) {
     return false;
   }
   const auto *condition =
       ast::as<const ast::literal_expr>(stmt->condition.get());
-  return condition != nullptr && condition->lit_kind == token_kind::kw_true;
+  return condition != nullptr && condition->lit_kind == token_kind::kw_true &&
+         !broken_loops_.contains(&node);
+}
+
+auto checker::can_end_without_value(
+    const std::vector<ast::ptr<ast::node>> &stmts, type_id tail) const -> bool {
+  // Either the tail statement produces `unit` outright (the body ends in a
+  // `let`, or in a loop that ends), or a tail `if`/`match` leaves some path,
+  // typically a missing `else`, that returns nothing.
+  return session_.types_.is_unit(tail)
+             ? stmts.empty() || stmts.back() == nullptr ||
+                   !never_ends(*stmts.back())
+             : !block_provides_function_value(stmts);
+}
+
+auto checker::require_inferred_value(
+    const std::string &owner, const std::vector<ast::ptr<ast::node>> &stmts,
+    source_span span, type_id tail) -> void {
+  const auto result = settle(function_.inferred_return_);
+  if (!function_.inferred_return_seen_ || session_.types_.is_unit(result) ||
+      result == k_unknown_type || result == k_error_type ||
+      tail == k_unknown_type || tail == k_error_type ||
+      !can_end_without_value(stmts, tail)) {
+    return;
+  }
+  report_missing_value(
+      owner,
+      !stmts.empty() && stmts.back() != nullptr ? stmts.back()->span : span,
+      result, nullptr);
+}
+
+auto checker::report_missing_value(const std::string &owner, source_span end,
+                                   type_id promised,
+                                   const ast::type_expr *annotation) -> void {
+  const auto type = session_.types_.display(demand(promised));
+  auto diag = diagnostic(
+      diagnostic_level::error,
+      std::format("{} {} `{}`, but not every path through its body returns a "
+                  "value",
+                  owner,
+                  annotation != nullptr ? "is declared to return" : "returns",
+                  type),
+      file_.file_id_);
+  diag.with_label(
+      end, std::format("control can reach the end of the {} from "
+                       "here without a value",
+                       owner.starts_with("function") ? "function" : "lambda"));
+  if (annotation != nullptr) {
+    diag.with_label(annotation->span, std::format("`{}` promised here", type));
+  }
+  diag.with_help(std::format(
+      "Make every path produce a `{}`: add a `return`, cover the missing "
+      "`else` or `match` arm, or make the final statement an expression of "
+      "that type.{}",
+      type,
+      annotation != nullptr ? " If it has nothing to return, change the return "
+                              "type to `unit`."
+                            : ""));
+  emit_diag(diag);
+  mark_error();
 }
 
 /// See `block_provides_function_value` — the per-statement half of the
@@ -215,6 +273,27 @@ auto checker::check_function(const ast::func_decl &decl, bool at_module_scope)
   }
 }
 
+/// Whether a parameter's default or its type names a parameter in brackets
+/// of the function or its block. The caller evaluates a default, and none of
+/// those has a meaning there.
+auto checker::default_depends_on_params(const ast::param &param) -> bool {
+  auto found = false;
+  const auto look = [&](const ast::node &node) -> bool {
+    if (const auto *ident = ast::as<const ast::ident_expr>(&node)) {
+      found = found || lookup_type_param(ident->name).has_value();
+    } else if (const auto *named = ast::as<const ast::named_type>(&node)) {
+      found = found || (named->path.size() == 1 &&
+                        lookup_type_param(named->path.front()).has_value());
+    }
+    return !found;
+  };
+  if (param.type_annotation != nullptr) {
+    ast::walk(*param.type_annotation, look);
+  }
+  ast::walk(*param.default_value, look);
+  return found;
+}
+
 /// Emits the held diagnostics of every probed function whose parameters
 /// the body fully determined, and drops the rest.
 auto checker::finish_param_probes() -> void {
@@ -240,6 +319,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
   if (decl.has_error) {
     return;
   }
+  const auto entered = bodies_in_progress_.insert(&decl).second;
 
   if (at_module_scope && decl.visibility == ast::visibility::pub) {
     auto unannotated = false;
@@ -363,7 +443,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
       // rejected by `resolve_existential_type` itself with a clear
       // "not allowed here" diagnostic — parameters get no dedicated
       // message of their own.
-      type = resolve_type(*param.type_annotation, current_resolve_ctx());
+      type = resolve_type(*param.type_annotation, declared_resolve_ctx());
     } else if (i == 0 && param_name_of(param) == "self") {
       type = self_param_type(param);
     } else if (i < inferred_types.size()) {
@@ -408,6 +488,10 @@ auto checker::check_function_impl(const ast::func_decl &decl,
       type_mismatch(param.default_value->span, type, found,
                     "for this default value", nullptr,
                     param.default_value.get());
+      if (is_template && default_depends_on_params(param)) {
+        report_unbuilt(core::unbuilt::generic_default,
+                       param.default_value->span);
+      }
     }
   }
 
@@ -420,7 +504,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
                                 !decl.modifiers.is_generator &&
                                 !decl.modifiers.is_intrinsic;
   function_.inferred_return_ = k_unknown_type;
-  auto return_ctx = current_resolve_ctx();
+  auto return_ctx = declared_resolve_ctx();
   return_ctx.existential_allowed = true;
   return_ctx.is_generator_return = decl.modifiers.is_generator;
   function_.return_type_ = function_.return_annotated_
@@ -517,7 +601,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
       resolve_type(*constraint.subject, current_resolve_ctx());
     }
     if (constraint.bound_or_type != nullptr) {
-      resolve_type(*constraint.bound_or_type, current_resolve_ctx());
+      resolve_type(*constraint.bound_or_type, bound_resolve_ctx());
     }
   }
 
@@ -599,6 +683,10 @@ auto checker::check_function_impl(const ast::func_decl &decl,
                                : decl.span,
                            nullptr);
     }
+    if (function_.inferring_return_) {
+      require_inferred_value(std::format("function `{}`", decl.name),
+                             decl.body_stmts, decl.span, tail);
+    }
     if (function_.checking_existential_return_) {
       if (!session_.types_.is_unit(tail) && !session_.types_.is_unknown(tail)) {
         function_.existential_underlying_ = join_branch_type(
@@ -610,7 +698,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
     } else if (function_.return_annotated_ &&
                !session_.types_.is_unit(function_.return_type_) &&
                !session_.types_.is_unknown(function_.return_type_) &&
-               !session_.types_.is_unknown(tail) && tail != k_error_type) {
+               tail != k_unknown_type && tail != k_error_type) {
       const auto tail_span = decl.body_stmts.back() != nullptr
                                  ? decl.body_stmts.back()->span
                                  : decl.span;
@@ -621,41 +709,11 @@ auto checker::check_function_impl(const ast::func_decl &decl,
                           "expression has type `{}`",
                           decl.name,
                           session_.types_.display(function_.return_type_),
-                          session_.types_.display(tail)),
+                          session_.types_.display(demand(tail))),
               "mismatched final expression");
-      } else if (session_.types_.is_unit(tail)
-                     ? (decl.body_stmts.back() == nullptr ||
-                        !is_while_true(*decl.body_stmts.back()))
-                     : !block_provides_function_value(decl.body_stmts)) {
-        // The body type-checked, but control can still fall off the end
-        // without a value: either the tail statement produces `unit`
-        // outright (e.g. the body ends in a `let` or a non-`while true`
-        // loop), or a tail `if`/`match` leaves some path — typically a
-        // missing `else` — that returns nothing.
-        auto diag = diagnostic(
-            diagnostic_level::error,
-            std::format("function `{}` is declared to return `{}`, but "
-                        "not every path through its body returns a value",
-                        decl.name,
-                        session_.types_.display(function_.return_type_)),
-            file_.file_id_);
-        diag.with_label(tail_span,
-                        "control can reach the end of the function from "
-                        "here without a value");
-        if (decl.return_type != nullptr) {
-          diag.with_label(
-              decl.return_type->span,
-              std::format("`{}` promised here",
-                          session_.types_.display(function_.return_type_)));
-        }
-        diag.with_help(std::format(
-            "Make every path produce a `{}`: add a `return`, cover the "
-            "missing `else` or `match` arm, or make the final statement "
-            "an expression of that type. If the function has nothing to "
-            "return, change the return type to `unit`.",
-            session_.types_.display(function_.return_type_)));
-        emit_diag(diag);
-        mark_error();
+      } else if (can_end_without_value(decl.body_stmts, tail)) {
+        report_missing_value(std::format("function `{}`", decl.name), tail_span,
+                             function_.return_type_, decl.return_type.get());
       }
     }
     if (!function_.checking_existential_return_) {
@@ -768,6 +826,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
     if (mentions_type_var(result)) {
       open_returns_[&decl] = result;
     }
+    require_trait_result(decl);
   }
   // Every checked body, not only templates: an instance of a method of
   // `impl ... for boxed[int32]` is named per receiver but has nothing to
@@ -777,6 +836,9 @@ auto checker::check_function_impl(const ast::func_decl &decl,
   pop_type_params();
   function_ = std::move(outer);
   comptime_eval_.pop_locals();
+  if (entered) {
+    bodies_in_progress_.erase(&decl);
+  }
 
   // A `def` nested inside another function's body is invisible to
   // `file_.module_->functions` (only module-scope items are indexed there), so
@@ -847,7 +909,7 @@ auto checker::check_type_decl(const ast::type_decl &decl) -> void {
                 "field declared more than once");
         }
         if (field.type != nullptr) {
-          resolve_type(*field.type, current_resolve_ctx());
+          resolve_type(*field.type, declared_resolve_ctx());
         }
       }
       break;
@@ -865,7 +927,7 @@ auto checker::check_type_decl(const ast::type_decl &decl) -> void {
         }
         for (const auto &payload : variant.payload_types) {
           if (payload != nullptr) {
-            resolve_type(*payload, current_resolve_ctx());
+            resolve_type(*payload, declared_resolve_ctx());
           }
         }
       }
@@ -905,7 +967,7 @@ auto checker::check_type_decl(const ast::type_decl &decl) -> void {
     default:
       if (const auto *type =
               ast::as<const ast::type_expr>(decl.definition.get())) {
-        resolve_type(*type, current_resolve_ctx());
+        resolve_type(*type, declared_resolve_ctx());
       }
       break;
     }
@@ -936,6 +998,7 @@ auto checker::check_type_decl(const ast::type_decl &decl) -> void {
 /// every member declaration (methods, associated types) with
 /// `function_.self_type_` bound to the impl's target.
 auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
+  const auto *const only = std::exchange(only_method_, nullptr);
   push_type_params(decl.type_params);
   record_declared_facts(decl.type_params, &decl.where_constraints);
 
@@ -946,7 +1009,7 @@ auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
   const module_members *trait_owner = nullptr;
   auto trait_name = std::string{};
   if (decl.trait_type != nullptr) {
-    resolve_type(*decl.trait_type, current_resolve_ctx());
+    resolve_type(*decl.trait_type, bound_resolve_ctx());
     if (decl.trait_type->kind == ast::node_kind::named_type) {
       const auto &named = ast::cast<const ast::named_type>(*decl.trait_type);
       if (!named.path.empty()) {
@@ -1013,7 +1076,7 @@ auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
       resolve_type(*constraint.subject, current_resolve_ctx());
     }
     if (constraint.bound_or_type != nullptr) {
-      resolve_type(*constraint.bound_or_type, current_resolve_ctx());
+      resolve_type(*constraint.bound_or_type, bound_resolve_ctx());
     }
   }
 
@@ -1084,7 +1147,8 @@ auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
   const auto saved_block_type_params = session_.enclosing_block_type_params_;
   session_.enclosing_block_type_params_ = &decl.type_params;
   for (const auto &item : decl.items) {
-    if (item == nullptr || item->has_error) {
+    if (item == nullptr || item->has_error ||
+        (only != nullptr && item.get() != only)) {
       continue;
     }
     if (item->kind == ast::node_kind::func_decl) {
@@ -1108,6 +1172,7 @@ auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
 /// `requires` checking — `extend` makes no conformance claim, so it needs
 /// none of that bookkeeping.
 auto checker::check_extend_decl(const ast::extend_decl &decl) -> void {
+  const auto *const only = std::exchange(only_method_, nullptr);
   // A parameterized block's parameters scope its target type *and* every
   // member, so they go on the stack before the target resolves — otherwise
   // `extend[T] holder[T]` cannot even name `T` in its own `extend` clause.
@@ -1149,7 +1214,8 @@ auto checker::check_extend_decl(const ast::extend_decl &decl) -> void {
   const auto saved_block_type_params = session_.enclosing_block_type_params_;
   session_.enclosing_block_type_params_ = &decl.type_params;
   for (const auto &item : decl.items) {
-    if (item == nullptr || item->has_error) {
+    if (item == nullptr || item->has_error ||
+        (only != nullptr && item.get() != only)) {
       continue;
     }
     if (item->kind == ast::node_kind::func_decl) {
@@ -1235,6 +1301,13 @@ auto checker::check_impl_signatures(const ast::impl_decl &impl,
       continue;
     }
     const auto &fn = ast::cast<const ast::func_decl>(*item);
+    if (fn.body_expr == nullptr && fn.body_stmts.empty() &&
+        !fn.modifiers.is_intrinsic) {
+      error_with_help(fn.span, std::format("method `{}` has no body", fn.name),
+                      "only its first line is written",
+                      "An `impl` says what each method does. End the line with "
+                      "`:` and write the body below it.");
+    }
     const ast::func_decl *declared = nullptr;
     for (const auto &trait_item : trait.items) {
       if (trait_item != nullptr &&
@@ -1276,6 +1349,22 @@ auto checker::check_impl_signatures(const ast::impl_decl &impl,
                           "declares it.",
                           wants, fn.name));
         }
+        continue;
+      }
+      if (param_name_of(expected) == "self") {
+        const auto written = param_name_of(param);
+        error_with_help(
+            param.span,
+            std::format("method `{}` takes no `self`, but trait `{}` declares "
+                        "it with one",
+                        fn.name, trait_name),
+            "receiver differs from the trait",
+            std::format("Write `self` here{}. Code that calls `{}` through "
+                        "the trait lends the method its receiver.",
+                        written.empty()
+                            ? std::string{}
+                            : std::format(" in place of `{}`", written),
+                        fn.name));
         continue;
       }
       if (param.type_annotation == nullptr ||
@@ -1323,6 +1412,21 @@ auto checker::check_impl_signatures(const ast::impl_decl &impl,
           "parameter type differs from the trait", help);
     }
 
+    // A trait method with neither a body nor a result type returns `unit`.
+    if (compare_types && fn.return_type == nullptr &&
+        (declared->return_type != nullptr ||
+         (declared->body_expr == nullptr && declared->body_stmts.empty()))) {
+      const auto expected =
+          declared->return_type != nullptr
+              ? resolve_type(*declared->return_type, trait_ctx)
+              : session_.types_.builtin("unit");
+      if (known(expected)) {
+        trait_results_.insert_or_assign(
+            &fn, trait_result{.type = expected,
+                              .trait_name = std::string(trait_name)});
+        require_trait_result(fn);
+      }
+    }
     if (compare_types && fn.return_type != nullptr &&
         declared->return_type != nullptr) {
       const auto expected_type =
@@ -1344,6 +1448,27 @@ auto checker::check_impl_signatures(const ast::impl_decl &impl,
       }
     }
   }
+}
+
+auto checker::require_trait_result(const ast::func_decl &fn) -> void {
+  const auto wanted = trait_results_.find(&fn);
+  const auto found = inferred_returns_.find(&fn);
+  if (wanted == trait_results_.end() || found == inferred_returns_.end() ||
+      mentions_unknown(found->second) || found->second == k_error_type ||
+      found->second == wanted->second.type) {
+    return;
+  }
+  const auto expected = session_.types_.display(wanted->second.type);
+  error_with_help(
+      fn.span,
+      std::format("method `{}` returns `{}`, but trait `{}` declares it to "
+                  "return `{}`",
+                  fn.name, session_.types_.display(found->second),
+                  wanted->second.trait_name, expected),
+      "return type differs from the trait",
+      std::format("Write `-> {}` after the parameters. Code that calls `{}` "
+                  "through the trait reads its result as `{}`.",
+                  expected, fn.name, expected));
 }
 
 /// Validates an impl's members against its trait's requirements: every
@@ -1532,7 +1657,7 @@ auto checker::check_trait_decl(const ast::trait_decl &decl) -> void {
   if (decl.requires_bound.has_value()) {
     for (const auto &term : decl.requires_bound->terms) {
       if (term.type != nullptr) {
-        resolve_type(*term.type, current_resolve_ctx());
+        resolve_type(*term.type, bound_resolve_ctx());
       }
     }
   }
@@ -1729,7 +1854,7 @@ auto checker::check_concept_decl(const ast::concept_decl &decl) -> void {
         !constraint.bound_or_expr->has_error) {
       if (const auto *type =
               ast::as<const ast::type_expr>(constraint.bound_or_expr.get())) {
-        resolve_type(*type, current_resolve_ctx());
+        resolve_type(*type, bound_resolve_ctx());
       } else if (const auto *expr =
                      ast::as<const ast::expr>(constraint.bound_or_expr.get())) {
         push_scope();

@@ -35,8 +35,7 @@ auto checked_program::operator=(checked_program &&) noexcept
 
 checked_program::~checked_program() = default;
 
-auto checked_program::facts() const -> program_facts {
-  auto &out = *output_;
+auto facts_of(semantic::checker_output &out) -> program_facts {
   return program_facts(program_facts::tables{
       .types = &out.types,
       .shapes = &out.shapes,
@@ -49,6 +48,10 @@ auto checked_program::facts() const -> program_facts {
       .static_global_owners = &out.static_global_owners,
       .fmt_types = &out.fmt_types,
       .bounds = &out.bounds});
+}
+
+auto checked_program::facts() const -> program_facts {
+  return facts_of(*output_);
 }
 
 auto checked_program::core() const -> emitted_program & { return output_->core; }

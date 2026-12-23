@@ -1,0 +1,38 @@
+module codegen_stress.crew_that_always_leaves
+
+# A crew or a `scope` whose body always returns needs no value after it, in
+# the entry function and in a task. A task's result read as the subject of a
+# `match` that gives a value is a wait of its own statement.
+# expect: 54321
+
+async def three() -> int32:
+    return 3
+
+async def in_task(early: bool) -> int32:
+    crew c:
+        let t = c.spawn(three())
+        if early:
+            return *t.get() - 2
+        return 2
+
+async def read_in_match() -> int32:
+    let kept = crew c:
+        let t = c.spawn(three())
+        t
+    let found = match kept.get():
+        3 => 3
+        _ => 0
+    return found
+
+def scoped(x: int32) -> int32:
+    scope:
+        return x + 1
+
+async def main() -> int32:
+    let first = await in_task(true)
+    let second = await in_task(false)
+    let third = await read_in_match()
+    crew c:
+        let t = c.spawn(three())
+        let fifth = *t.get() + 2
+        return first + second * 10 + third * 100 + scoped(3) * 1000 + fifth * 10000

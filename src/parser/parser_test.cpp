@@ -2281,6 +2281,18 @@ struct named_test {
   void (*fn)();
 };
 
+/// A branch no expression can start with must not be read forever.
+void test_block_with_syntax_errors_ends() {
+  for (const auto *source :
+       {"async def f() -> int32:\n    let c = await race:\n        g()\n"
+        "        let (a, b) = h()\n    return 1\n",
+        "async def f() -> int32:\n    let c = await par:\n        g()\n"
+        "        type t = {\n        g()\n    return 1\n"}) {
+    const auto parsed = parse_source("module m\n\n" + std::string(source));
+    expect(parsed.error_count > 0, "expected the bad branch to be reported");
+  }
+}
+
 } // namespace
 
 /// `use a as b` renames a root module: the alias rides on the declaration
@@ -2475,7 +2487,9 @@ auto test_parser_reports_bad_interpolation() -> void {
 }
 
 auto main(int argc, char *argv[]) -> int {
-  const std::array<named_test, 56> tests = {{
+  const std::array<named_test, 57> tests = {{
+      {.name = "block_with_syntax_errors_ends",
+       .fn = test_block_with_syntax_errors_ends},
       {.name = "bad_interpolation",
        .fn = test_parser_reports_bad_interpolation},
       {.name = "or_else_precedence_and_grouping",

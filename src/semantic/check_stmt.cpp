@@ -252,6 +252,10 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
     }
   }
 
+  if (session_.types_.entry(settle(target_type)).kind == type_kind::ref_kind) {
+    check_assignment_to_reference(stmt, settle(target_type));
+    return;
+  }
   const auto stripped = strip_refs(target_type);
   if (stmt.op != ast::assign_op::assign && has_open_shape(stripped)) {
     // `x += y` on a number needs `y` to be one too, and on anything else
@@ -309,6 +313,43 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
   } else if (overloaded) {
     check_compound_dispatch(stmt, stripped, k_unknown_type);
   }
+}
+
+/// Assigning a reference to a place that holds one makes the place point at
+/// the other value. The place is not what the reference points at, so
+/// `slot = 5` with a `slot: &mut int32` has to say `*slot`.
+auto checker::check_assignment_to_reference(const ast::assign_stmt &stmt,
+                                            type_id target) -> void {
+  const auto found = stmt.value != nullptr
+                         ? settle(infer_expr(*stmt.value, target))
+                         : k_unknown_type;
+  if (found == k_error_type || stmt.target == nullptr) {
+    return;
+  }
+  if (stmt.op == ast::assign_op::assign &&
+      session_.types_.entry(found).kind == type_kind::ref_kind) {
+    type_mismatch(stmt.value->span, target, found, "from the assignment target",
+                  stmt.value.get());
+    return;
+  }
+  auto written = std::string{};
+  if (const auto *name = ast::as<const ast::ident_expr>(stmt.target.get())) {
+    written = name->name;
+  } else if (const auto *path =
+                 ast::as<const ast::module_path_expr>(stmt.target.get())) {
+    written = join_strings(path->segments, ".");
+  }
+  const auto place = written.empty() ? std::string("the place") : written;
+  const auto &entry = session_.types_.entry(target);
+  error_with_help(
+      stmt.target->span,
+      std::format("cannot assign to {}, which is a reference",
+                  written.empty() ? "this" : std::format("`{}`", written)),
+      "this holds a reference",
+      entry.is_mut
+          ? std::format("Write `*{}` to change the value it points to.", place)
+          : std::string("A `&` reference only reads the value it points to. "
+                        "Take a `&mut` to change it."));
 }
 
 auto checker::check_compound_dispatch(const ast::assign_stmt &stmt,
@@ -501,7 +542,8 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
     const auto binding_type =
         stmt.type_annotation != nullptr ? declared : found;
     if (!stmt.else_body.empty()) {
-      check_body_nodes(stmt.else_body, k_unknown_type);
+      const auto tail = check_body_nodes(stmt.else_body, k_unknown_type);
+      require_leaving(stmt.else_body, tail);
     }
     if (stmt.pattern != nullptr) {
       if (stmt.pattern->kind == ast::node_kind::binding_pattern) {
@@ -699,6 +741,8 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
           std::format("Return a `{}` value, or change the return type to "
                       "`unit`.",
                       session_.types_.display(function_.return_type_)));
+    } else if (function_.inferring_return_) {
+      note_inferred_return(session_.types_.builtin("unit"), stmt.span, nullptr);
     }
     return session_.types_.builtin("never");
   }
@@ -787,6 +831,8 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
               ? "To leave a function early, use `return` instead."
               : "`continue` skips to the next iteration of a loop; if you "
                 "meant to skip the rest of a function, use `return`.");
+    } else if (node.kind == ast::node_kind::break_stmt) {
+      broken_loops_.insert(function_.loop_);
     }
     // `never`, like `return`: control does not fall through to whatever
     // follows, so this must not constrain a surrounding block's type.
@@ -806,7 +852,9 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
                            binding_origin::pattern_binding);
     }
     ++function_.loop_depth_;
+    const auto outer = std::exchange(function_.loop_, &node);
     check_body_nodes(stmt.body, k_unknown_type);
+    function_.loop_ = outer;
     --function_.loop_depth_;
     pop_scope();
     return unit;
@@ -814,9 +862,10 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
 
   case ast::node_kind::scope_stmt: {
     const auto &stmt = ast::cast<const ast::scope_stmt>(node);
-    check_body_nodes(stmt.body, k_unknown_type);
+    const auto result = check_body_nodes(stmt.body, k_unknown_type);
     // Lowering wraps the body in a block and needs its (unit) type.
-    return record_expr_type(stmt, unit);
+    record_expr_type(stmt, unit);
+    return session_.types_.entry(result).name == "never" ? result : unit;
   }
 
   case ast::node_kind::for_stmt: {
@@ -839,7 +888,9 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
       require_bool(*stmt.guard, "a `for` guard");
     }
     ++function_.loop_depth_;
+    const auto outer = std::exchange(function_.loop_, &node);
     check_body_nodes(stmt.body, k_unknown_type);
+    function_.loop_ = outer;
     --function_.loop_depth_;
     pop_scope();
     return unit;
@@ -847,14 +898,22 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
 
   case ast::node_kind::match_stmt: {
     const auto &stmt = ast::cast<const ast::match_stmt>(node);
-    check_match(stmt.subject.get(), stmt.arms, expected_tail, stmt.span);
+    const auto joined =
+        check_match(stmt.subject.get(), stmt.arms, expected_tail, stmt.span);
+    // Like an `if`, a `match` whose every arm leaves is left too.
+    if (session_.types_.entry(joined).name == "never") {
+      return joined;
+    }
     return expected_tail != k_unknown_type ? expected_tail : unit;
   }
 
   case ast::node_kind::crew_stmt: {
     const auto &stmt = ast::cast<const ast::crew_stmt>(node);
-    check_crew(stmt.name, stmt.options, stmt.body, stmt.span);
-    return unit;
+    const auto result =
+        check_crew(stmt.name, stmt.options, stmt.body, stmt.span);
+    // The emitter reads whether anything runs after the crew.
+    return record_expr_type(
+        stmt, session_.types_.entry(result).name == "never" ? result : unit);
   }
 
   case ast::node_kind::splice_stmt: {
@@ -995,6 +1054,23 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
     report_nested_declaration(node);
     return unit;
   }
+}
+
+auto checker::require_leaving(const std::vector<ast::ptr<ast::node>> &body,
+                              type_id tail) -> void {
+  const auto last = std::ranges::find_if(
+      body | std::views::reverse,
+      [](const auto &node) -> bool { return node != nullptr; });
+  if (last == body.rend() || (*last)->has_error || tail == k_unknown_type ||
+      tail == k_error_type || session_.types_.entry(tail).name == "never" ||
+      never_ends(**last)) {
+    return;
+  }
+  error_with_help(
+      (*last)->span, "the `else` block of this `let` can end without leaving",
+      "the statements after the `let` would run from here",
+      "The names in the pattern have no value when it does not match, so end "
+      "the block with `return`, `break`, `continue` or `panic(...)`.");
 }
 
 auto checker::report_nested_declaration(const ast::node &node) -> void {

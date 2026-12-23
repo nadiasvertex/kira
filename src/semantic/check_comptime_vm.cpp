@@ -1,4 +1,5 @@
 #include "checker.h"
+#include "src/core/buildable.h"
 #include "src/core/print.h"
 #include "src/parser/ast_traversal.h"
 #include "src/semantic/emit_builder.h"
@@ -189,6 +190,22 @@ private:
 
 checker::~checker() = default;
 
+namespace {
+
+/// The outcome of a run whose code could not be prepared, because of
+/// `message`.
+[[nodiscard]] auto not_prepared(std::string message, bool errors_reported)
+    -> comptime::evaluator::vm_call_outcome {
+  using outcome = comptime::evaluator::vm_call_outcome;
+  const auto internal = message.contains("internal compiler error");
+  return outcome{.outcome = outcome::kind::not_run,
+                 .message = std::move(message),
+                 .already_reported = errors_reported,
+                 .held = internal};
+}
+
+} // namespace
+
 auto checker::set_comptime_backend(comptime_backend *backend) -> void {
   comptime_backend_ = backend;
   if (backend == nullptr) {
@@ -279,8 +296,7 @@ auto checker::run_comptime_call_on_vm(
                    .result = *std::move(result)};
   }
   if (result.error().reason == comptime_failure::kind::unsupported) {
-    return outcome{.outcome = outcome::kind::not_run,
-                   .message = std::move(result.error().message)};
+    return not_prepared(std::move(result.error().message), diag_.has_errors());
   }
   return outcome{.outcome = outcome::kind::failed,
                  .result = {},
@@ -415,8 +431,7 @@ auto checker::run_comptime_expr_on_vm(const ast::expr &expr)
                    .result = *std::move(result)};
   }
   if (result.error().reason == comptime_failure::kind::unsupported) {
-    return outcome{.outcome = outcome::kind::not_run,
-                   .message = std::move(result.error().message)};
+    return not_prepared(std::move(result.error().message), diag_.has_errors());
   }
   // An expression that is one call fails as that call.
   auto what = std::string("compile-time evaluation");
@@ -474,6 +489,24 @@ namespace {
     -> std::unexpected<comptime_emit_failure> {
   return std::unexpected(comptime_emit_failure{
       .not_ready = true, .message = std::move(why), .log = {}});
+}
+
+/// The refusal of a function that uses a feature the later stages do not
+/// build, if it uses one.
+[[nodiscard]] auto unbuilt_in(const core::function &made,
+                              const core::program_facts &facts)
+    -> std::optional<comptime_emit_failure> {
+  const auto found = core::find_unbuilt(made, facts);
+  if (found.empty()) {
+    return std::nullopt;
+  }
+  const auto &first = found.front();
+  return comptime_emit_failure{
+      .not_ready = false,
+      .message = std::format("{} is not supported yet",
+                             core::describe(*first.feature).what),
+      .log = std::format("{}\t{}\t{}", first.construct, first.detail,
+                         first.span.start)};
 }
 
 /// How compile-time code is emitted.
@@ -667,6 +700,10 @@ auto checker::prepare_for_comptime(const ast::func_decl &decl)
   if (decl.has_error) {
     return std::unexpected(std::string("its declaration has an error"));
   }
+  if (bodies_in_progress_.contains(&decl)) {
+    return std::unexpected(
+        std::string("its own body needs the value being worked out here"));
+  }
   if (decl.modifiers.is_intrinsic) {
     // The backends implement an intrinsic by name; its signature is read
     // where a call names it.
@@ -766,6 +803,9 @@ auto checker::emit_for_comptime(const comptime_function &fn)
   // The VM lowers it next, with the drop plans and classes of the types
   // emitting it interned.
   refresh_comptime_facts();
+  if (auto missing = unbuilt_in(**built, comptime_facts())) {
+    return std::unexpected(std::move(*missing));
+  }
   auto &module = comptime_.modules[fn.owner_module];
   module.name = fn.owner_module;
   const auto *made = built->get();
@@ -800,6 +840,9 @@ auto checker::emit_expression_for_comptime(const comptime_expression &expr,
     return refused(built.error());
   }
   refresh_comptime_facts();
+  if (auto missing = unbuilt_in(**built, comptime_facts())) {
+    return std::unexpected(std::move(*missing));
+  }
   return std::move(*built);
 }
 
@@ -958,11 +1001,8 @@ auto checker::comptime_facts() -> core::program_facts {
       .bounds = &comptime_.bounds});
 }
 
-auto checker::check_item_for_comptime(const ast::func_decl &decl) -> void {
-  // The item holding `decl`, with the module and file it belongs to.
-  const ast::node *item = nullptr;
-  const module_members *owner = nullptr;
-  auto file = file_id_type{0};
+auto checker::home_of(const ast::func_decl &decl) const -> item_home {
+  auto home = item_home{};
   const auto holds = [&decl](const std::vector<ast::ptr<ast::node>> &items) {
     return std::ranges::any_of(items, [&decl](const auto &member) -> bool {
       return member.get() == &decl;
@@ -971,39 +1011,52 @@ auto checker::check_item_for_comptime(const ast::func_decl &decl) -> void {
   for (const auto &[module_name, members] : index_.modules) {
     if (const auto found = members.functions.find(decl.name);
         found != members.functions.end() && found->second.decl == &decl) {
-      item = &decl;
-      owner = &members;
-      file = found->second.file_id;
-      break;
+      return item_home{
+          .item = &decl, .owner = &members, .file = found->second.file_id};
     }
     for (const auto &ref : members.impls) {
       if (ref.decl != nullptr && holds(ref.decl->items)) {
-        item = ref.decl;
-        owner = index_.find_module(ref.module_name);
-        file = ref.file_id;
+        home = item_home{.item = ref.decl,
+                         .owner = index_.find_module(ref.module_name),
+                         .file = ref.file_id};
       }
     }
     for (const auto &ref : members.extends) {
       if (ref.decl != nullptr && holds(ref.decl->items)) {
-        item = ref.decl;
-        owner = index_.find_module(ref.module_name);
-        file = ref.file_id;
+        home = item_home{.item = ref.decl,
+                         .owner = index_.find_module(ref.module_name),
+                         .file = ref.file_id};
       }
     }
-    if (item != nullptr) {
+    if (home.item != nullptr) {
       break;
     }
   }
-  const auto source = input_files_.find(file);
-  if (item == nullptr || owner == nullptr || source == input_files_.end() ||
-      items_checked_early_.contains(item) ||
-      (static_cast<size_t>(file) < file_has_errors_.size() &&
-       file_has_errors_[file])) {
+  return home;
+}
+
+auto checker::check_item_for_comptime(const ast::func_decl &decl) -> void {
+  const auto home = home_of(decl);
+  if (items_checked_early_.contains(home.item)) {
     return;
   }
   // Marked first, so a compile-time call back into this item while it is
   // being checked does not start a second check of it.
-  items_checked_early_.insert(item);
+  if (can_check_out_of_turn(home)) {
+    items_checked_early_.insert(home.item);
+    check_out_of_turn(home);
+  }
+}
+
+auto checker::can_check_out_of_turn(const item_home &home) const -> bool {
+  return home.item != nullptr && home.owner != nullptr &&
+         input_files_.contains(home.file) &&
+         (static_cast<size_t>(home.file) >= file_has_errors_.size() ||
+          !file_has_errors_[home.file]);
+}
+
+auto checker::check_out_of_turn(const item_home &home) -> void {
+  const auto *item = home.item;
   const auto saved_item = std::exchange(checking_item_early_, item);
   const auto saved_no_prelude = file_.file_no_prelude_;
   const auto saved_wildcard = file_.file_has_external_wildcard_;
@@ -1015,8 +1068,8 @@ auto checker::check_item_for_comptime(const ast::func_decl &decl) -> void {
   // never made (todo item 63).
   const auto *saved_template = std::exchange(function_.current_template_, nullptr);
   [[maybe_unused]] const auto done =
-      in_module_context(*owner, file, [&] -> bool {
-        file_.file_no_prelude_ = source->second->no_prelude;
+      in_module_context(*home.owner, home.file, [&] -> bool {
+        file_.file_no_prelude_ = input_files_.at(home.file)->no_prelude;
         compute_external_wildcard();
         push_scope();
         check_item(*item, /*at_module_scope=*/true);

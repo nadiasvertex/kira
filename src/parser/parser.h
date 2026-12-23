@@ -425,6 +425,17 @@ private:
   /// @brief Skips to the end of the current indentation-delimited block.
   void skip_block();
 
+  /// Where the item of a block being read starts, if one was read.
+  struct block_item {
+    std::optional<uint32_t> start;
+  };
+
+  /// @brief Returns whether the block being read holds another item.
+  ///
+  /// Skips a token when the item before read nothing, so a block with a
+  /// syntax error always ends.
+  auto more_items(block_item &item) -> bool;
+
   /// @brief Returns whether the current token is a safe recovery boundary.
   ///
   /// Missing-token recovery consults this before deciding whether to insert the

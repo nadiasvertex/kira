@@ -50,9 +50,6 @@ auto log_core(std::string_view outcome, std::string_view what,
 }
 
 [[nodiscard]] auto describe(const hir::unsupported &why) -> std::string {
-  if (!why.message.empty()) {
-    return why.message;
-  }
   return std::format("internal compiler error: lowering refused {} at bytes "
                      "{}..{}; this is a bug in the compiler, not in your "
                      "program",
@@ -125,8 +122,8 @@ verify_core(semantic::comptime_program &program,
     modules.push_back(expression);
   }
   const auto violations = core::verify(modules, program.facts());
-  auto message = std::string("the core built for compile-time code is not "
-                             "well formed:");
+  auto message = std::string("internal compiler error: the core built for "
+                             "compile-time code is not well formed:");
   auto any = false;
   for (const auto &v : violations) {
     const auto key = key_of(v.module, v.function);
@@ -306,11 +303,13 @@ assemble(semantic::comptime_program &program, const std::string &entry_module,
       std::span<const hir::storage_module *const>((*storage)->modules),
       *(*storage)->env);
   if (!compiled.has_value()) {
-    auto message = compiled.error().message;
-    for (const auto &[name, why] : skipped) {
-      message += std::format("; `{}` could not be prepared: {}", name, why);
+    // A call of a function that was left out: what kept it out is the reason.
+    if (!skipped.empty() && compiled.error().message.contains(
+                                "is not a function of this program")) {
+      const auto &[name, why] = *skipped.begin();
+      return unsupported(std::format("`{}` cannot run yet: {}", name, why));
     }
-    return unsupported(std::move(message));
+    return unsupported(std::move(compiled.error().message));
   }
   result.module = std::move(*compiled);
   result.storage = std::move(*storage);
@@ -365,19 +364,16 @@ auto compile_expression(semantic::comptime_program &program,
   auto built = program.emit_expression(expr, name);
   if (!built.has_value()) {
     if (built.error().not_ready) {
-      return unsupported(std::format("the expression cannot run on the VM: {}",
-                                     built.error().message));
+      return unsupported(built.error().message);
     }
     log_core("fail", "expression", key, built.error().log);
-    return unsupported(std::format("the expression cannot be lowered: {}",
-                                   built.error().message));
+    return unsupported(built.error().message);
   }
   auto lowered = hir::lower_core_comptime_function(**built, expr.owner_module,
                                                    program.facts());
   if (!lowered.has_value()) {
     log_core("fail", "expression", key, "lowering: " + lowered.error().kind);
-    return unsupported(std::format("the expression cannot be lowered: {}",
-                                   describe(lowered.error())));
+    return unsupported(describe(lowered.error()));
   }
   log_core("ok", "expression", key);
   // The expression's function is not kept by the checker, so it is verified
