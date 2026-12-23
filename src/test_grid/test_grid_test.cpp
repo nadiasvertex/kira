@@ -37,14 +37,15 @@
 // A valid cell passes when `answer` returns the expected value on the bytecode
 // VM and on the LLVM JIT, with the core and storage verifiers on and no heap
 // block left allocated (`codegen_corpus::survey`). An invalid cell passes when
-// the checker reports an error on a line marked `# mistake` or `# settles p`.
+// the checker reports an error on a line marked `# mistake` or `# settles p`,
+// or a feature the compiler does not build on a line marked `# unbuilt`.
 //
 // The list may only shrink. A failing cell that is not listed fails the test,
 // and so does a listed cell that passes or that fails in another way. Each
 // line is `<todo item> <kind> <cell>`, with these kinds:
 //
 //   rejected   the checker reports an error in a valid program
-//   gap        the compiler reports a feature it does not build
+//   gap        the checker reports a feature the compiler does not build
 //   internal   an internal compiler error
 //   wrong      a wrong value or a heap leak, or only one tier works
 //   crash      the compiler or the program dies from a signal or a time limit
@@ -111,11 +112,16 @@ auto later_stage_kind(std::string_view text) -> std::string_view {
       text.contains("internal error")) {
     return "internal";
   }
-  if (text.contains("does not build yet") ||
-      text.contains("cannot be compiled yet")) {
+  if (text.contains("cannot be compiled yet")) {
     return "gap";
   }
   return {};
+}
+
+/// Whether `text` reports a feature the compiler does not build yet
+/// (`checker::report_unbuilt`).
+auto reports_unbuilt(std::string_view text) -> bool {
+  return text.contains("is not supported yet");
 }
 
 /// Compiles and runs `source` on the VM as `cinder` does, for its diagnostics.
@@ -144,6 +150,9 @@ auto run_driver(const fs::path &source, const fs::path &scratch) -> outcome {
   if (const auto kind = later_stage_kind(text); !kind.empty()) {
     return {.kind = std::string(kind), .detail = text};
   }
+  if (reports_unbuilt(text)) {
+    return {.kind = "gap", .detail = text};
+  }
   // The checker passed the program and running it failed, as by a panic.
   if (report->error_count == 0) {
     return {.kind = "wrong", .detail = text};
@@ -164,19 +173,23 @@ auto run_valid(const fs::path &source, const fs::path &scratch) -> outcome {
           .detail = seen.passed ? "LLVM: " + seen.llvm_status : seen.status};
 }
 
-/// Whether the checker reported an error at a mistake in `lines`, which is the
-/// part of `source` after line `before`.
+/// Whether the checker reported an error at a mistake in `lines`, or a feature
+/// that is not built where one is used. `lines` is the part of `source` after
+/// line `before`.
 auto reports_mistake(std::string_view reported, const fs::path &source,
                      std::string_view lines, int before) -> bool {
   auto places = std::vector<std::string>{};
+  auto unbuilt_places = std::vector<std::string>{};
   auto in = std::istringstream(std::string(lines));
   auto number = before;
   for (auto line = std::string{}; std::getline(in, line);) {
     ++number;
     if (line.ends_with(grid::k_mistake_marker) ||
-        line.ends_with(grid::k_settles_marker)) {
-      places.push_back(
-          std::format("/{}:{}:", source.filename().string(), number));
+        line.ends_with(grid::k_settles_marker) ||
+        line.ends_with(grid::k_unbuilt_marker)) {
+      (line.ends_with(grid::k_unbuilt_marker) ? unbuilt_places : places)
+          .push_back(
+              std::format("/{}:{}:", source.filename().string(), number));
     }
   }
   // Each error starts a line, and its first `-->` is where it is.
@@ -192,7 +205,8 @@ auto reports_mistake(std::string_view reported, const fs::path &source,
       continue;
     }
     const auto location = error.substr(arrow, error.find('\n', arrow) - arrow);
-    if (std::ranges::any_of(places, [&](const std::string &place) -> bool {
+    const auto &expected = reports_unbuilt(error) ? unbuilt_places : places;
+    if (std::ranges::any_of(expected, [&](const std::string &place) -> bool {
           return location.contains(place);
         })) {
       return true;
@@ -221,7 +235,7 @@ auto run_alone(const grid::cell &cell, const fs::path &scratch) -> outcome {
   if (reported.kind == k_passed) {
     return {.kind = "accepted", .detail = reported.detail};
   }
-  if (reported.kind == "rejected") {
+  if (reported.kind == "rejected" || reported.kind == "gap") {
     reported.kind = reports_mistake(reported.detail, source, cell.program, 2)
                         ? std::string(k_passed)
                         : std::string{"misplaced"};

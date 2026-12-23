@@ -188,8 +188,7 @@ namespace {
                             holding.empty() ? std::string{}
                                             : std::format(" ({})", holding)),
       .span = span,
-      .feature = true,
-      .unsettled = true});
+      .unsettled = unsettled_part::type});
 }
 
 } // namespace
@@ -382,10 +381,7 @@ auto body_builder::await_of(const ast::await_expr &awaited)
                               ? decl_ != nullptr && decl_->modifiers.is_async
                               : lambdas_.back().task_key != nullptr;
     if (!in_async) {
-      return fail_feature("await_expr",
-                          "`await yield` can only be used in an `async def` "
-                          "or an `async:` block",
-                          awaited.span);
+      return fail("await_expr", "`await yield` outside a task", awaited.span);
     }
     return intrinsic_call("task_yield", unit_type(), {}, {}, awaited.span);
   }
@@ -458,12 +454,12 @@ auto body_builder::signature_of(const ast::func_decl &decl)
                   std::format("`{}` has no return type", decl.name), decl.span);
     }
     if (*found == k_unknown_type || *found == k_error_type) {
-      return fail_feature(
-          "unsettled type",
-          std::format("function `{}` has no declared return type, and none "
-                      "could be inferred from its body",
-                      decl.name),
-          decl.span);
+      return std::unexpected(
+          failure{.construct = "unsettled type",
+                  .detail = std::format("nothing in `{}` says what it returns",
+                                        decl.name),
+                  .span = decl.span,
+                  .unsettled = unsettled_part::result});
     }
     CORE_TRY(type, settle(*found, decl.span));
     sig.result = type;
@@ -476,12 +472,8 @@ auto body_builder::signature_of(const ast::func_decl &decl)
   if (decl.modifiers.is_async &&
       (decl.modifiers.is_generator ||
        (decl.return_type == nullptr && !is_entry_main))) {
-    return fail_feature(
-        "async def",
-        std::format("`async def {}` needs a declared return type, and cannot "
-                    "be a generator or have a `post` condition yet",
-                    decl.name),
-        decl.span);
+    return fail("async def", "a generator, or no declared return type",
+                decl.span);
   }
   if (decl.modifiers.is_async && !is_entry_main) {
     CORE_TRY(task, task_of(decl));
@@ -1295,30 +1287,7 @@ auto body_builder::static_value(const ast::expr &ref)
 
 auto body_builder::unreadable_static(const ast::expr &ref) const
     -> std::unexpected<failure> {
-  auto name = std::string{};
-  if (const auto found = src_.settled(src_.unreadable_static_refs, &ref);
-      found.has_value()) {
-    name = (*found);
-  } else if (const auto fragment =
-                 src_.settled(src_.static_fragment_refs, &ref);
-             fragment.has_value()) {
-    name = (*fragment)->name;
-  }
-  const auto type = src_.settled(src_.node_types, &ref);
-  const auto shown = type.has_value()
-                         ? src_.types.display((*type))
-                         : std::string{"unknown"};
-  return fail_feature(
-      "unreadable static",
-      std::format(
-          "`{}` is a `static let` of type `{}`, and run-time code cannot "
-          "read a static of that type yet — only numbers, booleans, "
-          "strings, and arrays, lists, tuples, structs, and variants built "
-          "from those can be; read it from compile-time code (a `static "
-          "def`, `static if`, or another `static let`) instead, or make it "
-          "an ordinary `let` inside the function (see spec/todo.md)",
-          name, shown),
-      ref.span);
+  return fail_unbuilt(unbuilt::static_reference_read, ref.span);
 }
 
 auto body_builder::fresh_static_read(const ast::expr &ref) -> bool {
@@ -1392,11 +1361,7 @@ auto body_builder::host_call_of(std::string operation, const void *subject,
                                 ptr_vec<expr> args, type_id type,
                                 source_span span) -> result<ptr<expr>> {
   if (!compile_time_) {
-    return fail_feature("quote_expr",
-                        "quoted syntax exists only while compiling, so run-time code "
-                "cannot build or read it; use it from compile-time code (a "
-                "`static def`, a `static let`, or a splice) instead",
-                        span);
+    return fail("quote_expr", "a quote in run-time code", span);
   }
   auto made = make_node<host_call>(span, type);
   made->operation = std::move(operation);
@@ -1433,11 +1398,7 @@ auto body_builder::fragment_builder_of(const ast::call_expr &call,
                                        std::string_view name, type_id type)
     -> result<ptr<expr>> {
   if (!compile_time_) {
-    return fail_feature("quote builder",
-                        "quoted syntax exists only while compiling, so run-time code "
-                "cannot build or read it; use it from compile-time code (a "
-                "`static def`, a `static let`, or a splice) instead",
-                        call.span);
+    return fail("quote builder", "a quote in run-time code", call.span);
   }
   auto args = ptr_vec<expr>{};
   for (const auto &arg : call.args) {
@@ -1496,25 +1457,6 @@ auto body_builder::ident_value(const ast::ident_expr &ident)
     made->param = *param;
     made->name = ident.name;
     return ptr<expr>(std::move(made));
-  }
-  if (default_of_ != nullptr &&
-      std::ranges::any_of(default_of_->params, [&](const auto &param) {
-        const auto *binding =
-            param.pattern == nullptr
-                ? nullptr
-                : ast::as<const ast::binding_pattern>(param.pattern.get());
-        return binding != nullptr && binding->name == ident.name;
-      })) {
-    return fail_feature(
-        "default argument",
-        std::format("this default value refers to the parameter `{}`, but a "
-                    "default is evaluated at the call site, where the call's "
-                    "other arguments do not exist yet; give the parameter a "
-                    "default that stands on its own (a literal, a constant, "
-                    "or a call), or make it a required parameter and compute "
-                    "the value in the body",
-                    ident.name),
-        ident.span);
   }
   return fail("missing record: resolved_fn_values",
               std::format("`{}` names no local and no recorded function",
@@ -1591,8 +1533,7 @@ auto body_builder::ordering_to_bool(ptr<expr> ordering, ast::binary_op op,
 
 auto body_builder::binary_of(const ast::binary_expr &bin) -> result<ptr<expr>> {
   if (bin.lhs == nullptr || bin.rhs == nullptr) {
-    return fail_feature("binary_expr", "binary expression is missing an operand",
-                        bin.span);
+    return fail("binary_expr", "an operand is missing", bin.span);
   }
   CORE_TRY(type, type_of(bin));
   if (ast::is_range(bin.op)) {
@@ -1756,8 +1697,7 @@ auto body_builder::range_bounds(const ast::binary_expr &range,
                                 bool exclusive_end)
     -> result<std::pair<ptr<expr>, ptr<expr>>> {
   if (range.lhs == nullptr || range.rhs == nullptr) {
-    return fail_feature("range value", "range is missing a bound",
-                        range.span);
+    return fail("range value", "a bound is missing", range.span);
   }
   CORE_TRY(start_type, type_of(*range.lhs));
   CORE_TRY(start, operand_value(*range.lhs, strip_refs(start_type)));
@@ -2212,12 +2152,13 @@ auto body_builder::value_of_node(const ast::expr &source)
     return or_else_of(ast::cast<const ast::or_else_expr>(source));
   case ast::node_kind::quote_expr:
     return quote_of(ast::cast<const ast::quote_expr>(source));
+  case ast::node_kind::static_expr:
+    return fail_unbuilt(unbuilt::static_expression, source.span);
+  case ast::node_kind::yield_expr:
+    return fail_unbuilt(unbuilt::yield_in_expression, source.span);
   default:
-    return fail_feature(kind_name(source.kind),
-                        std::format("expression kind {} is not lowered yet "
-                                    "(see spec/todo.md)",
-                                    static_cast<int>(source.kind)),
-                        source.span);
+    return fail(kind_name(source.kind), "an expression with no core form",
+                source.span);
   }
 }
 
@@ -2944,11 +2885,11 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
       query.has_value()) {
     if ((*query).operand == k_unknown_type ||
         (*query).operand == k_error_type) {
-      return fail_feature("unsettled type",
-                          "cannot tell which type this asks the size or "
-                          "alignment of — name a concrete type, or a type "
-                          "parameter of the enclosing function",
-                          call.span);
+      return std::unexpected(
+          failure{.construct = "unsettled type",
+                  .detail = "nothing here says which type this asks about",
+                  .span = call.span,
+                  .unsettled = unsettled_part::type});
     }
     CORE_TRY(operand, settle((*query).operand, call.span));
     const auto *name =
@@ -2967,11 +2908,7 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
       if (comptime::fragment_builder::is_builder(field.field_name)) {
         return fragment_builder_of(call, field.field_name, type);
       }
-      return fail_feature("quote builder",
-                        "quoted syntax exists only while compiling, so run-time code "
-                "cannot build or read it; use it from compile-time code (a "
-                "`static def`, a `static let`, or a splice) instead",
-                        call.span);
+      return fail("quote builder", "a quote in run-time code", call.span);
     }
     // A field may share a builtin method's name; the checker gave the callee
     // a function type of its own only when it is the field that is called.
@@ -2999,10 +2936,7 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
       auto args = std::vector<const ast::expr *>{};
       for (const auto &arg : call.args) {
         if (arg.value == nullptr || arg.name.has_value()) {
-          return fail_feature("call_expr",
-                          "named arguments are not supported constructing a "
-                          "sum-type variant",
-                      arg.span);
+          return fail("call_expr", "a named variant payload", arg.span);
         }
         args.push_back(arg.value.get());
       }
@@ -3121,16 +3055,8 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
           i < map.passing_by_param.size()
               ? std::optional{map.passing_by_param[i]}
               : std::nullopt;
-      const auto *outer_default = default_of_;
-      if (map.args_by_param[i] == nullptr) {
-        default_of_ = target.decl;
-      }
-      auto value = argument(*arg, params[offset + i], passing);
-      default_of_ = outer_default;
-      if (!value.has_value()) {
-        return std::unexpected(value.error());
-      }
-      args.push_back(std::move(*value));
+      CORE_TRY(value, argument(*arg, params[offset + i], passing));
+      args.push_back(std::move(value));
     }
   } else {
     if (call.args.size() + offset != params.size()) {
@@ -3141,10 +3067,7 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
     }
     for (std::size_t i = 0; i < call.args.size(); ++i) {
       if (call.args[i].value == nullptr || call.args[i].name.has_value()) {
-        return fail_feature("call_expr",
-                            "named arguments are only supported calling a "
-                            "named function or method, not a bare function "
-                            "value",
+        return fail("call_expr", "a named argument of a function value",
                     call.args[i].span);
       }
       CORE_TRY(value,

@@ -15,6 +15,7 @@
 
 #include "analysis.h"
 #include "src/comptime_vm/backend.h"
+#include "src/core/unbuilt.h"
 #include "src/parser/parser.h"
 #include "src/semantic/check.h"
 #include "src/semantic/checker_results.h"
@@ -93,7 +94,6 @@ auto prelude_fixtures() -> std::vector<source_fixture> {
 
 auto analyze_sources(
     const std::vector<source_fixture> &extra_fixtures,
-    bool report_feature_gaps = false,
     const std::function<void(const cinder::semantic::checker_output &)>
         &inspect_output = {}) -> analyzed_session {
   auto fixtures = prelude_fixtures();
@@ -142,8 +142,7 @@ auto analyze_sources(
   auto comptime = cinder::comptime_vm::vm_backend{};
   const auto checked = cinder::semantic::validate_semantics(
       parsed_modules, diag, file_has_errors,
-      cinder::semantic::semantic_options{
-          .comptime = &comptime, .report_feature_gaps = report_feature_gaps});
+      cinder::semantic::semantic_options{.comptime = &comptime});
   if (inspect_output) {
     inspect_output(checked);
   }
@@ -768,7 +767,6 @@ auto classify_implicit_generics(std::string_view filename,
   auto out = implicit_generic_classes{};
   out.analyzed = analyze_sources(
       {{.path = std::string(filename), .text = read_program(filename)}},
-      /*report_feature_gaps=*/false,
       [&](const cinder::semantic::checker_output &output) -> void {
         for (const auto &module : output.core.modules) {
           if (module->name != module_name) {
@@ -2721,6 +2719,34 @@ auto test_reports_open_type_mistakes() -> void {
       });
 }
 
+// Programs the language does not allow and only the checker can name: each is
+// reported where the mistake is, and none is left for a later stage.
+auto test_reports_illegal_programs() -> void {
+  expect_exact_errors(
+      "reject_illegal_programs.cn",
+      {
+          {"a default value cannot name the parameter `a`", "8:50"},
+          {"`await` outside an `async` function", "12:5"},
+          {"`gpu` is not a context a task can run on", "16:21"},
+          {"`await` waits for a task, and this is not one", "19:18"},
+          {"a variant's values are positional", "22:20"},
+          {"`y` is not bound by every alternative of this pattern", "26:9"},
+          {"`a` has a different type in two alternatives of this pattern",
+           "30:23"},
+          {"`a` is bound twice in one pattern", "33:13"},
+          {"`as` cannot convert `pt` to `str`", "37:13"},
+          {"`as` cannot convert `int32` to `str`", "38:13"},
+          {"`as` cannot convert `int32` to `list[int32]`", "39:13"},
+          {"operator `&` needs two operands of one type, found `int32` and "
+           "`int64`",
+           "42:12"},
+          {"cannot index `array[int32, 3]` with `range[int32]`", "45:19"},
+          {"cannot index `array[int32, 3]` with `int32`", "46:15"},
+          {"operator `==` is not defined for `fn() -> int32`", "49:12"},
+          {"a quote exists only while the program is compiled", "52:13"},
+      });
+}
+
 auto test_accepts_irrefutable_patterns() -> void {
   expect_clean(analyze_test_data_file("accept_irrefutable_patterns.cn"),
                "expected patterns that match every value, and refutable ones "
@@ -3215,38 +3241,65 @@ auto check_keeping_records(
 
 } // namespace
 
-/// A function the emitter cannot build because it uses a feature the
-/// compiler does not build yet is reported by checking, at the construct,
-/// when code is wanted (`semantic_options::report_feature_gaps`), and not
-/// otherwise.
-auto test_reports_feature_gap_at_the_construct() -> void {
-  const auto source = source_fixture{.path = "gap.cn", .text = R"(module gap
-
-def main() -> int32:
-    static let x: int32 = 3
-    return 0
-)"};
-  expect_clean(analyze_sources({source}),
-               "expected a check that wants no code to stay quiet about the "
-               "gap");
-  const auto analyzed =
-      analyze_sources({source}, /*report_feature_gaps=*/true);
-  expect(analyzed.error_count == 1,
-         "expected one error for the unbuilt `static let`: " +
-             analyzed.diagnostics);
-  expect_diagnostic(analyzed,
-                    "`main` uses a feature the compiler does not build yet",
-                    "expected the gap reported against `main`");
-  expect_diagnostic(analyzed, "gap.cn:4:5",
-                    "expected the gap reported at the `static let`");
-  expect_diagnostic(analyzed,
-                    "this `static` declaration is not lowered as a "
-                    "function-body statement",
-                    "expected the gap's own message as the label");
-  expect_diagnostic(analyzed,
-                    "the program is valid; the compiler cannot generate code "
-                    "for this construct yet",
-                    "expected the note that the program is valid");
+/// A feature the compiler does not build yet is reported by checking, at the
+/// construct, in the words of the one list of them (`core::describe`), and
+/// what the construct declares is not reported as undefined.
+auto test_reports_unbuilt_feature_at_the_construct() -> void {
+  const auto expect_unbuilt = [](std::string_view body,
+                                 cinder::core::unbuilt feature,
+                                 std::string_view at) -> void {
+    const auto analyzed = analyze_sources(
+        {{.path = "gap.cn", .text = std::format("module gap\n\n{}", body)}});
+    const auto text = cinder::core::describe(feature);
+    const auto what = std::string(text.what);
+    expect(analyzed.error_count == 1,
+           "expected one error for " + what + ": " + analyzed.diagnostics);
+    expect_diagnostic(analyzed, what + " is not supported yet",
+                      "expected the feature named for " + what);
+    expect_diagnostic(analyzed, std::format("gap.cn:{}", at),
+                      "expected " + what + " reported where it is written");
+    expect_diagnostic(analyzed,
+                      "this is a gap in the compiler, not a mistake in your "
+                      "program",
+                      "expected the note that the program is not wrong");
+    expect_diagnostic(analyzed, text.help, "expected the help for " + what);
+  };
+  using enum cinder::core::unbuilt;
+  expect_unbuilt("def main() -> int32:\n"
+                 "    static let x: int32 = 3\n"
+                 "    return x\n",
+                 local_static, "4:5");
+  expect_unbuilt("def main() -> int32:\n"
+                 "    def f(x: int32) -> int32:\n"
+                 "        return x\n"
+                 "    return f(3)\n",
+                 nested_declaration, "4:5");
+  expect_unbuilt("def main() -> int32:\n"
+                 "    type pt = { x: int32 }\n"
+                 "    let p = pt { x: 3 }\n"
+                 "    return p.x\n",
+                 nested_declaration, "4:5");
+  expect_unbuilt("def main() -> int32:\n"
+                 "    for i in 3..:\n"
+                 "        return i\n"
+                 "    return 0\n",
+                 open_range, "4:14");
+  expect_unbuilt("generator def ticks() -> some iterator[unit]:\n"
+                 "    yield\n",
+                 bare_yield, "4:5");
+  expect_unbuilt("async def f():\n"
+                 "    return 3\n",
+                 async_without_return_type, "3:7");
+  expect_unbuilt("def main() -> int32:\n"
+                 "    let x: float128 = 1.0\n"
+                 "    return 0\n",
+                 float128, "4:12");
+  expect_unbuilt("def f(a: int32, b: int32) -> int32:\n"
+                 "    return a | b\n",
+                 pipe, "4:12");
+  expect_unbuilt("def f(a: int32, b: array[int32, 2]) -> bool:\n"
+                 "    return a in b\n",
+                 membership, "4:12");
 }
 
 auto test_check_program_persists_expression_types() -> void {
@@ -6245,28 +6298,20 @@ auto test_ufcs_skips_private_functions_in_other_modules() -> void {
                     "expected the ordinary not-found diagnostic");
 }
 
-/// A `def` nested inside another function's body used to be invisible to
-/// name resolution entirely: the binding walk only pre-registers top-level
-/// items (`session.cpp`'s item pass), and nothing registered a nested
-/// `func_decl`'s own name into the enclosing block scope either before or
-/// after its declaration. Referencing it by name — even just to pass it as
-/// a value, not necessarily to call it — failed with "undefined name" no
-/// matter where the reference sat relative to the `def`.
-///
-/// Asserting the *return type* (not just `error_count == 0`) is what makes
-/// this able to fail: if either nested `def` resolved to `k_unknown_type`
-/// instead of a real `fn(int32) -> int32`, the annotated `let n: int32 = ...`
-/// would still silently accept it (`k_unknown_type` unifies with anything),
-/// masking the exact failure mode this regression guards.
-auto test_nested_def_resolves_as_a_value() -> void {
+/// A `def` inside a function's body is not built yet (todo 43). It is
+/// reported once, at the declaration, and its name, read as a value and
+/// called, is not reported as undefined.
+auto test_nested_def_is_reported_once() -> void {
   const auto analyzed = analyze_sources({{
       .path = "nested_def.cn",
-      .text = read_program("nested_def_resolves_as_a_value.cn"),
+      .text = read_program("nested_def_is_reported_once.cn"),
   }});
-  expect_clean(
-      analyzed,
-      "expected a nested `def` to resolve when referenced by name in its "
-      "enclosing block");
+  expect_diagnostic(analyzed,
+                    "a declaration inside a function is not supported yet",
+                    "expected the nested `def` reported");
+  expect(!analyzed.diagnostics.contains("undefined"),
+         "expected no name of the nested `def` reported as undefined: " +
+             analyzed.diagnostics);
 }
 
 /// spec/todo.md item 7: `box[int32] { cur: @none }` — a struct literal whose
@@ -7456,6 +7501,7 @@ auto main() -> int {
       {"test_reports_refutable_patterns", test_reports_refutable_patterns},
       {"test_reports_wrong_pattern_shapes", test_reports_wrong_pattern_shapes},
       {"test_reports_open_type_mistakes", test_reports_open_type_mistakes},
+      {"test_reports_illegal_programs", test_reports_illegal_programs},
       {"test_reports_calls_of_stored_values", test_reports_calls_of_stored_values},
       {"test_accepts_irrefutable_patterns", test_accepts_irrefutable_patterns},
       {"test_reports_untyped_pattern_parameters", test_reports_untyped_pattern_parameters},
@@ -7539,7 +7585,7 @@ auto main() -> int {
       {"test_reports_return_outside_a_postcondition", test_reports_return_outside_a_postcondition},
       {"test_reports_refuted_precondition", test_reports_refuted_precondition},
 
-      {"test_reports_feature_gap_at_the_construct", test_reports_feature_gap_at_the_construct},
+      {"test_reports_unbuilt_feature_at_the_construct", test_reports_unbuilt_feature_at_the_construct},
       {"test_check_program_persists_expression_types", test_check_program_persists_expression_types},
 
       {"test_bare_literal_never_forces_a_concrete_param_type", test_bare_literal_never_forces_a_concrete_param_type},
@@ -7596,7 +7642,7 @@ auto main() -> int {
       {"test_rejects_private_field_from_another_module", test_rejects_private_field_from_another_module},
       {"test_rejects_private_function_from_another_module", test_rejects_private_function_from_another_module},
       {"test_type_parameter_crosses_a_task_only_when_send", test_type_parameter_crosses_a_task_only_when_send},
-      {"test_nested_def_resolves_as_a_value", test_nested_def_resolves_as_a_value},
+      {"test_nested_def_is_reported_once", test_nested_def_is_reported_once},
       {"test_generic_struct_literal_explicit_type_args_drive_field_types", test_generic_struct_literal_explicit_type_args_drive_field_types},
       {"test_generic_struct_literal_explicit_type_args_accepted", test_generic_struct_literal_explicit_type_args_accepted},
       {"test_generic_struct_literal_wrong_type_arg_count", test_generic_struct_literal_wrong_type_arg_count},

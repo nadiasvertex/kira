@@ -863,6 +863,7 @@ auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
       .invalid = std::move(invalid_captures),
   });
   auto param_types = std::vector<type_id>{};
+  report_repeated_params(lambda.params);
   if (auto called = called_lambda_params_.extract(&lambda); !called.empty()) {
     param_types = std::move(called.mapped());
   } else {
@@ -1669,33 +1670,45 @@ auto checker::infer_or_else(const ast::or_else_expr &expr) -> type_id {
 }
 
 /// The built-in context an `on(target)` block runs on: `pool` and `cpu` name
-/// the thread pool's `cpu` context, `io` names `io`. Any other target is a
-/// user-defined context, which this check does not model, so it is unknown.
+/// the thread pool's `cpu` context, `io` names `io`. Any other target is
+/// reported.
 auto checker::context_of_on_target(const ast::on_expr &expr) -> type_id {
-  const auto *named = ast::as<const ast::named_type>(expr.context_type.get());
-  if (named == nullptr || named->path.size() != 1) {
+  if (expr.context_type == nullptr) {
     return k_unknown_type;
   }
-  const auto &name = named->path.front();
+  const auto *named = ast::as<const ast::named_type>(expr.context_type.get());
+  const auto name = named != nullptr && named->path.size() == 1
+                        ? std::string_view(named->path.front())
+                        : std::string_view{};
   if (name == "pool" || name == "cpu") {
     return session_.types_.builtin("cpu");
   }
-  return name == "io" ? session_.types_.builtin("io") : k_unknown_type;
+  if (name == "io") {
+    return session_.types_.builtin("io");
+  }
+  error_with_help(
+      expr.context_type->span,
+      name.empty()
+          ? std::string("this is not a context a task can run on")
+          : std::format("`{}` is not a context a task can run on", name),
+      "expected `cpu` or `io`",
+      "Write `on(cpu)` for work that computes, or `on(io)` for work that "
+      "waits.");
+  return k_unknown_type;
 }
 
 /// Types `await expr` (or bare `await yield`, which yields `unit`).
 /// Unwraps a `task[T, E, C]` operand to `result[T, E]` (or plain `T` when
-/// the task cannot fail); any other operand type passes through
-/// unchanged, since full task/context typing is not yet modeled.
+/// the task cannot fail); any other operand is reported.
 auto checker::infer_await(const ast::await_expr &expr) -> type_id {
-  if (expr.operand == nullptr) {
-    return session_.types_.builtin("unit"); // `await yield`
-  }
   if (!function_.in_async_) {
     error_with_help(expr.span, "`await` outside an `async` function",
                     "not inside an `async` function",
                     "Mark the enclosing function `async def`, or run the "
                     "task from a `crew`.");
+  }
+  if (expr.operand == nullptr) {
+    return session_.types_.builtin("unit"); // `await yield`
   }
   const auto operand =
       strip_refs(settle(infer_expr(*expr.operand, k_unknown_type)));
@@ -1711,6 +1724,9 @@ auto checker::infer_await(const ast::await_expr &expr) -> type_id {
       results.push_back(awaited_type(branch, expr.span));
     }
     return session_.types_.tuple_of(std::move(results));
+  }
+  if (reject_non_task(*expr.operand, operand, "await")) {
+    return k_error_type;
   }
   return awaited_type(operand, expr.span);
 }
@@ -2064,15 +2080,21 @@ auto checker::reject_non_task(const ast::expr &expr, type_id type,
   }
   error_with_help(
       expr.span,
-      std::format("`{}` runs {}, and this is not one", form,
-                  form.ends_with(':') ? "tasks" : "a task"),
+      form == "await"
+          ? std::string("`await` waits for a task, and this is not one")
+          : std::format("`{}` runs {}, and this is not one", form,
+                        form.ends_with(':') ? "tasks" : "a task"),
       session_.types_.is_unknown(type)
           ? std::string("this is a number")
-          : std::format("this is a `{}`", session_.types_.display(type)),
+          : std::format("this is a `{}`",
+                        session_.types_.display(demand(type))),
       form == "on(ctx, ...)"
           ? "Pass the call of an `async def`, or an `async:` block. To run a "
             "block of code on the context, write `on(ctx):` with the block "
             "after it."
+      : form == "await"
+          ? "Remove the `await`. Only the call of an `async def`, an `async:` "
+            "block and an `on(...)` block have to be waited for."
           : "Pass the call of an `async def`, or an `async:` block. "
             "`t.spawn()` starts `t` and gives back nothing, so pass `t` "
             "itself.");
@@ -2149,9 +2171,8 @@ auto checker::infer_crew_errors(const ast::call_expr &call,
 
 /// What awaiting a value of type `operand` produces: for a `task[T, E, C]`,
 /// `result[T, E]` (or plain `T` when the task cannot fail), after checking
-/// that the awaiting code runs on the task's context. Any other operand type
-/// passes through unchanged, since full task/context typing is not yet
-/// modeled.
+/// that the awaiting code runs on the task's context. The caller has reported
+/// an operand that is not a task.
 auto checker::awaited_type(type_id operand, source_span span) -> type_id {
   // Asks what the task's error type is and not whether it is settled: an
   // error type still open (`?e` of `task[int32, ?e, io]`) is one, and a
@@ -2177,7 +2198,7 @@ auto checker::awaited_type(type_id operand, source_span span) -> type_id {
     }
     return entry.args.empty() ? k_unknown_type : entry.args[0];
   }
-  return operand; // awaiting a non-task is validated once tasks are typed
+  return k_error_type;
 }
 
 /// Types `yield expr` — only legal inside a `generator def` body. Checks
@@ -2196,10 +2217,24 @@ auto checker::infer_yield(const ast::yield_expr &expr) -> type_id {
     }
     return session_.types_.builtin("unit");
   }
-  const auto found =
-      expr.value != nullptr
-          ? infer_expr(*expr.value, function_.generator_item_type_)
-          : k_unknown_type;
+  if (expr.value == nullptr) {
+    const auto &item = function_.generator_item_type_;
+    if (!session_.types_.is_unknown(item) && !session_.types_.is_unit(item)) {
+      const auto shown = session_.types_.display(item);
+      error_with_help(
+          expr.span,
+          std::format("this `yield` gives no value, but the generator yields "
+                      "`{}`",
+                      shown),
+          std::format("expected a `{}` after `yield`", shown),
+          "Write the value after `yield`. To end the generator, write "
+          "`return`.");
+    } else {
+      report_unbuilt(core::unbuilt::bare_yield, expr.span);
+    }
+    return session_.types_.builtin("unit");
+  }
+  const auto found = infer_expr(*expr.value, function_.generator_item_type_);
   if (!session_.types_.is_unknown(function_.generator_item_type_)) {
     type_mismatch(expr.span, function_.generator_item_type_, found,
                   "as the yielded value", nullptr, expr.value.get());
@@ -2648,29 +2683,8 @@ auto checker::infer_expr_impl(const ast::expr &expr, type_id expected)
     return infer_index(ast::cast<const ast::index_expr>(expr));
   case ast::node_kind::field_expr:
     return infer_field(ast::cast<const ast::field_expr>(expr));
-  case ast::node_kind::cast_expr: {
-    const auto &cast = ast::cast<const ast::cast_expr>(expr);
-    const auto target =
-        cast.target_type != nullptr
-            ? resolve_type(*cast.target_type, current_resolve_ctx())
-            : k_unknown_type;
-    if (cast.operand != nullptr) {
-      // A literal operand adopts the cast's own target as its expected
-      // type (e.g. `300000000000 as int64` should size the literal
-      // against `int64`, not silently default it to `int32` first and
-      // reject it before the cast ever runs). Non-literal operands keep
-      // `k_unknown_type`: the cast is an explicit conversion, not a
-      // narrowing obligation on an already-typed expression.
-      const auto *operand_lit =
-          ast::as<const ast::literal_expr>(cast.operand.get());
-      const auto operand = strip_refs(infer_expr(
-          *cast.operand, operand_lit != nullptr ? target : k_unknown_type));
-      if (is_rigid_param(operand) || is_rigid_param(target)) {
-        check_cast_with_param(cast, operand, target);
-      }
-    }
-    return target;
-  }
+  case ast::node_kind::cast_expr:
+    return infer_cast(ast::cast<const ast::cast_expr>(expr));
   case ast::node_kind::try_expr:
     return infer_try(ast::cast<const ast::try_expr>(expr));
   case ast::node_kind::or_else_expr:
@@ -2762,6 +2776,7 @@ auto checker::infer_expr_impl(const ast::expr &expr, type_id expected)
   }
   case ast::node_kind::on_expr: {
     const auto &on = ast::cast<const ast::on_expr>(expr);
+    const auto context = context_of_on_target(on);
     if (on.sender != nullptr) {
       // `on(ctx, task)` runs a task that already exists on `ctx`; awaiting
       // it gives the task's result.
@@ -2778,7 +2793,7 @@ auto checker::infer_expr_impl(const ast::expr &expr, type_id expected)
       return task;
     }
     const auto saved_context = function_.async_context_;
-    function_.async_context_ = context_of_on_target(on);
+    function_.async_context_ = context;
     // An expected task type expects the body to give what awaiting it reads.
     const auto body_expected = [&] {
       const auto &want = session_.types_.entry(strip_refs(expected));
@@ -2818,6 +2833,13 @@ auto checker::infer_expr_impl(const ast::expr &expr, type_id expected)
                             expected);
   case ast::node_kind::quote_expr: {
     const auto &quote = ast::cast<const ast::quote_expr>(expr);
+    if (comptime_expr_depth_ == 0 && !function_.in_static_def_) {
+      error_with_help(
+          expr.span, "a quote exists only while the program is compiled",
+          "this code runs with the program",
+          "Quote inside a `static def`, a `static let` or a splice.");
+      return k_error_type;
+    }
     // The splices evaluating the quote resolves are code that runs then,
     // here, so they are checked here. A bare type parameter spliced into a
     // type position (`~T`) names a type; it is not a value to check.

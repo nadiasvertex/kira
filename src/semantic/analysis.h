@@ -37,15 +37,9 @@ struct semantic_options {
   /// time (`--no-contract-checks` turns them off). Compile-time code always
   /// checks them.
   bool contract_checks = true;
-  /// Report a function that uses a feature the compiler does not build yet
-  /// as an error at the construct. The driver asks for it when code is
-  /// wanted (`--run`, `--build`): only then does the gap stop the user, and
-  /// a check that wants no code stays quiet about code it would not make.
-  bool report_feature_gaps = false;
   /// Report an expression that checking left without a type and without an
   /// error. The driver asks for it when the session has the standard library;
-  /// without one, `[1, 2]` and `println` have no type to find. Wanting code
-  /// (`report_feature_gaps`) asks for it too.
+  /// without one, `[1, 2]` and `println` have no type to find.
   bool report_unsettled_types = false;
   /// For tests: called with the checker's records at the end of checking,
   /// while the checker still holds them.

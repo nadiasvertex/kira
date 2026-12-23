@@ -234,7 +234,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
       const auto &range = ast::cast<const ast::binary_expr>(iterable);
       if (ast::is_range(range.op)) {
         if (range.lhs == nullptr || range.rhs == nullptr) {
-          return fail_feature("for_stmt", "range is missing a bound", span);
+          return fail("for_stmt", "a range is missing a bound", span);
         }
         CORE_TRY(start_type, type_of(*range.lhs));
         const auto bound_type = strip_refs(start_type);
@@ -488,15 +488,10 @@ auto body_builder::loop_of(const ast::expr &iterable,
                               src_.types.display(iterable_type)),
                   span);
     } else {
-      return fail_feature(
-          "for_stmt",
-          std::format("only range/array/list/slice/string/option iteration "
-                      "is lowered yet (see "
-                      "spec/specification/stdlib/algorithms/"
-                      "48-iterator-protocol.md) — any user-defined iterable "
-                      "is still unsupported (`{}` has no iterator)",
-                      src_.types.display(iterable_type)),
-          span);
+      return fail("for_stmt",
+                  std::format("`{}` has no iterator",
+                              src_.types.display(iterable_type)),
+                  span);
     }
     auto index_let =
         let_of("<for index>", usize, true, int_literal(0, usize, span), span);

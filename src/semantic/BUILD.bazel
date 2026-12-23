@@ -179,6 +179,7 @@ cc_test(
     ],
     deps = [
         "//src/comptime_vm",
+        "//src/core",
         "//src/core:ownership",
         ":semantic",
         "//src/parser:parser",

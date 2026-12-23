@@ -107,7 +107,7 @@ impl[T] drop for list[T]:
   - `small_list[T, N]` ([Small List](../04-stdlib/collections/47-small-list.md)) is now *buildable* on `uninit[T, N]`, but has not been built.
   - `transmute` does not exist anywhere in the source tree.
   - SIMD intrinsics do not exist.
-  - `asm_stmt` parses to an AST node and type-checks to `unit`, but has no HIR lowering on either backend — an `asm { ... }` block is accepted and silently does nothing.
+  - `asm_stmt` parses to an AST node and type-checks to `unit`, but nothing builds it. The checker reports an `asm { ... }` block as not supported yet (`spec/todo.md` item 206).
   - `machine` does not relax any *other* rule: arithmetic overflow still traps, and the borrow/move checkers still run. It gates raw-memory access and nothing more.
   - Contracts (`pre`/`post`) on `machine` functions are not special-cased in any way.
 

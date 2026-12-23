@@ -1,6 +1,8 @@
 #pragma once
 
+#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "src/parser/ast.h"
@@ -44,6 +46,13 @@ struct pattern_binding {
 /// — in the order the pattern would bind them.
 [[nodiscard]] auto collect_pattern_bindings(const ast::pattern &pattern)
     -> std::vector<pattern_binding>;
+
+/// The names bound more than once by `patterns` matched together: each with
+/// its first binding and the one that repeats it. The alternatives of a `|`
+/// each bind the same names, which is not a repetition.
+[[nodiscard]] auto
+repeated_bindings(std::span<const ast::pattern *const> patterns)
+    -> std::vector<std::pair<pattern_binding, pattern_binding>>;
 
 /// Whether every name `pattern` binds is its own copy of a distinct part of
 /// the subject, so that owning each one owns the subject's parts exactly

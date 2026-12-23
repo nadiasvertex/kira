@@ -1,6 +1,6 @@
 # todo: 44
 # tier: both
-# currently-error: this `static` declaration is not lowered as a function-body statement
+# currently-error: a `static let` inside a function is not supported yet
 # want: a `static let` inside a function body compiles; main returns 1.
 module known_gaps.local_static_let
 

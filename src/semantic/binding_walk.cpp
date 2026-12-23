@@ -62,6 +62,56 @@ auto collect(const ast::node &node, std::vector<pattern_binding> &out) -> void {
   }
 }
 
+/// The names `node` binds, each once, adding to `repeated` those that two
+/// parts matched together both bind.
+auto distinct(
+    const ast::node &node,
+    std::vector<std::pair<pattern_binding, pattern_binding>> &repeated)
+    -> std::vector<pattern_binding> {
+  auto out = std::vector<pattern_binding>{};
+  if (!ast::is_pattern_kind(node.kind)) {
+    return out;
+  }
+  const auto one_of_several = node.kind == ast::node_kind::or_pattern;
+  const auto add = [&](const pattern_binding &binding) {
+    const auto found =
+        std::ranges::find(out, binding.name, &pattern_binding::name);
+    if (found == out.end()) {
+      out.push_back(binding);
+    } else if (!one_of_several) {
+      repeated.emplace_back(*found, binding);
+    }
+  };
+  if (node.kind == ast::node_kind::binding_pattern) {
+    collect(node, out);
+    return out;
+  }
+  if (node.kind == ast::node_kind::struct_pattern) {
+    for (const auto &field :
+         ast::cast<const ast::struct_pattern>(node).fields) {
+      if (field.is_rest) {
+        continue;
+      }
+      if (field.pattern != nullptr) {
+        std::ranges::for_each(distinct(*field.pattern, repeated), add);
+      } else if (!field.name.empty()) {
+        add(pattern_binding{
+            .name = field.name, .field = &field, .span = field.span});
+      }
+    }
+    return out;
+  }
+  ast::for_each_child(node, [&](const ast::node &child) {
+    std::ranges::for_each(distinct(child, repeated), add);
+  });
+  if (const auto *group = ast::as<const ast::group_pattern>(&node);
+      group != nullptr && group->alias.has_value()) {
+    add(pattern_binding{
+        .name = *group->alias, .alias_of = group, .span = group->span});
+  }
+  return out;
+}
+
 auto disjoint(const ast::node *node) -> bool {
   if (node == nullptr) {
     return true;
@@ -101,6 +151,27 @@ auto disjoint(const ast::node *node) -> bool {
 
 auto pattern_bindings_are_disjoint(const ast::pattern &pattern) -> bool {
   return disjoint(&pattern);
+}
+
+auto repeated_bindings(std::span<const ast::pattern *const> patterns)
+    -> std::vector<std::pair<pattern_binding, pattern_binding>> {
+  auto repeated = std::vector<std::pair<pattern_binding, pattern_binding>>{};
+  auto seen = std::vector<pattern_binding>{};
+  for (const auto *pattern : patterns) {
+    if (pattern == nullptr) {
+      continue;
+    }
+    for (const auto &binding : distinct(*pattern, repeated)) {
+      const auto found =
+          std::ranges::find(seen, binding.name, &pattern_binding::name);
+      if (found == seen.end()) {
+        seen.push_back(binding);
+      } else {
+        repeated.emplace_back(*found, binding);
+      }
+    }
+  }
+  return repeated;
 }
 
 auto collect_pattern_bindings(const ast::pattern &pattern)

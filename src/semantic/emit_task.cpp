@@ -93,10 +93,7 @@ auto body_builder::on_task_of(const ast::on_expr &on, type_id task_type)
   const auto target =
       named != nullptr && named->path.size() == 1 ? named->path.front() : "";
   if (target != "io" && target != "cpu" && target != "pool") {
-    return fail_feature("on_expr",
-                        "`on(...)` only supports the `cpu`, `pool` and `io` "
-                        "contexts",
-                        on.span);
+    return fail("on_expr", "an unknown context", on.span);
   }
   auto made = ptr<expr>{};
   if (on.sender != nullptr) {

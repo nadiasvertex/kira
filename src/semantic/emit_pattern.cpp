@@ -629,14 +629,7 @@ auto body_builder::alternatives_of(const ast::node &pattern, type_id subject,
       }
       out.push_back(std::move(*made));
       if (out.size() > k_max_or_alternatives) {
-        return fail_feature(
-            "nested or pattern",
-            std::format(
-                "this pattern's `|`s combine into more than {} alternatives, "
-                "more than the compiler can expand; split it into several "
-                "arms, or match the inner value in a nested `match`",
-                k_max_or_alternatives),
-            pattern.span);
+        return fail_unbuilt(unbuilt::too_many_alternatives, pattern.span);
       }
       auto advanced = false;
       for (auto i = choices.met.size(); i > 0 && !advanced; --i) {
@@ -929,13 +922,13 @@ auto body_builder::try_of(const ast::try_expr &try_expr) -> result<ptr<expr>> {
   const auto returned = wrapper_of(src_.types, body_type_);
   if (!wrapper.has_value() || !returned.has_value() ||
       wrapper->is_result != returned->is_result) {
-    return fail_feature(
+    return fail(
         "try_expr",
         std::format("`?` operand did not resolve to a concrete result/option "
                     "type: `?` on `{}` in a function returning `{}`",
-                            src_.types.display(subject_type),
-                            src_.types.display(body_type_)),
-                try_expr.span);
+                    src_.types.display(subject_type),
+                    src_.types.display(body_type_)),
+        try_expr.span);
   }
   const auto *variants = find_shape(src_, subject_type);
   if (variants == nullptr) {

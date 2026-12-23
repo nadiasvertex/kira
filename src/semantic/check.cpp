@@ -68,51 +68,65 @@ auto checker::set_module_graph(const module_session_index &session_index,
   session_.semantic_index_ = &semantic_index;
 }
 
-/// Reports each function the emitter could not build because an expression in
-/// it has no type, or because it uses a feature the compiler does not build
-/// yet. The first is an error in every check: checking ends with a settled
-/// type or a report for every expression. In the second the program is valid
-/// but cannot be compiled, so the user hears it from checking, at the
-/// construct, when code is wanted. A template is not reported: its instances
-/// are, and a template the program never instantiates needs no code. An
-/// `intrinsic def`'s signature is not code either.
-auto checker::report_feature_gaps(std::span<const core::emission_gap> gaps,
-                                  const std::vector<parsed_module> &inputs,
-                                  const semantic_options &options) -> void {
+auto checker::report_unbuilt(core::unbuilt feature, file_id_type file,
+                             source_span span) -> void {
+  const auto text = core::describe(feature);
+  auto diag =
+      diagnostic(diagnostic_level::error,
+                 std::format("{} is not supported yet", text.what), file);
+  diag.with_label(span, "not supported yet");
+  diag.with_note("this is a gap in the compiler, not a mistake in your "
+                 "program");
+  diag.with_help(std::string(text.help));
+  emit_diag(diag);
+  if (static_cast<size_t>(file) < file_has_errors_.size()) {
+    file_has_errors_[file] = true;
+  }
+}
+
+/// Reports each function the emitter could not build because something in it
+/// has no type, or because it uses a feature the compiler does not build yet.
+/// A template's missing type is not reported: its instances are, and a
+/// template the program never instantiates needs no code. A feature that is
+/// not built is, since no instance could use it. An `intrinsic def`'s
+/// signature is not code either.
+auto checker::report_gaps(std::span<const core::emission_gap> gaps,
+                          const std::vector<parsed_module> &inputs,
+                          const semantic_options &options) -> void {
   // A functor instance's module has no file of its own; its gap is reported
   // against the first input, as lowering failures were.
   const auto fallback =
       inputs.empty() ? file_id_type{0} : inputs.front().file_id;
   for (const auto &gap : gaps) {
-    if (!gap.feature || gap.in_template ||
-        gap.item == core::emission_gap::item_kind::intrinsic ||
-        !(options.report_feature_gaps ||
-          (gap.unsettled && options.report_unsettled_types))) {
+    if (gap.item == core::emission_gap::item_kind::intrinsic) {
       continue;
     }
     const auto file = gap.file_id.value_or(fallback);
-    if (gap.unsettled) {
-      auto diag = diagnostic(diagnostic_level::error,
-                             "cannot tell the type of this expression", file);
-      diag.with_label(gap.span, gap.detail);
-      diag.with_help("Write the type where the value is made, for example "
-                     "`let x: int32 = ...`. If the type is already written "
-                     "there, the compiler has missed it, and that is a bug "
-                     "worth reporting.");
-      emit_diag(diag);
-      if (static_cast<size_t>(file) < file_has_errors_.size()) {
-        file_has_errors_[file] = true;
-      }
+    if (gap.feature.has_value()) {
+      report_unbuilt(*gap.feature, file, gap.span);
       continue;
     }
-    auto diag = diagnostic(diagnostic_level::error,
-                           std::format("`{}` uses a feature the compiler "
-                                       "does not build yet",
-                                       gap.function),
-                           file);
+    if (gap.in_template) {
+      continue;
+    }
+    if (gap.unsettled == core::unsettled_part::none ||
+        !options.report_unsettled_types) {
+      continue;
+    }
+    const auto of_result = gap.unsettled == core::unsettled_part::result;
+    auto diag = diagnostic(
+        diagnostic_level::error,
+        of_result ? std::format("cannot tell what `{}` returns", gap.function)
+                  : std::string("cannot tell the type of this expression"),
+        file);
     diag.with_label(gap.span, gap.detail);
-    diag.with_note("the program is valid; the compiler cannot generate code "
-                   "for this construct yet");
+    diag.with_help(
+        of_result
+            ? "Write the return type after the parameters, like `-> int32`."
+            : "Write the type where the value is made, for example "
+              "`let x: int32 = ...`. If the type is already written "
+              "there, the compiler has missed it, and that is a bug "
+              "worth reporting.");
     emit_diag(diag);
     if (static_cast<size_t>(file) < file_has_errors_.size()) {
       file_has_errors_[file] = true;
@@ -165,7 +179,7 @@ auto checker::finish(const std::vector<parsed_module> &inputs,
         source, inputs, file_has_errors_,
         core::emit_options{.contract_checks = options.contract_checks},
         &comptime_.modules);
-    report_feature_gaps(out.core.gaps, inputs, options);
+    report_gaps(out.core.gaps, inputs, options);
   }
   comptime_.functions.clear();
   comptime_.modules.clear();

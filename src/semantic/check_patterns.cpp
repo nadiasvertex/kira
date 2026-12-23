@@ -38,6 +38,7 @@ auto checker::check_loop_head_patterns(
     return;
   }
 
+  report_repeated_names(patterns, "one pattern");
   // Splitting an element is a point of demand: whether it *is* a tuple has
   // to be known to say so.
   const auto element = demand_shape(raw_element);
@@ -310,7 +311,12 @@ auto checker::check_pattern_node(const ast::pattern &pattern,
   // unless a part was reported once its type settled.
   wrong_patterns_.erase(&pattern);
   const auto errors_before = errors_reported_;
+  if (pattern_nesting_ == 0) {
+    report_repeated_names(std::array{&pattern}, "one pattern");
+  }
+  ++pattern_nesting_;
   check_pattern_form(pattern, raw_subject);
+  --pattern_nesting_;
   if (errors_reported_ != errors_before) {
     wrong_patterns_.insert(&pattern);
   }
@@ -472,9 +478,20 @@ auto checker::check_pattern_form(const ast::pattern &pattern,
   case ast::node_kind::or_pattern: {
     record_expr_type(pattern, subject);
     const auto &alternatives = ast::cast<const ast::or_pattern>(pattern);
+    auto first = std::optional<alternative_names>{};
     for (const auto &alternative : alternatives.alternatives) {
-      if (alternative != nullptr) {
-        check_whole(*alternative, subject);
+      if (alternative == nullptr) {
+        continue;
+      }
+      check_whole(*alternative, subject);
+      if (alternative->has_error) {
+        continue;
+      }
+      auto names = names_of_alternative(*alternative);
+      if (!first.has_value()) {
+        first = std::move(names);
+      } else if (!check_alternative_names(*first, names)) {
+        return;
       }
     }
     return;
@@ -495,6 +512,117 @@ auto checker::check_pattern_form(const ast::pattern &pattern,
   }
   default:
     return;
+  }
+}
+
+auto checker::names_of_alternative(const ast::pattern &alternative)
+    -> alternative_names {
+  auto out = alternative_names{.span = alternative.span, .names = {}};
+  for (const auto &binding : collect_pattern_bindings(alternative)) {
+    const auto *value = find_value_in_scopes(binding.name).binding;
+    const auto *named = ast::as<const ast::binding_pattern>(binding.node);
+    out.names.insert_or_assign(
+        binding.name,
+        alternative_names::name{.type = value != nullptr ? value->type
+                                                         : k_unknown_type,
+                                .is_mut = named != nullptr && named->is_mut,
+                                .span = binding.span});
+  }
+  return out;
+}
+
+/// Whether the alternative `other` of a `|` pattern binds the names the
+/// alternative `first` does, at the same types, reporting the difference.
+/// The code after the pattern runs whichever alternative matched, so every
+/// name in it needs a value from each.
+auto checker::check_alternative_names(const alternative_names &first,
+                                      const alternative_names &other) -> bool {
+  const auto report_missing = [this](const alternative_names &has,
+                                     const alternative_names &lacks) -> bool {
+    for (const auto &[name, binding] : has.names) {
+      if (lacks.names.contains(name)) {
+        continue;
+      }
+      auto diag = diagnostic(
+          diagnostic_level::error,
+          std::format("`{}` is not bound by every alternative of this pattern",
+                      name),
+          file_.file_id_);
+      diag.with_label(lacks.span,
+                      std::format("this alternative does not bind `{}`", name));
+      diag.with_secondary_label(binding.span,
+                                std::format("`{}` is bound here", name));
+      diag.with_help(std::format(
+          "The code that follows runs whichever alternative matched, so each "
+          "has to bind the same names. Bind `{}` in every alternative, or "
+          "write `_` in place of `{}`.",
+          name, name));
+      emit_diag(diag);
+      mark_error();
+      return true;
+    }
+    return false;
+  };
+  if (report_missing(first, other) || report_missing(other, first)) {
+    return false;
+  }
+  for (const auto &[name, one] : first.names) {
+    const auto &two = other.names.at(name);
+    solve_leaves(one.type, two.type);
+    const auto want = settle(one.type);
+    const auto have = settle(two.type);
+    if (want != have && !session_.types_.is_unknown(want) &&
+        !session_.types_.is_unknown(have)) {
+      auto diag = diagnostic(
+          diagnostic_level::error,
+          std::format("`{}` has a different type in two alternatives of this "
+                      "pattern",
+                      name),
+          file_.file_id_);
+      diag.with_label(two.span, std::format("`{}` is a `{}` here", name,
+                                            session_.types_.display(have)));
+      diag.with_secondary_label(one.span,
+                                std::format("`{}` is a `{}` here", name,
+                                            session_.types_.display(want)));
+      diag.with_help("Give each alternative its own arm.");
+      emit_diag(diag);
+      mark_error();
+      return false;
+    }
+    if (one.is_mut != two.is_mut) {
+      auto diag = diagnostic(
+          diagnostic_level::error,
+          std::format("`{}` is `mut` in only one alternative of this pattern",
+                      name),
+          file_.file_id_);
+      const auto &with = one.is_mut ? one : two;
+      const auto &without = one.is_mut ? two : one;
+      diag.with_label(without.span, "not `mut` here");
+      diag.with_secondary_label(with.span, "`mut` here");
+      diag.with_help(std::format(
+          "Write `mut {}` in every alternative, or in none.", name));
+      emit_diag(diag);
+      mark_error();
+      return false;
+    }
+  }
+  return true;
+}
+
+auto checker::report_repeated_names(
+    std::span<const ast::pattern *const> patterns, std::string_view where)
+    -> void {
+  for (const auto &[first, again] : repeated_bindings(patterns)) {
+    auto diag =
+        diagnostic(diagnostic_level::error,
+                   std::format("`{}` is bound twice in {}", first.name, where),
+                   file_.file_id_);
+    diag.with_label(again.span, "bound again here");
+    diag.with_secondary_label(first.span, "first bound here");
+    diag.with_help("Give one of them another name, or write `_` for a part "
+                   "you do not need.");
+    emit_diag(diag);
+    mark_error();
   }
 }
 

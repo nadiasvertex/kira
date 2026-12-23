@@ -32,12 +32,11 @@ struct failure {
   std::string construct;
   std::string detail;
   source_span span;
-  /// `detail` is the message the user sees: the program uses a feature the
-  /// compiler does not build yet. Otherwise the gap is the compiler's own.
-  bool feature = false;
-  /// An expression or a binding whose type the checker never settled. The
-  /// user hears that the type cannot be told (`report_feature_gaps`).
-  bool unsettled = false;
+  /// The feature the program uses that the compiler does not build yet.
+  std::optional<unbuilt> feature;
+  /// What the checker never settled. The user hears that it cannot be told
+  /// (`report_gaps`).
+  unsettled_part unsettled = unsettled_part::none;
 };
 
 template <typename T> using result = std::expected<T, failure>;
@@ -831,9 +830,6 @@ public:
   /// Building a compile-time expression's function: every read of a
   /// reified static is a fresh value, as the old lowerer makes it.
   bool fresh_static_reads_ = false;
-  /// While a default argument is built at a call: the callee declaring it,
-  /// whose parameters the default may not name.
-  const ast::func_decl *default_of_ = nullptr;
   std::string module_name_;
   std::vector<std::unordered_map<std::string, local_info>> scopes_;
   /// Set while `alternatives_of` builds an alternative; a nested `|` met
@@ -887,15 +883,14 @@ public:
                                  .span = span});
 }
 
-/// A failure the user sees with `message`: the program uses a feature the
-/// compiler does not build yet.
-[[nodiscard]] inline auto fail_feature(std::string construct,
-                                       std::string message, source_span span)
+/// A failure for a feature the compiler does not build yet.
+[[nodiscard]] inline auto fail_unbuilt(unbuilt feature, source_span span)
     -> std::unexpected<failure> {
-  return std::unexpected(failure{.construct = std::move(construct),
-                                 .detail = std::move(message),
-                                 .span = span,
-                                 .feature = true});
+  return std::unexpected(
+      failure{.construct = std::string(describe(feature).what),
+              .detail = "not supported yet",
+              .span = span,
+              .feature = feature});
 }
 
 /// The AST node kind's name, for a gap named after it.

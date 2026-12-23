@@ -1,6 +1,6 @@
 # todo: 43
 # tier: both
-# currently-error: undefined type `pt`
+# currently-error: a declaration inside a function is not supported yet
 # want: a `type` inside a function body is a local type; main returns 4.
 module known_gaps.nested_type_in_function
 

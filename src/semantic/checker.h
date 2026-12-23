@@ -27,6 +27,7 @@
 #include "src/comptime/eval.h"
 #include "src/intrinsics.h"
 #include "src/parser/ast_clone.h"
+#include "src/parser/ast_traversal.h"
 #include "src/parser/operators.h"
 #include "src/parser/text_escape.h"
 #include "src/semantic/binding_walk.h"
@@ -367,9 +368,21 @@ public:
 
   /// Reports each expression checking left without a type, and the emitter's
   /// feature gaps, as errors at their constructs, as `options` asks.
-  auto report_feature_gaps(std::span<const core::emission_gap> gaps,
-                           const std::vector<parsed_module> &inputs,
-                           const semantic_options &options) -> void;
+  auto report_gaps(std::span<const core::emission_gap> gaps,
+                   const std::vector<parsed_module> &inputs,
+                   const semantic_options &options) -> void;
+
+  /// Reports a feature the compiler does not build yet, in the words of the
+  /// one list of them (`core::describe`).
+  auto report_unbuilt(core::unbuilt feature, file_id_type file,
+                      source_span span) -> void;
+  auto report_unbuilt(core::unbuilt feature, source_span span) -> void {
+    report_unbuilt(feature, file_.file_id_, span);
+  }
+
+  /// Reports a declaration written inside a function body, and keeps the
+  /// names it would declare from being reported as undefined.
+  auto report_nested_declaration(const ast::node &node) -> void;
 
   auto resolve_fmt_runtime_types() -> fmt_runtime_types;
 
@@ -1072,6 +1085,15 @@ private:
 
     bool in_contract_ = false;
 
+    /// The function whose parameter's default value is being checked, and the
+    /// scope its parameters are in. A default is evaluated by each call that
+    /// leaves the argument out, where no parameter exists.
+    struct default_value_scope {
+      const ast::func_decl *decl = nullptr;
+      size_t depth = 0;
+    };
+    std::optional<default_value_scope> default_value_{};
+
     /// Whether the contract condition currently being checked is a `post` —
     /// the only place `return` (the value the function returns, not the
     /// statement) may be named. See `resolve_ident`.
@@ -1101,6 +1123,11 @@ private:
     /// already handled by direct evaluator execution whenever this function
     /// itself is invoked at compile time, and its own body is never lowered.
     bool in_comptime_only_function_ = false;
+
+    /// Whether the body being checked is a module-level `static def`'s, or a
+    /// copy of one, which runs only while the program is compiled. A `static
+    /// def` of a type is called at run time.
+    bool in_static_def_ = false;
 
     /// How the bindings of the pattern being checked are held when no
     /// pattern above it reached the value through a reference:
@@ -1531,6 +1558,11 @@ private:
         0; ///< Index in `function_.scopes_` the binding was found at.
   };
 
+  /// Reports `name` when it is read in a parameter's default value and names
+  /// a parameter of the same function. True when it reported.
+  auto reject_parameter_in_default(std::string_view name, source_span span)
+      -> bool;
+
   auto find_value_in_scopes(std::string_view name) -> scope_lookup;
 
   auto capture_barrier_blocking(std::string_view name)
@@ -1911,6 +1943,11 @@ private:
 
   auto check_literal_as_param(const ast::literal_expr &lit, type_id param,
                               bool negated) -> type_id;
+
+  auto infer_cast(const ast::cast_expr &cast) -> type_id;
+
+  auto check_cast(const ast::cast_expr &cast, type_id operand, type_id target)
+      -> bool;
 
   auto check_cast_with_param(const ast::cast_expr &cast, type_id operand,
                              type_id target) -> void;
@@ -3752,6 +3789,8 @@ private:
 
   auto infer_call_args_loosely(const ast::call_expr &call) -> void;
 
+  auto reject_named_payload(const ast::call_expr &call) -> void;
+
   auto check_variant_construction(const ast::call_expr &call,
                                   const ast::sum_variant &variant,
                                   type_id given) -> type_id;
@@ -3810,6 +3849,10 @@ private:
 
   auto check_static_binding_early(const ast::static_decl &decl,
                                   const module_members *owner) -> void;
+
+  /// Whether a value of `type` owns a function somewhere inside it. `seen`
+  /// holds the types already looked at.
+  auto holds_function(type_id type, std::unordered_set<type_id> &seen) -> bool;
 
   auto ensure_static_binding_evaluated(const ast::static_decl &decl,
                                        const module_members *owner = nullptr)
@@ -3947,6 +3990,12 @@ private:
   /// the parameter's type and the trait it lacks.
   auto unmet_impl_bound(const method_entry &method, type_id target)
       -> std::optional<std::pair<type_id, std::string>>;
+
+  auto check_range_bounds(const ast::binary_expr &binary, type_id lhs,
+                          type_id rhs) -> bool;
+
+  auto report_incomparable(const ast::binary_expr &binary,
+                           std::string_view op_name, type_id operand) -> void;
 
   auto report_non_numeric_arithmetic(const ast::binary_expr &binary,
                                      std::string_view op_name, type_id operand)
@@ -5269,6 +5318,39 @@ private:
   /// Runs `check`, on what a pattern covers, once `subject` has settled.
   auto defer_coverage(std::string_view what, type_id subject,
                       std::function<void(type_id)> check) -> void;
+
+  /// The names one alternative of a `|` pattern binds.
+  struct alternative_names {
+    struct name {
+      type_id type = k_unknown_type;
+      bool is_mut = false;
+      source_span span{};
+    };
+    source_span span{};
+    std::map<std::string, name> names;
+  };
+  auto names_of_alternative(const ast::pattern &alternative)
+      -> alternative_names;
+  auto check_alternative_names(const alternative_names &first,
+                               const alternative_names &other) -> bool;
+
+  /// Reports a name that two of `patterns`, matched together, both bind.
+  /// `where` names the place, like "one pattern".
+  auto report_repeated_names(std::span<const ast::pattern *const> patterns,
+                             std::string_view where) -> void;
+  template <typename Params>
+  auto report_repeated_params(const Params &params) -> void {
+    auto patterns = std::vector<const ast::pattern *>{};
+    for (const auto &param : params) {
+      const ast::node *node = param.pattern.get();
+      patterns.push_back(node != nullptr && ast::is_pattern_kind(node->kind)
+                             ? static_cast<const ast::pattern *>(node)
+                             : nullptr);
+    }
+    report_repeated_names(patterns, "one parameter list");
+  }
+  /// How many patterns enclose the one being checked.
+  int pattern_nesting_ = 0;
 
   /// How to write a pattern for a value of `type`, for the help of a pattern
   /// that does not fit it.

@@ -184,10 +184,8 @@ auto lower_core_program(const core_lowering_input &input,
           gap.item == core::emission_gap::item_kind::intrinsic) {
         continue;
       }
-      fail(gap.function,
-           gap.feature ? gap.detail
-                       : std::format("{} ({})", gap.construct, gap.detail),
-           gap.span, gap.feature, gap.construct);
+      fail(gap.function, std::format("{} ({})", gap.construct, gap.detail),
+           gap.span, false, gap.construct);
     }
     auto functions = ptr_vec<hir_function>{};
     for (const auto &function : module->functions) {

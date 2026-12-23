@@ -148,11 +148,15 @@ auto program_in_state(const type_state &state, const subject &of,
       fill(of.type, {{"N", state.generic ? "int64" : "int32"}});
   const auto statements =
       fill(body, {{"as", state.generic ? " as int32" : ""}});
-  return std::string(k_declarations) +
-         fill(state.program.substr(1), {{"type", type},
-                                        {"argument_type", argument_type},
-                                        {"value", of.value},
-                                        {"body", statements}});
+  return program_of(
+      fill(state.program.substr(1), {{"type", type},
+                                     {"argument_type", argument_type},
+                                     {"value", of.value},
+                                     {"body", statements}}));
+}
+
+auto program_of(std::string_view text) -> std::string {
+  return std::string(k_declarations) + std::string(text);
 }
 
 auto fill(

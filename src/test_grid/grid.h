@@ -25,11 +25,14 @@ struct cell {
   /// `answer`, `pub` and with no parameters, runs the cell.
   std::string program;
   /// What `answer` returns. Unset for an invalid program: the checker must then
-  /// report an error on a line that ends in one of the markers below.
+  /// report an error on a line that ends in one of the markers below, or a
+  /// feature that is not built on one that ends in `k_unbuilt_marker`.
   std::optional<int> result;
 };
 
 constexpr auto k_mistake_marker = std::string_view{"# mistake"};
+/// Ends a line that uses a feature the compiler does not build yet.
+constexpr auto k_unbuilt_marker = std::string_view{"# unbuilt"};
 /// Ends a line that gives `p` its type after `p` is used. A mistake is a
 /// conflict between the use and that line, so an error may be at either.
 constexpr auto k_settles_marker = std::string_view{"# settles p"};
@@ -67,6 +70,9 @@ struct subject {
 [[nodiscard]] auto program_in_state(const type_state &state, const subject &of,
                                     std::string_view body) -> std::string;
 
+/// The program made of the declarations every program starts with and `text`.
+[[nodiscard]] auto program_of(std::string_view text) -> std::string;
+
 /// Whether `state` can hold `of`: a generic state needs an integer to vary.
 [[nodiscard]] auto applies(const type_state &state, const subject &of) -> bool;
 
@@ -82,7 +88,8 @@ fill(std::string_view text,
 [[nodiscard]] auto construct_cells() -> std::vector<cell>;
 /// Patterns, in each context that takes a pattern.
 [[nodiscard]] auto pattern_cells() -> std::vector<cell>;
-/// Mistakes, in each type state. Every program is invalid.
+/// Mistakes in each type state, and mistakes and features the compiler does
+/// not build yet in each kind of body. The checker must report every program.
 [[nodiscard]] auto mistake_cells() -> std::vector<cell>;
 
 } // namespace cinder::test_grid

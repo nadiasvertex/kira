@@ -448,7 +448,11 @@ namespace {
 /// What the user sees when the emitter refuses a construct: the message of a
 /// feature the compiler does not build yet, or an internal failure.
 [[nodiscard]] auto describe_failure(const core::failure &why) -> std::string {
-  if (why.feature) {
+  if (why.feature.has_value()) {
+    return std::format("{} is not supported yet",
+                       core::describe(*why.feature).what);
+  }
+  if (why.unsettled != core::unsettled_part::none) {
     return why.detail;
   }
   return std::format("internal compiler error: the core could not be built "

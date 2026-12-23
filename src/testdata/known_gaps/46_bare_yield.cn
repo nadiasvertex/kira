@@ -1,6 +1,6 @@
 # todo: 46
 # tier: both
-# currently-error: `yield` with no value is not supported
+# currently-error: a `yield` with no value is not supported yet
 # want: a bare `yield` in a `some iterator[unit]` generator yields the unit value; main returns 0.
 module known_gaps.bare_yield
 

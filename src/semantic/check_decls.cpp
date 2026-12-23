@@ -295,6 +295,8 @@ auto checker::check_function_impl(const ast::func_decl &decl,
   // `try_fold_comptime_only_call`.
   function_.in_comptime_only_function_ =
       session_.comptime_only_functions_.contains(&decl);
+  function_.in_static_def_ =
+      decl.modifiers.is_static && function_.self_type_ == k_unknown_type;
   function_.in_machine_function_ = decl.modifiers.is_machine;
   // A parameter of this function's own with no answer in
   // `session_.const_param_slots_`/`session_.type_param_slots_` is still a
@@ -350,6 +352,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
     bind_value_params(*session_.enclosing_block_type_params_);
   }
 
+  report_repeated_params(decl.params);
   const auto &inferred_types = param_types_for(decl, file_.module_);
   for (size_t i = 0; i < decl.params.size(); ++i) {
     const auto &param = decl.params[i];
@@ -396,7 +399,12 @@ auto checker::check_function_impl(const ast::func_decl &decl,
       }
     }
     if (param.default_value != nullptr) {
+      const auto saved_default = std::exchange(
+          function_.default_value_,
+          function_state::default_value_scope{
+              .decl = &decl, .depth = function_.scopes_.size() - 1});
       const auto found = infer_expr(*param.default_value, type);
+      function_.default_value_ = saved_default;
       type_mismatch(param.default_value->span, type, found,
                     "for this default value", nullptr,
                     param.default_value.get());
@@ -434,6 +442,20 @@ auto checker::check_function_impl(const ast::func_decl &decl,
     session_.task_types_[&decl] = task_record{
         .body = function_.return_type_,
         .task = task_of_declared_result(function_.return_type_)};
+  }
+
+  if (decl.modifiers.is_async && !decl.modifiers.is_intrinsic) {
+    if (decl.modifiers.is_generator) {
+      report_unbuilt(core::unbuilt::async_generator, decl.span);
+    } else if (decl.return_type == nullptr &&
+               !(decl.name == "main" && decl.params.empty() &&
+                 decl.type_params.empty())) {
+      report_unbuilt(core::unbuilt::async_without_return_type, decl.span);
+    }
+    if (!decl.contracts.empty()) {
+      report_unbuilt(core::unbuilt::async_contract,
+                     decl.contracts.front().span);
+    }
   }
 
   function_.in_generator_ = decl.modifiers.is_generator;

@@ -1060,6 +1060,88 @@ auto checker::check_literal_as_param(const ast::literal_expr &lit,
   return param;
 }
 
+/// Types `operand as target`.
+auto checker::infer_cast(const ast::cast_expr &cast) -> type_id {
+  const auto target =
+      cast.target_type != nullptr
+          ? resolve_type(*cast.target_type, current_resolve_ctx())
+          : k_unknown_type;
+  if (cast.operand == nullptr) {
+    return target;
+  }
+  // A literal operand adopts the cast's own target as its expected
+  // type (e.g. `300000000000 as int64` should size the literal
+  // against `int64`, not silently default it to `int32` first and
+  // reject it before the cast ever runs). Non-literal operands keep
+  // `k_unknown_type`: the cast is an explicit conversion, not a
+  // narrowing obligation on an already-typed expression.
+  const auto *literal = ast::as<const ast::literal_expr>(cast.operand.get());
+  const auto operand = base_shape(
+      infer_expr(*cast.operand, literal != nullptr ? target : k_unknown_type));
+  if (has_open_shape(operand) && !leaf_ctxt_.is_open_number(operand)) {
+    check_when_known("`as`", operand, known_enough::shape, {cast.operand.get()},
+                     std::vector<type_id>{},
+                     [this, &cast]() -> void { (void)infer_cast(cast); });
+    return target;
+  }
+  if (!check_cast(cast, operand, target)) {
+    return k_error_type;
+  }
+  return target;
+}
+
+/// Whether `as` converts `operand` to `target`, reporting a pair it does not
+/// convert. It converts between numbers, `bool` and `char`, between a raw
+/// pointer and `usize`, and from one raw pointer type to another.
+auto checker::check_cast(const ast::cast_expr &cast, type_id operand,
+                         type_id target) -> bool {
+  auto &types = session_.types_;
+  const auto to = base_shape(target);
+  const auto open_number = leaf_ctxt_.is_open_number(operand);
+  if ((types.is_unknown(operand) && !open_number) || types.is_unknown(to)) {
+    return true;
+  }
+  if (is_rigid_param(operand) || is_rigid_param(to)) {
+    check_cast_with_param(cast, operand, to);
+    return true;
+  }
+  const auto is_scalar = [&types](type_id type) -> bool {
+    return types.is_numeric(type) || types.is_boolean(type) ||
+           types.entry(type).name == "char";
+  };
+  const auto is_pointer = [&types](type_id type) -> bool {
+    return types.entry(type).kind == type_kind::ptr_kind;
+  };
+  const auto is_address = [&](type_id type) -> bool {
+    return is_pointer(type) || type == types.builtin("usize");
+  };
+  if (open_number && is_pointer(to)) {
+    solve_leaves(types.builtin("usize"), operand);
+    return true;
+  }
+  if (((open_number || is_scalar(operand)) && is_scalar(to)) ||
+      (is_address(operand) && is_address(to))) {
+    return true;
+  }
+  const auto from_shown = types.display(demand(operand));
+  const auto to_shown = types.display(target);
+  auto help = std::string{
+      "`as` converts between numbers, `bool` and `char`. For another type, "
+      "write a function that makes one from the other."};
+  if (operand == to) {
+    help =
+        std::format("The value is already a `{}`. Remove the `as`.", to_shown);
+  } else if ((types.is_str(to) || types.is_owned_string(to)) &&
+             is_scalar(operand)) {
+    help = "To write a value as text, put it in a string, like `\"{x}\"`.";
+  }
+  error_with_help(
+      cast.span,
+      std::format("`as` cannot convert `{}` to `{}`", from_shown, to_shown),
+      std::format("this is a `{}`", from_shown), help);
+  return false;
+}
+
 /// `x as U` or `x as T` where a side is a type parameter (phase 9, rule 4):
 /// legal when every type the parameter can be here is a number, and the
 /// other side is a number too.

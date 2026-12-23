@@ -344,6 +344,10 @@ auto checker::require_operand_trait(const ast::binary_expr &binary,
       report_non_numeric_arithmetic(binary, op_name, target);
       return k_error_type;
     }
+    if (session_.types_.is_unit(target)) {
+      report_incomparable(binary, op_name, target);
+      return k_error_type;
+    }
     return k_unknown_type; // comparisons of other builtins are primitive
   }
   // A task or generator is a handle to a computation, not a value: `a + b`
@@ -364,7 +368,35 @@ auto checker::require_operand_trait(const ast::binary_expr &binary,
                   "Take a value from the generator first, e.g. `.next()`."));
     return k_error_type;
   }
+  if ((trait_name == "eq" || trait_name == "ord") &&
+      (entry.kind == type_kind::fn_kind ||
+       entry.kind == type_kind::builtin_generic_kind)) {
+    report_incomparable(binary, op_name, target);
+    return k_error_type;
+  }
   return k_unknown_type;
+}
+
+/// Reports a comparison of two values of a built-in type that has no
+/// comparison, and that no program can give one.
+auto checker::report_incomparable(const ast::binary_expr &binary,
+                                  std::string_view op_name, type_id operand)
+    -> void {
+  const auto &entry = session_.types_.entry(operand);
+  const auto is_slice = entry.name == "slice" || entry.name == "slice_mut";
+  error_with_help(
+      binary.span,
+      std::format("operator `{}` is not defined for `{}`", op_name,
+                  session_.types_.display(operand)),
+      entry.kind == type_kind::fn_kind ? "functions cannot be compared"
+      : session_.types_.is_unit(operand)
+          ? "`unit` has only one value"
+          : std::format("a `{}` cannot be compared", entry.name),
+      entry.kind == type_kind::fn_kind
+          ? "Compare what the functions return, or compare a value that says "
+            "which function was chosen."
+      : is_slice ? "Compare the elements one at a time in a loop."
+                 : "Compare the values it gives or holds instead.");
 }
 
 auto checker::is_structural_comparand(const type_entry &entry) -> bool {
@@ -1060,6 +1092,44 @@ auto checker::require_quote_value(type_id raw_found, source_span span,
 /// integer operands), membership (`in`/`not in`), ranges, or `|`
 /// (bitwise-or on integers; otherwise untyped, since `|` also appears in
 /// sum-type/pipeline/pattern syntax this checker does not model).
+/// Whether the bounds of the range `binary` are two integers of one type,
+/// reporting bounds that are not. An open bound is judged where it is
+/// settled.
+auto checker::check_range_bounds(const ast::binary_expr &binary, type_id lhs,
+                                 type_id rhs) -> bool {
+  lhs = base_shape(lhs);
+  rhs = base_shape(rhs);
+  for (const auto &[bound, type] :
+       {std::pair{binary.lhs.get(), lhs}, std::pair{binary.rhs.get(), rhs}}) {
+    if (bound == nullptr || session_.types_.is_unknown(type) ||
+        session_.types_.is_integer(type) ||
+        (is_rigid_param(type) && domain_all(type, [&](type_id m) -> bool {
+           return session_.types_.is_integer(m);
+         }))) {
+      continue;
+    }
+    error(bound->span,
+          std::format("a range needs integer bounds, found `{}`",
+                      session_.types_.display(type)),
+          "not an integer value");
+    return false;
+  }
+  if (lhs != rhs && !session_.types_.is_unknown(lhs) &&
+      !session_.types_.is_unknown(rhs)) {
+    const auto from = session_.types_.display(rhs);
+    const auto to = session_.types_.display(lhs);
+    error_with_help(
+        binary.span,
+        std::format("a range needs two bounds of one type, found `{}` and "
+                    "`{}`",
+                    to, from),
+        "bounds have different types",
+        std::format("Convert one of them, like `(...) as {}`.", to));
+    return false;
+  }
+  return true;
+}
+
 auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
     -> type_id {
   switch (binary.op) {
@@ -1101,12 +1171,22 @@ auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
   case ast::binary_op::shr:
   case ast::binary_op::bit_and:
   case ast::binary_op::bit_xor: {
-    const auto lhs = binary.lhs != nullptr
-                         ? strip_refs(infer_expr(*binary.lhs, expected))
-                         : k_unknown_type;
-    const auto rhs = binary.rhs != nullptr
-                         ? strip_refs(infer_expr(*binary.rhs, lhs))
-                         : k_unknown_type;
+    const auto is_shift =
+        binary.op == ast::binary_op::shl || binary.op == ast::binary_op::shr;
+    auto lhs = binary.lhs != nullptr
+                   ? strip_refs(infer_expr(*binary.lhs, expected))
+                   : k_unknown_type;
+    auto rhs = binary.rhs != nullptr ? strip_refs(infer_expr(*binary.rhs, lhs))
+                                     : k_unknown_type;
+    const auto waits = [this](type_id operand) -> bool {
+      return has_open_shape(operand) && !leaf_ctxt_.is_open_number(operand);
+    };
+    if (!is_shift && !waits(lhs) && !waits(rhs)) {
+      // Both operands are one type, so a literal takes the other's.
+      solve_leaves(lhs, rhs);
+      lhs = settle(lhs);
+      rhs = settle(rhs);
+    }
     for (const auto operand : {lhs, rhs}) {
       if (is_rigid_param(operand) &&
           domain_all(operand, [&](type_id m) -> bool {
@@ -1134,18 +1214,36 @@ auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
                        });
       return session_.types_.is_integer(rhs) ? rhs : lhs;
     }
+    if (!is_shift && lhs != rhs && !session_.types_.is_unknown(lhs) &&
+        !session_.types_.is_unknown(rhs)) {
+      const auto from = session_.types_.display(rhs);
+      const auto to = session_.types_.display(lhs);
+      error_with_help(
+          binary.span,
+          std::format("operator `{}` needs two operands of one type, found "
+                      "`{}` and `{}`",
+                      ast::binary_op_name(binary.op), to, from),
+          "operands have different types",
+          std::format("Convert one of them, like `(...) as {}`.", to));
+      return k_error_type;
+    }
     return session_.types_.is_integer(lhs) ? lhs : rhs;
   }
 
   case ast::binary_op::in:
-  case ast::binary_op::not_in: {
-    if (binary.lhs != nullptr) {
-      infer_expr(*binary.lhs, k_unknown_type);
+  case ast::binary_op::not_in:
+  case ast::binary_op::bit_or:
+  case ast::binary_op::pipe: {
+    for (const auto *operand : {binary.lhs.get(), binary.rhs.get()}) {
+      if (operand != nullptr) {
+        infer_expr(*operand, k_unknown_type);
+      }
     }
-    if (binary.rhs != nullptr) {
-      infer_expr(*binary.rhs, k_unknown_type);
-    }
-    return session_.types_.builtin("bool");
+    const auto is_pipe = binary.op == ast::binary_op::bit_or ||
+                         binary.op == ast::binary_op::pipe;
+    report_unbuilt(is_pipe ? core::unbuilt::pipe : core::unbuilt::membership,
+                   binary.span);
+    return is_pipe ? k_error_type : session_.types_.builtin("bool");
   }
 
   case ast::binary_op::range:
@@ -1172,28 +1270,26 @@ auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
     solve_leaves(lhs, rhs);
     lhs = settle(lhs);
     rhs = settle(rhs);
-    const auto element = session_.types_.is_integer(hint)  ? hint
-                         : session_.types_.is_integer(lhs) ? lhs
-                         : session_.types_.is_integer(rhs) ? rhs
-                         : has_open_shape(lhs)             ? lhs
-                         : has_open_shape(rhs)             ? rhs
-                                                           : k_unknown_type;
+    if (!check_range_bounds(binary, lhs, rhs)) {
+      return k_error_type;
+    }
+    if (binary.lhs == nullptr || binary.rhs == nullptr) {
+      report_unbuilt(core::unbuilt::open_range, binary.span);
+      return k_error_type;
+    }
+    // The bounds decide, not the hint: `i..j` with `int32` bounds is a
+    // `range[int32]` wherever it is written.
+    const auto element = session_.types_.is_integer(lhs)    ? lhs
+                         : session_.types_.is_integer(rhs)  ? rhs
+                         : is_rigid_param(lhs)              ? lhs
+                         : is_rigid_param(rhs)              ? rhs
+                         : session_.types_.is_integer(hint) ? hint
+                         : has_open_shape(lhs)              ? lhs
+                         : has_open_shape(rhs)              ? rhs
+                                                            : k_unknown_type;
     return resolve_range_type(element);
   }
 
-  case ast::binary_op::pipe:
-  case ast::binary_op::bit_or: {
-    const auto lhs = binary.lhs != nullptr
-                         ? strip_refs(infer_expr(*binary.lhs, expected))
-                         : k_unknown_type;
-    const auto rhs = binary.rhs != nullptr
-                         ? strip_refs(infer_expr(*binary.rhs, lhs))
-                         : k_unknown_type;
-    if (session_.types_.is_integer(lhs) && session_.types_.is_integer(rhs)) {
-      return lhs;
-    }
-    return k_unknown_type; // sum declarations, execution graphs, patterns
-  }
   }
   return k_unknown_type;
 }

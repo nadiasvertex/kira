@@ -379,8 +379,8 @@ auto compile_sources(const cli_config &cfg, bool use_color)
           .check_names_and_types = !effective_cfg.parse_only,
           .comptime = &comptime_backend,
           .contract_checks = effective_cfg.contract_checks,
-          .report_feature_gaps = effective_cfg.run || effective_cfg.build,
-          .report_unsettled_types = effective_cfg.stdlib_boundary.has_value()});
+          .report_unsettled_types = effective_cfg.stdlib_boundary.has_value() ||
+                                    effective_cfg.run || effective_cfg.build});
   const auto facts = checked.facts();
 
   // Lowering: the checker emitted the typed core, the ownership check runs

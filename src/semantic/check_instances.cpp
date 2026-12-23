@@ -1604,6 +1604,22 @@ auto checker::open_constructor_params(type_id ctor, type_id expected,
   return result;
 }
 
+/// Reports a named argument of a variant's constructor. A variant declares
+/// only the types of its values, so a name has nothing to pick out.
+auto checker::reject_named_payload(const ast::call_expr &call) -> void {
+  const auto named = std::ranges::find_if(
+      call.args, [](const auto &arg) -> bool { return arg.name.has_value(); });
+  if (named == call.args.end()) {
+    return;
+  }
+  error_with_help(named->span, "a variant's values are positional",
+                  "named argument",
+                  std::format("A variant lists the types of its values, not "
+                              "names for them. Remove `{}:` and write the "
+                              "values in order.",
+                              *named->name));
+}
+
 /// Checks a sum-type variant constructor call's arguments against the
 /// variant's declared payload types, and — if the sum type is generic and
 /// wasn't already instantiated — infers its type arguments from the
@@ -1625,6 +1641,7 @@ auto checker::check_variant_construction(const ast::call_expr &call,
     infer_call_args_loosely(call);
     return instance_id;
   }
+  reject_named_payload(call);
   auto inferred_args = std::vector<type_id>{};
   for (size_t i = 0; i < call.args.size(); ++i) {
     const auto expected = payload[i];
@@ -1699,6 +1716,7 @@ auto checker::check_prelude_variant(std::string_view name,
                         call->args.size()),
             "wrong number of constructor values");
     }
+    reject_named_payload(*call);
     for (const auto &arg : call->args) {
       if (arg.value != nullptr) {
         payload_found = infer_expr(*arg.value, payload_expected);

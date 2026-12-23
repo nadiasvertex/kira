@@ -572,18 +572,16 @@ auto test_compile_sources_lowers_module_to_hir() -> void {
          "expected the summary to report the lowering outcome");
 }
 
-/// Verify that a module using a construct lowering doesn't support yet
-/// (here, a `def` inside a function, todo 43) still compiles and
-/// writes metadata normally — HIR lowering is best-effort and must never
-/// gate ordinary compilation.
-auto test_compile_sources_records_hir_lowering_failure_without_failing_compile()
-    -> void {
+/// Verify that a feature the compiler does not build yet (here, a `def`
+/// inside a function, todo 43) is an error of an ordinary compile, with no
+/// metadata and nothing lowered, and not only of a run.
+auto test_compile_sources_reports_unbuilt_feature() -> void {
   auto temp = make_temp_dir();
   auto source_path = temp.path / "sample_loop.cn";
   auto metadata_dir = temp.path / "meta";
 
-  write_file(source_path, read_program("compile_sources_records_hir_lowering_"
-                                       "failure_without_failing_compile.cn"));
+  write_file(source_path,
+             read_program("compile_sources_reports_unbuilt_feature.cn"));
 
   cinder::driver::cli_config cfg{
       .program_name = "cinder",
@@ -594,15 +592,11 @@ auto test_compile_sources_records_hir_lowering_failure_without_failing_compile()
 
   auto report = cinder::driver::compile_sources(cfg, false);
   expect(report.has_value(), "expected compile driver to return a report");
-  expect(report->error_count == 0,
-         "expected a module with a lowering gap to still compile cleanly");
-  expect(report->modules.size() == 1,
-         "expected metadata to still be written despite the lowering gap");
-  expect(report->hir_modules.size() == 1, "expected one HIR lowering outcome");
-  expect(!report->hir_modules[0].lowered,
-         "expected the nested `def` to fail lowering");
-  expect(!report->hir_modules[0].error.empty(),
-         "expected a lowering error message to be recorded");
+  expect(report->error_count == 1, "expected the nested `def` to be an error");
+  expect(report->diagnostics.contains(
+             "a declaration inside a function is not supported yet"),
+         "expected the unbuilt feature named");
+  expect(report->modules.empty(), "expected no metadata artifacts on failure");
 }
 
 /// Verify that `--parse-only`-equivalent sessions (checking skipped) also
@@ -1831,9 +1825,9 @@ auto test_static_aggregate_read_at_run_time() -> void {
 #endif
 }
 
-/// A run-time read of a static with no run-time representation names the
-/// static and its type instead of calling it a bare function value.
-auto test_static_unreadable_at_run_time_is_named() -> void {
+/// A run-time read of a static with no run-time representation is reported
+/// where it is read, not as a bare function value.
+auto test_static_unreadable_at_run_time_is_reported() -> void {
   auto temp = make_temp_dir();
   auto main_source = temp.path / "main.cn";
   auto metadata_dir = temp.path / "meta";
@@ -1851,8 +1845,10 @@ auto test_static_unreadable_at_run_time_is_named() -> void {
   cinder::driver::inject_stdlib_prelude(run_cfg);
   auto report = cinder::driver::compile_sources(run_cfg, false);
   expect(report.has_value(), "expected compile driver to return a report");
-  expect(report->diagnostics.contains("`e` is a `static let` of type `expr`"),
-         "expected the static to be named: " + report->diagnostics);
+  expect(report->diagnostics.contains(
+             "reading this `static let` while the program runs is not "
+             "supported yet"),
+         "expected the read to be reported: " + report->diagnostics);
   expect(!report->diagnostics.contains("bare function value"),
          "expected no function-value wording: " + report->diagnostics);
 }
@@ -4274,61 +4270,32 @@ auto test_run_static_def_call_from_ordinary_generic_body() -> void {
          "fixed answer");
 }
 
-/// Todo item 13 end-to-end check: `ast::clone_func_decl` (used by
-/// `find_or_check_generic_instance` to compile a fresh copy of a generic
-/// function's body per instantiation) had no case for `node_kind::
-/// static_decl` in `clone_node`'s statement switch at all, and no case for
-/// `node_kind::static_expr` in `clone_expr_impl` — so a `static` binding, a
-/// `static assert`, or a bare `static expr` inside a *generic* function's
-/// body made every instantiation fail to type-check with "cannot clone this
-/// construct for monomorphization", even though the exact same constructs
-/// were already legal (and already exercised by `check_static_decl`) inside
-/// an ordinary, non-generic function body. Exercises all three constructs
-/// together, and forces two distinct instantiations (`T = int32`, `T =
-/// str`) so `clone_func_decl` actually runs twice, not just once — a fix
-/// that only patched the cache-hit path, or only the first instantiation,
-/// would still pass a single-call version of this test.
-///
-/// This is a compile-only check (no `.run`), not because a stronger,
-/// value-asserting test wasn't wanted, but because it isn't available yet:
-/// lowering a `static` statement or a bare `static expr` inside an ordinary
-/// function body — generic or not — has no case in `hir::lowerer::
-/// lower_stmt`/`lower_expr` at all ("statement kind 15 is not lowered
-/// yet"), a separate, pre-existing gap unrelated to cloning. `compile_sources`
-/// only turns a lowering failure into a counted error when `cfg.run`/
-/// `cfg.build` is set (`report_lowering_failure`), so leaving `.run` unset
-/// isolates this test to the type-checking phase where `find_or_check_
-/// generic_instance` actually calls the cloner, without that unrelated gap
-/// masking a real regression here (or being incorrectly "fixed" by this
-/// change).
-auto test_type_checks_clones_static_constructs_in_generic_function_body()
-    -> void {
+/// A `static assert` in a generic function's body is copied into each
+/// instance of the function. Two instances are made, so the copy runs twice.
+auto test_static_assert_in_generic_function_body() -> void {
   auto temp = make_temp_dir();
   auto source_path = temp.path / "sample_static_in_generic.cn";
   auto metadata_dir = temp.path / "meta";
 
-  write_file(
-      source_path,
-      read_program(
-          "type_checks_clones_static_constructs_in_generic_function_body.cn"));
+  write_file(source_path,
+             read_program("static_assert_in_generic_function_body.cn"));
 
   cinder::driver::cli_config cfg{
       .program_name = "cinder",
       .sources = {source_path.string()},
       .metadata_dir = metadata_dir.string(),
       .show_help = false,
-      .run = false,
+      .run = true,
+      .run_function = "main",
   };
+  cinder::driver::inject_stdlib_prelude(cfg);
 
   auto report = cinder::driver::compile_sources(cfg, false);
   expect(report.has_value(), "expected compile driver to return a report");
-  expect(report->error_count == 0,
-         "expected a generic function body with a `static` binding, a "
-         "`static assert`, and a `static expr` to clone cleanly for both "
-         "`scale[int32]` and `scale[str]`: " +
+  expect(report->run.has_value() && report->run->succeeded &&
+             report->run->exit_code == 84,
+         "expected 84 from a generic function with a `static assert`: " +
              report->diagnostics);
-  expect(report->modules.size() == 1,
-         "expected the module to compile through to metadata emission");
 }
 
 /// M7 end-to-end check: `type ... deriving show` on a concrete struct now
@@ -5557,7 +5524,7 @@ auto main() -> int {
     test_compile_sources_folds_static_if_top_level_type_selection();
     test_compile_sources_folds_static_if_top_level_type_selection_else();
     test_compile_sources_lowers_module_to_hir();
-    test_compile_sources_records_hir_lowering_failure_without_failing_compile();
+    test_compile_sources_reports_unbuilt_feature();
     test_compile_sources_skips_lowering_when_parse_only();
     test_compile_sources_enforces_frame_stack_budget();
     test_compile_sources_reports_parser_errors();
@@ -5572,7 +5539,7 @@ auto main() -> int {
     test_static_str_read_at_run_time();
     test_static_list_read_at_run_time();
     test_static_aggregate_read_at_run_time();
-    test_static_unreadable_at_run_time_is_named();
+    test_static_unreadable_at_run_time_is_reported();
     test_comptime_error_names_call_site();
     test_comptime_list_method_runs();
     test_comptime_vm_values_round_trip();
@@ -5635,7 +5602,7 @@ auto main() -> int {
     test_run_reflects_struct_field_count_into_runtime_constant();
     test_run_scalar_static_let_referenced_by_name();
     test_run_static_def_call_from_ordinary_generic_body();
-    test_type_checks_clones_static_constructs_in_generic_function_body();
+    test_static_assert_in_generic_function_body();
     test_build_derives_show_via_deriving_clause();
     test_build_derives_eq_and_debug_via_deriving_clause();
     test_run_derives_ord_via_deriving_clause();

@@ -190,9 +190,9 @@ auto body_builder::static_for_block_into(const ast::static_decl &decl,
     }
   }
   if (iterations == nullptr) {
-    return fail_feature("missing record: static_for_iterations",
-                        "this `static for` was not unrolled during checking",
-                        decl.span);
+    return fail("missing record: static_for_iterations",
+                "this `static for` was not unrolled during checking",
+                decl.span);
   }
   for (const auto &iteration : *iterations) {
     CORE_TRY(copy, iteration_of(iteration, decl.span, [&]() -> result<ptr<expr>> {
@@ -218,9 +218,9 @@ auto body_builder::static_for_inline_of(const ast::static_decl &decl)
        !iterations.has_value()) ||
       !dispatch.has_value() ||
       decl.for_yield == nullptr) {
-    return fail_feature("missing record: static_for_iterations",
-                        "this `static for` was not unrolled during checking",
-                        decl.span);
+    return fail("missing record: static_for_iterations",
+                "this `static for` was not unrolled during checking",
+                decl.span);
   }
   const auto span = decl.span;
   CORE_TRY(list_type, settle((*dispatch).list_type, span));
@@ -305,10 +305,8 @@ auto body_builder::static_decl_into(const ast::static_decl &decl,
   case ast::static_decl_kind::binding:
     break;
   }
-  return fail_feature("static_decl",
-                      "this `static` declaration is not lowered as a "
-                      "function-body statement (see spec/todo.md)",
-                      decl.span);
+  return fail("static_decl", "a `static` declaration in a function body",
+              decl.span);
 }
 
 auto body_builder::static_tail_of(const ast::static_decl &decl, type_id type)

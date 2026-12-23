@@ -1,6 +1,6 @@
 # todo: 177
 # tier: both
-# currently-error: which is not a task
+# currently-error: `await` waits for a task, and this is not one
 # want: main returns 3.
 module known_gaps.await_main_of_submodule
 

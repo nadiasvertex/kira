@@ -365,10 +365,7 @@ auto body_builder::assign_into(const ast::assign_stmt &assign,
     if (const auto found = index_callee(index, &semantic::place_record::set_at);
         found.has_value() && !in_place) {
       if (compound) {
-        return fail_feature("compound index_set",
-                            "compound assignment through an `index_set` impl "
-                            "is not supported yet — write `v[i] = v[i] + x`",
-                            assign.span);
+        return fail_unbuilt(unbuilt::compound_index_set, assign.span);
       }
       if (index.object == nullptr || index.index == nullptr) {
         return fail("index_expr", "no object or key", assign.span);
@@ -573,8 +570,7 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
       return {};
     }
     if (statement.expr->kind == ast::node_kind::yield_expr) {
-      return fail_feature("yield_expr", "`yield` with no value is not supported",
-                          node.span);
+      return fail("yield_expr", "a `yield` with no value", node.span);
     }
     CORE_TRY(value, value_of(*statement.expr));
     out.push_back(expr_stmt_of(std::move(value), node.span));
@@ -697,12 +693,11 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
   }
   case ast::node_kind::static_decl:
     return static_decl_into(ast::cast<const ast::static_decl>(node), out);
+  case ast::node_kind::asm_stmt:
+    return fail_unbuilt(unbuilt::asm_block, node.span);
   default:
-    return fail_feature(kind_name(node.kind),
-                        std::format("statement kind {} is not lowered yet "
-                                    "(see spec/todo.md)",
-                                    static_cast<int>(node.kind)),
-                        node.span);
+    return fail(kind_name(node.kind), "a statement with no core form",
+                node.span);
   }
 }
 
@@ -730,17 +725,8 @@ auto body_builder::function_of(const ast::func_decl &decl, std::string name,
     // the check that it was dropped before it first ran.
     if (sig.coroutine == coroutine_kind::task ||
         (sig.coroutine == coroutine_kind::generator && !contract.is_pre)) {
-      return fail_feature(
-          "contract",
-          sig.coroutine == coroutine_kind::task
-              ? std::format("`async def {}` needs a declared return type, "
-                            "and cannot be a generator or have a `post` "
-                            "condition yet",
-                            decl.name)
-              : std::format("the generator `{}` cannot have a `post` "
-                            "condition yet",
-                            decl.name),
-          contract.span);
+      return fail("contract", "a condition on a task or a generator's end",
+                  contract.span);
     }
     if (!contract.is_pre) {
       post_contracts_.push_back(&contract);

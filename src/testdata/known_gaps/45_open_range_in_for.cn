@@ -1,6 +1,6 @@
 # todo: 45
 # tier: both
-# currently-error: range is missing a bound
+# currently-error: a range without both ends is not supported yet
 # want: `for i in 3..:` runs until `break`; main returns 18 (3+4+5+6).
 module known_gaps.open_range_in_for
 

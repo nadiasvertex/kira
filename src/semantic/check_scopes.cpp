@@ -92,6 +92,29 @@ auto checker::note_capture_use(std::string_view name, size_t depth) -> void {
   }
 }
 
+auto checker::reject_parameter_in_default(std::string_view name,
+                                          source_span span) -> bool {
+  const auto &checking = function_.default_value_;
+  if (!checking.has_value() ||
+      find_value_in_scopes(name).depth != checking->depth ||
+      std::ranges::none_of(
+          checking->decl->params, [&](const auto &param) -> bool {
+            return param.pattern != nullptr &&
+                   std::ranges::contains(
+                       collect_pattern_bindings(*param.pattern), name,
+                       &pattern_binding::name);
+          })) {
+    return false;
+  }
+  error_with_help(
+      span, std::format("a default value cannot name the parameter `{}`", name),
+      "not available where the default is evaluated",
+      "A default value is evaluated by each call that leaves the argument "
+      "out, before any parameter has a value. Use a value that stands on "
+      "its own, or make this parameter required.");
+  return true;
+}
+
 auto checker::find_value_in_scopes(std::string_view name) -> scope_lookup {
   const auto key = std::string(name);
   for (size_t depth = function_.scopes_.size(); depth > 0; --depth) {
@@ -734,6 +757,9 @@ auto checker::resolve_ident(const ast::ident_expr &ident, type_id expected)
   }
 
   if (const auto *binding = lookup_value(name)) {
+    if (reject_parameter_in_default(ident.name, ident.span)) {
+      return k_error_type;
+    }
     if (binding->generic_lambda != nullptr) {
       return generic_lambda_value(
           {.node = &ident, .name = ident.name, .span = ident.span}, *binding,
@@ -957,6 +983,23 @@ auto checker::ensure_static_binding_evaluated(const ast::static_decl &decl,
     return nullptr;
   }
   const auto errors_before = diag_.error_count();
+  const auto type = session_.node_types_.find(decl.initializer.get());
+  if (auto seen = std::unordered_set<type_id>{};
+      type != session_.node_types_.end() &&
+      holds_function(settle(type->second), seen)) {
+    const auto listed = owner != nullptr ? owner->statics.find(decl.name)
+                                         : decltype(owner->statics.end()){};
+    const auto elsewhere = owner != nullptr && owner != file_.module_ &&
+                           listed != owner->statics.end();
+    report_unbuilt(core::unbuilt::static_function_value,
+                   elsewhere ? listed->second.file_id : file_.file_id_,
+                   decl.initializer->span);
+    cache_.static_bindings_evaluating_.erase(&decl);
+    cache_.static_binding_values_.emplace(&decl, std::nullopt);
+    cache_.failed_static_bindings_.insert(&decl);
+    mark_error();
+    return nullptr;
+  }
   const auto evaluated = [&] -> comptime::value {
     if (owner == nullptr || owner == file_.module_) {
       return comptime_eval_.evaluate(*decl.initializer);
@@ -985,6 +1028,45 @@ auto checker::ensure_static_binding_evaluated(const ast::static_decl &decl,
   }
   return &*cache_.static_binding_values_.emplace(&decl, evaluated)
                .first->second;
+}
+
+auto checker::holds_function(type_id type, std::unordered_set<type_id> &seen)
+    -> bool {
+  if (!seen.insert(type).second) {
+    return false;
+  }
+  const auto entry = session_.types_.entry(type); // copy: resolving may intern
+  const auto any = [&](const std::vector<type_id> &parts) -> bool {
+    return std::ranges::any_of(parts, [&](type_id part) -> bool {
+      return holds_function(part, seen);
+    });
+  };
+  switch (entry.kind) {
+  case type_kind::fn_kind:
+    return true;
+  case type_kind::array_kind:
+    return holds_function(entry.result, seen);
+  case type_kind::struct_kind:
+    if (const auto *fields = struct_fields_of(entry)) {
+      return std::ranges::any_of(*fields, [&](const auto &field) -> bool {
+        const auto of = struct_field_type(entry, field.name);
+        return of.has_value() && holds_function(*of, seen);
+      });
+    }
+    return false;
+  case type_kind::sum_kind:
+    if (const auto *variants = sum_variants_of(entry)) {
+      return std::ranges::any_of(*variants, [&](const auto &variant) -> bool {
+        return any(variant_payload_types(entry, variant));
+      });
+    }
+    return false;
+  case type_kind::tuple_kind:
+  case type_kind::builtin_generic_kind:
+    return any(entry.args);
+  default:
+    return false;
+  }
 }
 
 /// Records that `reference` names `decl` — a module-level function used as

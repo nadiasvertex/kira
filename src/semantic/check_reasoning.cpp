@@ -650,6 +650,10 @@ auto checker::resolve_named_type(const ast::named_type &named,
 
   // Builtins and prelude containers.
   if (named.type_args.empty() && is_builtin_scalar_name(name)) {
+    if (name == "float128") {
+      report_unbuilt(core::unbuilt::float128, named.span);
+      return k_error_type;
+    }
     return session_.types_.builtin(name);
   }
   if (name == "array") {
@@ -1783,18 +1787,49 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
                             known_enough::shape,
                             {index.object.get(), index.index.get()});
   }
+  if (key == k_error_type) {
+    return k_error_type;
+  }
   check_index_in_bounds(index, object, key);
   const auto key_is_range = is_range_type(key);
 
   const auto key_span = index.index != nullptr ? index.index->span : index.span;
+  // A built-in sequence takes its bounds from the range written in the
+  // brackets.
+  const auto *written = ast::as<const ast::binary_expr>(index.index.get());
+  const auto holds_range = key_is_range && written == nullptr;
   const auto require_integer_key = [&] -> void {
     if (!key_is_range && !session_.types_.is_unknown(key) &&
-        !session_.types_.is_integer(key)) {
+        !session_.types_.is_integer(key) && !leaf_ctxt_.is_open_number(key)) {
       error(key_span,
             std::format("index must be an integer type, found `{}`",
                         session_.types_.display(key)),
             "expected an integer index");
+      return;
     }
+    // Every built-in sequence counts its elements in `usize`, as `std.list`'s
+    // `index[usize]` does.
+    const auto usize = session_.types_.builtin("usize");
+    const auto used = base_shape(
+        key_is_range ? range_element_type(key).value_or(k_unknown_type) : key);
+    if (leaf_ctxt_.is_open_number(used)) {
+      solve_leaves(usize, used);
+      return;
+    }
+    if (session_.types_.is_unknown(used) || used == usize) {
+      return;
+    }
+    error_with_help(key_span,
+                    std::format("cannot index `{}` with `{}`",
+                                session_.types_.display(object),
+                                session_.types_.display(key)),
+                    std::format("expected {} of type `usize`",
+                                key_is_range ? "bounds" : "an index"),
+                    key_is_range
+                        ? std::string("Convert each bound, like `(i as "
+                                      "usize)..(j as usize)`.")
+                        : std::string("Convert the index, like `xs[i as "
+                                      "usize]`."));
   };
 
   switch (entry.kind) {
@@ -1815,6 +1850,9 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
     return entry.result;
   case type_kind::array_kind:
     require_integer_key();
+    if (holds_range) {
+      report_unbuilt(core::unbuilt::range_value_index, key_span);
+    }
     return key_is_range
                ? session_.types_.builtin_generic("slice", {entry.result})
                : entry.result;
@@ -1839,6 +1877,9 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
       // mutable slice is still mutable) — `slice` range-slices to a plain
       // (immutable) `slice`, same as before.
       if (key_is_range) {
+        if (holds_range) {
+          report_unbuilt(core::unbuilt::range_value_index, key_span);
+        }
         return session_.types_.builtin_generic(
             entry.name == "slice_mut" ? "slice_mut" : "slice", {element});
       }
@@ -1849,6 +1890,9 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
   case type_kind::builtin_kind: {
     if (entry.name == "str") {
       require_integer_key();
+      if (holds_range) {
+        report_unbuilt(core::unbuilt::range_value_index, key_span);
+      }
       // A range slice of a `str` is a `str`; a single scalar index yields
       // the `byte` at that position in the UTF-8 backing bytes (mirroring
       // `slice[byte]`, which the `builtin_generic_kind` arm below already

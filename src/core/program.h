@@ -6,10 +6,20 @@
 #include <vector>
 
 #include "src/core/nodes.h"
+#include "src/core/unbuilt.h"
 #include "src/parser/source_location.h"
 
 /// The typed core of a whole program, as the checker emits it.
 namespace cinder::core {
+
+/// What the checker never settled, when that is what stopped the emitter.
+enum class unsettled_part : std::uint8_t {
+  none,
+  /// The type of an expression or a binding.
+  type,
+  /// What a function without a declared return type returns.
+  result,
+};
 
 /// A function the emitter could not build.
 struct emission_gap {
@@ -23,13 +33,12 @@ struct emission_gap {
   /// "missing record: <table>" when the checker left no decision.
   std::string construct;
   std::string detail;
-  /// `detail` is the message the user sees: the program uses a feature the
-  /// compiler does not build yet. Otherwise the gap is the compiler's own,
-  /// and the user sees `construct` and `detail` as an internal failure.
-  bool feature = false;
-  /// Nothing the checker read says what the type at `span` is, and no error
-  /// was reported for it.
-  bool unsettled = false;
+  /// The feature the program uses that the compiler does not build yet.
+  std::optional<unbuilt> feature;
+  /// The user hears that this cannot be told, with `detail` as the label.
+  /// With neither this nor `feature`, the gap is the compiler's own, and the
+  /// user sees `construct` and `detail` as an internal failure.
+  unsettled_part unsettled = unsettled_part::none;
   /// The function is a generic template.
   bool in_template = false;
   /// What was left out: a function, a static's value, or an `intrinsic

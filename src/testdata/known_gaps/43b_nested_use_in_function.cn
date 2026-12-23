@@ -1,6 +1,6 @@
 # todo: 43
 # tier: both
-# currently-error: statement kind 3 is not lowered yet
+# currently-error: a declaration inside a function is not supported yet
 # want: a `use` inside a function body imports its name for that body; main returns 4.
 module known_gaps.nested_use_in_function
 

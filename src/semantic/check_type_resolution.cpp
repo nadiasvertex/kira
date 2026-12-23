@@ -1469,8 +1469,15 @@ auto checker::inferred_return_of(const ast::func_decl &decl,
 auto checker::signature_return_type(
     const ast::func_decl &decl, const module_members *owner,
     const std::vector<ast::type_param> *enclosing_block_params) -> type_id {
+  // The entry `async def main()` is called by the runtime, not awaited, so it
+  // keeps the type it declares.
+  const auto is_entry_main =
+      decl.name == "main" && decl.params.empty() && decl.type_params.empty();
   if (decl.return_type == nullptr) {
-    return inferred_return_of(decl, owner);
+    // Without a declared type a task is reported at its declaration.
+    return decl.modifiers.is_async && !is_entry_main
+               ? k_error_type
+               : inferred_return_of(decl, owner);
   }
   auto param_bindings = generic_param_bindings(decl, enclosing_block_params);
   const auto ctx =
@@ -1481,10 +1488,6 @@ auto checker::signature_return_type(
                   .existential_allowed = true,
                   .is_generator_return = decl.modifiers.is_generator};
   const auto declared = resolve_type(*decl.return_type, ctx);
-  // The entry `async def main()` is called by the runtime, not awaited, so it
-  // keeps the type it declares.
-  const auto is_entry_main =
-      decl.name == "main" && decl.params.empty() && decl.type_params.empty();
   return decl.modifiers.is_async && !is_entry_main
              ? task_of_declared_result(declared)
              : declared;

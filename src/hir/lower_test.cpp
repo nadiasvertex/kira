@@ -340,10 +340,8 @@ auto test_rejects_function_whose_return_type_cannot_be_inferred() -> void {
   const auto *failure = failure_for(lowered, "forever");
   expect(failure != nullptr,
          "expected a function with no inferable return type to be refused");
-  expect(failure->feature &&
-             failure->message.find("no declared return type") !=
-                 std::string::npos,
-         "expected the refusal to say the return type could not be inferred");
+  expect(!failure->feature,
+         "expected the checker's own report to be the one the user reads");
 }
 
 auto test_preserves_source_spans() -> void {
@@ -564,21 +562,6 @@ auto test_lowers_pattern_alias_to_synthetic_let() -> void {
     expect(subject_ref.symbol == match.subject_symbol,
            "expected the alias let to reference the match's subject_symbol");
   }
-}
-
-auto test_rejects_binding_inside_or_pattern_alternative() -> void {
-  // `y` is bound by one alternative and not the other, so the arm's body
-  // reads a name the `0` alternative never binds. The checker accepts it, and
-  // the core has no binding to lower `y` from: lowering refuses it as a
-  // compiler bug, not as a missing feature.
-  auto fixture = check_fixture(
-      read_program("rejects_binding_inside_or_pattern_alternative.cn"));
-  auto lowered = try_lower(fixture);
-  const auto *failure = failure_for(lowered, "classify");
-  expect(failure != nullptr,
-         "expected a binding inside one `|` alternative to be refused");
-  expect(!failure->feature,
-         "expected the refusal to be an internal error, not a feature gap");
 }
 
 auto test_lowers_struct_pattern_field_destructuring() -> void {
@@ -1645,21 +1628,6 @@ auto test_lowers_call_relying_on_default_argument() -> void {
   expect(second_arg.value == "\"hello\"",
          "expected the default value's literal to be spliced in as the "
          "second argument");
-}
-
-/// A default that names one of the callee's *own* parameters cannot be
-/// evaluated in the caller's frame, and is refused rather than lowered into
-/// a reference to a binding that doesn't exist there.
-auto test_rejects_default_referring_to_another_parameter() -> void {
-  auto fixture = check_fixture(
-      read_program("rejects_default_referring_to_another_parameter.cn"));
-  auto lowered = try_lower(fixture);
-  const auto *failure = failure_for(lowered, "caller");
-  expect(failure != nullptr,
-         "expected a default referring to another parameter to be rejected");
-  expect(failure->feature, "expected the refusal to be a feature gap");
-  expect(failure->message.find("parameter `a`") != std::string::npos,
-         "expected the message to name the parameter the default refers to");
 }
 
 auto test_lowers_variant_construction_with_payload() -> void {
@@ -2752,7 +2720,6 @@ auto main() -> int {
     test_lowers_match_with_literal_and_wildcard_patterns();
     test_lowers_plain_binding_arm_as_wildcard_plus_let();
     test_lowers_pattern_alias_to_synthetic_let();
-    test_rejects_binding_inside_or_pattern_alternative();
     test_lowers_struct_pattern_field_destructuring();
     test_lowers_struct_pattern_shorthand_field();
     test_lowers_tuple_pattern_destructuring();
@@ -2783,7 +2750,6 @@ auto main() -> int {
     test_lowers_type_qualified_associated_call();
     test_lowers_named_call_arguments_in_declared_order();
     test_lowers_call_relying_on_default_argument();
-    test_rejects_default_referring_to_another_parameter();
     test_lowers_variant_construction_with_payload();
     test_lowers_bare_unit_variant();
     test_lowers_try_expr_on_result();

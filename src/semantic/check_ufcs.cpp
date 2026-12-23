@@ -2078,6 +2078,10 @@ auto checker::infer_call_unguarded(const ast::call_expr &call, type_id expected)
     if (binding->generic_lambda != nullptr) {
       return call_generic_lambda(call, ident, *binding->generic_lambda);
     }
+    if (reject_parameter_in_default(ident.name, ident.span)) {
+      infer_call_args_loosely(call);
+      return k_error_type;
+    }
     // The callee ident is resolved straight from the scope binding here, not
     // through `infer_expr`, so (like the other direct-resolution bypasses
     // this chokepoint doc comment lists) it needs its own persistence hook.
@@ -2097,6 +2101,10 @@ auto checker::infer_call_unguarded(const ast::call_expr &call, type_id expected)
 
   if (const auto found = find_callable_decl(name)) {
     return check_function_call(call, ident, *found, /*explicit_args=*/{});
+  }
+  if (const auto value = find_module_scope_value(name);
+      value.has_value() && value->static_binding != nullptr) {
+    return call_value(call, ident, infer_expr(ident, k_unknown_type), name);
   }
   // An import of a module member that is not a function (a type, say): the
   // call is not this checker's to type.

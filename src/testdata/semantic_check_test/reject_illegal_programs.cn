@@ -1,0 +1,53 @@
+module reject_illegal_programs
+
+type shape =
+    | @circle(int32)
+    | @point
+type pt = { x: int32 }
+
+def default_names_parameter(a: int32, b: int32 = a) -> int32:
+    return a + b
+
+def yields_outside_a_task() -> int32:
+    await yield
+    return 1
+
+async def runs_nowhere(x: int32) -> int32:
+    return await on(gpu, runs_nowhere(x))
+
+async def awaits_a_number(x: int32) -> int32:
+    return await x
+
+def named_payload() -> shape:
+    return @circle(r: 4)
+
+def name_in_one_alternative(x: int32) -> int32:
+    return match x:
+        0 | y => y
+
+def types_differ(x: result[int32, str]) -> int32:
+    return match x:
+        @ok(a) | @err(a) => 1
+
+def repeated_name(x: (int32, int32)) -> int32:
+    let (a, a) = x
+    return a
+
+def casts(p: pt, x: int32) -> unit:
+    let a = p as str
+    let b = x as str
+    let c = x as int32 as list[int32]
+
+def bits(a: int32, b: int64) -> int64:
+    return a & b
+
+def indexes(xs: array[int32, 3], i: int32) -> int32:
+    let part = xs[i..i]
+    return xs[i]
+
+def compares(f: fn() -> int32) -> bool:
+    return f == f
+
+def quotes() -> int32:
+    let q = `(1 + 2)`
+    return 1

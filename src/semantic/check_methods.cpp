@@ -2865,6 +2865,9 @@ auto checker::infer_value_rooted_path(const ast::module_path_expr &path)
   auto base = function_.self_type_;
   auto module_value = std::optional<module_value_ref>{};
   if (const auto *binding = lookup_value(root)) {
+    if (reject_parameter_in_default(root, path.span)) {
+      return k_error_type;
+    }
     if (binding->generic_lambda != nullptr) {
       // No member of a closure could say which copy is meant.
       return generic_lambda_value(
