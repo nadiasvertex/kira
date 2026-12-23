@@ -1,0 +1,10 @@
+# todo: 147
+# tier: both
+# currently-error: with no recorded conversion
+# want: a diagnostic at `"x"`, which cannot be added to a number.
+module known_gaps.compound_assign_string_to_literal
+
+def main() -> int32:
+    var q = 5
+    q += "x"
+    return 0

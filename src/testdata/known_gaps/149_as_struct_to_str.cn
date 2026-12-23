@@ -1,0 +1,12 @@
+# todo: 149
+# tier: both
+# currently-error: breaks verifier rule E3
+# want: a diagnostic: `as` does not convert a struct to `str`.
+module known_gaps.as_struct_to_str
+
+type pt = { x: int32 }
+
+def main() -> int32:
+    let p = pt{x: 1}
+    let t = p as str
+    return 0

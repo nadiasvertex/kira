@@ -1,0 +1,56 @@
+# Root causes of the open items
+
+Status: proposed, 2026-12-22.
+
+Most open items in [todo.md](todo.md) come from six causes. The first is that a type which is unknown or not yet settled passes checks silently. The second is that stages after the checker can still refuse a program. The third is that pattern lowering handles particular cases. The other three are associated types of type parameters, the identity of generated copies, and parser context inside brackets. Fixes made one item at a time generalize one construct and leave its siblings as they were, so each fix tends to uncover more items. The proposal is to add a test grid that measures these classes, then to fix each cause in one place.
+
+## Evidence
+
+The analysis ran about 500 generated programs on the VM tier and read the checker, emitter and lowering. Constructs whose types were annotated or came from a literal mostly behaved well. About half of the sampled constructs failed when a later statement settled the type, and about a fifth of pattern and context combinations failed in the compiler. The grids sample the language and do not cover it. Item numbers below are as of the date above.
+
+## Test grid
+
+A generated test comes first. It crosses constructs with positions and type states, checks computed values, and keeps a list of known failures that may only shrink. Invalid programs in the grid must get a checker diagnostic. It changes no compiler code and gives each later step a measure of when its class is closed.
+
+## Open and unknown types
+
+Items 53, 61, 68, 89, 97, 98, 102, 103, 104, 131, 142, 145, 146 and 147, and possibly 105 and 113.
+
+`type_table::is_unknown` is true for an unknown type, a type already reported and a type still open, and `compatible_impl` accepts all three. Waiting for an open type is opt-in: patterns and method calls defer, while field access, indexing and some `for` loops do not. The unifier has no sort for numeric literals; that fact is kept in a side set.
+
+The fix separates "already reported" from "still open", gives every construct that needs a type's shape one operation that waits and then checks or reports, and adds a numeric literal sort to the unifier. It is large and has the highest risk, because inference order affects diagnostics. The class is closed when every expression ends checking with a settled type or a reported diagnostic, enforced in one place.
+
+## Legality decided after the checker
+
+Items 42 to 51, 60, 62, 95 and 149.
+
+The unified checker plan intended lowering to be total once the core verifies. The emitter, HIR lowering and storage lowering still have many refusal sites, and an emitter gap is reported as "the program is valid" even when it is not.
+
+The fix classifies each site. An illegal program is reported by the checker. An unbuilt feature is reported by the checker from one list. An impossible case becomes an assertion. Items 43 to 46 and 48 also need a decision to build or forbid the feature. The work is medium sized, mostly mechanical and low risk. The class is closed when no error text comes from a stage after the checker.
+
+## Pattern lowering
+
+Items 59, 124, 125, 129, 132, 133 and 148.
+
+The emitter expands `|` into a flat list of alternatives, `let` and `while let` accept only one alternative, and storage lowering refuses tests on most values that need a drop.
+
+The fix is one pattern compiler that turns arms into a decision tree of place tests and then binds or drops the parts, used by every position that takes a pattern. It is medium to large, with moderate risk around drops. The class is closed when the pattern grid passes on both tiers with no live blocks.
+
+## Smaller causes
+
+Items 76, 88 and 110 need a type for an associated type of a type parameter, such as `T.item`, that stays abstract in a template. Item 114 is related.
+
+Items 86, 87 and 96, and possibly 84, key generated copies by source position. They should be keyed by instance or iteration.
+
+Items 140, 141 and 143 come from parser context inside brackets. The lambda flag for a `for` head can be reset inside any bracket. Telling an index from compile-time arguments should move to the checker.
+
+## Order
+
+1. Test grid.
+2. Open and unknown types.
+3. Legality decided after the checker.
+4. Pattern lowering.
+5. Generated copies and associated types.
+6. Parser context and the isolated items, as convenient.
+
+Items 53, 61, 102, 131 and 142 should wait for step 2, and items 125, 132 and 133 for step 4. A further checker rewrite is not proposed.
