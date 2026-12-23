@@ -1,0 +1,47 @@
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+
+cc_library(
+    name = "grid",
+    testonly = True,
+    srcs = [
+        "constructs.cpp",
+        "mistakes.cpp",
+        "patterns.cpp",
+        "states.cpp",
+    ],
+    hdrs = ["grid.h"],
+    deps = ["//src/testing"],
+)
+
+# One test for each grid. Each cell compiles the standard library again, in its
+# own process, and a grid uses every processor, so it asks Bazel for several.
+[
+    cc_test(
+        name = grid + "_test",
+        # The core of every program is verified.
+        env = {"CINDER_CORE_VERIFY": "1"},
+        size = "medium",
+        timeout = "long",
+        srcs = ["test_grid_test.cpp"],
+        args = [grid],
+        data = [
+            "//src:std_sources",
+            "//src:testdata/test_grid/known_failures.txt",
+        ],
+        tags = [
+            "cpu:8",
+            "no-sandbox",
+        ],
+        deps = [
+            ":grid",
+            "//src:codegen_corpus",
+            "//src/driver",
+            "//src/testing",
+        ],
+    )
+    for grid in [
+        "constructs",
+        "mistakes",
+        "patterns",
+    ]
+]

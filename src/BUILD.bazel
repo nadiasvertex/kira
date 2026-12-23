@@ -29,6 +29,11 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+exports_files(
+    ["testdata/test_grid/known_failures.txt"],
+    visibility = ["//src/test_grid:__pkg__"],
+)
+
 filegroup(
     name = "codegen_stress_corpus",
     srcs = glob(["testdata/codegen_stress/*.cn"]),
@@ -355,6 +360,7 @@ cc_library(
     testonly = True,
     srcs = ["codegen_corpus.cpp"],
     hdrs = ["codegen_corpus.h"],
+    visibility = ["//src/test_grid:__pkg__"],
     deps = [
         "//src/comptime_vm",
         "//src/core:ownership",

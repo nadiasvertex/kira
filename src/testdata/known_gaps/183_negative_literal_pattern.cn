@@ -1,0 +1,13 @@
+# todo: 183
+# tier: both
+# currently-error: expected `=>` after match pattern
+# want: main returns 1, or the grammar and chapter 9 say that a literal pattern has no sign and the error says so.
+module known_gaps.negative_literal_pattern
+
+def f(x: int32) -> int32:
+    return match x:
+        -5 => 1
+        _ => 2
+
+def main() -> int32:
+    return f(-5)

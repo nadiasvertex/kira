@@ -12,6 +12,8 @@ The analysis ran about 500 generated programs on the VM tier and read the checke
 
 A generated test comes first. It crosses constructs with positions and type states, checks computed values, and keeps a list of known failures that may only shrink. Invalid programs in the grid must get a checker diagnostic. It changes no compiler code and gives each later step a measure of when its class is closed.
 
+Done 2026-12-22, as `//src/test_grid:constructs_test`, `patterns_test` and `mistakes_test`. Of 2041 cells, 244 fail and are listed in `src/testdata/test_grid/known_failures.txt`, each with its todo item. The grid also found items 170 to 183. Items 170, 171, 173 and 174 belong to the open types class, 172 and 175 to the legality class, and 178 to 181 to pattern lowering. Items 176, 177, 182 and 183 are isolated. A step is complete when none of its items is left in the list.
+
 ## Open and unknown types
 
 Items 53, 61, 68, 89, 97, 98, 102, 103, 104, 131, 142, 145, 146 and 147, and possibly 105 and 113.
