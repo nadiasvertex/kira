@@ -171,6 +171,9 @@ private:
   struct record {
     obligation goal{};
     bool discharged = false;
+    /// Its resolver is on the stack. A resolver may flush the queue itself,
+    /// and must not be entered again for the obligation it is deciding.
+    bool running = false;
     std::string waiting_for{};
   };
 

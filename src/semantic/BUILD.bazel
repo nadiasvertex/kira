@@ -76,6 +76,7 @@ cc_library(
         "check_stmt.cpp",
         "check_type_resolution.cpp",
         "check_ufcs.cpp",
+        "check_waiting.cpp",
         "emit_builder.h",
         "emit_contract.cpp",
         "emit_expr.cpp",

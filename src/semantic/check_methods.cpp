@@ -2369,6 +2369,23 @@ auto checker::static_for_element_type(const ast::expr &iterable) -> type_id {
   return element_type_of(type, iterable.span);
 }
 
+/// What has to be known before the member `name` of `object` can be found,
+/// when something is: the kind of type `object` is, or, for a handle that may
+/// reach `name` through `deref`, the whole of it.
+auto checker::open_member_owner(type_id object, std::string_view name)
+    -> std::optional<std::pair<type_id, known_enough>> {
+  const auto shaped = demand_shape(object);
+  if (has_open_shape(shaped)) {
+    return std::pair{shaped, known_enough::shape};
+  }
+  const auto owner = strip_refs(shaped);
+  if (mentions_type_var(owner) && !type_has_member(owner, name) &&
+      deref_method_of(owner) != nullptr) {
+    return std::pair{shaped, known_enough::whole};
+  }
+  return std::nullopt;
+}
+
 /// Shared field-access typing for `expr.name`, whether it arrived as a
 /// `field_expr` or as a value-rooted dotted path. `site` names the
 /// receiver, so a field found only through `deref` can record the steps
@@ -2503,6 +2520,24 @@ auto checker::field_access_type(type_id object, std::string_view name,
                     name, name));
     return k_error_type;
   }
+  case type_kind::type_param_kind:
+    // A body may use only what the bounds promise, and a bound promises
+    // methods, not fields.
+    if (is_rigid_param(stripped)) {
+      const auto shown = session_.types_.display(stripped);
+      auto diag = diagnostic(diagnostic_level::error,
+                             std::format("no field `{}` on `{}`", name, shown),
+                             file_.file_id_);
+      diag.with_label(span, "a type parameter has no fields");
+      diag.with_note(facts_note(shown, facts_of(stripped)));
+      diag.with_help(
+          "Read the field through a method that a bound promises, or take a "
+          "value of the type that has the field.");
+      emit_diag(diag);
+      mark_error();
+      return k_error_type;
+    }
+    return k_unknown_type;
   default: {
     const auto builtin_result = builtin_method_result(entry, name);
     if (!has_builtin_inherent_method(entry, name)) {
@@ -2596,8 +2631,12 @@ auto checker::infer_field(const ast::field_expr &field) -> type_id {
     return *static_type;
   }
   const auto object = infer_expr(*field.object, k_unknown_type);
-  return field_access_type(object, field.field_name, field.span,
-                           deref_site{.receiver = field.object.get()});
+  const auto site = deref_site{.receiver = field.object.get()};
+  if (const auto open = open_member_owner(object, field.field_name)) {
+    return infer_when_known(field, std::format("`{}`", field.field_name),
+                            open->first, open->second, {field.object.get()});
+  }
+  return field_access_type(object, field.field_name, field.span, site);
 }
 
 /// `t.m.xs` when the parser split it as a field access on the module path
@@ -2726,7 +2765,17 @@ auto checker::infer_module_path(const ast::module_path_expr &path) -> type_id {
       return fn_value_type(*it->second.decl, owner);
     }
   }
-  return infer_module_static_projection(path);
+  const auto projected = infer_module_static_projection(path);
+  if (projected == k_unknown_type) {
+    auto module_path = path.segments;
+    const auto member = module_path.back();
+    module_path.pop_back();
+    if (!module_path.empty() &&
+        report_missing_member(module_path, member, path.span)) {
+      return k_error_type;
+    }
+  }
+  return projected;
 }
 
 auto checker::find_module_static_prefix(
@@ -2838,6 +2887,10 @@ auto checker::infer_value_rooted_path(const ast::module_path_expr &path)
   }
   auto segment_types = std::vector<type_id>{base};
   for (size_t i = 1; i < path.segments.size(); ++i) {
+    if (const auto open = open_member_owner(base, path.segments[i])) {
+      return infer_when_known(path, std::format("`{}`", path.segments[i]),
+                              open->first, open->second, {});
+    }
     base = field_access_type(base, path.segments[i], path.span,
                              deref_site{.path = &path, .segment = i});
     segment_types.push_back(base);

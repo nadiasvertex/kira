@@ -42,6 +42,8 @@ auto sort_name(meta_sort sort) -> std::string_view {
     return "type constructor";
   case meta_sort::value_sort:
     return "compile-time value";
+  case meta_sort::number_sort:
+    return "number";
   }
   return "type";
 }
@@ -57,6 +59,16 @@ auto infer_ctxt::fresh_type(std::string origin, source_location where)
     -> type_id {
   const auto id = table_->fresh_type_var();
   vars_.emplace(id, meta_var{.sort = meta_sort::type_sort,
+                             .origin = std::move(origin),
+                             .where = where});
+  mint_order_.push_back(id);
+  return id;
+}
+
+auto infer_ctxt::fresh_number(std::string origin, source_location where)
+    -> type_id {
+  const auto id = table_->fresh_type_var();
+  vars_.emplace(id, meta_var{.sort = meta_sort::number_sort,
                              .origin = std::move(origin),
                              .where = where});
   mint_order_.push_back(id);
@@ -137,6 +149,13 @@ auto infer_ctxt::meta(type_id id) const -> const meta_var * {
   return it == vars_.end() ? nullptr : &it->second;
 }
 
+auto infer_ctxt::is_open_number(type_id id) const -> bool {
+  const auto root = find(id);
+  const auto *record = meta(root);
+  return record != nullptr && record->sort == meta_sort::number_sort &&
+         !solution_.contains(root);
+}
+
 /// Iterative two-pass compression: walk to the root, then point every link
 /// on the path straight at it. Iterative rather than recursive because a
 /// chain's length is bounded only by how many variables a session mints.
@@ -183,8 +202,12 @@ auto infer_ctxt::check_sort(const meta_var &var, type_id value) const
         .failure = failure, .value = value, .detail = std::move(detail)};
   };
 
+  const auto ranges_over_types = [](meta_sort sort) -> bool {
+    return sort == meta_sort::type_sort || sort == meta_sort::number_sort;
+  };
   if (const auto *other = meta(value); other != nullptr) {
-    if (other->sort != var.sort) {
+    if (other->sort != var.sort &&
+        !(ranges_over_types(other->sort) && ranges_over_types(var.sort))) {
       return refuse(bind_failure::sort_mismatch,
                     std::format("a {} cannot stand for a {}",
                                 sort_name(other->sort), sort_name(var.sort)));
@@ -207,6 +230,16 @@ auto infer_ctxt::check_sort(const meta_var &var, type_id value) const
   }
 
   const auto sort = concrete_sort(entry);
+  if (var.sort == meta_sort::number_sort && sort == meta_sort::type_sort) {
+    // A type parameter stands for whatever its bounds allow, and an
+    // application of an abstract constructor is not known yet.
+    if (table_->is_numeric(value) || entry.kind == type_kind::type_param_kind ||
+        entry.kind == type_kind::param_app_kind) {
+      return std::nullopt;
+    }
+    return refuse(bind_failure::not_a_number,
+                  std::format("`{}` is not a number", table_->display(value)));
+  }
   if (sort != var.sort) {
     return refuse(bind_failure::sort_mismatch,
                   std::format("`{}` is a {}, but a {} was required",
@@ -290,9 +323,14 @@ auto infer_ctxt::bind(type_id var, type_id value, cause_id why)
 
   if (is_meta(target)) {
     // Merge classes rather than recording a solution, so a later solution
-    // for either reaches both. Direction is arbitrary but fixed: the bound
-    // variable points at the target.
-    parent_[root] = target;
+    // for either reaches both. The bound variable points at the target,
+    // unless only the bound one is a number: the class has to stay one.
+    if (record->sort == meta_sort::number_sort &&
+        meta(target)->sort == meta_sort::type_sort) {
+      parent_[target] = root;
+    } else {
+      parent_[root] = target;
+    }
     newly_solved_.push_back(target);
   } else {
     solution_[root] = target;

@@ -17,12 +17,12 @@
 #include "parse_stage.h"
 #include "run_build_stage.h"
 #include "src/comptime_vm/backend.h"
+#include "src/core/ownership.h"
+#include "src/core/print.h"
 #include "src/hir/inline.h"
 #include "src/hir/reference_check.h"
 #include "src/semantic/analysis.h"
 #include "src/semantic/emit.h"
-#include "src/core/ownership.h"
-#include "src/core/print.h"
 #include "src/util/path.h"
 #include "src/util/str.h"
 #include "src/version.h"
@@ -375,13 +375,12 @@ auto compile_sources(const cli_config &cfg, bool use_color)
       .verify_core = std::getenv("CINDER_CORE_VERIFY") != nullptr});
   auto checked = core::validate_program(
       semantic_inputs, session_diagnostics, file_has_errors,
-      semantic::semantic_options{.check_names_and_types =
-                                     !effective_cfg.parse_only,
-                                 .comptime = &comptime_backend,
-                                 .contract_checks =
-                                     effective_cfg.contract_checks,
-                                 .report_feature_gaps =
-                                     effective_cfg.run || effective_cfg.build});
+      semantic::semantic_options{
+          .check_names_and_types = !effective_cfg.parse_only,
+          .comptime = &comptime_backend,
+          .contract_checks = effective_cfg.contract_checks,
+          .report_feature_gaps = effective_cfg.run || effective_cfg.build,
+          .report_unsettled_types = effective_cfg.stdlib_boundary.has_value()});
   const auto facts = checked.facts();
 
   // Lowering: the checker emitted the typed core, the ownership check runs
@@ -397,8 +396,7 @@ auto compile_sources(const cli_config &cfg, bool use_color)
                                       file_has_errors,
                                       std::numeric_limits<unsigned>::max());
     if (session_diagnostics.error_count() == 0) {
-      auto file_module_names =
-          std::unordered_map<file_id_type, std::string>{};
+      auto file_module_names = std::unordered_map<file_id_type, std::string>{};
       for (const auto &parsed : parsed_inputs) {
         file_module_names.try_emplace(parsed.file_id, hir_module_name(parsed));
       }
@@ -410,9 +408,8 @@ auto compile_sources(const cli_config &cfg, bool use_color)
   }
   // The core verified, when asked for (`cli_config::core_check`). Its
   // findings go to the report only.
-  if (lowered.has_value() &&
-      (effective_cfg.core_check ||
-       std::getenv("CINDER_CORE_VERIFY") != nullptr)) {
+  if (lowered.has_value() && (effective_cfg.core_check ||
+                              std::getenv("CINDER_CORE_VERIFY") != nullptr)) {
     auto program = std::vector<const core::module *>{};
     auto core_result = core_report{};
     for (const auto &built : lowered->core->modules) {

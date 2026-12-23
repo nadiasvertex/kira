@@ -1,7 +1,5 @@
 module sample.loop
-type counter = { pub value: int32 }
-pub def sum_counters(xs: counter) -> int32:
-  var total = 0
-  for x in xs:
-    total = total + x
-  return total
+pub def outer(x: int32) -> int32:
+  def inner(y: int32) -> int32:
+    return y + 1
+  return inner(x)

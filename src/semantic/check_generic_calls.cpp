@@ -392,6 +392,11 @@ auto checker::capture_body_context() const -> body_context {
       .type_name_aliases = function_.type_name_aliases_,
       .enclosing_block_type_params = session_.enclosing_block_type_params_,
       .in_machine_function = function_.in_machine_function_,
+      .return_type = function_.return_type_,
+      .return_annotated = function_.return_annotated_,
+      .in_async = function_.in_async_,
+      .async_context = function_.async_context_,
+      .task_block_depth = function_.task_block_depth_,
   };
 }
 
@@ -410,6 +415,11 @@ auto checker::swap_body_context(body_context &context) -> void {
   std::swap(session_.enclosing_block_type_params_,
             context.enclosing_block_type_params);
   std::swap(function_.in_machine_function_, context.in_machine_function);
+  std::swap(function_.return_type_, context.return_type);
+  std::swap(function_.return_annotated_, context.return_annotated);
+  std::swap(function_.in_async_, context.in_async);
+  std::swap(function_.async_context_, context.async_context);
+  std::swap(function_.task_block_depth_, context.task_block_depth);
 }
 
 /// The lambda `let name = <lambda>` binds, when that binding is a generic
@@ -641,9 +651,7 @@ auto checker::call_open_value(const ast::call_expr &call, type_id callee)
 
 /// Whether `type` is the still open type of an integer literal.
 auto checker::is_integer_literal_leaf(type_id type) -> bool {
-  const auto open = strip_refs(leaf_ctxt_.zonk(type));
-  return session_.types_.entry(open).kind == type_kind::type_var_kind &&
-         integer_literal_leaves_.contains(leaf_ctxt_.find(open));
+  return leaf_ctxt_.is_open_number(strip_refs(leaf_ctxt_.zonk(type)));
 }
 
 auto checker::report_open_call_result(type_id open) -> bool {
@@ -856,18 +864,14 @@ auto checker::defer_open_receiver_call(const ast::call_expr &call,
       infer_expr(*arg.value, k_unknown_type);
     }
   }
-  auto replay = std::vector<std::pair<const ast::expr *, type_id>>{};
-  const auto recorded = [this](const ast::expr &expr) -> type_id {
-    const auto found = session_.node_types_.find(&expr);
-    return found != session_.node_types_.end() ? found->second : k_unknown_type;
-  };
-  replay.emplace_back(field.object.get(), recorded(*field.object));
+  auto parts = std::vector<const ast::expr *>{field.object.get()};
   for (const auto &arg : call.args) {
     if (arg.value != nullptr && !is_lambda(arg)) {
-      replay.emplace_back(arg.value.get(), recorded(*arg.value));
+      parts.push_back(arg.value.get());
     }
   }
-  const auto receiver = strip_refs(settle(replay.front().second));
+  const auto receiver =
+      strip_refs(settle(session_.node_types_.at(field.object.get())));
   const auto result = leaf_ctxt_.fresh_type(
       std::format("the result of this call to `{}`", field.field_name),
       source_location{.file_id = file_.file_id_, .span = call.span});
@@ -877,28 +881,15 @@ auto checker::defer_open_receiver_call(const ast::call_expr &call,
   auto binds = std::optional<std::vector<type_id>>{};
   if (!std::ranges::any_of(call.args, is_lambda)) {
     binds.emplace(1, result);
-    for (const auto &[expr, type] : replay) {
-      binds->push_back(type);
+    for (const auto *part : parts) {
+      binds->push_back(session_.node_types_.at(part));
     }
   }
-  defer_method_call(
-      field.field_name, receiver, std::move(binds),
-      [this, &call, &field, replay = std::move(replay), result,
-       context = capture_body_context()](type_id /*settled*/) mutable -> void {
-        swap_body_context(context);
-        for (const auto &[expr, type] : replay) {
-          replayed_exprs_[expr] = type;
-        }
-        const auto answer =
-            record_expr_type(call, infer_method_call(call, field));
-        for (const auto &[expr, type] : replay) {
-          replayed_exprs_.erase(expr);
-        }
-        swap_body_context(context);
-        if (!session_.types_.is_unknown(answer) && answer != k_error_type) {
-          (void)leaf_engine_.unify(result, answer, infer::k_no_cause);
-        }
-      });
+  check_when_known(field.field_name, receiver, known_enough::whole, parts,
+                   std::move(binds), [this, &call, &field, result]() -> void {
+                     settle_result(call, result,
+                                   infer_method_call(call, field));
+                   });
   // In a probed body, a method on a parameter implies the one trait in
   // scope that declares it, if there is exactly one, it takes no type
   // arguments, and no inherent method has the name (a type may answer the
@@ -1075,6 +1066,10 @@ auto checker::classify_probe(
   if (const auto found = open_returns_.find(probe.decl);
       found != open_returns_.end()) {
     signature.result = leaf_ctxt_.zonk(found->second);
+  } else if (const auto known = inferred_returns_.find(probe.decl);
+             known != inferred_returns_.end()) {
+    // The result does not depend on the parameters.
+    signature.result = known->second;
   }
   // A type parameter for each leaf, named after the parameter it is the
   // type of where there is one.
@@ -1323,8 +1318,7 @@ auto checker::type_open_param_call(pending_open_param_call &item) -> void {
       std::ranges::all_of(result_vars, [&](type_id var) -> bool {
         return fresh.contains(var);
       })) {
-    (void)leaf_engine_.unify(instantiate(signature.result), item.result_leaf,
-                             infer::k_no_cause);
+    settle_result(*item.call, item.result_leaf, instantiate(signature.result));
   }
   // In a probed body, the callee's bounds on its parameters are bounds on
   // the arguments (chapter 4: they are part of its signature). One checked

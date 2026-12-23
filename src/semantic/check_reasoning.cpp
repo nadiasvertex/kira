@@ -825,8 +825,10 @@ auto checker::base_shape(type_id id) -> type_id {
       strip_refs(session_.types_.strip_refinement(id)));
 }
 
-/// Follows ref types to the value type they lend.
+/// Follows ref types to the value type they lend. The answer is settled: a
+/// variable that has a solution is never mistaken for an open one.
 auto checker::strip_refs(type_id id) -> type_id {
+  id = settle(id);
   const auto *entry = &session_.types_.entry(id);
   while (entry->kind == type_kind::ref_kind) {
     id = entry->result;
@@ -1773,6 +1775,14 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
       index.index != nullptr
           ? strip_refs(infer_expr(*index.index, expected_index_key(index)))
           : k_unknown_type;
+  // An index written as a literal is a number whatever its width, which is
+  // all the check below asks of it.
+  const auto key_open = has_open_shape(key) && !leaf_ctxt_.is_open_number(key);
+  if (has_open_shape(object) || key_open) {
+    return infer_when_known(index, "this element", key_open ? key : object,
+                            known_enough::shape,
+                            {index.object.get(), index.index.get()});
+  }
   check_index_in_bounds(index, object, key);
   const auto key_is_range = is_range_type(key);
 
@@ -1893,6 +1903,32 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
                     "a tuple's elements can have different types",
                     "Select an element by its position, like `.0`.");
     return k_error_type;
+  case type_kind::type_param_kind: {
+    const auto facts = facts_of(object);
+    // The element of a value bounded by an indexing trait is the bound's
+    // `output`, which has no type in a template yet (todo 110).
+    if (!is_rigid_param(object) ||
+        std::ranges::any_of(facts, [&](const type_fact &fact) -> bool {
+          return fact.trait == standard_trait("index") ||
+                 fact.trait == standard_trait("index_ref");
+        })) {
+      return k_unknown_type;
+    }
+    const auto shown = session_.types_.display(object);
+    auto diag =
+        diagnostic(diagnostic_level::error,
+                   std::format("cannot index a value of type `{}`", shown),
+                   file_.file_id_);
+    diag.with_label(index.span, "no bound allows an index");
+    diag.with_note(facts_note(shown, facts));
+    diag.with_help(std::format("Take the collection itself, such as a "
+                               "`&list[{}]`, or bound `{}` by the trait "
+                               "`index`.",
+                               shown, shown));
+    emit_diag(diag);
+    mark_error();
+    return k_error_type;
+  }
   default:
     return k_unknown_type;
   }

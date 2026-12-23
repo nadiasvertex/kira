@@ -444,9 +444,9 @@ auto checker::demand_shape(type_id id) -> type_id {
 /// A failure is deliberately ignored: the mismatch about to be reported
 /// below is the better message, and the unifier's own wording would be a
 /// second diagnostic for one mistake.
-auto checker::solve_leaves(type_id expected, type_id found) -> void {
+auto checker::solve_leaves(type_id expected, type_id found) -> bool {
   if (leaf_ctxt_.meta_count() == 0) {
-    return;
+    return true;
   }
   // Only when a leaf is actually involved. Running the unifier on every
   // pair would also solve *value* parameters, and those are keyed by name
@@ -457,7 +457,7 @@ auto checker::solve_leaves(type_id expected, type_id found) -> void {
   if (!mentions_type_var(expected, seen)) {
     seen.clear();
     if (!mentions_type_var(found, seen)) {
-      return;
+      return true;
     }
   }
   // A declared type mentioning a type parameter that is *not in scope
@@ -472,36 +472,50 @@ auto checker::solve_leaves(type_id expected, type_id found) -> void {
   // `return out` against `-> list[T]` is exactly how that leaf is meant to
   // solve. At a call site in another function it is not.
   if (!type_params_in_scope(expected) || !type_params_in_scope(found)) {
-    return;
+    return true;
   }
-  // An integer literal can only be a number. Handed a concrete type that
-  // is not one, it is not evidence about the literal — it is the mistake
-  // about to be reported — so the literal takes its default now and the
-  // ordinary mismatch says what is wrong (`let s: str = 10`).
-  const auto refuses_number = [this](type_id literal, type_id other) -> bool {
-    const auto root = leaf_ctxt_.find(literal);
-    if (!integer_literal_leaves_.contains(root)) {
-      return false;
-    }
-    const auto settled = settle(other);
-    auto vars = std::unordered_set<type_id>{};
-    if (mentions_type_var(settled, vars) ||
-        session_.types_.is_unknown(settled)) {
-      return false;
-    }
-    const auto shape = strip_refs(settled);
-    return !session_.types_.is_numeric(shape) &&
-           session_.types_.entry(shape).kind != type_kind::type_param_kind;
+  std::tie(expected, found) = through_lending(settle(expected), settle(found));
+  // A value that is never produced is no evidence about the other side.
+  if (session_.types_.entry(expected).name == "never" ||
+      session_.types_.entry(found).name == "never") {
+    return true;
+  }
+  const auto solved = leaf_engine_.unify(expected, found, infer::k_no_cause);
+  // An integer literal can only be a number. A type that is not one is no
+  // evidence about the literal: it is the mistake about to be reported. The
+  // literal takes its default now, so the ordinary mismatch says what is
+  // wrong (`let s: str = 10`).
+  if (!solved.has_value() &&
+      leaf_ctxt_.is_open_number(solved.error().expected_part)) {
+    (void)demand(solved.error().expected_part);
+  }
+  return solved.has_value();
+}
+
+auto checker::through_lending(type_id expected, type_id found)
+    -> std::pair<type_id, type_id> {
+  const auto kind_of = [this](type_id type) -> type_kind {
+    return session_.types_.entry(type).kind;
   };
-  if (refuses_number(expected, found)) {
-    (void)demand(expected);
-    return;
+  const auto is_ref = [&](type_id type) -> bool {
+    return kind_of(type) == type_kind::ref_kind;
+  };
+  // An open type may still turn out to be a reference. An open number is
+  // the exception: it is lent, and is never a reference itself.
+  const auto may_be_ref = [&](type_id type) -> bool {
+    return kind_of(type) == type_kind::type_var_kind &&
+           !leaf_ctxt_.is_open_number(type);
+  };
+  while ((is_ref(expected) || is_ref(found)) && !may_be_ref(expected) &&
+         !may_be_ref(found)) {
+    if (is_ref(expected)) {
+      expected = session_.types_.entry(expected).result;
+    }
+    if (is_ref(found)) {
+      found = session_.types_.entry(found).result;
+    }
   }
-  if (refuses_number(found, expected)) {
-    (void)demand(found);
-    return;
-  }
-  (void)leaf_engine_.unify(expected, found, infer::k_no_cause);
+  return {expected, found};
 }
 
 /// Whether the value slot `expected` equals the value slot `found` with the
@@ -638,10 +652,19 @@ auto checker::record_arm_conversion(const ast::match_arm &arm, type_id need)
 /// function that says what `out` holds.
 auto checker::accept(type_id have, type_id need, const ast::node *site)
     -> bool {
-  solve_leaves(need, have);
+  if (site != nullptr && may_be_lent(have, need)) {
+    accept_when_known(have, need, [this, have, need, site]() -> void {
+      type_mismatch(site->span, need, have, "here", nullptr, site);
+    });
+    return true;
+  }
+  const auto agree = solve_leaves(need, have);
   need = settle(need);
   have = settle(have);
-  if (!fits(need, have)) {
+  // What is still open fits everything, so a pair that no solution makes
+  // agree is refused here (`list[?a]` where an `option[?b]` is needed).
+  if (!fits(need, have) ||
+      (!agree && (mentions_type_var(need) || mentions_type_var(have)))) {
     return false;
   }
   if (site != nullptr) {
@@ -777,6 +800,15 @@ static auto nested_indirection_conflict(const type_table &types,
 auto checker::type_mismatch(source_span span, type_id expected, type_id found,
                             std::string_view context, const ast::expr *value,
                             const ast::node *site) -> void {
+  if (may_be_lent(found, expected)) {
+    accept_when_known(found, expected,
+                      [this, span, expected, found,
+                       context = std::string(context), value, site]() -> void {
+                        type_mismatch(span, expected, found, context, value,
+                                      site);
+                      });
+    return;
+  }
   const auto accepted =
       accept(found, expected, site != nullptr ? site : value);
   expected = settle(expected);

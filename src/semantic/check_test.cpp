@@ -2655,9 +2655,7 @@ auto test_reports_wrong_pattern_shapes() -> void {
       {
           {"a `&` pattern matches a reference, but this value is a `point`",
            "28:15"},
-          {"type mismatch: this part of the pattern is used as a `str`, but "
-           "the value has a `int32` there",
-           "40:19"},
+          {"type mismatch: expected `str`, found `int32`", "41:22"},
           {"type mismatch: this part of the pattern is used as a `int32`, but "
            "the value has a `str` there",
            "44:22"},
@@ -2695,6 +2693,32 @@ auto test_reports_wrong_pattern_shapes() -> void {
   expect(analyze_test_data_file("reject_wrong_pattern_shapes.cn")
                  .diagnostics.find("looks like `@some") == std::string::npos,
          "expected no refutable pattern to be suggested for a parameter");
+}
+
+// An operation on a value whose type is open, abstract or missing is reported
+// once, at the operation, when the type is known. None reaches a later stage.
+auto test_reports_open_type_mistakes() -> void {
+  expect_exact_errors(
+      "reject_open_type_mistakes.cn",
+      {
+          {"an `if` condition must be `bool`, found `int32`", "10:8"},
+          {"`not` requires a `bool` operand, found `int32`", "15:12"},
+          {"type mismatch: expected `int32`, found `str`", "19:10"},
+          {"no field `zz` on struct `point`", "24:19"},
+          {"cannot index a value of type `int32`", "30:21"},
+          {"cannot iterate over a value of type `int32`", "36:18"},
+          {"type mismatch: expected `bool`, found `str`", "45:15"},
+          {"cannot iterate over a value of type `point`", "48:14"},
+          {"cannot iterate over a value of type `point`", "52:24"},
+          {"no field `zz` on `T`", "55:13"},
+          {"cannot index a value of type `T`", "59:13"},
+          {"cannot dereference a value of type `T`", "65:16"},
+          {"`index` is a trait, so it has no `try_from`", "69:13"},
+          {"module `inner` has no `nope`", "76:12"},
+          {"module `inner` has no `yess`", "79:13"},
+          {"operator `&` requires integer operands, found `str`", "84:17"},
+          {"cannot index `list[int32]` with `str`", "90:20"},
+      });
 }
 
 auto test_accepts_irrefutable_patterns() -> void {
@@ -4699,10 +4723,8 @@ auto test_call_forms_missing_callee() -> void {
            "no method `nope` on type `point`"},
           {"trait static, through a bound", "", g_nope, 1,
            "no static member `nope` on `T`"},
-          // differs from every form above: a missing function in a module gets
-          // no checker diagnostic. The program is refused later, in lowering,
-          // with "no concrete checked type is available for this node".
-          {"qualified", "let q = call_forms_lib.nope(1)", "", 0, ""},
+          {"qualified", "let q = call_forms_lib.nope(1)", "", 1,
+           "module `call_forms_lib` has no `nope`"},
           {"generic static, explicit", "let q = wrap[int32].nope(1)", "", 1,
            "`wrap[int32]` has no static function `nope`"},
       });
@@ -7433,6 +7455,7 @@ auto main() -> int {
       {"test_reports_reference_pattern_problems", test_reports_reference_pattern_problems},
       {"test_reports_refutable_patterns", test_reports_refutable_patterns},
       {"test_reports_wrong_pattern_shapes", test_reports_wrong_pattern_shapes},
+      {"test_reports_open_type_mistakes", test_reports_open_type_mistakes},
       {"test_reports_calls_of_stored_values", test_reports_calls_of_stored_values},
       {"test_accepts_irrefutable_patterns", test_accepts_irrefutable_patterns},
       {"test_reports_untyped_pattern_parameters", test_reports_untyped_pattern_parameters},

@@ -2453,8 +2453,31 @@ auto test_or_else_jump_fallbacks() -> void {
                                   "an error");
 }
 
+/// The braces inside a string hold one whole expression. What is not one is
+/// reported once, where it stands (todo 98).
+auto test_parser_reports_bad_interpolation() -> void {
+  const auto expect_one = [](std::string_view literal, std::string_view message,
+                             std::string_view place) -> void {
+    const auto parsed =
+        parse_source("module bad_interpolation\n\ndef main() -> int32:\n"
+                     "    let s = " +
+                     std::string(literal) + "\n    return 0\n");
+    expect(parsed.error_count == 1 &&
+               parsed.diagnostics.find(message) != std::string::npos &&
+               parsed.diagnostics.find(place) != std::string::npos,
+           std::format("expected one error `{}` at {}, got:\n{}", message,
+                       place, parsed.diagnostics));
+  };
+  expect_one(R"("a{..}b")", "expected an expression inside `{...}`", ":4:16");
+  expect_one(R"("a{ }b")", "expected an expression inside `{...}`", ":4:15");
+  expect_one(R"("a{x y}b")", "expected `}` after the expression inside",
+             ":4:18");
+}
+
 auto main(int argc, char *argv[]) -> int {
-  const std::array<named_test, 55> tests = {{
+  const std::array<named_test, 56> tests = {{
+      {.name = "bad_interpolation",
+       .fn = test_parser_reports_bad_interpolation},
       {.name = "or_else_precedence_and_grouping",
        .fn = test_or_else_precedence_and_grouping},
       {.name = "or_else_jump_fallbacks", .fn = test_or_else_jump_fallbacks},

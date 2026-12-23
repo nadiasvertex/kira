@@ -7,41 +7,57 @@
 # fix, or needs an open item in `spec/todo.md` before it is added here.
 
 # `for` over a type with no iteration.
-53 gap mistake/for_loop/struct_annotated
-53 gap mistake/for_loop/struct_implicit
-53 gap mistake/for_loop/struct_lambda
-53 gap mistake/for_loop/struct_late_assign
-53 gap mistake/for_loop/struct_late_call
-53 gap mistake/for_loop/struct_late_push
-53 gap mistake/for_loop/struct_literal
-53 gap mistake/for_loop/struct_parameter
-53 gap mistake/for_loop/struct_reference
-53 gap mistake/for_loop/struct_static
-53 gap mistake/for_loop/struct_task
-53 gap mistake/for_loop/struct_template
 
 # A comprehension over a type with no iteration.
-61 gap mistake/comprehension/struct_annotated
-61 gap mistake/comprehension/struct_implicit
-61 gap mistake/comprehension/struct_lambda
-61 gap mistake/comprehension/struct_late_assign
-61 gap mistake/comprehension/struct_late_call
-61 gap mistake/comprehension/struct_late_push
-61 gap mistake/comprehension/struct_literal
-61 gap mistake/comprehension/struct_parameter
-61 gap mistake/comprehension/struct_reference
-61 gap mistake/comprehension/struct_static
-61 gap mistake/comprehension/struct_task
-61 gap mistake/comprehension/struct_template
 
 # Alternatives that cover a type, where the pattern must always match.
+
+# Array patterns on lists.
+
+# Tuple elements of a value whose type is settled later.
+
+# Tests on a struct or tuple that needs a drop.
+
+# The literal pattern `unit`.
+
+# `not` on an integer literal.
+
+# An integer literal as a condition.
+
+# Compound assignment of a `str` to an integer literal.
+
+# `while let` with alternatives that bind.
+
+# `as str`.
+
+# Fields and indexing on a value whose type is settled later.
+
+# Loops over a value whose type is settled later.
+
+# `await` on a value that is not a task.
+
+# Fields and indexing on a bare type parameter.
+
+# Operators and conditions on a value whose type is settled later.
+
+# A `static let` that holds a function.
+
+# A call of a function bound by `if let`.
+
+# `let ... else` with alternatives.
+
+# Alternatives that bind, on a temporary that needs a drop.
+
+# Array patterns whose elements need a drop.
+
+# A guard on a pattern that binds a value that needs a drop.
+
+# A range pattern before a guard.
 124 internal pattern/variant_every_alternative/comprehension
 124 internal pattern/variant_every_alternative/for
 124 internal pattern/variant_every_alternative/lambda_parameter
 124 internal pattern/variant_every_alternative/let
 124 internal pattern/variant_every_alternative/parameter
-
-# Array patterns on lists.
 125 internal pattern/list/if_let
 125 internal pattern/list/let_else
 125 internal pattern/list/let_else_unmatched
@@ -54,36 +70,13 @@
 125 internal pattern/list/match_temporary
 125 internal pattern/list/match_unmatched
 125 internal pattern/list/while_let
-
-# Tuple elements of a value whose type is settled later.
-131 gap position_state/compound_right/late_assign
-131 gap position_state/compound_right/late_push
-131 gap position_state/condition/late_assign
-131 gap position_state/condition/late_push
-131 internal position_state/interpolated/late_assign
-131 internal position_state/interpolated/late_push
-131 gap position_state/lambda_result/late_assign
-131 gap position_state/lambda_result/late_push
-131 gap position_state/let/late_assign
-131 gap position_state/let/late_push
-131 gap position_state/tuple_element/late_assign
-131 gap position_state/tuple_element/late_push
-131 gap position_state/variant_payload/late_assign
-131 gap position_state/variant_payload/late_push
-131 gap state/capture/late_assign
-131 gap state/capture/late_push
-131 gap state/nested_tuple_field/late_assign
-131 gap state/nested_tuple_field/late_push
-131 gap state/tuple_field/late_assign
-131 gap state/tuple_field/late_push
-
-# Tests on a struct or tuple that needs a drop.
 132 gap pattern/struct_owned/if_let
 132 gap pattern/struct_owned/let_else
 132 gap pattern/struct_owned/match
 132 gap pattern/struct_owned/match_guard
 132 gap pattern/struct_owned/match_implicit
 132 gap pattern/struct_owned/match_in_task
+132 gap pattern/struct_owned/match_late
 132 gap pattern/struct_owned/match_temporary
 132 gap pattern/struct_owned/while_let
 132 gap pattern/struct_owned_test/if_let
@@ -103,6 +96,7 @@
 132 gap pattern/tuple_owned/match_guard
 132 gap pattern/tuple_owned/match_implicit
 132 gap pattern/tuple_owned/match_in_task
+132 gap pattern/tuple_owned/match_late
 132 gap pattern/tuple_owned/match_temporary
 132 gap pattern/tuple_owned/while_let
 132 gap pattern/tuple_owned_skipped/if_let
@@ -123,11 +117,10 @@
 132 gap pattern/tuple_owned_test/match_guard
 132 gap pattern/tuple_owned_test/match_implicit
 132 gap pattern/tuple_owned_test/match_in_task
+132 gap pattern/tuple_owned_test/match_late
 132 gap pattern/tuple_owned_test/match_temporary
 132 gap pattern/tuple_owned_test/match_unmatched
 132 gap pattern/tuple_owned_test/while_let
-
-# The literal pattern `unit`.
 133 gap pattern/unit/if_let
 133 gap pattern/unit/let_else
 133 gap pattern/unit/match
@@ -138,23 +131,10 @@
 133 gap pattern/unit/match_reference
 133 gap pattern/unit/match_temporary
 133 gap pattern/unit/while_let
-
-# `not` on an integer literal.
-145 internal mistake/not/integer_literal
-
-# An integer literal as a condition.
-146 internal mistake/condition/integer_literal
-
-# Compound assignment of a `str` to an integer literal.
-147 internal mistake/compound_str/integer_literal
-
-# `while let` with alternatives that bind.
 148 internal pattern/nested_alternatives/while_let
 148 internal pattern/tuple_alternatives/while_let
 148 internal pattern/variant_alternatives/while_let
 148 internal pattern/variant_every_alternative/while_let
-
-# `as str`.
 149 internal mistake/cast_to_str/integer_annotated
 149 internal mistake/cast_to_str/integer_implicit
 149 internal mistake/cast_to_str/integer_lambda
@@ -176,91 +156,12 @@
 149 internal mistake/cast_to_str/struct_static
 149 internal mistake/cast_to_str/struct_task
 149 internal mistake/cast_to_str/struct_template
-
-# Fields and indexing on a value whose type is settled later.
-170 gap mistake/index/integer_late_assign
-170 gap mistake/index/integer_late_push
-170 gap mistake/index/struct_late_assign
-170 gap mistake/index/struct_late_push
-170 internal mistake/interpolated_field/integer_late_assign
-170 internal mistake/interpolated_field/integer_late_push
-170 internal mistake/interpolated_field/struct_late_assign
-170 internal mistake/interpolated_field/struct_late_push
-170 gap mistake/missing_field/integer_late_assign
-170 gap mistake/missing_field/integer_late_push
-170 gap mistake/missing_field/struct_late_assign
-170 gap mistake/missing_field/struct_late_push
-170 gap pattern/array_owned/match_late
-170 gap pattern/nested_struct_owned/match_late
-170 gap pattern/nested_tuple_owned/match_late
-170 gap pattern/struct_owned/match_late
-170 gap pattern/tuple_owned/match_late
-170 gap pattern/tuple_owned_test/match_late
-170 gap pattern/variant_owned/match_late
-170 gap state/call_of_tuple_element/late_assign
-170 gap state/call_of_tuple_element/late_push
-170 gap state/field_beside_list/late_assign
-170 gap state/field_beside_list/late_push
-170 gap state/generic_struct_field/late_assign
-170 gap state/generic_struct_field/late_push
-170 gap state/index/late_assign
-170 gap state/index/late_push
-170 gap state/slice/late_assign
-170 gap state/slice/late_push
-170 gap state/struct_field/late_assign
-170 gap state/struct_field/late_push
-
-# Loops over a value whose type is settled later.
-171 gap mistake/comprehension/integer_late_assign
-171 gap mistake/comprehension/integer_late_push
-171 gap mistake/for_loop/integer_late_assign
-171 gap mistake/for_loop/integer_late_push
-171 gap state/comprehension/late_assign
-171 gap state/comprehension/late_push
-171 gap state/for_loop/late_assign
-171 gap state/for_loop/late_push
-171 gap state/for_loop_names/late_assign
-
-# `await` on a value that is not a task.
 172 internal mistake/await/integer_task
 172 internal mistake/await/struct_task
-
-# Fields and indexing on a bare type parameter.
-173 gap mistake/index/integer_template
-173 internal mistake/interpolated_field/integer_template
-173 gap mistake/missing_field/integer_template
-
-# Operators and conditions on a value whose type is settled later.
-174 internal mistake/argument/integer_late_push
-174 internal mistake/argument/struct_late_push
-174 gap mistake/call/integer_late_assign
-174 internal mistake/compound_str/integer_late_assign
-174 internal mistake/compound_str/integer_late_call
-174 internal mistake/compound_str/integer_late_push
-174 internal mistake/compound_str/struct_late_assign
-174 internal mistake/compound_str/struct_late_call
-174 internal mistake/compound_str/struct_late_push
-174 internal mistake/condition/integer_late_assign
-174 internal mistake/condition/integer_late_call
-174 internal mistake/condition/integer_late_push
-174 internal mistake/condition/struct_late_assign
-174 internal mistake/condition/struct_late_call
-174 internal mistake/condition/struct_late_push
-174 internal mistake/not/integer_late_call
-174 internal mistake/not/struct_late_call
-174 internal mistake/or_else/integer_late_assign
-174 internal mistake/or_else/integer_late_push
-174 internal mistake/or_else/struct_late_assign
-174 internal mistake/or_else/struct_late_push
-
-# A `static let` that holds a function.
 175 rejected state/call/static
 175 rejected state/call_of_tuple_element/static
-
-# A call of a function bound by `if let`.
 176 internal state/call/late_assign
-
-# `let ... else` with alternatives.
+176 internal state/call_of_tuple_element/late_assign
 178 internal pattern/literal_alternatives/let_else
 178 internal pattern/literal_alternatives/let_else_unmatched
 178 internal pattern/nested_alternatives/let_else
@@ -270,12 +171,8 @@
 178 internal pattern/variant_alternatives/let_else
 178 internal pattern/variant_alternatives/let_else_unmatched
 178 internal pattern/variant_every_alternative/let_else
-
-# Alternatives that bind, on a temporary that needs a drop.
 179 internal pattern/nested_alternatives/match_temporary
 179 internal pattern/variant_alternatives/match_temporary
-
-# Array patterns whose elements need a drop.
 180 internal pattern/array_owned/comprehension
 180 internal pattern/array_owned/for
 180 gap pattern/array_owned/if_let
@@ -286,14 +183,11 @@
 180 gap pattern/array_owned/match_guard
 180 gap pattern/array_owned/match_implicit
 180 gap pattern/array_owned/match_in_task
+180 gap pattern/array_owned/match_late
 180 gap pattern/array_owned/match_temporary
 180 internal pattern/array_owned/parameter
 180 gap pattern/array_owned/while_let
-
-# A guard on a pattern that binds a value that needs a drop.
 181 gap pattern/nested_struct_owned/match_guard
 181 gap pattern/nested_tuple_owned/match_guard
 181 gap pattern/variant_owned/match_guard
-
-# A range pattern before a guard.
 182 rejected pattern/range/match_guard

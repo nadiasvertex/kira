@@ -1,6 +1,6 @@
 # todo: 110
 # tier: both
-# currently-error: no concrete checked type is available for this node
+# currently-error: cannot tell the type of this expression
 # want: `xs[0]` under `where C: index[usize]` has the type of the bound's `output`, which a call with a `list[int64]` answers as `int64`, and main returns 5.
 module known_gaps.index_through_bound_in_template
 

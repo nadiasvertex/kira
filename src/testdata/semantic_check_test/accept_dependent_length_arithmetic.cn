@@ -8,7 +8,7 @@ def head[T, n: usize](v: vec[T, n + 1]) -> unit:
     ()
 
 def concat[T, m: usize, n: usize](a: vec[T, m], b: vec[T, n]) -> vec[T, m + n]:
-    vec { data: a.data }
+    panic("only the signature is under test")
 
 def head_of_three(v: vec[int32, 3]) -> unit:
     head(v)

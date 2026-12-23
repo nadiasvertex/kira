@@ -616,16 +616,7 @@ auto checker::settle_part(source_span span, type_id leaf, type_id part)
   if (!is_open(held_type) && session_.types_.is_unknown(held_type)) {
     return;
   }
-  // The leaf of a number literal can only be a number, which the unifier
-  // does not know.
-  const auto used = settle(leaf);
-  const auto refuses = [&](type_id literal, type_id other) -> bool {
-    return is_open(literal) && !is_open(other) &&
-           !session_.types_.is_numeric(other) &&
-           integer_literal_leaves_.contains(leaf_ctxt_.find(literal));
-  };
-  if (!refuses(used, held_type) && !refuses(held_type, used) &&
-      leaf_engine_.unify(part, leaf, infer::k_no_cause).has_value()) {
+  if (leaf_engine_.unify(part, leaf, infer::k_no_cause).has_value()) {
     return;
   }
   const auto needed = session_.types_.display(demand(leaf));

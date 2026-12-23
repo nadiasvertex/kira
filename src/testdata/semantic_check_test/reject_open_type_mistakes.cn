@@ -1,0 +1,91 @@
+module reject_open_type_mistakes
+
+# Each function holds one mistake. Where the value's type comes from a later
+# statement, the mistake is reported once that type is known.
+
+type point = { x: int32 }
+
+def literal_condition() -> unit:
+    let p = 5
+    if p:
+        println("p")
+
+def literal_not() -> bool:
+    let p = 5
+    return not p
+
+def literal_compound() -> unit:
+    var q = 5
+    q += "x"
+
+def late_field() -> unit:
+    var x = @none
+    if let @some(p) = x:
+        println("{p.zz}")
+    x = @some(point { x: 1 })
+
+def late_index() -> unit:
+    var x = @none
+    if let @some(p) = x:
+        let first = p[0]
+    x = @some(1)
+
+def late_loop() -> unit:
+    var x = @none
+    if let @some(p) = x:
+        for v in p:
+            println("v")
+    x = @some(1)
+
+def late_condition() -> unit:
+    var x = @none
+    if let @some(p) = x:
+        if p:
+            println("p")
+    x = @some("s")
+
+def not_iterable(p: point) -> unit:
+    for v in p:
+        println("v")
+
+def not_iterable_comprehension(p: point) -> unit:
+    let all = for v in p => v
+
+def parameter_field[T](p: T) -> int32 where T: integer:
+    let r = p.zz
+    return 0
+
+def parameter_index[T](p: T) -> int32 where T: integer:
+    let r = p[0]
+    return 0
+
+def parameter_deref[T](xs: &list[T]) -> T where T: ord + copy:
+    var best = xs[0]
+    for x in xs:
+        best = *x
+    return best
+
+def trait_name() -> unit:
+    let r = index[4].try_from(2)
+
+module inner:
+    pub def yes(x: int32) -> int32:
+        return x
+
+def missing_callee() -> int32:
+    return inner.nope(1)
+
+def missing_member() -> unit:
+    let f = inner.yess
+
+def late_bits() -> unit:
+    var x = @none
+    if let @some(p) = x:
+        let r = p & 1
+    x = @some("s")
+
+def late_key(xs: &list[int32]) -> unit:
+    var x = @none
+    if let @some(p) = x:
+        let r = xs[p]
+    x = @some("s")

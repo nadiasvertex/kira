@@ -35,6 +35,9 @@ struct failure {
   /// `detail` is the message the user sees: the program uses a feature the
   /// compiler does not build yet. Otherwise the gap is the compiler's own.
   bool feature = false;
+  /// An expression or a binding whose type the checker never settled. The
+  /// user hears that the type cannot be told (`report_feature_gaps`).
+  bool unsettled = false;
 };
 
 template <typename T> using result = std::expected<T, failure>;

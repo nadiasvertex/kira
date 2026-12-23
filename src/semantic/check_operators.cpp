@@ -76,10 +76,9 @@ auto checker::open_integer_literal(const ast::literal_expr &lit,
     check_integer_fit(lit, fallback, negated);
     return fallback;
   }
-  const auto leaf = leaf_ctxt_.fresh_type(
+  const auto leaf = leaf_ctxt_.fresh_number(
       "the type of this integer literal",
       source_location{.file_id = file_.file_id_, .span = lit.span});
-  integer_literal_leaves_.insert(leaf);
   // Combined with an implicit parameter (`x + 1`), the literal says the
   // parameter is a number.
   note_probe_use(leaf, standard_concept("numeric"),
@@ -799,12 +798,20 @@ auto checker::infer_comparison(const ast::binary_expr &binary, bool is_equality)
     lhs = leaf_ctxt_.zonk(lhs);
     rhs = leaf_ctxt_.zonk(rhs);
   }
-  if (session_.types_.entry(lhs).kind == type_kind::type_var_kind) {
+  const auto bool_type = session_.types_.builtin("bool");
+  if (has_open_shape(lhs)) {
     note_probe_use(lhs, standard_trait(is_equality ? "eq" : "ord"),
                    std::format("`{}`", ast::binary_op_name(binary.op)),
                    binary.span);
+    check_when_known(std::format("`{}`", ast::binary_op_name(binary.op)), lhs,
+                     known_enough::shape, {binary.lhs.get(), binary.rhs.get()},
+                     std::vector<type_id>{},
+                     [this, &binary, is_equality]() -> void {
+                       (void)infer_comparison(binary, is_equality);
+                     });
+    pending_method_calls_.back().accounted = true;
+    return bool_type;
   }
-  const auto bool_type = session_.types_.builtin("bool");
   // A `&int32` operand is an address, and comparing it compiles a compare
   // of the address — the same trap arithmetic reports (`infer_arithmetic`).
   if (binary.lhs != nullptr && !require_explicit_deref(*binary.lhs, raw_lhs)) {
@@ -976,7 +983,7 @@ auto checker::record_binary_lendings(const ast::binary_expr &binary,
 auto checker::require_bool(const ast::expr &expr, std::string_view context,
                            bool suggest_or_else) -> void {
   const auto found =
-      strip_refs(infer_expr(expr, session_.types_.builtin("bool")));
+      settle_as_bool(infer_expr(expr, session_.types_.builtin("bool")));
   if (!session_.types_.is_unknown(found) &&
       !session_.types_.is_boolean(found)) {
     const auto &entry = session_.types_.entry(found);
@@ -1118,6 +1125,15 @@ auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
         return k_error_type;
       }
     }
+    if (has_open_shape(lhs) || has_open_shape(rhs)) {
+      check_when_known(std::format("`{}`", ast::binary_op_name(binary.op)),
+                       has_open_shape(lhs) ? lhs : rhs, known_enough::shape,
+                       {binary.lhs.get(), binary.rhs.get()},
+                       std::vector<type_id>{}, [this, &binary]() -> void {
+                         (void)infer_binary(binary, k_unknown_type);
+                       });
+      return session_.types_.is_integer(rhs) ? rhs : lhs;
+    }
     return session_.types_.is_integer(lhs) ? lhs : rhs;
   }
 
@@ -1142,10 +1158,9 @@ auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
     // an element type decided by which side happens to be a literal would
     // pick the wrong one, or none.
     const auto hint = range_element_type(expected).value_or(k_unknown_type);
-    const auto lhs = binary.lhs != nullptr
-                         ? strip_refs(infer_expr(*binary.lhs, hint))
-                         : k_unknown_type;
-    const auto rhs =
+    auto lhs = binary.lhs != nullptr ? strip_refs(infer_expr(*binary.lhs, hint))
+                                     : k_unknown_type;
+    auto rhs =
         binary.rhs != nullptr
             ? strip_refs(infer_expr(
                   *binary.rhs, session_.types_.is_unknown(hint) ? lhs : hint))
@@ -1155,15 +1170,13 @@ auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
     // `range[?a]` whose `?a` a use of the loop variable (or, failing
     // that, the last resort) settles.
     solve_leaves(lhs, rhs);
-    const auto open = [this](type_id type) -> bool {
-      auto seen = std::unordered_set<type_id>{};
-      return mentions_type_var(settle(type), seen);
-    };
+    lhs = settle(lhs);
+    rhs = settle(rhs);
     const auto element = session_.types_.is_integer(hint)  ? hint
                          : session_.types_.is_integer(lhs) ? lhs
                          : session_.types_.is_integer(rhs) ? rhs
-                         : open(lhs)                       ? settle(lhs)
-                         : open(rhs)                       ? settle(rhs)
+                         : has_open_shape(lhs)             ? lhs
+                         : has_open_shape(rhs)             ? rhs
                                                            : k_unknown_type;
     return resolve_range_type(element);
   }
@@ -1340,15 +1353,12 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
                                            ? expected
                                            : k_unknown_type)
           : k_unknown_type;
-  const auto stripped = strip_refs(operand);
-  const auto open_operand =
-      session_.types_.entry(leaf_ctxt_.zonk(stripped)).kind ==
-      type_kind::type_var_kind;
-  if (unary.op == ast::unary_op::logical_not && open_operand) {
-    // `not` is defined on `bool` alone, so it fixes an open operand to
-    // `bool`, as passing it to a `bool` parameter would.
-    solve_leaves(session_.types_.builtin("bool"), stripped);
-  }
+  // `not` is defined on `bool` alone, so it fixes an open operand to `bool`,
+  // as passing it to a `bool` parameter would.
+  const auto stripped = unary.op == ast::unary_op::logical_not
+                            ? settle_as_bool(operand)
+                            : strip_refs(operand);
+  const auto open_operand = has_open_shape(stripped);
   if (probing_decl_ != nullptr && open_operand &&
       unary.op == ast::unary_op::bit_not) {
     note_probe_use(stripped, standard_concept("integer"), "`~`", unary.span);
@@ -1437,10 +1447,15 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
     // spend a default on the pointee (`*m = 7` with `m: &mut list-element`
     // settling the element to `int32` before a later annotation is heard).
     const auto zonked = leaf_ctxt_.zonk(operand);
-    const auto &entry = session_.types_.entry(
+    const auto shaped =
         session_.types_.entry(zonked).kind == type_kind::ref_kind
             ? zonked
-            : demand_shape(operand));
+            : demand_shape(operand);
+    const auto &entry = session_.types_.entry(shaped);
+    if (entry.kind == type_kind::type_var_kind) {
+      return infer_when_known(unary, "`*`", shaped, known_enough::shape,
+                              {unary.operand.get()});
+    }
     if (entry.kind == type_kind::ptr_kind) {
       require_machine_context(unary.span, "dereferencing a raw pointer");
       return entry.result;
@@ -1457,7 +1472,7 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
         return *target;
       }
     }
-    if (cannot_be_dereferenced(entry)) {
+    if (cannot_be_dereferenced(entry) || is_rigid_param(stripped)) {
       report_deref_of_non_reference(unary, stripped);
       return k_error_type;
     }
@@ -1495,6 +1510,11 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
         // elements (`dispatch_index_when_settled`).
         const auto object_type =
             demand_shape(base_shape(infer_expr(*index.object, k_unknown_type)));
+        if (has_open_shape(object_type)) {
+          return infer_when_known(
+              unary, "`&` on an element", object_type, known_enough::shape,
+              {&index, index.object.get(), index.index.get()});
+        }
         const auto &object_entry =
             session_.types_.entry(strip_refs(object_type));
         if (object_entry.kind == type_kind::struct_kind ||
@@ -1542,6 +1562,18 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
   case ast::unary_op::addr_of_mut: {
     if (const auto offset = raw_pointer_element_address(unary, expected)) {
       return *offset;
+    }
+    if (unary.operand != nullptr) {
+      if (const auto wait = place_wait(*unary.operand)) {
+        auto parts = std::vector<const ast::expr *>{unary.operand.get()};
+        if (const auto *index =
+                ast::as<const ast::index_expr>(unary.operand.get())) {
+          parts.push_back(index->object.get());
+          parts.push_back(index->index.get());
+        }
+        return infer_when_known(unary, "`&mut`", wait->subject, wait->enough,
+                                parts);
+      }
     }
     // Lending a value mutably hands someone else the right to change it, so
     // nothing known about it survives the loan. The design doc is explicit

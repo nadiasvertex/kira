@@ -22,6 +22,8 @@ Items 53, 61, 68, 89, 97, 98, 102, 103, 104, 131, 142, 145, 146 and 147, and pos
 
 The fix separates "already reported" from "still open", gives every construct that needs a type's shape one operation that waits and then checks or reports, and adds a numeric literal sort to the unifier. It is large and has the highest risk, because inference order affects diagnostics. The class is closed when every expression ends checking with a settled type or a reported diagnostic, enforced in one place.
 
+Done 2026-12-22. An operation on an open type waits through one function (`checker::check_when_known`), a numeric literal has its own sort in the unifier, and a value boundary refuses a pair that no solution makes agree. An expression that ends without a type is reported by the checker as "cannot tell the type of this expression". Items 170, 171, 173 and 174 are fixed as well. The known-failure list went from 244 cells to 138, and none of the rest belongs to this step; five cells once listed under 170 fail for the reasons in items 132, 176 and 180, and fail the same way when the types are written out. `type_table::is_unknown` still answers for open and absent types together, and most of its callers were not reviewed one by one. Items 190 and 191 were found on the way.
+
 ## Legality decided after the checker
 
 Items 42 to 51, 60, 62, 95 and 149.
@@ -55,4 +57,4 @@ Items 140, 141 and 143 come from parser context inside brackets. The lambda flag
 5. Generated copies and associated types.
 6. Parser context and the isolated items, as convenient.
 
-Items 53, 61, 102, 131 and 142 should wait for step 2, and items 125, 132 and 133 for step 4. A further checker rewrite is not proposed.
+Items 125, 132 and 133 should wait for step 4. A further checker rewrite is not proposed.

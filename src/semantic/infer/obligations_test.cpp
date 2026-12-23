@@ -322,6 +322,42 @@ auto test_scoped_flush_defaults_only_what_is_asked() -> void {
   expect(f.ctx.zonk(b) == int32, "expected the deferred default to apply");
 }
 
+/// A resolver that flushes the queue is not entered again for the obligation
+/// it is deciding: checking a deferred operation may itself ask for a type.
+auto test_a_running_obligation_is_not_reentered() -> void {
+  auto f = fixture{};
+  const auto a = f.var("a");
+  const auto b = f.var("b");
+  auto attempts = 0;
+  f.queue.set_resolver(
+      obligation_kind::method_call,
+      [&](const obligation &goal) -> obligation_report {
+        ++attempts;
+        if (!f.ctx.solution(goal.watches.front()).has_value()) {
+          return {.outcome = obligation_outcome::waiting,
+                  .detail = "not known"};
+        }
+        if (!f.ctx.solution(b).has_value()) {
+          // Solving the other variable wakes this one again.
+          expect(f.ctx.bind(b, f.table.builtin("str"), k_no_cause).has_value(),
+                 "expected the bind");
+          expect(f.queue.flush().has_value(),
+                 "expected the inner flush to settle");
+        }
+        return {.outcome = obligation_outcome::discharged};
+      });
+  f.queue.add(obligation{.kind = obligation_kind::method_call,
+                         .watches = {a, b},
+                         .goal = "a deferred operation"});
+  expect(f.queue.flush().has_value(), "expected the flush to settle");
+  expect(f.ctx.bind(a, f.table.builtin("int32"), k_no_cause).has_value(),
+         "expected the bind");
+  // Woken twice over: by the first solution, and by the second while it runs.
+  expect(f.queue.flush().has_value(), "expected the flush to settle");
+  expect(attempts == 2, "expected one attempt per flush, and none inside one");
+  expect(f.queue.stalled().empty(), "expected it to be discharged");
+}
+
 } // namespace
 
 auto main() -> int {
@@ -333,6 +369,7 @@ auto main() -> int {
   test_failure_is_reported();
   test_missing_resolver_stalls();
   test_deferred_constraints_are_part_of_the_fixpoint();
+  test_a_running_obligation_is_not_reentered();
   std::cout << "obligations_test passed\n";
   return 0;
 }

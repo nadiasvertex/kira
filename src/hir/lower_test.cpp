@@ -1244,20 +1244,6 @@ auto test_lowers_elif_let_chain() -> void {
          "expected the trailing `else` body under the wildcard arm");
 }
 
-auto test_rejects_for_loop_over_user_defined_type() -> void {
-  // `counter` has no `next`, `iter` or `into_iter`, so it is not iterable.
-  auto fixture =
-      check_fixture(read_program("rejects_for_loop_over_user_defined_type.cn"));
-  auto lowered = try_lower(fixture);
-  const auto *failure = failure_for(lowered, "sum_counters");
-  expect(failure != nullptr,
-         "expected a `for` loop over a user-defined type to be rejected");
-  expect(failure->feature &&
-             failure->message.find("`counter` has no iterator") !=
-                 std::string::npos,
-         "expected the refusal to say `counter` has no iterator");
-}
-
 auto test_lowers_tuple_literal() -> void {
   auto fixture = check_fixture(read_program("lowers_tuple_literal.cn"));
   const auto &decl = find_func(*fixture.ast_file, "make_pair");
@@ -2364,18 +2350,6 @@ auto test_lowers_nested_comprehension() -> void {
          "expected the innermost statement to be the `push` call");
 }
 
-auto test_rejects_comprehension_over_user_defined_type() -> void {
-  // The checker leaves the element type of a comprehension over a
-  // non-iterable `counter` open, so the result `list[_]` never settles.
-  auto fixture = check_fixture(
-      read_program("rejects_comprehension_over_user_defined_type.cn"));
-  auto lowered = try_lower(fixture);
-  const auto *failure = failure_for(lowered, "values");
-  expect(failure != nullptr,
-         "expected a comprehension over a user-defined type to be rejected");
-  expect(failure->feature, "expected the refusal to be a feature gap");
-}
-
 auto test_lowers_generator_function() -> void {
   auto fixture = check_fixture(read_program("lowers_generator_function.cn"));
   const auto &decl = find_func(*fixture.ast_file, "counter");
@@ -2795,7 +2769,6 @@ auto main() -> int {
     test_lowers_while_let();
     test_lowers_if_let();
     test_lowers_elif_let_chain();
-    test_rejects_for_loop_over_user_defined_type();
     test_lowers_tuple_literal();
     test_lowers_array_literal();
     test_lowers_array_fill_literal();
@@ -2833,7 +2806,6 @@ auto main() -> int {
     test_lowers_simple_comprehension();
     test_lowers_comprehension_with_guard();
     test_lowers_nested_comprehension();
-    test_rejects_comprehension_over_user_defined_type();
     test_lowers_generator_function();
     test_lowers_existential_return_type_to_concrete_backing_type();
     test_lowers_unproven_precondition_to_entry_check();

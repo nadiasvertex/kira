@@ -27,6 +27,9 @@ struct emission_gap {
   /// compiler does not build yet. Otherwise the gap is the compiler's own,
   /// and the user sees `construct` and `detail` as an internal failure.
   bool feature = false;
+  /// Nothing the checker read says what the type at `span` is, and no error
+  /// was reported for it.
+  bool unsettled = false;
   /// The function is a generic template.
   bool in_template = false;
   /// What was left out: a function, a static's value, or an `intrinsic

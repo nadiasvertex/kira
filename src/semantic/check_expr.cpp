@@ -747,7 +747,7 @@ auto checker::open_lambda_params_at(type_id type)
 auto checker::is_open_value(type_id type) -> bool {
   const auto shape = settle(type);
   return session_.types_.entry(shape).kind == type_kind::type_var_kind &&
-         !integer_literal_leaves_.contains(leaf_ctxt_.find(shape));
+         !leaf_ctxt_.is_open_number(shape);
 }
 
 auto checker::is_probed_param(type_id open) -> bool {
@@ -1139,11 +1139,11 @@ auto checker::infer_if_expr(const ast::if_expr &expr, type_id expected)
 /// over a `list` ended up with no route at all once `list` stopped being
 /// a builtin.
 ///
-/// `site` is the node instantiation diagnostics point at; `out` is filled
-/// in only when a dispatch was found, and left untouched otherwise.
+/// `site` is the `for` statement, or a clause's iterable: the node the
+/// route is recorded for (`record_loop_route`) and instantiation
+/// diagnostics point at.
 auto checker::resolve_loop_iterable(const ast::expr &iterable_expr,
-                                    const ast::node &site,
-                                    iterator_loop_dispatch &out) -> type_id {
+                                    const ast::node &site) -> type_id {
   // The route (`into_iter`, `iter`, `next`) is chosen from the iterable's
   // head alone, so only the head is owed a default here. The *instances*
   // it names are another matter: they are named after the whole type, and
@@ -1155,29 +1155,108 @@ auto checker::resolve_loop_iterable(const ast::expr &iterable_expr,
   // method call on an open receiver gets.
   const auto iterable = demand_shape(infer_expr(iterable_expr, k_unknown_type));
   // A container indexed by a counter is read through its references.
-  record_through(iterable_expr, iterable);
-  if (!mentions_type_var(iterable)) {
-    defer_loop_route(iterable_expr, site, iterable);
-    const auto element = resolve_loop_route(iterable_expr, iterable, &site, out);
-    require_copied_elements(iterable_expr, iterable, out);
+  if (has_open_shape(iterable)) {
+    const auto element = leaf_ctxt_.fresh_type(
+        "what this loop reads each time",
+        source_location{.file_id = file_.file_id_, .span = iterable_expr.span});
+    check_when_known("a `for` loop", iterable, known_enough::shape,
+                     {&iterable_expr}, std::vector<type_id>{element},
+                     [this, &iterable_expr, &site, element]() -> void {
+                       settle_loop_element(
+                           iterable_expr, element,
+                           resolve_loop_iterable(iterable_expr, site));
+                     });
     return element;
   }
-  const auto element =
-      resolve_loop_route(iterable_expr, iterable, nullptr, out);
-  if (out.decl != nullptr) {
-    defer_method_call(
-        "a `for` loop's iterator", iterable, std::vector<type_id>{},
-        [this, &iterable_expr, &site, &out](type_id settled) -> void {
-          defer_loop_route(iterable_expr, site, settled);
-          auto routed = iterator_loop_dispatch{};
-          (void)resolve_loop_route(iterable_expr, settled, &site, routed);
-          if (routed.decl != nullptr) {
-            require_copied_elements(iterable_expr, settled, routed);
-            out = std::move(routed);
-          }
-        });
+  record_through(iterable_expr, iterable);
+  auto route = iterator_loop_dispatch{};
+  if (!mentions_type_var(iterable)) {
+    defer_loop_route(iterable_expr, site, iterable);
+    const auto element =
+        resolve_loop_route(iterable_expr, iterable, &site, route);
+    require_copied_elements(iterable_expr, iterable, route);
+    const auto routed = route.decl != nullptr;
+    record_loop_route(site, std::move(route));
+    return routed ? element
+                  : require_iterable(iterable_expr, iterable, element);
   }
+  const auto element =
+      resolve_loop_route(iterable_expr, iterable, nullptr, route);
+  if (route.decl == nullptr) {
+    return require_iterable(iterable_expr, iterable, element);
+  }
+  record_loop_route(site, std::move(route));
+  defer_method_call("a `for` loop's iterator", iterable, std::vector<type_id>{},
+                    [this, &iterable_expr, &site](type_id settled) -> void {
+                      defer_loop_route(iterable_expr, site, settled);
+                      auto routed = iterator_loop_dispatch{};
+                      (void)resolve_loop_route(iterable_expr, settled, &site,
+                                               routed);
+                      if (routed.decl != nullptr) {
+                        require_copied_elements(iterable_expr, settled, routed);
+                        record_loop_route(site, std::move(routed));
+                      }
+                    });
   return element;
+}
+
+auto checker::record_loop_route(const ast::node &site,
+                                iterator_loop_dispatch route) -> void {
+  if (route.decl == nullptr) {
+    return;
+  }
+  if (site.kind == ast::node_kind::for_stmt) {
+    session_.for_iterator_dispatches_[&ast::cast<const ast::for_stmt>(site)] =
+        std::move(route);
+  } else {
+    session_.comprehension_iterator_dispatches_[&site] = std::move(route);
+  }
+}
+
+auto checker::settle_loop_element(const ast::expr &iterable_expr, type_id used,
+                                  type_id element) -> void {
+  if (element == k_unknown_type) {
+    return;
+  }
+  if (settle(element) == k_error_type) {
+    (void)leaf_ctxt_.bind(used, k_error_type, infer::k_no_cause);
+    return;
+  }
+  if (leaf_engine_.unify(used, element, infer::k_no_cause).has_value()) {
+    return;
+  }
+  const auto needed = session_.types_.display(demand(used));
+  const auto held = session_.types_.display(demand(element));
+  error_with_help(
+      iterable_expr.span,
+      std::format("type mismatch: the loop uses each element as a `{}`, but "
+                  "they are `{}`",
+                  needed, held),
+      std::format("each element is a `{}`", held),
+      std::format("Use the loop's variable as a `{}`, or loop over something "
+                  "else.",
+                  held));
+}
+
+auto checker::require_iterable(const ast::expr &iterable_expr, type_id iterable,
+                               type_id element) -> type_id {
+  if (element != k_unknown_type) {
+    return element;
+  }
+  const auto kind = session_.types_.entry(strip_refs(iterable)).kind;
+  if (kind == type_kind::unknown_kind || kind == type_kind::error_kind ||
+      kind == type_kind::param_app_kind) {
+    return element;
+  }
+  error_with_help(
+      iterable_expr.span,
+      std::format("cannot iterate over a value of type `{}`",
+                  session_.types_.display(strip_refs(iterable))),
+      "not an iterable value",
+      "Iterate over a collection or a range such as `0..10`. A type of your "
+      "own can be iterated over when it implements `into_iterator` or "
+      "`iterator` from `std.iter`.");
+  return k_error_type;
 }
 
 /// A loop over a reference to a collection copies each element out
@@ -1232,16 +1311,7 @@ auto checker::defer_loop_route(const ast::expr &iterable_expr,
         auto routed = iterator_loop_dispatch{};
         (void)resolve_loop_route(*clone_of(subst, &iterable_expr), concrete,
                                  &clone_site, routed);
-        if (routed.decl == nullptr) {
-          return;
-        }
-        if (site.kind == ast::node_kind::for_stmt) {
-          session_.for_iterator_dispatches_[&ast::cast<const ast::for_stmt>(
-              clone_site)] = std::move(routed);
-        } else {
-          session_.comprehension_iterator_dispatches_[&clone_site] =
-              std::move(routed);
-        }
+        record_loop_route(clone_site, std::move(routed));
       });
 }
 
@@ -1368,13 +1438,7 @@ auto checker::infer_for_expr(const ast::for_expr &expr) -> type_id {
   for (const auto &clause : expr.clauses) {
     auto element = k_unknown_type;
     if (clause.iterable != nullptr) {
-      const auto *key = static_cast<const ast::node *>(clause.iterable.get());
-      element = resolve_loop_iterable(
-          *clause.iterable, *clause.iterable,
-          session_.comprehension_iterator_dispatches_[key]);
-      if (session_.comprehension_iterator_dispatches_[key].decl == nullptr) {
-        session_.comprehension_iterator_dispatches_.erase(key);
-      }
+      element = resolve_loop_iterable(*clause.iterable, *clause.iterable);
     }
     auto patterns = std::vector<const ast::pattern *>{};
     patterns.reserve(clause.patterns.size());
@@ -1475,9 +1539,13 @@ auto checker::infer_try(const ast::try_expr &expr) -> type_id {
   }
   const auto operand_have = infer_expr(*expr.operand, k_unknown_type);
   record_through(*expr.operand, operand_have);
-  const auto operand = strip_refs(operand_have);
   if (reject_task_block_exit(expr.span, "?")) {
     return k_error_type;
+  }
+  const auto operand = strip_refs(demand_shape(operand_have));
+  if (has_open_shape(operand)) {
+    return infer_when_known(expr, "`?`", operand, known_enough::shape,
+                            {expr.operand.get()});
   }
   const auto &entry = session_.types_.entry(operand);
 
@@ -1536,6 +1604,13 @@ auto checker::infer_or_else(const ast::or_else_expr &expr) -> type_id {
   const auto operand_have = infer_expr(*expr.operand, k_unknown_type);
   record_through(*expr.operand, operand_have);
   const auto operand = strip_refs(demand_shape(operand_have));
+  if (has_open_shape(operand)) {
+    if (expr.fallback != nullptr) {
+      infer_expr(*expr.fallback, k_unknown_type);
+    }
+    return infer_when_known(expr, "`or else`", operand, known_enough::shape,
+                            {expr.operand.get(), expr.fallback.get()});
+  }
   const auto &entry = session_.types_.entry(operand);
   const auto is_wrapper = entry.kind == type_kind::builtin_generic_kind &&
                           (entry.name == "result" || entry.name == "option");
@@ -1622,7 +1697,12 @@ auto checker::infer_await(const ast::await_expr &expr) -> type_id {
                     "Mark the enclosing function `async def`, or run the "
                     "task from a `crew`.");
   }
-  const auto operand = strip_refs(infer_expr(*expr.operand, k_unknown_type));
+  const auto operand =
+      strip_refs(settle(infer_expr(*expr.operand, k_unknown_type)));
+  if (has_open_shape(operand) && !leaf_ctxt_.is_open_number(operand)) {
+    return infer_when_known(expr, "`await`", operand, known_enough::shape,
+                            {expr.operand.get()});
+  }
   // `await par:` waits for every branch and gives a tuple of their results.
   if (expr.operand->kind == ast::node_kind::par_expr &&
       session_.types_.entry(operand).kind == type_kind::tuple_kind) {
@@ -2073,7 +2153,10 @@ auto checker::infer_crew_errors(const ast::call_expr &call,
 /// passes through unchanged, since full task/context typing is not yet
 /// modeled.
 auto checker::awaited_type(type_id operand, source_span span) -> type_id {
-  const auto &entry = session_.types_.entry(strip_refs(operand));
+  // Asks what the task's error type is and not whether it is settled: an
+  // error type still open (`?e` of `task[int32, ?e, io]`) is one, and a
+  // failing task gives a `result`.
+  const auto entry = session_.types_.entry(strip_refs(operand));
   if (entry.kind == type_kind::builtin_generic_kind && entry.name == "task") {
     if (entry.args.size() == 3 && function_.async_context_ != k_unknown_type &&
         !session_.types_.is_unknown(entry.args[2]) &&
@@ -2087,8 +2170,8 @@ auto checker::awaited_type(type_id operand, source_span span) -> type_id {
           "awaited from the wrong context",
           "Wrap the `await` in `on(...)` to switch to the task's context.");
     }
-    if (entry.args.size() >= 2 && !session_.types_.is_unknown(entry.args[1]) &&
-        session_.types_.entry(entry.args[1]).name != "never") {
+    if (entry.args.size() >= 2 && !is_absent(entry.args[1]) &&
+        session_.types_.entry(settle(entry.args[1])).name != "never") {
       return session_.types_.builtin_generic("result",
                                              {entry.args[0], entry.args[1]});
     }
@@ -2498,8 +2581,10 @@ auto checker::infer_expr(const ast::expr &expr, type_id expected) -> type_id {
   if (!cache_.static_for_yields_.empty()) {
     note_static_for_loop_read(expr);
   }
-  return record_expr_type(
-      expr, infer_expr_impl(expr, session_.types_.strip_refinement(expected)));
+  // The node keeps the type as it was found, whose variables later uses may
+  // solve. The caller asks what it is now.
+  return settle(record_expr_type(
+      expr, infer_expr_impl(expr, session_.types_.strip_refinement(expected))));
 }
 
 /// Records `expr` against every inline `static for` being checked whose

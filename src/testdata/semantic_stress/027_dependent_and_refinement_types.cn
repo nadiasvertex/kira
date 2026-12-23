@@ -15,7 +15,7 @@ def head[T, n: usize](v: vec[T, n + 1]) -> unit:
     ()
 
 def concat[T, m: usize, n: usize](a: vec[T, m], b: vec[T, n]) -> vec[T, m + n]:
-    vec { data: a.data }
+    panic("only the signature is under test")
 
 # `m + n` and `n + m` are the same type, or these two disagree.
 def commutes[T, m: usize, n: usize](a: vec[T, m], b: vec[T, n]) -> vec[T, n + m]:

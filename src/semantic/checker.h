@@ -365,9 +365,11 @@ public:
   auto finish(const std::vector<parsed_module> &inputs,
               const semantic_options &options) -> checker_output;
 
-  /// Reports the emitter's feature gaps as errors at their constructs.
+  /// Reports each expression checking left without a type, and the emitter's
+  /// feature gaps, as errors at their constructs, as `options` asks.
   auto report_feature_gaps(std::span<const core::emission_gap> gaps,
-                           const std::vector<parsed_module> &inputs) -> void;
+                           const std::vector<parsed_module> &inputs,
+                           const semantic_options &options) -> void;
 
   auto resolve_fmt_runtime_types() -> fmt_runtime_types;
 
@@ -1425,7 +1427,13 @@ private:
 
   auto demand_shape(type_id id) -> type_id;
 
-  auto solve_leaves(type_id expected, type_id found) -> void;
+  /// False when no solution could make the two agree.
+  auto solve_leaves(type_id expected, type_id found) -> bool;
+
+  /// Both types as the value boundary between them compares them: what is
+  /// lent as a `&T`, or read through one, is compared with the `T`.
+  [[nodiscard]] auto through_lending(type_id expected, type_id found)
+      -> std::pair<type_id, type_id>;
 
   /// Whether a value of type `have` is accepted where `need` is expected,
   /// at a value boundary: an argument, a returned value, an annotated
@@ -2944,11 +2952,6 @@ private:
 
   std::vector<pending_leaf_literal_value> pending_leaf_values_;
 
-  /// The leaves standing for an integer literal. Such a leaf can only ever
-  /// be a number, which is a fact about the *literal*, not something the
-  /// unifier can see.
-  std::unordered_set<type_id> integer_literal_leaves_;
-
   auto find_or_check_generic_instance(
       const ast::node &call, const ast::func_decl &decl,
       const module_members *owner, std::optional<file_id_type> decl_file,
@@ -2963,6 +2966,69 @@ private:
   auto defer_method_call(std::string_view name, type_id receiver_type,
                          std::optional<std::vector<type_id>> binds,
                          std::function<void(type_id)> finish) -> void;
+
+  /// Whether nothing has said yet what kind of type `type` is, looking
+  /// through references.
+  [[nodiscard]] auto has_open_shape(type_id type) -> bool;
+
+  /// How much of a type a construct needs before it can be checked.
+  enum class known_enough : uint8_t {
+    shape, ///< What kind of type it is, as `demand_shape` asks.
+    whole, ///< All of it: the construct names an instance after it.
+  };
+
+  /// Runs `check` once `subject` is known, standing in the body the caller
+  /// stands in now. `parts` are the expressions already checked here; while
+  /// `check` runs they answer with the types they were found to have.
+  /// `binds` is what running it may solve besides them (`obligation::binds`).
+  auto check_when_known(std::string_view what, type_id subject,
+                        known_enough enough,
+                        const std::vector<const ast::expr *> &parts,
+                        std::optional<std::vector<type_id>> binds,
+                        std::function<void()> check) -> void;
+
+  /// The type of `expr`, which cannot be told until `subject` is known: a
+  /// variable that `infer_expr_impl(expr)` solves then.
+  auto infer_when_known(const ast::expr &expr, std::string_view what,
+                        type_id subject, known_enough enough,
+                        const std::vector<const ast::expr *> &parts) -> type_id;
+
+  /// What an expression answered by `infer_when_known` waits for.
+  struct open_wait {
+    type_id subject = k_unknown_type;
+    known_enough enough = known_enough::shape;
+  };
+  std::unordered_map<const ast::expr *, open_wait> waiting_exprs_;
+
+  /// What the place `place` waits for, when some step of it does. What can
+  /// be done with a place (assigning to it, lending it mutably) depends on
+  /// every step.
+  [[nodiscard]] auto place_wait(const ast::expr &place) const
+      -> std::optional<open_wait>;
+
+  /// Records `answer` as `expr`'s type and solves `result`, the variable
+  /// that stood for it, reporting a use of it as another type.
+  auto settle_result(const ast::expr &expr, type_id result, type_id answer)
+      -> void;
+
+  /// Whether `type` is no type at all: never stated, or already reported. A
+  /// type that is still open is not absent.
+  [[nodiscard]] auto is_absent(type_id type) const -> bool;
+
+  /// Whether a value of the open type `have` may be converted where a `need`
+  /// is expected, so that `need` does not say what `have` is: a `str` is
+  /// expected and it may be a `string`, or a `&T` and it may be a `T`.
+  [[nodiscard]] auto may_be_lent(type_id have, type_id need) -> bool;
+
+  /// Accepts a value of the open type `have` as a `need` for now, and runs
+  /// `again` once it is known. If nothing else says what it is, it is a
+  /// `need`.
+  auto accept_when_known(type_id have, type_id need,
+                         std::function<void()> again) -> void;
+
+  /// `type`, without its references, where only a `bool` will do: an open
+  /// type is settled to `bool`, and a literal's to its default.
+  auto settle_as_bool(type_id type) -> type_id;
 
   /// Where a body was standing when a call in it was deferred: everything a
   /// re-run needs to check an expression as if it were still there.
@@ -2981,6 +3047,11 @@ private:
     type_scope type_name_aliases;
     const std::vector<ast::type_param> *enclosing_block_type_params = nullptr;
     bool in_machine_function = false;
+    type_id return_type = k_unknown_type;
+    bool return_annotated = false;
+    bool in_async = false;
+    type_id async_context = k_unknown_type;
+    unsigned task_block_depth = 0;
   };
 
   [[nodiscard]] auto capture_body_context() const -> body_context;
@@ -4396,6 +4467,18 @@ private:
   /// The free function `root.fn_name` calls: a member of a visible module
   /// spelled in full, of a child of the current module, or of a module a
   /// single-segment import binds.
+  /// The modules `root` can name here when `member` is looked up in it.
+  auto modules_of_path(const std::vector<std::string> &root,
+                       const std::string &member)
+      -> std::vector<const module_members *>;
+
+  /// Reports `root.member` when `root` names a module that declares nothing
+  /// by that name, or a trait, which has no functions of its own. Returns
+  /// whether it did.
+  auto report_missing_member(const std::vector<std::string> &root,
+                             const std::string &member, source_span span)
+      -> bool;
+
   auto find_path_function(const std::vector<std::string> &root,
                           const std::string &fn_name)
       -> std::optional<callable_lookup>;
@@ -4545,6 +4628,9 @@ private:
       -> std::optional<type_id>;
 
   auto infer_field(const ast::field_expr &field) -> type_id;
+
+  auto open_member_owner(type_id object, std::string_view name)
+      -> std::optional<std::pair<type_id, known_enough>>;
   auto infer_module_static_field(const ast::field_expr &field)
       -> std::optional<type_id>;
 
@@ -4938,8 +5024,21 @@ private:
   auto infer_if_expr(const ast::if_expr &expr, type_id expected) -> type_id;
 
   auto resolve_loop_iterable(const ast::expr &iterable_expr,
-                             const ast::node &site, iterator_loop_dispatch &out)
-      -> type_id;
+                             const ast::node &site) -> type_id;
+
+  /// Records how the loop at `site` reads its iterable, if it calls anything
+  /// to do so.
+  auto record_loop_route(const ast::node &site, iterator_loop_dispatch route)
+      -> void;
+
+  /// Solves `used`, the variable a loop's element had while its iterable was
+  /// open, and reports a loop that used it as another type.
+  auto settle_loop_element(const ast::expr &iterable_expr, type_id used,
+                           type_id element) -> void;
+
+  /// `element`, or an error when `iterable` is known and has none.
+  auto require_iterable(const ast::expr &iterable_expr, type_id iterable,
+                        type_id element) -> type_id;
 
   auto defer_loop_route(const ast::expr &iterable_expr, const ast::node &site,
                         type_id iterable) -> void;
@@ -5239,6 +5338,11 @@ private:
       -> std::optional<type_id>;
 
   auto check_assignment(const ast::assign_stmt &stmt) -> void;
+
+  /// Checks `stmt` again once what its target waits for is known. `parts`
+  /// are the parts of the target checked so far.
+  auto assign_when_known(const ast::assign_stmt &stmt, const open_wait &wait,
+                         std::vector<const ast::expr *> parts) -> void;
 
   auto check_body_node(const ast::node &node, type_id expected_tail) -> type_id;
 

@@ -1,0 +1,118 @@
+module codegen_stress.types_settled_later
+
+# expect: 1111111010
+
+# An operation whose value gets its type from a later statement waits for it:
+# a field, an index, a slice, a loop, a call, an operator, a condition and an
+# assignment. Each function returns the number its name says, or something
+# else when an operation chose the wrong type.
+
+use std.shared.shared
+
+type point = { a: int32, b: int64 }
+
+type tag_state = @open | @closed
+type tagged[S: tag_state] = { fd: int32 }
+
+def parts() -> int32:
+    var x = @none
+    var y = @none
+    var z = @none
+    var total = 0
+    for round in 0..2:
+        if let @some(p) = x:
+            total += p.a + int32(p.b)
+        if let @some(p) = y:
+            total += p.0 + int32(p.1[1])
+        if let @some(xs) = z:
+            total += int32(xs[1])
+            for v in xs[1..3]:
+                total += int32(v)
+        x = @some(point { a: 100, b: 200 })
+        y = @some((300, [5, int64(396)]))
+        z = @some([1, int64(1), 3])
+    return total - 1000
+
+def loops() -> int32:
+    var x = @none
+    var total = 0
+    for round in 0..2:
+        if let @some(xs) = x:
+            for v in &xs:
+                total += int32(v)
+            let doubled = for v in xs => v + v
+            total += int32(doubled[0])
+        x = @some([int64(4), 4])
+    return total - 6
+
+def conditions() -> int32:
+    var x = @none
+    var total = 0
+    for round in 0..2:
+        if let @some(p) = x:
+            if p:
+                total += 100
+            if not p:
+                total += 1
+        x = @some(true)
+    return total
+
+def compound(xs: &list[int64]) -> int32:
+    var out = xs[0]
+    var i = 1
+    while i < xs.len():
+        out += xs[i]
+        i += 1
+    return int32(out)
+
+def places() -> int32:
+    var x = @none
+    var q = @none
+    var i = @none
+    let xs = [10, 20, 30]
+    var total = 0
+    for round in 0..2:
+        if let @some(p) = &mut x:
+            p.a = 5
+            p.a += 1
+        if let @some(n) = i:
+            total += xs[n]
+        if let @some(n) = q:
+            total += (n & 3) << 1
+        if let @some(p) = &x:
+            total += p.a
+        x = @some(point { a: 1, b: 2 })
+        q = @some(7)
+        i = @some(xs.len() - 1)
+    return total
+
+def pair(x):
+    return (x, 1)
+
+def wrap[T](x: T) -> T:
+    let (y, _) = pair(x)
+    return y
+
+def label(v):
+    return "v={v}"
+
+def lent(text: str) -> int32:
+    return int32(text.len())
+
+def close(x: tagged[open]) -> tagged[closed]:
+    return tagged { fd: x.fd + 1 }
+
+def handle() -> int32:
+    let b = shared.new(((x: int32) => x + 1, 5))
+    return b.0(9999)
+
+def main() -> int32:
+    var out = parts() + loops() - 1
+    out += conditions() * 10
+    out += compound(&[1000, 2000, 7000])
+    out += int32(wrap(int64(100000)))
+    out += (lent(label(5)) - 2) * 1000000
+    out += close(tagged { fd: 9999999 }).fd
+    out += handle() * 10000
+    out += places() - 42
+    return out + 1000000000

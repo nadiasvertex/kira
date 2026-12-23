@@ -1,0 +1,15 @@
+module codegen_stress.awaited_literal_result
+
+# expect: 6
+
+# The error type of `twice(3)` is still open when it is awaited, and an open
+# error type is an error type: the `await` gives a `result`.
+
+async def twice[T](x: T) -> result[T, T] where T: integer:
+    return @ok(x + x)
+
+async def main() -> int32:
+    let r = await twice(3)
+    return match r:
+        @ok(v) => v
+        @err(e) => e

@@ -453,6 +453,7 @@ public:
                                         .construct = std::move(construct),
                                         .detail = why.detail,
                                         .feature = why.feature,
+                                        .unsettled = why.unsettled,
                                         .in_template = in_template,
                                         .item = item});
   }

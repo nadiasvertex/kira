@@ -95,7 +95,7 @@ auto obligation_queue::wake_from(const std::vector<type_id> &solved) -> void {
 auto obligation_queue::attempt(obligation_id id)
     -> std::expected<bool, obligation_failure> {
   auto &entry = records_[id];
-  if (entry.discharged) {
+  if (entry.discharged || entry.running) {
     return false;
   }
   const auto resolver = resolvers_.find(entry.goal.kind);
@@ -111,7 +111,9 @@ auto obligation_queue::attempt(obligation_id id)
 
   // `records_` is a deque, so `entry` survives the obligations a resolver
   // adds while it runs.
+  entry.running = true;
   const auto report = resolver->second(entry.goal);
+  entry.running = false;
   switch (report.outcome) {
   case obligation_outcome::discharged:
     entry.discharged = true;

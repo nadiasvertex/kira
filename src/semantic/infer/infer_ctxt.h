@@ -30,17 +30,20 @@ namespace cinder::semantic::infer {
 
 /// What a metavariable ranges over.
 ///
-/// Three sorts rather than three stores, because `type_table` already
-/// represents all three as `type_id`s (`types.h:41`): a type, a *constructor*
+/// Sorts rather than separate stores, because `type_table` already
+/// represents them all as `type_id`s (`types.h:41`): a type, a *constructor*
 /// of a declared arity (`ctor_ref_kind`, the `option` in `monad[option]`),
 /// and a compile-time *value* (`const_value_kind` and friends, the `n` in
-/// `vec[T, n]`). One union-find therefore covers generic parameters, const
-/// generics, and higher-kinded heads with no second mechanism — which is the
-/// single coherent unification mechanism the rewrite exists to get.
+/// `vec[T, n]`). A number is a type too, and `number_sort` says which types an
+/// integer literal can have. One union-find therefore covers generic
+/// parameters, const generics, and higher-kinded heads with no second mechanism
+/// — which is the single coherent unification mechanism the rewrite exists to
+/// get.
 enum class meta_sort : uint8_t {
-  type_sort,  ///< An ordinary type: `T` in `def id[T](x: T) -> T`.
-  ctor_sort,  ///< A constructor of `arity` arguments: `F` in `functor[F[_]]`.
-  value_sort, ///< A compile-time value: `n` in `vec[T, n]`.
+  type_sort,   ///< An ordinary type: `T` in `def id[T](x: T) -> T`.
+  ctor_sort,   ///< A constructor of `arity` arguments: `F` in `functor[F[_]]`.
+  value_sort,  ///< A compile-time value: `n` in `vec[T, n]`.
+  number_sort, ///< A type that is a number: the type of an integer literal.
 };
 
 /// The sort's name as it appears in a diagnostic.
@@ -103,6 +106,7 @@ enum class bind_failure : uint8_t {
   sort_mismatch,  ///< A type where a value was wanted, or similar.
   arity_mismatch, ///< A constructor of the wrong kind: `F[_]` got `result`.
   occurs_check,   ///< `?a := list[?a]` — an infinite type.
+  not_a_number,   ///< A literal's type was given a type that is no number.
 };
 
 /// A refused `bind`, carrying enough to report it without re-deriving it.
@@ -134,6 +138,11 @@ public:
   /// (`is_unknown`, `compatible`, `display`) rather than crashing a consumer
   /// that never heard of inference.
   [[nodiscard]] auto fresh_type(std::string origin, source_location where)
+      -> type_id;
+  /// A type that can only be a number: an integer literal's. It takes a
+  /// numeric type or a type parameter as its solution, and a plain type
+  /// variable merged with it becomes a number as well.
+  [[nodiscard]] auto fresh_number(std::string origin, source_location where)
       -> type_id;
   [[nodiscard]] auto fresh_ctor(size_t arity, std::string origin,
                                 source_location where) -> type_id;
@@ -197,6 +206,8 @@ public:
   [[nodiscard]] auto is_meta(type_id id) const -> bool;
   /// The variable record behind `id`, or `nullptr` when `id` is not one.
   [[nodiscard]] auto meta(type_id id) const -> const meta_var *;
+  /// Whether `id` is an unsolved variable that only a number can solve.
+  [[nodiscard]] auto is_open_number(type_id id) const -> bool;
 
   /// The representative of `id`'s equivalence class, with path compression.
   /// Returns `id` unchanged when it is not a variable.

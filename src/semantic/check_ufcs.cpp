@@ -195,8 +195,7 @@ auto checker::check_ufcs_call(const ast::call_expr &call,
 /// or a mismatch is still reported by `try_ufcs_call`.
 auto checker::pin_literal_receiver_by_ufcs(const ast::field_expr &field,
                                            type_id receiver) -> bool {
-  if (session_.types_.entry(receiver).kind != type_kind::type_var_kind ||
-      !integer_literal_leaves_.contains(leaf_ctxt_.find(receiver))) {
+  if (!leaf_ctxt_.is_open_number(receiver)) {
     return false;
   }
   auto viable = std::vector<std::pair<ufcs_candidate, type_id>>{};
@@ -1184,6 +1183,19 @@ auto checker::infer_qualified_call(const ast::call_expr &call,
   if (const auto *answered = std::get_if<type_id>(&found)) {
     return *answered;
   }
+  // `lib.nope(1)`, `index[4].try_from(2)`: the root names a module or a
+  // trait, and neither has the callee.
+  const auto *named = &object;
+  if (const auto *applied = ast::as<const ast::index_expr>(named);
+      applied != nullptr && applied->object != nullptr) {
+    named = applied->object.get();
+  }
+  if (const auto root = qualified_call_root(*named);
+      root.has_value() &&
+      report_missing_member(*root, field.field_name, field.span)) {
+    infer_call_args_loosely(call);
+    return k_error_type;
+  }
   return std::nullopt;
 }
 
@@ -1273,41 +1285,28 @@ auto checker::qualified_call_root(const ast::expr &object)
   return std::nullopt;
 }
 
-auto checker::find_path_function(const std::vector<std::string> &root,
-                                 const std::string &fn_name)
-    -> std::optional<callable_lookup> {
-  const auto member_of =
-      [&](const module_members *owner) -> std::optional<callable_lookup> {
-    if (const auto it = owner->functions.find(fn_name);
-        it != owner->functions.end()) {
-      return callable_lookup{.decl = it->second.decl,
-                             .owner = owner,
-                             .file_id = it->second.file_id};
+auto checker::modules_of_path(const std::vector<std::string> &root,
+                              const std::string &member)
+    -> std::vector<const module_members *> {
+  auto found = std::vector<const module_members *>{};
+  const auto add = [&](const module_members *owner) -> void {
+    if (owner != nullptr && !std::ranges::contains(found, owner)) {
+      found.push_back(owner);
     }
-    return std::nullopt;
   };
-
   // Fully module-qualified: `std.io.open(...)`.
-  if (const auto *owner = find_visible_module_of_path(root)) {
-    if (const auto found = member_of(owner)) {
-      return found;
-    }
-  }
+  add(find_visible_module_of_path(root));
 
   // Relative to the module being checked: `inner.val()` inside `module
   // main` is `main.inner`'s `val`. An import and a declared child can't
   // share a name (`validate_module_name_conflicts`), so skipping an
   // imported root here only keeps the two lookups from overlapping. This
-  // needs the whole path plus `fn_name` as the module member, which is
+  // needs the whole path plus `member` as the module member, which is
   // what appending the name to `root` asks for.
   if (find_import(root.front()) == nullptr) {
     auto member_path = root;
-    member_path.push_back(fn_name);
-    if (const auto *owner = find_submodule_of_current_module(member_path)) {
-      if (const auto found = member_of(owner)) {
-        return found;
-      }
-    }
+    member_path.push_back(member);
+    add(find_submodule_of_current_module(member_path));
   }
 
   // A single-segment root naming an imported module (`use std.console`,
@@ -1316,12 +1315,66 @@ auto checker::find_path_function(const std::vector<std::string> &root,
     if (const auto *binding = find_import(root.front());
         binding != nullptr && binding->leaf_name.empty() &&
         session_owns_path_root(binding->path)) {
-      if (const auto *owner =
-              index_.find_module(join_strings(binding->path, "."))) {
-        if (const auto found = member_of(owner)) {
-          return found;
-        }
-      }
+      add(index_.find_module(join_strings(binding->path, ".")));
+    }
+  }
+  return found;
+}
+
+auto checker::report_missing_member(const std::vector<std::string> &root,
+                                    const std::string &member, source_span span)
+    -> bool {
+  const auto spelling = join_strings(root, ".");
+  const auto modules = modules_of_path(root, member);
+  if (modules.empty()) {
+    if (root.size() != 1 || find_type_decl_by_name(root.front()).has_value() ||
+        !find_session_trait(root.front()).has_value()) {
+      return false;
+    }
+    error_with_help(
+        span,
+        std::format("`{}` is a trait, so it has no `{}`", spelling, member),
+        "a trait has no functions of its own",
+        std::format("Call `{}` on a value or on a type that implements `{}`.",
+                    member, spelling));
+    return true;
+  }
+  auto names = std::vector<std::string>{};
+  for (const auto *owner : modules) {
+    if (owner->functions.contains(member) || owner->statics.contains(member) ||
+        owner->types.contains(member) || owner->traits.contains(member) ||
+        owner->concepts.contains(member) ||
+        index_.find_module(owner->module_name + "." + member) != nullptr) {
+      return false;
+    }
+    for (const auto &[name, fn] : owner->functions) {
+      names.push_back(name);
+    }
+    for (const auto &[name, value] : owner->statics) {
+      names.push_back(name);
+    }
+  }
+  const auto suggestion = best_suggestion(member, names);
+  error_with_help(span,
+                  std::format("module `{}` has no `{}`", spelling, member),
+                  "not declared in that module",
+                  suggestion.has_value()
+                      ? std::format("did you mean `{}`?", *suggestion)
+                      : std::format("Check the spelling, or declare `{}` in "
+                                    "`{}`.",
+                                    member, spelling));
+  return true;
+}
+
+auto checker::find_path_function(const std::vector<std::string> &root,
+                                 const std::string &fn_name)
+    -> std::optional<callable_lookup> {
+  for (const auto *owner : modules_of_path(root, fn_name)) {
+    if (const auto it = owner->functions.find(fn_name);
+        it != owner->functions.end()) {
+      return callable_lookup{.decl = it->second.decl,
+                             .owner = owner,
+                             .file_id = it->second.file_id};
     }
   }
   return std::nullopt;

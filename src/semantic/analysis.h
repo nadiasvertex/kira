@@ -42,6 +42,11 @@ struct semantic_options {
   /// wanted (`--run`, `--build`): only then does the gap stop the user, and
   /// a check that wants no code stays quiet about code it would not make.
   bool report_feature_gaps = false;
+  /// Report an expression that checking left without a type and without an
+  /// error. The driver asks for it when the session has the standard library;
+  /// without one, `[1, 2]` and `println` have no type to find. Wanting code
+  /// (`report_feature_gaps`) asks for it too.
+  bool report_unsettled_types = false;
   /// For tests: called with the checker's records at the end of checking,
   /// while the checker still holds them.
   std::function<void(const session_records &)> inspect{};

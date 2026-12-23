@@ -175,18 +175,21 @@ auto kind_name(ast::node_kind kind) -> std::string {
 
 namespace {
 
-/// The refusal of a type the checker left unsettled, as the old lowerer
-/// words it; `holding` says which part is open, when only part is.
+/// The refusal of a type the checker left unsettled. Every expression the
+/// emitter builds asks for its type here, so this is the one place that holds
+/// checking to its rule: an expression ends with a settled type or with an
+/// error already reported. `holding` says which part is open, when only part
+/// is.
 [[nodiscard]] auto unsettled(std::string_view holding, source_span span)
     -> std::unexpected<failure> {
-  return fail_feature(
-      "unsettled type",
-      std::format("no concrete checked type is available for this node{}; "
-                  "lowering only accepts fully type-checked, fully-annotated "
-                  "code (see spec/todo.md)",
-                  holding.empty() ? std::string{}
-                                  : std::format(" ({})", holding)),
-      span);
+  return std::unexpected(failure{
+      .construct = "unsettled type",
+      .detail = std::format("nothing here says what this type is{}",
+                            holding.empty() ? std::string{}
+                                            : std::format(" ({})", holding)),
+      .span = span,
+      .feature = true,
+      .unsettled = true});
 }
 
 } // namespace

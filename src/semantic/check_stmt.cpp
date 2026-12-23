@@ -75,6 +75,18 @@ auto checker::check_user_index_assignment(const ast::expr &target,
   return element;
 }
 
+auto checker::assign_when_known(const ast::assign_stmt &stmt,
+                                const open_wait &wait,
+                                std::vector<const ast::expr *> parts) -> void {
+  if (stmt.value != nullptr && !replayed_exprs_.contains(stmt.value.get())) {
+    infer_expr(*stmt.value, k_unknown_type);
+  }
+  parts.push_back(stmt.value.get());
+  check_when_known("an assignment", wait.subject, wait.enough, parts,
+                   std::nullopt,
+                   [this, &stmt]() -> void { check_assignment(stmt); });
+}
+
 auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
   auto target_type = k_unknown_type;
 
@@ -82,12 +94,12 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
     if (stmt.target->kind == ast::node_kind::ident_expr) {
       const auto &ident = ast::cast<const ast::ident_expr>(*stmt.target);
       if (const auto *binding = lookup_value(ident.name)) {
-        target_type = binding->type;
+        target_type = settle(binding->type);
         // Unlike the "not found" branch below, this path resolves the
         // target straight from the scope binding rather than through
         // `infer_expr`, so it needs its own persistence hook — see
         // `session_.node_types_`'s doc comment.
-        record_expr_type(ident, target_type);
+        record_expr_type(ident, binding->type);
         if (binding->origin == binding_origin::let_binding ||
             binding->origin == binding_origin::pattern_binding ||
             binding->origin == binding_origin::pattern_alias ||
@@ -143,8 +155,25 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
         // `index` impl" for a type whose only omission is the write half.
         // It is still a write to `v`, checked below like any other.
         target_type = *assigned_element;
+      } else if (const auto *index =
+                     ast::as<const ast::index_expr>(stmt.target.get());
+                 index != nullptr && index->object != nullptr &&
+                 has_open_shape(session_.node_types_.at(index->object.get()))) {
+        // `p[i] = x` calls `index_set` or stores directly by what `p` is.
+        if (index->index != nullptr) {
+          infer_expr(*index->index, expected_index_key(*index));
+        }
+        assign_when_known(
+            stmt,
+            open_wait{.subject = session_.node_types_.at(index->object.get())},
+            {index->object.get(), index->index.get()});
+        return;
       } else {
         target_type = infer_expr(*stmt.target, k_unknown_type);
+      }
+      if (const auto wait = place_wait(*stmt.target)) {
+        assign_when_known(stmt, *wait, {stmt.target.get()});
+        return;
       }
       auto root_name = std::string{};
       if (record_write_through_deref_mut(*stmt.target, "assign to")) {
@@ -224,6 +253,19 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
   }
 
   const auto stripped = strip_refs(target_type);
+  if (stmt.op != ast::assign_op::assign && has_open_shape(stripped)) {
+    // `x += y` on a number needs `y` to be one too, and on anything else
+    // calls the operator's method.
+    if (leaf_ctxt_.is_open_number(settle(stripped)) && stmt.value != nullptr) {
+      const auto found = infer_expr(*stmt.value, k_unknown_type);
+      type_mismatch(stmt.value->span, stripped, found,
+                    "from the assignment target", stmt.value.get());
+      return;
+    }
+    assign_when_known(stmt, open_wait{.subject = stripped},
+                      {stmt.target.get()});
+    return;
+  }
   // A type parameter whose domain holds only numbers has the builtin
   // operators, as it does for `+` (`check_bound_arithmetic`).
   const auto numeric_target =
@@ -764,11 +806,7 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
     const auto &stmt = ast::cast<const ast::for_stmt>(node);
     auto element = k_unknown_type;
     if (stmt.iterable != nullptr) {
-      element = resolve_loop_iterable(*stmt.iterable, stmt,
-                                      session_.for_iterator_dispatches_[&stmt]);
-      if (session_.for_iterator_dispatches_[&stmt].decl == nullptr) {
-        session_.for_iterator_dispatches_.erase(&stmt);
-      }
+      element = resolve_loop_iterable(*stmt.iterable, stmt);
     }
     push_scope();
     {

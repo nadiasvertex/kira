@@ -573,7 +573,7 @@ auto test_compile_sources_lowers_module_to_hir() -> void {
 }
 
 /// Verify that a module using a construct lowering doesn't support yet
-/// (here, `for` iteration over a user-defined type) still compiles and
+/// (here, a `def` inside a function, todo 43) still compiles and
 /// writes metadata normally — HIR lowering is best-effort and must never
 /// gate ordinary compilation.
 auto test_compile_sources_records_hir_lowering_failure_without_failing_compile()
@@ -595,12 +595,12 @@ auto test_compile_sources_records_hir_lowering_failure_without_failing_compile()
   auto report = cinder::driver::compile_sources(cfg, false);
   expect(report.has_value(), "expected compile driver to return a report");
   expect(report->error_count == 0,
-         "expected a for-loop module to still compile cleanly");
+         "expected a module with a lowering gap to still compile cleanly");
   expect(report->modules.size() == 1,
          "expected metadata to still be written despite the lowering gap");
   expect(report->hir_modules.size() == 1, "expected one HIR lowering outcome");
   expect(!report->hir_modules[0].lowered,
-         "expected the `for` loop to fail lowering");
+         "expected the nested `def` to fail lowering");
   expect(!report->hir_modules[0].error.empty(),
          "expected a lowering error message to be recorded");
 }

@@ -1572,8 +1572,18 @@ auto checker::open_constructor_params(type_id ctor, type_id expected,
   const auto &params = entry.decl->type_params;
   auto args = entry.args;
   args.resize(params.size(), k_unknown_type);
+  const auto wanted = strip_refs(expected);
   auto opened = false;
   for (size_t i = 0; i < params.size(); ++i) {
+    // A value parameter no field mentions (`S` of `connection[S:
+    // conn_state] = { fd: int32 }`) can only come from the context.
+    if (params[i].is_value_param && args[i] == k_unknown_type &&
+        session_.types_.entry(wanted).decl == entry.decl &&
+        i < session_.types_.entry(wanted).args.size()) {
+      args[i] = session_.types_.entry(wanted).args[i];
+      opened = opened || args[i] != k_unknown_type;
+      continue;
+    }
     if (params[i].is_value_param || params[i].name.empty() ||
         session_.types_.entry(args[i]).kind != type_kind::unknown_kind) {
       continue;
@@ -1588,7 +1598,6 @@ auto checker::open_constructor_params(type_id ctor, type_id expected,
   }
   const auto result =
       make_user_type(*entry.decl, entry.module_name, std::move(args));
-  const auto wanted = strip_refs(expected);
   if (session_.types_.entry(wanted).decl == entry.decl) {
     solve_leaves(wanted, result);
   }

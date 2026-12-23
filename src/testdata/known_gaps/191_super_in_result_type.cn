@@ -1,0 +1,16 @@
+# todo: 191
+# tier: both
+# currently-error: cannot tell the type of this expression
+# want: `super` in `widen`'s result type is read from `sibling`, and main returns 3.
+module known_gaps.super_in_result_type
+
+module inner:
+    pub type holder = { pub cur: int32 }
+
+module sibling:
+    pub def widen(n: int32) -> super.inner.holder:
+        return super.inner.holder { cur: n }
+
+def main() -> int32:
+    let c = sibling.widen(3)
+    return c.cur

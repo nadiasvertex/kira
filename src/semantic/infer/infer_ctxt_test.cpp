@@ -218,6 +218,32 @@ auto test_unsolved_is_ordered() -> void {
   expect(open[0] == a && open[1] == c, "expected mint order");
 }
 
+/// A literal's type is some number: it merges with an ordinary variable, which
+/// is a number from then on, and nothing else but a numeric type solves it.
+auto test_a_number_is_only_solved_by_a_number() -> void {
+  auto table = type_table{};
+  auto ctx = infer_ctxt(table);
+
+  const auto literal = ctx.fresh_number("a literal", nowhere());
+  const auto element = ctx.fresh_type("an element", nowhere());
+  expect(ctx.is_open_number(literal), "expected a literal to be a number");
+  expect(!ctx.is_open_number(element), "expected a plain variable not to be");
+  expect(ctx.bind(literal, element, k_no_cause).has_value(),
+         "expected a number and a type variable to merge");
+  expect(ctx.is_open_number(element),
+         "expected the merged variable to stay a number");
+
+  const auto to_str = ctx.bind(element, table.builtin("str"), k_no_cause);
+  expect(!to_str.has_value(), "expected a `str` not to solve a number");
+  expect(to_str.error().failure == bind_failure::not_a_number,
+         "expected the refusal to say it is not a number");
+  expect(ctx.bind(element, table.builtin("int64"), k_no_cause).has_value(),
+         "expected an `int64` to solve a number");
+  expect(ctx.zonk(literal) == table.builtin("int64"),
+         "expected the literal to be an `int64`");
+  expect(!ctx.is_open_number(literal), "expected a solved number to be closed");
+}
+
 } // namespace
 
 auto main() -> int {
@@ -229,6 +255,7 @@ auto main() -> int {
   test_zonk_memo_is_invalidated();
   test_cause_chain();
   test_unsolved_is_ordered();
+  test_a_number_is_only_solved_by_a_number();
   std::cout << "infer_ctxt_test passed\n";
   return 0;
 }

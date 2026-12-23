@@ -123500,6 +123500,43 @@ function stress.dependent_types.compares
               mode=copy
               place root=local symbol=%1 name=raw module= type=int32
   parameters_scope=k7
+function stress.dependent_types.concat
+  declared_name=concat decl=set instance_of=null
+  generic_params=[T, m, n]
+  return_type=vec[T, m + n] body_type=vec[T, m + n] yield_type=<unknown>
+  receiver=none receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 a: vec[T, m] origin=k1
+  param %1 b: vec[T, n] origin=k2
+  body
+    block : vec[T, m + n] origin=k3 continues=no
+      result
+        call : never origin=k4 continues=no
+          context_origin=-
+          callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+            generic_args=[]
+            signature=fn(str) -> never receiver=none
+          arg
+            literal : str origin=k5 continues=no
+              token=string literal spelling="only the signature is under test"
+  parameters_scope=k6
+function stress.dependent_types.connect
+  declared_name=connect decl=set instance_of=null
+  generic_params=[]
+  return_type=connection[closed] body_type=connection[closed] yield_type=<unknown>
+  receiver=none receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  body
+    block : connection[closed] origin=k1 continues=no
+      result
+        struct_init : connection[closed] origin=k2 continues=no
+          field_names=[fd] field_indices=[0] repeat=-
+          element
+            literal : int32 origin=k3 continues=no
+              token=integer literal spelling=0
+  parameters_scope=k4
 function stress.dependent_types.from_literal
   declared_name=from_literal decl=set instance_of=null
   generic_params=[]
@@ -123803,6 +123840,25 @@ function stress.dependent_types.nonlinear
       expr_stmt origin=k3 continues=no
         literal : unit origin=k4 continues=no
           token=`unit` spelling=()
+  parameters_scope=k5
+function stress.dependent_types.open_it
+  declared_name=open_it decl=set instance_of=null
+  generic_params=[]
+  return_type=connection[open] body_type=connection[open] yield_type=<unknown>
+  receiver=none receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 c: connection[closed] origin=k1
+  body
+    block : connection[open] origin=k2 continues=no
+      result
+        struct_init : connection[open] origin=k3 continues=no
+          field_names=[fd] field_indices=[0] repeat=-
+          element
+            use : int32 origin=k4 continues=no
+              mode=copy
+              place root=local symbol=%0 name=c module= type=connection[closed]
+                step field name=fd index=0 type=int32 in_bounds=no
   parameters_scope=k5
 function stress.dependent_types.parameterized_proof
   declared_name=parameterized_proof decl=set instance_of=null
@@ -126686,6 +126742,3 @@ module std.unicode file=yes
 module std.unicode_tables file=yes
 module stress.dependent_types file=yes
 gaps
-gap stress.dependent_types.concat: unsettled type
-gap stress.dependent_types.connect: unsettled type
-gap stress.dependent_types.open_it: unsettled type

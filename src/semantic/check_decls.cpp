@@ -710,19 +710,31 @@ auto checker::check_function_impl(const ast::func_decl &decl,
       auto vars = std::vector<type_id>{};
       auto seen = std::unordered_set<type_id>{};
       collect_type_vars(result, vars, seen);
-      const auto own = cache_.inferred_param_types_.find(&decl);
+      auto param_vars = std::vector<type_id>{};
+      if (const auto own = cache_.inferred_param_types_.find(&decl);
+          own != cache_.inferred_param_types_.end()) {
+        auto param_seen = std::unordered_set<type_id>{};
+        for (const auto param : own->second) {
+          collect_type_vars(settle(param), param_vars, param_seen);
+        }
+      }
       const auto hangs_on_param =
-          own != cache_.inferred_param_types_.end() &&
-          std::ranges::any_of(own->second, [&](type_id param) -> bool {
-            auto param_vars = std::vector<type_id>{};
-            auto param_seen = std::unordered_set<type_id>{};
-            collect_type_vars(settle(param), param_vars, param_seen);
-            return std::ranges::any_of(param_vars, [&](type_id v) -> bool {
-              return std::ranges::find(vars, v) != vars.end();
-            });
+          std::ranges::any_of(vars, [&](type_id v) -> bool {
+            return std::ranges::contains(param_vars, v);
           });
       if (!vars.empty() && !hangs_on_param) {
         result = demand(result);
+      } else {
+        // `return (x, 1)`: a literal beside a parameter is settled on its
+        // own, so that the signature mentions only the parameters.
+        for (const auto v : vars) {
+          if (leaf_ctxt_.is_open_number(v) &&
+              !std::ranges::contains(param_vars, v)) {
+            (void)leaf_ctxt_.bind(v, session_.types_.builtin("int32"),
+                                  infer::k_no_cause);
+          }
+        }
+        result = settle(result);
       }
     }
     // An answer still open (`return forever()`) is no answer: the function

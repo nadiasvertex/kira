@@ -4278,19 +4278,46 @@ auto parser::parse_sub_expr(std::string_view text, byte_offset absolute_offset)
     --end;
   }
   const auto trimmed = text.substr(start, end - start);
+  const auto refuse = [&](source_span span, std::string message,
+                          std::string label) -> ast::ptr<ast::expr> {
+    emit(diagnostic(diagnostic_level::error, std::move(message), file_id_)
+             .with_label(span, std::move(label))
+             .with_help("The braces inside a string hold one expression, as in "
+                        "`\"total: {a + b}\"`. To write a brace itself, double "
+                        "it: `{{`."));
+    return make_error_expr(span, "expected an expression here");
+  };
   if (trimmed.empty()) {
-    return make_error_expr(
-        source_span{.start = absolute_offset,
-                    .end = absolute_offset +
-                           static_cast<byte_offset>(text.size())},
-        "expected an expression here");
+    // The span includes the braces, which are all there is to point at.
+    return refuse(source_span{.start = absolute_offset - 1,
+                              .end = absolute_offset +
+                                     static_cast<byte_offset>(text.size()) + 1},
+                  "expected an expression inside `{...}`", "nothing in here");
   }
 
   auto sub_lexer = lexer(trimmed, file_id_, diag_,
                          absolute_offset + static_cast<byte_offset>(start));
   auto sub_tokens = sub_lexer.tokenize();
   auto sub_parser = parser(std::move(sub_tokens), file_id_, diag_);
-  return sub_parser.parse_expr();
+  const auto errors_before = diag_.error_count();
+  auto expr = sub_parser.parse_expr();
+  if (diag_.error_count() != errors_before) {
+    return expr;
+  }
+  if (expr == nullptr) {
+    const auto first = absolute_offset + static_cast<byte_offset>(start);
+    return refuse(
+        source_span{.start = first,
+                    .end = first + static_cast<byte_offset>(trimmed.size())},
+        "expected an expression inside `{...}`", "this is not an expression");
+  }
+  static_cast<void>(sub_parser.match(token_kind::newline));
+  if (!sub_parser.at(token_kind::eof)) {
+    return refuse(sub_parser.peek().span,
+                  "expected `}` after the expression inside `{...}`",
+                  "not part of the expression before it");
+  }
+  return expr;
 }
 
 auto parser::parse_format_spec_text(std::string_view text,
