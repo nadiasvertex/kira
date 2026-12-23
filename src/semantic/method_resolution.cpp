@@ -72,7 +72,7 @@ auto method_resolver::resolve(const type_entry &entry, type_id instance,
   // the name itself, because a caller that wants a declaration to read
   // (a static call's signature, a receiver's `deref`) is not asking which
   // one a method call would dispatch to.
-  const auto *impl = resolve_builtin_impl(entry, instance, name);
+  const auto *impl = resolve_builtin_impl(entry, instance, name, accepts);
   const auto *extend =
       impl == nullptr ? resolve_builtin_extend(entry, instance, name) : nullptr;
   const auto *declared = impl != nullptr ? impl : extend;
@@ -175,7 +175,8 @@ auto method_resolver::resolve_declared(const type_entry &entry,
 /// covers every application.
 auto method_resolver::resolve_builtin_impl(const type_entry &entry,
                                            type_id instance,
-                                           std::string_view name) const
+                                           std::string_view name,
+                                           const method_filter &accepts) const
     -> const method_entry * {
   const auto it = tables_->impl_by_builtin.find(entry.name);
   if (it == tables_->impl_by_builtin.end()) {
@@ -183,7 +184,7 @@ auto method_resolver::resolve_builtin_impl(const type_entry &entry,
   }
   const method_entry *trait_fallback = nullptr;
   for (const auto &method : it->second) {
-    if (method.decl->name != name) {
+    if (method.decl->name != name || (accepts && !accepts(method))) {
       continue;
     }
     if (!types_->is_unknown(instance) &&

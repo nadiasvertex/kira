@@ -430,6 +430,10 @@ auto checker::in_bound_scope(const call_callee &callee, bool trait_file,
     file_.file_id_ = callee.decl_file;
   }
   function_.self_type_ = callee.self_type;
+  if (callee.trait != nullptr) {
+    function_.self_assoc_types_ =
+        assoc_types_for(callee.self_type, *callee.trait, callee.trait_args);
+  }
   return body();
 }
 
@@ -1368,8 +1372,8 @@ auto checker::instance_callee(const call_callee &tmpl, instance_subst &subst)
   auto accepts = method_filter{};
   if (tmpl.form == callee_form::bound_member && tmpl.trait != nullptr) {
     accepts = [&](const method_entry &candidate) -> bool {
-      if (candidate.from_trait != nullptr) {
-        return candidate.from_trait == tmpl.trait;
+      if (candidate.trait_decl != nullptr) {
+        return candidate.trait_decl == tmpl.trait;
       }
       const auto implements = impl_trait_methods_.find(candidate.decl);
       return implements != impl_trait_methods_.end() &&

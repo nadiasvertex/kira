@@ -6640,33 +6640,6 @@ auto trait_signature(const checked_records &checked,
   return nullptr;
 }
 
-/// Whether `trait.method` was declared at all (to tell "no entry" from "no
-/// such method").
-auto declares_trait_method(const checked_session &session,
-                           std::string_view trait, std::string_view method)
-    -> bool {
-  for (const auto &file : session.ast_files) {
-    for (const auto &item : file->items) {
-      if (item == nullptr || item->kind != cinder::ast::node_kind::trait_decl) {
-        continue;
-      }
-      const auto &decl = dynamic_cast<const cinder::ast::trait_decl &>(*item);
-      if (decl.name != trait) {
-        continue;
-      }
-      for (const auto &member : decl.items) {
-        if (member != nullptr &&
-            member->kind == cinder::ast::node_kind::func_decl &&
-            dynamic_cast<const cinder::ast::func_decl &>(*member).name ==
-                method) {
-          return true;
-        }
-      }
-    }
-  }
-  return false;
-}
-
 } // namespace
 
 auto test_trait_method_signatures() -> void {
@@ -6742,14 +6715,19 @@ def main() -> int32:
   expect(make != nullptr && names(*make) == "self, n",
          "expected `sized_maker.make` to list `self` and its own `n`");
 
-  expect(declares_trait_method(*session, "into_iterator", "into_iter") &&
-             trait_signature(checked, "std.iter", "into_iterator",
-                             "into_iter") == nullptr,
-         "expected no entry for std.iter's `into_iter`, which returns "
-         "`self.iter`");
-  expect(declares_trait_method(*session, "holder", "get") &&
-             trait_signature(checked, "trait_sigs", "holder", "get") == nullptr,
-         "expected no entry for a method whose result is `self.item`");
+  // An associated type in a signature is the projection of `self`.
+  const auto *iterate =
+      trait_signature(checked, "std.iter", "into_iterator", "into_iter");
+  expect(iterate != nullptr &&
+             show(iterate->signature) == "fn(self) -> self.iter",
+         std::format("expected std.iter's `into_iter` to be `fn(self) -> "
+                     "self.iter`, got `{}`",
+                     iterate == nullptr ? "-" : show(iterate->signature)));
+  const auto *get = trait_signature(checked, "trait_sigs", "holder", "get");
+  expect(get != nullptr && show(get->signature) == "fn(&self) -> self.item",
+         std::format("expected `holder.get` to be `fn(&self) -> self.item`, "
+                     "got `{}`",
+                     get == nullptr ? "-" : show(get->signature)));
 }
 
 auto test_template_callee_arguments() -> void {

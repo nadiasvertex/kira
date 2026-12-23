@@ -57,15 +57,25 @@ auto checker::check_user_index_assignment(const ast::expr &target,
   const auto object =
       demand_shape(base_shape(infer_expr(*index.object, k_unknown_type)));
   const auto &entry = session_.types_.entry(object);
+  const auto bounded = is_rigid_param(object);
   if (entry.kind != type_kind::struct_kind &&
       entry.kind != type_kind::sum_kind &&
-      entry.kind != type_kind::opaque_kind) {
+      entry.kind != type_kind::opaque_kind && !bounded) {
     return std::nullopt;
+  }
+  if (bounded && compound) {
+    report_unbuilt(core::unbuilt::index_mut_through_bound, target.span);
+    return k_error_type;
   }
   const auto key =
       index.index != nullptr
           ? strip_refs(infer_expr(*index.index, expected_index_key(index)))
           : k_unknown_type;
+  if (bounded) {
+    const auto element = infer_bound_index_set(index, object, key);
+    record_expr_type(target, element);
+    return element;
+  }
   const auto element = require_index_set_trait(index, object, entry, key);
   // `v[i] += x` reads and writes the element in place, through `at_mut`.
   if (compound) {

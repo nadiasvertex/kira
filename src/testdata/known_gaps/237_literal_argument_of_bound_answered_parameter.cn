@@ -1,0 +1,15 @@
+# todo: 237
+# tier: both
+# currently-error: internal compiler error
+# want: `0` is an `int64`, as the bound `C: into_iterator[E]` makes `E`, and main returns 6.
+module known_gaps.literal_argument_of_bound_answered_parameter
+
+def total[C, E](xs: C, z: E) -> E where C: into_iterator[E], E: add + copy:
+    var sum = z
+    for v in xs:
+        sum = sum + v
+    return sum
+
+def main() -> int64:
+    let xs: list[int64] = [1, 2, 3]
+    return total(xs, 0)

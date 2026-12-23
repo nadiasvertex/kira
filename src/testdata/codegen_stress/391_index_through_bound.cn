@@ -1,0 +1,33 @@
+# expect: 58
+# max-live-blocks: 0
+module codegen_stress.index_through_bound
+
+# `xs[i]` under a bound is the bound's `output`. `list` and a type of the
+# program's own answer it with different types and different storage.
+
+type row = { n: int64 }
+impl index[usize] for row:
+    type output = int64
+    def at(self, i: usize) -> int64: self.n + (i as int64)
+
+def sum_two[C](xs: &C) -> C.output where C: index[usize], C.output: add + copy:
+    return xs[0] + xs[1]
+
+def shown[C](xs: &C) -> usize where C: index_ref[usize], C.output: show:
+    let v = &xs[1]
+    return v.show().len()
+
+def put[C](xs: &mut C, v: C.output) -> unit where C: index_set[usize]:
+    xs[1] = v
+
+def main() -> int64:
+    var xs: list[int64] = [4, 9]
+    put(&mut xs, 11)
+    var names = ["a{1}", "b{2}"]
+    put(&mut names, "abc{34}")
+    let a = sum_two(&xs)                    # 15
+    let b = sum_two(&row { n: 10 })         # 21
+    let c = shown(&names) as int64          # 5
+    let small: list[int8] = [8, 9]
+    let d = sum_two(&small) as int64        # 17
+    return a + b + c + d

@@ -2242,6 +2242,12 @@ private:
                             std::string_view owner_module,
                             std::vector<type_id> args) -> type_id;
 
+  auto check_type_bounds(const ast::type_decl &decl,
+                         std::string_view owner_module,
+                         const std::vector<type_id> &args,
+                         const std::function<source_span(size_t)> &span_of)
+      -> bool;
+
   auto make_user_type(const ast::type_decl &decl, std::string_view owner_module,
                       std::vector<type_id> args) -> type_id;
 
@@ -3795,6 +3801,73 @@ private:
     type_id fixed = k_unknown_type;
   };
 
+  auto impl_assoc_types(type_id subject, const ast::trait_decl &trait,
+                        const std::vector<type_id> &args)
+      -> std::optional<std::vector<std::pair<std::string, type_id>>>;
+
+  auto project(type_id subject, const ast::trait_decl &trait,
+               const std::vector<type_id> &args, std::string_view assoc)
+      -> type_id;
+
+  /// The leaf that stands for each projection of a type not known yet
+  /// (`project`), by its subject, trait, arguments and name.
+  std::unordered_map<std::string, type_id> open_projections_;
+
+  /// Which trait's associated type one `.item` of a written `T.item` names.
+  /// Found from the bounds on `T` where `T` is a parameter; a copy of the
+  /// signature reads the same words with `T` answered, where no bound is left
+  /// to find it by. `args` are in the declaration's own parameters.
+  struct projection_step {
+    const ast::trait_decl *trait = nullptr;
+    std::vector<type_id> args;
+    std::string assoc;
+  };
+  std::unordered_map<const ast::named_type *, std::vector<projection_step>>
+      projection_sites_;
+  std::unordered_set<const void *> projections_noted_;
+
+  auto resolve_projection(const ast::named_type &named, const resolve_ctx &ctx)
+      -> std::optional<type_id>;
+
+  auto facts_declaring(type_id param, std::string_view assoc)
+      -> std::vector<type_fact>;
+
+  auto report_projection(source_span span, std::string_view subject,
+                         std::string_view assoc,
+                         const std::vector<type_fact> &from) -> void;
+
+  /// The associated types a method of `trait[args]` reads as `self.item`
+  /// when its `self` is `subject`.
+  auto assoc_types_for(type_id subject, const ast::trait_decl &trait,
+                       const std::vector<type_id> &args) -> type_scope;
+
+  /// Resolves each `T.item` in `decl`'s signature under its own parameters
+  /// and bounds, and the enclosing block's, before anything reads the
+  /// signature with `T` answered (`projection_sites_`).
+  auto note_projections(const ast::func_decl &decl,
+                        const std::vector<ast::type_param> *block_params)
+      -> void;
+
+  /// The same for the types an impl's header and associated types write.
+  auto note_impl_projections(const impl_ref &impl) -> void;
+
+  /// The same for what a `type` declaration is made of.
+  auto note_type_projections(const ast::type_decl &decl,
+                             const module_members &module,
+                             std::optional<file_id_type> file) -> void;
+
+  auto
+  record_projection_sites(const std::vector<const ast::node *> &roots,
+                          const std::vector<ast::type_param> *block,
+                          const std::vector<ast::where_constraint> *block_where,
+                          const std::vector<ast::type_param> *own,
+                          const std::vector<ast::where_constraint> *own_where)
+      -> void;
+
+  /// Gives the types of a cloned declaration what is recorded for the ones
+  /// they were copied from.
+  auto copy_projection_sites(const ast::clone_map &pairs) -> void;
+
   auto bound_assoc_override(type_id subject, const ast::trait_decl &trait,
                             const std::vector<type_id> &args)
       -> std::optional<assoc_override>;
@@ -4311,6 +4384,8 @@ private:
     type_id target;
     std::string target_type_name;
     const ast::trait_decl *trait_decl;
+    /// The impl's argument for the trait, when it takes one.
+    type_id trait_arg = k_unknown_type;
     const module_members *trait_module;
     file_id_type trait_file_id;
     std::deque<method_entry> *methods;
@@ -4856,12 +4931,32 @@ private:
   template <typename F>
   auto in_declaring_context(const ast::func_decl &decl, F &&body)
       -> decltype(body()) {
-    if (const auto home = function_owner(decl)) {
-      return in_module_context(*home->first, home->second,
-                               std::forward<F>(body));
-    }
-    return std::forward<F>(body)();
+    const auto saved_self = function_.self_type_;
+    auto saved_assoc = function_.self_assoc_types_;
+    read_self_of(decl);
+    const auto home = function_owner(decl);
+    auto result = home.has_value()
+                      ? in_module_context(*home->first, home->second,
+                                          std::forward<F>(body))
+                      : std::forward<F>(body)();
+    function_.self_type_ = saved_self;
+    function_.self_assoc_types_ = std::move(saved_assoc);
+    return result;
   }
+
+  /// What `self` and `self.item` stand for in the signature of a method of an
+  /// `impl` or an `extend`, in the block's own parameters. A method that a
+  /// trait declares is not here: its `self` is the caller's to say.
+  struct method_self {
+    type_id type = k_unknown_type;
+    /// The trait the method is of, and its argument when it takes one.
+    const ast::trait_decl *trait = nullptr;
+    type_id trait_arg = k_unknown_type;
+  };
+  std::unordered_map<const ast::func_decl *, method_self> method_selves_;
+
+  /// Makes `self` and `self.item` read as they do where `decl` is written.
+  auto read_self_of(const ast::func_decl &decl) -> void;
 
   auto function_owner(const ast::func_decl &fn)
       -> std::optional<std::pair<const module_members *, file_id_type>>;
@@ -5143,6 +5238,19 @@ private:
                                const type_entry &entry, type_id key) -> type_id;
 
   auto expected_index_key(const ast::index_expr &index) -> type_id;
+
+  auto index_fact(const std::vector<type_fact> &facts, std::string_view trait,
+                  type_id key) -> const type_fact *;
+
+  auto report_bound_index_key(const ast::index_expr &index, type_id object,
+                              type_id key, const type_fact &bound) -> type_id;
+
+  auto infer_bound_index_set(const ast::index_expr &index, type_id object,
+                             type_id key) -> type_id;
+
+  auto infer_bound_index(const ast::index_expr &index, type_id object,
+                         type_id key, const std::vector<type_fact> &facts)
+      -> std::optional<type_id>;
 
   auto infer_index(const ast::index_expr &index) -> type_id;
 

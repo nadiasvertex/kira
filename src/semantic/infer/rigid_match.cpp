@@ -30,6 +30,7 @@ auto collect_params(const type_table &table, type_id id,
   const auto &entry = table.entry(id);
   if (entry.kind == type_kind::type_param_kind) {
     found.push_back(id);
+    return; // A projection's subject is not solved from it.
   }
   if (entry.kind == type_kind::symbolic_value_kind) {
     for (const auto &term : entry.value.terms) {
@@ -165,7 +166,8 @@ auto match_pattern(type_table &table, type_id pattern, type_id concrete,
 
   for (const auto param : params) {
     const auto solved = ctx.zonk(param);
-    if (solved == param) {
+    // `T.item` matches anything, and its answer comes from `T`'s impl.
+    if (solved == param || table.entry(param).trait != nullptr) {
       continue;
     }
     result.bindings.emplace(param, solved);

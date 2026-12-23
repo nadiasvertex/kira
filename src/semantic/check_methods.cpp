@@ -402,6 +402,7 @@ auto checker::resolve_impl_target(const impl_ref &impl) -> type_id {
   if (impl.decl->for_type == nullptr) {
     return k_unknown_type;
   }
+  note_impl_projections(impl);
   auto param_bindings = type_scope{};
   for (const auto &param : impl.decl->type_params) {
     if (!param.name.empty()) {
@@ -489,8 +490,10 @@ auto checker::build_method_table() -> void {
             item->kind != ast::node_kind::func_decl) {
           continue;
         }
+        const auto *method = ast::as<const ast::func_decl>(item.get());
+        method_selves_.emplace(method, method_self{.type = target});
         extend_methods.push_back(method_entry{
-            .decl = ast::as<const ast::func_decl>(item.get()),
+            .decl = method,
             .owner = &members,
             .from_trait = nullptr,
             .is_extension = true,
@@ -615,6 +618,7 @@ auto checker::register_impl_methods(
   const auto *trait_decl =
       resolve_trait_decl_from(trait_name, &members, impl.file_id);
 
+  const auto trait_arg = resolve_impl_trait_argument(impl);
   for (const auto &item : impl.decl->items) {
     if (item == nullptr || item->has_error ||
         item->kind != ast::node_kind::func_decl) {
@@ -622,6 +626,9 @@ auto checker::register_impl_methods(
     }
     const auto *decl = ast::as<const ast::func_decl>(item.get());
     overridden_names.insert(decl->name);
+    method_selves_.emplace(decl, method_self{.type = target,
+                                             .trait = trait_decl,
+                                             .trait_arg = trait_arg});
     methods.push_back(method_entry{
         .decl = decl,
         .owner = &members,
@@ -669,6 +676,7 @@ auto checker::register_impl_methods(
         .target = target,
         .target_type_name = target_type_name,
         .trait_decl = trait_decl,
+        .trait_arg = trait_arg,
         .trait_module = trait_module,
         .trait_file_id = trait_file_id,
         .methods = &methods,
@@ -774,7 +782,11 @@ auto checker::monomorphize_trait_default(const deferred_trait_default &deferred)
   }
   file_.module_ = trait_module;
   file_.file_id_ = trait_file_id;
-  function_.self_type_ = target;
+  method_selves_.emplace(raw, method_self{.type = target,
+                                          .trait = trait_decl,
+                                          .trait_arg = deferred.trait_arg});
+  auto saved_assoc = function_.self_assoc_types_;
+  read_self_of(*raw);
   auto bound_trait_params =
       trait_default_bindings(session_.types_, trait_decl, target);
   const auto pushed_trait_params = !bound_trait_params.empty();
@@ -797,6 +809,7 @@ auto checker::monomorphize_trait_default(const deferred_trait_default &deferred)
   file_.module_ = saved_module;
   file_.file_id_ = saved_file_id;
   function_.self_type_ = saved_self;
+  function_.self_assoc_types_ = std::move(saved_assoc);
 
   deferred.methods->push_back(method_entry{
       .decl = raw,
@@ -1071,6 +1084,16 @@ auto checker::substitute_solved(type_id id, const param_subst &bindings)
     return it->second;
   }
   const auto item = session_.types_.entry(id); // copy: interning below can push
+  if (item.trait != nullptr) {
+    const auto subject = substitute_solved(item.result, bindings);
+    auto args = std::vector<type_id>{};
+    for (const auto arg : item.args) {
+      args.push_back(substitute_solved(arg, bindings));
+    }
+    return subject == item.result && args == item.args
+               ? id
+               : project(subject, *item.trait, args, item.assoc);
+  }
   if (item.kind == type_kind::symbolic_value_kind) {
     // A value parameter lives inside a polynomial, not as a slot of its
     // own, so its binding is applied to each variable it keys.
@@ -2833,6 +2856,23 @@ auto checker::infer_module_static_projection(const ast::module_path_expr &path)
 /// function or a method of an `impl`/`extend` block; `nullopt` for
 /// anything else (a synthesized declaration), which then runs in its
 /// caller's context.
+auto checker::read_self_of(const ast::func_decl &decl) -> void {
+  const auto found = method_selves_.find(&decl);
+  if (found == method_selves_.end()) {
+    return;
+  }
+  const auto self = found->second; // copy: projecting can add methods
+  function_.self_type_ = self.type;
+  function_.self_assoc_types_.clear();
+  if (self.trait != nullptr) {
+    auto args = std::vector<type_id>{};
+    if (self.trait_arg != k_unknown_type) {
+      args.push_back(self.trait_arg);
+    }
+    function_.self_assoc_types_ = assoc_types_for(self.type, *self.trait, args);
+  }
+}
+
 auto checker::function_owner(const ast::func_decl &fn)
     -> std::optional<std::pair<const module_members *, file_id_type>> {
   // Rescanned when the index has grown: an instantiated functor adds a

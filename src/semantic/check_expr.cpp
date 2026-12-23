@@ -189,6 +189,10 @@ auto checker::resolve_struct_literal_head(
     mark_error();
     return k_error_type;
   }
+  if (!check_type_bounds(decl, owner_module, args,
+                         [&](size_t i) { return type_args[i].span; })) {
+    return k_error_type;
+  }
   return make_user_type(decl, owner_module, args);
 }
 
@@ -1431,6 +1435,9 @@ auto checker::resolve_loop_route(const ast::expr &iterable_expr,
       element = *bounded;
       if (site != nullptr && param == iterable) {
         bound_loop_route(param, element, out);
+        if (out.adapter_decl != nullptr) {
+          record_lending(iterable_expr, iterable, /*lends_str=*/false);
+        }
       }
     }
   }
@@ -1439,23 +1446,48 @@ auto checker::resolve_loop_route(const ast::expr &iterable_expr,
 
 auto checker::bound_loop_route(type_id param, type_id element,
                                iterator_loop_dispatch &out) -> void {
-  for (const auto &fact : facts_of(param)) {
-    if (fact.trait == nullptr || fact.trait->name != "iterator" ||
+  const auto standard = [&](const type_fact &fact,
+                            std::string_view name) -> bool {
+    if (fact.trait == nullptr || fact.trait->name != name ||
         fact.args.size() != 1) {
-      continue;
+      return false;
     }
     const auto *home = trait_home(*fact.trait).first;
-    if (home == nullptr || home->module_name != "std.iter") {
+    return home != nullptr && home->module_name == "std.iter";
+  };
+  // `next` on `iterator_type`, through its own bound.
+  const auto call_next = [&](type_id iterator_type) -> bool {
+    for (const auto &fact : facts_of(iterator_type)) {
+      if (!standard(fact, "iterator") || settle(fact.args.front()) != element) {
+        continue;
+      }
+      auto record = bound_method_call(iterator_type, fact, "next", nullptr);
+      if (!record.has_value()) {
+        return false;
+      }
+      out.decl = record->decl;
+      out.owner_module = std::move(record->owner_module);
+      out.element_type = element;
+      out.bound = std::move(record->bound);
+      return true;
+    }
+    return false;
+  };
+  if (call_next(param)) {
+    return;
+  }
+  for (const auto &fact : facts_of(param)) {
+    if (!standard(fact, "into_iterator")) {
       continue;
     }
-    auto record = bound_method_call(param, fact, "next", nullptr);
-    if (!record.has_value()) {
-      return;
+    const auto iterator_type = project(param, *fact.trait, fact.args, "iter");
+    auto record = bound_method_call(param, fact, "into_iter", nullptr);
+    if (record.has_value() && call_next(iterator_type)) {
+      out.adapter_decl = record->decl;
+      out.adapter_owner_module = std::move(record->owner_module);
+      out.adapter_result_type = iterator_type;
+      out.adapter_bound = std::move(record->bound);
     }
-    out.decl = record->decl;
-    out.owner_module = std::move(record->owner_module);
-    out.element_type = element;
-    out.bound = std::move(record->bound);
     return;
   }
 }

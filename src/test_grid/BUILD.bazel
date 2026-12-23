@@ -8,6 +8,7 @@ cc_library(
         "copies.cpp",
         "mistakes.cpp",
         "patterns.cpp",
+        "projections.cpp",
         "states.cpp",
     ],
     hdrs = ["grid.h"],
@@ -45,5 +46,6 @@ cc_library(
         "copies",
         "mistakes",
         "patterns",
+        "projections",
     ]
 ]

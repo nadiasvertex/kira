@@ -1,0 +1,54 @@
+# expect: 87
+# max-live-blocks: 0
+module codegen_stress.associated_type_of_a_parameter
+
+# `T.item` is the type that the impl of `T` gives. A template keeps it as a
+# type of its own, and each instance reads the answer from its impl.
+
+trait source:
+    type item
+    def get(self) -> self.item
+    def two(self) -> (self.item, self.item):
+        return (self.get(), self.get())
+
+type nums = { n: int64 }
+impl source for nums:
+    type item = int64
+    def get(self) -> int64: self.n
+
+type words = { n: int64 }
+impl source for words:
+    type item = string
+    def get(self) -> string: "w{self.n}"
+
+type wrap[S] = { s: S }
+impl[S: source] source for wrap[S]:
+    type item = (S.item, S.item)
+    def get(self) -> (S.item, S.item): self.s.two()
+
+type held[S: source] = { v: S.item, n: int64 }
+
+def hold[S: source](s: &S) -> held[S]: held { v: s.get(), n: 1 }
+
+def pick[T: source](x: &T, o: option[T.item]) -> T.item:
+    match o:
+        @some(v) => return v
+        @none => return x.get()
+
+def tripled[T: source](x: &T) -> T.item where T.item: add + copy:
+    let v = x.get()
+    return v + v + x.get()
+
+def main() -> int64:
+    let n = nums { n: 5 }
+    let w = words { n: 123 }
+    let nested = wrap { s: wrap { s: words { n: 7 } } }
+    let deep = pick(&nested, @none)
+    let a = tripled(&n)                             # 15
+    let b = pick(&n, @some(20)) + pick(&n, @none)   # 25
+    let c = pick(&w, @none).len() as int64          # 4
+    let d = deep.1.0.len() as int64                 # 2
+    let e = hold(&n)                                # 5 + 1
+    let f = hold(&w)                                # 4 + 1
+    let g = n.two()                                 # 30
+    return a + b + c + d + e.v + e.n + (f.v.len() as int64) + f.n + (g.0 + g.1) * 3

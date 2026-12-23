@@ -289,6 +289,10 @@ struct iterator_loop_dispatch {
   /// trait's method (`resolved_callee::bound`). Each instance's record names
   /// the impl's method instead.
   std::optional<bound_call> bound{};
+  /// The same for `adapter_decl`, over a parameter bounded by
+  /// `std.iter.into_iterator[E]` whose `iter` is bounded by `iterator[E]`:
+  /// `bound` is then a call on that associated type.
+  std::optional<bound_call> adapter_bound{};
 };
 
 /// One argument of the `std.fmt` helper a segment calls, in order

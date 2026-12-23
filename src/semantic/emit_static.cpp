@@ -95,11 +95,11 @@ auto body_builder::static_if_of(const ast::static_decl &decl, type_id type,
                             const std::vector<bound> &bounds) -> arm_facts {
     auto facts = arm_facts{.domains = {}, .copy_params = copies, .bounds = {}};
     for (const auto &b : bounds) {
-      if (open_params_.contains(b.subject)) {
+      if (is_open_param(b.subject)) {
         facts.bounds.push_back(b);
       }
     }
-    if (domain.has_value() && open_params_.contains(arms.param)) {
+    if (domain.has_value() && is_open_param(arms.param)) {
       auto members = *domain;
       for (auto &member : members) {
         member = src_.settle_type(member);

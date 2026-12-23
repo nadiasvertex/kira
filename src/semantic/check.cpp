@@ -10,6 +10,11 @@ checker::checker(program_index &index, diagnostic_bag &diag,
                  std::vector<bool> &file_has_errors)
     : index_(index), diag_(diag), file_has_errors_(file_has_errors),
       comptime_eval_(diag, 0) {
+  session_.types_.set_projector(
+      [this](type_id subject, const ast::trait_decl &trait,
+             std::vector<type_id> args, std::string_view assoc) -> type_id {
+        return project(subject, trait, args, assoc);
+      });
   // A default is a candidate the queue offers once everything else has
   // stalled, not a rule inside the solver. The candidate travels in the
   // obligation's payload, so this resolver does not know what `int32` is
@@ -242,6 +247,7 @@ auto checker::finish(const std::vector<parsed_module> &inputs,
     }
   }
 
+  session_.types_.set_projector(nullptr);
   out.types = std::move(session_.types_);
   out.drop_plans = std::move(session_.drop_plans_);
   out.trait_method_signatures = std::move(trait_method_signatures_);

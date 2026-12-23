@@ -49,6 +49,8 @@ struct impl_entry {
   type_id target = semantic::k_unknown_type;
   std::vector<type_id> trait_args;
   std::vector<bound> bounds;
+  /// The associated types the impl sets, over `params`.
+  std::unordered_map<std::string, type_id> assoc;
   /// A `deriving` clause: every instance of this declaration has the trait,
   /// whatever its arguments. `target` is then unused.
   const ast::type_decl *any_instance_of = nullptr;
@@ -60,6 +62,10 @@ struct impl_entry {
 struct trait_entry {
   std::vector<type_id> params;
   std::vector<bound> required;
+  /// Each associated type with a default, over `params` and `self`: what an
+  /// impl that does not set it has.
+  std::unordered_map<std::string, type_id> assoc_defaults;
+  type_id self = semantic::k_unknown_type;
 };
 
 /// A concept that is not a category: its parameters (the first is its

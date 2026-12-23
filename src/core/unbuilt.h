@@ -26,6 +26,7 @@ enum class unbuilt : std::uint8_t {
   field_write_with_invariant,
   float128,
   generic_default,
+  index_mut_through_bound,
   infallible_result_task,
   local_static,
   membership,

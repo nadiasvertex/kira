@@ -1302,9 +1302,8 @@ auto test_local_binding_shadows_same_named_module() -> void {
 /// A template's unary `-` on an operand written in its parameters (`-w` on
 /// a `wrap[T]`) names a generic impl's `neg` in each instance (todo 109).
 /// Without the instance's own record, the instance called the uncompiled
-/// impl template and did not build. Not in the codegen_stress corpus: the
-/// template itself does not build (todo 114), which `core_corpus_test`
-/// does not allow.
+/// impl template and did not build. The template itself is corpus
+/// `393_operator_of_generic_impl_in_template`.
 auto test_unary_minus_through_generic_impl_in_template() -> void {
   auto temp = make_temp_dir();
   auto source = temp.path / "main.cn";

@@ -1,0 +1,29 @@
+# expect: 16
+# max-live-blocks: 0
+module codegen_stress.loop_through_into_iterator_bound
+
+# `into_iterator` does not say that its `iter` is an iterator. A bound on
+# `C.iter` does, and then a template can loop over a `C`.
+
+def total[C](xs: C) -> int64 where C: into_iterator[int64], C.iter: iterator[int64]:
+    var t: int64 = 0
+    for v in xs:
+        t += v
+    return t
+
+def nested[C, D](xs: C) -> int64 where C: into_iterator[D], C.iter: iterator[D], D: into_iterator[int64], D.iter: iterator[int64]:
+    var t: int64 = 0
+    for d in xs:
+        t += total(d)
+    return t
+
+def first_long[C](xs: C) -> usize where C: into_iterator[string], C.iter: iterator[string]:
+    for v in xs:
+        if v.len() > 2:
+            return v.len()
+    return 0
+
+def main() -> int64:
+    let xs: list[int64] = [1, 2, 4]
+    let ys: list[list[int64]] = [[1, 2], [3], []]
+    return total(xs) + nested(ys) + (first_long(["a{1}", "bc{1}", "d{23}"]) as int64)

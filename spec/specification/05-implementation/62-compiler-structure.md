@@ -57,16 +57,17 @@ The checker also records the concrete fields of every struct instance and the co
 
 ## The test grid
 
-`src/test_grid/` tries each rule of the language in every place it applies. Its tables hold short pieces of Cinder text, and crossing them generates about two thousand small programs. There are four tests:
+`src/test_grid/` tries each rule of the language in every place it applies. Its tables hold short pieces of Cinder text, and crossing them generates about two thousand small programs. There are five tests:
 
 - `constructs_test` crosses uses of a value `p` with type states and with positions. A type state is a way for `p` to get its type: an annotation, a literal, a reference parameter, a template, or a statement after the use, among others. A position is a place an expression can stand. Each cell varies two of the three and keeps the third plain.
 - `patterns_test` crosses patterns with the contexts that take one. A pattern that can fail must be rejected where the pattern must always match.
 - `copies_test` tries what the compiler makes copies of. It crosses pairs of types whose names are spelled alike with the kinds of function that are copied for each type, and bodies of an unrolled `static for` with the kinds of function that can hold one.
+- `projections_test` tries associated types of type parameters. It crosses what an impl sets as its associated type with the ways generic code comes by a `T.item`, and adds what a bound allows and mistakes with both.
 - `mistakes_test` crosses wrong uses of `p` with the type states.
 
 A valid program must give the expected value on the VM and on the LLVM JIT, pass the core and storage verifiers, and free every heap block. An invalid one must get an error from the checker, on the line of the mistake or on the line that settles the type it conflicts with. A refusal by a later stage is a failure.
 
-`src/testdata/test_grid/known_failures.txt` lists the cells that fail, with the todo item and the kind of failure. The list may only shrink: a listed cell that passes fails the test, as does a failing cell that is not listed. To add a case, add an entry to a table: `states.cpp`, `constructs.cpp`, `patterns.cpp`, `copies.cpp` or `mistakes.cpp`. Cells that should pass are compiled in batches, each cell in its own submodule, and a batch that fails is split to find the cell. `CINDER_GRID_FILTER=<text>` runs only the cells whose name contains the text and prints their programs.
+`src/testdata/test_grid/known_failures.txt` lists the cells that fail, with the todo item and the kind of failure. The list may only shrink: a listed cell that passes fails the test, as does a failing cell that is not listed. To add a case, add an entry to a table: `states.cpp`, `constructs.cpp`, `patterns.cpp`, `copies.cpp`, `projections.cpp` or `mistakes.cpp`. Cells that should pass are compiled in batches, each cell in its own submodule, and a batch that fails is split to find the cell. `CINDER_GRID_FILTER=<text>` runs only the cells whose name contains the text and prints their programs.
 
 ## See also
 

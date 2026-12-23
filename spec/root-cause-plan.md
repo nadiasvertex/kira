@@ -46,7 +46,7 @@ Done 2026-12-23. One set of functions builds the test, the bindings and the drop
 
 ## Smaller causes
 
-Items 76 and 110 need a type for an associated type of a type parameter, such as `T.item`, that stays abstract in a template. Item 114 is related.
+Items 76 and 110 needed a type for an associated type of a type parameter, such as `T.item`, that stays abstract in a template. It is built, and items 76, 114 and 235 are fixed. Indexing and loops work through written bounds. What is left of item 110 is to infer those bounds for a parameter with no type.
 
 Items 84, 86, 87 and 96 keyed generated copies by source position or by the spelling of a type. They are fixed: a copy is keyed by its instance or iteration, and no two functions of a module share a name (rule F5 of the core verifier). Item 88 was not a projection problem. A signature was read in the caller's module instead of its own.
 

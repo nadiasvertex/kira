@@ -1,0 +1,21 @@
+# expect: 31
+module codegen_stress.operator_of_generic_impl_in_template
+
+# In a template, an operator whose operand is written in the template's own
+# parameters calls the generic impl's method at those parameters.
+
+type wrap[T] = { v: T }
+impl[T: neg] neg for wrap[T]:
+    type output = wrap[T]
+    def neg(self) -> wrap[T] where T: copy: wrap { v: -self.v }
+impl[T: add] add for wrap[T]:
+    type output = wrap[T]
+    def add(self, other: wrap[T]) -> wrap[T] where T: copy: wrap { v: self.v + other.v }
+
+def flip[T: neg + copy](w: wrap[T]) -> wrap[T]: -w
+def join[T: add + copy](a: wrap[T], b: wrap[T]) -> wrap[T]: a + b
+
+def main() -> int64:
+    let a = join(wrap { v: int64(30) }, wrap { v: int64(5) }).v
+    let b = flip(wrap { v: int64(4) }).v
+    return a + b

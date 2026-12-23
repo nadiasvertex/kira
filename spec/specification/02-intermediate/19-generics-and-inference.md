@@ -112,9 +112,18 @@ A generic body is checked **once**, against the facts its signature declares —
    - a method call — a method of a trait among `T`'s facts, or a free function whose own signature accepts the receiver by UFCS;
    - an operator — its trait (`add`/`sub`/`mul`/`div`/`rem`/`neg`; `==`/`!=` by `eq`; ordering by `ord`);
    - a numeric literal, or `as` to or from `T` — a *category* bound (rule 4);
-   - indexing and iteration — `index`, `into_iterator`/`iterator`;
+   - indexing and iteration — `index`, `into_iterator`/`iterator` (below);
    - a call to another generic — the callee's bounds must follow from the caller's facts (entailment, not instantiation).
-3. **Call sites.** When a call solves `T := X`, every bound on `T` is checked against `X` there, and a failure names the bound and where it was declared. No instance of a function whose bounds do not hold is ever made. A method of a generic `impl` or `extend` block is called under its block's bounds too: the block's parameters are solved from the receiver or the target, and its inline bounds and an `impl` block's `where` clause are checked at the call.
+   Under `C: index[usize]`, `xs[i]` has the type `C.output`. The value read must be `copy` (`where C.output: copy`), since the collection keeps its element; otherwise borrow it with `&xs[i]` under `C: index_ref[usize]`. `xs[i] = v` needs `C: index_set[usize]`. A `for` over a `C: into_iterator[E]` also needs the bound `C.iter: iterator[E]`, because the trait does not say that its `iter` is an iterator:
+
+   ```cinder
+   def total[C](xs: C) -> int64 where C: into_iterator[int64], C.iter: iterator[int64]:
+       var t: int64 = 0
+       for v in xs:
+           t += v
+       return t
+   ```
+3. **Call sites.** When a call solves `T := X`, every bound on `T` is checked against `X` there, and a failure names the bound and where it was declared. No instance of a function whose bounds do not hold is ever made. A method of a generic `impl` or `extend` block is called under its block's bounds too: the block's parameters are solved from the receiver or the target, and its inline bounds and an `impl` block's `where` clause are checked at the call. The bounds of a `type` declaration's parameters (`type held[S: source]`) are checked where the type is written with its arguments, and where a struct literal or a variant gives them.
 4. **Category bounds** are builtin concepts — `integer`, `signed_integer`, `unsigned_integer`, `float`, `numeric`, and `numeric_convertible` (the `numeric` types and `bool`) (`std.traits`, prelude-visible) — satisfied by exactly the builtin scalar types their names say. They are what a literal or a numeric cast on `T` needs, and each implies the operator traits its members implement. A numeric conversion (`int64(x)`) needs only `numeric_convertible`.
 5. **`static if` narrows.** A condition that mentions a type parameter is checked for the facts it establishes, and its taken branch is checked under them:
    - `T.name() == "int8"`, `is_same[T, int8]()` (directly or through a `let` alias of `T.name()`) — equality; each disjunct of an `or` narrows its own branch;
@@ -132,6 +141,7 @@ Implemented in `src/semantic/check.cpp`:
 
 - Solving: `solve_call` is the one entry point for a generic call. Sources are added in the order above — arguments (`solve_from_argument_types`), bounds (`solve_from_bounds`), the expected type (`solve_from_expected_type`) — and all feed the one unifier (`match_params`, over `infer::match_pattern`). A solution is keyed by the parameter's identity (`param_subst`), never its spelling.
 - Bounded generics: facts (`record_declared_facts`), bound-checked methods and operators (`check_bound_method_call`, `check_bound_arithmetic`), category bounds (`check_literal_as_param`, `check_cast_with_param`), `static if` narrowing (`narrowing_of`; `implements_subject_of` for `implements[T, C]()`, which gives the taken branch `T: C` for a trait, the category's types for a category concept, and `T: copy` for `copy` (`scoped_copy_params_`, recorded per arm in `static_if_arms` for the ownership check), and narrows nothing for another concept), call-site bound checks (`check_call_bounds`), instances by substitution (`substitute_instance`).
+- Changing an element in place through a bound (`&mut xs[i]` or `xs[i] += v` under `index_mut`) is not built, and the checker reports it as not supported yet (todo 236).
 - Explicit type arguments on method calls: `method_explicit_generic_args` — brackets on a method call are honored, not discarded.
 - Static dispatch through a type parameter: `type_param_slots_` holds the active per-instantiation binding used to resolve a qualified path whose base names a type parameter.
 

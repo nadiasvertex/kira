@@ -219,6 +219,54 @@ auto type_table::type_param(std::string_view name, size_t arity,
                  .is_value_param = decl != nullptr && decl->is_value_param});
 }
 
+namespace {
+
+auto projection_key(type_id subject, const ast::trait_decl &trait,
+                    const std::vector<type_id> &args, std::string_view assoc)
+    -> std::string {
+  auto key = std::format("pr:{}/{}/{}", static_cast<const void *>(&trait),
+                         assoc, subject);
+  for (const auto arg : args) {
+    key += std::format(",{}", arg);
+  }
+  return key;
+}
+
+} // namespace
+
+auto type_table::find_projection(type_id subject, const ast::trait_decl &trait,
+                                 const std::vector<type_id> &args,
+                                 std::string_view assoc) const
+    -> std::optional<type_id> {
+  const auto found =
+      interned_.find(projection_key(subject, trait, args, assoc));
+  return found != interned_.end() ? std::optional(found->second) : std::nullopt;
+}
+
+auto type_table::projection(type_id subject, const ast::trait_decl &trait,
+                            std::vector<type_id> args, std::string_view assoc)
+    -> type_id {
+  auto key = projection_key(subject, trait, args, assoc);
+  auto name = std::format("{}.{}", entry(subject).name, assoc);
+  return intern(std::move(key), type_entry{.kind = type_kind::type_param_kind,
+                                           .name = std::move(name),
+                                           .args = std::move(args),
+                                           .result = subject,
+                                           .trait = &trait,
+                                           .assoc = std::string(assoc)});
+}
+
+auto type_table::project(type_id subject, const ast::trait_decl &trait,
+                         std::vector<type_id> args, std::string_view assoc)
+    -> type_id {
+  if (projector_) {
+    return projector_(subject, trait, std::move(args), assoc);
+  }
+  return entry(subject).kind == type_kind::type_param_kind
+             ? projection(subject, trait, std::move(args), assoc)
+             : k_unknown_type;
+}
+
 /// Interns on the declaration's address (user constructors) or the builtin
 /// name (prelude constructors), so every unapplied reference to one
 /// constructor is one id — and distinct from every *applied* instantiation

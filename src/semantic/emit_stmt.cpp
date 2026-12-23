@@ -768,13 +768,13 @@ auto body_builder::function_of(const ast::func_decl &decl, std::string name,
     }
   }
   made->generic_params = generic_params_;
-  for (const auto param : generic_params_) {
-    if (const auto found = src_.type_domains.find(param);
-        found != src_.type_domains.end()) {
+  for (const auto &[param, members] : src_.type_domains) {
+    if (is_open_param(param)) {
       made->domains.push_back(
-          generic_domain{.param = param, .members = found->second});
+          generic_domain{.param = param, .members = members});
     }
   }
+  std::ranges::sort(made->domains, {}, &generic_domain::param);
   // A module-level `static def` (or an instance of one); `is_static` alone
   // also marks a static method, which runs like any other function.
   made->compile_time =

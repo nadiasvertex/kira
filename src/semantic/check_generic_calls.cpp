@@ -192,6 +192,7 @@ auto checker::find_or_check_generic_instance(
     return nullptr;
   }
 
+  copy_projection_sites(*pairs);
   const auto *instance = cloned->get();
   (*cloned)->name = function_name(
       *instance, owner != nullptr ? std::string_view(owner->module_name) : "",

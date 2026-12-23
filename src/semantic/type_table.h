@@ -138,6 +138,14 @@ struct type_entry {
   /// that mentions it is a `symbolic_value_kind` over its variable — so this
   /// is what lets a bare one met in type position be turned into that slot.
   bool is_value_param = false;
+  /// For a `type_param_kind` that is a *projection*, the associated type
+  /// `assoc` of `result`'s impl of `trait[args]` (`T.item`): the trait that
+  /// declares it. Null for a declared parameter. `result` is itself a type
+  /// parameter. A projection is one more unknown type of the template it is
+  /// written in, so every rule for a type parameter holds for it; it is not
+  /// among the template's own parameters, since `result` answers it.
+  const ast::trait_decl *trait = nullptr;
+  std::string assoc{};
   std::vector<bound_trait_ref> existential_bound{}; ///< `existential_kind` only.
   /// The value of a `const_value_kind` / `symbolic_value_kind` slot, always
   /// in canonical form — constant for the former, open for the latter. One
@@ -214,6 +222,29 @@ public:
   [[nodiscard]] auto type_param(std::string_view name, size_t arity = 0,
                                 const ast::type_param *decl = nullptr)
       -> type_id;
+  /// Interns the associated type `assoc` of the type parameter `subject`'s
+  /// impl of `trait[args]`. See `type_entry::trait`.
+  [[nodiscard]] auto projection(type_id subject, const ast::trait_decl &trait,
+                                std::vector<type_id> args,
+                                std::string_view assoc) -> type_id;
+  /// The id `projection` made for these, if it was asked for them.
+  [[nodiscard]] auto find_projection(type_id subject,
+                                     const ast::trait_decl &trait,
+                                     const std::vector<type_id> &args,
+                                     std::string_view assoc) const
+      -> std::optional<type_id>;
+  /// What the associated type `assoc` of `subject`'s impl of `trait[args]`
+  /// is, for any `subject`. The checker answers it from the impls while it
+  /// lives (`set_projector`), and every substitution asks here.
+  [[nodiscard]] auto project(type_id subject, const ast::trait_decl &trait,
+                             std::vector<type_id> args, std::string_view assoc)
+      -> type_id;
+  using projector =
+      std::function<type_id(type_id subject, const ast::trait_decl &trait,
+                            std::vector<type_id> args, std::string_view assoc)>;
+  auto set_projector(projector answer) -> void {
+    projector_ = std::move(answer);
+  }
   /// Interns an *unapplied* nominal type constructor of the given arity —
   /// `option` as a value of kind `[_]`, passable where a higher-kinded
   /// parameter is expected. `decl` is the user declaration behind it, or
@@ -492,6 +523,7 @@ private:
   // `entry()`/`intern()` rely on — a direct, representation-only fix for
   // the whole class of bug at once, rather than auditing every call site
   // that takes a `const type_entry &`.
+  projector projector_;
   std::deque<type_entry> entries_;
   std::unordered_map<std::string, type_id> interned_;
 };

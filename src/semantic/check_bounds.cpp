@@ -285,10 +285,20 @@ auto checker::record_declared_facts(
       add_terms(*id, *param.bound_or_type);
     }
   }
-  if (where_constraints != nullptr) {
+  // `T.item: add` is about a type the bounds on `T` say, wherever in the
+  // clause they are written, so the subjects that are parameters go first.
+  for (const auto of_projections : {false, true}) {
+    if (where_constraints == nullptr) {
+      break;
+    }
     for (const auto &constraint : *where_constraints) {
       if (constraint.subject == nullptr ||
           constraint.bound_or_type == nullptr) {
+        continue;
+      }
+      const auto *named =
+          ast::as<const ast::named_type>(constraint.subject.get());
+      if ((named != nullptr && named->path.size() > 1) != of_projections) {
         continue;
       }
       const auto subject = resolve_type(*constraint.subject, ctx);
@@ -436,17 +446,34 @@ auto checker::build_bound_table() -> core::bound_table {
   for (const auto &[module_name, members] : index_.modules) {
     // A trait's `requires` clause, over its own parameters.
     for (const auto &[name, trait] : members.traits) {
-      if (trait.decl == nullptr || !trait.decl->requires_bound.has_value()) {
+      if (trait.decl == nullptr) {
         continue;
       }
       auto scope = type_scope{};
-      auto entry = core::trait_entry{
-          .params = params_of(trait.decl->type_params, scope), .required = {}};
+      auto entry =
+          core::trait_entry{.params = params_of(trait.decl->type_params, scope),
+                            .required = {},
+                            .assoc_defaults = {},
+                            .self = session_.types_.type_param("self")};
       const auto ctx = resolve_ctx{.module = &members,
                                    .param_bindings = &scope,
                                    .use_type_param_stack = false,
                                    .quiet = true};
       in_scope_of(&members, trait.file_id, [&] -> void {
+        for (const auto &item : trait.decl->items) {
+          if (const auto *assoc =
+                  ast::as<const ast::associated_type_decl_node>(item.get());
+              assoc != nullptr && assoc->value.default_type != nullptr) {
+            entry.assoc_defaults.emplace(
+                assoc->value.name,
+                bound_assoc_type(
+                    type_fact{.trait = trait.decl, .args = entry.params},
+                    entry.self, assoc->value.name));
+          }
+        }
+        if (!trait.decl->requires_bound.has_value()) {
+          return;
+        }
         for (const auto &term : trait.decl->requires_bound->terms) {
           if (term.type == nullptr ||
               term.type->kind != ast::node_kind::named_type) {
@@ -516,7 +543,8 @@ auto checker::build_bound_table() -> core::bound_table {
           core::impl_entry{.params = params_of(impl.decl->type_params, scope),
                            .target = target,
                            .trait_args = {},
-                           .bounds = {}};
+                           .bounds = {},
+                           .assoc = {}};
       const auto ctx = resolve_ctx{.module = &members,
                                    .param_bindings = &scope,
                                    .use_type_param_stack = false,
@@ -555,6 +583,16 @@ auto checker::build_bound_table() -> core::bound_table {
                 *constraint.bound_or_type);
           }
         }
+        const auto saved_self = std::exchange(function_.self_type_, target);
+        for (const auto &item : impl.decl->items) {
+          if (const auto *def =
+                  ast::as<const ast::associated_type_def_node>(item.get());
+              def != nullptr && def->value.type != nullptr) {
+            entry.assoc.emplace(def->value.name,
+                                resolve_type(*def->value.type, ctx));
+          }
+        }
+        function_.self_type_ = saved_self;
       });
       table.impls[trait].push_back(std::move(entry));
     }
@@ -574,6 +612,7 @@ auto checker::build_bound_table() -> core::bound_table {
                              .target = k_unknown_type,
                              .trait_args = {},
                              .bounds = {},
+                             .assoc = {},
                              .any_instance_of = type.decl});
       }
     }
@@ -587,6 +626,7 @@ auto checker::build_bound_table() -> core::bound_table {
                            .target = session_.types_.builtin("str"),
                            .trait_args = {},
                            .bounds = {},
+                           .assoc = {},
                            .any_instance_of = nullptr});
     }
   }
@@ -998,6 +1038,9 @@ auto checker::domain_of(type_id param) -> std::optional<type_domain> {
 auto checker::is_rigid_param(type_id id) -> bool {
   if (session_.types_.entry(id).kind != type_kind::type_param_kind) {
     return false;
+  }
+  if (session_.types_.entry(id).trait != nullptr) {
+    return is_rigid_param(session_.types_.entry(id).result);
   }
   return std::ranges::any_of(function_.type_params_,
                              [&](const auto &scope) -> bool {
@@ -1906,10 +1949,156 @@ auto checker::satisfies_trait(type_id subject, const ast::trait_decl &trait,
   return !impl_args.has_value() || args_agree(*impl_args);
 }
 
+/// The associated types the impl of `trait[args]` for `subject` sets, in
+/// `subject`'s own terms; none when there is no such impl. Read off the impl
+/// declarations rather than what checking an impl records, so the answer
+/// does not depend on whether that impl was checked yet. Empty `args` take
+/// the first impl of the trait.
+auto checker::impl_assoc_types(type_id subject, const ast::trait_decl &trait,
+                               const std::vector<type_id> &args)
+    -> std::optional<std::vector<std::pair<std::string, type_id>>> {
+  for (const auto &[module_name, members] : index_.modules) {
+    for (const auto &impl : members.impls) {
+      if (impl.decl->has_error || impl.decl->trait_type == nullptr ||
+          impl.decl->trait_type->kind != ast::node_kind::named_type ||
+          trait_name_of_impl(*impl.decl) != trait.name ||
+          resolve_trait_decl_from(trait.name, &members, impl.file_id) !=
+              &trait) {
+        continue;
+      }
+      const auto target = strip_refs(resolve_impl_target(impl));
+      if (session_.types_.is_unknown(target)) {
+        continue;
+      }
+      auto solved = param_subst{};
+      match_params(target, subject, solved);
+      if (substitute_solved(target, solved) != subject) {
+        continue;
+      }
+      auto param_bindings = type_scope{};
+      for (const auto &param : impl.decl->type_params) {
+        if (!param.name.empty()) {
+          param_bindings.emplace(
+              param.name, session_.types_.type_param(
+                              param.name, param.higher_kinded_arity, &param));
+        }
+      }
+      const auto ctx = resolve_ctx{.module = &members,
+                                   .param_bindings = &param_bindings,
+                                   .use_type_param_stack = false,
+                                   .quiet = true};
+      const auto scope = declaring_scope(*this, &members, impl.file_id);
+      const auto saved_self = std::exchange(function_.self_type_, subject);
+      auto found =
+          std::optional(std::vector<std::pair<std::string, type_id>>{});
+      const auto &named =
+          ast::cast<const ast::named_type>(*impl.decl->trait_type);
+      // A trait implemented at several arguments (`index[usize]` and
+      // `index[range[usize]]`) is read from the impl the bound names.
+      const auto applies = [&] -> bool {
+        if (args.empty()) {
+          return true;
+        }
+        if (named.type_args.size() != args.size()) {
+          return false;
+        }
+        for (std::size_t i = 0; i < args.size(); ++i) {
+          const auto *arg =
+              ast::as<const ast::type_expr>(named.type_args[i].value.get());
+          if (arg == nullptr) {
+            return false;
+          }
+          const auto written = resolve_type(*arg, ctx);
+          // A parameter only the trait names (`impl[T] conv[T] for w`) is
+          // answered by the arguments asked for.
+          match_params(written, args[i], solved);
+          if (substitute_solved(written, solved) != args[i]) {
+            return false;
+          }
+        }
+        return true;
+      }();
+      if (applies) {
+        for (const auto &item : impl.decl->items) {
+          if (item == nullptr || item->has_error ||
+              item->kind != ast::node_kind::associated_type_def_node) {
+            continue;
+          }
+          const auto &def =
+              ast::cast<const ast::associated_type_def_node>(*item).value;
+          if (def.type != nullptr) {
+            found->emplace_back(
+                def.name,
+                substitute_solved(resolve_type(*def.type, ctx), solved));
+          }
+        }
+      }
+      function_.self_type_ = saved_self;
+      if (applies) {
+        return found;
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+/// What `subject`'s associated type `assoc` of `trait[args]` is
+/// (`type_table::project`): the bound's default or a projection for a type
+/// parameter, what the impl sets for any other type, and a new leaf for a
+/// type that is not known yet, solved once it is.
+auto checker::project(type_id subject, const ast::trait_decl &trait,
+                      const std::vector<type_id> &args, std::string_view assoc)
+    -> type_id {
+  const auto stripped = strip_refs(settle(subject));
+  const auto kind = session_.types_.entry(stripped).kind;
+  const auto by_default = [&] -> type_id {
+    return bound_assoc_type(type_fact{.trait = &trait, .args = args}, stripped,
+                            assoc);
+  };
+  if (kind == type_kind::type_var_kind) {
+    auto key = std::format("{}/{}/{}", stripped,
+                           static_cast<const void *>(&trait), assoc);
+    for (const auto arg : args) {
+      key += std::format(",{}", arg);
+    }
+    if (const auto found = open_projections_.find(key);
+        found != open_projections_.end()) {
+      return found->second;
+    }
+    const auto leaf = leaf_ctxt_.fresh_type(
+        std::format("the `{}` of `{}`", assoc, trait.name),
+        source_location{.file_id = file_.file_id_,
+                        .span = source_span::dummy()});
+    open_projections_.emplace(std::move(key), leaf);
+    defer_method_call(assoc, stripped, std::vector<type_id>{leaf},
+                      [this, &trait, args, assoc = std::string(assoc),
+                       leaf](type_id settled) -> void {
+                        solve_leaves(project(settled, trait, args, assoc),
+                                     leaf);
+                      });
+    return leaf;
+  }
+  if (session_.types_.is_unknown(stripped) || stripped == k_error_type) {
+    return stripped;
+  }
+  if (kind == type_kind::type_param_kind) {
+    const auto fixed = by_default();
+    return fixed != k_unknown_type
+               ? fixed
+               : session_.types_.projection(stripped, trait, args, assoc);
+  }
+  if (const auto set = impl_assoc_types(stripped, trait, args)) {
+    for (const auto &[name, type] : *set) {
+      if (name == assoc) {
+        return type;
+      }
+    }
+  }
+  return by_default();
+}
+
 /// The first associated type of `trait` with a default that the impl for
-/// `subject` binds to another type. Read off the impl declarations rather
-/// than what checking an impl records, so the answer does not depend on
-/// whether that impl was checked yet.
+/// `subject` binds to another type.
 auto checker::bound_assoc_override(type_id subject,
                                    const ast::trait_decl &trait,
                                    const std::vector<type_id> &args)
@@ -1931,87 +2120,16 @@ auto checker::bound_assoc_override(type_id subject,
   if (!has_default) {
     return std::nullopt;
   }
-  for (const auto &[module_name, members] : index_.modules) {
-    for (const auto &impl : members.impls) {
-      if (impl.decl->has_error || impl.decl->trait_type == nullptr ||
-          impl.decl->trait_type->kind != ast::node_kind::named_type ||
-          trait_name_of_impl(*impl.decl) != trait.name) {
-        continue;
-      }
-      const auto target = strip_refs(resolve_impl_target(impl));
-      if (session_.types_.is_unknown(target)) {
-        continue;
-      }
-      auto solved = param_subst{};
-      match_params(target, stripped, solved);
-      if (substitute_solved(target, solved) != stripped) {
-        continue;
-      }
-      auto param_bindings = type_scope{};
-      for (const auto &param : impl.decl->type_params) {
-        if (!param.name.empty()) {
-          param_bindings.emplace(
-              param.name, session_.types_.type_param(
-                              param.name, param.higher_kinded_arity, &param));
-        }
-      }
-      const auto ctx = resolve_ctx{.module = &members,
-                                   .param_bindings = &param_bindings,
-                                   .use_type_param_stack = false,
-                                   .quiet = true};
-      const auto saved_self = std::exchange(function_.self_type_, stripped);
-      auto found = std::optional<assoc_override>{};
-      auto applies = true;
-      in_scope_of(&members, impl.file_id, [&] -> void {
-        const auto &named =
-            ast::cast<const ast::named_type>(*impl.decl->trait_type);
-        // A trait implemented at several arguments (`index[usize]` and
-        // `index[range[usize]]`) is read from the impl the bound names.
-        if (!args.empty()) {
-          if (named.type_args.size() != args.size()) {
-            applies = false;
-            return;
-          }
-          for (std::size_t i = 0; i < args.size(); ++i) {
-            const auto *arg =
-                ast::as<const ast::type_expr>(named.type_args[i].value.get());
-            if (arg == nullptr ||
-                substitute_solved(resolve_type(*arg, ctx), solved) !=
-                    args[i]) {
-              applies = false;
-              return;
-            }
-          }
-        }
-        for (const auto &item : impl.decl->items) {
-          if (found.has_value() || item == nullptr || item->has_error ||
-              item->kind != ast::node_kind::associated_type_def_node) {
-            continue;
-          }
-          const auto &def =
-              ast::cast<const ast::associated_type_def_node>(*item).value;
-          if (def.type == nullptr) {
-            continue;
-          }
-          const auto actual =
-              substitute_solved(resolve_type(*def.type, ctx), solved);
-          const auto fixed = bound_assoc_type(
-              type_fact{.trait = &trait, .args = args}, stripped, def.name);
-          if (session_.types_.is_unknown(fixed) ||
-              mentions_abstract_type(actual) ||
-              mentions_abstract_type(fixed)) {
-            continue;
-          }
-          if (actual != fixed) {
-            found = assoc_override{
-                .name = def.name, .actual = actual, .fixed = fixed};
-          }
-        }
-      });
-      function_.self_type_ = saved_self;
-      if (applies) {
-        return found;
-      }
+  const auto set = impl_assoc_types(stripped, trait, args);
+  if (!set.has_value()) {
+    return std::nullopt;
+  }
+  for (const auto &[name, actual] : *set) {
+    const auto fixed = bound_assoc_type(
+        type_fact{.trait = &trait, .args = args}, stripped, name);
+    if (!session_.types_.is_unknown(fixed) && !mentions_abstract_type(actual) &&
+        !mentions_abstract_type(fixed) && actual != fixed) {
+      return assoc_override{.name = name, .actual = actual, .fixed = fixed};
     }
   }
   return std::nullopt;
@@ -2201,14 +2319,14 @@ auto checker::bound_holds(type_id subject, const ast::type_expr &bound,
 ///
 namespace {
 
-/// How a `where` clause's subject is named in a diagnostic: its last
-/// segment when it is a plain name (`T`), and nothing otherwise.
+/// How a `where` clause's subject is named in a diagnostic: as written when
+/// it is a name (`T`, `T.item`), and nothing otherwise.
 auto where_subject_spelling(const ast::type_expr &subject) -> std::string {
   if (subject.kind != ast::node_kind::named_type) {
     return {};
   }
   const auto &named = ast::cast<const ast::named_type>(subject);
-  return named.path.empty() ? std::string{} : named.path.back();
+  return join_strings(named.path, ".");
 }
 
 } // namespace

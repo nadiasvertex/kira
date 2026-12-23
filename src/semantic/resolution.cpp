@@ -323,7 +323,32 @@ struct semantic_walk_context {
   /// paths` for the length of the walk. Borrowed rather than copied because
   /// an inline submodule inherits its file's imports unchanged.
   const module_alias_map *aliases = nullptr;
+  /// The names of the type parameters of every enclosing declaration.
+  std::vector<std::string> type_params{};
 };
+
+/// The names of the type parameters `node` declares.
+auto declared_type_params(const ast::node &node) -> std::vector<std::string> {
+  auto names = std::vector<std::string>{};
+  const auto add = [&](const auto *decl) -> void {
+    if (decl != nullptr) {
+      for (const auto &param : decl->type_params) {
+        names.push_back(param.name);
+      }
+    }
+  };
+  add(ast::as<ast::func_decl>(&node));
+  add(ast::as<ast::type_decl>(&node));
+  add(ast::as<ast::trait_decl>(&node));
+  add(ast::as<ast::impl_decl>(&node));
+  add(ast::as<ast::extend_decl>(&node));
+  if (const auto *decl = ast::as<ast::concept_decl>(&node)) {
+    for (const auto &param : decl->params) {
+      names.push_back(param.name);
+    }
+  }
+  return names;
+}
 
 /// Only multi-segment or `super`-rooted named-type paths are qualified
 /// references worth resolving here; a single unqualified segment is an
@@ -712,6 +737,11 @@ auto validate_named_type_path(const ast::named_type &named,
   if (!should_validate_named_type_path(named) || named.path.empty()) {
     return;
   }
+  // `T.item` is an associated type of the type parameter `T`; the checker
+  // knows the bounds that say which.
+  if (std::ranges::contains(context.type_params, named.path.front())) {
+    return;
+  }
 
   const auto path_text = join_strings(named.path, ".");
   const auto location = source_location{
@@ -829,15 +859,27 @@ auto validate_ast_node(const ast::node &node,
         // An inline submodule sits in the same file, and sees the same `use`
         // declarations its enclosing file wrote.
         .aliases = context.aliases,
+        .type_params = context.type_params,
     };
     validate_node_list(decl->items, child_context, semantic_index,
                        session_index, diag, file_has_errors);
     return;
   }
 
-  default:
-    ast::for_each_child(node, recurse);
+  default: {
+    auto names = declared_type_params(node);
+    if (names.empty()) {
+      ast::for_each_child(node, recurse);
+      return;
+    }
+    auto inner = context;
+    inner.type_params.append_range(std::move(names));
+    ast::for_each_child(node, [&](const ast::node &child) -> void {
+      validate_ast_node(child, inner, semantic_index, session_index, diag,
+                        file_has_errors);
+    });
     return;
+  }
   }
 }
 

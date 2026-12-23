@@ -66,6 +66,11 @@ auto describe(unbuilt feature) -> unbuilt_feature {
     return {.what = "a default value that depends on a parameter in the "
                     "function's brackets",
             .help = "Make this parameter required."};
+  case unbuilt::index_mut_through_bound:
+    return {.what = "changing an element in place through a bound",
+            .help = "Read the element, change it, and write it back with "
+                    "`xs[i] = v` under an `index_set` bound, or take the "
+                    "collection by its own type."};
   case unbuilt::infallible_result_task:
     return {.what = "a task that returns a `result` whose error is "
                     "`never`",

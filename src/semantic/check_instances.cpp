@@ -141,6 +141,7 @@ auto checker::instance_subst_for(const pending_instance &item)
 /// template deferred to it.
 auto checker::substitute_instance(pending_instance &item) -> void {
   clone_generic_lambdas_for(item);
+  copy_projection_sites(*item.clone_pairs);
   auto subst = instance_subst_for(item);
   copy_all_template_records(subst);
   // The instance's own parameters, as the compile-time values a `static
@@ -1674,6 +1675,22 @@ auto checker::open_constructor_params(type_id ctor, type_id expected,
       make_user_type(*entry.decl, entry.module_name, std::move(args));
   if (session_.types_.entry(wanted).decl == entry.decl) {
     solve_leaves(wanted, result);
+  }
+  // What the values say each parameter is has to meet its bound.
+  for (size_t i = 0; i < params.size(); ++i) {
+    const auto subject = session_.types_.entry(result).args[i];
+    if (params[i].bound_or_type == nullptr || params[i].is_value_param ||
+        session_.types_.entry(subject).kind != type_kind::type_var_kind) {
+      continue;
+    }
+    check_when_known(
+        "a bound of a type", subject, known_enough::whole, {}, std::nullopt,
+        [this, decl = entry.decl, owner = entry.module_name, result,
+         span]() -> void {
+          const auto args = session_.types_.entry(settle(result)).args; // copy
+          (void)check_type_bounds(*decl, owner, args,
+                                  [&](size_t /*param*/) { return span; });
+        });
   }
   return result;
 }

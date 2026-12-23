@@ -192,8 +192,9 @@ public:
                 graph_context &context)
       : facts_(facts), out_(out), outer_(outer), context_(context) {}
 
-  /// The summary the `fn` type `signature` allows, if it is one.
-  [[nodiscard]] auto fn_summary(type_id signature) const
+  /// The summary a trait method's declared `signature` allows, if it is a
+  /// `fn` type.
+  [[nodiscard]] auto trait_method_summary(type_id signature) const
       -> std::optional<function_summary> {
     const auto shapes = fn_shapes(signature);
     if (!shapes.has_value()) {
@@ -201,7 +202,7 @@ public:
     }
     return signature_summary(shapes->first, shapes->second,
                              /*coroutine=*/false, /*rigid=*/false,
-                             /*rigid_places=*/true);
+                             /*rigid_places=*/true, /*trait_method=*/true);
   }
 
   /// The summary `fn`'s signature allows (`signature_summary`), held
@@ -603,6 +604,33 @@ private:
     return !known(type) && !is_type_variable(type);
   }
 
+  /// The type parameter an associated type is of (`T` for `T.item`), and
+  /// any other type itself. What `T`'s impl hands out as an `item` may be
+  /// what a `T` holds, and the other way round.
+  [[nodiscard]] auto subject_of(type_id type) const -> type_id {
+    while (facts_.types().entry(type).trait != nullptr) {
+      type = facts_.types().entry(type).result;
+    }
+    return type;
+  }
+
+  /// Whether `type` mentions an associated type of a type parameter.
+  [[nodiscard]] auto mentions_projection(type_id type) const -> bool {
+    auto pending = std::vector<type_id>{type};
+    while (!pending.empty()) {
+      const auto &e = facts_.types().entry(pending.back());
+      pending.pop_back();
+      if (e.trait != nullptr) {
+        return true;
+      }
+      if (e.result != k_unknown_type) {
+        pending.push_back(e.result);
+      }
+      pending.insert(pending.end(), e.args.begin(), e.args.end());
+    }
+    return false;
+  }
+
   /// The type parameters `type` is made of, or `nullopt` when it is
   /// opaque somewhere (`opaque`).
   [[nodiscard]] auto type_params_of(type_id type) const
@@ -618,7 +646,8 @@ private:
       const auto &e = facts_.types().entry(at);
       if (e.kind == type_kind::type_param_kind ||
           e.kind == type_kind::type_var_kind) {
-        out.insert(at);
+        out.insert(subject_of(at));
+        pending.insert(pending.end(), e.args.begin(), e.args.end());
         continue;
       }
       if (e.kind == type_kind::existential_kind) {
@@ -660,9 +689,10 @@ private:
       const auto &e = facts_.types().entry(at);
       if (e.kind == type_kind::type_param_kind ||
           e.kind == type_kind::type_var_kind) {
-        if (params->contains(at)) {
+        if (params->contains(subject_of(at))) {
           return true;
         }
+        pending.insert(pending.end(), e.args.begin(), e.args.end());
         continue;
       }
       if (e.kind == type_kind::fn_kind ||
@@ -2112,10 +2142,18 @@ private:
   /// its trait's parameters are fixed by the impl before the call, and an
   /// impl that returns a borrow of its receiver is rejected
   /// (`check_trait_fit`).
+  ///
+  /// A result typed by an associated type is the exception: an impl may set
+  /// `output = slice[T]` and return a view of its receiver, so such a result
+  /// may point at every reference argument. A store into an argument of such
+  /// a type may too, except in a trait's own method (`trait_method`), whose
+  /// impls may not make one.
   [[nodiscard]] auto signature_summary(const std::vector<param_shape> &params,
                                        type_id result, bool coroutine,
-                                       bool rigid, bool rigid_places) const
+                                       bool rigid, bool rigid_places,
+                                       bool trait_method = false) const
       -> function_summary {
+    const auto projected = mentions_projection(result);
     const auto holds = [&](type_id holder, type_id from) {
       return (!rigid && (mentions_params(holder) || mentions_params(from))) ||
              may_hold_from(holder, from);
@@ -2127,7 +2165,7 @@ private:
     };
     auto out = function_summary{};
     const auto result_bears = coroutine || bears(result);
-    const auto result_owns = coroutine || own_bears(result) ||
+    const auto result_owns = coroutine || projected || own_bears(result) ||
                              (!rigid_places && mentions_params(result));
     const auto param_bears = [&](const param_shape &p) {
       return p.by_reference || bears(p.type);
@@ -2137,8 +2175,9 @@ private:
       summarized.by_reference = p.by_reference;
       if (result_bears && param_bears(p)) {
         const auto contents = coroutine || holds(result, p.type);
-        const auto referent = p.by_reference && result_owns &&
-                              (coroutine || points(result, p.type));
+        const auto referent =
+            p.by_reference && result_owns &&
+            (coroutine || projected || points(result, p.type));
         summarized.result = static_cast<std::uint8_t>(
             (contents ? k_contents : 0) | (referent ? k_referent : 0));
       }
@@ -2154,7 +2193,9 @@ private:
           continue;
         }
         const auto referent =
-            params[j].by_reference && points(params[i].type, params[j].type);
+            params[j].by_reference &&
+            ((!trait_method && mentions_projection(params[i].type)) ||
+             points(params[i].type, params[j].type));
         const auto contents = holds(params[i].type, params[j].type);
         if (!referent && !contents) {
           continue;
@@ -2237,6 +2278,25 @@ private:
       shapes->first.insert(shapes->first.begin(),
                            environment_shape(c.target.value->type));
     }
+    if (c.target.kind == callee::form::trait_method) {
+      // The impl a call through a bound reaches is held to the trait's own
+      // signature (`check_trait_fit`). Read there and not at the call's
+      // types, a result says whether it is the receiver's type (`self`) or
+      // whatever the impl chose (`self.item`).
+      const auto &declared = facts_.trait_method_signatures();
+      if (const auto found = declared.find(c.target.decl);
+          found != declared.end()) {
+        if (auto out = trait_method_summary(found->second.signature);
+            out.has_value() && out->params.size() == arity) {
+          if (!bears(c.type)) {
+            for (auto &param : out->params) {
+              param.result = 0;
+            }
+          }
+          return *std::move(out);
+        }
+      }
+    }
     if (shapes.has_value() && shapes->first.size() == arity) {
       // A call through a bound reaches an impl the caller does not know.
       auto out = signature_summary(
@@ -2248,6 +2308,15 @@ private:
         // argument in what it captures (`ownership_check`).
         std::erase_if(out.stores,
                       [](const stored_borrow &s) { return s.into == 0; });
+        // Neither its result nor what it stores borrows a value it owns,
+        // only what it borrows itself: checked where the closure is written.
+        const auto held = static_cast<std::uint8_t>(~unsigned{k_referent});
+        out.params.front().result &= held;
+        for (auto &stored : out.stores) {
+          if (stored.from == 0) {
+            stored.parts &= held;
+          }
+        }
       }
       return out;
     }
@@ -3802,9 +3871,8 @@ auto check_trait_fit(const unit &u, const function_summary &summary,
   }
   auto scratch = std::vector<function_cfg>{};
   auto context = graph_context{};
-  const auto allowed =
-      graph_builder(facts, scratch, nullptr, context)
-          .fn_summary(signature->second.signature);
+  const auto allowed = graph_builder(facts, scratch, nullptr, context)
+                           .trait_method_summary(signature->second.signature);
   if (!allowed.has_value() ||
       allowed->params.size() != summary.params.size()) {
     return;

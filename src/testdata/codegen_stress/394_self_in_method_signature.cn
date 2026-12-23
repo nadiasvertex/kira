@@ -1,0 +1,31 @@
+# expect: 51
+module codegen_stress.self_in_method_signature
+
+# `self` and `self.item` in the signature of a method are the type of the block
+# that declares it, wherever the call is. Here every call is in `main`.
+trait source:
+    type item
+    def get(self) -> self.item
+    def put(self, v: self.item, o: self) -> (self.item, self): (v, o)
+
+type w[T] = { v: T }
+
+impl[T] source for w[T]:
+    type item = option[T]
+    def get(self) -> option[T]: @none
+
+extend[T] w[T]:
+    def swap(self, o: self) -> self: o
+
+trait plain:
+    def keep(self, o: self) -> self
+
+impl plain for w[int64]:
+    def keep(self, o: self) -> self: o
+
+def main() -> int64:
+    let n = w { v: int64(3) }
+    let g = n.put(@some(4), w { v: 7 })
+    let h = n.swap(w { v: 8 }).v
+    let k = n.keep(w { v: 9 }).v
+    return (g.0 or else 1) + g.1.v * h - k

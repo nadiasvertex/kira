@@ -31,6 +31,40 @@ trait greet:
         "Hello, {self.name()}!"
 ```
 
+## Associated Types
+
+A trait can declare a type that each `impl` chooses. Inside the trait and its impls it is written `self.item`:
+
+```cinder
+trait source:
+    type item
+    def get(self) -> self.item
+
+type nums = { n: int64 }
+
+impl source for nums:
+    type item = int64
+    def get(self) -> int64: self.n
+```
+
+In generic code, `T.item` is the associated type of the type parameter `T`. A bound on `T` must name a trait that declares it. `T.item` can be written wherever a type can, and it can have bounds of its own in a `where` clause:
+
+```cinder
+def first[T: source](x: &T) -> T.item: x.get()
+
+def doubled[T: source](x: &T) -> T.item where T.item: add + copy:
+    let v = x.get()
+    return v + v
+
+type held[S: source] = { v: S.item }
+```
+
+- Inside the generic, `T.item` is a type about which only its bounds are known. It is equal to no other type, `U.item` included. At each call it is the type that the impl for `T` sets.
+- `T.item.item` is the associated type of `T.item`, which then needs a bound that declares it (`where T.item: source`).
+- When no bound on `T` declares `item`, or two bounds do, `T.item` is an error.
+- A default (`type output = self`) is what a bound on the trait fixes the type to, so `T.output` under `T: add` is `T` ([Operator Overloading](20-operator-overloading.md)).
+- A `T.item` returned by a method called through a bound is taken to borrow from the arguments that are references, the receiver included, because an impl may choose a view, such as `type item = slice[int64]`. So it cannot outlive a receiver the function owns. Take the receiver as `&T`, or bound the type by a category (`where T.item: integer`), which no view meets.
+
 ## `requires` — Trait Dependencies
 
 A trait can require that implementing types also implement other traits:
@@ -100,6 +134,8 @@ trait clone:
 ## Implementation status
 
 `deref` and `clone` are implemented. Both are declared in `src/std/traits.cn`. The checker retries field access, dotted paths, and method calls through `deref` when the receiver's own type lacks the member, records the steps it took (in the checker's place record for the receiver), and lowering inserts the `deref()` calls. The `*` operator on a handle records the same single step for its operand. `deref_mut` is declared there too, and `mutex_guard` and `write_guard` implement it. A place written through a handle that implements it, and the receiver of a `mut self` method called through it, records a `deref_mut` step instead (in the same place record, per segment for a dotted path), and lowering calls `deref_mut()`. In a generic body each instance resolves its own `deref_mut` step. Writing through a handle without it (assignment, `&mut`), and a `mut self` method called through `deref`, is rejected with a dedicated diagnostic, and the ownership checker treats a member reached through `deref` as borrowed from the handle, so it cannot be moved out or outlive the handle. Only struct, sum, and opaque handle types are looked through, and a receiver whose type is still being inferred is never looked through. `shared[T]` implements `deref` (see [Shared Ownership and Drop](17-shared-ownership-and-drop.md)).
+
+Associated types of type parameters are implemented (`checker::resolve_projection`, `checker::project`). Test grid `projections_test` and corpus `390_associated_type_of_a_parameter` cover them.
 
 Trait declarations, `impl`, default methods, `requires` (checked as `trait_decl::requires_bound` in `src/semantic/check.cpp`, which both validates that an implementing type satisfies the required trait and lets bound code use the required trait's methods without a separate bound), and `deriving` (validated against unknown derive names, e.g. `test_reports_unknown_deriving` in `src/semantic/check_test.cpp`) are all implemented and exercised by the semantic test suite.
 

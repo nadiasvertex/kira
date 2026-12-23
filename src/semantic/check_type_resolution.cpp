@@ -647,6 +647,9 @@ auto checker::declaring_scope_of(const ast::type_decl *decl,
       file = it->second.file_id;
     }
   }
+  if (module != nullptr && !decl->type_params.empty()) {
+    note_type_projections(*decl, *module, file);
+  }
   return {*this, module, file};
 }
 
@@ -1559,6 +1562,7 @@ auto checker::has_unannotated_params(const ast::func_decl &decl) -> bool {
 auto checker::generic_param_bindings(
     const ast::func_decl &decl,
     const std::vector<ast::type_param> *enclosing_block_params) -> type_scope {
+  note_projections(decl, enclosing_block_params);
   auto bindings = type_scope{};
   const auto seed = [&](const ast::type_param &type_param) -> void {
     if (!type_param.name.empty()) {

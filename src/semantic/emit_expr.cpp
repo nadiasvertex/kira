@@ -230,7 +230,8 @@ auto body_builder::settle(type_id type, source_span span) -> result<type_id> {
     case type_kind::error_kind:
     case type_kind::type_var_kind:
     case type_kind::type_param_kind:
-      if (open_params_.contains(id)) {
+      if (is_open_param(id)) {
+        pending.insert(pending.end(), entry.args.begin(), entry.args.end());
         continue;
       }
       return unsettled(std::format("`{}` holds `{}`",
@@ -279,6 +280,14 @@ auto body_builder::settle(type_id type, source_span span) -> result<type_id> {
   return settled;
 }
 
+auto body_builder::is_open_param(type_id id) const -> bool {
+  // `T.item` is open where `T` is.
+  while (src_.types.entry(id).trait != nullptr) {
+    id = src_.types.entry(id).result;
+  }
+  return open_params_.contains(id);
+}
+
 auto body_builder::is_open(type_id type) const -> bool {
   if (open_params_.empty()) {
     return false;
@@ -321,7 +330,7 @@ auto body_builder::is_copy(type_id type) const -> bool {
 
 auto body_builder::scalar_domain(type_id type) const -> bool {
   const auto param = strip_refs(type);
-  if (!open_params_.contains(param)) {
+  if (!is_open_param(param)) {
     return false;
   }
   const std::vector<type_id> *members = nullptr;

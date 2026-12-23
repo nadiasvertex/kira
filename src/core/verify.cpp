@@ -373,6 +373,8 @@ private:
   /// The substitutions `bound_facts_` and the bound checks read through,
   /// kept for the whole function so a view never outlives its map.
   std::deque<view_env> bound_envs_;
+  /// The environments of the associated types `resolve` reads off an impl.
+  mutable std::deque<view_env> projection_envs_;
   /// The bound rules apply here: false in a template that is checked per
   /// instance (`function::checked_per_instance`), which states no bounds.
   bool bounds_apply_ = true;
@@ -523,9 +525,10 @@ private:
       note(1);
       return;
     case type_kind::type_param_kind:
-      if (!generic_params_.contains(id)) {
+      if (!is_own_param(id)) {
         note(2);
       }
+      all(e.args);
       return;
     case type_kind::symbolic_value_kind:
       for (const auto &term : e.value.terms) {
@@ -1021,8 +1024,17 @@ private:
     case type_kind::existential_kind:
       return false;
     case type_kind::type_param_kind: {
-      const auto image = map.find(pattern);
-      return image == map.end() ? pattern == actual : image->second == actual;
+      if (const auto image = map.find(pattern); image != map.end()) {
+        return image->second == actual;
+      }
+      if (p.trait == nullptr || pattern == actual) {
+        return pattern == actual;
+      }
+      auto &env = projection_envs_.emplace_back();
+      for (const auto &[param, answer] : map) {
+        env.images.emplace(param, view{answer, nullptr});
+      }
+      return same_view({pattern, &env}, {actual, nullptr});
     }
     case type_kind::symbolic_value_kind: {
       const auto value = substituted_value(p.value, map);
@@ -1129,16 +1141,86 @@ private:
   //  its parts. Types under a substitution are read as `view`s.
   // ------------------------------------------------------------------------
 
-  /// `v` with every mapped parameter at its head replaced by its image.
-  [[nodiscard]] static auto resolve(view v) -> view {
+  /// Whether `id` is a generic parameter of the function being checked, or
+  /// an associated type of one.
+  [[nodiscard]] auto is_own_param(type_id id) const -> bool {
+    for (int depth = 0; entry(id).trait != nullptr && depth < k_max_type_depth;
+         ++depth) {
+      id = entry(id).result;
+    }
+    return generic_params_.contains(id);
+  }
+
+  /// `v` with every mapped parameter at its head replaced by its image, and
+  /// an associated type of a parameter the substitution answers by what the
+  /// answer's impl sets.
+  [[nodiscard]] auto resolve(view v) const -> view {
     for (int depth = 0; v.env != nullptr && depth < k_max_type_depth; ++depth) {
-      const auto found = v.env->images.find(v.type);
-      if (found == v.env->images.end()) {
+      if (const auto found = v.env->images.find(v.type);
+          found != v.env->images.end()) {
+        v = found->second;
+        continue;
+      }
+      const auto set =
+          entry(v.type).trait != nullptr ? projected(v) : std::nullopt;
+      if (!set) {
         break;
       }
-      v = found->second;
+      v = *set;
     }
     return v;
+  }
+
+  /// What the associated type `v` is when its subject is not a parameter;
+  /// none when it still is one, or no impl answers.
+  [[nodiscard]] auto projected(view v) const -> std::optional<view> {
+    const auto &e = entry(v.type);
+    const auto subject = resolve({e.result, v.env});
+    if (entry(subject.type).kind == type_kind::type_param_kind) {
+      return std::nullopt;
+    }
+    const auto args = views_of(e.args, v.env);
+    if (const auto impls = facts_.bounds().impls.find(e.trait);
+        impls != facts_.bounds().impls.end()) {
+      for (const auto &impl : impls->second) {
+        auto env = view_env{};
+        if (impl.any_instance_of != nullptr ||
+            !bind(impl.target, subject, impl.params, env)) {
+          continue;
+        }
+        // A parameter only the trait names is answered by the arguments.
+        if (!impl.trait_args.empty()) {
+          bool fits = impl.trait_args.size() == args.size();
+          for (std::size_t k = 0; fits && k < args.size(); ++k) {
+            fits = bind(impl.trait_args[k], args[k], impl.params, env);
+          }
+          if (!fits) {
+            continue;
+          }
+        }
+        if (const auto set = impl.assoc.find(e.assoc);
+            set != impl.assoc.end()) {
+          return view{set->second,
+                      &projection_envs_.emplace_back(std::move(env))};
+        }
+        break;
+      }
+    }
+    const auto trait = facts_.bounds().traits.find(e.trait);
+    if (trait == facts_.bounds().traits.end()) {
+      return std::nullopt;
+    }
+    const auto by_default = trait->second.assoc_defaults.find(e.assoc);
+    if (by_default == trait->second.assoc_defaults.end()) {
+      return std::nullopt;
+    }
+    auto &env = projection_envs_.emplace_back();
+    env.images.emplace(trait->second.self, subject);
+    for (std::size_t k = 0; k < trait->second.params.size() && k < args.size();
+         ++k) {
+      env.images.emplace(trait->second.params[k], args[k]);
+    }
+    return view{by_default->second, &env};
   }
 
   /// Whether `id` mentions a parameter `env` maps.
@@ -1172,7 +1254,22 @@ private:
     if (v.env == nullptr || !mentions(v.type, *v.env)) {
       return v.type;
     }
-    return std::nullopt;
+    const auto &e = entry(v.type);
+    if (e.trait == nullptr) {
+      return std::nullopt;
+    }
+    // `U.item` in a callee's terms is `T.item` in the caller's.
+    const auto subject = closed({e.result, v.env});
+    auto args = std::vector<type_id>{};
+    for (const auto arg : e.args) {
+      const auto id = closed({arg, v.env});
+      if (!id) {
+        return std::nullopt;
+      }
+      args.push_back(*id);
+    }
+    return subject ? types_.find_projection(*subject, *e.trait, args, e.assoc)
+                   : std::nullopt;
   }
 
   /// `v` spelled for a message.
@@ -1203,9 +1300,13 @@ private:
         ea.kind == type_kind::param_app_kind || eb.kind == type_kind::param_app_kind) {
       return false; // a value or an application under a substitution: not compared
     }
-    if (ea.kind != eb.kind || ea.name != eb.name || ea.module_name != eb.module_name ||
-        ea.decl != eb.decl || ea.is_mut != eb.is_mut || ea.ctor_arity != eb.ctor_arity ||
-        ea.args.size() != eb.args.size() ||
+    // `T.item` and `U.item` are spelled apart and can be one type.
+    const bool projections =
+        ea.trait != nullptr && ea.trait == eb.trait && ea.assoc == eb.assoc;
+    if (ea.kind != eb.kind || (ea.name != eb.name && !projections) ||
+        ea.trait != eb.trait || ea.module_name != eb.module_name ||
+        ea.decl != eb.decl || ea.is_mut != eb.is_mut ||
+        ea.ctor_arity != eb.ctor_arity || ea.args.size() != eb.args.size() ||
         (ea.result == k_unknown_type) != (eb.result == k_unknown_type)) {
       return false;
     }
@@ -1440,7 +1541,7 @@ private:
       }
       subject = resolve(referent);
     }
-    if (const auto id = closed(subject); id && generic_params_.contains(*id)) {
+    if (const auto id = closed(subject); id && is_own_param(*id)) {
       const auto by_fact = std::ranges::any_of(bound_facts_, [&](const bound_fact &f) {
         return f.subject == *id && f.trait == trait && args_agree(args, f.args);
       });
@@ -2315,7 +2416,7 @@ private:
     const auto saved_domains = domains_;
     const auto saved_copy = copy_params_.size();
     for (const auto &domain : facts.domains) {
-      if (!generic_params_.contains(domain.param)) {
+      if (!is_own_param(domain.param)) {
         report("E6", arm.span,
                std::format("a `static_if` arm narrows `{}`, which this function does not list in "
                            "`generic_params`",
@@ -2327,7 +2428,7 @@ private:
     copy_params_.insert(copy_params_.end(), facts.copy_params.begin(), facts.copy_params.end());
     const auto saved_facts = bound_facts_.size();
     for (const auto &b : facts.bounds) {
-      if (!generic_params_.contains(b.subject)) {
+      if (!is_own_param(b.subject)) {
         report("E6", arm.span,
                std::format("a `static_if` arm bounds `{}`, which this function does not list in "
                            "`generic_params`",
@@ -3240,7 +3341,7 @@ private:
     generic_params_ = {f.generic_params.begin(), f.generic_params.end()};
     domains_.clear();
     for (const auto &domain : f.domains) {
-      if (!generic_params_.contains(domain.param)) {
+      if (!is_own_param(domain.param)) {
         report("T3", f.span,
                std::format("a domain is given for `{}`, which this function does not list in "
                            "`generic_params`",
@@ -3252,9 +3353,10 @@ private:
     copy_params_.clear();
     bound_facts_.clear();
     bound_envs_.clear();
+    projection_envs_.clear();
     bounds_apply_ = !f.checked_per_instance;
     for (const auto &b : f.bounds) {
-      if (!generic_params_.contains(b.subject)) {
+      if (!is_own_param(b.subject)) {
         report("T3", f.span,
                std::format("a bound is given for `{}`, which this function does not list in "
                            "`generic_params`",

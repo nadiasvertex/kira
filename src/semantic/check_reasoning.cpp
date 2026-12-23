@@ -329,8 +329,60 @@ auto checker::instantiate_user_type(const ast::type_decl &decl,
     mark_error();
     return k_error_type;
   }
+  if (!ctx.quiet && !check_type_bounds(decl, owner_module, args, [&](size_t i) {
+        return i < named.type_args.size() ? named.type_args[i].span
+                                          : named.span;
+      })) {
+    return k_error_type;
+  }
 
   return make_user_type(decl, owner_module, args);
+}
+
+/// Checks the bounds `decl` puts on its parameters against the arguments
+/// it is given, and reports the first that does not hold at `span_of` that
+/// argument. A field typed `S.item` has no type at an `S` without the bound.
+auto checker::check_type_bounds(
+    const ast::type_decl &decl, std::string_view owner_module,
+    const std::vector<type_id> &args,
+    const std::function<source_span(size_t)> &span_of) -> bool {
+  for (size_t i = 0; i < args.size() && i < decl.type_params.size(); ++i) {
+    const auto &param = decl.type_params[i];
+    const auto subject = settle(args[i]);
+    if (param.bound_or_type == nullptr || !is_settled_type(subject)) {
+      continue;
+    }
+    const auto missing = [&] -> std::vector<std::string> {
+      const auto scope = declaring_scope_of(&decl, owner_module);
+      if (param.is_value_param &&
+          !names_trait_or_concept(*param.bound_or_type)) {
+        return {};
+      }
+      auto bindings = bindings_for_decl(decl, args);
+      return bound_holds(subject, *param.bound_or_type,
+                         resolve_ctx{.module = file_.module_,
+                                     .param_bindings = &bindings,
+                                     .use_type_param_stack = false,
+                                     .quiet = true});
+    }();
+    if (missing.empty()) {
+      continue;
+    }
+    const auto shown = session_.types_.display(subject);
+    error_with_help(
+        span_of(i),
+        std::format("`{}` needs `{}: {}`, and `{}` does not satisfy it",
+                    decl.name, param.name, missing.front(), shown),
+        std::format("`{}` is `{}` here", param.name, shown),
+        is_rigid_param(subject)
+            ? std::format("Bound `{0}` where it is declared: `{0}: {1}`.",
+                          shown, missing.front())
+            : std::format("Use a type that implements `{}`, or implement it "
+                          "for `{}`.",
+                          missing.front(), shown));
+    return false;
+  }
+  return true;
 }
 
 /// The parameter substitution a declaration's own body is resolved under:
@@ -601,6 +653,290 @@ auto checker::apply_resolved_head(type_id head, const ast::named_type &named,
       head, resolve_type_args(named.type_args, argument_ctx(ctx)));
 }
 
+/// `T.item`, where `T` is a type parameter in scope: the associated type
+/// `item` of the trait `T` is bounded by. None when the first name is not a
+/// type parameter.
+auto checker::resolve_projection(const ast::named_type &named,
+                                 const resolve_ctx &ctx)
+    -> std::optional<type_id> {
+  const auto lookup = [&](std::string_view name) -> std::optional<type_id> {
+    if (ctx.param_bindings != nullptr) {
+      if (const auto it = ctx.param_bindings->find(std::string(name));
+          it != ctx.param_bindings->end()) {
+        return it->second;
+      }
+    }
+    return ctx.use_type_param_stack ? lookup_type_param(std::string(name))
+                                    : std::nullopt;
+  };
+  const auto head = lookup(named.path.front());
+  if (!head.has_value()) {
+    return std::nullopt;
+  }
+  if (session_.types_.is_unknown(*head) &&
+      session_.types_.entry(*head).kind != type_kind::type_var_kind) {
+    return k_unknown_type;
+  }
+  if (const auto site = projection_sites_.find(&named);
+      site != projection_sites_.end()) {
+    // Also an instance's signature, where `T` is answered and no bound is
+    // left to find the trait by.
+    auto answers = param_subst{};
+    const auto answer = [&](auto &self, type_id at) -> void {
+      const auto part = session_.types_.entry(at); // copy: recursion interns
+      if (part.kind == type_kind::type_param_kind && part.trait == nullptr) {
+        if (const auto known = lookup(part.name)) {
+          answers.insert_or_assign(at, *known);
+        }
+        return;
+      }
+      for (const auto arg : part.args) {
+        self(self, arg);
+      }
+      if (part.result != k_unknown_type) {
+        self(self, part.result);
+      }
+    };
+    const auto steps = site->second; // copy: projecting can record sites
+    auto at = *head;
+    for (const auto &step : steps) {
+      auto args = std::vector<type_id>{};
+      for (const auto arg : step.args) {
+        answer(answer, arg);
+        args.push_back(substitute_solved(arg, answers));
+      }
+      at = project(at, *step.trait, args, step.assoc);
+    }
+    return at;
+  }
+  auto steps = std::vector<projection_step>{};
+  auto at = *head;
+  auto shown = named.path.front();
+  for (const auto &assoc : named.path | std::views::drop(1)) {
+    if (session_.types_.entry(at).kind != type_kind::type_param_kind) {
+      return k_unknown_type;
+    }
+    const auto from = facts_declaring(at, assoc);
+    if (from.size() != 1) {
+      if (ctx.quiet) {
+        return k_unknown_type;
+      }
+      report_projection(named.span, shown, assoc, from);
+      return k_error_type;
+    }
+    at = project(at, *from.front().trait, from.front().args, assoc);
+    steps.push_back(projection_step{.trait = from.front().trait,
+                                    .args = from.front().args,
+                                    .assoc = assoc});
+    shown += "." + assoc;
+  }
+  projection_sites_.insert_or_assign(&named, std::move(steps));
+  return at;
+}
+
+/// The bounds on `param` whose trait declares the associated type `assoc`.
+auto checker::facts_declaring(type_id param, std::string_view assoc)
+    -> std::vector<type_fact> {
+  auto from = std::vector<type_fact>{};
+  for (auto &fact : facts_of(param)) {
+    const auto declares = std::ranges::any_of(
+        fact.trait->items, [&](const ast::ptr<ast::node> &item) -> bool {
+          return item != nullptr &&
+                 item->kind == ast::node_kind::associated_type_decl_node &&
+                 ast::cast<const ast::associated_type_decl_node>(*item)
+                         .value.name == assoc;
+        });
+    if (declares) {
+      from.push_back(std::move(fact));
+    }
+  }
+  return from;
+}
+
+/// Reports `subject.assoc`, which no bound on `subject` declares, or more
+/// than one (`from`).
+auto checker::report_projection(source_span span, std::string_view subject,
+                                std::string_view assoc,
+                                const std::vector<type_fact> &from) -> void {
+  if (from.empty()) {
+    error_with_help(
+        span,
+        std::format("no bound on `{}` has an associated type `{}`", subject,
+                    assoc),
+        "unknown associated type",
+        std::format("`{0}.{1}` is the type that a trait's `type {1}` stands "
+                    "for on `{0}`. Bound `{0}` by the trait that declares it.",
+                    subject, assoc));
+    return;
+  }
+  error_with_help(
+      span, std::format("`{}.{}` can mean two types", subject, assoc),
+      "more than one bound has this associated type",
+      std::format("`{}` and `{}` both declare `type {}`. Keep one of these "
+                  "bounds on `{}`, or rename one of the associated types.",
+                  display_fact(from[0]), display_fact(from[1]), assoc,
+                  subject));
+}
+
+auto checker::assoc_types_for(type_id subject, const ast::trait_decl &trait,
+                              const std::vector<type_id> &args) -> type_scope {
+  // The trait's own first, then what it requires: `index_ref`'s
+  // `self.output` is `index`'s.
+  auto facts = std::vector<type_fact>{};
+  add_fact_closure(trait, args, facts);
+  auto out = type_scope{};
+  for (const auto &fact : facts) {
+    for (const auto &item : fact.trait->items) {
+      if (item == nullptr ||
+          item->kind != ast::node_kind::associated_type_decl_node) {
+        continue;
+      }
+      const auto &name =
+          ast::cast<const ast::associated_type_decl_node>(*item).value.name;
+      if (!out.contains(name)) {
+        out.emplace(name, project(subject, *fact.trait, fact.args, name));
+      }
+    }
+  }
+  return out;
+}
+
+/// Resolves each `T.item` below `roots` whose `T` is one of `block` or
+/// `own`, with those parameters and their bounds in scope. Runs in the
+/// module and file the types are written in.
+auto checker::record_projection_sites(
+    const std::vector<const ast::node *> &roots,
+    const std::vector<ast::type_param> *block,
+    const std::vector<ast::where_constraint> *block_where,
+    const std::vector<ast::type_param> *own,
+    const std::vector<ast::where_constraint> *own_where) -> void {
+  const auto declares = [](const std::vector<ast::type_param> *params,
+                           const std::string &name) -> bool {
+    return params != nullptr &&
+           std::ranges::any_of(*params, [&](const ast::type_param &param) {
+             return param.name == name;
+           });
+  };
+  auto sites = std::vector<const ast::named_type *>{};
+  const auto visit = [&](auto &self, const ast::node &node) -> void {
+    if (const auto *named = ast::as<const ast::named_type>(&node);
+        named != nullptr && named->path.size() > 1 &&
+        (declares(block, named->path.front()) ||
+         declares(own, named->path.front()))) {
+      sites.push_back(named);
+    }
+    ast::for_each_child(node,
+                        [&](const auto &child) -> void { self(self, child); });
+  };
+  for (const auto *root : roots) {
+    if (root != nullptr) {
+      visit(visit, *root);
+    }
+  }
+  if (sites.empty()) {
+    return;
+  }
+  auto outer = std::exchange(function_, function_state{});
+  auto type_slots = std::exchange(session_.type_param_slots_, {});
+  auto const_slots = std::exchange(session_.const_param_slots_, {});
+  auto values = std::exchange(session_.const_param_values_, {});
+  if (block != nullptr) {
+    push_type_params(*block);
+    record_declared_facts(*block, block_where);
+  }
+  if (own != nullptr) {
+    push_type_params(*own);
+    record_declared_facts(*own, own_where);
+  }
+  auto ctx = current_resolve_ctx();
+  ctx.quiet = true;
+  for (const auto *site : sites) {
+    (void)resolve_projection(*site, ctx);
+  }
+  session_.type_param_slots_ = std::move(type_slots);
+  session_.const_param_slots_ = std::move(const_slots);
+  session_.const_param_values_ = std::move(values);
+  function_ = std::move(outer);
+}
+
+auto checker::note_projections(const ast::func_decl &decl,
+                               const std::vector<ast::type_param> *block_params)
+    -> void {
+  if (!projections_noted_.insert(&decl).second) {
+    return;
+  }
+  auto roots = std::vector<const ast::node *>{decl.return_type.get()};
+  for (const auto &param : decl.params) {
+    roots.push_back(param.type_annotation.get());
+  }
+  for (const auto &constraint : decl.where_constraints) {
+    roots.push_back(constraint.subject.get());
+    roots.push_back(constraint.bound_or_type.get());
+  }
+  const std::vector<ast::where_constraint> *block_where = nullptr;
+  if (block_params != nullptr) {
+    for (const auto &[name, members] : index_.modules) {
+      for (const auto &impl : members.impls) {
+        if (&impl.decl->type_params == block_params) {
+          block_where = &impl.decl->where_constraints;
+        }
+      }
+    }
+  }
+  in_declaring_context(decl, [&] -> bool {
+    record_projection_sites(roots, block_params, block_where, &decl.type_params,
+                            &decl.where_constraints);
+    return true;
+  });
+}
+
+auto checker::note_impl_projections(const impl_ref &impl) -> void {
+  if (!projections_noted_.insert(impl.decl).second) {
+    return;
+  }
+  auto roots = std::vector<const ast::node *>{impl.decl->for_type.get(),
+                                              impl.decl->trait_type.get()};
+  for (const auto &constraint : impl.decl->where_constraints) {
+    roots.push_back(constraint.subject.get());
+    roots.push_back(constraint.bound_or_type.get());
+  }
+  for (const auto &item : impl.decl->items) {
+    if (const auto *def =
+            ast::as<const ast::associated_type_def_node>(item.get())) {
+      roots.push_back(def->value.type.get());
+    }
+  }
+  const auto scope = declaring_scope(
+      *this, index_.find_module(impl.module_name), impl.file_id);
+  record_projection_sites(roots, &impl.decl->type_params,
+                          &impl.decl->where_constraints, nullptr, nullptr);
+}
+
+auto checker::note_type_projections(const ast::type_decl &decl,
+                                    const module_members &module,
+                                    std::optional<file_id_type> file) -> void {
+  if (!projections_noted_.insert(&decl).second) {
+    return;
+  }
+  const auto scope = declaring_scope(*this, &module, file);
+  record_projection_sites({decl.definition.get()}, &decl.type_params, nullptr,
+                          nullptr, nullptr);
+}
+
+auto checker::copy_projection_sites(const ast::clone_map &pairs) -> void {
+  auto copied = std::vector<
+      std::pair<const ast::named_type *, std::vector<projection_step>>>{};
+  for (const auto &[written, steps] : projection_sites_) {
+    if (const auto found = pairs.find(written); found != pairs.end()) {
+      copied.emplace_back(static_cast<const ast::named_type *>(found->second),
+                          steps);
+    }
+  }
+  for (auto &[clone, steps] : copied) {
+    projection_sites_.insert_or_assign(clone, std::move(steps));
+  }
+}
+
 /// Resolves a named-type reference through, in order: a session-owned
 /// multi-segment path; an in-scope generic parameter or substitution;
 /// `self`; a builtin scalar or prelude container; the current module's
@@ -621,6 +957,12 @@ auto checker::resolve_named_type(const ast::named_type &named,
       return it->second;
     }
     return k_unknown_type;
+  }
+
+  if (named.path.size() > 1) {
+    if (const auto projected = resolve_projection(named, ctx)) {
+      return *projected;
+    }
   }
 
   if (named.path.size() > 1) {
@@ -1760,6 +2102,127 @@ auto checker::reads_struct_field(const ast::field_expr &field) -> bool {
          struct_field_type(receiver, field.field_name).has_value();
 }
 
+/// The bound among `facts` that is the standard `trait` at this key.
+auto checker::index_fact(const std::vector<type_fact> &facts,
+                         std::string_view trait, type_id key)
+    -> const type_fact * {
+  const auto found = std::ranges::find_if(facts, [&](const type_fact &fact) {
+    return fact.trait == standard_trait(trait) && fact.args.size() == 1 &&
+           settle(fact.args.front()) == key;
+  });
+  return found != facts.end() ? &*found : nullptr;
+}
+
+/// Reports a key that `bound`, the indexing bound on `object`, does not take.
+auto checker::report_bound_index_key(const ast::index_expr &index,
+                                     type_id object, type_id key,
+                                     const type_fact &bound) -> type_id {
+  if (session_.types_.is_unknown(key)) {
+    return k_unknown_type;
+  }
+  const auto shown = session_.types_.display(object);
+  error_with_help(
+      index.index != nullptr ? index.index->span : index.span,
+      std::format("cannot index `{}` with `{}`", shown,
+                  session_.types_.display(key)),
+      std::format("`{}` is bounded by `{}`", shown, display_fact(bound)),
+      std::format("Use an index of the type the bound names, or add the "
+                  "bound `{}[{}]` to `{}`.",
+                  bound.trait->name, session_.types_.display(key), shown));
+  return k_error_type;
+}
+
+/// `xs[i] = v` on a type parameter bounded by `index_set`: a call of
+/// `set_at` through the bound. Gives the type `v` must have.
+auto checker::infer_bound_index_set(const ast::index_expr &index,
+                                    type_id object, type_id key) -> type_id {
+  const auto facts = facts_of(object);
+  const auto *fact = index_fact(facts, "index_set", key);
+  if (fact == nullptr) {
+    const auto other = std::ranges::find_if(facts, [&](const type_fact &held) {
+      return held.trait == standard_trait("index_set");
+    });
+    if (other != facts.end()) {
+      return report_bound_index_key(index, object, key, *other);
+    }
+    const auto shown = session_.types_.display(object);
+    error_with_help(index.span,
+                    std::format("cannot assign to `{}[...]`", shown),
+                    "no bound allows writing an element",
+                    std::format("Bound `{}` by the trait `index_set[{}]`.",
+                                shown, session_.types_.display(key)));
+    return k_error_type;
+  }
+  if (auto record =
+          bound_method_call(object, *fact, "set_at", index.object.get())) {
+    session_.places_[&index].set_at = *std::move(record);
+  }
+  record_operand_lending(*index.object, object);
+  defer_to_instances(
+      index, [this, &index, object, key](instance_subst &subst) -> void {
+        const auto target = strip_refs(substitute_type(object, subst));
+        const auto entry = session_.types_.entry(target); // copy
+        (void)require_index_set_trait(*clone_of(subst, &index), target, entry,
+                                      substitute_type(key, subst));
+      });
+  return project(object, *fact->trait, fact->args, "output");
+}
+
+/// `xs[i]` on a type parameter bounded by `index`: the bound's `output`,
+/// read by a call of `at` or `at_ref` through the bound. None when no bound
+/// is an indexing trait.
+auto checker::infer_bound_index(const ast::index_expr &index, type_id object,
+                                type_id key,
+                                const std::vector<type_fact> &facts)
+    -> std::optional<type_id> {
+  const auto *by_value = index_fact(facts, "index", key);
+  if (by_value == nullptr) {
+    const auto other = std::ranges::find_if(facts, [&](const type_fact &fact) {
+      return fact.trait == standard_trait("index");
+    });
+    if (other == facts.end()) {
+      return std::nullopt;
+    }
+    return report_bound_index_key(index, object, key, *other);
+  }
+  const auto output =
+      project(object, *by_value->trait, by_value->args, "output");
+  const auto *by_ref = index_fact(facts, "index_ref", key);
+  if (!value_is_copy(output) && by_ref == nullptr) {
+    // `at` hands back a value, which for `list` is a second copy of the
+    // bits of an element the list still owns.
+    const auto shown = session_.types_.display(object);
+    error_with_help(
+        index.span,
+        std::format("cannot read `{}[...]` out of `{}`", shown, shown),
+        std::format("`{}` may not be `copy`", session_.types_.display(output)),
+        std::format("Say that the element is copied, with `where "
+                    "{}.output: copy`, or bound `{}` by `index_ref[{}]` to "
+                    "borrow the element.",
+                    shown, shown, session_.types_.display(key)));
+    return k_error_type;
+  }
+  if (auto record =
+          bound_method_call(object, *by_value, "at", index.object.get())) {
+    session_.places_[&index].at = *std::move(record);
+  }
+  if (by_ref != nullptr) {
+    if (auto record =
+            bound_method_call(object, *by_ref, "at_ref", index.object.get())) {
+      session_.places_[&index].at_ref = *std::move(record);
+    }
+  }
+  record_operand_lending(*index.object, object);
+  defer_to_instances(
+      index, [this, &index, object, key](instance_subst &subst) -> void {
+        const auto target = strip_refs(substitute_type(object, subst));
+        const auto entry = session_.types_.entry(target); // copy
+        (void)require_index_trait(*clone_of(subst, &index), target, entry,
+                                  substitute_type(key, subst));
+      });
+  return output;
+}
+
 auto checker::infer_index(const ast::index_expr &index) -> type_id {
   if (index.object == nullptr) {
     return k_unknown_type;
@@ -1975,14 +2438,11 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
     return k_error_type;
   case type_kind::type_param_kind: {
     const auto facts = facts_of(object);
-    // The element of a value bounded by an indexing trait is the bound's
-    // `output`, which has no type in a template yet (todo 110).
-    if (!is_rigid_param(object) ||
-        std::ranges::any_of(facts, [&](const type_fact &fact) -> bool {
-          return fact.trait == standard_trait("index") ||
-                 fact.trait == standard_trait("index_ref");
-        })) {
+    if (!is_rigid_param(object)) {
       return k_unknown_type;
+    }
+    if (const auto element = infer_bound_index(index, object, key, facts)) {
+      return *element;
     }
     const auto shown = session_.types_.display(object);
     auto diag =

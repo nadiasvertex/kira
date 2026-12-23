@@ -360,6 +360,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
       .in_known_unreachable_code_ = outer.in_known_unreachable_code_,
       .current_template_ = outer.current_template_,
   };
+  note_projections(decl, session_.enclosing_block_type_params_);
   push_type_params(decl.type_params);
   record_declared_facts(decl.type_params, &decl.where_constraints);
   // Every call inside a comptime-only `static def`'s own body (template or
@@ -860,6 +861,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
 /// bound to the type being declared.
 auto checker::check_type_decl(const ast::type_decl &decl) -> void {
   push_type_params(decl.type_params);
+  record_declared_facts(decl.type_params, nullptr);
 
   for (const auto &derived : decl.deriving) {
     if (derived != "eq" && derived != "ord" && derived != "show" &&
@@ -1643,16 +1645,14 @@ auto checker::check_trait_decl(const ast::trait_decl &decl) -> void {
   // Inside its own body a trait's `self` implements the trait itself, at
   // its own parameters — which is what lets a default method call its
   // siblings — and everything the trait `requires`.
-  {
-    auto self_args = std::vector<type_id>{};
-    for (const auto &param : decl.type_params) {
-      self_args.push_back(session_.types_.type_param(
-          param.name, param.higher_kinded_arity, &param));
-    }
-    auto self_facts = std::vector<type_fact>{};
-    add_fact_closure(decl, std::move(self_args), self_facts);
-    scoped_facts_.emplace_back(function_.self_type_, std::move(self_facts));
+  auto self_args = std::vector<type_id>{};
+  for (const auto &param : decl.type_params) {
+    self_args.push_back(session_.types_.type_param(
+        param.name, param.higher_kinded_arity, &param));
   }
+  auto self_facts = std::vector<type_fact>{};
+  add_fact_closure(decl, self_args, self_facts);
+  scoped_facts_.emplace_back(function_.self_type_, std::move(self_facts));
 
   if (decl.requires_bound.has_value()) {
     for (const auto &term : decl.requires_bound->terms) {
@@ -1662,21 +1662,10 @@ auto checker::check_trait_decl(const ast::trait_decl &decl) -> void {
     }
   }
 
-  // Populate `self.<name>` associated-type references before checking any
-  // method signature, since a method may reference an associated type
-  // declared later in the same trait body.
-  for (const auto &item : decl.items) {
-    if (item == nullptr || item->has_error ||
-        item->kind != ast::node_kind::associated_type_decl_node) {
-      continue;
-    }
-    const auto &assoc = ast::cast<const ast::associated_type_decl_node>(*item);
-    const auto resolved =
-        assoc.value.default_type != nullptr
-            ? resolve_type(*assoc.value.default_type, current_resolve_ctx())
-            : k_unknown_type;
-    function_.self_assoc_types_.emplace(assoc.value.name, resolved);
-  }
+  // `self.<name>` in any member, which can name an associated type declared
+  // later in the trait: its default, or `self`'s projection.
+  function_.self_assoc_types_ =
+      assoc_types_for(function_.self_type_, decl, self_args);
 
   const auto saved_block_type_params = session_.enclosing_block_type_params_;
   session_.enclosing_block_type_params_ = &decl.type_params;
@@ -1744,28 +1733,16 @@ auto checker::record_trait_method_signature(const ast::trait_decl &trait,
     -> void {
   auto &types = session_.types_;
   const auto self = function_.self_type_;
-  // A bound fixes an associated type that has a default to that default
-  // (`bound_assoc_type`): `T: add` makes `T + T` a `T`. So a method that
-  // mentions one, such as `add(self, other: self) -> self.output`, has its
-  // signature under the default, which is what a call through a bound
-  // sees. One without a default stays unknown, and the method has no
-  // entry.
-  auto defaults = std::unordered_map<std::string, type_id>{};
-  for (const auto &item : trait.items) {
-    if (item == nullptr ||
-        item->kind != ast::node_kind::associated_type_decl_node) {
-      continue;
-    }
-    const auto &assoc =
-        ast::cast<const ast::associated_type_decl_node>(*item).value;
-    defaults.emplace(assoc.name,
-                     assoc.default_type != nullptr
-                         ? resolve_type(*assoc.default_type,
-                                        current_resolve_ctx())
-                         : k_unknown_type);
+  // What a call through a bound sees of `add(self, other: self) ->
+  // self.output`: `output`'s default, which a bound fixes it to, or `self`'s
+  // projection when it has none.
+  auto self_args = std::vector<type_id>{};
+  for (const auto &param : trait.type_params) {
+    self_args.push_back(
+        types.type_param(param.name, param.higher_kinded_arity, &param));
   }
-  const auto saved_assoc =
-      std::exchange(function_.self_assoc_types_, std::move(defaults));
+  const auto saved_assoc = std::exchange(
+      function_.self_assoc_types_, assoc_types_for(self, trait, self_args));
   const auto has_self = !method.params.empty() &&
                         param_name_of(method.params.front()) == "self";
   auto params = signature_params(method, file_.module_, /*skip_self=*/has_self,

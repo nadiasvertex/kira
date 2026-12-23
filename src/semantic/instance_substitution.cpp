@@ -39,8 +39,18 @@ auto substitute_uncached(type_table &types, const type_settler &settle,
   switch (item.kind) {
   case type_kind::type_param_kind:
   case type_kind::type_var_kind: {
-    const auto found = subst.params.find(id);
-    return found == subst.params.end() ? id : found->second;
+    if (const auto found = subst.params.find(id); found != subst.params.end()) {
+      return found->second;
+    }
+    if (item.trait == nullptr) {
+      return id;
+    }
+    const auto subject = one(item.result);
+    auto args = each(item.args);
+    return subject == item.result && args == item.args
+               ? id
+               : types.project(subject, *item.trait, std::move(args),
+                               item.assoc);
   }
   case type_kind::param_app_kind: {
     const auto found = subst.params.find(item.result);
@@ -307,6 +317,11 @@ auto copy_template_records(const template_record_tables &tables,
       dispatch.bound.reset();
       dispatch.decl = nullptr;
       dispatch.owner_module.clear();
+    }
+    if (dispatch.adapter_bound.has_value()) {
+      dispatch.adapter_bound.reset();
+      dispatch.adapter_decl = nullptr;
+      dispatch.adapter_owner_module.clear();
     }
     dispatch.element_type = type(dispatch.element_type);
     dispatch.adapter_result_type = type(dispatch.adapter_result_type);

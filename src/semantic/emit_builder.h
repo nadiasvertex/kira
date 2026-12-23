@@ -164,6 +164,9 @@ public:
   /// that mentions them, and the function holds them in `generic_params`.
   auto open_generic_params(std::vector<type_id> params,
                            const template_table *templates) -> void;
+  /// Whether `id` is a parameter open in this template, or an associated
+  /// type of one.
+  [[nodiscard]] auto is_open_param(type_id id) const -> bool;
   /// Whether `type` mentions a parameter open in this template: a decision
   /// about it (an operator, a literal's type, a cast) is the instances'.
   [[nodiscard]] auto is_open(type_id type) const -> bool;

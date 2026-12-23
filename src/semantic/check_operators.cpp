@@ -273,6 +273,12 @@ auto checker::require_operand_trait(const ast::binary_expr &binary,
               .owner_module = method->owner->module_name,
               .impl_target_type = callee != nullptr ? "" : entry.name,
               .receiver = binary.lhs.get()};
+          if (callee == nullptr) {
+            // In a template, the impl's own method at the operand's
+            // arguments.
+            session_.operator_dispatches_[&binary].template_args =
+                dispatch_template_args(*method, target, generic_solution{});
+          }
           record_binary_lendings(binary, target);
           return resolve_operator_return_type(target, trait_name, *method);
         }
@@ -1369,6 +1375,10 @@ auto checker::check_neg_operand(const ast::unary_expr &unary, type_id target)
         .owner_module = method->owner->module_name,
         .impl_target_type = callee != nullptr ? "" : entry.name,
         .receiver = unary.operand.get()};
+    if (callee == nullptr) {
+      session_.operator_dispatches_[&unary].template_args =
+          dispatch_template_args(*method, target, generic_solution{});
+    }
     record_operand_lending(*unary.operand, target);
     const auto output = resolve_operator_return_type(target, "neg", *method);
     return output == k_unknown_type ? target : output;
@@ -1450,6 +1460,18 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
         return result_type;
       }
     }
+  }
+  if (const auto *index = ast::as<const ast::index_expr>(unary.operand.get());
+      unary.op == ast::unary_op::addr_of_mut && index != nullptr &&
+      index->object != nullptr &&
+      is_rigid_param(strip_refs(infer_expr(*index->object, k_unknown_type)))) {
+    // `at_mut` returns the impl's `output_mut`, and no bound can say that it
+    // is a `&mut` of what a read gives.
+    if (index->index != nullptr) {
+      infer_expr(*index->index, expected_index_key(*index));
+    }
+    report_unbuilt(core::unbuilt::index_mut_through_bound, unary.span);
+    return k_error_type;
   }
   const auto operand =
       unary.operand != nullptr
