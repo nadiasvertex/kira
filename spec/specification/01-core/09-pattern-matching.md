@@ -102,6 +102,30 @@ while let @some((id, name)) = last:
 last = @some((1, "a"))      # `id` is an `int32` and `name` a `str`
 ```
 
+## Parts behind a reference
+
+A pattern can match a value that has another owner: what a reference points at, an element of a list or array, or the value of a lock's guard. What a name then holds depends on the type of its part:
+
+- A `copy` part is copied. The name has a value of its own, which a later write to the matched value does not change.
+- Any other part is borrowed. The matched value cannot be changed or moved while the name is in use, and nothing can be moved out through the name. Through a `&mut`, a write through the name changes the part.
+
+```cinder
+def f(r: &mut (list[int32], int32)) -> int32:
+    let (xs, n) = *r
+    let first = xs[0]
+    *r = ([], 0)            # fine: `xs` is not used again, and `n` is a copy
+    return first + n
+
+def g(r: &mut (list[int32], int32)) -> int32:
+    let (xs, _) = *r
+    *r = ([], 0)            # error: `xs`, a pattern's name for part of `r`, is still in use
+    return xs[0]
+```
+
+In a generic function a part of type `T` is borrowed unless a bound says that `T` is `copy`, also where the function is used with a `copy` type. The same holds in every position that takes a pattern.
+
+A guard cannot change the value being matched. The names of its arm, and the arms tried after it, need the value as the patterns found it.
+
 ## Reference patterns
 
 `&p` matches a reference (`&T` or `&mut T`) and matches `p` against the value it points at. It can be written wherever a pattern can: a parameter, a `match` arm, a `let`, a `for` head, or inside another pattern.
@@ -169,11 +193,10 @@ When the whole point is to unwrap one `option` or `result` and give a fallback, 
 
 ## Implementation status
 
-Every pattern above works in every position that takes one: `match`, `if let`, `while let`, `let`, `let ... else`, `for` heads, comprehensions and parameters. The test grid (`src/test_grid/patterns.cpp`) crosses the patterns with the positions on both tiers.
+Every pattern above works in every position that takes one: `match`, `if let`, `while let`, `let`, `let ... else`, `for` heads, comprehensions and parameters. The test grid crosses the patterns with the positions on both tiers (`src/test_grid/patterns.cpp`), and names for parts behind a reference with writes to the matched value (`src/test_grid/borrows.cpp`).
 
 - An arm whose `|` binds names may have at most 64 combinations of alternatives. A `|` that binds nothing has no limit. The checker reports an arm over the limit as not supported yet.
 - A part of a value that a lambda captured cannot be taken out by a pattern yet (todo 210).
-- A name for a part reached through a reference is another name for that part, and the compiler does not yet reject a write to the part while the name is in use (todo 220).
 
 ## See also
 

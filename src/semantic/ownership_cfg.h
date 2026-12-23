@@ -110,6 +110,9 @@ struct local_info {
   /// Immutable because a `match`, `if let`, `while let` or `for` pattern
   /// binds it, rather than a `let`.
   bool by_pattern = false;
+  /// A name a pattern gives to a copy of a part it reached through a
+  /// reference: changing it would not change the part.
+  bool copied_part = false;
   /// A `parameter_storage` local that stands for a capture of the enclosing
   /// function's value rather than for a parameter, or a `binding` that
   /// stands for a value a closure owns in its environment: worded so in
@@ -123,6 +126,8 @@ enum class loan_origin : std::uint8_t {
   receiver, ///< A method receiver's implicit autoref.
   view,     ///< A `slice`/`cell` view made by indexing.
   capture,  ///< A closure's `&`/`&mut` capture-list entry.
+  pattern,  ///< A name a pattern gives to a part it cannot move.
+  guard,    ///< A match's subject, while the guard of one of its arms runs.
 };
 
 struct loan_info {
@@ -179,6 +184,9 @@ struct access_event {
   access_kind kind = access_kind::read;
   source_span span = source_span::dummy();
   loan_id exempt = k_no_loan;
+  /// Loans of parts of `local` this access does not touch: the names a
+  /// pattern gives to other parts, and the names it goes through itself.
+  std::vector<loan_id> apart{};
   /// The access touches only part of `local` (a field, element, or what it
   /// points at). It conflicts with `local`'s loans as usual, but a move does
   /// not move `local` itself, and only a move of `local` itself makes it a
@@ -197,6 +205,9 @@ struct access_event {
 /// Why a value cannot be moved out of a place (ch. 14, Moving out of places).
 enum class move_block : std::uint8_t {
   element,       ///< `xs[i]`: the collection still owns it.
+  pattern_name,  ///< `a` in `let (a, _) = &o`: the name borrows the part.
+  element_call,  ///< `xs.at(i)`: `at` copies the element out. `place` is
+                 ///< its type.
   deref,         ///< `*r`: it is behind a pointer or reference.
   through_deref, ///< `h.x` found through `deref()`: only lent by the handle.
   borrowed,      ///< The root only borrows its value (`self`, a reference).
@@ -310,6 +321,8 @@ struct let_write_event {
   source_span declared = source_span::dummy();
   /// A `match`, `if let`, `while let` or `for` pattern bound it.
   bool by_pattern = false;
+  /// It is a copy of a part (`local_info::copied_part`).
+  bool copied_part = false;
   /// It names part of what a `&` pattern's reference points at, so no `mut`
   /// would let it change.
   bool below_ref = false;

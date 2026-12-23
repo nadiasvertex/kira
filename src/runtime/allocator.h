@@ -59,7 +59,9 @@ enum class allocator_mode : uint8_t {
 /// compile-time code inside one, because that code runs before the ownership
 /// check has accepted it: a `static def` that reads a block after freeing it
 /// is rejected later, but its read must not touch memory the compiler's own
-/// process has reused in the meantime. Arena mode never frees, so it has
+/// process has reused in the meantime, and one that frees a block twice must
+/// not corrupt that process's heap: a second free of a held block does
+/// nothing. Arena mode never frees, so it has
 /// nothing to hold back.
 class heap_quarantine {
 public:

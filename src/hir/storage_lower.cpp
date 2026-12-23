@@ -2180,6 +2180,19 @@ private:
     return semantic::k_unknown_type;
   }
 
+  /// Where the variable `symbol` stands in this function: its own slot, or
+  /// the part of a value a pattern's name stands for. Nullopt for a name that
+  /// is no variable of the function.
+  [[nodiscard]] auto variable_place(symbol_id symbol) const
+      -> std::optional<place> {
+    if (const auto part = subjects_.find(symbol); part != subjects_.end()) {
+      return part->second;
+    }
+    const auto found = locals_.find(symbol);
+    return found == locals_.end() ? std::nullopt
+                                  : std::optional(whole(found->second));
+  }
+
   /// Lays out the environment of `lambda`: each captured local of the
   /// enclosing function in capture order, an owned or copied value inline at
   /// its own alignment, a by-reference capture as one address. A captured name
@@ -2195,19 +2208,21 @@ private:
     auto plan = environment_plan{};
     auto running = size_t{0};
     for (const auto &capture : capture_plan(lambda)) {
-      const auto found = locals_.find(capture.symbol);
-      if (found == locals_.end()) {
+      const auto from = variable_place(capture.symbol);
+      if (!from.has_value()) {
         continue;
       }
-      const auto &slot = out_.slots[found->second];
       auto entry = environment_entry{
-          .symbol = capture.symbol, .type = slot.type, .name = slot.name};
+          .symbol = capture.symbol,
+          .type = from->type,
+          .name = from->steps.empty() ? out_.slots[from->base].name
+                                      : std::string{}};
       auto size = runtime::k_word_size;
       auto align = runtime::k_word_size;
       if (ast::is_reference_capture(capture.mode)) {
         entry.kind = capture_kind::reference;
       } else {
-        const auto layout = layout_of(slot.type, lambda.span);
+        const auto layout = layout_of(entry.type, lambda.span);
         if (!layout.has_value()) {
           return std::unexpected(layout.error());
         }
@@ -2281,9 +2296,9 @@ private:
     op.env_size = plan->size;
     op.env_align = plan->align;
     for (const auto &entry : plan->entries) {
-      const auto source = locals_.at(entry.symbol);
+      auto source = *variable_place(entry.symbol);
       if (entry.kind == capture_kind::move &&
-          out_.slots[source].cls == storage_class::closure_environment) {
+          out_.slots[source.base].cls == storage_class::closure_environment) {
         return refuse(lambda.span,
                       "a closure that takes ownership of a value captured by "
                       "an enclosing closure");
@@ -2295,7 +2310,7 @@ private:
         continue;
       }
       op.captures.push_back(closure_capture{
-          .source = whole(source), .kind = entry.kind, .offset = entry.offset});
+          .source = std::move(source), .kind = entry.kind, .offset = entry.offset});
     }
     emit(std::move(op), lambda.span);
     return {};
@@ -4551,6 +4566,7 @@ private:
   /// after this statement runs only where the pattern held. Without an `else`
   /// the pattern always holds.
   [[nodiscard]] auto lower_let_else(const hir_let_else &node) -> result {
+    const auto first_temp = pending_.size();
     auto subject =
         bind_subject(*node.initializer, node.subject_symbol, node.span);
     if (!subject.has_value()) {
@@ -4558,6 +4574,10 @@ private:
     }
     if (subject->held != k_invalid_storage && !scopes_.empty()) {
       scopes_.back().push_back(subject->held);
+    }
+    if (subject->held == k_invalid_storage) {
+      // The names read through what reaches the place, as in `lower_let`.
+      keep_for_scope(first_temp);
     }
     return require(
         *node.pattern, subject->where, node.else_body == nullptr,

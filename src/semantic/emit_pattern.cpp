@@ -112,6 +112,15 @@ auto extended(const std::vector<projection> &path, projection step)
 //  Tests and bindings
 // ==========================================================================
 
+auto body_builder::copies_part(const void *key, type_id type) const -> bool {
+  const auto name = src_.settled(src_.pattern_names, key);
+  if (!name.has_value()) {
+    return is_copy(type);
+  }
+  return is_copy(name->type) ||
+         std::ranges::contains(name->copy_params, name->type);
+}
+
 auto body_builder::binding_of(const std::string &name, const void *key,
                               bool is_mut, type_id type,
                               const std::vector<projection> &path,
@@ -130,40 +139,33 @@ auto body_builder::binding_of(const std::string &name, const void *key,
   made.path = copy_path(path);
   made.span = span;
   made.key = key_of(key);
-  // Rule A2 decides: a part that could not be moved out of the subject is
-  // the part itself; otherwise the binding copies or moves it. A `&` pattern
-  // takes the value out of the reference, so a `copy` part under one is
-  // copied.
+  // A `copy` part is copied, and any other is moved out of the subject. One
+  // that rule A2 does not let move is borrowed: the name is the part itself.
   auto access = context.subject_access;
   auto before = context.subject_type;
-  auto copies_element = false;
   for (const auto &step : path) {
     const auto movable = access.movable;
     const auto writable = access.writable;
     walk_access(access, before, step);
     if (step.kind == projection::step::element) {
       // A pattern names the elements of an array one by one, as it does a
-      // tuple's, so each is a part that can move. A list keeps its elements,
-      // and may move their storage while the name lives, so a `copy` one is
-      // copied.
+      // tuple's, so each is a part that can move. A list keeps its elements.
       if (src_.types.entry(before).kind == type_kind::array_kind) {
         access.movable = movable;
       } else if (!src_.types.is_view(before)) {
         access.writable = writable;
-        copies_element = movable;
       }
     }
     before = step.type;
   }
-  if (!access.movable &&
-      !(is_copy(type) && (context.below_ref || copies_element))) {
+  if (!access.movable && !copies_part(key, type)) {
     made.how = pattern_binding::mode::alias;
   } else {
     made.how = is_copy(type) ? pattern_binding::mode::copy
                                       : pattern_binding::mode::move;
   }
   const auto declared_mut =
-      (context.parameter && !context.below_ref) ||
+      (context.parameter && !context.below_ref && !access.through_ref) ||
       (is_mut && !src_.immutable_pattern_bindings.contains(key));
   // Below a `&` pattern a name only reads what the reference points at.
   made.below_ref = context.below_ref;

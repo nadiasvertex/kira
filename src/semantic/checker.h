@@ -832,6 +832,10 @@ private:
     /// by `check_pattern`.
     std::unordered_map<const void *, bool> immutable_pattern_bindings_;
 
+    /// Every name a pattern binds, keyed by `pattern_binding::key()`.
+    /// Populated by `pattern_binding_origin`.
+    std::unordered_map<const void *, pattern_name> pattern_names_;
+
     /// Every `module_path_expr` that is field access on a value rather than a
     /// module reference, mapped to the type after each segment. Populated by
     /// `infer_value_rooted_path`.

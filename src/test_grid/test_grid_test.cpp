@@ -90,6 +90,9 @@ auto cells_of(std::string_view name) -> std::vector<grid::cell> {
   if (name == "patterns") {
     return grid::pattern_cells();
   }
+  if (name == "borrows") {
+    return grid::borrow_cells();
+  }
   if (name == "copies") {
     return grid::copy_cells();
   }

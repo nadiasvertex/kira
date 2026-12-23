@@ -182,6 +182,10 @@ public:
   /// Whether a value of `type` copies: `emit_source::is_copy`, or a
   /// parameter an enclosing `static_if` arm knows is `copy`.
   [[nodiscard]] auto is_copy(type_id type) const -> bool;
+  /// Whether the name with the drop schedule key `key` copies a part of type
+  /// `type` it cannot take: what the function's template decides
+  /// (`semantic::pattern_name`).
+  [[nodiscard]] auto copies_part(const void *key, type_id type) const -> bool;
   /// A template's `static if` that only an instance decides, as a
   /// `static_if` holding both arms, each built under its facts; null when
   /// the checker recorded no arms for it.

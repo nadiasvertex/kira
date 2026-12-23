@@ -313,6 +313,45 @@ auto test_escaping_closure_moves_its_captures() -> void {
              analyzed.diagnostics);
 }
 
+auto test_names_of_borrowed_parts() -> void {
+  expect_diagnostic(
+      analyze_test_data_file("reject_write_under_pattern_name.cn"),
+      "cannot assign to `r` while `xs`, a pattern's name for part of it, is "
+      "still in use",
+      "expected a part behind a reference to be borrowed by its name");
+  expect_diagnostic(
+      analyze_test_data_file("reject_change_in_guard.cn"),
+      "cannot mutably borrow `r` inside a guard of a `match` on it",
+      "expected a guard not to change the value being matched");
+  expect_diagnostic(analyze_test_data_file("reject_assign_copied_part.cn"),
+                    "cannot assign to `n` \xE2\x80\x94 it is a copy",
+                    "expected a write to a copied part to be rejected");
+  expect_diagnostic(
+      analyze_test_data_file("reject_move_out_of_pattern_name.cn"),
+      "a pattern gave the name `xs` to part of a value it reached through a "
+      "reference",
+      "expected an escaping closure not to move a borrowed part");
+}
+
+auto test_at_does_not_copy_an_owned_element() -> void {
+  const auto rejected =
+      analyze_test_data_file("reject_at_of_owned_element.cn");
+  expect(rejected.error_count == 2,
+         "expected `at` on a list and through a bound to be rejected:\n" +
+             rejected.diagnostics);
+  expect_diagnostic(rejected,
+                    "cannot take an element out of `xs` with `at`",
+                    "expected the message to name the collection");
+  expect_diagnostic(rejected, "borrow the element with `&xs[i]`",
+                    "expected the help to suggest a borrow");
+  const auto accepted =
+      analyze_test_data_file("accept_at_that_makes_its_value.cn");
+  expect(accepted.error_count == 0,
+         "expected an `at` that makes its value, and one of a `copy` element, "
+         "to be accepted:\n" +
+             accepted.diagnostics);
+}
+
 auto test_assign_while_reference_live_is_rejected() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_assign_while_reference_live.cn");
@@ -1884,6 +1923,8 @@ auto main() -> int {
     test_repeated_autoref_calls_are_accepted();
     test_repeated_autoref_function_value_calls_are_accepted();
     test_autoref_aliasing_is_rejected();
+    test_names_of_borrowed_parts();
+    test_at_does_not_copy_an_owned_element();
     test_assign_while_view_live_is_rejected();
     test_replace_while_view_live_is_rejected();
     test_move_while_view_live_is_rejected();

@@ -168,6 +168,8 @@ auto checker::check_owning_pattern(const ast::pattern &pattern,
 
 auto checker::pattern_binding_origin(bool is_mut, const void *key, type_id type)
     -> binding_origin {
+  session_.pattern_names_.insert_or_assign(
+      key, pattern_name{.type = type, .copy_params = scoped_copy_params_});
   if (is_mut) {
     return binding_origin::mut_binding;
   }

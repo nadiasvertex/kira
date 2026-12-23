@@ -1,0 +1,7 @@
+module semantic_ownership_check_test.reject_at_of_owned_element
+
+def f(xs: &list[list[int32]]) -> usize:
+    return xs.at(0).len()
+
+def g[C](xs: &C) -> C.output where C: index[usize]:
+    return xs.at(0)

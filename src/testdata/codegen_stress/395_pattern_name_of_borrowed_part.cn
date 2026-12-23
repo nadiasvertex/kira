@@ -1,0 +1,41 @@
+# expect: 555
+# max-live-blocks: 0
+module codegen_stress.pattern_name_of_borrowed_part
+
+# A `copy` part reached through a reference is copied, so a later write through
+# the reference does not show in the name. Any other part is borrowed.
+type shape = @side(int32) | @many(list[int32])
+
+def of_tuple(r: &mut (list[int32], int32)) -> int32:
+    let (_, k) = *r
+    *r = ([9], 9)
+    return k
+
+def of_sum(r: &mut shape) -> int32:
+    if let @side(k) = r:
+        *r = @many([9])
+        return k
+    return 9
+
+def of_alternatives(r: &mut result[int32, int32]) -> int32:
+    let @ok(k) | @err(k) = *r
+    *r = @ok(9)
+    return k
+
+def owned(r: &mut shape) -> int32:
+    var n = 9
+    match r:
+        @many(xs) => :
+            let read = () => xs[0]
+            n = read()
+        @side(_) => :
+            n = 8
+    *r = @side(1)
+    return n
+
+def main() -> int32:
+    var pair = ([1], 5)
+    var side: shape = @side(50)
+    var answer: result[int32, int32] = @err(400)
+    var many: shape = @many([100])
+    return of_tuple(&mut pair) + of_sum(&mut side) + of_alternatives(&mut answer) + owned(&mut many)

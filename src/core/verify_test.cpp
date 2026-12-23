@@ -1294,7 +1294,7 @@ auto test_a2_moves() -> void {
     bad(run_std(w, S(ex(use_as(with(loc(w, sym::st), element_step(w.byte, idx())), w.byte,
                                 use::mode::move)))),
         {"A1", "A2"}, "a move of an element of `str`");
-    // E8 follows A2: a `copy` binding through a raw-pointer element is fine.
+    // E8 does not follow A2: a `copy` part is copied from anywhere.
     const auto bound = w.fresh();
     ok(run_std(w, S(match1(w, loc(w, sym::raw_i), t_any(w.raw_i32),
                            BINDS(bnd(bound, w.i32, STEPS(element_step(w.i32, idx())),
@@ -1304,10 +1304,10 @@ auto test_a2_moves() -> void {
                            BINDS(bnd(bound, w.i32, STEPS(element_step(w.i32, idx())),
                                      pattern_binding::mode::copy))))),
        "a `copy` binding of an array element");
-    bad(run_std(w, S(match1(w, loc(w, sym::sl), t_any(w.slice),
-                            BINDS(bnd(bound, w.i32, STEPS(element_step(w.i32, idx())),
-                                      pattern_binding::mode::copy))))),
-        "E8", "a `copy` binding through a slice element");
+    ok(run_std(w, S(match1(w, loc(w, sym::sl), t_any(w.slice),
+                           BINDS(bnd(bound, w.i32, STEPS(element_step(w.i32, idx())),
+                                     pattern_binding::mode::copy))))),
+       "a `copy` binding through a slice element");
     // Below a `&` pattern the name copies the part.
     auto below = bnd(bound, w.i32, STEPS(element_step(w.i32, idx())),
                      pattern_binding::mode::copy);
@@ -2882,19 +2882,19 @@ auto test_e8_bindings() -> void {
   bad(bind_on(sym::h, t_any(w.holder), bnd(x, w.list_i32, STEPS(field_step(w.list_i32, "items", 0)),
                                            pattern_binding::mode::copy)),
       "E8", "a `copy` binding of a part that is not `copy`");
-  // copy needs a part A2 would let move
-  bad(bind_on(sym::rp, t_any(w.ref_pair),
-              bnd(x, w.i32, STEPS(deref_step(w.pair), field_step(w.i32, "a", 0)),
-                  pattern_binding::mode::copy)),
-      "E8", "a `copy` binding of a part behind a reference");
+  // copy takes a part A2 would not let move
+  ok(bind_on(sym::rp, t_any(w.ref_pair),
+             bnd(x, w.i32, STEPS(deref_step(w.pair), field_step(w.i32, "a", 0)),
+                 pattern_binding::mode::copy)),
+     "a `copy` binding of a part behind a reference");
   ok(bind_on(sym::arr, t_any(w.arr),
              bnd(x, w.i32, STEPS(element_step(w.i32, ilit(w.usize, "0"))),
                  pattern_binding::mode::copy)),
      "a `copy` binding of an element of an owned array");
-  bad(run_std(w, S(match1(w, global_pl("m", "gp", w.pair), t_any(w.pair),
-                          BINDS(bnd(x, w.i32, STEPS(field_step(w.i32, "a", 0)),
-                                    pattern_binding::mode::copy))))),
-      "E8", "a `copy` binding of a part of a static");
+  ok(run_std(w, S(match1(w, global_pl("m", "gp", w.pair), t_any(w.pair),
+                         BINDS(bnd(x, w.i32, STEPS(field_step(w.i32, "a", 0)),
+                                   pattern_binding::mode::copy))))),
+     "a `copy` binding of a part of a static");
   ok(bind_on(sym::raw, t_any(w.raw_pair),
              bnd(x, w.i32, STEPS(deref_step(w.pair), field_step(w.i32, "a", 0)),
                  pattern_binding::mode::copy)),

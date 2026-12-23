@@ -75,6 +75,8 @@ struct record_maps {
   std::unordered_map<const ast::node *, std::vector<std::string>> part_paths;
   std::unordered_map<const ast::node *, std::string> static_refs;
   std::unordered_map<const void *, bool> immutable_patterns;
+  std::unordered_map<const void *, cinder::semantic::pattern_name>
+      pattern_names;
   std::unordered_map<const ast::node *, cinder::semantic::reified_value> consts;
   std::unordered_map<const ast::module_path_expr *, std::vector<type_id>>
       value_paths;
@@ -122,6 +124,7 @@ struct record_maps {
                                   part_paths,
                                   static_refs,
                                   immutable_patterns,
+                                  pattern_names,
                                   consts,
                                   value_paths,
                                   in_bounds,

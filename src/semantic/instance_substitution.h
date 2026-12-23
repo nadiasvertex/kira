@@ -45,6 +45,9 @@ struct instance_subst {
   /// The template, and the instance being made from it.
   const ast::func_decl *tmpl = nullptr;
   const ast::func_decl *instance = nullptr;
+  /// Ownership is checked in each instance and not in the template (an
+  /// implicit generic), so the instance decides what its patterns copy.
+  bool owns_pattern_names = false;
   /// The source ranges of `static if` branches this instance does not
   /// take. Nothing inside one is elaborated, and its records are dropped.
   std::vector<source_span> dead{};
@@ -125,6 +128,7 @@ struct template_record_tables {
       &static_part_paths;
   std::unordered_map<const ast::node *, std::string> &static_refs;
   std::unordered_map<const void *, bool> &immutable_pattern_bindings;
+  std::unordered_map<const void *, pattern_name> &pattern_names;
   std::unordered_map<const ast::node *, reified_value> &static_values;
   std::unordered_map<const ast::module_path_expr *, std::vector<type_id>>
       &value_path_types;

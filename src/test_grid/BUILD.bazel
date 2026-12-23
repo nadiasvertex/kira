@@ -4,6 +4,7 @@ cc_library(
     name = "grid",
     testonly = True,
     srcs = [
+        "borrows.cpp",
         "constructs.cpp",
         "copies.cpp",
         "mistakes.cpp",
@@ -42,6 +43,7 @@ cc_library(
         ],
     )
     for grid in [
+        "borrows",
         "constructs",
         "copies",
         "mistakes",

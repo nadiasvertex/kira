@@ -1,0 +1,25 @@
+# expect: 28
+module codegen_stress.open_number_as_index
+
+# A number with no written type that indexes a value takes the type its `index`
+# impl asks for: `usize` for a list, `int64` for `line`.
+type line = { step: int64 }
+
+impl index[int64] for line:
+    type output = int64
+    def at(self, i: int64) -> int64: self.step * i
+
+def main() -> int32:
+    var rows: list[list[int32]] = [[1, 2], [3, 4]]
+    var t = 0
+    for i in 0..2:
+        for j in 0..2:
+            rows[i][j] += 1
+            t += rows[i][j]
+    let last = 1
+    rows[last] = [8]
+    t += rows[last][0]
+    let by_two = line { step: 2 }
+    for i in 0..3:
+        t += by_two[i] as int32
+    return t

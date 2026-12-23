@@ -1,15 +1,15 @@
 module codegen_stress.pattern_binding_through_mut_ref
 
-# A pattern binding reached through a `&mut` subject names part of the
-# referent and can be written without `mut` (todo item 21, chapter 3): an
-# assignment to it and a `mut self` method on it both change the value the
-# caller owns.
+# A name for a part reached through a `&mut` subject borrows the part when it
+# is not `copy`, and can be written without `mut`: a `mut self` method on it
+# changes the value the caller owns. A `copy` part is copied (chapter 9), so
+# changing it takes a write through the reference.
 
 # expect: 603
 
 def bump(o: &mut option[int32]) -> unit:
     if let @some(n) = o:
-        n = n + 1
+        *o = @some(n + 1)
 
 def grow(o: &mut option[list[int32]]) -> unit:
     match o:

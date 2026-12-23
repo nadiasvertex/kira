@@ -1,0 +1,10 @@
+module semantic_ownership_check_test.reject_change_in_guard
+
+def clear(r: &mut option[list[int32]]) -> bool:
+    *r = @none
+    return true
+
+def f(r: &mut option[list[int32]]) -> int32:
+    return match *r:
+        @some(_) if clear(r) => 1
+        _ => 2

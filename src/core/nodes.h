@@ -524,13 +524,14 @@ struct pattern_test {
 /// subject.
 struct pattern_binding {
   enum class mode : std::uint8_t {
-    /// The part is `copy`, and the name has a value of its own. A part
-    /// behind a reference is copied only under a `&` pattern.
+    /// The part is `copy`, and the name has a value of its own.
     copy,
     move,  ///< The part moves out of the subject.
-    /// The part cannot be moved (verifier rule A2): it is behind a
-    /// reference, an element, or part of a static, and no `&` pattern copies
-    /// it. The name is that part.
+    /// The part is not `copy` and cannot be moved (verifier rule A2): it is
+    /// behind a reference, an element, or part of a static. The name is that
+    /// part, and borrows it: the ownership check rejects a change of the part
+    /// while the name is in use. An instance keeps the mode of its template,
+    /// so a part of type `T` is an alias even where `T` is a `copy` type.
     alias,
   };
   symbol_id symbol = semantic::k_invalid_symbol_id;

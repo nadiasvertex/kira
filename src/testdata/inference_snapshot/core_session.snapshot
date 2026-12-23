@@ -3399,7 +3399,7 @@ function codegen_stress.element_assignment.total
                           disjoint=yes leaves=none named_fields=[]
                           test any subject_type=&int32 high_inclusive=no variant_index=0 field_indices=[] origin=k7
                             disjoint=yes leaves=none named_fields=[]
-                        binding %3 x: int32 mode=alias writable=no origin=k7
+                        binding %3 x: int32 mode=copy writable=no origin=k7
                           step variant_payload name=some index=0 type=&int32 in_bounds=no
                           step deref name= index=0 type=int32 in_bounds=no
                       body
@@ -14530,7 +14530,7 @@ function codegen_stress.static_for_copies_drop_apart.size
                 disjoint=yes leaves=none named_fields=[]
                 test any subject_type=int32 high_inclusive=no variant_index=0 field_indices=[] origin=k13
                   disjoint=yes leaves=none named_fields=[]
-              binding %2 w: int32 mode=alias writable=no origin=k13
+              binding %2 w: int32 mode=copy writable=no origin=k13
                 step variant_payload name=square index=0 type=int32 in_bounds=no
             body
               block : int32 origin=k14 continues=no
@@ -24715,7 +24715,7 @@ function std.algo.peek
                 disjoint=yes leaves=none named_fields=[]
                 test any subject_type=T high_inclusive=no variant_index=0 field_indices=[] origin=k15
                   disjoint=yes leaves=none named_fields=[]
-              binding %1 v: T mode=alias writable=no origin=k15
+              binding %1 v: T mode=copy writable=no origin=k15
                 step variant_payload name=some index=0 type=T in_bounds=no
             body
               block : unit origin=k16 continues=no
@@ -27646,9 +27646,9 @@ function std.algo.stable_sort
                                       disjoint=yes leaves=none named_fields=[]
                                     test any subject_type=usize high_inclusive=no variant_index=0 field_indices=[] origin=k101
                                       disjoint=yes leaves=none named_fields=[]
-                                  binding %12 a_start: usize mode=alias writable=no origin=k100
+                                  binding %12 a_start: usize mode=copy writable=no origin=k100
                                     step tuple_element name= index=0 type=usize in_bounds=no
-                                  binding %13 a_end: usize mode=alias writable=no origin=k101
+                                  binding %13 a_end: usize mode=copy writable=no origin=k101
                                     step tuple_element name= index=1 type=usize in_bounds=no
                                 body
                                   block : unit origin=k94 continues=no
@@ -27687,7 +27687,7 @@ function std.algo.stable_sort
                                                 disjoint=yes leaves=whole named_fields=[]
                                               test any subject_type=usize high_inclusive=no variant_index=0 field_indices=[] origin=k110
                                                 disjoint=yes leaves=none named_fields=[]
-                                            binding %14 b_end: usize mode=alias writable=no origin=k110
+                                            binding %14 b_end: usize mode=copy writable=no origin=k110
                                               step tuple_element name= index=1 type=usize in_bounds=no
                                           body
                                             block : unit origin=k94 continues=no
@@ -27783,9 +27783,9 @@ function std.algo.stable_sort
                                       disjoint=yes leaves=none named_fields=[]
                                     test any subject_type=usize high_inclusive=no variant_index=0 field_indices=[] origin=k135
                                       disjoint=yes leaves=none named_fields=[]
-                                  binding %15 r_start: usize mode=alias writable=no origin=k134
+                                  binding %15 r_start: usize mode=copy writable=no origin=k134
                                     step tuple_element name= index=0 type=usize in_bounds=no
-                                  binding %16 r_end: usize mode=alias writable=no origin=k135
+                                  binding %16 r_end: usize mode=copy writable=no origin=k135
                                     step tuple_element name= index=1 type=usize in_bounds=no
                                 body
                                   block : unit origin=k128 continues=no
@@ -57900,7 +57900,7 @@ function std.test.render_failure
                 disjoint=yes leaves=none named_fields=[]
                 test any subject_type=str high_inclusive=no variant_index=0 field_indices=[] origin=k7
                   disjoint=yes leaves=none named_fields=[]
-              binding %1 text: str mode=alias writable=no origin=k7
+              binding %1 text: str mode=copy writable=no origin=k7
                 step variant_payload name=message index=0 type=str in_bounds=no
             body
               block : string origin=k8 continues=no
@@ -57929,7 +57929,7 @@ function std.test.render_failure
                 step variant_payload name=mismatch index=0 type=string in_bounds=no
               binding %3 actual: string mode=alias writable=no origin=k13
                 step variant_payload name=mismatch index=1 type=string in_bounds=no
-              binding %4 message: str mode=alias writable=no origin=k14
+              binding %4 message: str mode=copy writable=no origin=k14
                 step variant_payload name=mismatch index=2 type=str in_bounds=no
             body
               block : string origin=k15 continues=no

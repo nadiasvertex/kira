@@ -265,6 +265,7 @@ auto test_quarantine_holds_freed_blocks_until_it_ends() -> void {
     {
       const auto inner = cinder::runtime::heap_quarantine{};
       cinder_heap_free(freed, 16);
+      cinder_heap_free(freed, 16); // A second free does nothing.
       auto *grown = static_cast<unsigned char *>(cinder_heap_realloc(moved, 16, 4096));
       expect(grown != moved,
              "expected a realloc inside a quarantine to move the block");

@@ -68,8 +68,6 @@ struct place_facts {
   type_id type = k_unknown_type;
   writability access = writability::writable;
   std::string_view move_block = {};
-  /// An element of a list that could move but for being an element.
-  bool list_element = false;
   bool valid = true;
 };
 
@@ -871,9 +869,7 @@ private:
       return e.result;
     }
     if (in_binding && !types_.is_view(base) && types_.sequence_element(base)) {
-      // A list still holds the elements a pattern names. A `copy` one is
-      // copied, since the list may move its storage while the name lives.
-      facts.list_element = facts.move_block.empty();
+      // A list still holds the elements a pattern names.
       block_move();
       return e.args[0];
     }
@@ -2623,11 +2619,6 @@ private:
       if (!is_copy(b.type)) {
         report("E8", b.span,
                std::format("binding `{}` copies `{}`, which is not `copy`", b.name, show(b.type)));
-      }
-      if (!facts.move_block.empty() && !b.below_ref && !facts.list_element) {
-        report("E8", b.span,
-               std::format("binding `{}` is a `copy` binding of a place {}; it must be an `alias`",
-                           b.name, facts.move_block));
       }
       return;
     case pattern_binding::mode::move:

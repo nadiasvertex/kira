@@ -1741,6 +1741,15 @@ auto checker::dispatch_index_when_settled(
   if (index.object != nullptr) {
     record_operand_lending(*index.object, target);
   }
+  // A key that is still a number of any type (`let i = 0`, `for i in 0..n`)
+  // is the number the impl takes.
+  if (const auto key = recorded_key_type(index); leaf_ctxt_.is_open_number(key)) {
+    const auto taken =
+        strip_refs(resolve_index_key_type(target, trait, method));
+    if (session_.types_.is_integer(taken)) {
+      solve_leaves(taken, key);
+    }
+  }
   if (!mentions_type_var(target)) {
     dispatch_index(slot, index, method, target, trait);
     return;

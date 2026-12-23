@@ -153,9 +153,8 @@
 ///       alternative of an arm binds the same symbols, with the same type,
 ///       mode and `writable`.
 ///   E8  A binding's path is valid from the subject's place (P2, P3) and its
-///       type is the type of the part. `copy` needs a `copy` type and a part
-///       A2 would let move, unless the name is below a `&` pattern
-///       (`pattern_binding::below_ref`); `move` obeys A2; a writable `alias`
+///       type is the type of the part. `copy` needs a `copy` type; `move`
+///       obeys A2; a writable `alias`
 ///       needs the part to be writable (P4).
 ///   E9  A guard is `bool`. Each arm body that does not diverge has the
 ///       `match`'s type.

@@ -635,6 +635,7 @@ auto checker::live_source(bool compile_time, const emit_tables &tables)
       .static_part_paths = session_.static_part_paths_,
       .static_refs = session_.static_refs_,
       .immutable_pattern_bindings = session_.immutable_pattern_bindings_,
+      .pattern_names = session_.pattern_names_,
       .value_path_types = session_.value_path_types_,
       .places = session_.places_,
       .trait_method_signatures = trait_method_signatures_,

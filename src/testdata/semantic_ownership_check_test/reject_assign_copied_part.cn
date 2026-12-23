@@ -1,0 +1,5 @@
+module semantic_ownership_check_test.reject_assign_copied_part
+
+def f(r: &mut (list[int32], int32)) -> unit:
+    let (_, n) = r
+    n = 4

@@ -1,0 +1,19 @@
+# expect: 74
+# max-live-blocks: 0
+module codegen_stress.assign_to_captured_owner
+
+# A closure that assigns to a captured variable drops the value it held.
+type bag = { xs: list[int32], n: int32 }
+
+def main() -> int32:
+    var whole: list[int32] = [1]
+    var part = bag { xs: [1], n: 1 }
+    let put = (k: int32) => :
+        whole = [k]
+        part.xs = [k, k]
+        part = bag { xs: [k + 1, k], n: k }
+        part.xs = [k * 10]
+        0
+    put(3)
+    put(7)
+    return part.xs[0] + whole[0] - 3

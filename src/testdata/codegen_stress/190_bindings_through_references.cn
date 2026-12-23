@@ -1,13 +1,11 @@
 module codegen_stress.bindings_through_references
 
-# A name a pattern binds through a reference names part of what the reference
-# points at (chapter 3): it is not moved out, and through a `&mut` subject a
-# write to it changes the referent.
+# A name a pattern binds through a reference borrows a part that is not `copy`:
+# it is not moved out, and through a `&mut` subject a write to it changes the
+# referent. A `copy` part is copied, so the write in `bump` changes only the
+# copy (chapter 9); writing the referent there would give 1029.
 #
-# A copy of a `copy` payload instead would lose the write in `bump` and give
-# 1028; writing the referent gives 1029, the answer chapter 3 asks for.
-#
-# expect: 1029
+# expect: 1028
 
 def grow(o: &mut option[list[int64]]) -> unit:
     match o:

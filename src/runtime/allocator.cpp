@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <print>
 #include <string_view>
 #include <utility>
@@ -75,7 +76,12 @@ heap_quarantine::~heap_quarantine() {
   if (--quarantine_depth > 0) {
     return;
   }
+  // No address is reused while its block is held, so one listed twice was
+  // freed twice.
   auto held = std::exchange(quarantined, {});
+  std::ranges::sort(held, std::less<>{});
+  const auto repeated = std::ranges::unique(held);
+  held.erase(repeated.begin(), repeated.end());
   for (auto *ptr : held) {
     release(ptr);
   }

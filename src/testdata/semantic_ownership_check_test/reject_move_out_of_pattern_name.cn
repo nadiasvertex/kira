@@ -1,0 +1,6 @@
+module semantic_ownership_check_test.reject_move_out_of_pattern_name
+
+def f() -> fn() -> int32:
+    let pair = ([1], 2)
+    let (xs, _) = &pair
+    return () => xs[0]

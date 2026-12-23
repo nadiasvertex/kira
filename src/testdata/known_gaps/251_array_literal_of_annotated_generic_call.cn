@@ -1,0 +1,13 @@
+# todo: 251
+# tier: both
+# currently-error: expected `cell_of[array[int32, 2]]`, found `cell_of[list[_]]`
+# want: the annotation makes the literal an array, and main returns 5.
+module known_gaps.array_literal_of_annotated_generic_call
+
+type cell_of[T] = { v: T }
+
+def wrap[T](x: T) -> cell_of[T]: cell_of { v: x }
+
+def main() -> int32:
+    let c: cell_of[array[int32, 2]] = wrap([1, 5])
+    return c.v[1]

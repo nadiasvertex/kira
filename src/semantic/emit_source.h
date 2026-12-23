@@ -55,6 +55,8 @@ struct emit_source {
       &static_part_paths;
   const std::unordered_map<const ast::node *, std::string> &static_refs;
   const std::unordered_map<const void *, bool> &immutable_pattern_bindings;
+  const std::unordered_map<const void *, semantic::pattern_name>
+      &pattern_names;
   const std::unordered_map<const ast::module_path_expr *, std::vector<type_id>>
       &value_path_types;
   /// Every place expression's record (`semantic::place_record`).
@@ -234,6 +236,9 @@ struct emit_source {
   auto settle_in_place(semantic::conversion &record) const -> void;
   /// Settles `have`, and decides a `pending` lending from it.
   auto settle_in_place(semantic::lending &record) const -> void;
+  auto settle_in_place(semantic::pattern_name &name) const -> void {
+    settle_in_place(name.type);
+  }
   /// A record that holds no type the emitter reads.
   template <typename Record> auto settle_in_place(Record &) const -> void {}
 

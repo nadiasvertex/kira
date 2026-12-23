@@ -159,6 +159,16 @@ struct place_reach {
   std::optional<lending> through;
 };
 
+/// A name a pattern binds, as the function's template sees it. Whether the
+/// name copies its part or borrows it is decided once, for the template, whose
+/// body the ownership check reads: an instance with `T := int32` still borrows
+/// a part of type `T`.
+struct pattern_name {
+  type_id type = k_unknown_type;
+  /// The type parameters a `static if` around the pattern knows are `copy`.
+  std::vector<type_id> copy_params;
+};
+
 /// What a place expression is reached from, recorded when it is typed:
 /// the name of the binding it is rooted at through member, element and
 /// group steps (`a` in `a.b[0].c` or the dotted path `a.b`; none through a

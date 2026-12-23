@@ -1,0 +1,34 @@
+# expect: 1234
+# max-live-blocks: 0
+module codegen_stress.pattern_on_lent_value
+
+use std.sync.mutex
+
+# A pattern on an element or on a lock's value: what `[...]` or `*` lends still
+# belongs to the list or the lock, so the match drops none of it.
+type shape = @side(int32) | @turn(int32) | @many(list[int32])
+
+def main() -> int32:
+    var t = 0
+    var pairs: list[(list[int32], int32)] = [([1], 1000), ([2], 200)]
+    let (_, first) = pairs[0]
+    t += first
+    match pairs[1]:
+        (xs, n) => :
+            t += n + xs[0]
+    pairs.clear()
+
+    let shapes: list[shape] = [@turn(20), @many([5])]
+    let @side(a) | @turn(a) = shapes[0] else:
+        return 0
+    t += a
+    if let @many(xs) = shapes[1]:
+        t += xs[0]
+
+    let lock: mutex[(list[int32], int32)] = mutex.new(([3], 4))
+    var guard = lock.lock()
+    let (_, held) = *guard
+    guard.set(([3], 9))
+    t += held
+    let (xs, _) = *guard
+    return t + xs[0]

@@ -366,6 +366,13 @@ auto copy_template_records(const template_record_tables &tables,
   copy_map(tables.static_part_paths, subst, same);
   copy_map(tables.static_refs, subst, same);
   copy_map(tables.immutable_pattern_bindings, subst, same);
+  copy_map(tables.pattern_names, subst, [&](pattern_name name) -> pattern_name {
+    if (subst.owns_pattern_names) {
+      name.type = type(name.type);
+      name.copy_params.clear();
+    }
+    return name;
+  });
   copy_map(tables.static_values, subst, value);
   copy_map(tables.value_path_types, subst,
            [&](std::vector<type_id> path) -> std::vector<type_id> {

@@ -59,6 +59,7 @@ auto checker::template_records() -> template_record_tables {
       .static_part_paths = session_.static_part_paths_,
       .static_refs = session_.static_refs_,
       .immutable_pattern_bindings = session_.immutable_pattern_bindings_,
+      .pattern_names = session_.pattern_names_,
       .static_values = session_.static_values_,
       .value_path_types = session_.value_path_types_,
       .proven_in_bounds = session_.proven_in_bounds_,
@@ -116,7 +117,9 @@ auto checker::instance_subst_for(const pending_instance &item)
     -> instance_subst {
   auto subst = instance_subst{.pairs = item.clone_pairs.get(),
                               .tmpl = item.tmpl,
-                              .instance = item.instance};
+                              .instance = item.instance,
+                              .owns_pattern_names =
+                                  implicit_signatures_.contains(item.tmpl)};
   const auto abstract = template_abstract_params_.find(item.tmpl);
   if (abstract == template_abstract_params_.end()) {
     return subst;

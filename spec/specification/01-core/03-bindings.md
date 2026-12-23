@@ -32,7 +32,7 @@ A `let` can destructure its value with a pattern that matches every value of the
 
 ## Pattern bindings
 
-A name bound by a `match` arm, `if let`, `while let`, or `for` pattern cannot change, the same as a `let`: it cannot be reassigned, written in place, borrowed with `&mut`, or have a `mut self` method called on it. Writing `mut` before the name (`@some(mut xs)`, `for mut xs in v`) makes it changeable. A binding reached through a reference names part of what the reference points at, so through a `&mut` subject (`match o` with `o: &mut option[list[int64]]`) it can be written, and through a `&` it cannot. A name below a `&` pattern is the exception: it copies a `copy` part and only reads any other (see [Reference patterns](09-pattern-matching.md#reference-patterns)).
+A name bound by a `match` arm, `if let`, `while let`, or `for` pattern cannot change, the same as a `let`: it cannot be reassigned, written in place, borrowed with `&mut`, or have a `mut self` method called on it. Writing `mut` before the name (`@some(mut xs)`, `for mut xs in v`) makes it changeable. A name for a part reached through a reference has a copy of a `copy` part and borrows any other (see [Parts behind a reference](09-pattern-matching.md#parts-behind-a-reference)). So through a `&mut` subject (`match o` with `o: &mut option[list[int64]]`) a borrowed part can be written, and through a `&` it cannot. A write to a copied part is an error unless the name is bound with `mut`, and then it changes only the copy.
 
 ```cinder
 for xs in lists:

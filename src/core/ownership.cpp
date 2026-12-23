@@ -15,6 +15,7 @@
 #include "src/core/ownership.h"
 
 #include <algorithm>
+#include <charconv>
 #include <format>
 #include <functional>
 #include <map>
@@ -103,17 +104,75 @@ struct step_info {
   projection::step kind = projection::step::field;
   type_id type = k_unknown_type;
   std::string name;
+  /// The position of a variant's payload, and of an element where it is
+  /// known, as it is in an array pattern.
+  std::optional<std::size_t> index{};
 };
 
 /// One step of a place, named as a field path names it: a tuple element
 /// by its position (`u.1`).
 [[nodiscard]] auto step_of(const projection &step) -> step_info {
+  auto index = std::optional<std::size_t>{};
+  if (step.kind == projection::step::variant_payload) {
+    index = step.index;
+  } else if (step.kind == projection::step::element &&
+             step.subscript != nullptr &&
+             step.subscript->kind == node_kind::literal) {
+    const auto &digits =
+        static_cast<const literal &>(*step.subscript).spelling;
+    auto value = std::size_t{0};
+    const auto *end = digits.data() + digits.size();
+    if (std::from_chars(digits.data(), end, value).ptr == end) {
+      index = value;
+    }
+  }
   return step_info{.kind = step.kind,
                    .type = step.type,
                    .name = step.kind == projection::step::tuple_element &&
                                    step.name.empty()
                                ? std::to_string(step.index)
-                               : step.name};
+                               : step.name,
+                   .index = index};
+}
+
+/// Whether two places with one root are different storage: their steps part at
+/// two fields, two payloads of one variant or two known elements. The steps
+/// before that reach the same place in both, since a live loan of either
+/// place keeps every reference on the way as it is.
+[[nodiscard]] auto are_apart(const std::vector<step_info> &a,
+                             const std::vector<step_info> &b) -> bool {
+  for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i) {
+    if (a[i].kind != b[i].kind) {
+      return false;
+    }
+    switch (a[i].kind) {
+    case projection::step::field:
+    case projection::step::tuple_element:
+      if (a[i].name != b[i].name) {
+        return true;
+      }
+      break;
+    case projection::step::variant_payload:
+      if (a[i].name != b[i].name) {
+        return false;
+      }
+      if (a[i].index != b[i].index) {
+        return true;
+      }
+      break;
+    case projection::step::element:
+      if (!a[i].index.has_value() || !b[i].index.has_value()) {
+        return false;
+      }
+      if (*a[i].index != *b[i].index) {
+        return true;
+      }
+      break;
+    case projection::step::deref:
+      break;
+    }
+  }
+  return false;
 }
 
 /// A place with aliases looked through: where it is rooted in this graph,
@@ -144,9 +203,16 @@ struct resolved_place {
   source_span alias_span = source_span::dummy();
   bool alias_by_pattern = false;
   bool alias_below_ref = false; ///< `pattern_binding::below_ref`.
-  /// The alias stands, in an arm's guard, for a name the arm binds only once
-  /// the guard holds.
+  /// The alias is a name in its arm's guard, which may not change it.
   bool alias_in_guard = false;
+  /// The arm moves the part, but only once the guard holds.
+  bool alias_taken_later = false;
+  /// The loans of the names the place is reached through: the alias's own,
+  /// then that of the name it was matched out of, and so on. An access
+  /// through a name does not conflict with them.
+  std::vector<loan_id> alias_loans;
+  /// Holds the alias's own loan; live for as long as the name is used.
+  local_id alias_holder = k_no_local;
 
   [[nodiscard]] auto type() const -> type_id {
     return steps.empty() ? root_type : steps.back().type;
@@ -170,6 +236,10 @@ struct capture_info {
   /// reach the result or a place the caller reads, as a borrow of a local
   /// must not. `k_no_local` for a borrowed capture and in a task body.
   local_id owned = k_no_local;
+  /// The captured place as a local of the body, which borrows and changes of
+  /// it are checked against: `owned`, or a local whose storage outlives the
+  /// body.
+  local_id root = k_no_local;
   /// The local it captures, in the enclosing graph, when it is one: what a
   /// write is checked against (`let`, read-only indirections).
   std::optional<local_info> outer;
@@ -250,6 +320,7 @@ public:
                                made.span, false);
         cfg_.locals[info.owned].capture = true;
         scopes_.back().owned.push_back(info.owned);
+        info.root = info.owned;
       }
       symbols_.insert_or_assign(c.symbol, sym{.kind = sym::form::capture,
                                               .local = k_no_local,
@@ -352,6 +423,12 @@ private:
   std::vector<local_id> parameter_storage_;
   std::map<std::pair<local_id, std::string>, local_id> field_paths_;
   std::vector<temporary_frame> temporaries_;
+  /// A part of a place that a name stands for, by the place's root.
+  struct named_part {
+    loan_id loan = k_no_loan;
+    std::vector<step_info> steps;
+  };
+  std::unordered_map<local_id, std::vector<named_part>> named_parts_;
   /// The `crew_tasks` holder of each open crew, by the crew's symbol.
   std::unordered_map<symbol_id, local_id> crews_;
   /// For each generic lambda already bound in this graph, the loans its
@@ -924,10 +1001,14 @@ private:
                              .type = c.type,
                              .place = k_no_local,
                              .contents = k_no_local,
+                             .owned = k_no_local,
+                             .root = k_no_local,
                              .outer = std::nullopt};
     if (outer_ != nullptr) {
       info.outer = outer_->local_info_of(c.from.root.symbol);
     }
+    info.root =
+        new_local(info.name, local_role::binding, c.type, made.span, false);
     if (!bears(c.type)) {
       return info;
     }
@@ -1091,11 +1172,15 @@ private:
         out.alias_span = span;
         out.alias_by_pattern = by_pattern;
         out.alias_below_ref = below_ref;
+        if (out.alias_holder != k_no_local) {
+          emit(use_event{.local = out.alias_holder});
+        }
         break;
       }
       case sym::form::capture:
         out.kind = resolved_place::root::capture;
         out.capture = p.root.symbol;
+        out.local = entry.capture.root;
         out.root_type = entry.capture.type;
         out.name = entry.capture.name;
         break;
@@ -1307,6 +1392,20 @@ private:
            method == "at_ref";
   }
 
+  /// Whether `c` calls an `index` impl's `at` that may hand out an element
+  /// its collection still owns. A `machine` impl reads the element with a raw
+  /// read, as `list` does, and an impl behind a bound may be one. `xs[i]`
+  /// reads an element that is not `copy` through `at_ref` instead.
+  [[nodiscard]] auto duplicates_element(const call &c) const -> bool {
+    if (c.target.trait_name != "index" || method_spelling(c.target) != "at" ||
+        !movable(c.type)) {
+      return false;
+    }
+    const auto *decl = signature_decl(c.target);
+    return c.target.kind == callee::form::trait_method || decl == nullptr ||
+           decl->modifiers.is_machine;
+  }
+
   /// Whether a place reading through `c`'s result reads an element of a
   /// collection, rather than through a handle's `deref`.
   [[nodiscard]] static auto indexes(const call &c) -> bool {
@@ -1384,6 +1483,35 @@ private:
         r.local, std::span<const step_info>(r.steps.data(), prefix));
   }
 
+  /// The loans of names patterns bind that an access to `r` does not touch:
+  /// the names `r` is reached through, and the names of other parts.
+  [[nodiscard]] auto loans_apart(const resolved_place &r) const
+      -> std::vector<loan_id> {
+    auto out = r.alias_loans;
+    const auto named = named_parts_.find(r.local);
+    if (named == named_parts_.end()) {
+      return out;
+    }
+    for (const auto &part : named->second) {
+      if (are_apart(part.steps, r.steps)) {
+        out.push_back(part.loan);
+      }
+    }
+    return out;
+  }
+
+  /// A shared loan of `r` for a name a pattern binds, or for a match whose
+  /// guard is running, and the local that holds it.
+  auto lend_part(const resolved_place &r, std::string name, type_id type,
+                 loan_origin origin, local_role role, source_span span)
+      -> std::pair<loan_id, local_id> {
+    const auto loan = new_loan(target_of(r), false, origin, span);
+    named_parts_[r.local].push_back({.loan = loan, .steps = r.steps});
+    const auto holder = new_local(std::move(name), role, type, span, false);
+    flow(holder, value{.loans = {loan}, .sources = {}}, /*replace=*/true);
+    return {loan, holder};
+  }
+
   /// Accesses the local place `r`. A part reached through fields alone is
   /// its own `field_path` local; any other part is a projected access to
   /// the deepest one. The root stays live, since it holds the borrows.
@@ -1394,7 +1522,14 @@ private:
                         nullptr) -> local_id {
     const auto target = target_of(r);
     const auto projected = field_prefix(r) < r.steps.size();
-    access(target, kind, span, exempt, projected, node, generic_copy);
+    emit(access_event{.local = target,
+                      .kind = kind,
+                      .span = span,
+                      .exempt = exempt,
+                      .apart = loans_apart(r),
+                      .projected = projected,
+                      .node = node,
+                      .generic_copy = generic_copy});
     if (target != r.local) {
       emit(use_event{.local = r.local});
     }
@@ -1512,6 +1647,14 @@ private:
                                 .place = whole,
                                 .owner = spell(r, i)};
     }
+    // The place is one a move may leave from, but the name was given to it
+    // through a reference (`let (a, _) = &o`), so it only borrows it.
+    if (!r.alias_name.empty() && !r.alias_taken_later) {
+      return invalid_move_event{.span = span,
+                                .reason = move_block::pattern_name,
+                                .place = whole,
+                                .owner = r.alias_name};
+    }
     if (r.kind == resolved_place::root::local && !r.steps.empty()) {
       const auto &root = cfg_.locals[r.local];
       const auto temporary = root.role != local_role::binding;
@@ -1557,6 +1700,7 @@ private:
                                 .place = spell(r, r.steps.size()),
                                 .owner = r.name});
       }
+      access_place(r, access_kind::read, span);
       return captured_value(r, /*borrowed=*/false);
     }
     if (moving && r.projection_temp && projection_statics_.contains(r.local)) {
@@ -1568,7 +1712,7 @@ private:
       }
       return {};
     }
-    if (moving && r.alias_in_guard) {
+    if (moving && r.alias_taken_later) {
       emit(guard_move(r, span));
       moving = false;
     }
@@ -1755,7 +1899,10 @@ private:
                               .through = facts_.types().display(*shared)});
       return;
     }
-    if (kind == static_write::assign || !info.immutable ||
+    // The checker rejects an assignment to a binding that cannot change,
+    // except to a name whose part may not have had a type yet.
+    if ((kind == static_write::assign && !info.copied_part) ||
+        !info.immutable ||
         through_indirection(r, kind == static_write::receiver)) {
       return;
     }
@@ -1765,6 +1912,7 @@ private:
                          .method = std::string(method),
                          .declared = info.span,
                          .by_pattern = info.by_pattern,
+                         .copied_part = info.copied_part,
                          .below_ref = false,
                          .in_guard = false});
   }
@@ -1789,6 +1937,7 @@ private:
                          .method = std::string(method),
                          .declared = r.alias_span,
                          .by_pattern = r.alias_by_pattern,
+                         .copied_part = false,
                          .below_ref = r.alias_below_ref,
                          .in_guard = r.alias_in_guard});
   }
@@ -1819,7 +1968,8 @@ private:
         }
         return false;
       }
-      if (entry.outer.has_value() && (!projected_only || !r.steps.empty())) {
+      if (entry.outer.has_value() && (!projected_only || !r.steps.empty() ||
+                                      entry.outer->copied_part)) {
         reject_place_write(*entry.outer, r, kind, span, method);
       }
       return false;
@@ -1832,7 +1982,8 @@ private:
         reject_alias_write(r, kind, span, method);
         return true;
       }
-      if (!projected_only || !r.steps.empty()) {
+      if (!projected_only || !r.steps.empty() ||
+          cfg_.locals[r.local].copied_part) {
         reject_place_write(cfg_.locals[r.local], r, kind, span, method);
       }
       return true;
@@ -1997,17 +2148,12 @@ private:
                r.kind != resolved_place::root::capture) {
       return {};
     }
-    // A capture the closure owns is borrowed as the local that stands for
-    // it, with what the capture holds; any other capture carries only that.
+    // A capture is borrowed as the local that stands for it, with what the
+    // capture holds.
     auto captured = value{};
     if (r.kind == resolved_place::root::capture) {
       captured = captured_value(r, /*borrowed=*/true);
-      const auto owned = symbols_.at(r.capture).capture.owned;
-      if (owned == k_no_local) {
-        return captured;
-      }
       r.kind = resolved_place::root::local;
-      r.local = owned;
     }
     // `xs[0]` reads `xs`, though the index call borrows it to do so.
     const auto target = access_place(
@@ -2385,6 +2531,14 @@ private:
         c.args.front()->kind == node_kind::lambda) {
       return eval_task_block(static_cast<const lambda &>(*c.args.front()));
     }
+    if (duplicates_element(c)) {
+      const auto indexed = indexed_spelling(c);
+      emit(invalid_move_event{
+          .span = c.span,
+          .reason = move_block::element_call,
+          .place = facts_.types().display(c.type),
+          .owner = indexed.empty() ? std::string("the collection") : indexed});
+    }
     const auto result = new_temp(local_role::call_temp);
     // A raw pointer carries no borrow: what it points at is the `machine`
     // code's to account for (ch. 38, Raw memory and ownership).
@@ -2500,6 +2654,11 @@ private:
     if (pending.has_value()) {
       // The reservation becomes the `&mut` the call takes.
       auto r = resolve(pending->receiver->of, /*hold_root_temporary=*/false);
+      auto captured = value{};
+      if (r.kind == resolved_place::root::capture) {
+        captured = captured_value(r, /*borrowed=*/true);
+        r.kind = resolved_place::root::local;
+      }
       if (r.kind == resolved_place::root::local) {
         const auto target = access_place(
             r,
@@ -2509,7 +2668,9 @@ private:
         activated.own = new_loan(target, true, loan_origin::receiver,
                                  pending->receiver->span);
         activated.loans.push_back(activated.own);
-        if (bears(r.type()) || reborrows(r)) {
+        if (!captured.empty()) {
+          activated.sources = captured.sources;
+        } else if (bears(r.type()) || reborrows(r)) {
           activated.sources.push_back(r.local);
         }
         if (derefs_root(r)) {
@@ -2732,9 +2893,18 @@ private:
         if (r.kind != resolved_place::root::local) {
           break;
         }
-        if (movable(c.type) && r.alias_in_guard) {
+        if (movable(c.type) && r.alias_taken_later) {
           emit(guard_move(r, span));
           break;
+        }
+        if (movable(c.type) && !r.steps.empty()) {
+          // A name for a part that stays where it is.
+          if (auto blocked = move_blocker(r, span)) {
+            if (report_captures_ && !later_copy) {
+              emit(std::move(*blocked));
+            }
+            break;
+          }
         }
         access_place(r, movable(c.type) ? access_kind::move : access_kind::read,
                      span, made.closure_key, k_no_loan,
@@ -2816,6 +2986,15 @@ private:
         continue;
       }
       if (c.how == capture::mode::move) {
+        if (r.alias_taken_later) {
+          emit(guard_move(r, made.span));
+          continue;
+        }
+        if (auto blocked = r.steps.empty() ? std::nullopt
+                                           : move_blocker(r, made.span)) {
+          emit(std::move(*blocked));
+          continue;
+        }
         access_place(r, access_kind::move, made.span, made.key);
       } else if (movable(c.type)) {
         const auto target =
@@ -2999,7 +3178,9 @@ private:
     }
     const auto &root = cfg_.locals[subject.local];
     if (root.role != local_role::binding) {
-      return true; // a call result, constructor or literal: a fresh value
+      // A call result, constructor or literal is a fresh value, and so is a
+      // field of one. What it lends, as in `*guard`, has another owner.
+      return field_prefix(subject) == subject.steps.size();
     }
     return moves && root.name != "self" && subject.alias_name.empty();
   }
@@ -3037,12 +3218,15 @@ private:
       if (bears(subject.type())) {
         subject_value.sources.push_back(subject.local);
       }
-    } else if (subject.kind == resolved_place::root::capture && moves &&
-               report_captures_ && movable(subject.type())) {
-      emit(invalid_move_event{.span = m.span,
-                              .reason = move_block::captured,
-                              .place = spell(subject, subject.steps.size()),
-                              .owner = subject.name});
+    } else if (subject.kind == resolved_place::root::capture) {
+      if (moves && report_captures_ && movable(subject.type())) {
+        emit(invalid_move_event{.span = m.span,
+                                .reason = move_block::captured,
+                                .place = spell(subject, subject.steps.size()),
+                                .owner = subject.name});
+      }
+      access_place(subject, access_kind::read, m.span);
+      subject_value = captured_value(subject, /*borrowed=*/false);
     } else if (subject.kind == resolved_place::root::global && moves &&
                movable(subject.type()) && report_captures_) {
       emit(static_write_event{.span = m.span,
@@ -3078,7 +3262,19 @@ private:
       // not see them.
       const auto let_arm = let_like && i == 0;
       if (arm.guard != nullptr) {
+        // What the guard changes, neither this arm's names nor the tests of
+        // the arms after it would see.
+        const auto lent = subject.kind != resolved_place::root::global;
+        const auto matched =
+            lent ? lend_part(subject, {}, k_unknown_type, loan_origin::guard,
+                             local_role::subject_temp, m.span)
+                       .second
+                 : k_no_local;
         eval_guard(m, arm, subject, held, owns);
+        if (lent) {
+          emit(use_event{.local = matched});
+          emit(use_event{.local = subject.local});
+        }
         const auto guarded = new_block();
         fork(guarded, next);
         current_ = guarded;
@@ -3144,10 +3340,10 @@ private:
     const auto &alt = arm.alternatives.front();
     for (const auto &b : alt.bindings) {
       if (b.how == pattern_binding::mode::copy) {
-        declare_name(m, b, held, /*whole=*/false, /*owned=*/false);
+        declare_name(m, b, subject, held, /*whole=*/false, /*owned=*/false);
       } else {
         name_part(m, b, b.how == pattern_binding::mode::move ? whole : subject,
-                  b.how == pattern_binding::mode::move);
+                  /*in_guard=*/true);
       }
     }
     static_cast<void>(eval_full(*arm.guard));
@@ -3157,7 +3353,9 @@ private:
     pop_scope();
   }
 
-  /// `b` as another name for its part of `subject`.
+  /// `b` as another name for its part of `subject`, which it borrows: the
+  /// part cannot be changed or moved but through the name, for as long as the
+  /// name is used.
   auto name_part(const match_expr &m, const pattern_binding &b,
                  const resolved_place &subject, bool in_guard) -> void {
     auto aliased = subject;
@@ -3167,8 +3365,17 @@ private:
     aliased.alias_by_pattern = m.form != match_form::let_pattern;
     aliased.alias_below_ref = b.below_ref;
     aliased.alias_in_guard = in_guard;
+    aliased.alias_taken_later =
+        in_guard && b.how == pattern_binding::mode::move;
     for (const auto &step : b.path) {
       aliased.steps.push_back(step_of(step));
+    }
+    if (aliased.kind != resolved_place::root::global) {
+      const auto [loan, holder] =
+          lend_part(aliased, base_name(b.name), b.type, loan_origin::pattern,
+                    local_role::binding, b.span);
+      aliased.alias_loans.push_back(loan);
+      aliased.alias_holder = holder;
     }
     symbols_.insert_or_assign(b.symbol, sym{.kind = sym::form::alias,
                                             .local = k_no_local,
@@ -3178,11 +3385,20 @@ private:
 
   /// `b` as a local of its own.
   auto declare_name(const match_expr &m, const pattern_binding &b,
-                    local_id held, bool whole, bool owned) -> void {
+                    const resolved_place &subject, local_id held, bool whole,
+                    bool owned) -> void {
     const auto local = declare(b.name, b.type, b.span, whole, b.key, owned);
     cfg_.locals[local].immutable = !b.writable;
     cfg_.locals[local].by_pattern =
         m.form != match_form::let_pattern || b.below_ref;
+    const auto is_ref = [&](type_id type) -> bool {
+      return kind_of(type) == type_kind::ref_kind;
+    };
+    cfg_.locals[local].copied_part =
+        b.how == pattern_binding::mode::copy &&
+        (is_ref(subject.root_type) ||
+         std::ranges::any_of(subject.steps, is_ref, &step_info::type) ||
+         std::ranges::any_of(b.path, is_ref, &projection::type));
     symbols_.insert_or_assign(b.symbol, sym{.kind = sym::form::local,
                                             .local = local,
                                             .alias = {},
@@ -3257,7 +3473,7 @@ private:
                                 .owner = {}});
       }
       const auto whole = (owned && droppable(b.type)) || (owns && is_owner(b));
-      declare_name(m, b, held, whole, owned);
+      declare_name(m, b, subject, held, whole, owned);
     }
   }
 
@@ -3437,9 +3653,27 @@ private:
   auto eval_assign(const assign &a) -> void {
     auto v = eval_opt(a.value.get());
     auto r = resolve(a.target);
+    // A target reached through an element or a raw pointer is the
+    // collection's or the `machine` code's to drop.
+    const auto drops_old =
+        !a.compound &&
+        std::ranges::none_of(
+            std::views::iota(std::size_t{0}, r.steps.size()),
+            [&](std::size_t i) {
+              return r.steps[i].kind == projection::step::element ||
+                     kind_of(type_before(r, i)) == type_kind::ptr_kind;
+            });
     if (!check_write(r, static_write::assign, a.span, {},
                      /*projected_only=*/true)) {
       if (r.kind == resolved_place::root::capture) {
+        // Nothing moves out of a capture, so it always holds a value.
+        if (drops_old) {
+          emit(assign_event{.key = a.key, .local = k_no_local});
+        }
+        access_place(r,
+                     r.steps.empty() ? access_kind::write_whole
+                                     : access_kind::write_part,
+                     a.span);
         store_into_capture(r, v);
       }
       return;
@@ -3453,14 +3687,8 @@ private:
     const auto prefix = field_prefix(r);
     const auto fields_only = prefix == r.steps.size();
     // A field of a local that owns its value is tracked by path; one reached
-    // through a reference holds a value. An element or a raw pointer write
-    // is the collection's or the `machine` code's to handle.
-    const auto through_ref = std::ranges::none_of(
-        std::views::iota(std::size_t{0}, r.steps.size()), [&](std::size_t i) {
-          return r.steps[i].kind == projection::step::element ||
-                 kind_of(type_before(r, i)) == type_kind::ptr_kind;
-        });
-    if (!a.compound && through_ref) {
+    // through a reference holds a value.
+    if (drops_old) {
       emit(assign_event{.key = a.key,
                         .local = fields_only && cfg_.locals[r.local].owns
                                      ? target_of(r)

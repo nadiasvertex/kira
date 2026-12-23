@@ -573,6 +573,7 @@ private:
       for (const auto l : state.contents[h]) {
         const auto &loan = cfg_.loans[l];
         if (!overlaps(loan.root, a.local) || l == a.exempt ||
+            std::ranges::contains(a.apart, l) ||
             !conflicts(a.kind, loan)) {
           continue;
         }
@@ -817,6 +818,9 @@ private:
         type_kind_of(info.type) == type_kind::fn_kind) {
       return std::format("the closure `{}`", info.name);
     }
+    if (loan.origin == loan_origin::pattern) {
+      return std::format("`{}`, a pattern's name for part of it,", info.name);
+    }
     auto referent = info.type;
     while (type_kind_of(referent) == type_kind::ref_kind) {
       referent = types_.entry(referent).result;
@@ -858,6 +862,10 @@ private:
                            ? cfg_.locals[loan.root].name
                            : cfg_.locals[a.local].name;
     const auto role = cfg_.locals[holder].role;
+    if (loan.origin == loan_origin::guard) {
+      report_change_in_guard(a, loan, root);
+      return;
+    }
     if (a.kind == access_kind::storage_dead) {
       if (cfg_.locals[a.local].role == local_role::temporary) {
         report_temporary_dropped(a, loan, holder);
@@ -927,6 +935,26 @@ private:
       return;
     }
     report_access_while_held(a, loan, holder, root);
+  }
+
+  /// A guard that changes the value its `match` is about.
+  auto report_change_in_guard(const access_event &a, const loan_info &loan,
+                              const std::string &root) -> void {
+    auto d = diagnostic(
+        diagnostic_level::error,
+        std::format("cannot {} `{}` inside a guard of a `match` on it",
+                    a.kind == access_kind::move         ? "move"
+                    : a.kind == access_kind::borrow_mut ? "mutably borrow"
+                                                        : "assign to",
+                    root),
+        file_id_);
+    d.with_label(a.span, std::format("this can change `{}`", root));
+    d.with_secondary_label(loan.span, "this is the value being matched");
+    d.with_note("the arm's names, and the arms tried when the guard is false, "
+                "need the value as the patterns found it");
+    d.with_help("only read the value in the guard, and change it in the arm's "
+                "body");
+    diag_.emit(d);
   }
 
   auto report_use_after_move(const std::string &name, type_id type,
@@ -1005,6 +1033,30 @@ private:
              "such as `pop`, or exchange it for another value with "
              "`replace(&mut place, new_value)`";
       break;
+    case move_block::pattern_name:
+      message = std::format("cannot move out of `{}`", m.place);
+      label = std::format("a pattern gave the name `{}` to part of a value it "
+                          "reached through a reference, so `{}` only borrows it",
+                          m.owner, m.owner);
+      help = "match the value itself, without the reference, to move the part "
+             "out of it, or, if its type implements `clone`, make an owned "
+             "copy with `.clone()`";
+      break;
+    case move_block::element_call: {
+      const auto named = m.owner == "the collection"
+                             ? m.owner
+                             : std::format("`{}`", m.owner);
+      message = std::format("cannot take an element out of {} with `at`", named);
+      label = std::format("`at` copies the element, and a `{}` is not `copy`",
+                          m.place);
+      help = std::format(
+          "borrow the element with `&{}[i]`, take it out with a method that "
+          "removes it from the collection, such as `pop`, or, if its type "
+          "implements `clone`, make an owned copy with `.clone()`",
+          m.owner == "the collection" ? std::string_view("xs")
+                                      : std::string_view(m.owner));
+      break;
+    }
     case move_block::deref:
       message = std::format("cannot move out of `{}`", m.place);
       // A subject the compiler named (`<param 0>`) has no spelling.
@@ -1149,8 +1201,38 @@ private:
   }
 
   /// A `&mut` of, or a `mut self` call on, a `let` binding.
+  /// A change of a name that holds a copy of a part behind a reference.
+  auto report_copied_part_write(const let_write_event &w) -> void {
+    auto d = diagnostic(
+        diagnostic_level::error,
+        w.kind == static_write::receiver
+            ? std::format("cannot call `{}` on `{}` — it is a copy", w.method,
+                          w.name)
+        : w.kind == static_write::borrow_mut
+            ? std::format("cannot borrow `{}` mutably — it is a copy", w.name)
+            : std::format("cannot assign to `{}` — it is a copy", w.name),
+        file_id_);
+    d.with_label(w.span, "this would not change the value the pattern matched");
+    d.children.push_back(
+        diagnostic(diagnostic_level::note,
+                   std::format("`{}` is `copy`, so the pattern copies it out "
+                               "of the reference",
+                               w.name),
+                   file_id_)
+            .with_label(w.declared, "binding declared here"));
+    d.with_help(std::format(
+        "To change the value, write to it through the reference, such as "
+        "`r.field = v` or `*r = v`. To change the copy, bind it as `mut {}`.",
+        w.name));
+    diag_.emit(d);
+  }
+
   auto report_let_write(const let_write_event &w) -> void {
     const auto receiver = w.kind == static_write::receiver;
+    if (w.copied_part) {
+      report_copied_part_write(w);
+      return;
+    }
     if (w.in_guard) {
       auto d = diagnostic(
           diagnostic_level::error,
@@ -1487,6 +1569,16 @@ private:
           "finish using the closure before touching `{0}` again, or "
           "capture `{0}` by value so the closure no longer aliases it",
           root));
+    } else if (loan.origin == loan_origin::pattern) {
+      d.with_note(std::format(
+          "a pattern copies a `copy` part and borrows any other part it "
+          "reaches through a reference or in a list, so `{0}` borrows `{1}` "
+          "for as long as `{0}` is used, and `{1}` cannot be changed or moved "
+          "while it does",
+          info.name, root));
+      d.with_help(std::format("finish using `{0}` before changing `{1}`, or "
+                              "make the change through `{0}`",
+                              info.name, root));
     } else {
       d.with_note("a view (`slice`/`mut slice`, `cell`/`mut cell`) keeps its "
                   "source borrowed for as long as the view is live; while it "

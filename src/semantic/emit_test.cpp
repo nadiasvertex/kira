@@ -57,6 +57,16 @@ def through_ref(x: &option[str]) -> int32:
         @some(s) => return 1
         @none => return 0
 
+def through_ref_owned(x: &option[string]) -> int32:
+    match x:
+        @some(s) => return 1
+        @none => return 0
+
+def through_ref_open[T](x: &option[T]) -> int32:
+    match x:
+        @some(s) => return 1
+        @none => return 0
+
 def if_let(x: option[int32]) -> int32:
     if let @some(v) = x:
         return v
@@ -443,10 +453,20 @@ auto test_alias_binding(const session &s) -> void {
   expect(!m.subject.path.empty() &&
              m.subject.path.back().kind == core::projection::step::deref,
          "through_ref: the subject is dereferenced");
-  const auto &binding = m.arms[0].alternatives.at(0).bindings.at(0);
-  expect(binding.how == core::pattern_binding::mode::alias,
-         "through_ref: a binding behind `&` is an alias");
-  expect(!binding.writable, "through_ref: not writable through `&`");
+  expect(m.arms[0].alternatives.at(0).bindings.at(0).how ==
+             core::pattern_binding::mode::copy,
+         "through_ref: a `copy` part behind `&` is copied");
+  for (const auto name : {"through_ref_owned", "through_ref_open"}) {
+    const auto &binding = match_in(function_named(s, name), 0)
+                              .arms[0]
+                              .alternatives.at(0)
+                              .bindings.at(0);
+    expect(binding.how == core::pattern_binding::mode::alias,
+           std::format("{}: a part behind `&` that is not `copy` is an alias",
+                       name));
+    expect(!binding.writable,
+           std::format("{}: not writable through `&`", name));
+  }
 }
 
 auto test_if_let(const session &s) -> void {

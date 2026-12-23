@@ -30,7 +30,7 @@ Because the list owns its elements, nothing else may own one while it is stored:
 - `v[i] = x`, `set`, and `clear` drop the elements they overwrite or remove.
 - `for x in v` consumes `v`: each element moves into `x`, and the elements a loop leaves unvisited (through `break` or `return`) drop with the iterator.
 
-Implemented as described, except that `v[i]` by value is rejected for a non-`copy` element by the ownership checker (a move out of an element) rather than by a bound on the `index` impl, so `v.at(i)` called by name still returns a bitwise copy.
+Implemented as described, except that `v[i]` by value is rejected for a non-`copy` element by the ownership checker (a move out of an element) rather than by a bound on the `index` impl. `v.at(i)` called by name is rejected in the same way, with a hint to write `&v[i]`. So is `at` called through a `C: index[K]` bound, unless a bound says that `C.output` is `copy`, since the impl may be the one for `list`. An `index` impl of a user type whose `at` makes a new value can be called by name.
 
 ## Operations
 
