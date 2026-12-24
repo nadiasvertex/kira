@@ -1,0 +1,15 @@
+module sample
+
+# `index_mut`'s `output_mut` is what the trait says, a `&mut` of what `index`
+# reads. Generic code relies on that, so an impl cannot set another type.
+
+type row = { a: int32, b: int64 }
+
+impl index[usize] for row:
+    type output = int32
+    def index_at(self, i: usize) -> int32: self.a
+
+impl index_mut[usize] for row:
+    type output_mut = &mut int64
+    def at_mut(mut self, i: usize) -> &mut int64:
+        return &mut self.b

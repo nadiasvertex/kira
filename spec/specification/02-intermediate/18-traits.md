@@ -60,10 +60,31 @@ type held[S: source] = { v: S.item }
 ```
 
 - Inside the generic, `T.item` is a type about which only its bounds are known. It is equal to no other type, `U.item` included. At each call it is the type that the impl for `T` sets.
-- `T.item.item` is the associated type of `T.item`, which then needs a bound that declares it (`where T.item: source`).
+- `T.item.item` is the associated type of `T.item`, which then needs a bound that declares it (`where T.item: source`, or a bound in the trait).
 - When no bound on `T` declares `item`, or two bounds do, `T.item` is an error.
 - A default (`type output = self`) is what a bound on the trait fixes the type to, so `T.output` under `T: add` is `T` ([Operator Overloading](20-operator-overloading.md)).
 - A `T.item` returned by a method called through a bound is taken to borrow from the arguments that are references, the receiver included, because an impl may choose a view, such as `type item = slice[int64]`. So it cannot outlive a receiver the function owns. Take the receiver as `&T`, or bound the type by a category (`where T.item: integer`), which no view meets.
+
+### Bounds on an associated type
+
+A trait can say what its associated type must meet. Generic code can then use a `T.size` in that way with no `where` clause of its own:
+
+```cinder
+trait measured:
+    type size: integer
+    def size(self) -> self.size
+
+impl measured for nums:
+    type size = int64
+    def size(self) -> int64: self.n
+
+def next_size[T: measured](x: &T) -> T.size: x.size() + 1
+```
+
+- The bound is written as a type parameter's is: traits, concepts and `copy`, joined by `+`. It can name the trait's parameters and `self`'s associated types: `into_iterator[T]` declares `type iter: iterator[T]`.
+- Each impl is checked against the bound, and a type that does not meet it is an error where the impl sets it.
+- A default is written after the bound (`type size: integer = int64`). A bound on the trait fixes the type to its default, so generic code knows the type itself.
+- The bound can name the trait it is written in: with `type next: step` in `trait step`, `T.next.next` is a `step` as well.
 
 ## `requires` — Trait Dependencies
 

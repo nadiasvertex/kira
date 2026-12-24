@@ -158,7 +158,7 @@ auto copy_places(std::unordered_map<const ast::node *, place_record> &places,
       continue;
     }
     auto record = place_record{};
-    for (const auto slot : {&place_record::at, &place_record::at_ref,
+    for (const auto slot : {&place_record::index_at, &place_record::at_ref,
                             &place_record::at_mut, &place_record::set_at}) {
       if ((found->second.*slot).has_value()) {
         record.*slot = callee(*(found->second.*slot));
@@ -175,7 +175,7 @@ auto copy_places(std::unordered_map<const ast::node *, place_record> &places,
   }
   for (auto &[key, value] : copied) {
     auto &into = places[key];
-    for (const auto slot : {&place_record::at, &place_record::at_ref,
+    for (const auto slot : {&place_record::index_at, &place_record::at_ref,
                             &place_record::at_mut, &place_record::set_at}) {
       if ((value.*slot).has_value()) {
         into.*slot = std::move(value.*slot);

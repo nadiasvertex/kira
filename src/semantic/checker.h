@@ -529,8 +529,8 @@ private:
     /// Every place expression's record (`place_record`): the `deref` and
     /// `deref_mut` calls and reference layers its uses go through, per
     /// segment for a dotted path, and the index impl methods an index of a
-    /// user collection calls (`at`, `at_ref`, `at_mut`, `set_at`, recorded
-    /// by `dispatch_index`). Read by `place_of` and the emitter.
+    /// user collection calls (`index_at`, `at_ref`, `at_mut`, `set_at`,
+    /// recorded by `dispatch_index`). Read by `place_of` and the emitter.
     std::unordered_map<const ast::node *, place_record> places_;
 
     /// Sequence literals that construct a user collection through its
@@ -1769,6 +1769,26 @@ private:
 
   auto add_fact_closure(const ast::trait_decl &trait, std::vector<type_id> args,
                         std::vector<type_fact> &out) -> void;
+
+  static auto assoc_decl_of(const ast::trait_decl &trait, std::string_view name)
+      -> const ast::associated_type_decl *;
+
+  template <typename Body>
+  auto in_trait_bounds(const ast::trait_decl &trait, type_id subject,
+                       const std::vector<type_id> &args, Body body)
+      -> decltype(body(std::declval<const resolve_ctx &>()));
+
+  auto note_assoc_bound(type_id projection) -> void;
+
+  /// The projections `note_assoc_bound` has recorded the facts of.
+  std::unordered_set<type_id> assoc_bounds_noted_;
+
+  auto check_index_mut_output(const ast::associated_type_def &def, type_id set,
+                              std::string_view target, type_id key) -> void;
+
+  auto check_assoc_bounds(const ast::impl_decl &impl,
+                          const ast::trait_decl &trait, type_id target,
+                          const std::vector<type_id> &args) -> void;
 
   auto add_bound_facts(type_id subject, const ast::type_expr &bound,
                        const resolve_ctx &ctx) -> void;
@@ -3842,8 +3862,10 @@ private:
 
   /// The associated types a method of `trait[args]` reads as `self.item`
   /// when its `self` is `subject`.
+  /// `except`, one of the trait's own, is left out.
   auto assoc_types_for(type_id subject, const ast::trait_decl &trait,
-                       const std::vector<type_id> &args) -> type_scope;
+                       const std::vector<type_id> &args,
+                       std::string_view except = {}) -> type_scope;
 
   /// Resolves each `T.item` in `decl`'s signature under its own parameters
   /// and bounds, and the enclosing block's, before anything reads the
@@ -5226,8 +5248,19 @@ private:
   auto require_index_ref_trait(const ast::index_expr &index, type_id object,
                                const type_entry &entry, type_id key) -> type_id;
 
-  auto resolve_index_mut_output(type_id target, std::string_view trait_key,
-                                const method_entry &method) -> type_id;
+  struct mutable_index {
+    std::string_view trait;
+    const method_entry *method = nullptr;
+  };
+
+  auto mutable_index_method(type_id target, const type_entry &entry,
+                            type_id key) -> std::optional<mutable_index>;
+
+  auto mutable_index_type(type_id target, std::string_view trait, type_id key)
+      -> type_id;
+
+  auto infer_bound_index_mut(const ast::index_expr &index, type_id object,
+                             type_id key, source_span span) -> type_id;
 
   auto record_index_mut_dispatch(const ast::index_expr &index, type_id target,
                                  const type_entry &entry, type_id key) -> void;
@@ -5360,9 +5393,9 @@ private:
 
   /// Routes a template's loop over a value of the type parameter `param`
   /// bounded by `std.iter.iterator[E]` through the bound's `next`, so the
-  /// template has a call to make. A loop through `into_iterator[E]` gets no
-  /// route: the trait's `iter` type has no `iterator` bound to call `next`
-  /// through (todo 110).
+  /// template has a call to make. A loop through `into_iterator[E]` calls
+  /// `into_iter` through it, and `next` through the bound the trait puts on
+  /// its `iter`.
   auto bound_loop_route(type_id param, type_id element,
                         iterator_loop_dispatch &out) -> void;
 
@@ -5802,6 +5835,11 @@ private:
   /// says that `use` ("interpolation", "`+`") needs the standard one.
   auto same_name_trait_note(const ast::trait_decl &trait, std::string_view use)
       -> std::string;
+
+  /// The defaults being read, by the projection each stands for: one that is
+  /// written in terms of itself has no type.
+  std::vector<std::tuple<const ast::trait_decl *, type_id, std::string>>
+      defaults_in_progress_;
 
   auto bound_assoc_type(const type_fact &fact, type_id subject,
                         std::string_view name) -> type_id;

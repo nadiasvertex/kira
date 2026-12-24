@@ -1,22 +1,20 @@
 module sample
 
 # `&mut v[i]` on a user type implementing `index_mut` dispatches to `at_mut`
-# rather than `index`'s `at` -- the two share syntax (`v[i]`) up to the
+# rather than `index`'s `index_at` -- the two share syntax (`v[i]`) up to the
 # enclosing `&mut`, which is what selects between them.
 #
-# `index_mut` carries its own `output_mut` rather than reusing `index`'s
-# `output`: borrowing an element yields a `&mut T`, borrowing a range
-# yields a `slice_mut[T]`, and one type may implement both.
+# The type of the borrow is `index_mut`'s `output_mut`, which the trait sets
+# to a `&mut` of `index`'s `output`.
 
 type writable = { a: int32 }
 
 impl index[usize] for writable:
     type output = int32
-    def at(self, i: usize) -> int32:
+    def index_at(self, i: usize) -> int32:
         return self.a
 
 impl index_mut[usize] for writable:
-    type output_mut = &mut int32
     def at_mut(mut self, i: usize) -> &mut int32:
         return &mut self.a
 

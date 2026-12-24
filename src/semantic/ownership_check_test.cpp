@@ -337,19 +337,19 @@ auto test_at_does_not_copy_an_owned_element() -> void {
   const auto rejected =
       analyze_test_data_file("reject_at_of_owned_element.cn");
   expect(rejected.error_count == 2,
-         "expected `at` on a list and through a bound to be rejected:\n" +
+         "expected `index_at` on a list and through a bound to be rejected:\n" +
              rejected.diagnostics);
   expect_diagnostic(rejected,
-                    "cannot take an element out of `xs` with `at`",
+                    "cannot take an element out of `xs` with `index_at`",
                     "expected the message to name the collection");
   expect_diagnostic(rejected, "borrow the element with `&xs[i]`",
                     "expected the help to suggest a borrow");
   const auto accepted =
       analyze_test_data_file("accept_at_that_makes_its_value.cn");
-  expect(accepted.error_count == 0,
-         "expected an `at` that makes its value, and one of a `copy` element, "
-         "to be accepted:\n" +
-             accepted.diagnostics);
+  expect(accepted.error_count == 0, "expected an `index_at` that makes its "
+                                    "value, and one of a `copy` element, "
+                                    "to be accepted:\n" +
+                                        accepted.diagnostics);
 }
 
 auto test_assign_while_reference_live_is_rejected() -> void {

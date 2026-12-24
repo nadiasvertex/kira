@@ -284,18 +284,20 @@ pub def answer() -> int32:
     return run(&mut v)
 )"};
 
-/// An element taken out of a list by name, `xs.at(0)`, where `{element}` is
-/// the type of the element and `{read}` reads an `int32` from `e`.
+/// An element of a list reached by name: `xs.at(0)`, which borrows it, or
+/// `xs.index_at(0)`, which copies it. `{read}` is the `*`
+/// that reads a number through the reference, and `{body}` gives an `int32`
+/// from `e`.
 const auto k_takes = std::vector<type_state>{
     {.name = "value", .program = R"(
 pub def answer() -> int32:
     let xs: list[{type}] = [{value}]
-    let e = xs.at(0) # takes
+    let e = {read}xs.{method}(0) # takes
     return {body}
 )"},
     {.name = "reference", .program = R"(
 def run(xs: &list[{type}]) -> int32:
-    let e = xs.at(0) # takes
+    let e = {read}xs.{method}(0) # takes
     return {body}
 pub def answer() -> int32:
     let xs: list[{type}] = [{value}]
@@ -304,21 +306,21 @@ pub def answer() -> int32:
     {.name = "discarded", .program = R"(
 pub def answer() -> int32:
     let xs: list[{type}] = [{value}]
-    let _ = xs.at(0) # takes
+    let _ = {read}xs.{method}(0) # takes
     let e = &xs[0]
     return {body}
 )"},
     {.name = "captured", .program = R"(
 pub def answer() -> int32:
     let xs: list[{type}] = [{value}]
-    let f = () => xs.at(0) # takes
+    let f = () => {read}xs.{method}(0) # takes
     let e = f()
     return {body}
 )"},
     {.name = "task", .program = R"(
 async def run(xs: &list[{type}]) -> int32:
     let z = await one()
-    let e = xs.at(0) # takes
+    let e = {read}xs.{method}(0) # takes
     return {body}
 pub async def answer() -> int32:
     let xs: list[{type}] = [{value}]
@@ -326,7 +328,7 @@ pub async def answer() -> int32:
 )"},
     {.name = "unannotated", .program = R"(
 def first(xs):
-    return xs.at(0) # takes
+    return {read}xs.{method}(0) # takes
 pub def answer() -> int32:
     let xs: list[{type}] = [{value}]
     let e = first(&xs)
@@ -339,7 +341,7 @@ pub def answer() -> int32:
 const auto k_open_takes = std::vector<type_state>{
     {.name = "template", .program = R"(
 def first[X{bound}](xs: &list[X]) -> X:
-    return xs.at(0) # takes
+    return {read}xs.{method}(0) # takes
 pub def answer() -> int32:
     let xs: list[int32] = [5]
     return first(&xs)
@@ -347,17 +349,45 @@ pub def answer() -> int32:
     {.name = "method", .program = R"(
 extend[X{bound}] list[X]:
     def first_one(self) -> X:
-        return self.at(0) # takes
+        return {read}self.{method}(0) # takes
 pub def answer() -> int32:
     let xs: list[int32] = [5]
     return xs.first_one()
 )"},
     {.name = "through_bound", .program = R"(
 def first[C](xs: &C) -> C.output where C: index[usize]{output_bound}:
-    return xs.at(0) # takes
+    return xs.index_at(0) # takes
 pub def answer() -> int32:
     let xs: list[int32] = [5]
     return first(&xs)
+)"},
+};
+
+/// Mistakes with the reference `xs.at(0)` gives.
+const auto k_at_mistakes = std::vector<type_state>{
+    {.name = "changed_while_used", .program = R"(
+pub def answer() -> int32:
+    var xs: list[{type}] = [{value}]
+    let e = xs.at(0)
+    xs.push({value}) # takes
+    return {body}
+)"},
+    {.name = "outlives_the_list", .program = R"(
+def run() -> &{type}:
+    let xs: list[{type}] = [{value}]
+    return xs.at(0) # takes
+pub def answer() -> int32: 5
+)"},
+    {.name = "written_through", .program = R"(
+pub def answer() -> int32:
+    var xs: list[{type}] = [{value}]
+    *xs.at(0) = {value} # takes
+    return 5
+)"},
+    {.name = "no_method_of_the_bound", .program = R"(
+def run[C](xs: &C) -> unit where C: index_ref[usize]:
+    let e = xs.at(0) # takes
+pub def answer() -> int32: 5
 )"},
 };
 
@@ -410,25 +440,50 @@ auto borrow_cells() -> std::vector<cell> {
     const auto element = copies ? std::string_view("copy") : "owned";
     const auto result = copies ? std::optional{5} : std::nullopt;
     for (const auto &in : k_takes) {
+      for (const auto method : {"at", "index_at"}) {
+        const auto lends = method == std::string_view("at");
+        // `at` gives a reference to an element of any type.
+        const auto valid = copies || lends;
+        const auto program =
+            fill(in.program, {{"method", method},
+                              {"read", copies && lends ? "*" : ""},
+                              {"type", copies ? "int32" : "list[int32]"},
+                              {"value", copies ? "5" : "[5]"},
+                              {"body", !copies                 ? "e[0]"
+                                       : in.name == "discarded" ? "*e"
+                                                                : "e"}});
+        cells.push_back({.name = std::format("take/{}/{}/{}", method, element,
+                                             in.name),
+                         .program = program_of(marked(program, "# takes", !valid)),
+                         .result = valid ? std::optional{5} : std::nullopt});
+      }
+    }
+    for (const auto &in : k_open_takes) {
+      for (const auto method : {"at", "index_at"}) {
+        const auto program = fill(
+            in.program, {{"method", method},
+                         {"read",
+                          copies && method == std::string_view("at") ? "*" : ""},
+                         {"bound", copies ? ": copy" : ""},
+                         {"output_bound", copies ? ", C.output: copy" : ""}});
+        cells.push_back({.name = std::format("take/{}/{}/{}", method, element,
+                                             in.name),
+                         .program =
+                             program_of(marked(program, "# takes", !copies)),
+                         .result = result});
+        if (in.name == "through_bound") {
+          break; // It names `index_at` itself.
+        }
+      }
+    }
+    for (const auto &in : k_at_mistakes) {
       const auto program =
           fill(in.program, {{"type", copies ? "int32" : "list[int32]"},
                             {"value", copies ? "5" : "[5]"},
-                            {"body", !copies                 ? "e[0]"
-                                     : in.name == "discarded" ? "*e"
-                                                              : "e"}});
-      cells.push_back({.name = std::format("take/{}/{}", element, in.name),
-                       .program =
-                           program_of(marked(program, "# takes", !copies)),
-                       .result = result});
-    }
-    for (const auto &in : k_open_takes) {
-      const auto program =
-          fill(in.program, {{"bound", copies ? ": copy" : ""},
-                            {"output_bound", copies ? ", C.output: copy" : ""}});
-      cells.push_back({.name = std::format("take/{}/{}", element, in.name),
-                       .program =
-                           program_of(marked(program, "# takes", !copies)),
-                       .result = result});
+                            {"body", copies ? "*e" : "e[0]"}});
+      cells.push_back({.name = std::format("at_mistake/{}/{}", element, in.name),
+                       .program = program_of(marked(program, "# takes", true)),
+                       .result = std::nullopt});
     }
   }
   return cells;

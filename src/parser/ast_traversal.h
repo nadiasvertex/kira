@@ -352,6 +352,7 @@ auto for_each_child(N &n, F &&f) -> void
     return;
   case node_kind::associated_type_decl_node:
     if (const auto *t = as<associated_type_decl_node>(&n)) {
+      one(t->value.bound);
       one(t->value.default_type);
     }
     return;

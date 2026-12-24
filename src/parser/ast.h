@@ -1485,12 +1485,13 @@ struct sum_type_def : node {
   sum_type_def() : node(node_kind::sum_type_def) {}
 };
 
-/// Associated type in a trait: `type Name [= Default]`
+/// Associated type in a trait: `type Name [: Bound] [= Default]`
 struct associated_type_decl {
   source_span span; ///< Source range of the declaration.
   visibility visibility =
       visibility::def;         ///< Visibility inside the trait surface.
   std::string name;            ///< Associated type name.
+  ptr<type_expr> bound;        ///< What every impl's type must satisfy.
   ptr<type_expr> default_type; ///< Optional default implementation type.
 };
 

@@ -81,12 +81,6 @@ constexpr auto k_allowed_template_gaps = std::array{
         "instance (specification chapter 4, \"Uses "
         "that imply no bound\"), so its template may need what only an "
         "instance has"},
-    allowed_template_gap{
-        "for over a type parameter",
-        "a loop over a parameter bounded by `into_iterator[E]` has no "
-        "`next` to call in the template, because the trait's `iter` type "
-        "carries no `iterator` bound (todo 110); each instance routes its "
-        "own loop"},
 };
 
 auto allowed_template_gap_reason(std::string_view construct)

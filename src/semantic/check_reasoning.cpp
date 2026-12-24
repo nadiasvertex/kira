@@ -779,7 +779,8 @@ auto checker::report_projection(source_span span, std::string_view subject,
 }
 
 auto checker::assoc_types_for(type_id subject, const ast::trait_decl &trait,
-                              const std::vector<type_id> &args) -> type_scope {
+                              const std::vector<type_id> &args,
+                              std::string_view except) -> type_scope {
   // The trait's own first, then what it requires: `index_ref`'s
   // `self.output` is `index`'s.
   auto facts = std::vector<type_fact>{};
@@ -793,7 +794,7 @@ auto checker::assoc_types_for(type_id subject, const ast::trait_decl &trait,
       }
       const auto &name =
           ast::cast<const ast::associated_type_decl_node>(*item).value.name;
-      if (!out.contains(name)) {
+      if (!out.contains(name) && (fact.trait != &trait || name != except)) {
         out.emplace(name, project(subject, *fact.trait, fact.args, name));
       }
     }
@@ -1558,11 +1559,12 @@ auto checker::resolve_index_output(type_id target, std::string_view trait_name,
   return direct;
 }
 
-/// The declared type of an index method's *key* parameter (`at`/`at_mut`'s
-/// `i`, `set_at`'s `i`), resolved for this concrete receiver — the same
-/// two-step the value parameter needs in `require_index_set_trait`, and
-/// for the same reason: a generic `impl[T] index[usize] for holder[T]`
-/// files its parameter types against the still-abstract `holder[T]`.
+/// The declared type of an index method's *key* parameter
+/// (`index_at`/`at_mut`'s `i`, `set_at`'s `i`), resolved for this concrete
+/// receiver — the same two-step the value parameter needs in
+/// `require_index_set_trait`, and for the same reason: a generic `impl[T]
+/// index[usize] for holder[T]` files its parameter types against the
+/// still-abstract `holder[T]`.
 auto checker::resolve_index_key_type(type_id target,
                                      std::string_view trait_name,
                                      const method_entry &method) -> type_id {
@@ -1585,7 +1587,7 @@ auto checker::resolve_index_key_type(type_id target,
 
 /// Checks the key in `v[k]` against the index impl's declared key type.
 ///
-/// Method lookup finds `at`/`at_mut`/`set_at` by *name*, so without this
+/// Method lookup finds `index_at`/`at_mut`/`set_at` by *name*, so without this
 /// every key type reaches the one impl a type happens to have and is
 /// typed as if it fit. That is how `xs[0..n]` on a type implementing only
 /// `index[usize]` came back as a single element instead of a sub-view,
@@ -1607,9 +1609,9 @@ auto checker::recorded_key_type(const ast::index_expr &index) -> type_id {
 
 /// What keeps two index impls' monomorphized methods apart. A receiver
 /// with both `index[usize]` and `index[range[usize]]` contributes two
-/// `at`s, and `instantiate_impl_method_for` names an instance after the
+/// `index_at`s, and `instantiate_impl_method_for` names an instance after the
 /// receiver alone — so without this both mangle to
-/// `list::at$list_int32_`, one definition wins, and every caller of the
+/// `list::index_at$list_int32_`, one definition wins, and every caller of the
 /// other gets a function whose signature is not the one it is calling.
 /// Empty for a key the impl leaves generic, where there is nothing to
 /// tell apart.
@@ -1689,7 +1691,7 @@ auto checker::check_index_key(const ast::index_expr &index, type_id target,
   return false;
 }
 
-/// Records which `at`/`at_ref`/`at_mut`/`set_at` an index expression
+/// Records which `index_at`/`at_ref`/`at_mut`/`set_at` an index expression
 /// calls: the instance for `target`, or — on a receiver written in a
 /// template's parameters — the template's method now and each instance's
 /// own once it is made.
@@ -1778,23 +1780,24 @@ auto checker::require_index_trait(const ast::index_expr &index, type_id object,
                     session_.types_.display(target)),
         std::format("this is a `{}`, which has no `index` impl",
                     session_.types_.display(target)),
-        std::format("Indexing is a trait, not a builtin. Add an impl that says "
-                    "what `{}[...]` means:\n\n    impl index[usize] for {}:\n"
-                    "        type output = ...\n"
-                    "        def at(self, i: usize) -> ...:\n            ...",
-                    session_.types_.display(target), entry.name));
+        std::format(
+            "Indexing is a trait, not a builtin. Add an impl that says "
+            "what `{}[...]` means:\n\n    impl index[usize] for {}:\n"
+            "        type output = ...\n"
+            "        def index_at(self, i: usize) -> ...:\n            ...",
+            session_.types_.display(target), entry.name));
     return k_error_type;
   }
-  // The impl that takes *this* key, falling back to any `at` at all so a
+  // The impl that takes *this* key, falling back to any `index_at` at all so a
   // key no impl accepts is reported against a real signature rather than
   // read as "not indexable".
-  const auto *method =
-      find_method(entry, "at", target, index_key_filter(target, "index", key));
+  const auto *method = find_method(entry, "index_at", target,
+                                   index_key_filter(target, "index", key));
   const auto *any =
-      method != nullptr ? method : find_method(entry, "at", target);
+      method != nullptr ? method : find_method(entry, "index_at", target);
   if (any == nullptr || any->decl->params.empty() ||
       param_name_of(any->decl->params.front()) != "self") {
-    // `index` is implemented but `at` is not resolvable for this receiver
+    // `index` is implemented but `index_at` is not resolvable for this receiver
     // — already diagnosed by impl checking, so stay quiet rather than
     // reporting the same missing method twice in different words.
     return k_unknown_type;
@@ -1803,8 +1806,8 @@ auto checker::require_index_trait(const ast::index_expr &index, type_id object,
     check_index_key(index, target, "index", *any, key);
     return k_error_type;
   }
-  dispatch_index_when_settled(&place_record::at, index, *method,
-                              target, "index");
+  dispatch_index_when_settled(&place_record::index_at, index, *method, target,
+                              "index");
   // A read of an element that is not `copy` cannot take it out of the
   // container (ch. 14, Moving out of places): it reads the element in
   // place, through `at_ref`'s address, so a borrow or field read of it
@@ -1822,7 +1825,7 @@ auto checker::require_index_trait(const ast::index_expr &index, type_id object,
   }
   // A write to a part of `v[i]` (`v[i].f = x`, `v[i][j] = x`, `v[i] += x`,
   // a `mut self` method on `v[i]`) reaches the element through `at_mut`,
-  // not through `at` or `at_ref`. Which of these a place needs is known
+  // not through `index_at` or `at_ref`. Which of these a place needs is known
   // only from its context, so the mutable borrow is recorded beside the
   // read, the way `at_ref` is, and lowering picks it where the place is
   // written.
@@ -1837,43 +1840,46 @@ auto checker::require_index_trait(const ast::index_expr &index, type_id object,
       *method);
 }
 
-/// Records `at_mut` for `v[i]` when the receiver's type implements
-/// `index_mut` with this key. Quiet: a type without it, or with no impl for
-/// this key, records nothing, and a write that needs it is then refused by
-/// the code that knows it is a write.
+/// The impl method that hands out `&mut v[key]`: `index_mut`'s `at_mut`, or
+/// `index_view_mut`'s `view_mut` where no `index_mut` impl takes the key.
+/// None for a type with neither.
+auto checker::mutable_index_method(type_id target, const type_entry &entry,
+                                   type_id key)
+    -> std::optional<mutable_index> {
+  for (const auto &[trait, name] : {std::pair{"index_mut", "at_mut"},
+                                    std::pair{"index_view_mut", "view_mut"}}) {
+    if (!type_has_trait(entry, trait)) {
+      continue;
+    }
+    const auto *method =
+        find_method(entry, name, target, index_key_filter(target, trait, key));
+    if (method != nullptr && !method->decl->params.empty() &&
+        param_name_of(method->decl->params.front()) == "self") {
+      return mutable_index{.trait = trait, .method = method};
+    }
+  }
+  return std::nullopt;
+}
+
+/// Records the method `&mut v[i]` calls when the receiver's type has one
+/// for this key. Quiet: without one it records nothing, and a write that
+/// needs it is then refused by the code that knows it is a write.
 auto checker::record_index_mut_dispatch(const ast::index_expr &index,
                                         type_id target,
                                         const type_entry &entry, type_id key)
     -> void {
-  if (!type_has_trait(entry, "index_mut")) {
-    return;
+  if (const auto found = mutable_index_method(target, entry, key)) {
+    dispatch_index_when_settled(&place_record::at_mut, index, *found->method,
+                                target, found->trait);
   }
-  const auto *method = find_method(entry, "at_mut", target,
-                                   index_key_filter(target, "index_mut", key));
-  if (method == nullptr || method->decl->params.empty() ||
-      param_name_of(method->decl->params.front()) != "self") {
-    return;
-  }
-  dispatch_index_when_settled(&place_record::at_mut, index, *method,
-                              target, "index_mut");
 }
 
 /// The read-borrow half: `&v[i]` on a user receiver, against `index_ref`.
 /// Called from `infer_unary`'s `addr_of` case rather than from
 /// `infer_index` itself, since only the enclosing `&` decides whether a
-/// read (`at`) or a read-borrow (`at_ref`) is meant — the two share syntax
-/// up to that point (mirrors `require_index_mut_trait`'s relationship to
+/// read (`index_at`) or a read-borrow (`at_ref`) is meant — the two share
+/// syntax up to that point (mirrors `require_index_mut_trait`'s relationship to
 /// `addr_of_mut`).
-///
-/// Unlike `index_mut`'s `output_mut`, `index_ref`'s `at_ref` has no
-/// associated type of its own to resolve here: its return type is written
-/// directly against `index`'s own `output`, but `self.output` inside
-/// `index_ref`'s trait declaration resolves to `unknown` (no code path
-/// threads an assoc type through a `requires` bound) — harmlessly, since
-/// every real impl states its own concrete `cell[T]` return type in the
-/// signature `find_method` hands back, exactly as `require_index_trait`'s
-/// `at` does. So this reuses `resolve_index_output`, not a `index_ref`
-/// counterpart of `resolve_index_mut_output`.
 ///
 /// Returns `k_unknown_type` when the receiver has no `index_ref` impl at
 /// all, so the caller can fall back to its own diagnostic (mirroring the
@@ -1906,76 +1912,94 @@ auto checker::require_index_ref_trait(const ast::index_expr &index,
       *method);
 }
 
-/// `at_mut`'s return type, `-> self.output_mut`. `index_mut` declares its
-/// own associated type rather than reusing `index`'s `output`, because a
-/// mutable borrow is not uniformly "a cell around what a read yields": a
-/// sub-view impl hands back a `slice_mut[T]`, which is already a mutable
-/// view and wants no cell around it. So this resolves against
-/// `index_mut`'s own bindings for this key, not `index`'s.
-auto checker::resolve_index_mut_output(type_id target,
-                                       std::string_view trait_key,
-                                       const method_entry &method) -> type_id {
-  const auto target_it = session_.impl_assoc_types_.find(target);
-  if (target_it != session_.impl_assoc_types_.end()) {
-    if (const auto trait_it = target_it->second.find(std::string(trait_key));
-        trait_it != target_it->second.end()) {
-      const auto saved_assoc = function_.self_assoc_types_;
-      function_.self_assoc_types_ = trait_it->second;
-      const auto result = signature_return_type(*method.decl, method.owner);
-      function_.self_assoc_types_ = saved_assoc;
-      if (!session_.types_.is_unknown(result) && !mentions_type_param(result)) {
-        return result;
-      }
-    }
-  }
-  if (method.block_type_params != nullptr) {
-    auto bindings = param_subst{};
-    match_params(method.impl_target_pattern, target, bindings);
-    const auto declared = signature_return_type(*method.decl, method.owner,
-                                                method.block_type_params);
-    const auto substituted = substitute_solved(declared, bindings);
-    if (!session_.types_.is_unknown(substituted)) {
-      return substituted;
-    }
-  }
-  return resolve_operator_return_type(target, "index_mut", method);
-}
-
 /// The mutable-borrow half: `&mut v[i]` on a user receiver, against
-/// `index_mut`. Called from `infer_unary`'s `addr_of_mut` case rather than
-/// from `infer_index` itself, since only the enclosing `&mut` decides
-/// whether a read (`at`) or a mutable borrow (`at_mut`) is meant — the two
-/// share syntax up to that point. Returns `k_unknown_type` when the
-/// receiver has no `index_mut` impl at all, so the caller can fall back to
-/// its own diagnostic for that case (mirroring the missing-method hush in
-/// `require_index_trait`, but the "not indexable at all" case is the
-/// caller's to report since it also knows about plain `index`).
+/// `index_mut` or `index_view_mut`. Called from `infer_unary`'s
+/// `addr_of_mut` case rather than from `infer_index` itself, since only the
+/// enclosing `&mut` decides whether a read (`index_at`) or a mutable borrow
+/// is meant; the two share syntax up to that point. Gives the type of the
+/// whole `&mut v[i]`: `index_mut`'s `&mut output`, or a `&mut` of the view.
+/// `k_unknown_type` when the receiver has neither trait, so the caller can
+/// report that.
 auto checker::require_index_mut_trait(const ast::index_expr &index,
                                       type_id object, const type_entry &entry,
                                       type_id key) -> type_id {
   const auto target = strip_refs(object);
-  if (!type_has_trait(entry, "index_mut")) {
+  const auto found = mutable_index_method(target, entry, key);
+  if (!found.has_value()) {
+    for (const auto &[trait, name] :
+         {std::pair{"index_mut", "at_mut"},
+          std::pair{"index_view_mut", "view_mut"}}) {
+      const auto *any = type_has_trait(entry, trait)
+                            ? find_method(entry, name, target)
+                            : nullptr;
+      if (any != nullptr && !check_index_key(index, target, trait, *any, key)) {
+        return k_error_type;
+      }
+    }
     return k_unknown_type;
   }
-  const auto *method = find_method(entry, "at_mut", target,
-                                   index_key_filter(target, "index_mut", key));
-  const auto *any =
-      method != nullptr ? method : find_method(entry, "at_mut", target);
-  if (any == nullptr || any->decl->params.empty() ||
-      param_name_of(any->decl->params.front()) != "self") {
+  dispatch_index_when_settled(&place_record::at_mut, index, *found->method,
+                              target, found->trait);
+  return mutable_index_type(
+      target, found->trait,
+      resolve_index_key_type(target, found->trait, *found->method));
+}
+
+/// The type of `&mut v[key]` through `trait`, for a `v` of type `target`.
+auto checker::mutable_index_type(type_id target, std::string_view trait,
+                                 type_id key) -> type_id {
+  const auto *decl = standard_trait(trait);
+  if (decl == nullptr) {
     return k_unknown_type;
   }
-  if (method == nullptr) {
-    check_index_key(index, target, "index_mut", *any, key);
-    return k_error_type;
+  if (trait == "index_mut") {
+    return project(target, *decl, {key}, "output_mut");
   }
-  dispatch_index_when_settled(&place_record::at_mut, index, *method,
-                              target, "index_mut");
-  return resolve_index_mut_output(
-      target,
-      parameterized_trait_key(
-          "index_mut", resolve_index_key_type(target, "index_mut", *method)),
-      *method);
+  const auto view = project(target, *decl, {key}, "view");
+  return session_.types_.is_unknown(view) && !is_rigid_param(view)
+             ? view
+             : session_.types_.ref_to(view, true);
+}
+
+/// `&mut xs[i]` on a type parameter: a call through its `index_mut` or
+/// `index_view_mut` bound.
+auto checker::infer_bound_index_mut(const ast::index_expr &index,
+                                    type_id object, type_id key,
+                                    source_span span) -> type_id {
+  const auto facts = facts_of(object);
+  for (const auto &[trait, name] : {std::pair{"index_mut", "at_mut"},
+                                    std::pair{"index_view_mut", "view_mut"}}) {
+    const auto *fact = index_fact(facts, trait, key);
+    if (fact == nullptr) {
+      continue;
+    }
+    if (auto record =
+            bound_method_call(object, *fact, name, index.object.get())) {
+      session_.places_[&index].at_mut = *std::move(record);
+    }
+    record_operand_lending(*index.object, object);
+    defer_to_instances(
+        index, [this, &index, object, key](instance_subst &subst) -> void {
+          const auto target = strip_refs(substitute_type(object, subst));
+          const auto entry = session_.types_.entry(target); // copy
+          record_index_mut_dispatch(*clone_of(subst, &index), target, entry,
+                                    substitute_type(key, subst));
+        });
+    return mutable_index_type(object, trait, key);
+  }
+  const auto other = std::ranges::find_if(facts, [&](const type_fact &held) {
+    return held.trait == standard_trait("index_mut") ||
+           held.trait == standard_trait("index_view_mut");
+  });
+  if (other != facts.end()) {
+    return report_bound_index_key(index, object, key, *other);
+  }
+  const auto shown = session_.types_.display(object);
+  error_with_help(span, std::format("cannot change `{}[...]` in place", shown),
+                  "no bound allows borrowing an element mutably",
+                  std::format("Bound `{}` by the trait `index_mut[{}]`.", shown,
+                              session_.types_.display(key)));
+  return k_error_type;
 }
 
 /// The write half: `v[i] = x` on a user receiver, against `index_set`.
@@ -2178,8 +2202,8 @@ auto checker::infer_bound_index_set(const ast::index_expr &index,
 }
 
 /// `xs[i]` on a type parameter bounded by `index`: the bound's `output`,
-/// read by a call of `at` or `at_ref` through the bound. None when no bound
-/// is an indexing trait.
+/// read by a call of `index_at` or `at_ref` through the bound. None when no
+/// bound is an indexing trait.
 auto checker::infer_bound_index(const ast::index_expr &index, type_id object,
                                 type_id key,
                                 const std::vector<type_fact> &facts)
@@ -2198,7 +2222,7 @@ auto checker::infer_bound_index(const ast::index_expr &index, type_id object,
       project(object, *by_value->trait, by_value->args, "output");
   const auto *by_ref = index_fact(facts, "index_ref", key);
   if (!value_is_copy(output) && by_ref == nullptr) {
-    // `at` hands back a value, which for `list` is a second copy of the
+    // `index_at` hands back a value, which for `list` is a second copy of the
     // bits of an element the list still owns.
     const auto shown = session_.types_.display(object);
     error_with_help(
@@ -2211,14 +2235,20 @@ auto checker::infer_bound_index(const ast::index_expr &index, type_id object,
                     shown, shown, session_.types_.display(key)));
     return k_error_type;
   }
-  if (auto record =
-          bound_method_call(object, *by_value, "at", index.object.get())) {
-    session_.places_[&index].at = *std::move(record);
+  if (auto record = bound_method_call(object, *by_value, "index_at",
+                                      index.object.get())) {
+    session_.places_[&index].index_at = *std::move(record);
   }
   if (by_ref != nullptr) {
     if (auto record =
             bound_method_call(object, *by_ref, "at_ref", index.object.get())) {
       session_.places_[&index].at_ref = *std::move(record);
+    }
+  }
+  if (const auto *by_mut = index_fact(facts, "index_mut", key)) {
+    if (auto record =
+            bound_method_call(object, *by_mut, "at_mut", index.object.get())) {
+      session_.places_[&index].at_mut = *std::move(record);
     }
   }
   record_operand_lending(*index.object, object);

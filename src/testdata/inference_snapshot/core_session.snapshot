@@ -2940,7 +2940,7 @@ function codegen_stress.element_assignment.main
               operand
                 call : int32 origin=k15 continues=no
                   context_origin=-
-                  callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                  callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                     generic_args=[int32]
                     signature=fn(&list[int32], usize) -> int32 receiver=shared
                   arg
@@ -2953,7 +2953,7 @@ function codegen_stress.element_assignment.main
               operand
                 call : int32 origin=k18 continues=no
                   context_origin=-
-                  callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                  callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                     generic_args=[int32]
                     signature=fn(&list[int32], usize) -> int32 receiver=shared
                   arg
@@ -2966,7 +2966,7 @@ function codegen_stress.element_assignment.main
           operand
             call : int32 origin=k21 continues=no
               context_origin=-
-              callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+              callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                 generic_args=[int32]
                 signature=fn(&list[int32], usize) -> int32 receiver=shared
               arg
@@ -3045,7 +3045,7 @@ function codegen_stress.element_assignment.main
               operand
                 call : int32 origin=k46 continues=no
                   context_origin=-
-                  callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                  callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                     generic_args=[int32]
                     signature=fn(&list[int32], usize) -> int32 receiver=shared
                   arg
@@ -3061,7 +3061,7 @@ function codegen_stress.element_assignment.main
           operand
             call : int32 origin=k50 continues=no
               context_origin=-
-              callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+              callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                 generic_args=[int32]
                 signature=fn(&list[int32], usize) -> int32 receiver=shared
               arg
@@ -3171,7 +3171,7 @@ function codegen_stress.element_assignment.reverse
               %3 tmp: int32 is_mut=no binding_origin=k16
               call : int32 origin=k17 continues=no
                 context_origin=-
-                callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                   generic_args=[int32]
                   signature=fn(&list[int32], usize) -> int32 receiver=shared
                 arg
@@ -3201,7 +3201,7 @@ function codegen_stress.element_assignment.reverse
                 arg
                   call : int32 origin=k23 continues=no
                     context_origin=-
-                    callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                    callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                       generic_args=[int32]
                       signature=fn(&list[int32], usize) -> int32 receiver=shared
                     arg
@@ -3316,7 +3316,7 @@ function codegen_stress.element_assignment.scale
                     operand
                       call : int32 origin=k16 continues=no
                         context_origin=-
-                        callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                        callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                           generic_args=[int32]
                           signature=fn(&list[int32], usize) -> int32 receiver=shared
                         arg
@@ -5330,7 +5330,7 @@ function codegen_stress.index_borrow_and_write_wait.main
         %2 a: int64 is_mut=no binding_origin=k12
         call : int64 origin=k13 continues=no
           context_origin=-
-          callee form=function name=list::at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int64_$usize instance_of=at
+          callee form=function name=list::index_at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int64_$usize instance_of=index_at
             generic_args=[int64]
             signature=fn(&list[int64], usize) -> int64 receiver=shared
           arg
@@ -5381,7 +5381,7 @@ function codegen_stress.index_borrow_and_write_wait.main
         %5 b: int64 is_mut=no binding_origin=k28
         call : int64 origin=k29 continues=no
           context_origin=-
-          callee form=function name=list::at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int64_$usize instance_of=at
+          callee form=function name=list::index_at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int64_$usize instance_of=index_at
             generic_args=[int64]
             signature=fn(&list[int64], usize) -> int64 receiver=shared
           arg
@@ -5427,7 +5427,7 @@ function codegen_stress.index_borrow_and_write_wait.main
         %7 c: int64 is_mut=no binding_origin=k41
         call : int64 origin=k42 continues=no
           context_origin=-
-          callee form=function name=list::at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int64_$usize instance_of=at
+          callee form=function name=list::index_at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int64_$usize instance_of=index_at
             generic_args=[int64]
             signature=fn(&list[int64], usize) -> int64 receiver=shared
           arg
@@ -5468,7 +5468,7 @@ function codegen_stress.index_borrow_and_write_wait.main
                           operand
                             call : int64 origin=k54 continues=no
                               context_origin=-
-                              callee form=function name=list::at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int64_$usize instance_of=at
+                              callee form=function name=list::index_at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int64_$usize instance_of=index_at
                                 generic_args=[int64]
                                 signature=fn(&list[int64], usize) -> int64 receiver=shared
                               arg
@@ -5485,7 +5485,7 @@ function codegen_stress.index_borrow_and_write_wait.main
                   operand
                     call : int64 origin=k58 continues=no
                       context_origin=-
-                      callee form=function name=list::at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int64_$usize instance_of=at
+                      callee form=function name=list::index_at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int64_$usize instance_of=index_at
                         generic_args=[int64]
                         signature=fn(&list[int64], usize) -> int64 receiver=shared
                       arg
@@ -5615,7 +5615,7 @@ function codegen_stress.index_settles_its_receiver.main
                 operand
                   call : int32 origin=k32 continues=no
                     context_origin=-
-                    callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                    callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                       generic_args=[int32]
                       signature=fn(&list[int32], usize) -> int32 receiver=shared
                     arg
@@ -5764,7 +5764,7 @@ function codegen_stress.instances_by_substitution.bag::map
                     arg
                       call : T origin=k18 continues=no
                         context_origin=-
-                        callee form=function name=list::at owner_module=std.list impl_target=list trait_name= decl=at instance_of=null
+                        callee form=function name=list::index_at owner_module=std.list impl_target=list trait_name= decl=index_at instance_of=null
                           generic_args=[T]
                           signature=fn(&list[T], usize) -> T receiver=shared
                         arg
@@ -5885,7 +5885,7 @@ function codegen_stress.instances_by_substitution.bag[int32]::map$int32
                     arg
                       call : int32 origin=k18 continues=no
                         context_origin=-
-                        callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                        callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                           generic_args=[int32]
                           signature=fn(&list[int32], usize) -> int32 receiver=shared
                         arg
@@ -6006,7 +6006,7 @@ function codegen_stress.instances_by_substitution.bag[int32]::map$int64
                     arg
                       call : int32 origin=k18 continues=no
                         context_origin=-
-                        callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                        callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                           generic_args=[int32]
                           signature=fn(&list[int32], usize) -> int32 receiver=shared
                         arg
@@ -6255,7 +6255,7 @@ function codegen_stress.instances_by_substitution.biggest$int32
                     operand
                       call : int32 origin=k15 continues=no
                         context_origin=-
-                        callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                        callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                           generic_args=[int32]
                           signature=fn(&list[int32], usize) -> int32 receiver=shared
                         arg
@@ -6269,7 +6269,7 @@ function codegen_stress.instances_by_substitution.biggest$int32
                     operand
                       call : int32 origin=k17 continues=no
                         context_origin=-
-                        callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                        callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                           generic_args=[int32]
                           signature=fn(&list[int32], usize) -> int32 receiver=shared
                         arg
@@ -7274,7 +7274,7 @@ function codegen_stress.instances_by_substitution.main
           operand
             call : int32 origin=k20 continues=no
               context_origin=-
-              callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+              callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                 generic_args=[int32]
                 signature=fn(&list[int32], usize) -> int32 receiver=shared
               arg
@@ -7493,7 +7493,7 @@ function codegen_stress.instances_by_substitution.main
           operand
             call : int32 origin=k79 continues=no
               context_origin=-
-              callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+              callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                 generic_args=[int32]
                 signature=fn(&list[int32], usize) -> int32 receiver=shared
               arg
@@ -7526,7 +7526,7 @@ function codegen_stress.instances_by_substitution.main
             cast : int32 origin=k86 continues=no
               call : int64 origin=k87 continues=no
                 context_origin=-
-                callee form=function name=list::at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int64_$usize instance_of=at
+                callee form=function name=list::index_at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int64_$usize instance_of=index_at
                   generic_args=[int64]
                   signature=fn(&list[int64], usize) -> int64 receiver=shared
                 arg
@@ -7622,7 +7622,7 @@ function codegen_stress.instances_by_substitution.main
             cast : int32 origin=k116 continues=no
               call : int64 origin=k117 continues=no
                 context_origin=-
-                callee form=function name=list::at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int64_$usize instance_of=at
+                callee form=function name=list::index_at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int64_$usize instance_of=index_at
                   generic_args=[int64]
                   signature=fn(&list[int64], usize) -> int64 receiver=shared
                 arg
@@ -11404,7 +11404,7 @@ function codegen_stress.range_index_general_stride.main
                 root_value
                   call : slice_mut[int32] origin=- continues=no
                     context_origin=-
-                    callee form=function name=list::at_mut$list_int32_$range_usize_ owner_module=std.list impl_target= trait_name= decl=list::at_mut$list_int32_$range_usize_ instance_of=at_mut
+                    callee form=function name=list::view_mut$list_int32_$range_usize_ owner_module=std.list impl_target= trait_name= decl=list::view_mut$list_int32_$range_usize_ instance_of=view_mut
                       generic_args=[int32]
                       signature=fn(&mut list[int32], range[usize]) -> slice_mut[int32] receiver=exclusive
                     arg
@@ -11433,7 +11433,7 @@ function codegen_stress.range_index_general_stride.main
                 root_value
                   call : slice_mut[int32] origin=- continues=no
                     context_origin=-
-                    callee form=function name=list::at_mut$list_int32_$range_usize_ owner_module=std.list impl_target= trait_name= decl=list::at_mut$list_int32_$range_usize_ instance_of=at_mut
+                    callee form=function name=list::view_mut$list_int32_$range_usize_ owner_module=std.list impl_target= trait_name= decl=list::view_mut$list_int32_$range_usize_ instance_of=view_mut
                       generic_args=[int32]
                       signature=fn(&mut list[int32], range[usize]) -> slice_mut[int32] receiver=exclusive
                     arg
@@ -11463,7 +11463,7 @@ function codegen_stress.range_index_general_stride.main
                 root_value
                   call : slice[int32] origin=- continues=no
                     context_origin=-
-                    callee form=function name=list::at$list_int32_$range_usize_ owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$range_usize_ instance_of=at
+                    callee form=function name=list::index_at$list_int32_$range_usize_ owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$range_usize_ instance_of=index_at
                       generic_args=[int32]
                       signature=fn(&list[int32], range[usize]) -> slice[int32] receiver=shared
                     arg
@@ -11539,7 +11539,7 @@ function codegen_stress.range_index_general_stride.main
                           operand
                             call : int32 origin=k63 continues=no
                               context_origin=-
-                              callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                              callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                                 generic_args=[int32]
                                 signature=fn(&list[int32], usize) -> int32 receiver=shared
                               arg
@@ -11552,7 +11552,7 @@ function codegen_stress.range_index_general_stride.main
                           operand
                             call : int32 origin=k66 continues=no
                               context_origin=-
-                              callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                              callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                                 generic_args=[int32]
                                 signature=fn(&list[int32], usize) -> int32 receiver=shared
                               arg
@@ -11565,7 +11565,7 @@ function codegen_stress.range_index_general_stride.main
                       operand
                         call : int32 origin=k69 continues=no
                           context_origin=-
-                          callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                          callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                             generic_args=[int32]
                             signature=fn(&list[int32], usize) -> int32 receiver=shared
                           arg
@@ -11578,7 +11578,7 @@ function codegen_stress.range_index_general_stride.main
                   operand
                     call : int32 origin=k72 continues=no
                       context_origin=-
-                      callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                      callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                         generic_args=[int32]
                         signature=fn(&list[int32], usize) -> int32 receiver=shared
                       arg
@@ -11701,7 +11701,7 @@ function codegen_stress.shape_demand_leaves_elements_open.main
         %1 y: int64 is_mut=no binding_origin=k8
         call : int64 origin=k9 continues=no
           context_origin=-
-          callee form=function name=list::at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int64_$usize instance_of=at
+          callee form=function name=list::index_at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int64_$usize instance_of=index_at
             generic_args=[int64]
             signature=fn(&list[int64], usize) -> int64 receiver=shared
           arg
@@ -13287,7 +13287,7 @@ function codegen_stress.static_for_copies_drop_apart.find
                       operand
                         call : int32 origin=k9 continues=no
                           context_origin=-
-                          callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                          callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                             generic_args=[int32]
                             signature=fn(&list[int32], usize) -> int32 receiver=shared
                           arg
@@ -13344,7 +13344,7 @@ function codegen_stress.static_for_copies_drop_apart.find
                       operand
                         call : int32 origin=k23 continues=no
                           context_origin=-
-                          callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                          callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                             generic_args=[int32]
                             signature=fn(&list[int32], usize) -> int32 receiver=shared
                           arg
@@ -13398,7 +13398,7 @@ function codegen_stress.static_for_copies_drop_apart.find
                       operand
                         call : int32 origin=k37 continues=no
                           context_origin=-
-                          callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                          callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                             generic_args=[int32]
                             signature=fn(&list[int32], usize) -> int32 receiver=shared
                           arg
@@ -13759,7 +13759,7 @@ function codegen_stress.static_for_copies_drop_apart.main
                 operand
                   call : int32 origin=k43 continues=no
                     context_origin=-
-                    callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                    callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                       generic_args=[int32]
                       signature=fn(&list[int32], usize) -> int32 receiver=shared
                     arg
@@ -14323,7 +14323,7 @@ function codegen_stress.static_for_copies_drop_apart.run
                           operand
                             call : int32 origin=k21 continues=no
                               context_origin=-
-                              callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                              callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                                 generic_args=[int32]
                                 signature=fn(&list[int32], usize) -> int32 receiver=shared
                               arg
@@ -14397,7 +14397,7 @@ function codegen_stress.static_for_copies_drop_apart.run
                           operand
                             call : int32 origin=k39 continues=no
                               context_origin=-
-                              callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                              callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                                 generic_args=[int32]
                                 signature=fn(&list[int32], usize) -> int32 receiver=shared
                               arg
@@ -14468,7 +14468,7 @@ function codegen_stress.static_for_copies_drop_apart.run
                           operand
                             call : int32 origin=k57 continues=no
                               context_origin=-
-                              callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                              callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                                 generic_args=[int32]
                                 signature=fn(&list[int32], usize) -> int32 receiver=shared
                               arg
@@ -15161,7 +15161,7 @@ function codegen_stress.static_for_list_bindings.main
                           operand
                             call : int64 origin=k44 continues=no
                               context_origin=-
-                              callee form=function name=list::at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int64_$usize instance_of=at
+                              callee form=function name=list::index_at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int64_$usize instance_of=index_at
                                 generic_args=[int64]
                                 signature=fn(&list[int64], usize) -> int64 receiver=shared
                               arg
@@ -15212,7 +15212,7 @@ function codegen_stress.static_for_list_bindings.main
                           operand
                             call : int64 origin=k53 continues=no
                               context_origin=-
-                              callee form=function name=list::at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int64_$usize instance_of=at
+                              callee form=function name=list::index_at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int64_$usize instance_of=index_at
                                 generic_args=[int64]
                                 signature=fn(&list[int64], usize) -> int64 receiver=shared
                               arg
@@ -15253,7 +15253,7 @@ function codegen_stress.static_for_list_bindings.main
                         operand
                           call : int64 origin=k65 continues=no
                             context_origin=-
-                            callee form=function name=list::at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int64_$usize instance_of=at
+                            callee form=function name=list::index_at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int64_$usize instance_of=index_at
                               generic_args=[int64]
                               signature=fn(&list[int64], usize) -> int64 receiver=shared
                             arg
@@ -15266,7 +15266,7 @@ function codegen_stress.static_for_list_bindings.main
                         operand
                           call : int64 origin=k68 continues=no
                             context_origin=-
-                            callee form=function name=list::at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int64_$usize instance_of=at
+                            callee form=function name=list::index_at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int64_$usize instance_of=index_at
                               generic_args=[int64]
                               signature=fn(&list[int64], usize) -> int64 receiver=shared
                             arg
@@ -15286,7 +15286,7 @@ function codegen_stress.static_for_list_bindings.main
                     operand
                       call : int64 origin=k73 continues=no
                         context_origin=-
-                        callee form=function name=list::at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int64_$usize instance_of=at
+                        callee form=function name=list::index_at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int64_$usize instance_of=index_at
                           generic_args=[int64]
                           signature=fn(&list[int64], usize) -> int64 receiver=shared
                         arg
@@ -15305,7 +15305,7 @@ function codegen_stress.static_for_list_bindings.main
                 operand
                   call : int64 origin=k78 continues=no
                     context_origin=-
-                    callee form=function name=list::at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int64_$usize instance_of=at
+                    callee form=function name=list::index_at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int64_$usize instance_of=index_at
                       generic_args=[int64]
                       signature=fn(&list[int64], usize) -> int64 receiver=shared
                     arg
@@ -16007,7 +16007,7 @@ function codegen_stress.unannotated_accumulator_in_generic.doubled
                     arg
                       call : T origin=k18 continues=no
                         context_origin=-
-                        callee form=function name=list::at owner_module=std.list impl_target=list trait_name= decl=at instance_of=null
+                        callee form=function name=list::index_at owner_module=std.list impl_target=list trait_name= decl=index_at instance_of=null
                           generic_args=[T]
                           signature=fn(&list[T], usize) -> T receiver=shared
                         arg
@@ -16105,7 +16105,7 @@ function codegen_stress.unannotated_accumulator_in_generic.doubled$int32
                     arg
                       call : int32 origin=k18 continues=no
                         context_origin=-
-                        callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                        callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                           generic_args=[int32]
                           signature=fn(&list[int32], usize) -> int32 receiver=shared
                         arg
@@ -16203,7 +16203,7 @@ function codegen_stress.unannotated_accumulator_in_generic.doubled$int64
                     arg
                       call : int64 origin=k18 continues=no
                         context_origin=-
-                        callee form=function name=list::at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int64_$usize instance_of=at
+                        callee form=function name=list::index_at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int64_$usize instance_of=index_at
                           generic_args=[int64]
                           signature=fn(&list[int64], usize) -> int64 receiver=shared
                         arg
@@ -16350,7 +16350,7 @@ function codegen_stress.unannotated_accumulator_in_generic.main
                 operand
                   call : int32 origin=k36 continues=no
                     context_origin=-
-                    callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                    callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                       generic_args=[int32]
                       signature=fn(&list[int32], usize) -> int32 receiver=shared
                     arg
@@ -16412,7 +16412,7 @@ function codegen_stress.unannotated_accumulator_in_generic.main
                   cast : int32 origin=k54 continues=no
                     call : int64 origin=k55 continues=no
                       context_origin=-
-                      callee form=function name=list::at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int64_$usize instance_of=at
+                      callee form=function name=list::index_at$list_int64_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int64_$usize instance_of=index_at
                         generic_args=[int64]
                         signature=fn(&list[int64], usize) -> int64 receiver=shared
                       arg
@@ -17098,7 +17098,7 @@ function main.main#2
                       operand
                         call : int32 origin=k33 continues=no
                           context_origin=-
-                          callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                          callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                             generic_args=[int32]
                             signature=fn(&list[int32], usize) -> int32 receiver=shared
                           arg
@@ -17111,7 +17111,7 @@ function main.main#2
                       operand
                         call : int32 origin=k36 continues=no
                           context_origin=-
-                          callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                          callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                             generic_args=[int32]
                             signature=fn(&list[int32], usize) -> int32 receiver=shared
                           arg
@@ -17124,7 +17124,7 @@ function main.main#2
                   operand
                     call : int32 origin=k39 continues=no
                       context_origin=-
-                      callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                      callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                         generic_args=[int32]
                         signature=fn(&list[int32], usize) -> int32 receiver=shared
                       arg
@@ -17137,7 +17137,7 @@ function main.main#2
               operand
                 call : int32 origin=k42 continues=no
                   context_origin=-
-                  callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+                  callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                     generic_args=[int32]
                     signature=fn(&list[int32], usize) -> int32 receiver=shared
                   arg
@@ -17150,7 +17150,7 @@ function main.main#2
           operand
             call : int32 origin=k45 continues=no
               context_origin=-
-              callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+              callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                 generic_args=[int32]
                 signature=fn(&list[int32], usize) -> int32 receiver=shared
               arg
@@ -17303,7 +17303,7 @@ function semantic_stress.collections_and_lambdas.run
           arg
             call : int32 origin=k20 continues=no
               context_origin=-
-              callee form=function name=list::at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_int32_$usize instance_of=at
+              callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
                 generic_args=[int32]
                 signature=fn(&list[int32], usize) -> int32 receiver=shared
               arg
@@ -26184,7 +26184,7 @@ function std.algo.ska_sort
                               arg
                                 call : T origin=k76 continues=no
                                   context_origin=-
-                                  callee form=function name=list::at owner_module=std.list impl_target=list trait_name= decl=at instance_of=null
+                                  callee form=function name=list::index_at owner_module=std.list impl_target=list trait_name= decl=index_at instance_of=null
                                     generic_args=[T]
                                     signature=fn(&list[T], usize) -> T receiver=shared
                                   arg
@@ -26226,7 +26226,7 @@ function std.algo.ska_sort
                           operand
                             call : usize origin=k86 continues=no
                               context_origin=-
-                              callee form=function name=list::at$list_usize_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_usize_$usize instance_of=at
+                              callee form=function name=list::index_at$list_usize_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_usize_$usize instance_of=index_at
                                 generic_args=[usize]
                                 signature=fn(&list[usize], usize) -> usize receiver=shared
                               arg
@@ -26278,7 +26278,7 @@ function std.algo.ska_sort
                     %12 c: usize is_mut=no binding_origin=k104
                     call : usize origin=k105 continues=no
                       context_origin=-
-                      callee form=function name=list::at$list_usize_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_usize_$usize instance_of=at
+                      callee form=function name=list::index_at$list_usize_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_usize_$usize instance_of=index_at
                         generic_args=[usize]
                         signature=fn(&list[usize], usize) -> usize receiver=shared
                       arg
@@ -26370,7 +26370,7 @@ function std.algo.ska_sort
                               arg
                                 call : T origin=k132 continues=no
                                   context_origin=-
-                                  callee form=function name=list::at owner_module=std.list impl_target=list trait_name= decl=at instance_of=null
+                                  callee form=function name=list::index_at owner_module=std.list impl_target=list trait_name= decl=index_at instance_of=null
                                     generic_args=[T]
                                     signature=fn(&list[T], usize) -> T receiver=shared
                                   arg
@@ -26405,7 +26405,7 @@ function std.algo.ska_sort
                       arg
                         call : usize origin=k140 continues=no
                           context_origin=-
-                          callee form=function name=list::at$list_usize_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_usize_$usize instance_of=at
+                          callee form=function name=list::index_at$list_usize_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_usize_$usize instance_of=index_at
                             generic_args=[usize]
                             signature=fn(&list[usize], usize) -> usize receiver=shared
                           arg
@@ -26419,7 +26419,7 @@ function std.algo.ska_sort
                       arg
                         call : T origin=k143 continues=no
                           context_origin=-
-                          callee form=function name=list::at owner_module=std.list impl_target=list trait_name= decl=at instance_of=null
+                          callee form=function name=list::index_at owner_module=std.list impl_target=list trait_name= decl=index_at instance_of=null
                             generic_args=[T]
                             signature=fn(&list[T], usize) -> T receiver=shared
                           arg
@@ -26450,7 +26450,7 @@ function std.algo.ska_sort
                           operand
                             call : usize origin=k150 continues=no
                               context_origin=-
-                              callee form=function name=list::at$list_usize_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_usize_$usize instance_of=at
+                              callee form=function name=list::index_at$list_usize_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_usize_$usize instance_of=index_at
                                 generic_args=[usize]
                                 signature=fn(&list[usize], usize) -> usize receiver=shared
                               arg
@@ -26541,7 +26541,7 @@ function std.algo.ska_sort
                         place root=local symbol=%4 name=i module= type=usize
               call : T origin=k178 continues=no
                 context_origin=-
-                callee form=function name=list::at owner_module=std.list impl_target=list trait_name= decl=at instance_of=null
+                callee form=function name=list::index_at owner_module=std.list impl_target=list trait_name= decl=index_at instance_of=null
                   generic_args=[T]
                   signature=fn(&list[T], usize) -> T receiver=shared
                 arg
@@ -27281,7 +27281,7 @@ function std.algo.sorted
                         root_value
                           call : slice_mut[T] origin=- continues=no
                             context_origin=-
-                            callee form=function name=list::at_mut#2 owner_module=std.list impl_target=list trait_name= decl=at_mut instance_of=null
+                            callee form=function name=list::view_mut owner_module=std.list impl_target=list trait_name= decl=view_mut instance_of=null
                               generic_args=[T]
                               signature=fn(&mut list[T], range[usize]) -> slice_mut[T] receiver=exclusive
                             arg
@@ -35533,14 +35533,14 @@ function std.list.list::as_slice
 function std.list.list::at
   declared_name=at decl=set instance_of=null
   generic_params=[T]
-  return_type=T body_type=T yield_type=<unknown>
+  return_type=&T body_type=&T yield_type=<unknown>
   receiver=shared receiver_type=<unknown> coroutine=none
   generated=no compile_time=no expression_body=no start=-
   machine=yes
   param %0 self: &list[T] origin=k1
   param %1 i: usize origin=k2
   body
-    block : T origin=k3 continues=no
+    block : &T origin=k3 continues=no
       expr_stmt origin=k4 continues=no
         if : unit origin=- continues=no
           tail_statement=no
@@ -35570,651 +35570,12 @@ function std.list.list::at
                       token=string literal spelling="index out of bounds"
       return origin=k12 continues=no
         suspension=-
-        use : T origin=k13 continues=no
-          mode=move
+        borrow : &T origin=k13 continues=no
+          is_mut=no inserted=no two_phase=no
           place root=local symbol=%0 name=self module= type=&list[T]
             step deref name= index=0 type=list[T] in_bounds=no
             step field name=data index=2 type=*mut T in_bounds=no
             step element name= index=0 type=T in_bounds=no
-              subscript
-                use : usize origin=k14 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=usize
-  parameters_scope=k15
-function std.list.list::at#2
-  declared_name=at decl=set instance_of=null
-  generic_params=[T]
-  return_type=slice[T] body_type=slice[T] yield_type=<unknown>
-  receiver=shared receiver_type=<unknown> coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=yes
-  param %0 self: &list[T] origin=k1
-  param %1 i: range[usize] origin=k2
-  body
-    block : slice[T] origin=k3 continues=no
-      expr_stmt origin=k4 continues=no
-        if : unit origin=- continues=no
-          tail_statement=no
-          condition
-            primitive : bool origin=k5 continues=no
-              binary=or unary=-
-              operand
-                primitive : bool origin=k6 continues=no
-                  binary=> unary=-
-                  operand
-                    use : usize origin=k7 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=end index=1 type=usize in_bounds=no
-                  operand
-                    use : usize origin=k8 continues=no
-                      mode=copy
-                      place root=local symbol=%0 name=self module= type=&list[T]
-                        step deref name= index=0 type=list[T] in_bounds=no
-                        step field name=len index=0 type=usize in_bounds=no
-              operand
-                primitive : bool origin=k9 continues=no
-                  binary=> unary=-
-                  operand
-                    use : usize origin=k10 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=start index=0 type=usize in_bounds=no
-                  operand
-                    use : usize origin=k11 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=end index=1 type=usize in_bounds=no
-          then
-            block : unit origin=k12 continues=no
-              expr_stmt origin=k13 continues=no
-                call : never origin=k14 continues=no
-                  context_origin=-
-                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
-                    generic_args=[]
-                    signature=fn(str) -> never receiver=none
-                  arg
-                    literal : str origin=k15 continues=no
-                      token=string literal spelling="range index out of bounds"
-      return origin=k16 continues=no
-        suspension=-
-        call : slice[T] origin=k17 continues=no
-          context_origin=-
-          callee form=intrinsic name=slice_from_raw_parts owner_module= impl_target= trait_name= decl=null instance_of=null
-            generic_args=[]
-            signature=fn(*T, usize) -> slice[T] receiver=none
-          arg
-            cast : *T origin=- continues=no
-              call : *mut T origin=k18 continues=no
-                context_origin=-
-                callee form=intrinsic name=ptr_offset owner_module= impl_target= trait_name= decl=null instance_of=null
-                  generic_args=[T]
-                  signature=fn(*mut T, usize) -> *mut T receiver=none
-                arg
-                  use : *mut T origin=k19 continues=no
-                    mode=copy
-                    place root=local symbol=%0 name=self module= type=&list[T]
-                      step deref name= index=0 type=list[T] in_bounds=no
-                      step field name=data index=2 type=*mut T in_bounds=no
-                arg
-                  use : usize origin=k20 continues=no
-                    mode=copy
-                    place root=local symbol=%1 name=i module= type=range[usize]
-                      step field name=start index=0 type=usize in_bounds=no
-          arg
-            primitive : usize origin=k21 continues=no
-              binary=- unary=-
-              operand
-                use : usize origin=k22 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=range[usize]
-                    step field name=end index=1 type=usize in_bounds=no
-              operand
-                use : usize origin=k23 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=range[usize]
-                    step field name=start index=0 type=usize in_bounds=no
-  parameters_scope=k24
-function std.list.list::at$list__usize__usize__$usize
-  declared_name=list::at$list__usize__usize__$usize decl=set instance_of=std.list.list::at
-  generic_params=[]
-  return_type=(usize, usize) body_type=(usize, usize) yield_type=<unknown>
-  receiver=shared receiver_type=<unknown> coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=yes
-  param %0 self: &list[(usize, usize)] origin=k1
-  param %1 i: usize origin=k2
-  body
-    block : (usize, usize) origin=k3 continues=no
-      expr_stmt origin=k4 continues=no
-        if : unit origin=- continues=no
-          tail_statement=no
-          condition
-            primitive : bool origin=k5 continues=no
-              binary=>= unary=-
-              operand
-                use : usize origin=k6 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=usize
-              operand
-                use : usize origin=k7 continues=no
-                  mode=copy
-                  place root=local symbol=%0 name=self module= type=&list[(usize, usize)]
-                    step deref name= index=0 type=list[(usize, usize)] in_bounds=no
-                    step field name=len index=0 type=usize in_bounds=no
-          then
-            block : unit origin=k8 continues=no
-              expr_stmt origin=k9 continues=no
-                call : never origin=k10 continues=no
-                  context_origin=-
-                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
-                    generic_args=[]
-                    signature=fn(str) -> never receiver=none
-                  arg
-                    literal : str origin=k11 continues=no
-                      token=string literal spelling="index out of bounds"
-      return origin=k12 continues=no
-        suspension=-
-        use : (usize, usize) origin=k13 continues=no
-          mode=move
-          place root=local symbol=%0 name=self module= type=&list[(usize, usize)]
-            step deref name= index=0 type=list[(usize, usize)] in_bounds=no
-            step field name=data index=2 type=*mut (usize, usize) in_bounds=no
-            step element name= index=0 type=(usize, usize) in_bounds=no
-              subscript
-                use : usize origin=k14 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=usize
-  parameters_scope=k15
-function std.list.list::at$list_int32_$range_usize_
-  declared_name=list::at$list_int32_$range_usize_ decl=set instance_of=std.list.list::at#2
-  generic_params=[]
-  return_type=slice[int32] body_type=slice[int32] yield_type=<unknown>
-  receiver=shared receiver_type=<unknown> coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=yes
-  param %0 self: &list[int32] origin=k1
-  param %1 i: range[usize] origin=k2
-  body
-    block : slice[int32] origin=k3 continues=no
-      expr_stmt origin=k4 continues=no
-        if : unit origin=- continues=no
-          tail_statement=no
-          condition
-            primitive : bool origin=k5 continues=no
-              binary=or unary=-
-              operand
-                primitive : bool origin=k6 continues=no
-                  binary=> unary=-
-                  operand
-                    use : usize origin=k7 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=end index=1 type=usize in_bounds=no
-                  operand
-                    use : usize origin=k8 continues=no
-                      mode=copy
-                      place root=local symbol=%0 name=self module= type=&list[int32]
-                        step deref name= index=0 type=list[int32] in_bounds=no
-                        step field name=len index=0 type=usize in_bounds=no
-              operand
-                primitive : bool origin=k9 continues=no
-                  binary=> unary=-
-                  operand
-                    use : usize origin=k10 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=start index=0 type=usize in_bounds=no
-                  operand
-                    use : usize origin=k11 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=end index=1 type=usize in_bounds=no
-          then
-            block : unit origin=k12 continues=no
-              expr_stmt origin=k13 continues=no
-                call : never origin=k14 continues=no
-                  context_origin=-
-                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
-                    generic_args=[]
-                    signature=fn(str) -> never receiver=none
-                  arg
-                    literal : str origin=k15 continues=no
-                      token=string literal spelling="range index out of bounds"
-      return origin=k16 continues=no
-        suspension=-
-        call : slice[int32] origin=k17 continues=no
-          context_origin=-
-          callee form=intrinsic name=slice_from_raw_parts owner_module= impl_target= trait_name= decl=null instance_of=null
-            generic_args=[]
-            signature=fn(*int32, usize) -> slice[int32] receiver=none
-          arg
-            cast : *int32 origin=- continues=no
-              call : *mut int32 origin=k18 continues=no
-                context_origin=-
-                callee form=intrinsic name=ptr_offset owner_module= impl_target= trait_name= decl=null instance_of=null
-                  generic_args=[int32]
-                  signature=fn(*mut int32, usize) -> *mut int32 receiver=none
-                arg
-                  use : *mut int32 origin=k19 continues=no
-                    mode=copy
-                    place root=local symbol=%0 name=self module= type=&list[int32]
-                      step deref name= index=0 type=list[int32] in_bounds=no
-                      step field name=data index=2 type=*mut int32 in_bounds=no
-                arg
-                  use : usize origin=k20 continues=no
-                    mode=copy
-                    place root=local symbol=%1 name=i module= type=range[usize]
-                      step field name=start index=0 type=usize in_bounds=no
-          arg
-            primitive : usize origin=k21 continues=no
-              binary=- unary=-
-              operand
-                use : usize origin=k22 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=range[usize]
-                    step field name=end index=1 type=usize in_bounds=no
-              operand
-                use : usize origin=k23 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=range[usize]
-                    step field name=start index=0 type=usize in_bounds=no
-  parameters_scope=k24
-function std.list.list::at$list_int32_$usize
-  declared_name=list::at$list_int32_$usize decl=set instance_of=std.list.list::at
-  generic_params=[]
-  return_type=int32 body_type=int32 yield_type=<unknown>
-  receiver=shared receiver_type=<unknown> coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=yes
-  param %0 self: &list[int32] origin=k1
-  param %1 i: usize origin=k2
-  body
-    block : int32 origin=k3 continues=no
-      expr_stmt origin=k4 continues=no
-        if : unit origin=- continues=no
-          tail_statement=no
-          condition
-            primitive : bool origin=k5 continues=no
-              binary=>= unary=-
-              operand
-                use : usize origin=k6 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=usize
-              operand
-                use : usize origin=k7 continues=no
-                  mode=copy
-                  place root=local symbol=%0 name=self module= type=&list[int32]
-                    step deref name= index=0 type=list[int32] in_bounds=no
-                    step field name=len index=0 type=usize in_bounds=no
-          then
-            block : unit origin=k8 continues=no
-              expr_stmt origin=k9 continues=no
-                call : never origin=k10 continues=no
-                  context_origin=-
-                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
-                    generic_args=[]
-                    signature=fn(str) -> never receiver=none
-                  arg
-                    literal : str origin=k11 continues=no
-                      token=string literal spelling="index out of bounds"
-      return origin=k12 continues=no
-        suspension=-
-        use : int32 origin=k13 continues=no
-          mode=copy
-          place root=local symbol=%0 name=self module= type=&list[int32]
-            step deref name= index=0 type=list[int32] in_bounds=no
-            step field name=data index=2 type=*mut int32 in_bounds=no
-            step element name= index=0 type=int32 in_bounds=no
-              subscript
-                use : usize origin=k14 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=usize
-  parameters_scope=k15
-function std.list.list::at$list_int64_$usize
-  declared_name=list::at$list_int64_$usize decl=set instance_of=std.list.list::at
-  generic_params=[]
-  return_type=int64 body_type=int64 yield_type=<unknown>
-  receiver=shared receiver_type=<unknown> coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=yes
-  param %0 self: &list[int64] origin=k1
-  param %1 i: usize origin=k2
-  body
-    block : int64 origin=k3 continues=no
-      expr_stmt origin=k4 continues=no
-        if : unit origin=- continues=no
-          tail_statement=no
-          condition
-            primitive : bool origin=k5 continues=no
-              binary=>= unary=-
-              operand
-                use : usize origin=k6 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=usize
-              operand
-                use : usize origin=k7 continues=no
-                  mode=copy
-                  place root=local symbol=%0 name=self module= type=&list[int64]
-                    step deref name= index=0 type=list[int64] in_bounds=no
-                    step field name=len index=0 type=usize in_bounds=no
-          then
-            block : unit origin=k8 continues=no
-              expr_stmt origin=k9 continues=no
-                call : never origin=k10 continues=no
-                  context_origin=-
-                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
-                    generic_args=[]
-                    signature=fn(str) -> never receiver=none
-                  arg
-                    literal : str origin=k11 continues=no
-                      token=string literal spelling="index out of bounds"
-      return origin=k12 continues=no
-        suspension=-
-        use : int64 origin=k13 continues=no
-          mode=copy
-          place root=local symbol=%0 name=self module= type=&list[int64]
-            step deref name= index=0 type=list[int64] in_bounds=no
-            step field name=data index=2 type=*mut int64 in_bounds=no
-            step element name= index=0 type=int64 in_bounds=no
-              subscript
-                use : usize origin=k14 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=usize
-  parameters_scope=k15
-function std.list.list::at$list_money_$usize
-  declared_name=list::at$list_money_$usize decl=set instance_of=std.list.list::at
-  generic_params=[]
-  return_type=money body_type=money yield_type=<unknown>
-  receiver=shared receiver_type=<unknown> coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=yes
-  param %0 self: &list[money] origin=k1
-  param %1 i: usize origin=k2
-  body
-    block : money origin=k3 continues=no
-      expr_stmt origin=k4 continues=no
-        if : unit origin=- continues=no
-          tail_statement=no
-          condition
-            primitive : bool origin=k5 continues=no
-              binary=>= unary=-
-              operand
-                use : usize origin=k6 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=usize
-              operand
-                use : usize origin=k7 continues=no
-                  mode=copy
-                  place root=local symbol=%0 name=self module= type=&list[money]
-                    step deref name= index=0 type=list[money] in_bounds=no
-                    step field name=len index=0 type=usize in_bounds=no
-          then
-            block : unit origin=k8 continues=no
-              expr_stmt origin=k9 continues=no
-                call : never origin=k10 continues=no
-                  context_origin=-
-                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
-                    generic_args=[]
-                    signature=fn(str) -> never receiver=none
-                  arg
-                    literal : str origin=k11 continues=no
-                      token=string literal spelling="index out of bounds"
-      return origin=k12 continues=no
-        suspension=-
-        use : money origin=k13 continues=no
-          mode=move
-          place root=local symbol=%0 name=self module= type=&list[money]
-            step deref name= index=0 type=list[money] in_bounds=no
-            step field name=data index=2 type=*mut money in_bounds=no
-            step element name= index=0 type=money in_bounds=no
-              subscript
-                use : usize origin=k14 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=usize
-  parameters_scope=k15
-function std.list.list::at$list_test_case_$usize
-  declared_name=list::at$list_test_case_$usize decl=set instance_of=std.list.list::at
-  generic_params=[]
-  return_type=test_case body_type=test_case yield_type=<unknown>
-  receiver=shared receiver_type=<unknown> coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=yes
-  param %0 self: &list[test_case] origin=k1
-  param %1 i: usize origin=k2
-  body
-    block : test_case origin=k3 continues=no
-      expr_stmt origin=k4 continues=no
-        if : unit origin=- continues=no
-          tail_statement=no
-          condition
-            primitive : bool origin=k5 continues=no
-              binary=>= unary=-
-              operand
-                use : usize origin=k6 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=usize
-              operand
-                use : usize origin=k7 continues=no
-                  mode=copy
-                  place root=local symbol=%0 name=self module= type=&list[test_case]
-                    step deref name= index=0 type=list[test_case] in_bounds=no
-                    step field name=len index=0 type=usize in_bounds=no
-          then
-            block : unit origin=k8 continues=no
-              expr_stmt origin=k9 continues=no
-                call : never origin=k10 continues=no
-                  context_origin=-
-                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
-                    generic_args=[]
-                    signature=fn(str) -> never receiver=none
-                  arg
-                    literal : str origin=k11 continues=no
-                      token=string literal spelling="index out of bounds"
-      return origin=k12 continues=no
-        suspension=-
-        use : test_case origin=k13 continues=no
-          mode=move
-          place root=local symbol=%0 name=self module= type=&list[test_case]
-            step deref name= index=0 type=list[test_case] in_bounds=no
-            step field name=data index=2 type=*mut test_case in_bounds=no
-            step element name= index=0 type=test_case in_bounds=no
-              subscript
-                use : usize origin=k14 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=usize
-  parameters_scope=k15
-function std.list.list::at$list_uint32_$range_usize_
-  declared_name=list::at$list_uint32_$range_usize_ decl=set instance_of=std.list.list::at#2
-  generic_params=[]
-  return_type=slice[uint32] body_type=slice[uint32] yield_type=<unknown>
-  receiver=shared receiver_type=<unknown> coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=yes
-  param %0 self: &list[uint32] origin=k1
-  param %1 i: range[usize] origin=k2
-  body
-    block : slice[uint32] origin=k3 continues=no
-      expr_stmt origin=k4 continues=no
-        if : unit origin=- continues=no
-          tail_statement=no
-          condition
-            primitive : bool origin=k5 continues=no
-              binary=or unary=-
-              operand
-                primitive : bool origin=k6 continues=no
-                  binary=> unary=-
-                  operand
-                    use : usize origin=k7 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=end index=1 type=usize in_bounds=no
-                  operand
-                    use : usize origin=k8 continues=no
-                      mode=copy
-                      place root=local symbol=%0 name=self module= type=&list[uint32]
-                        step deref name= index=0 type=list[uint32] in_bounds=no
-                        step field name=len index=0 type=usize in_bounds=no
-              operand
-                primitive : bool origin=k9 continues=no
-                  binary=> unary=-
-                  operand
-                    use : usize origin=k10 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=start index=0 type=usize in_bounds=no
-                  operand
-                    use : usize origin=k11 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=end index=1 type=usize in_bounds=no
-          then
-            block : unit origin=k12 continues=no
-              expr_stmt origin=k13 continues=no
-                call : never origin=k14 continues=no
-                  context_origin=-
-                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
-                    generic_args=[]
-                    signature=fn(str) -> never receiver=none
-                  arg
-                    literal : str origin=k15 continues=no
-                      token=string literal spelling="range index out of bounds"
-      return origin=k16 continues=no
-        suspension=-
-        call : slice[uint32] origin=k17 continues=no
-          context_origin=-
-          callee form=intrinsic name=slice_from_raw_parts owner_module= impl_target= trait_name= decl=null instance_of=null
-            generic_args=[]
-            signature=fn(*uint32, usize) -> slice[uint32] receiver=none
-          arg
-            cast : *uint32 origin=- continues=no
-              call : *mut uint32 origin=k18 continues=no
-                context_origin=-
-                callee form=intrinsic name=ptr_offset owner_module= impl_target= trait_name= decl=null instance_of=null
-                  generic_args=[uint32]
-                  signature=fn(*mut uint32, usize) -> *mut uint32 receiver=none
-                arg
-                  use : *mut uint32 origin=k19 continues=no
-                    mode=copy
-                    place root=local symbol=%0 name=self module= type=&list[uint32]
-                      step deref name= index=0 type=list[uint32] in_bounds=no
-                      step field name=data index=2 type=*mut uint32 in_bounds=no
-                arg
-                  use : usize origin=k20 continues=no
-                    mode=copy
-                    place root=local symbol=%1 name=i module= type=range[usize]
-                      step field name=start index=0 type=usize in_bounds=no
-          arg
-            primitive : usize origin=k21 continues=no
-              binary=- unary=-
-              operand
-                use : usize origin=k22 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=range[usize]
-                    step field name=end index=1 type=usize in_bounds=no
-              operand
-                use : usize origin=k23 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=range[usize]
-                    step field name=start index=0 type=usize in_bounds=no
-  parameters_scope=k24
-function std.list.list::at$list_uint32_$usize
-  declared_name=list::at$list_uint32_$usize decl=set instance_of=std.list.list::at
-  generic_params=[]
-  return_type=uint32 body_type=uint32 yield_type=<unknown>
-  receiver=shared receiver_type=<unknown> coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=yes
-  param %0 self: &list[uint32] origin=k1
-  param %1 i: usize origin=k2
-  body
-    block : uint32 origin=k3 continues=no
-      expr_stmt origin=k4 continues=no
-        if : unit origin=- continues=no
-          tail_statement=no
-          condition
-            primitive : bool origin=k5 continues=no
-              binary=>= unary=-
-              operand
-                use : usize origin=k6 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=usize
-              operand
-                use : usize origin=k7 continues=no
-                  mode=copy
-                  place root=local symbol=%0 name=self module= type=&list[uint32]
-                    step deref name= index=0 type=list[uint32] in_bounds=no
-                    step field name=len index=0 type=usize in_bounds=no
-          then
-            block : unit origin=k8 continues=no
-              expr_stmt origin=k9 continues=no
-                call : never origin=k10 continues=no
-                  context_origin=-
-                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
-                    generic_args=[]
-                    signature=fn(str) -> never receiver=none
-                  arg
-                    literal : str origin=k11 continues=no
-                      token=string literal spelling="index out of bounds"
-      return origin=k12 continues=no
-        suspension=-
-        use : uint32 origin=k13 continues=no
-          mode=copy
-          place root=local symbol=%0 name=self module= type=&list[uint32]
-            step deref name= index=0 type=list[uint32] in_bounds=no
-            step field name=data index=2 type=*mut uint32 in_bounds=no
-            step element name= index=0 type=uint32 in_bounds=no
-              subscript
-                use : usize origin=k14 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=usize
-  parameters_scope=k15
-function std.list.list::at$list_usize_$usize
-  declared_name=list::at$list_usize_$usize decl=set instance_of=std.list.list::at
-  generic_params=[]
-  return_type=usize body_type=usize yield_type=<unknown>
-  receiver=shared receiver_type=<unknown> coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=yes
-  param %0 self: &list[usize] origin=k1
-  param %1 i: usize origin=k2
-  body
-    block : usize origin=k3 continues=no
-      expr_stmt origin=k4 continues=no
-        if : unit origin=- continues=no
-          tail_statement=no
-          condition
-            primitive : bool origin=k5 continues=no
-              binary=>= unary=-
-              operand
-                use : usize origin=k6 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=usize
-              operand
-                use : usize origin=k7 continues=no
-                  mode=copy
-                  place root=local symbol=%0 name=self module= type=&list[usize]
-                    step deref name= index=0 type=list[usize] in_bounds=no
-                    step field name=len index=0 type=usize in_bounds=no
-          then
-            block : unit origin=k8 continues=no
-              expr_stmt origin=k9 continues=no
-                call : never origin=k10 continues=no
-                  context_origin=-
-                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
-                    generic_args=[]
-                    signature=fn(str) -> never receiver=none
-                  arg
-                    literal : str origin=k11 continues=no
-                      token=string literal spelling="index out of bounds"
-      return origin=k12 continues=no
-        suspension=-
-        use : usize origin=k13 continues=no
-          mode=copy
-          place root=local symbol=%0 name=self module= type=&list[usize]
-            step deref name= index=0 type=list[usize] in_bounds=no
-            step field name=data index=2 type=*mut usize in_bounds=no
-            step element name= index=0 type=usize in_bounds=no
               subscript
                 use : usize origin=k14 continues=no
                   mode=copy
@@ -36271,99 +35632,6 @@ function std.list.list::at_mut
                   mode=copy
                   place root=local symbol=%1 name=i module= type=usize
   parameters_scope=k15
-function std.list.list::at_mut#2
-  declared_name=at_mut decl=set instance_of=null
-  generic_params=[T]
-  return_type=slice_mut[T] body_type=slice_mut[T] yield_type=<unknown>
-  receiver=exclusive receiver_type=<unknown> coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=yes
-  param %0 self: &mut list[T] origin=k1
-  param %1 i: range[usize] origin=k2
-  body
-    block : slice_mut[T] origin=k3 continues=no
-      expr_stmt origin=k4 continues=no
-        if : unit origin=- continues=no
-          tail_statement=no
-          condition
-            primitive : bool origin=k5 continues=no
-              binary=or unary=-
-              operand
-                primitive : bool origin=k6 continues=no
-                  binary=> unary=-
-                  operand
-                    use : usize origin=k7 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=end index=1 type=usize in_bounds=no
-                  operand
-                    use : usize origin=k8 continues=no
-                      mode=copy
-                      place root=local symbol=%0 name=self module= type=&mut list[T]
-                        step deref name= index=0 type=list[T] in_bounds=no
-                        step field name=len index=0 type=usize in_bounds=no
-              operand
-                primitive : bool origin=k9 continues=no
-                  binary=> unary=-
-                  operand
-                    use : usize origin=k10 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=start index=0 type=usize in_bounds=no
-                  operand
-                    use : usize origin=k11 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=end index=1 type=usize in_bounds=no
-          then
-            block : unit origin=k12 continues=no
-              expr_stmt origin=k13 continues=no
-                call : never origin=k14 continues=no
-                  context_origin=-
-                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
-                    generic_args=[]
-                    signature=fn(str) -> never receiver=none
-                  arg
-                    literal : str origin=k15 continues=no
-                      token=string literal spelling="range index out of bounds"
-      return origin=k16 continues=no
-        suspension=-
-        call : slice_mut[T] origin=k17 continues=no
-          context_origin=-
-          callee form=intrinsic name=slice_from_raw_parts owner_module= impl_target= trait_name= decl=null instance_of=null
-            generic_args=[]
-            signature=fn(*mut T, usize) -> slice_mut[T] receiver=none
-          arg
-            call : *mut T origin=k18 continues=no
-              context_origin=-
-              callee form=intrinsic name=ptr_offset owner_module= impl_target= trait_name= decl=null instance_of=null
-                generic_args=[T]
-                signature=fn(*mut T, usize) -> *mut T receiver=none
-              arg
-                use : *mut T origin=k19 continues=no
-                  mode=copy
-                  place root=local symbol=%0 name=self module= type=&mut list[T]
-                    step deref name= index=0 type=list[T] in_bounds=no
-                    step field name=data index=2 type=*mut T in_bounds=no
-              arg
-                use : usize origin=k20 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=range[usize]
-                    step field name=start index=0 type=usize in_bounds=no
-          arg
-            primitive : usize origin=k21 continues=no
-              binary=- unary=-
-              operand
-                use : usize origin=k22 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=range[usize]
-                    step field name=end index=1 type=usize in_bounds=no
-              operand
-                use : usize origin=k23 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=range[usize]
-                    step field name=start index=0 type=usize in_bounds=no
-  parameters_scope=k24
 function std.list.list::at_mut$list__usize__usize__$usize
   declared_name=list::at_mut$list__usize__usize__$usize decl=set instance_of=std.list.list::at_mut
   generic_params=[]
@@ -36415,99 +35683,6 @@ function std.list.list::at_mut$list__usize__usize__$usize
                   mode=copy
                   place root=local symbol=%1 name=i module= type=usize
   parameters_scope=k15
-function std.list.list::at_mut$list_int32_$range_usize_
-  declared_name=list::at_mut$list_int32_$range_usize_ decl=set instance_of=std.list.list::at_mut#2
-  generic_params=[]
-  return_type=slice_mut[int32] body_type=slice_mut[int32] yield_type=<unknown>
-  receiver=exclusive receiver_type=<unknown> coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=yes
-  param %0 self: &mut list[int32] origin=k1
-  param %1 i: range[usize] origin=k2
-  body
-    block : slice_mut[int32] origin=k3 continues=no
-      expr_stmt origin=k4 continues=no
-        if : unit origin=- continues=no
-          tail_statement=no
-          condition
-            primitive : bool origin=k5 continues=no
-              binary=or unary=-
-              operand
-                primitive : bool origin=k6 continues=no
-                  binary=> unary=-
-                  operand
-                    use : usize origin=k7 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=end index=1 type=usize in_bounds=no
-                  operand
-                    use : usize origin=k8 continues=no
-                      mode=copy
-                      place root=local symbol=%0 name=self module= type=&mut list[int32]
-                        step deref name= index=0 type=list[int32] in_bounds=no
-                        step field name=len index=0 type=usize in_bounds=no
-              operand
-                primitive : bool origin=k9 continues=no
-                  binary=> unary=-
-                  operand
-                    use : usize origin=k10 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=start index=0 type=usize in_bounds=no
-                  operand
-                    use : usize origin=k11 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=end index=1 type=usize in_bounds=no
-          then
-            block : unit origin=k12 continues=no
-              expr_stmt origin=k13 continues=no
-                call : never origin=k14 continues=no
-                  context_origin=-
-                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
-                    generic_args=[]
-                    signature=fn(str) -> never receiver=none
-                  arg
-                    literal : str origin=k15 continues=no
-                      token=string literal spelling="range index out of bounds"
-      return origin=k16 continues=no
-        suspension=-
-        call : slice_mut[int32] origin=k17 continues=no
-          context_origin=-
-          callee form=intrinsic name=slice_from_raw_parts owner_module= impl_target= trait_name= decl=null instance_of=null
-            generic_args=[]
-            signature=fn(*mut int32, usize) -> slice_mut[int32] receiver=none
-          arg
-            call : *mut int32 origin=k18 continues=no
-              context_origin=-
-              callee form=intrinsic name=ptr_offset owner_module= impl_target= trait_name= decl=null instance_of=null
-                generic_args=[int32]
-                signature=fn(*mut int32, usize) -> *mut int32 receiver=none
-              arg
-                use : *mut int32 origin=k19 continues=no
-                  mode=copy
-                  place root=local symbol=%0 name=self module= type=&mut list[int32]
-                    step deref name= index=0 type=list[int32] in_bounds=no
-                    step field name=data index=2 type=*mut int32 in_bounds=no
-              arg
-                use : usize origin=k20 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=range[usize]
-                    step field name=start index=0 type=usize in_bounds=no
-          arg
-            primitive : usize origin=k21 continues=no
-              binary=- unary=-
-              operand
-                use : usize origin=k22 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=range[usize]
-                    step field name=end index=1 type=usize in_bounds=no
-              operand
-                use : usize origin=k23 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=range[usize]
-                    step field name=start index=0 type=usize in_bounds=no
-  parameters_scope=k24
 function std.list.list::at_mut$list_int32_$usize
   declared_name=list::at_mut$list_int32_$usize decl=set instance_of=std.list.list::at_mut
   generic_params=[]
@@ -36712,99 +35887,6 @@ function std.list.list::at_mut$list_test_case_$usize
                   mode=copy
                   place root=local symbol=%1 name=i module= type=usize
   parameters_scope=k15
-function std.list.list::at_mut$list_uint32_$range_usize_
-  declared_name=list::at_mut$list_uint32_$range_usize_ decl=set instance_of=std.list.list::at_mut#2
-  generic_params=[]
-  return_type=slice_mut[uint32] body_type=slice_mut[uint32] yield_type=<unknown>
-  receiver=exclusive receiver_type=<unknown> coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=yes
-  param %0 self: &mut list[uint32] origin=k1
-  param %1 i: range[usize] origin=k2
-  body
-    block : slice_mut[uint32] origin=k3 continues=no
-      expr_stmt origin=k4 continues=no
-        if : unit origin=- continues=no
-          tail_statement=no
-          condition
-            primitive : bool origin=k5 continues=no
-              binary=or unary=-
-              operand
-                primitive : bool origin=k6 continues=no
-                  binary=> unary=-
-                  operand
-                    use : usize origin=k7 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=end index=1 type=usize in_bounds=no
-                  operand
-                    use : usize origin=k8 continues=no
-                      mode=copy
-                      place root=local symbol=%0 name=self module= type=&mut list[uint32]
-                        step deref name= index=0 type=list[uint32] in_bounds=no
-                        step field name=len index=0 type=usize in_bounds=no
-              operand
-                primitive : bool origin=k9 continues=no
-                  binary=> unary=-
-                  operand
-                    use : usize origin=k10 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=start index=0 type=usize in_bounds=no
-                  operand
-                    use : usize origin=k11 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=range[usize]
-                        step field name=end index=1 type=usize in_bounds=no
-          then
-            block : unit origin=k12 continues=no
-              expr_stmt origin=k13 continues=no
-                call : never origin=k14 continues=no
-                  context_origin=-
-                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
-                    generic_args=[]
-                    signature=fn(str) -> never receiver=none
-                  arg
-                    literal : str origin=k15 continues=no
-                      token=string literal spelling="range index out of bounds"
-      return origin=k16 continues=no
-        suspension=-
-        call : slice_mut[uint32] origin=k17 continues=no
-          context_origin=-
-          callee form=intrinsic name=slice_from_raw_parts owner_module= impl_target= trait_name= decl=null instance_of=null
-            generic_args=[]
-            signature=fn(*mut uint32, usize) -> slice_mut[uint32] receiver=none
-          arg
-            call : *mut uint32 origin=k18 continues=no
-              context_origin=-
-              callee form=intrinsic name=ptr_offset owner_module= impl_target= trait_name= decl=null instance_of=null
-                generic_args=[uint32]
-                signature=fn(*mut uint32, usize) -> *mut uint32 receiver=none
-              arg
-                use : *mut uint32 origin=k19 continues=no
-                  mode=copy
-                  place root=local symbol=%0 name=self module= type=&mut list[uint32]
-                    step deref name= index=0 type=list[uint32] in_bounds=no
-                    step field name=data index=2 type=*mut uint32 in_bounds=no
-              arg
-                use : usize origin=k20 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=range[usize]
-                    step field name=start index=0 type=usize in_bounds=no
-          arg
-            primitive : usize origin=k21 continues=no
-              binary=- unary=-
-              operand
-                use : usize origin=k22 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=range[usize]
-                    step field name=end index=1 type=usize in_bounds=no
-              operand
-                use : usize origin=k23 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=range[usize]
-                    step field name=start index=0 type=usize in_bounds=no
-  parameters_scope=k24
 function std.list.list::at_mut$list_uint32_$usize
   declared_name=list::at_mut$list_uint32_$usize decl=set instance_of=std.list.list::at_mut
   generic_params=[]
@@ -38259,7 +37341,7 @@ function std.list.list::first
           payload
             call : T origin=k12 continues=no
               context_origin=-
-              callee form=function name=list::at owner_module=std.list impl_target=list trait_name= decl=at instance_of=null
+              callee form=function name=list::index_at owner_module=std.list impl_target=list trait_name= decl=index_at instance_of=null
                 generic_args=[T]
                 signature=fn(&list[T], usize) -> T receiver=shared
               arg
@@ -41038,6 +40120,696 @@ function std.list.list::get_mut$list_int32_
                       mode=copy
                       place root=local symbol=%1 name=i module= type=usize
   parameters_scope=k15
+function std.list.list::index_at
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[T]
+  return_type=T body_type=T yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &list[T] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : T origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k5 continues=no
+              binary=>= unary=-
+              operand
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+              operand
+                use : usize origin=k7 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&list[T]
+                    step deref name= index=0 type=list[T] in_bounds=no
+                    step field name=len index=0 type=usize in_bounds=no
+          then
+            block : unit origin=k8 continues=no
+              expr_stmt origin=k9 continues=no
+                call : never origin=k10 continues=no
+                  context_origin=-
+                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+                    generic_args=[]
+                    signature=fn(str) -> never receiver=none
+                  arg
+                    literal : str origin=k11 continues=no
+                      token=string literal spelling="index out of bounds"
+      return origin=k12 continues=no
+        suspension=-
+        use : T origin=k13 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=&list[T]
+            step deref name= index=0 type=list[T] in_bounds=no
+            step field name=data index=2 type=*mut T in_bounds=no
+            step element name= index=0 type=T in_bounds=no
+              subscript
+                use : usize origin=k14 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k15
+function std.list.list::index_at#2
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[T]
+  return_type=slice[T] body_type=slice[T] yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &list[T] origin=k1
+  param %1 i: range[usize] origin=k2
+  body
+    block : slice[T] origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k5 continues=no
+              binary=or unary=-
+              operand
+                primitive : bool origin=k6 continues=no
+                  binary=> unary=-
+                  operand
+                    use : usize origin=k7 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=end index=1 type=usize in_bounds=no
+                  operand
+                    use : usize origin=k8 continues=no
+                      mode=copy
+                      place root=local symbol=%0 name=self module= type=&list[T]
+                        step deref name= index=0 type=list[T] in_bounds=no
+                        step field name=len index=0 type=usize in_bounds=no
+              operand
+                primitive : bool origin=k9 continues=no
+                  binary=> unary=-
+                  operand
+                    use : usize origin=k10 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=start index=0 type=usize in_bounds=no
+                  operand
+                    use : usize origin=k11 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=end index=1 type=usize in_bounds=no
+          then
+            block : unit origin=k12 continues=no
+              expr_stmt origin=k13 continues=no
+                call : never origin=k14 continues=no
+                  context_origin=-
+                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+                    generic_args=[]
+                    signature=fn(str) -> never receiver=none
+                  arg
+                    literal : str origin=k15 continues=no
+                      token=string literal spelling="range index out of bounds"
+      return origin=k16 continues=no
+        suspension=-
+        call : slice[T] origin=k17 continues=no
+          context_origin=-
+          callee form=intrinsic name=slice_from_raw_parts owner_module= impl_target= trait_name= decl=null instance_of=null
+            generic_args=[]
+            signature=fn(*T, usize) -> slice[T] receiver=none
+          arg
+            cast : *T origin=- continues=no
+              call : *mut T origin=k18 continues=no
+                context_origin=-
+                callee form=intrinsic name=ptr_offset owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[T]
+                  signature=fn(*mut T, usize) -> *mut T receiver=none
+                arg
+                  use : *mut T origin=k19 continues=no
+                    mode=copy
+                    place root=local symbol=%0 name=self module= type=&list[T]
+                      step deref name= index=0 type=list[T] in_bounds=no
+                      step field name=data index=2 type=*mut T in_bounds=no
+                arg
+                  use : usize origin=k20 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=range[usize]
+                      step field name=start index=0 type=usize in_bounds=no
+          arg
+            primitive : usize origin=k21 continues=no
+              binary=- unary=-
+              operand
+                use : usize origin=k22 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=range[usize]
+                    step field name=end index=1 type=usize in_bounds=no
+              operand
+                use : usize origin=k23 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=range[usize]
+                    step field name=start index=0 type=usize in_bounds=no
+  parameters_scope=k24
+function std.list.list::index_at$list__usize__usize__$usize
+  declared_name=list::index_at$list__usize__usize__$usize decl=set instance_of=std.list.list::index_at
+  generic_params=[]
+  return_type=(usize, usize) body_type=(usize, usize) yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &list[(usize, usize)] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : (usize, usize) origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k5 continues=no
+              binary=>= unary=-
+              operand
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+              operand
+                use : usize origin=k7 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&list[(usize, usize)]
+                    step deref name= index=0 type=list[(usize, usize)] in_bounds=no
+                    step field name=len index=0 type=usize in_bounds=no
+          then
+            block : unit origin=k8 continues=no
+              expr_stmt origin=k9 continues=no
+                call : never origin=k10 continues=no
+                  context_origin=-
+                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+                    generic_args=[]
+                    signature=fn(str) -> never receiver=none
+                  arg
+                    literal : str origin=k11 continues=no
+                      token=string literal spelling="index out of bounds"
+      return origin=k12 continues=no
+        suspension=-
+        use : (usize, usize) origin=k13 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=&list[(usize, usize)]
+            step deref name= index=0 type=list[(usize, usize)] in_bounds=no
+            step field name=data index=2 type=*mut (usize, usize) in_bounds=no
+            step element name= index=0 type=(usize, usize) in_bounds=no
+              subscript
+                use : usize origin=k14 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k15
+function std.list.list::index_at$list_int32_$range_usize_
+  declared_name=list::index_at$list_int32_$range_usize_ decl=set instance_of=std.list.list::index_at#2
+  generic_params=[]
+  return_type=slice[int32] body_type=slice[int32] yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &list[int32] origin=k1
+  param %1 i: range[usize] origin=k2
+  body
+    block : slice[int32] origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k5 continues=no
+              binary=or unary=-
+              operand
+                primitive : bool origin=k6 continues=no
+                  binary=> unary=-
+                  operand
+                    use : usize origin=k7 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=end index=1 type=usize in_bounds=no
+                  operand
+                    use : usize origin=k8 continues=no
+                      mode=copy
+                      place root=local symbol=%0 name=self module= type=&list[int32]
+                        step deref name= index=0 type=list[int32] in_bounds=no
+                        step field name=len index=0 type=usize in_bounds=no
+              operand
+                primitive : bool origin=k9 continues=no
+                  binary=> unary=-
+                  operand
+                    use : usize origin=k10 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=start index=0 type=usize in_bounds=no
+                  operand
+                    use : usize origin=k11 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=end index=1 type=usize in_bounds=no
+          then
+            block : unit origin=k12 continues=no
+              expr_stmt origin=k13 continues=no
+                call : never origin=k14 continues=no
+                  context_origin=-
+                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+                    generic_args=[]
+                    signature=fn(str) -> never receiver=none
+                  arg
+                    literal : str origin=k15 continues=no
+                      token=string literal spelling="range index out of bounds"
+      return origin=k16 continues=no
+        suspension=-
+        call : slice[int32] origin=k17 continues=no
+          context_origin=-
+          callee form=intrinsic name=slice_from_raw_parts owner_module= impl_target= trait_name= decl=null instance_of=null
+            generic_args=[]
+            signature=fn(*int32, usize) -> slice[int32] receiver=none
+          arg
+            cast : *int32 origin=- continues=no
+              call : *mut int32 origin=k18 continues=no
+                context_origin=-
+                callee form=intrinsic name=ptr_offset owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[int32]
+                  signature=fn(*mut int32, usize) -> *mut int32 receiver=none
+                arg
+                  use : *mut int32 origin=k19 continues=no
+                    mode=copy
+                    place root=local symbol=%0 name=self module= type=&list[int32]
+                      step deref name= index=0 type=list[int32] in_bounds=no
+                      step field name=data index=2 type=*mut int32 in_bounds=no
+                arg
+                  use : usize origin=k20 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=range[usize]
+                      step field name=start index=0 type=usize in_bounds=no
+          arg
+            primitive : usize origin=k21 continues=no
+              binary=- unary=-
+              operand
+                use : usize origin=k22 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=range[usize]
+                    step field name=end index=1 type=usize in_bounds=no
+              operand
+                use : usize origin=k23 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=range[usize]
+                    step field name=start index=0 type=usize in_bounds=no
+  parameters_scope=k24
+function std.list.list::index_at$list_int32_$usize
+  declared_name=list::index_at$list_int32_$usize decl=set instance_of=std.list.list::index_at
+  generic_params=[]
+  return_type=int32 body_type=int32 yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &list[int32] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : int32 origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k5 continues=no
+              binary=>= unary=-
+              operand
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+              operand
+                use : usize origin=k7 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&list[int32]
+                    step deref name= index=0 type=list[int32] in_bounds=no
+                    step field name=len index=0 type=usize in_bounds=no
+          then
+            block : unit origin=k8 continues=no
+              expr_stmt origin=k9 continues=no
+                call : never origin=k10 continues=no
+                  context_origin=-
+                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+                    generic_args=[]
+                    signature=fn(str) -> never receiver=none
+                  arg
+                    literal : str origin=k11 continues=no
+                      token=string literal spelling="index out of bounds"
+      return origin=k12 continues=no
+        suspension=-
+        use : int32 origin=k13 continues=no
+          mode=copy
+          place root=local symbol=%0 name=self module= type=&list[int32]
+            step deref name= index=0 type=list[int32] in_bounds=no
+            step field name=data index=2 type=*mut int32 in_bounds=no
+            step element name= index=0 type=int32 in_bounds=no
+              subscript
+                use : usize origin=k14 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k15
+function std.list.list::index_at$list_int64_$usize
+  declared_name=list::index_at$list_int64_$usize decl=set instance_of=std.list.list::index_at
+  generic_params=[]
+  return_type=int64 body_type=int64 yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &list[int64] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : int64 origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k5 continues=no
+              binary=>= unary=-
+              operand
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+              operand
+                use : usize origin=k7 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&list[int64]
+                    step deref name= index=0 type=list[int64] in_bounds=no
+                    step field name=len index=0 type=usize in_bounds=no
+          then
+            block : unit origin=k8 continues=no
+              expr_stmt origin=k9 continues=no
+                call : never origin=k10 continues=no
+                  context_origin=-
+                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+                    generic_args=[]
+                    signature=fn(str) -> never receiver=none
+                  arg
+                    literal : str origin=k11 continues=no
+                      token=string literal spelling="index out of bounds"
+      return origin=k12 continues=no
+        suspension=-
+        use : int64 origin=k13 continues=no
+          mode=copy
+          place root=local symbol=%0 name=self module= type=&list[int64]
+            step deref name= index=0 type=list[int64] in_bounds=no
+            step field name=data index=2 type=*mut int64 in_bounds=no
+            step element name= index=0 type=int64 in_bounds=no
+              subscript
+                use : usize origin=k14 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k15
+function std.list.list::index_at$list_money_$usize
+  declared_name=list::index_at$list_money_$usize decl=set instance_of=std.list.list::index_at
+  generic_params=[]
+  return_type=money body_type=money yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &list[money] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : money origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k5 continues=no
+              binary=>= unary=-
+              operand
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+              operand
+                use : usize origin=k7 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&list[money]
+                    step deref name= index=0 type=list[money] in_bounds=no
+                    step field name=len index=0 type=usize in_bounds=no
+          then
+            block : unit origin=k8 continues=no
+              expr_stmt origin=k9 continues=no
+                call : never origin=k10 continues=no
+                  context_origin=-
+                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+                    generic_args=[]
+                    signature=fn(str) -> never receiver=none
+                  arg
+                    literal : str origin=k11 continues=no
+                      token=string literal spelling="index out of bounds"
+      return origin=k12 continues=no
+        suspension=-
+        use : money origin=k13 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=&list[money]
+            step deref name= index=0 type=list[money] in_bounds=no
+            step field name=data index=2 type=*mut money in_bounds=no
+            step element name= index=0 type=money in_bounds=no
+              subscript
+                use : usize origin=k14 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k15
+function std.list.list::index_at$list_test_case_$usize
+  declared_name=list::index_at$list_test_case_$usize decl=set instance_of=std.list.list::index_at
+  generic_params=[]
+  return_type=test_case body_type=test_case yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &list[test_case] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : test_case origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k5 continues=no
+              binary=>= unary=-
+              operand
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+              operand
+                use : usize origin=k7 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&list[test_case]
+                    step deref name= index=0 type=list[test_case] in_bounds=no
+                    step field name=len index=0 type=usize in_bounds=no
+          then
+            block : unit origin=k8 continues=no
+              expr_stmt origin=k9 continues=no
+                call : never origin=k10 continues=no
+                  context_origin=-
+                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+                    generic_args=[]
+                    signature=fn(str) -> never receiver=none
+                  arg
+                    literal : str origin=k11 continues=no
+                      token=string literal spelling="index out of bounds"
+      return origin=k12 continues=no
+        suspension=-
+        use : test_case origin=k13 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=&list[test_case]
+            step deref name= index=0 type=list[test_case] in_bounds=no
+            step field name=data index=2 type=*mut test_case in_bounds=no
+            step element name= index=0 type=test_case in_bounds=no
+              subscript
+                use : usize origin=k14 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k15
+function std.list.list::index_at$list_uint32_$range_usize_
+  declared_name=list::index_at$list_uint32_$range_usize_ decl=set instance_of=std.list.list::index_at#2
+  generic_params=[]
+  return_type=slice[uint32] body_type=slice[uint32] yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &list[uint32] origin=k1
+  param %1 i: range[usize] origin=k2
+  body
+    block : slice[uint32] origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k5 continues=no
+              binary=or unary=-
+              operand
+                primitive : bool origin=k6 continues=no
+                  binary=> unary=-
+                  operand
+                    use : usize origin=k7 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=end index=1 type=usize in_bounds=no
+                  operand
+                    use : usize origin=k8 continues=no
+                      mode=copy
+                      place root=local symbol=%0 name=self module= type=&list[uint32]
+                        step deref name= index=0 type=list[uint32] in_bounds=no
+                        step field name=len index=0 type=usize in_bounds=no
+              operand
+                primitive : bool origin=k9 continues=no
+                  binary=> unary=-
+                  operand
+                    use : usize origin=k10 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=start index=0 type=usize in_bounds=no
+                  operand
+                    use : usize origin=k11 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=end index=1 type=usize in_bounds=no
+          then
+            block : unit origin=k12 continues=no
+              expr_stmt origin=k13 continues=no
+                call : never origin=k14 continues=no
+                  context_origin=-
+                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+                    generic_args=[]
+                    signature=fn(str) -> never receiver=none
+                  arg
+                    literal : str origin=k15 continues=no
+                      token=string literal spelling="range index out of bounds"
+      return origin=k16 continues=no
+        suspension=-
+        call : slice[uint32] origin=k17 continues=no
+          context_origin=-
+          callee form=intrinsic name=slice_from_raw_parts owner_module= impl_target= trait_name= decl=null instance_of=null
+            generic_args=[]
+            signature=fn(*uint32, usize) -> slice[uint32] receiver=none
+          arg
+            cast : *uint32 origin=- continues=no
+              call : *mut uint32 origin=k18 continues=no
+                context_origin=-
+                callee form=intrinsic name=ptr_offset owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[uint32]
+                  signature=fn(*mut uint32, usize) -> *mut uint32 receiver=none
+                arg
+                  use : *mut uint32 origin=k19 continues=no
+                    mode=copy
+                    place root=local symbol=%0 name=self module= type=&list[uint32]
+                      step deref name= index=0 type=list[uint32] in_bounds=no
+                      step field name=data index=2 type=*mut uint32 in_bounds=no
+                arg
+                  use : usize origin=k20 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=range[usize]
+                      step field name=start index=0 type=usize in_bounds=no
+          arg
+            primitive : usize origin=k21 continues=no
+              binary=- unary=-
+              operand
+                use : usize origin=k22 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=range[usize]
+                    step field name=end index=1 type=usize in_bounds=no
+              operand
+                use : usize origin=k23 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=range[usize]
+                    step field name=start index=0 type=usize in_bounds=no
+  parameters_scope=k24
+function std.list.list::index_at$list_uint32_$usize
+  declared_name=list::index_at$list_uint32_$usize decl=set instance_of=std.list.list::index_at
+  generic_params=[]
+  return_type=uint32 body_type=uint32 yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &list[uint32] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : uint32 origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k5 continues=no
+              binary=>= unary=-
+              operand
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+              operand
+                use : usize origin=k7 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&list[uint32]
+                    step deref name= index=0 type=list[uint32] in_bounds=no
+                    step field name=len index=0 type=usize in_bounds=no
+          then
+            block : unit origin=k8 continues=no
+              expr_stmt origin=k9 continues=no
+                call : never origin=k10 continues=no
+                  context_origin=-
+                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+                    generic_args=[]
+                    signature=fn(str) -> never receiver=none
+                  arg
+                    literal : str origin=k11 continues=no
+                      token=string literal spelling="index out of bounds"
+      return origin=k12 continues=no
+        suspension=-
+        use : uint32 origin=k13 continues=no
+          mode=copy
+          place root=local symbol=%0 name=self module= type=&list[uint32]
+            step deref name= index=0 type=list[uint32] in_bounds=no
+            step field name=data index=2 type=*mut uint32 in_bounds=no
+            step element name= index=0 type=uint32 in_bounds=no
+              subscript
+                use : usize origin=k14 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k15
+function std.list.list::index_at$list_usize_$usize
+  declared_name=list::index_at$list_usize_$usize decl=set instance_of=std.list.list::index_at
+  generic_params=[]
+  return_type=usize body_type=usize yield_type=<unknown>
+  receiver=shared receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &list[usize] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : usize origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k5 continues=no
+              binary=>= unary=-
+              operand
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+              operand
+                use : usize origin=k7 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&list[usize]
+                    step deref name= index=0 type=list[usize] in_bounds=no
+                    step field name=len index=0 type=usize in_bounds=no
+          then
+            block : unit origin=k8 continues=no
+              expr_stmt origin=k9 continues=no
+                call : never origin=k10 continues=no
+                  context_origin=-
+                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+                    generic_args=[]
+                    signature=fn(str) -> never receiver=none
+                  arg
+                    literal : str origin=k11 continues=no
+                      token=string literal spelling="index out of bounds"
+      return origin=k12 continues=no
+        suspension=-
+        use : usize origin=k13 continues=no
+          mode=copy
+          place root=local symbol=%0 name=self module= type=&list[usize]
+            step deref name= index=0 type=list[usize] in_bounds=no
+            step field name=data index=2 type=*mut usize in_bounds=no
+            step element name= index=0 type=usize in_bounds=no
+              subscript
+                use : usize origin=k14 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k15
 function std.list.list::into_iter
   declared_name=into_iter decl=set instance_of=null
   generic_params=[T]
@@ -41292,7 +41064,7 @@ function std.list.list::last
           payload
             call : T origin=k12 continues=no
               context_origin=-
-              callee form=function name=list::at owner_module=std.list impl_target=list trait_name= decl=at instance_of=null
+              callee form=function name=list::index_at owner_module=std.list impl_target=list trait_name= decl=index_at instance_of=null
                 generic_args=[T]
                 signature=fn(&list[T], usize) -> T receiver=shared
               arg
@@ -45230,6 +45002,285 @@ function std.list.list::set_at$list_usize_$usize
           mode=copy
           place root=local symbol=%2 name=value module= type=usize
   parameters_scope=k21
+function std.list.list::view_mut
+  declared_name=view_mut decl=set instance_of=null
+  generic_params=[T]
+  return_type=slice_mut[T] body_type=slice_mut[T] yield_type=<unknown>
+  receiver=exclusive receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &mut list[T] origin=k1
+  param %1 i: range[usize] origin=k2
+  body
+    block : slice_mut[T] origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k5 continues=no
+              binary=or unary=-
+              operand
+                primitive : bool origin=k6 continues=no
+                  binary=> unary=-
+                  operand
+                    use : usize origin=k7 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=end index=1 type=usize in_bounds=no
+                  operand
+                    use : usize origin=k8 continues=no
+                      mode=copy
+                      place root=local symbol=%0 name=self module= type=&mut list[T]
+                        step deref name= index=0 type=list[T] in_bounds=no
+                        step field name=len index=0 type=usize in_bounds=no
+              operand
+                primitive : bool origin=k9 continues=no
+                  binary=> unary=-
+                  operand
+                    use : usize origin=k10 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=start index=0 type=usize in_bounds=no
+                  operand
+                    use : usize origin=k11 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=end index=1 type=usize in_bounds=no
+          then
+            block : unit origin=k12 continues=no
+              expr_stmt origin=k13 continues=no
+                call : never origin=k14 continues=no
+                  context_origin=-
+                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+                    generic_args=[]
+                    signature=fn(str) -> never receiver=none
+                  arg
+                    literal : str origin=k15 continues=no
+                      token=string literal spelling="range index out of bounds"
+      return origin=k16 continues=no
+        suspension=-
+        call : slice_mut[T] origin=k17 continues=no
+          context_origin=-
+          callee form=intrinsic name=slice_from_raw_parts owner_module= impl_target= trait_name= decl=null instance_of=null
+            generic_args=[]
+            signature=fn(*mut T, usize) -> slice_mut[T] receiver=none
+          arg
+            call : *mut T origin=k18 continues=no
+              context_origin=-
+              callee form=intrinsic name=ptr_offset owner_module= impl_target= trait_name= decl=null instance_of=null
+                generic_args=[T]
+                signature=fn(*mut T, usize) -> *mut T receiver=none
+              arg
+                use : *mut T origin=k19 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&mut list[T]
+                    step deref name= index=0 type=list[T] in_bounds=no
+                    step field name=data index=2 type=*mut T in_bounds=no
+              arg
+                use : usize origin=k20 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=range[usize]
+                    step field name=start index=0 type=usize in_bounds=no
+          arg
+            primitive : usize origin=k21 continues=no
+              binary=- unary=-
+              operand
+                use : usize origin=k22 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=range[usize]
+                    step field name=end index=1 type=usize in_bounds=no
+              operand
+                use : usize origin=k23 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=range[usize]
+                    step field name=start index=0 type=usize in_bounds=no
+  parameters_scope=k24
+function std.list.list::view_mut$list_int32_$range_usize_
+  declared_name=list::view_mut$list_int32_$range_usize_ decl=set instance_of=std.list.list::view_mut
+  generic_params=[]
+  return_type=slice_mut[int32] body_type=slice_mut[int32] yield_type=<unknown>
+  receiver=exclusive receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &mut list[int32] origin=k1
+  param %1 i: range[usize] origin=k2
+  body
+    block : slice_mut[int32] origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k5 continues=no
+              binary=or unary=-
+              operand
+                primitive : bool origin=k6 continues=no
+                  binary=> unary=-
+                  operand
+                    use : usize origin=k7 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=end index=1 type=usize in_bounds=no
+                  operand
+                    use : usize origin=k8 continues=no
+                      mode=copy
+                      place root=local symbol=%0 name=self module= type=&mut list[int32]
+                        step deref name= index=0 type=list[int32] in_bounds=no
+                        step field name=len index=0 type=usize in_bounds=no
+              operand
+                primitive : bool origin=k9 continues=no
+                  binary=> unary=-
+                  operand
+                    use : usize origin=k10 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=start index=0 type=usize in_bounds=no
+                  operand
+                    use : usize origin=k11 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=end index=1 type=usize in_bounds=no
+          then
+            block : unit origin=k12 continues=no
+              expr_stmt origin=k13 continues=no
+                call : never origin=k14 continues=no
+                  context_origin=-
+                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+                    generic_args=[]
+                    signature=fn(str) -> never receiver=none
+                  arg
+                    literal : str origin=k15 continues=no
+                      token=string literal spelling="range index out of bounds"
+      return origin=k16 continues=no
+        suspension=-
+        call : slice_mut[int32] origin=k17 continues=no
+          context_origin=-
+          callee form=intrinsic name=slice_from_raw_parts owner_module= impl_target= trait_name= decl=null instance_of=null
+            generic_args=[]
+            signature=fn(*mut int32, usize) -> slice_mut[int32] receiver=none
+          arg
+            call : *mut int32 origin=k18 continues=no
+              context_origin=-
+              callee form=intrinsic name=ptr_offset owner_module= impl_target= trait_name= decl=null instance_of=null
+                generic_args=[int32]
+                signature=fn(*mut int32, usize) -> *mut int32 receiver=none
+              arg
+                use : *mut int32 origin=k19 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&mut list[int32]
+                    step deref name= index=0 type=list[int32] in_bounds=no
+                    step field name=data index=2 type=*mut int32 in_bounds=no
+              arg
+                use : usize origin=k20 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=range[usize]
+                    step field name=start index=0 type=usize in_bounds=no
+          arg
+            primitive : usize origin=k21 continues=no
+              binary=- unary=-
+              operand
+                use : usize origin=k22 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=range[usize]
+                    step field name=end index=1 type=usize in_bounds=no
+              operand
+                use : usize origin=k23 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=range[usize]
+                    step field name=start index=0 type=usize in_bounds=no
+  parameters_scope=k24
+function std.list.list::view_mut$list_uint32_$range_usize_
+  declared_name=list::view_mut$list_uint32_$range_usize_ decl=set instance_of=std.list.list::view_mut
+  generic_params=[]
+  return_type=slice_mut[uint32] body_type=slice_mut[uint32] yield_type=<unknown>
+  receiver=exclusive receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &mut list[uint32] origin=k1
+  param %1 i: range[usize] origin=k2
+  body
+    block : slice_mut[uint32] origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k5 continues=no
+              binary=or unary=-
+              operand
+                primitive : bool origin=k6 continues=no
+                  binary=> unary=-
+                  operand
+                    use : usize origin=k7 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=end index=1 type=usize in_bounds=no
+                  operand
+                    use : usize origin=k8 continues=no
+                      mode=copy
+                      place root=local symbol=%0 name=self module= type=&mut list[uint32]
+                        step deref name= index=0 type=list[uint32] in_bounds=no
+                        step field name=len index=0 type=usize in_bounds=no
+              operand
+                primitive : bool origin=k9 continues=no
+                  binary=> unary=-
+                  operand
+                    use : usize origin=k10 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=start index=0 type=usize in_bounds=no
+                  operand
+                    use : usize origin=k11 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=range[usize]
+                        step field name=end index=1 type=usize in_bounds=no
+          then
+            block : unit origin=k12 continues=no
+              expr_stmt origin=k13 continues=no
+                call : never origin=k14 continues=no
+                  context_origin=-
+                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+                    generic_args=[]
+                    signature=fn(str) -> never receiver=none
+                  arg
+                    literal : str origin=k15 continues=no
+                      token=string literal spelling="range index out of bounds"
+      return origin=k16 continues=no
+        suspension=-
+        call : slice_mut[uint32] origin=k17 continues=no
+          context_origin=-
+          callee form=intrinsic name=slice_from_raw_parts owner_module= impl_target= trait_name= decl=null instance_of=null
+            generic_args=[]
+            signature=fn(*mut uint32, usize) -> slice_mut[uint32] receiver=none
+          arg
+            call : *mut uint32 origin=k18 continues=no
+              context_origin=-
+              callee form=intrinsic name=ptr_offset owner_module= impl_target= trait_name= decl=null instance_of=null
+                generic_args=[uint32]
+                signature=fn(*mut uint32, usize) -> *mut uint32 receiver=none
+              arg
+                use : *mut uint32 origin=k19 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&mut list[uint32]
+                    step deref name= index=0 type=list[uint32] in_bounds=no
+                    step field name=data index=2 type=*mut uint32 in_bounds=no
+              arg
+                use : usize origin=k20 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=range[usize]
+                    step field name=start index=0 type=usize in_bounds=no
+          arg
+            primitive : usize origin=k21 continues=no
+              binary=- unary=-
+              operand
+                use : usize origin=k22 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=range[usize]
+                    step field name=end index=1 type=usize in_bounds=no
+              operand
+                use : usize origin=k23 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=range[usize]
+                    step field name=start index=0 type=usize in_bounds=no
+  parameters_scope=k24
 function std.list.list_into_iter::drop
   declared_name=drop decl=set instance_of=null
   generic_params=[T]
@@ -69912,7 +69963,7 @@ function std.unicode.fold_case
               %5 cp: uint32 is_mut=no binding_origin=k22
               call : uint32 origin=k23 continues=no
                 context_origin=-
-                callee form=function name=list::at$list_uint32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_uint32_$usize instance_of=at
+                callee form=function name=list::index_at$list_uint32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_uint32_$usize instance_of=index_at
                   generic_args=[uint32]
                   signature=fn(&list[uint32], usize) -> uint32 receiver=shared
                 arg
@@ -71553,7 +71604,7 @@ function std.unicode.to_lowercase
               %5 cp: uint32 is_mut=no binding_origin=k22
               call : uint32 origin=k23 continues=no
                 context_origin=-
-                callee form=function name=list::at$list_uint32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_uint32_$usize instance_of=at
+                callee form=function name=list::index_at$list_uint32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_uint32_$usize instance_of=index_at
                   generic_args=[uint32]
                   signature=fn(&list[uint32], usize) -> uint32 receiver=shared
                 arg
@@ -71593,7 +71644,7 @@ function std.unicode.to_lowercase
                               root_value
                                 call : slice[uint32] origin=- continues=no
                                   context_origin=-
-                                  callee form=function name=list::at$list_uint32_$range_usize_ owner_module=std.list impl_target= trait_name= decl=list::at$list_uint32_$range_usize_ instance_of=at
+                                  callee form=function name=list::index_at$list_uint32_$range_usize_ owner_module=std.list impl_target= trait_name= decl=list::index_at$list_uint32_$range_usize_ instance_of=index_at
                                     generic_args=[uint32]
                                     signature=fn(&list[uint32], range[usize]) -> slice[uint32] receiver=shared
                                   arg
@@ -71840,7 +71891,7 @@ function std.unicode.to_uppercase
                                     arg
                                       call : uint32 origin=k25 continues=no
                                         context_origin=-
-                                        callee form=function name=list::at$list_uint32_$usize owner_module=std.list impl_target= trait_name= decl=list::at$list_uint32_$usize instance_of=at
+                                        callee form=function name=list::index_at$list_uint32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_uint32_$usize instance_of=index_at
                                           generic_args=[uint32]
                                           signature=fn(&list[uint32], usize) -> uint32 receiver=shared
                                         arg

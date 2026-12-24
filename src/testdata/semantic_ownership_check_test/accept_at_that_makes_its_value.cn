@@ -4,7 +4,7 @@ type rows = { n: int32 }
 
 impl index[usize] for rows:
     type output = list[int32]
-    def at(self, i: usize) -> list[int32]: [self.n]
+    def index_at(self, i: usize) -> list[int32]: [self.n]
 
 def f(r: &rows, xs: &list[int32]) -> int32:
-    return r.at(0)[0] + xs.at(0)
+    return r.index_at(0)[0] + xs.index_at(0)

@@ -130,6 +130,110 @@ auto checker::add_fact_closure(const ast::trait_decl &trait,
   }
 }
 
+/// The declaration of `trait`'s associated type `name`; null when it has
+/// none.
+auto checker::assoc_decl_of(const ast::trait_decl &trait, std::string_view name)
+    -> const ast::associated_type_decl * {
+  for (const auto &item : trait.items) {
+    if (const auto *assoc =
+            ast::as<const ast::associated_type_decl_node>(item.get());
+        assoc != nullptr && assoc->value.name == name) {
+      return &assoc->value;
+    }
+  }
+  return nullptr;
+}
+
+/// Runs `body` with the context a bound that `trait` writes is read in: the
+/// trait's module and file, its parameters as `args`, and `self` and its
+/// associated types as those of `subject`.
+template <typename Body>
+auto checker::in_trait_bounds(const ast::trait_decl &trait, type_id subject,
+                              const std::vector<type_id> &args, Body body)
+    -> decltype(body(std::declval<const resolve_ctx &>())) {
+  auto bindings = type_scope{};
+  for (size_t i = 0; i < trait.type_params.size() && i < args.size(); ++i) {
+    bindings.emplace(trait.type_params[i].name, args[i]);
+  }
+  const auto [home, file] = trait_home(trait);
+  const auto ctx = resolve_ctx{.module = home,
+                               .param_bindings = &bindings,
+                               .use_type_param_stack = false,
+                               .quiet = true};
+  auto assoc_types = assoc_types_for(subject, trait, args);
+  auto saved_self = std::exchange(function_.self_type_, subject);
+  std::swap(function_.self_assoc_types_, assoc_types);
+  auto result = in_scope_of(home, file, [&] { return body(ctx); });
+  std::swap(function_.self_assoc_types_, assoc_types);
+  function_.self_type_ = saved_self;
+  return result;
+}
+
+/// Records what a trait says of its own associated type as facts about
+/// `projection`, once. They hold wherever the projection is named, since the
+/// bound that lets it be named is what promises them. Recorded as each
+/// projection is made, because a trait whose `item` meets the trait itself
+/// has no last one.
+auto checker::note_assoc_bound(type_id projection) -> void {
+  if (!assoc_bounds_noted_.insert(projection).second) {
+    return;
+  }
+  const auto entry = session_.types_.entry(projection); // copy: interns below
+  const auto *assoc = assoc_decl_of(*entry.trait, entry.assoc);
+  if (assoc == nullptr || assoc->bound == nullptr) {
+    return;
+  }
+  in_trait_bounds(*entry.trait, entry.result, entry.args,
+                  [&](const resolve_ctx &ctx) -> bool {
+                    add_bound_facts(projection, *assoc->bound, ctx);
+                    return true;
+                  });
+}
+
+/// Reports each associated type of an impl of `trait[args]` for `target`
+/// that does not meet the bound the trait puts on it.
+auto checker::check_assoc_bounds(const ast::impl_decl &impl,
+                                 const ast::trait_decl &trait, type_id target,
+                                 const std::vector<type_id> &args) -> void {
+  for (const auto &item : trait.items) {
+    const auto *decl =
+        ast::as<const ast::associated_type_decl_node>(item.get());
+    if (decl == nullptr || decl->value.bound == nullptr) {
+      continue;
+    }
+    const auto &name = decl->value.name;
+    const auto set = function_.self_assoc_types_.find(name);
+    if (set == function_.self_assoc_types_.end()) {
+      continue; // reported as missing
+    }
+    const auto missing =
+        in_trait_bounds(trait, target, args, [&](const resolve_ctx &ctx) {
+          return bound_holds(set->second, *decl->value.bound, ctx);
+        });
+    if (missing.empty()) {
+      continue;
+    }
+    auto span = impl_report_span(impl);
+    for (const auto &member : impl.items) {
+      if (const auto *def =
+              ast::as<const ast::associated_type_def_node>(member.get());
+          def != nullptr && def->value.name == name) {
+        span = def->value.span;
+      }
+    }
+    const auto shown = session_.types_.display(set->second);
+    error_with_help(
+        span,
+        std::format("`{}` cannot be the `{}` of an impl of `{}`", shown, name,
+                    trait.name),
+        std::format("`{}` is not `{}`", shown, missing.front()),
+        std::format("`{}` says that every `{}` is `{}`, so generic code may "
+                    "use it as one. Implement `{}` for `{}`, or choose "
+                    "another type.",
+                    trait.name, name, missing.front(), missing.front(), shown));
+  }
+}
+
 /// Records what `bound`, written in `ctx` and the current module, says
 /// about `subject`. A concept contributes the trait bounds in its body, read
 /// with its own parameter standing for `subject`.
@@ -454,6 +558,7 @@ auto checker::build_bound_table() -> core::bound_table {
           core::trait_entry{.params = params_of(trait.decl->type_params, scope),
                             .required = {},
                             .assoc_defaults = {},
+                            .assoc_bounds = {},
                             .self = session_.types_.type_param("self")};
       const auto ctx = resolve_ctx{.module = &members,
                                    .param_bindings = &scope,
@@ -463,7 +568,19 @@ auto checker::build_bound_table() -> core::bound_table {
         for (const auto &item : trait.decl->items) {
           if (const auto *assoc =
                   ast::as<const ast::associated_type_decl_node>(item.get());
-              assoc != nullptr && assoc->value.default_type != nullptr) {
+              assoc != nullptr && assoc->value.default_type == nullptr &&
+              assoc->value.bound != nullptr) {
+            const auto subject = project(entry.self, *trait.decl, entry.params,
+                                         assoc->value.name);
+            auto terms = in_trait_bounds(
+                *trait.decl, entry.self, entry.params,
+                [&](const resolve_ctx &in) {
+                  return core_bound_terms(subject, *assoc->value.bound, in);
+                });
+            entry.assoc_bounds.insert(entry.assoc_bounds.end(),
+                                      std::make_move_iterator(terms.begin()),
+                                      std::make_move_iterator(terms.end()));
+          } else if (assoc != nullptr && assoc->value.default_type != nullptr) {
             entry.assoc_defaults.emplace(
                 assoc->value.name,
                 bound_assoc_type(
@@ -2082,10 +2199,13 @@ auto checker::project(type_id subject, const ast::trait_decl &trait,
     return stripped;
   }
   if (kind == type_kind::type_param_kind) {
-    const auto fixed = by_default();
-    return fixed != k_unknown_type
-               ? fixed
-               : session_.types_.projection(stripped, trait, args, assoc);
+    if (const auto fixed = by_default(); fixed != k_unknown_type) {
+      return fixed;
+    }
+    const auto projected =
+        session_.types_.projection(stripped, trait, args, assoc);
+    note_assoc_bound(projected);
+    return projected;
   }
   if (const auto set = impl_assoc_types(stripped, trait, args)) {
     for (const auto &[name, type] : *set) {
@@ -3237,6 +3357,21 @@ auto checker::require_bound_operator(source_span span, type_id subject,
   return std::nullopt;
 }
 
+namespace {
+
+/// Whether `type` mentions an associated type of `self` (`self.output`).
+auto names_self_type(const ast::node &type) -> bool {
+  const auto *named = ast::as<const ast::named_type>(&type);
+  auto found = named != nullptr && named->path.size() > 1 &&
+               named->path.front() == "self";
+  ast::for_each_child(type, [&](const auto &child) -> void {
+    found = found || names_self_type(child);
+  });
+  return found;
+}
+
+} // namespace
+
 /// What a bound's associated type `name` stands for on `subject`.
 ///
 /// A bound fixes an associated type that has a default to that default:
@@ -3268,10 +3403,22 @@ auto checker::bound_assoc_type(const type_fact &fact, type_id subject,
                                  .param_bindings = &bindings,
                                  .use_type_param_stack = false,
                                  .quiet = true};
-    const auto saved_self = function_.self_type_;
-    function_.self_type_ = subject;
+    const auto entered = std::tuple{fact.trait, subject, std::string(name)};
+    if (std::ranges::contains(defaults_in_progress_, entered)) {
+      return k_unknown_type;
+    }
+    defaults_in_progress_.push_back(entered);
+    // `type output_mut = &mut self.output`, over the trait's other
+    // associated types and those of what it requires.
+    auto others = names_self_type(*assoc.default_type)
+                      ? assoc_types_for(subject, *fact.trait, fact.args, name)
+                      : type_scope{};
+    std::swap(function_.self_assoc_types_, others);
+    const auto saved_self = std::exchange(function_.self_type_, subject);
     const auto resolved = resolve_type(*assoc.default_type, ctx);
     function_.self_type_ = saved_self;
+    std::swap(function_.self_assoc_types_, others);
+    defaults_in_progress_.pop_back();
     return resolved;
   }
   return k_unknown_type;

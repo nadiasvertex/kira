@@ -1794,6 +1794,10 @@ clone_where_constraints(const std::vector<where_constraint> &constraints)
   }
   case node_kind::associated_type_decl_node: {
     const auto &assoc = cast<associated_type_decl_node>(item);
+    auto bound = clone_optional(assoc.value.bound);
+    if (!bound.has_value()) {
+      return std::unexpected(bound.error());
+    }
     auto default_type = clone_optional(assoc.value.default_type);
     if (!default_type.has_value()) {
       return std::unexpected(default_type.error());
@@ -1804,6 +1808,7 @@ clone_where_constraints(const std::vector<where_constraint> &constraints)
         associated_type_decl{.span = assoc.value.span,
                              .visibility = assoc.value.visibility,
                              .name = assoc.value.name,
+                             .bound = std::move(*bound),
                              .default_type = std::move(*default_type)};
     return ptr<node>(std::move(cloned));
   }

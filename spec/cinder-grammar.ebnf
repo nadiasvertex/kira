@@ -284,7 +284,7 @@ trait_item
     ;
 
 associated_type_decl
-    = [ visibility ] "type" IDENT [ "=" type_expr ] NEWLINE
+    = [ visibility ] "type" IDENT [ ":" bound ] [ "=" type_expr ] NEWLINE
     | [ visibility ] "static" IDENT ":" type_expr [ "=" expr ] NEWLINE
     ;
 

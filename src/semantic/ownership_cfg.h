@@ -206,7 +206,7 @@ struct access_event {
 enum class move_block : std::uint8_t {
   element,       ///< `xs[i]`: the collection still owns it.
   pattern_name,  ///< `a` in `let (a, _) = &o`: the name borrows the part.
-  element_call,  ///< `xs.at(i)`: `at` copies the element out. `place` is
+  element_call,  ///< `xs.index_at(i)`: it copies the element out. `place` is
                  ///< its type.
   deref,         ///< `*r`: it is behind a pointer or reference.
   through_deref, ///< `h.x` found through `deref()`: only lent by the handle.

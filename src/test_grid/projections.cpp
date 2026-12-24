@@ -250,7 +250,7 @@ pub def answer() -> int32:
 type row = { n: int32 }
 impl index[usize] for row:
     type output = int32
-    def at(self, i: usize) -> int32: self.n + (i as int32)
+    def index_at(self, i: usize) -> int32: self.n + (i as int32)
 def run[C](xs: &C) -> C.output where C: index[usize], C.output: add + copy: xs[1] + xs[2]
 pub def answer() -> int32: run(&row { n: 3 })
 )",
@@ -276,6 +276,227 @@ pub def answer() -> int32:
     return run(xs, zero)
 )",
      7},
+    {"index_borrow_mutably", R"(
+def run[C](xs: &mut C, v: C.output) -> unit where C: index_mut[usize]:
+    let p = &mut xs[1]
+    *p = v
+pub def answer() -> int32:
+    var xs = [[1], [2]]
+    run(&mut xs, [7])
+    return xs[1][0] * 10 + xs[0][0]
+)",
+     71},
+    {"index_add_in_place", R"(
+def run[C](xs: &mut C, v: C.output) -> unit where C: index_mut[usize], C.output: add + copy:
+    xs[1] += v
+    xs[1] += v
+pub def answer() -> int32:
+    var xs: list[int32] = [3, 4]
+    run(&mut xs, 5)
+    return xs[1] * 10 + xs[0]
+)",
+     143},
+    {"index_lend_to_a_function", R"(
+def put[T](p: &mut T, v: T) -> unit:
+    *p = v
+def run[C](xs: &mut C, v: C.output) -> unit where C: index_mut[usize]:
+    put(&mut xs[0], v)
+pub def answer() -> int32:
+    var xs = ["a{1}", "b{2}"]
+    run(&mut xs, "long{3}")
+    return xs[0].len() as int32
+)",
+     5},
+    {"index_method_that_changes", R"(
+trait bump:
+    def bump(mut self) -> unit
+impl bump for nums:
+    def bump(mut self) -> unit:
+        self.n += 1
+def run[C](xs: &mut C) -> unit where C: index_mut[usize] + index_ref[usize], C.output: bump:
+    xs[0].bump()
+    xs[0].bump()
+pub def answer() -> int32:
+    var xs = [nums { n: 3 }]
+    run(&mut xs)
+    return xs[0].n
+)",
+     5},
+    {"index_in_a_nested_collection", R"(
+def run[C](xs: &mut C, v: C.output.output) -> unit where C: index_mut[usize] + index_ref[usize], C.output: index_mut[usize]:
+    let p = &mut xs[1][0]
+    *p = v
+pub def answer() -> int32:
+    var xs: list[list[int32]] = [[1], [2]]
+    run(&mut xs, 7)
+    return xs[1][0] * 10 + xs[0][0]
+)",
+     71},
+    {"index_mut_of_own_type", R"(
+type row = { a: int32, b: int32 }
+impl index[usize] for row:
+    type output = int32
+    def index_at(self, i: usize) -> int32: if i == 0: self.a else: self.b
+impl index_mut[usize] for row:
+    def at_mut(mut self, i: usize) -> self.output_mut:
+        if i == 0:
+            return &mut self.a
+        return &mut self.b
+def run[C](xs: &mut C, v: C.output) -> unit where C: index_mut[usize], C.output: add + copy:
+    xs[1] += v
+    let p = &mut xs[0]
+    *p = xs_value(v)
+def xs_value[T](v: T) -> T: v
+pub def answer() -> int32:
+    var r = row { a: 1, b: 2 }
+    run(&mut r, 4)
+    let q = &mut r[0]
+    *q += 1
+    return r[0] * 10 + r[1]
+)",
+     56},
+    {"mutable_view", R"(
+def fill_two(s: &mut slice_mut[int32]) -> unit:
+    s[0] = 8
+    s[1] = 9
+def run[C](xs: &mut C, f: fn(&mut C.view) -> unit) -> unit where C: index_view_mut[range[usize]]:
+    f(&mut xs[1..3])
+pub def answer() -> int32:
+    var xs: list[int32] = [1, 2, 3, 4]
+    run(&mut xs, s => fill_two(s))
+    return xs[1] * 100 + xs[2] * 10 + xs[3]
+)",
+     894},
+    {"mutable_view_of_own_type", R"(
+type pair = { a: int32, b: int32 }
+type row = { ps: list[pair] }
+impl index[range[usize]] for row:
+    type output = usize
+    def index_at(self, i: range[usize]) -> usize: i.end - i.start
+impl index_view_mut[range[usize]] for row:
+    type view = slice_mut[pair]
+    def view_mut(mut self, i: range[usize]) -> slice_mut[pair]:
+        return self.ps.view_mut(i)
+def set_first(s: &mut slice_mut[pair]) -> unit:
+    s[0].b = 6
+pub def answer() -> int32:
+    var r = row { ps: [pair { a: 1, b: 2 }, pair { a: 3, b: 4 }] }
+    set_first(&mut r[1..2])
+    return r.ps[1].b * 10 + r[0..2] as int32
+)",
+     62},
+    {"loop_by_the_traits_own_bound", R"(
+def run[C, E](xs: C, z: E) -> E where C: into_iterator[E], E: add + copy:
+    var t = z
+    for v in xs:
+        t = t + v
+    return t
+pub def answer() -> int32:
+    let xs: list[int32] = [1, 2, 4]
+    let zero: int32 = 0
+    return run(xs, zero)
+)",
+     7},
+    {"iterator_by_the_traits_own_bound", R"(
+def sum[I](it: I) -> int32 where I: iterator[int32]:
+    var t = 0
+    for v in it:
+        t += v
+    return t
+def run[C](xs: C) -> int32 where C: into_iterator[int32]: sum(xs.into_iter())
+pub def answer() -> int32:
+    let xs: list[int32] = [1, 2, 5]
+    return run(xs)
+)",
+     8},
+    {"bound_in_a_trait", R"(
+trait measured:
+    type size: integer
+    type name: show + eq
+    def size(self) -> self.size
+    def name(self) -> self.name
+impl measured for nums:
+    type size = int64
+    type name = string
+    def size(self) -> int64: 6
+    def name(self) -> string: "ab{self.n}"
+def run[T: measured](x: T) -> int32:
+    if x.name() == x.name():
+        return (x.size() * 10 + 1) as int32 + (x.name().show().len() as int32)
+    return 0
+pub def answer() -> int32: run(nums { n: 3 })
+)",
+     64},
+    {"bound_in_a_required_trait", R"(
+trait measured:
+    type size: integer
+    def size(self) -> self.size
+trait weighed requires measured:
+    def weight(self) -> self.size
+impl measured for nums:
+    type size = int64
+    def size(self) -> int64: 6
+impl weighed for nums:
+    def weight(self) -> int64: 20
+def run[T: weighed](x: &T) -> T.size: x.size() + x.weight() + 1
+pub def answer() -> int32: run(&nums { n: 3 }) as int32
+)",
+     27},
+    {"bound_that_names_its_trait", R"(
+trait step:
+    type next: step
+    def next(self) -> self.next
+    def depth(self) -> int32
+type even = { n: int32 }
+type odd = { n: int32 }
+impl step for even:
+    type next = odd
+    def next(self) -> odd: odd { n: self.n + 1 }
+    def depth(self) -> int32: self.n * 10
+impl step for odd:
+    type next = even
+    def next(self) -> even: even { n: self.n + 1 }
+    def depth(self) -> int32: self.n * 100
+def run[T: step](x: &T) -> int32:
+    let a = x.next()
+    let b = a.next()
+    let c = b.next()
+    return a.depth() + b.depth() + c.depth()
+pub def answer() -> int32: run(&even { n: 0 })
+)",
+     420},
+    {"bound_on_the_traits_parameter", R"(
+trait keyed[K]:
+    type keys: into_iterator[K]
+    def keys(self) -> self.keys
+impl keyed[int32] for nums:
+    type keys = list[int32]
+    def keys(self) -> list[int32]: [self.n, 4]
+def run[K, T: keyed[K]](x: &T, z: K) -> K where K: add + copy:
+    var t = z
+    for k in x.keys():
+        t = t + k
+    return t
+pub def answer() -> int32:
+    let zero: int32 = 0
+    return run(&nums { n: 3 }, zero)
+)",
+     7},
+    {"bound_met_by_a_parameter", R"(
+trait measured:
+    type size: integer
+    def size(self) -> self.size
+type wrap[S] = { s: S }
+impl measured for nums:
+    type size = int32
+    def size(self) -> int32: self.n
+impl[S: measured] measured for wrap[S]:
+    type size = S.size
+    def size(self) -> S.size: self.s.size() + 1
+def run[T: measured](x: &T) -> T.size: x.size() + 1
+pub def answer() -> int32: run(&wrap { s: nums { n: 3 } })
+)",
+     5},
     {"loop_in_a_loop", R"(
 def run[C, D](xs: C) -> int32 where C: into_iterator[D], C.iter: iterator[D], D: into_iterator[int32], D.iter: iterator[int32]:
     var n = 0
@@ -366,9 +587,96 @@ def run[C](xs: &C) -> C.output where C: index[usize]:
     return xs[0] # mistake
 pub def answer() -> int32: 1
 )"},
-    {"element_changed_in_place", R"(
+    {"element_changed_without_bound", R"(
+def run[C](xs: &mut C) -> unit where C: index_ref[usize]:
+    let p = &mut xs[0] # mistake
+pub def answer() -> int32: 1
+)"},
+    {"element_added_to_without_bound", R"(
+def run[C](xs: &mut C, v: C.output) -> unit where C: index_set[usize], C.output: add + copy:
+    xs[0] += v # mistake
+pub def answer() -> int32: 1
+)"},
+    {"element_changed_through_a_shared_reference", R"(
+def run[C](xs: &C, v: C.output) -> unit where C: index_mut[usize]:
+    let p = &mut xs[0] # mistake
+pub def answer() -> int32: 1
+)"},
+    {"element_added_to_through_a_shared_reference", R"(
+def run[C](xs: &C, v: C.output) -> unit where C: index_mut[usize], C.output: add + copy:
+    xs[0] += v # mistake
+pub def answer() -> int32: 1
+)"},
+    {"element_borrowed_mutably_twice", R"(
+def run[C](xs: &mut C, v: C.output) -> unit where C: index_mut[usize]:
+    let p = &mut xs[0]
+    let q = &mut xs[1] # mistake
+    *p = v
+pub def answer() -> int32: 1
+)"},
+    {"view_borrowed_mutably_twice", R"(
+def run[C](xs: &mut C, f: fn(&mut C.view, &mut C.view) -> unit) -> unit where C: index_view_mut[range[usize]]:
+    f(&mut xs[0..2], &mut xs[1..3]) # mistake
+pub def answer() -> int32: 1
+)"},
+    {"view_used_after_its_statement", R"(
+def run[C](xs: &mut C, f: fn(&mut C.view) -> unit) -> unit where C: index_view_mut[range[usize]]:
+    let p = &mut xs[0..2] # mistake
+    f(p)
+pub def answer() -> int32: 1
+)"},
+    {"view_of_a_list_borrowed_mutably_twice", R"(
+def set(s: &mut slice_mut[int32]) -> unit:
+    s[0] = 1
+pub def answer() -> int32:
+    var xs: list[int32] = [1, 2, 3]
+    let p = &mut xs[0..2]
+    xs.push(4) # mistake
+    set(p)
+    return 1
+)"},
+    {"element_moved_out_of_a_mutable_borrow", R"(
+def run[C](xs: &mut C) -> C.output where C: index_mut[usize]:
+    let p = &mut xs[0]
+    return *p # mistake
+pub def answer() -> int32: 1
+)"},
+    {"element_borrow_outlives_its_owner", R"(
+def run[C](mut xs: C) -> &mut C.output where C: index_mut[usize]:
+    return &mut xs[0] # mistake
+pub def answer() -> int32: 1
+)"},
+    {"index_mut_key", R"(
 def run[C](xs: &mut C) -> unit where C: index_mut[usize]:
-    let p = &mut xs[0] # unbuilt
+    let p = &mut xs["s"] # mistake
+pub def answer() -> int32: 1
+)"},
+    {"impl_chooses_the_mutable_reference", R"(
+type row = { a: int32, b: int64 }
+impl index[usize] for row:
+    type output = int32
+    def index_at(self, i: usize) -> int32: self.a
+impl index_mut[usize] for row:
+    type output_mut = &mut int64 # mistake
+    def at_mut(mut self, i: usize) -> &mut int64: &mut self.b
+pub def answer() -> int32: 1
+)"},
+    {"mutable_reference_to_another_type", R"(
+type row = { a: int32, b: int64 }
+impl index[usize] for row:
+    type output = int32
+    def index_at(self, i: usize) -> int32: self.a
+impl index_mut[usize] for row:
+    def at_mut(mut self, i: usize) -> &mut int64: &mut self.b # mistake
+pub def answer() -> int32: 1
+)"},
+    {"reference_to_another_type", R"(
+type row = { a: int32, b: int64 }
+impl index[usize] for row:
+    type output = int32
+    def index_at(self, i: usize) -> int32: self.a
+impl index_ref[usize] for row:
+    def at_ref(self, i: usize) -> &int64: &self.b # mistake
 pub def answer() -> int32: 1
 )"},
     {"type_argument_without_bound", R"(
@@ -387,6 +695,61 @@ type held[S: source] = { s: S, v: S.item }
 pub def answer() -> int32:
     let h = held { s: 3, v: 3 } # mistake
     return 1
+)"},
+    {"impl_breaks_the_traits_bound", R"(
+trait measured:
+    type size: integer
+impl measured for nums:
+    type size = string # mistake
+pub def answer() -> int32: 1
+)"},
+    {"impl_breaks_one_term_of_a_bound", R"(
+trait measured:
+    type size: show + copy
+impl measured for nums:
+    type size = string # mistake
+pub def answer() -> int32: 1
+)"},
+    {"parameter_does_not_meet_the_traits_bound", R"(
+trait holds:
+    type inner: copy
+type wrap[S] = { s: S }
+impl[S] holds for wrap[S]:
+    type inner = S # mistake
+pub def answer() -> int32: 1
+)"},
+    {"iter_is_no_iterator", R"(
+type sack = { n: int32 }
+impl into_iterator[int32] for sack:
+    type iter = nums # mistake
+    def into_iter(self) -> nums: nums { n: 1 }
+pub def answer() -> int32: 1
+)"},
+    {"iter_of_another_element", R"(
+type sack = { n: int32 }
+type ints = { n: int32 }
+impl iterator[int32] for ints:
+    def next(mut self) -> option[int32]: @none
+impl into_iterator[string] for sack:
+    type iter = ints # mistake
+    def into_iter(self) -> ints: ints { n: 1 }
+pub def answer() -> int32: 1
+)"},
+    {"bound_the_trait_does_not_give", R"(
+trait measured:
+    type size: eq
+    def size(self) -> self.size
+def run[T: measured](x: &T) -> T.size:
+    return x.size() + x.size() # mistake
+pub def answer() -> int32: 1
+)"},
+    {"copy_item_may_borrow_a_local", R"(
+trait measured:
+    type size: copy
+    def size(self) -> self.size
+def run[T: measured](x: T) -> T.size:
+    return x.size() # mistake
+pub def answer() -> int32: 1
 )"},
     {"result_may_borrow_a_local", R"(
 def run[T: source](x: T) -> T.item:

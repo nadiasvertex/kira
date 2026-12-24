@@ -365,8 +365,24 @@ auto test_parser_preserves_associated_types_where_and_aliases() -> void {
   auto *trait_decl = expect_node<cinder::ast::trait_decl>(
       parsed.file->items[0].get(), cinder::ast::node_kind::trait_decl,
       "expected first item to be a trait declaration");
-  expect(trait_decl->items.size() == 1,
-         "expected trait to preserve associated type item");
+  expect(trait_decl->items.size() == 3,
+         "expected trait to preserve its associated types");
+  const auto assoc_at = [&](size_t i) {
+    return expect_node<cinder::ast::associated_type_decl_node>(
+        trait_decl->items[i].get(),
+        cinder::ast::node_kind::associated_type_decl_node,
+        "expected a trait associated type node");
+  };
+  const auto *several = assoc_at(1);
+  expect(several->value.name == "iter" && several->value.bound != nullptr &&
+             several->value.bound->kind == cinder::ast::node_kind::bound_type &&
+             several->value.default_type == nullptr,
+         "expected `iter` to have a bound of two terms and no default");
+  const auto *one = assoc_at(2);
+  expect(one->value.bound != nullptr &&
+             one->value.bound->kind == cinder::ast::node_kind::named_type &&
+             one->value.default_type != nullptr,
+         "expected `both` to have a bound of one term and a default");
   auto *trait_assoc = expect_node<cinder::ast::associated_type_decl_node>(
       trait_decl->items[0].get(),
       cinder::ast::node_kind::associated_type_decl_node,

@@ -65,6 +65,9 @@ struct trait_entry {
   /// Each associated type with a default, over `params` and `self`: what an
   /// impl that does not set it has.
   std::unordered_map<std::string, type_id> assoc_defaults;
+  /// What the trait says of its associated types. Each term's `subject` is
+  /// the projection of `self`, and its arguments are over `params` and `self`.
+  std::vector<bound> assoc_bounds;
   type_id self = semantic::k_unknown_type;
 };
 

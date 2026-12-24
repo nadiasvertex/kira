@@ -500,12 +500,8 @@ auto body_builder::loop_of(const ast::expr &iterable,
       bound = std::move(len);
     } else if (stripped_entry.kind == type_kind::type_param_kind &&
                stripped == iterable_type) {
-      // A loop over a parameter bounded by `iterator[E]` has a route
-      // through the bound, and so does one bounded by `into_iterator[E]`
-      // whose `iter` is bounded by `iterator[E]`. Without the second bound
-      // nothing says that `iter` has a `next` (todo 110). A loop over
-      // a reference to a parameter is not this case, and stays a gap that
-      // `core_corpus_test` does not allow.
+      // A loop over a parameter bounded by `iterator[E]` or
+      // `into_iterator[E]` has a route through the bound.
       return fail("for over a type parameter",
                   std::format("`{}` has no `iterator` bound to call `next` "
                               "through",

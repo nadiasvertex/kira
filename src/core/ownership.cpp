@@ -1388,17 +1388,17 @@ private:
     }
     const auto method = method_spelling(c.target);
     return c.target.trait_name == "index" ||
-           c.target.trait_name == "index_ref" || method == "at" ||
+           c.target.trait_name == "index_ref" || method == "index_at" ||
            method == "at_ref";
   }
 
-  /// Whether `c` calls an `index` impl's `at` that may hand out an element
-  /// its collection still owns. A `machine` impl reads the element with a raw
-  /// read, as `list` does, and an impl behind a bound may be one. `xs[i]`
+  /// Whether `c` calls an `index` impl's `index_at` that may hand out an
+  /// element its collection still owns. A `machine` impl reads the element with
+  /// a raw read, as `list` does, and an impl behind a bound may be one. `xs[i]`
   /// reads an element that is not `copy` through `at_ref` instead.
   [[nodiscard]] auto duplicates_element(const call &c) const -> bool {
-    if (c.target.trait_name != "index" || method_spelling(c.target) != "at" ||
-        !movable(c.type)) {
+    if (c.target.trait_name != "index" ||
+        method_spelling(c.target) != "index_at" || !movable(c.type)) {
       return false;
     }
     const auto *decl = signature_decl(c.target);

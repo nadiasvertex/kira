@@ -904,6 +904,9 @@ auto walk_node(const ast::node &node, scope_id active_scope,
                          },
                  });
     }
+    if (assoc.value.bound != nullptr) {
+      walk_node(*assoc.value.bound, active_scope, context);
+    }
     if (assoc.value.default_type != nullptr) {
       walk_node(*assoc.value.default_type, active_scope, context);
     }

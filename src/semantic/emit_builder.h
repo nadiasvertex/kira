@@ -133,8 +133,8 @@ build_expression_function(const emit_source &source,
                                       source_span span) -> result<ptr<expr>>;
 
 /// What a place is built for. A part of a user collection, `v[i]`, is
-/// reached through `at`/`at_ref` when it is read and through `at_mut` when
-/// it is written or mutably borrowed, and so is every place it is the base
+/// reached through `index_at`/`at_ref` when it is read and through `at_mut`
+/// when it is written or mutably borrowed, and so is every place it is the base
 /// of (`v[i].f = x`, `v[i][j] = x`).
 enum class place_access : std::uint8_t {
   read,

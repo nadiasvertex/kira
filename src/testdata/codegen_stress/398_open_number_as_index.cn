@@ -7,7 +7,7 @@ type line = { step: int64 }
 
 impl index[int64] for line:
     type output = int64
-    def at(self, i: int64) -> int64: self.step * i
+    def index_at(self, i: int64) -> int64: self.step * i
 
 def main() -> int32:
     var rows: list[list[int32]] = [[1, 2], [3, 4]]

@@ -2068,6 +2068,18 @@ auto parser::parse_bound() -> ast::bound {
   return bound;
 }
 
+/// A bound as one type expression: the term itself when there is one, and a
+/// `bound_type` for several.
+auto parser::parse_bound_expr() -> ast::ptr<ast::type_expr> {
+  auto bound = parse_bound();
+  if (bound.terms.size() == 1 &&
+      (bound.terms.front().type == nullptr ||
+       bound.terms.front().type->kind != ast::node_kind::fn_type)) {
+    return std::move(bound.terms.front().type);
+  }
+  return make_bound_type(std::move(bound));
+}
+
 auto parser::parse_bound_term() -> ast::bound_term {
   ast::bound_term term;
   term.span = peek().span;
@@ -2092,14 +2104,7 @@ auto parser::parse_where_clause() -> std::vector<ast::where_constraint> {
     c.span = peek().span;
     c.subject = parse_type_expr();
     expect(token_kind::colon);
-    auto bound = parse_bound();
-    if (bound.terms.size() > 1 ||
-        (bound.terms.size() == 1 && bound.terms.front().type != nullptr &&
-         bound.terms.front().type->kind == ast::node_kind::fn_type)) {
-      c.bound_or_type = make_bound_type(std::move(bound));
-    } else if (bound.terms.size() == 1 && bound.terms.front().type != nullptr) {
-      c.bound_or_type = std::move(bound.terms.front().type);
-    }
+    c.bound_or_type = parse_bound_expr();
     c.span.extend_to(previous_span());
     constraints.push_back(std::move(c));
     if (!match(token_kind::comma)) {
@@ -2170,6 +2175,9 @@ auto parser::parse_trait_decl(ast::visibility vis)
         advance(); // consume `type`
         auto aname_tok = expect(token_kind::ident);
         assoc->value.name = std::string(aname_tok.text);
+        if (match(token_kind::colon)) {
+          assoc->value.bound = parse_bound_expr();
+        }
         if (match(token_kind::eq)) {
           assoc->value.default_type = parse_type_expr();
         }

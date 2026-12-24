@@ -9,7 +9,7 @@ type readable = { a: int32 }
 
 impl index[usize] for readable:
     type output = int32
-    def at(self, i: usize) -> int32:
+    def index_at(self, i: usize) -> int32:
         return self.a
 
 def write_it(mut r: readable) -> unit:

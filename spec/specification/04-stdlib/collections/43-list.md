@@ -26,11 +26,11 @@ An unannotated sequence literal is a `list`: `let xs = [1, 2, 3]` is a `list[int
 Because the list owns its elements, nothing else may own one while it is stored:
 
 - `v[i]` by value copies the element, so it requires `T: copy`. For any other `T`, borrow it (`&v[i]`, `&mut v[i]`, or a method call on `v[i]`) or take it out with `pop`.
-- `first`, `last` and `get` return copies, so they are available only when `T` is `copy`. `&v[i]`, `&mut v[i]` and `get_mut` borrow for any `T`.
+- `first`, `last` and `get` return copies, so they are available only when `T` is `copy`. `at`, `&v[i]`, `&mut v[i]` and `get_mut` borrow for any `T`.
 - `v[i] = x`, `set`, and `clear` drop the elements they overwrite or remove.
 - `for x in v` consumes `v`: each element moves into `x`, and the elements a loop leaves unvisited (through `break` or `return`) drop with the iterator.
 
-Implemented as described, except that `v[i]` by value is rejected for a non-`copy` element by the ownership checker (a move out of an element) rather than by a bound on the `index` impl. `v.at(i)` called by name is rejected in the same way, with a hint to write `&v[i]`. So is `at` called through a `C: index[K]` bound, unless a bound says that `C.output` is `copy`, since the impl may be the one for `list`. An `index` impl of a user type whose `at` makes a new value can be called by name.
+Implemented as described, except that `v[i]` by value is rejected for a non-`copy` element by the ownership checker (a move out of an element) rather than by a bound on the `index` impl. The same holds for `index_at`, the method behind `v[i]`, called by name on a list or through a `C: index[K]` bound, unless a bound says that `C.output` is `copy`. An `index` impl of a user type whose `index_at` makes a new value can be called by name.
 
 ## Operations
 
@@ -42,6 +42,7 @@ Implemented as described, except that `v[i]` by value is rejected for a non-`cop
 | `len(self) -> usize`, `capacity(self) -> usize`, `is_empty(self) -> bool` | |
 | `first(self) -> option[T]`, `last(self) -> option[T]` | `@none` when empty; `T: copy` |
 | `get(self, i) -> option[T]` | `@none` when out of range; `T: copy` |
+| `at(self, i) -> &T` | reference to one element, the same as `&v[i]`; out of range panics |
 | `set(mut self, i, value) -> bool` | `false` when out of range; drops the old element |
 | `push(mut self, value: T)` | amortized O(1) |
 | `pop(mut self) -> option[T]` | `@none` when empty |
@@ -62,7 +63,7 @@ Implemented as described, except that `v[i]` by value is rejected for a non-`cop
 | `std.traits.index_ref[usize]` | `&v[i]` → `&T` | same check |
 | `std.traits.index_mut[usize]` | `&mut v[i]` → `&mut T` | same check |
 | `std.traits.index[range[usize]]` | `v[a..b]` → `slice[T]` | no copy; `b == len` is allowed, `a > b` panics |
-| `std.traits.index_mut[range[usize]]` | `&mut v[a..b]` → `slice_mut[T]` | same check |
+| `std.traits.index_view_mut[range[usize]]` | `&mut v[a..b]` → `slice_mut[T]` | same check |
 | `std.iter.into_iterator[T]` | `for x in v` | **consumes `v`** |
 | `drop` | scope-exit release | see above |
 

@@ -1,0 +1,47 @@
+# expect: 1450
+# max-live-blocks: 0
+module codegen_stress.change_element_through_bound
+
+# `&mut xs[i]` and `xs[i] += v` through a `C: index_mut[K]` bound call the
+# impl's `at_mut`. `&mut xs[a..b]` through `index_view_mut` lends a view. The
+# elements of the second list own memory, so writing one drops the old value.
+# `list.at` borrows an element of any type.
+
+type grid = { width: usize, cells: list[int32] }
+
+type spot = { x: usize, y: usize }
+
+impl index[spot] for grid:
+    type output = int32
+    def index_at(self, at: spot) -> int32: self.cells[at.y * self.width + at.x]
+
+impl index_mut[spot] for grid:
+    def at_mut(mut self, at: spot) -> &mut int32:
+        return &mut self.cells[at.y * self.width + at.x]
+
+def bump[C, K](xs: &mut C, k: K, by: C.output) -> unit where C: index_mut[K], C.output: add + copy:
+    xs[k] += by
+
+def put[C](xs: &mut C, v: C.output) -> unit where C: index_mut[usize]:
+    let p = &mut xs[1]
+    *p = v
+
+def with_middle[C](xs: &mut C, f: fn(&mut C.view) -> unit) -> unit where C: index_view_mut[range[usize]]:
+    f(&mut xs[1..3])
+
+def clear_first(s: &mut slice_mut[int32]) -> unit:
+    s[0] = 0
+
+def main() -> int32:
+    var g = grid { width: 2, cells: [1, 2, 3, 4] }
+    bump(&mut g, spot { x: 1, y: 1 }, 10)              # 4 -> 14
+    g[spot { x: 1, y: 1 }] -= 1                        # 13, and `grid` has no `index_set`
+    var names = ["a{1}", "b{2}", "c{3}"]
+    put(&mut names, "long name {4}")                   # 11 characters
+    var xs: list[int32] = [5, 6, 7]
+    let last: usize = 2
+    bump(&mut xs, last, 1)                               # 7 -> 8
+    with_middle(&mut xs, s => clear_first(s))          # 6 -> 0
+    let borrowed = names.at(1)
+    let long = borrowed.len() as int32
+    return g[spot { x: 1, y: 1 }] * 100 + long * 10 + *xs.at(0) * *xs.at(2) + *xs.at(1)

@@ -993,6 +993,32 @@ auto checker::check_type_decl(const ast::type_decl &decl) -> void {
   pop_type_params();
 }
 
+/// Reports an `index_mut` impl that sets `output_mut` to something other
+/// than what the trait says it is, a `&mut` of what `index` reads.
+auto checker::check_index_mut_output(const ast::associated_type_def &def,
+                                     type_id set, std::string_view target,
+                                     type_id key) -> void {
+  const auto fixed = function_.self_assoc_types_.find(def.name);
+  if (fixed == function_.self_assoc_types_.end() || fixed->second == set ||
+      mentions_unknown(fixed->second) || mentions_unknown(set)) {
+    return;
+  }
+  const auto shown_key = session_.types_.display(key);
+  error_with_help(
+      def.span,
+      std::format("`output_mut` of `index_mut` is `{}`, not `{}`",
+                  session_.types_.display(fixed->second),
+                  session_.types_.display(set)),
+      "an impl does not choose this type",
+      std::format("The trait sets it to a `&mut` of the type that `index` "
+                  "reads, so leave this line out. To hand out a mutable view, "
+                  "implement `index_view_mut`:\n\n    impl "
+                  "index_view_mut[{0}] for {1}:\n        type view = {2}\n"
+                  "        def view_mut(mut self, i: {0}) -> {2}:\n"
+                  "            ...",
+                  shown_key, target, session_.types_.display(set)));
+}
+
 /// Checks an `impl` block: resolves its target type and (if present) its
 /// trait, validating that a name written before `for` from a type
 /// declaration rather than a trait is flagged; when the trait is known,
@@ -1087,22 +1113,34 @@ auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
   function_.self_type_ = target;
   function_.self_assoc_types_.clear();
 
+  auto trait_args = std::vector<type_id>{};
+  if (const auto *named =
+          ast::as<const ast::named_type>(decl.trait_type.get())) {
+    auto ctx = current_resolve_ctx();
+    ctx.quiet = true;
+    trait_args = resolve_type_args(named->type_args, ctx);
+  }
+  // An impl whose header cannot be read was reported there.
+  const auto readable = trait_decl != nullptr && hk_param == nullptr &&
+                        !session_.types_.is_unknown(target) &&
+                        trait_args.size() == trait_decl->type_params.size();
+
   // Populate `self.<name>` associated-type references (impl-defined first,
   // falling back to the trait's default) before checking any method body,
   // since a method may reference an associated type defined later in the
   // same impl.
   if (trait_decl != nullptr) {
     for (const auto &item : trait_decl->items) {
-      if (item == nullptr ||
-          item->kind != ast::node_kind::associated_type_decl_node) {
-        continue;
-      }
-      const auto &assoc =
-          ast::cast<const ast::associated_type_decl_node>(*item);
-      if (assoc.value.default_type != nullptr) {
+      if (const auto *assoc =
+              ast::as<const ast::associated_type_decl_node>(item.get());
+          assoc != nullptr && assoc->value.default_type != nullptr) {
         function_.self_assoc_types_.emplace(
-            assoc.value.name,
-            resolve_type(*assoc.value.default_type, current_resolve_ctx()));
+            assoc->value.name,
+            readable ? bound_assoc_type(
+                           type_fact{.trait = trait_decl, .args = trait_args},
+                           target, assoc->value.name)
+                     : resolve_type(*assoc->value.default_type,
+                                    current_resolve_ctx()));
       }
     }
   }
@@ -1116,7 +1154,21 @@ auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
         assoc.value.type != nullptr
             ? resolve_type(*assoc.value.type, current_resolve_ctx())
             : k_unknown_type;
+    if (readable && only == nullptr &&
+        trait_decl == standard_trait("index_mut") &&
+        assoc.value.name == "output_mut") {
+      check_index_mut_output(assoc.value, resolved, target_entry.name,
+                             trait_args.front());
+    }
     function_.self_assoc_types_.insert_or_assign(assoc.value.name, resolved);
+  }
+  if (readable) {
+    // What the trait `requires` is the impl's too: `index_ref`'s `at_ref`
+    // returns a reference to `index`'s `self.output`.
+    for (const auto &[name, type] :
+         assoc_types_for(target, *trait_decl, trait_args)) {
+      function_.self_assoc_types_.try_emplace(name, type);
+    }
   }
 
   // Persist this impl's associated-type bindings under (target, trait) so
@@ -1137,6 +1189,10 @@ auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
         key != trait_name) {
       session_.impl_assoc_types_[target][key] = function_.self_assoc_types_;
     }
+  }
+
+  if (readable && only == nullptr) {
+    check_assoc_bounds(decl, *trait_decl, target, trait_args);
   }
 
   // After `function_.self_type_` and the associated types are bound, so the
@@ -1666,6 +1722,13 @@ auto checker::check_trait_decl(const ast::trait_decl &decl) -> void {
   // later in the trait: its default, or `self`'s projection.
   function_.self_assoc_types_ =
       assoc_types_for(function_.self_type_, decl, self_args);
+  for (const auto &item : decl.items) {
+    if (const auto *assoc =
+            ast::as<const ast::associated_type_decl_node>(item.get());
+        assoc != nullptr && assoc->value.bound != nullptr) {
+      resolve_type(*assoc->value.bound, bound_resolve_ctx());
+    }
+  }
 
   const auto saved_block_type_params = session_.enclosing_block_type_params_;
   session_.enclosing_block_type_params_ = &decl.type_params;

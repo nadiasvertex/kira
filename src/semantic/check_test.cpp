@@ -4060,6 +4060,19 @@ auto test_reports_index_write_without_index_set() -> void {
       "from a type that is not indexable at all");
 }
 
+auto test_rejects_index_mut_output_an_impl_chooses() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_index_mut_output_chosen.cn");
+  expect(analyzed.error_count > 0,
+         "expected an `index_mut` impl that sets its own `output_mut` to be "
+         "rejected");
+  expect_diagnostic(
+      analyzed, "`output_mut` of `index_mut` is `&mut int32`, not `&mut int64`",
+      "expected the diagnostic to name both types");
+  expect_diagnostic(analyzed, "impl index_view_mut[usize] for row:",
+                    "expected the help to name the trait for views");
+}
+
 auto test_reports_index_mut_borrow_without_impl() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_index_mut_without_impl.cn");
@@ -5223,10 +5236,10 @@ auto test_dispatches_index_mut_borrow() -> void {
   // Not `analyze_test_data_file`: a bare error-count/diagnostic check here
   // could not fail on a broken dispatch. If `&mut w[0]` never reached
   // `index_mut` at all, `infer_unary`'s plain fallback (`ref_to(stripped,
-  // true)`) would type `w[0]` as `int32` via the *read* `at` and the whole
-  // expression as `&mut int32` -- an ordinary reference with no annotation
-  // to contradict it, so the fixture would still check cleanly with zero
-  // diagnostics either way. Only inspecting the recorded dispatch and the
+  // true)`) would type `w[0]` as `int32` via the *read* `index_at` and the
+  // whole expression as `&mut int32` -- an ordinary reference with no
+  // annotation to contradict it, so the fixture would still check cleanly with
+  // zero diagnostics either way. Only inspecting the recorded dispatch and the
   // expression's actual resolved type can tell the two apart.
   auto sources = cinder::source_manager{};
   auto diag = cinder::diagnostic_bag{};
@@ -6945,14 +6958,14 @@ def main() -> int32:
 
   auto index = std::string{};
   for (const auto &[node, place] : checked.places) {
-    if (in_user_file(node) && place.at.has_value() &&
-        place.at->decl != nullptr) {
-      index += std::format(" {}[{}]", place.at->decl->name,
-                           show_args(place.at->template_args));
+    if (in_user_file(node) && place.index_at.has_value() &&
+        place.index_at->decl != nullptr) {
+      index += std::format(" {}[{}]", place.index_at->decl->name,
+                           show_args(place.index_at->template_args));
     }
   }
-  expect(index == " at[T]",
-         "expected `xs[0]` on a `list[T]` to record `at` at `[T]`; got:" +
+  expect(index == " index_at[T]",
+         "expected `xs[0]` on a `list[T]` to record `index_at` at `[T]`; got:" +
              index);
 
   auto literal = std::string{};
@@ -7458,6 +7471,8 @@ auto main() -> int {
          test_reports_method_where_bound_at_call},
         {"test_reports_index_write_without_index_set",
          test_reports_index_write_without_index_set},
+        {"test_rejects_index_mut_output_an_impl_chooses",
+         test_rejects_index_mut_output_an_impl_chooses},
         {"test_reports_index_mut_borrow_without_impl",
          test_reports_index_mut_borrow_without_impl},
         {"test_rejects_write_to_binding_through_shared_ref",

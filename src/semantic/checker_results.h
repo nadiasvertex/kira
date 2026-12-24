@@ -196,7 +196,7 @@ struct place_record {
   place_origin origin;
   place_reach base;
   std::vector<place_reach> segments;
-  std::optional<resolved_callee> at;
+  std::optional<resolved_callee> index_at;
   std::optional<resolved_callee> at_ref;
   std::optional<resolved_callee> at_mut;
   std::optional<resolved_callee> set_at;

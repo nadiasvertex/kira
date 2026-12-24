@@ -1055,12 +1055,13 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
       add_deref(p);
       return p;
     }
-    if (const auto found = index_callee(index, &semantic::place_record::at);
+    if (const auto found =
+            index_callee(index, &semantic::place_record::index_at);
         found.has_value()) {
       CORE_TRY(called, dispatch_call((*found), *index.object,
                                      {index.index.get()}, source.span));
       auto p = temporary(std::move(called));
-      // An `at` that returns a reference to the element is read through
+      // An `index_at` that returns a reference to the element is read through
       // it; one whose element is itself a reference (`list[&T]`) returns
       // the element, the expression's own type.
       if (is_ref(p.type()) && p.type() != type) {
@@ -1622,9 +1623,10 @@ auto body_builder::unary_of(const ast::unary_expr &un) -> result<ptr<expr>> {
         }
         CORE_TRY(called, dispatch_call(*found, *index.object,
                                        {index.index.get()}, un.span));
-        if (is_mut && !is_ref(called->type) && is_ref(type)) {
-          // A view that is not a reference (the `slice_mut[T]` of a range)
-          // is a value, and `&mut` lends it, as lowering does.
+        if (is_mut && is_ref(type) &&
+            src_.types.entry(type).result == called->type) {
+          // A view (the `slice_mut[T]` of a range) is a value, and `&mut`
+          // lends it.
           auto lent = make_node<borrow>(
               un.span, src_.types.ref_to(called->type, true));
           lent->of = temporary(std::move(called));
@@ -2101,9 +2103,10 @@ auto body_builder::value_of_node(const ast::expr &source)
   }
   case ast::node_kind::index_expr: {
     const auto &index = ast::cast<const ast::index_expr>(source);
-    if (const auto found = index_callee(index, &semantic::place_record::at);
-        found.has_value() &&
-        index.object != nullptr && index.index != nullptr) {
+    if (const auto found =
+            index_callee(index, &semantic::place_record::index_at);
+        found.has_value() && index.object != nullptr &&
+        index.index != nullptr) {
       CORE_TRY(type, type_of(source));
       if (!(index_callee(index, &semantic::place_record::at_ref).has_value() &&
             !is_copy(type))) {

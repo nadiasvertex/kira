@@ -1475,6 +1475,12 @@ private:
         assume_trait(subject, required.trait, views_of(required.args, &env), depth + 1);
       }
     }
+    // What the trait says of its associated types. A projection the function
+    // never names is not interned, and `assume` passes over it.
+    env.images.emplace(found->second.self, view{subject, nullptr});
+    for (const auto &term : found->second.assoc_bounds) {
+      assume(term, &env, depth + 1);
+    }
   }
 
   /// Whether a reference to `referent` reads as its referent where a bound

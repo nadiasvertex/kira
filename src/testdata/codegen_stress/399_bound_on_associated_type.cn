@@ -1,0 +1,57 @@
+# expect: 1521
+# max-live-blocks: 0
+module codegen_stress.bound_on_associated_type
+
+# A trait says what its associated types meet, and generic code uses them so
+# without a `where` clause. `into_iterator` says that its `iter` is an iterator.
+
+
+trait node:
+    type next: node
+    type item: integer
+    type tag: eq + show
+    def step(self) -> self.next
+    def item(self) -> self.item
+    def tag(self) -> self.tag
+type a = { n: int32 }
+type b = { n: int64 }
+impl node for a:
+    type next = b
+    type item = int32
+    type tag = string
+    def step(self) -> b: b { n: self.n as int64 * 2 }
+    def item(self) -> int32: self.n
+    def tag(self) -> string: "a{self.n}"
+impl node for b:
+    type next = a
+    type item = int64
+    type tag = int32
+    def step(self) -> a: a { n: self.n as int32 + 1 }
+    def item(self) -> int64: self.n
+    def tag(self) -> int32: 7
+
+def third[T: node](x: &T) -> int64:
+    let y = x.step()
+    let z = y.step()
+    let w = z.step()
+    if y.tag() != y.tag() or x.tag().show().len() != 2:
+        return 0
+    return (w.item() + 1) as int64 * 100 + (x.item() + x.item()) as int64
+
+def total[C](xs: C) -> int64 where C: into_iterator[int64]:
+    var t: int64 = 0
+    for v in xs:
+        t += v
+    return t
+
+def inner[I](xs: I) -> int64 where I: iterator[int64]:
+    var t: int64 = 0
+    for v in xs:
+        t += v
+    return t
+def outer[C](xs: C) -> int64 where C: into_iterator[int64]: inner(xs.into_iter())
+
+def main() -> int64:
+    let xs: list[int64] = [1, 2, 4]
+    let ys: list[int64] = [1, 2, 5]
+    return third(&a { n: 3 }) + total(xs) + outer(ys)

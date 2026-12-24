@@ -8,7 +8,7 @@ type g = { n: int64 }
 
 impl index[int64] for g:
     type output = int64
-    def at(self, i: int64) -> int64: self.n + i
+    def index_at(self, i: int64) -> int64: self.n + i
 
 def main() -> int32:
     let v = g { n: 1 }

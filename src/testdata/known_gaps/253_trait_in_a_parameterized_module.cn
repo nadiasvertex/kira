@@ -1,0 +1,21 @@
+# todo: 253
+# tier: both
+# currently-error: `measured` is a trait, not a type
+# want: the bound names the trait of the module, and main returns 8.
+module known_gaps.trait_in_a_parameterized_module
+
+signature src:
+    def base() -> int32
+module five:
+    pub def base() -> int32: 5
+module sizes[S: src]:
+    pub trait measured:
+        def size(self) -> int32
+    pub type item = { n: int32 }
+    impl measured for item:
+        def size(self) -> int32: self.n + S.base()
+    pub def run[T: measured](x: &T) -> int32: x.size()
+    pub def go() -> int32: run(&item { n: 3 })
+use known_gaps.trait_in_a_parameterized_module.sizes[known_gaps.trait_in_a_parameterized_module.five] as fives
+
+def main() -> int32: fives.go()

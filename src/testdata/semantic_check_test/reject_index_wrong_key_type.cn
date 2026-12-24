@@ -1,6 +1,6 @@
 module sample
 
-# `at`/`at_mut`/`set_at` are found by name, so before `check_index_key` every
+# `index_at`/`at_mut`/`set_at` are found by name, so before `check_index_key` every
 # key type reached whatever single `index` impl a type happened to have and
 # was typed as if it fit: `r[0..2]` on an `index[usize]`-only type came back
 # as one `int32` element, and the mismatch only surfaced a frame later at
@@ -10,7 +10,7 @@ type readable = { a: int32 }
 
 impl index[usize] for readable:
     type output = int32
-    def at(self, i: usize) -> int32:
+    def index_at(self, i: usize) -> int32:
         return self.a
 
 # A range key: the shape that motivated this — a sub-view is a different

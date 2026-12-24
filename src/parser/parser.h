@@ -659,6 +659,7 @@ private:
   /// Parses a `+`-separated bound list.
   [[nodiscard]] auto parse_bound() -> ast::bound;
   /// Parses one term inside a bound list.
+  [[nodiscard]] auto parse_bound_expr() -> ast::ptr<ast::type_expr>;
   [[nodiscard]] auto parse_bound_term() -> ast::bound_term;
   /// Parses a trailing `where` clause into normalized constraints.
   [[nodiscard]] auto parse_where_clause() -> std::vector<ast::where_constraint>;

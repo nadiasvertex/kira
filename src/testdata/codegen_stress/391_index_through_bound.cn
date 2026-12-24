@@ -8,7 +8,7 @@ module codegen_stress.index_through_bound
 type row = { n: int64 }
 impl index[usize] for row:
     type output = int64
-    def at(self, i: usize) -> int64: self.n + (i as int64)
+    def index_at(self, i: usize) -> int64: self.n + (i as int64)
 
 def sum_two[C](xs: &C) -> C.output where C: index[usize], C.output: add + copy:
     return xs[0] + xs[1]

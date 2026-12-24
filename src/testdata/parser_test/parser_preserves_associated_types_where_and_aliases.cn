@@ -2,6 +2,8 @@ module sample
 
 trait iterable:
   type item = int
+  type iter: iterator[int] + copy
+  type both: eq = int
 
 impl iterable for int:
   type item = int

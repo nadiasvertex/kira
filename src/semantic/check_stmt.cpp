@@ -63,24 +63,32 @@ auto checker::check_user_index_assignment(const ast::expr &target,
       entry.kind != type_kind::opaque_kind && !bounded) {
     return std::nullopt;
   }
-  if (bounded && compound) {
-    report_unbuilt(core::unbuilt::index_mut_through_bound, target.span);
-    return k_error_type;
-  }
   const auto key =
       index.index != nullptr
           ? strip_refs(infer_expr(*index.index, expected_index_key(index)))
           : k_unknown_type;
+  if (bounded && compound) {
+    // The element is read and written in place, so `index_mut` is enough.
+    const auto borrowed =
+        infer_bound_index_mut(index, object, key, target.span);
+    const auto element =
+        borrowed == k_error_type ? borrowed : strip_refs(borrowed);
+    record_expr_type(target, element);
+    return element;
+  }
   if (bounded) {
     const auto element = infer_bound_index_set(index, object, key);
     record_expr_type(target, element);
     return element;
   }
-  const auto element = require_index_set_trait(index, object, entry, key);
   // `v[i] += x` reads and writes the element in place, through `at_mut`.
-  if (compound) {
-    record_index_mut_dispatch(index, strip_refs(object), entry, key);
-  }
+  const auto by_mut = compound
+                          ? mutable_index_method(strip_refs(object), entry, key)
+                          : std::nullopt;
+  const auto element =
+      by_mut.has_value() && by_mut->trait == "index_mut"
+          ? strip_refs(require_index_mut_trait(index, object, entry, key))
+          : require_index_set_trait(index, object, entry, key);
   record_expr_type(target, element);
   return element;
 }

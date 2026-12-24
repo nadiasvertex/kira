@@ -2,8 +2,8 @@
 # max-live-blocks: 0
 module codegen_stress.loop_through_into_iterator_bound
 
-# `into_iterator` does not say that its `iter` is an iterator. A bound on
-# `C.iter` does, and then a template can loop over a `C`.
+# A template can loop over a `C: into_iterator[E]`. The bounds on `C.iter`
+# repeat what the trait says, which is allowed; `399` leaves them out.
 
 def total[C](xs: C) -> int64 where C: into_iterator[int64], C.iter: iterator[int64]:
     var t: int64 = 0

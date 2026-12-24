@@ -1465,13 +1465,20 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
       unary.op == ast::unary_op::addr_of_mut && index != nullptr &&
       index->object != nullptr &&
       is_rigid_param(strip_refs(infer_expr(*index->object, k_unknown_type)))) {
-    // `at_mut` returns the impl's `output_mut`, and no bound can say that it
-    // is a `&mut` of what a read gives.
-    if (index->index != nullptr) {
-      infer_expr(*index->index, expected_index_key(*index));
+    // The operand is not read: the element is borrowed through the bound,
+    // whether or not it is `copy`.
+    const auto object = strip_refs(infer_expr(*index->object, k_unknown_type));
+    const auto key =
+        index->index != nullptr
+            ? strip_refs(infer_expr(*index->index, expected_index_key(*index)))
+            : k_unknown_type;
+    if (const auto root = place_of(*index).root; !root.empty()) {
+      invalidate_facts(root);
     }
-    report_unbuilt(core::unbuilt::index_mut_through_bound, unary.span);
-    return k_error_type;
+    const auto borrowed =
+        infer_bound_index_mut(*index, object, key, unary.span);
+    record_expr_type(*index, borrowed);
+    return borrowed;
   }
   const auto operand =
       unary.operand != nullptr
@@ -1612,7 +1619,7 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
       return *offset;
     }
     // `&v[i]` on a user type: `v[i]` alone already dispatched to `index`'s
-    // `at` (an ordinary read) by the `infer_expr` call above — but an
+    // `index_at` (an ordinary read) by the `infer_expr` call above — but an
     // enclosing `&` means a read-only interior reference was wanted
     // instead, which only `index_ref`'s `at_ref` can hand out (a user
     // type has no directly addressable element the way a list/array/slice
@@ -1730,7 +1737,7 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
     if (unary.operand != nullptr &&
         unary.operand->kind == ast::node_kind::index_expr) {
       // A user type (a `list`) hands out its mutable sub-view through its
-      // own `index_mut`, below; only a builtin container is upgraded here.
+      // own `index_view_mut`, below; only a builtin container is upgraded here.
       const auto user_object = [&] -> bool {
         const auto &operand_index =
             ast::cast<const ast::index_expr>(*unary.operand);
@@ -1747,7 +1754,8 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
         return (entry.kind == type_kind::struct_kind ||
                 entry.kind == type_kind::sum_kind ||
                 entry.kind == type_kind::opaque_kind) &&
-               type_has_trait(entry, "index_mut");
+               (type_has_trait(entry, "index_mut") ||
+                type_has_trait(entry, "index_view_mut"));
       };
       const auto &stripped_entry = session_.types_.entry(stripped);
       if (stripped_entry.kind == type_kind::builtin_generic_kind &&
@@ -1763,12 +1771,12 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
         return session_.types_.ref_to(view, true);
       }
       // `&mut v[i]` on a user type: `v[i]` alone already dispatched to
-      // `index`'s `at` (an ordinary read) by the `infer_expr` call above —
-      // but an enclosing `&mut` means a mutable interior reference was
-      // wanted instead, which only `index_mut`'s `at_mut` can hand out (a
-      // user type has no directly addressable element the way a
-      // list/array/slice does). Re-dispatch here rather than in
-      // `infer_index`, which has no way to know about this enclosing
+      // `index`'s `index_at` (an ordinary read) by the `infer_expr` call above
+      // — but an enclosing `&mut` means a mutable interior reference was wanted
+      // instead, which only `index_mut`'s `at_mut` can hand out (a user type
+      // has no directly addressable element the way a list/array/slice does).
+      // Re-dispatch here rather than in `infer_index`, which has no way to know
+      // about this enclosing
       // `&mut` at the point it runs.
       const auto &index = ast::cast<const ast::index_expr>(*unary.operand);
       if (index.object != nullptr) {
@@ -1788,24 +1796,13 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
             // the trait's own words.
             return k_error_type;
           }
-          if (type_has_trait(object_entry, "index_mut")) {
+          if (type_has_trait(object_entry, "index_mut") ||
+              type_has_trait(object_entry, "index_view_mut")) {
             const auto result = require_index_mut_trait(
                 index, object_type, object_entry, recorded_key_type(index));
             if (!session_.types_.is_unknown(result)) {
               record_expr_type(index, result);
-              // A `&mut T` *is* the address of the element, so it stands
-              // as the whole `&mut v[i]`. Any other view — the
-              // `slice_mut[T]` a range impl hands back — is a value, and
-              // `&mut` of it is a reference to that value, matching what
-              // `&mut arr[a..b]` on a builtin container already answers
-              // (`&mut slice_mut[T]`). Without this the two spellings
-              // disagree and a `slice_mut[T]` argument fails to solve the
-              // callee's `T` against a `&mut slice_mut[T]` parameter.
-              const auto is_ref =
-                  session_.types_.entry(result).kind == type_kind::ref_kind;
-              return is_ref || result == k_error_type
-                         ? result
-                         : session_.types_.ref_to(result, true);
+              return result;
             }
           } else if (type_has_trait(object_entry, "index")) {
             error_with_help(
@@ -1819,9 +1816,8 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
                 std::format("Taking a mutable interior reference is a separate "
                             "capability from reading. Add:\n\n    impl "
                             "index_mut[usize] for {}:\n"
-                            "        type output_mut = &mut ...\n"
                             "        def at_mut(mut self, i: usize) -> "
-                            "self.output_mut:\n            ...",
+                            "&mut ...:\n            ...",
                             object_entry.name));
             return k_error_type;
           }

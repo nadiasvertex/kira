@@ -3,7 +3,7 @@ module sample
 # Arrays that drop their elements, a raw write that gives a value up, and an
 # `into_iter` that owns the value its `self` names.
 
-use std.iter.{iter, into_iterator}
+use std.iter.{into_iterator, iterator}
 
 type noisy = { pub id: int32 }
 
@@ -28,7 +28,7 @@ type bag = { pub item: noisy }
 
 type bag_iter = { pub src: bag }
 
-impl iter[noisy] for bag_iter:
+impl iterator[noisy] for bag_iter:
     def next(mut self) -> option[noisy]:
         return @none
 

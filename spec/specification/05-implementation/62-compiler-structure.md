@@ -61,7 +61,7 @@ The checker also records the concrete fields of every struct instance and the co
 
 - `constructs_test` crosses uses of a value `p` with type states and with positions. A type state is a way for `p` to get its type: an annotation, a literal, a reference parameter, a template, or a statement after the use, among others. A position is a place an expression can stand. Each cell varies two of the three and keeps the third plain.
 - `patterns_test` crosses patterns with the contexts that take one. A pattern that can fail must be rejected where the pattern must always match.
-- `borrows_test` tries names for parts behind a reference. It crosses patterns that copy or borrow a part with the ways to change the matched value while the name is used, and adds elements taken out of a list with `at`.
+- `borrows_test` tries names for parts behind a reference. It crosses patterns that copy or borrow a part with the ways to change the matched value while the name is used, and adds elements of a list reached by name, with `at` (a reference) and `index_at` (a copy).
 - `copies_test` tries what the compiler makes copies of. It crosses pairs of types whose names are spelled alike with the kinds of function that are copied for each type, and bodies of an unrolled `static for` with the kinds of function that can hold one.
 - `projections_test` tries associated types of type parameters. It crosses what an impl sets as its associated type with the ways generic code comes by a `T.item`, and adds what a bound allows and mistakes with both.
 - `mistakes_test` crosses wrong uses of `p` with the type states.

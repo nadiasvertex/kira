@@ -1046,9 +1046,10 @@ private:
       const auto named = m.owner == "the collection"
                              ? m.owner
                              : std::format("`{}`", m.owner);
-      message = std::format("cannot take an element out of {} with `at`", named);
-      label = std::format("`at` copies the element, and a `{}` is not `copy`",
-                          m.place);
+      message = std::format("cannot take an element out of {} with `index_at`",
+                            named);
+      label = std::format(
+          "`index_at` copies the element, and a `{}` is not `copy`", m.place);
       help = std::format(
           "borrow the element with `&{}[i]`, take it out with a method that "
           "removes it from the collection, such as `pop`, or, if its type "

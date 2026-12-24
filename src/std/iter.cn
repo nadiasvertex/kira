@@ -47,7 +47,7 @@ pub trait exact_size[T] requires iterator[T]:
 #: types where iterating means handing back something *else*.
 pub trait into_iterator[T]:
     #: The iterator type this converts into.
-    type iter
+    type iter: iterator[T]
 
     #: Converts self into an iterator.
     #: Args:
