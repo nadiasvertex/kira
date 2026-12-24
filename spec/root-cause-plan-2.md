@@ -1,6 +1,6 @@
 # Root causes of the newer open items
 
-Status: proposed, 2026-12-23. The analysis was made of commit 82e0963; the change for todo 236 and 238 (commit 9dafe37) came after it.
+Status: approved, 2026-12-24. The analysis was made of commit 82e0963; the change for todo 236 and 238 (commit 9dafe37) came after it.
 
 Of the 36 open items numbered 170 and up, about half are features the checker now reports as not supported yet. They were found by step 3 and are a work list, not faults with a common cause. The remaining bugs, with some older items, come mostly from six causes: impls are chosen by trait name without the trait's arguments; float and array literals fix their type too early; imports and repeated names are checked only in some forms; trait defaults and inferred result types are missing from some kinds of method call; a consuming `self` has two types; and the drops of temporaries are worked out a second time after the core. Parser context, already step 6, is a seventh and also has more cases than its items say. Each earlier step closed what its grid measured, and new items came from combinations the grids do not cross. No new hole was found in the ownership rules. The recommendation is to extend the grids first, then fix imports and names, impl selection, consuming `self`, method instances, literals and temporaries, with step 6 done at any time.
 
