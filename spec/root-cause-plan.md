@@ -1,6 +1,6 @@
 # Root causes of the open items
 
-Status: proposed, 2026-12-22.
+Status: steps 1 to 5 done, 2026-12-23; step 6 open. Newer items are analysed in [root-cause-plan-2.md](root-cause-plan-2.md).
 
 Most open items in [todo.md](todo.md) come from six causes. The first is that a type which is unknown or not yet settled passes checks silently. The second is that stages after the checker can still refuse a program. The third is that pattern lowering handles particular cases. The other three are associated types of type parameters, the identity of generated copies, and parser context inside brackets. Fixes made one item at a time generalize one construct and leave its siblings as they were, so each fix tends to uncover more items. The proposal is to add a test grid that measures these classes, then to fix each cause in one place.
 
