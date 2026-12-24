@@ -350,6 +350,8 @@ auto checker::check_function_impl(const ast::func_decl &decl,
   // set up for this body (its `Self`, its type parameters, and the contract
   // and reachability flags) carries over into the fresh state.
   auto outer = std::move(function_);
+  const auto *outer_uses = file_.file_id_.uses();
+  file_.file_id_.set_uses(nullptr);
   function_ = function_state{
       .type_params_ = outer.type_params_,
       .self_type_ = outer.self_type_,
@@ -543,6 +545,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
     }
   }
 
+  function_.in_function_ = true;
   function_.in_generator_ = decl.modifiers.is_generator;
   function_.in_async_ = decl.modifiers.is_async;
   function_.async_context_ =
@@ -836,6 +839,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
                                         errors_emitted_ != errors_before_body);
   pop_type_params();
   function_ = std::move(outer);
+  file_.file_id_.set_uses(outer_uses);
   comptime_eval_.pop_locals();
   if (entered) {
     bodies_in_progress_.erase(&decl);
@@ -2170,6 +2174,34 @@ auto checker::module_satisfies_signature(const module_members &mod,
   return failures.empty();
 }
 
+/// Whether a parameter of a parameterized module takes a module: whether its
+/// bound names a signature. `DB: backend` reads like a value parameter
+/// (`n: usize`), so the parser cannot tell the two apart.
+auto checker::is_module_param(const ast::type_param &param) const -> bool {
+  return param.bound_or_type != nullptr &&
+         resolve_bound_signature(*param.bound_or_type) != nullptr;
+}
+
+/// Reports each parameter of a parameterized module that is not a module.
+auto checker::check_module_params(const ast::sub_module_decl &decl) -> void {
+  for (const auto &param : decl.type_params) {
+    if (is_module_param(param)) {
+      continue;
+    }
+    error_with_help(
+        param.span,
+        std::format("the parameter `{}` of the module `{}` is not a module",
+                    param.name, decl.name),
+        param.bound_or_type == nullptr ? "has no signature"
+                                       : "this is not a signature",
+        std::format("A parameterized module takes modules only. Give `{0}` a "
+                    "`signature` that lists what the module needs, like "
+                    "`{0}: backend`. For a type or a value parameter, put the "
+                    "brackets on the functions and types that use it.",
+                    param.name));
+  }
+}
+
 /// Validates a functor instantiation `use m[args]`: resolves the functor,
 /// checks argument arity, and — for each module parameter bounded by a
 /// signature — checks its argument module `satisfies` the bound with
@@ -2177,6 +2209,8 @@ auto checker::module_satisfies_signature(const module_members &mod,
 /// its members become usable through the alias) is the next phase; until
 /// then a satisfied instantiation reports that its elaboration is pending.
 auto checker::check_functor_instantiation(const ast::use_decl &decl) -> void {
+  auto &reported = functor_.reported_aliases_[file_.file_id_];
+  reported.insert(functor_alias_name(decl, decl.path.back()));
   const auto functor = resolve_functor(decl.path);
   if (!functor.has_value()) {
     auto diag =
@@ -2209,6 +2243,13 @@ auto checker::check_functor_instantiation(const ast::use_decl &decl) -> void {
     return;
   }
 
+  // The module's declaration was reported (`check_module_params`).
+  if (std::ranges::any_of(fdecl.type_params, [&](const auto &param) -> bool {
+        return !is_module_param(param);
+      })) {
+    return;
+  }
+
   // Resolve each module parameter's argument and check satisfaction. Each
   // binding maps the parameter name to the argument module, which becomes an
   // import alias inside the instantiated body.
@@ -2218,19 +2259,7 @@ auto checker::check_functor_instantiation(const ast::use_decl &decl) -> void {
   for (size_t i = 0; i < fdecl.type_params.size(); ++i) {
     const auto &param = fdecl.type_params[i];
     const auto &arg = decl.instantiation_args[i];
-    if (param.bound_or_type == nullptr) {
-      arg_key_parts.emplace_back("?");
-      continue; // an unbounded type parameter: no signature obligation
-    }
-    // `DB: backend` is syntactically indistinguishable from a value
-    // parameter (`n: usize`) — the parser cannot tell a signature bound from
-    // a value type. It is a module parameter exactly when its bound names a
-    // signature, so resolution (not `is_value_param`) is what decides.
     const auto *sig = resolve_bound_signature(*param.bound_or_type);
-    if (sig == nullptr) {
-      arg_key_parts.emplace_back("?");
-      continue; // an ordinary value/type/trait/concept parameter
-    }
     const auto *arg_named =
         arg.value != nullptr ? ast::as<const ast::named_type>(arg.value.get())
                              : nullptr;
@@ -2305,6 +2334,7 @@ auto checker::check_functor_instantiation(const ast::use_decl &decl) -> void {
             .first;
   }
 
+  reported.erase(alias_name);
   // Bind the alias in the importing file to the instantiated module so
   // `db.query(...)` resolves to its members.
   index_.imports[file_.file_id_].push_back(import_binding{
@@ -2703,6 +2733,7 @@ auto checker::check_item(const ast::node &item, bool at_module_scope) -> void {
       // per instantiation, after substituting the module arguments (see
       // `spec/module-values-design.md` §4). Checking it here, with the
       // parameters unbound, would report spurious `DB.conn`-style errors.
+      check_module_params(decl);
       return;
     }
     if (decl.items.empty()) {

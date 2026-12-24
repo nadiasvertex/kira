@@ -1,0 +1,32 @@
+# expect: 31107
+# Negative literals stored beside each other. The LLVM tier wrote each one 64
+# bits wide, over the element after it, which then read as -1. Both tiers are
+# held to the value. `is_least` compares two constants once it is inlined, and
+# the elements of a `static` take another path to the tier.
+module codegen_stress.negative_literal_elements
+
+static let levels: array[int32, 3] = [-1000, -2000, -3000]
+
+type pair = { a: int32, b: int32 }
+
+def is_least(x: int8) -> bool:
+    return match x:
+        -128 => true
+        _ => false
+
+def main() -> int32:
+    let xs = [-5, -10, -7]
+    let ys: array[int16, 4] = [-1, -20, -300, -4000]
+    let zs: array[int8, 3] = [-128, -2, -3]
+    let p = pair { a: -40, b: -600 }
+    var total = if xs[1] == -10: -9 else: 0
+    if is_least(int8(-128)):
+        total += 20000
+    total -= levels[0] + levels[1] + levels[2]
+    for x in xs:
+        total -= x
+    for y in ys:
+        total -= int32(y)
+    for z in zs:
+        total -= int32(z)
+    return total - p.a - p.b

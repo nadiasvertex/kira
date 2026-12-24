@@ -4,9 +4,10 @@
 #include <utility>
 #include <vector>
 
-#include "src/semantic/emit_builder.h"
 #include "src/parser/ast_traversal.h"
 #include "src/semantic/binding_walk.h"
+#include "src/semantic/emit_builder.h"
+#include "src/util/integer_literal.h"
 
 /// Patterns and the forms that elaborate to `match`: `match`, `if let`,
 /// `while let`, `let ... else`, a destructuring `let`, `or else` and `?`.
@@ -89,11 +90,20 @@ auto extended(const std::vector<projection> &path, projection step)
   return test;
 }
 
-[[nodiscard]] auto as_literal(ptr<expr> value) -> ptr<literal> {
-  if (value == nullptr || value->kind != node_kind::literal) {
-    return nullptr;
+/// The literal a range pattern's bound is written as, and whether a `-` stands
+/// before it. Null when the bound is not a literal.
+struct written_bound {
+  const ast::literal_expr *literal = nullptr;
+  bool negated = false;
+};
+
+[[nodiscard]] auto written_bound_of(const ast::expr &bound) -> written_bound {
+  if (const auto *sign = ast::as<const ast::unary_expr>(&bound);
+      sign != nullptr && sign->op == ast::unary_op::neg) {
+    return {.literal = ast::as<const ast::literal_expr>(sign->operand.get()),
+            .negated = true};
   }
-  return ptr<literal>(static_cast<literal *>(value.release()));
+  return {.literal = ast::as<const ast::literal_expr>(&bound)};
 }
 
 /// The local a binding introduces, as a place.
@@ -228,6 +238,31 @@ auto body_builder::array_test_of(
   return test;
 }
 
+auto body_builder::tested_literal(type_id type, token_kind token,
+                                  std::string_view spelling, bool negated,
+                                  source_span span) const -> ptr<literal> {
+  auto lit = make_node<literal>(span, type);
+  lit->token = token;
+  lit->spelling = std::string(spelling);
+  if (!negated) {
+    return lit;
+  }
+  const auto base = src_.types.strip_refinement(strip_refs(type));
+  const auto magnitude = token == token_kind::int_lit
+                             ? util::parse_integer_literal_wide(spelling)
+                             : std::nullopt;
+  if (magnitude.has_value() && !src_.types.is_float(base)) {
+    lit->spelling =
+        spell_integer_bits(src_.types.entry(base).name, -*magnitude);
+    return lit;
+  }
+  lit->token = token_kind::float_lit;
+  lit->spelling =
+      "-" + (magnitude.has_value() ? util::format_wide_decimal(*magnitude)
+                                   : std::string(spelling));
+  return lit;
+}
+
 auto body_builder::test_of(const ast::node &pattern, type_id type,
                            const std::vector<projection> &path,
                            binding_context &context,
@@ -301,9 +336,8 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
       return test; // The one value of `unit` always matches.
     }
     test.kind = pattern_test::form::literal;
-    test.low = make_node<literal>(pattern.span, type);
-    test.low->token = lit.lit_kind;
-    test.low->spelling = lit.value;
+    test.low = tested_literal(type, lit.lit_kind, lit.value, lit.negated,
+                              pattern.span);
     return test;
   }
   case ast::node_kind::range_pattern: {
@@ -316,13 +350,13 @@ auto body_builder::test_of(const ast::node &pattern, type_id type,
       if (bound == nullptr) {
         continue;
       }
-      CORE_TRY(value, value_as(*bound, type));
-      auto lit = as_literal(std::move(value));
-      if (lit == nullptr) {
+      const auto end = written_bound_of(*bound);
+      if (end.literal == nullptr) {
         return fail("range pattern bound", "a bound that is not a literal",
                     bound->span);
       }
-      *out = std::move(lit);
+      *out = tested_literal(type, end.literal->lit_kind, end.literal->value,
+                            end.negated, bound->span);
     }
     if (test.low == nullptr && test.high == nullptr) {
       return fail("range_pattern", "a range pattern with no bound",

@@ -1906,22 +1906,19 @@ auto checker::find_module_variant(std::string_view name) -> std::optional<
     return std::pair{it->second.sum_decl, it->second.variant};
   }
   // Variants of imported sum types.
-  const auto *imports = imports_for_current_file();
-  if (imports != nullptr) {
-    for (const auto &binding : *imports) {
-      if (binding.is_wildcard) {
-        continue;
-      }
-      if (const auto *source = import_source_module(binding)) {
-        const auto member = imported_member_name(binding);
-        if (const auto it = source->types.find(member);
-            it != source->types.end()) {
-          const auto member_it = source->variants.find(std::string(name));
-          if (member_it != source->variants.end() &&
-              member_it->second.sum_decl == it->second.decl) {
-            return std::pair{member_it->second.sum_decl,
-                             member_it->second.variant};
-          }
+  for (const auto *binding : imports_in_scope()) {
+    if (binding->is_wildcard) {
+      continue;
+    }
+    if (const auto *source = import_source_module(*binding)) {
+      const auto member = imported_member_name(*binding);
+      if (const auto it = source->types.find(member);
+          it != source->types.end()) {
+        const auto member_it = source->variants.find(std::string(name));
+        if (member_it != source->variants.end() &&
+            member_it->second.sum_decl == it->second.decl) {
+          return std::pair{member_it->second.sum_decl,
+                           member_it->second.variant};
         }
       }
     }

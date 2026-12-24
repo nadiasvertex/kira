@@ -1,0 +1,59 @@
+# expect: 40679
+module codegen_stress.negative_literal_pattern
+
+# A literal in a pattern, and either end of a range, may have a `-`. It is
+# tried on each kind of number, since a negative one is spelled differently at
+# each width, and on a number behind a reference and inside a variant.
+
+type reading = @small(int8) | @real(float64)
+
+def of_int(x: int32) -> int32:
+    return match x:
+        -5 => 1
+        -10..-7 => 2
+        -20..=-15 if x == -20 => 3
+        ..-100 => 4
+        -3..=3 => 5
+        2147483647 | -2147483648 => 6
+        -99..-90 | 90..99 => 7
+        _ => 0
+
+def of_reading(r: reading) -> int32:
+    return match r:
+        @small(-128) => 1
+        @small(-1..) => 2
+        @small(_) => 3
+        @real(-1.5) => 4
+        @real(-3) => 5
+        @real(-0.5..=0.5) => 6
+        @real(_) => 7
+
+def of_wide(x: int128, r: &int64) -> int32:
+    let wide = match x:
+        -170141183460469231731687303715884105728 => 1
+        -0x10 => 2
+        _ => 3
+    let behind = match r:
+        &-7 => 1
+        &(-9..-7) => 2
+        _ => 3
+    return wide * 4 + behind
+
+def of_any[T: signed_integer](x: T) -> int32:
+    return match x:
+        -1 => 1
+        -4..-1 => 2
+        _ => 3
+
+def main() -> int32:
+    var a = 0
+    for x in [-5, -10, -7, -20, -15, -101, -100, 0, -95, 95]:
+        a = a * 3 + of_int(x)
+    var b = 0
+    for r in [@small(-128), @small(-1), @small(5), @small(-2), @real(-1.5), @real(-3.0), @real(-0.5), @real(-0.6)]:
+        b = b * 3 + of_reading(r)
+    let least: int128 = -170141183460469231731687303715884105728
+    let c = of_wide(least, &-7) * 100 + of_wide(-16, &-9) * 10 + of_wide(0, &-6)
+    let d = of_any(int8(-1)) * 100 + of_any(int64(-4)) * 10 + of_any(int16(1))
+    println("{a} {b} {c} {d}")
+    return a + b + c + d

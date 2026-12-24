@@ -1574,6 +1574,51 @@ auto test_parser_accepts_generator_def_and_yield() -> void {
          "expected `await yield` to carry no operand");
 }
 
+/// A number in a pattern, and either end of a range, may have a `-`, and a
+/// range ends at its bound, so that a guard or a `|` may follow it.
+auto test_parser_reads_negative_patterns() -> void {
+  auto parsed = parse_source("module t\n"
+                             "def f(x: int32) -> int32:\n"
+                             "    return match x:\n"
+                             "        -5 => 1\n"
+                             "        -9..=-7 if x > 0 => 2\n"
+                             "        1..3 | 7.. => 3\n"
+                             "        _ => 4\n");
+  expect(parsed.error_count == 0, parsed.diagnostics);
+  auto *func = expect_node<cinder::ast::func_decl>(
+      parsed.file->items[0].get(), cinder::ast::node_kind::func_decl,
+      "expected a function");
+  auto *returned = expect_node<cinder::ast::return_stmt>(
+      func->body_stmts[0].get(), cinder::ast::node_kind::return_stmt,
+      "expected a return");
+  auto *match = expect_node<cinder::ast::match_expr>(
+      returned->value.get(), cinder::ast::node_kind::match_expr,
+      "expected a match");
+  expect(match->arms.size() == 4, "expected four arms");
+
+  auto *literal = expect_node<cinder::ast::literal_pattern>(
+      match->arms[0].pattern.get(), cinder::ast::node_kind::literal_pattern,
+      "expected a literal pattern");
+  expect(literal->negated && literal->value == "5",
+         "expected the `-` kept apart from the digits");
+
+  auto *range = expect_node<cinder::ast::range_pattern>(
+      match->arms[1].pattern.get(), cinder::ast::node_kind::range_pattern,
+      "expected a range pattern");
+  expect(range->inclusive, "expected `..=`");
+  for (const auto *bound : {range->start.get(), range->end.get()}) {
+    expect(bound != nullptr &&
+               bound->kind == cinder::ast::node_kind::unary_expr,
+           "expected a `-` on both bounds");
+  }
+  expect(match->arms[1].guard != nullptr, "expected the guard after the range");
+
+  auto *either = expect_node<cinder::ast::or_pattern>(
+      match->arms[2].pattern.get(), cinder::ast::node_kind::or_pattern,
+      "expected two alternatives");
+  expect(either->alternatives.size() == 2, "expected two alternatives");
+}
+
 auto test_parser_accepts_mut_binding_pattern() -> void {
   auto parsed =
       parse_source(read_program("parser_accepts_mut_binding_pattern.cn"));
@@ -2503,7 +2548,7 @@ auto test_parser_reports_bad_interpolation() -> void {
 }
 
 auto main(int argc, char *argv[]) -> int {
-  const std::array<named_test, 57> tests = {{
+  const std::array<named_test, 58> tests = {{
       {.name = "block_with_syntax_errors_ends",
        .fn = test_block_with_syntax_errors_ends},
       {.name = "bad_interpolation",
@@ -2570,6 +2615,8 @@ auto main(int argc, char *argv[]) -> int {
        .fn = test_parser_accepts_generator_def_and_yield},
       {.name = "mut_binding_pattern",
        .fn = test_parser_accepts_mut_binding_pattern},
+      {.name = "test_parser_reads_negative_patterns",
+       .fn = test_parser_reads_negative_patterns},
       {.name = "string_interpolation",
        .fn = test_parser_splits_string_interpolation},
       {.name = "quote_fragment_kind",

@@ -3040,29 +3040,18 @@ auto parser::parse_stmt() -> ast::ptr<ast::node> {
     return parse_static_decl(ast::visibility::def);
   }
 
+  // Declarations that belong at the top level. They are read whole, so that
+  // the checker reports each one once.
   case token_kind::kw_pub:
-  case token_kind::kw_file: {
-    auto vis = parse_optional_visibility();
-    if (at(token_kind::kw_def) || peek().is_func_modifier()) {
-      auto mods = parse_func_modifiers();
-      if (at(token_kind::kw_def)) {
-        return parse_func_decl(vis, std::move(mods));
-      }
-    }
-    if (at(token_kind::kw_type) || peek().is_type_modifier()) {
-      auto mods = parse_type_modifiers();
-      return parse_type_decl(vis, mods);
-    }
-    if (at(token_kind::kw_static)) {
-      return parse_static_decl(vis);
-    }
-    if (at(token_kind::kw_use)) {
-      return parse_use_decl(vis);
-    }
-    emit_unexpected("a declaration after visibility modifier");
-    synchronize_to_newline();
-    return make_error_node(peek().span);
-  }
+  case token_kind::kw_file:
+  case token_kind::kw_module:
+  case token_kind::kw_trait:
+  case token_kind::kw_signature:
+  case token_kind::kw_impl:
+  case token_kind::kw_extend:
+  case token_kind::kw_concept:
+  case token_kind::kw_intrinsic:
+    return parse_top_level_item_dispatch(/*allow_script_stmts=*/false);
 
   case token_kind::kw_def:
     return parse_func_decl(ast::visibility::def, ast::func_modifiers{});
@@ -6189,6 +6178,7 @@ auto parser::parse_atomic_pattern() -> ast::ptr<ast::pattern> {
   case token_kind::kw_true:
   case token_kind::kw_false:
   case token_kind::kw_unit:
+  case token_kind::minus:
     return parse_literal_pattern();
 
   case token_kind::ident:
@@ -6217,10 +6207,8 @@ auto parser::parse_atomic_pattern() -> ast::ptr<ast::pattern> {
     advance();
     auto range = ast::make<ast::range_pattern>();
     range->span = previous_span();
-    if (at_any(token_kind::int_lit, token_kind::float_lit, token_kind::ident)) {
-      range->end = parse_expr();
-      range->span.extend_to(previous_span());
-    }
+    range->end = parse_range_pattern_end();
+    range->span.extend_to(previous_span());
     return range;
   }
 
@@ -6236,14 +6224,84 @@ auto parser::parse_wildcard_pattern() -> ast::ptr<ast::pattern> {
   return wc;
 }
 
-auto parser::parse_literal_pattern() -> ast::ptr<ast::pattern> {
+namespace {
+
+/// The expression a number or other literal written as a range pattern's
+/// bound stands for: a literal, or a `-` over one.
+auto bound_expr(const ast::literal_pattern &lit, source_span literal_span)
+    -> ast::ptr<ast::expr> {
+  auto literal = ast::make<ast::literal_expr>();
+  literal->span = literal_span;
+  literal->lit_kind = lit.lit_kind;
+  literal->value = lit.value;
+  if (!lit.negated) {
+    return literal;
+  }
+  auto negated = ast::make<ast::unary_expr>();
+  negated->span = lit.span;
+  negated->op = ast::unary_op::neg;
+  negated->operand = std::move(literal);
+  return negated;
+}
+
+} // namespace
+
+auto parser::parse_range_pattern_end() -> ast::ptr<ast::expr> {
+  // A bound is one literal and not a whole expression, so an `if` or a `|`
+  // after it belongs to the arm.
+  if (peek().is_literal() || at(token_kind::minus)) {
+    if (auto lit = parse_pattern_literal(); lit != nullptr) {
+      return bound_expr(*lit, previous_span());
+    }
+    return nullptr;
+  }
+  if (at(token_kind::ident)) {
+    emit(diagnostic(diagnostic_level::error,
+                    "expected a number or a character as the bound of this "
+                    "range pattern",
+                    file_id_)
+             .with_label(peek().span, "this is a name")
+             .with_help("A range pattern has both bounds written out, like "
+                        "`1..=9` or `'a'..='z'`. To compare with a value that "
+                        "has a name, bind the matched value and add a guard, "
+                        "like `n if n < limit`."));
+    advance();
+  }
+  return nullptr;
+}
+
+auto parser::parse_pattern_literal() -> ast::ptr<ast::literal_pattern> {
+  const auto start = peek().span;
+  const auto negated = match(token_kind::minus);
+  if (negated && !at_any(token_kind::int_lit, token_kind::float_lit)) {
+    emit(diagnostic(diagnostic_level::error,
+                    "expected a number after `-` in this pattern", file_id_)
+             .with_label(peek().span, "this is not a number")
+             .with_help("A pattern can be a negative number, like `-5` or "
+                        "`-10..=-1`. To compare with a value that has to be "
+                        "worked out, bind a name and add a guard, like "
+                        "`n if n == -limit`."));
+    match(token_kind::ident);
+    return nullptr;
+  }
   auto tok = advance();
   auto lit = ast::make<ast::literal_pattern>();
-  lit->span = tok.span;
+  lit->span = start.merge(tok.span);
+  lit->negated = negated;
   lit->lit_kind = tok.kind;
   lit->value = std::string(tok.text);
+  return lit;
+}
+
+auto parser::parse_literal_pattern() -> ast::ptr<ast::pattern> {
+  const auto start = peek().span;
+  auto lit = parse_pattern_literal();
+  if (lit == nullptr) {
+    return make_error_pattern(start.merge(previous_span()));
+  }
 
   // Check for range: `lit..lit` or `lit..=lit` or `lit..`
+  const auto literal_span = previous_span();
   if (at_any(token_kind::dot_dot, token_kind::dot_dot_eq)) {
     bool inclusive = at(token_kind::dot_dot_eq);
     advance();
@@ -6251,18 +6309,8 @@ auto parser::parse_literal_pattern() -> ast::ptr<ast::pattern> {
     range->span = lit->span;
     range->inclusive = inclusive;
 
-    // Create an expression from the literal for the start.
-    auto start_expr = ast::make<ast::literal_expr>();
-    start_expr->span = lit->span;
-    start_expr->lit_kind = lit->lit_kind;
-    start_expr->value = std::move(lit->value);
-    range->start = std::move(start_expr);
-
-    // Parse end expression if present.
-    if (peek().is_literal() || at(token_kind::ident)) {
-      range->end = parse_expr();
-    }
-
+    range->start = bound_expr(*lit, literal_span);
+    range->end = parse_range_pattern_end();
     range->span.extend_to(previous_span());
     return range;
   }

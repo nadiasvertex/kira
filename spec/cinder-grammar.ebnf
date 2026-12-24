@@ -66,9 +66,10 @@ sub_module_decl
     | [ visibility ] "module" IDENT [ type_params ] ":" NEWLINE
           INDENT { top_level_item } DEDENT
     ;
-    (* With type_params the module is a parameterized module (functor); a
-       parameter bounded by a signature — "module audited[DB: backend]" —
-       makes it a module-to-module function instantiated by "use". *)
+    (* With type_params the module is a parameterized module (functor), a
+       module-to-module function instantiated by "use". Every parameter is a
+       module, and its bound names a signature: "module audited[DB: backend]".
+       The checker rejects any other parameter. *)
 
 (* A signature is the module-level analogue of a concept: the shape a module
    must have, structurally, to be a valid argument to a functor. *)
@@ -421,10 +422,8 @@ stmt
     | return_stmt
     | break_stmt
     | continue_stmt
-    | use_decl
-    | type_decl
-    | func_decl
-    | static_decl
+    | use_decl          (* in scope to the end of the block *)
+    | static_decl       (* the "static if", "assert" and "for" forms only *)
     | if_stmt
     | while_stmt
     | for_stmt
@@ -435,6 +434,10 @@ stmt
     | splice_stmt
     | NEWLINE
     ;
+
+(* A function, type, trait, concept, signature, impl, extend, module or
+   "static" binding is declared at the top level only. The parser reads one
+   inside a function so that the checker can say where it belongs. *)
 
 let_stmt
     = "let" pattern [ ":" type_expr ] "=" expr NEWLINE
@@ -781,6 +784,7 @@ or_pattern
 atomic_pattern
     = "_"                                               (* wildcard           *)
     | literal                                           (* literal            *)
+    | "-" ( INT_LIT | FLOAT_LIT )                       (* negative number    *)
     | IDENT                                             (* binding            *)
     | "mut" IDENT                                       (* mutable binding    *)
     | "@" IDENT [ "(" pattern_list ")" ]               (* variant constructor *)
@@ -801,11 +805,13 @@ field_pattern
     ;
 
 range_pattern
-    = expr ".." expr
-    | expr "..=" expr
-    | expr ".."
-    | ".." expr
+    = range_bound ".." range_bound
+    | range_bound "..=" range_bound
+    | range_bound ".."
+    | ".." range_bound
     ;
+
+range_bound = [ "-" ] ( INT_LIT | FLOAT_LIT ) | CHAR_LIT ;
 
 (* A pattern is irrefutable when it is guaranteed to match any value of its
    subject's type: "_", a plain or "mut" binding, a tuple/struct/array

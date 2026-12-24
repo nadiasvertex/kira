@@ -64,6 +64,8 @@ module audited[DB: backend]:
         DB.query(c, sql)
 ```
 
+Every parameter of a parameterized module is a module, and its bound names a signature. A type or value parameter (`module wrap[T]`, `module table[n: usize]`) is an error at the declaration: put the parameter on the functions and types that use it instead.
+
 A `module` declaration with type parameters registers as a **functor**: visible by name (symbol kind `submodule_symbol`, flagged as a functor), its body not elaborated by ordinary per-module checking, and skipped by the module graph.
 
 Instantiation, at `use audited[postgres] as db`:

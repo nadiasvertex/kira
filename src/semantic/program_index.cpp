@@ -8,58 +8,6 @@
 namespace cinder::semantic {
 namespace {
 
-/// Expands one `use` declaration into the local name bindings it
-/// introduces: the trailing path segment for a bare `use a.b.c`, one
-/// binding per selected/renamed item for `use a.b.{c, d as e}`, or a single
-/// wildcard marker for `use a.b.*`.
-auto record_use_bindings(const ast::use_decl &decl, file_id_type file_id,
-                         program_index &index) -> void {
-  auto &bindings = index.imports[file_id];
-
-  if (!decl.instantiation_args.empty()) {
-    // A functor instantiation (`use audited[postgres] as db`) is not an
-    // ordinary import: the alias binds to the *instantiated* module, which the
-    // checker materializes and registers. Skip it here so no binding pointing
-    // at the bare functor is created (`check_functor_instantiation`).
-    return;
-  }
-
-  if (!decl.selector.has_value()) {
-    if (decl.path.empty()) {
-      return;
-    }
-    bindings.push_back(import_binding{
-        .local_name = decl.alias.value_or(decl.path.back()),
-        .path = decl.path,
-        .leaf_name = {},
-        .is_wildcard = false,
-        .span = decl.span,
-    });
-    return;
-  }
-
-  if (decl.selector->kind == ast::use_selector_kind::wildcard) {
-    bindings.push_back(import_binding{
-        .local_name = {},
-        .path = decl.path,
-        .leaf_name = {},
-        .is_wildcard = true,
-        .span = decl.selector->span,
-    });
-    return;
-  }
-
-  for (const auto &item : decl.selector->items) {
-    bindings.push_back(import_binding{
-        .local_name = item.alias.value_or(item.name),
-        .path = decl.path,
-        .leaf_name = item.name,
-        .is_wildcard = false,
-        .span = item.span,
-    });
-  }
-}
-
 /// Classifies one module-scope item into `members`' matching table (types,
 /// traits, concepts, functions, static bindings, impls, extends), also
 /// indexing a sum type's variants by name so a bare `@variant` can be found
@@ -159,8 +107,8 @@ auto index_items(const std::vector<ast::ptr<ast::node>> &items,
       continue;
     }
     if (item->kind == ast::node_kind::use_decl) {
-      record_use_bindings(ast::cast<const ast::use_decl>(*item), file_id,
-                          index);
+      index.imports[file_id].append_range(
+          bindings_of_use(ast::cast<const ast::use_decl>(*item)));
       continue;
     }
     if (item->kind == ast::node_kind::sub_module_decl) {
@@ -194,6 +142,56 @@ auto program_index::find_module(std::string_view module_name) const
   return it != modules.end() ? &it->second : nullptr;
 }
 
+auto program_index::settle_module_import(import_binding &binding) const
+    -> void {
+  if (binding.is_wildcard || binding.leaf_name.empty()) {
+    return;
+  }
+  auto module_path = binding.path;
+  module_path.push_back(binding.leaf_name);
+  if (find_module(join_strings(module_path, ".")) != nullptr) {
+    binding.path = std::move(module_path);
+    binding.leaf_name.clear();
+  }
+}
+
+auto bindings_of_use(const ast::use_decl &decl) -> std::vector<import_binding> {
+  auto bindings = std::vector<import_binding>{};
+  if (!decl.instantiation_args.empty() || decl.path.empty()) {
+    return bindings;
+  }
+  if (!decl.selector.has_value()) {
+    bindings.push_back(import_binding{
+        .local_name = decl.alias.value_or(decl.path.back()),
+        .path = decl.path,
+        .leaf_name = {},
+        .is_wildcard = false,
+        .span = decl.span,
+    });
+    return bindings;
+  }
+  if (decl.selector->kind == ast::use_selector_kind::wildcard) {
+    bindings.push_back(import_binding{
+        .local_name = {},
+        .path = decl.path,
+        .leaf_name = {},
+        .is_wildcard = true,
+        .span = decl.selector->span,
+    });
+    return bindings;
+  }
+  for (const auto &item : decl.selector->items) {
+    bindings.push_back(import_binding{
+        .local_name = item.alias.value_or(item.name),
+        .path = decl.path,
+        .leaf_name = item.name,
+        .is_wildcard = false,
+        .span = item.span,
+    });
+  }
+  return bindings;
+}
+
 /// Skips files without a valid module declaration, then indexes the rest
 /// via `index_items`.
 auto build_program_index(const std::vector<parsed_module> &inputs)
@@ -211,25 +209,13 @@ auto build_program_index(const std::vector<parsed_module> &inputs)
     index_items(input.ast_file->items, module_name, input.file_id, index);
   }
 
-  // `use a.b as c` is recorded like a member selection (`a` + leaf `b`),
-  // because while one file is being indexed it is not yet known whether
-  // `a.b` is a module. Now that every module is: a selection naming a
-  // module is a module import, bound under its (possibly renamed) local
-  // name — exactly what `use a.b` would have bound, with the alias applied.
+  // While one file is being indexed it is not yet known whether `a.b` in
+  // `use a.b as c` is a module. Now that every module is, it is settled.
   for (auto &[file_id, bindings] : index.imports) {
     for (auto &binding : bindings) {
-      if (binding.is_wildcard || binding.leaf_name.empty()) {
-        continue;
-      }
-      auto module_path = binding.path;
-      module_path.push_back(binding.leaf_name);
-      if (index.find_module(join_strings(module_path, ".")) != nullptr) {
-        binding.path = std::move(module_path);
-        binding.leaf_name.clear();
-      }
+      index.settle_module_import(binding);
     }
   }
-
   return index;
 }
 

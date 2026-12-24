@@ -289,6 +289,7 @@ template <typename T>
     cloned->span = lit.span;
     cloned->lit_kind = lit.lit_kind;
     cloned->value = lit.value;
+    cloned->negated = lit.negated;
     return ptr<pattern>(std::move(cloned));
   }
   case node_kind::binding_pattern: {
@@ -1304,6 +1305,21 @@ clone_format_count(const std::variant<std::monostate, size_t, ptr<expr>> &slot)
       return std::unexpected(cloned.error());
     }
     return ptr<node>(std::move(*cloned));
+  }
+  case node_kind::use_decl: {
+    // Only an ordinary import stands in a body; one that instantiates a
+    // parameterized module is reported where it is checked.
+    const auto &use = cast<use_decl>(n);
+    if (!use.instantiation_args.empty()) {
+      return unsupported(n, "the instantiation of a parameterized module");
+    }
+    auto cloned = make<use_decl>();
+    cloned->span = use.span;
+    cloned->visibility = use.visibility;
+    cloned->path = use.path;
+    cloned->selector = use.selector;
+    cloned->alias = use.alias;
+    return ptr<node>(std::move(cloned));
   }
   default:
     // Not a statement — a pattern or an expression reached through a generic

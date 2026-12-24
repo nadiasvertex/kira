@@ -143,6 +143,14 @@ enum class place_access : std::uint8_t {
 
 /// One function body being built. Every method reads the checker's records
 /// for the AST node it is given and reports a `failure` when one is absent.
+/// How an integer literal of the type `type_name` is spelled when its value
+/// is `bits`, a negative value's two's complement. A literal has no sign: the
+/// backends keep as many low bits as the type has. The pattern is 128 bits
+/// wide for a 128-bit type and 64 bits otherwise, since the 64-bit paths
+/// reject a spelling past `uint64`'s maximum.
+[[nodiscard]] auto spell_integer_bits(std::string_view type_name,
+                                      unsigned __int128 bits) -> std::string;
+
 class body_builder {
 public:
   explicit body_builder(const emit_source &source) : src_(source) {}
@@ -552,6 +560,11 @@ public:
     std::unordered_map<const ast::node *, std::size_t> taken;
     std::vector<std::pair<const ast::node *, std::size_t>> met;
   };
+  /// The literal a pattern compares a value of type `type` with: `spelling`,
+  /// or its negation. The checker has made sure that it fits.
+  [[nodiscard]] auto tested_literal(type_id type, token_kind token,
+                                    std::string_view spelling, bool negated,
+                                    source_span span) const -> ptr<literal>;
   /// The test for `pattern` against the part at `path`, of type `type`.
   [[nodiscard]] auto test_of(const ast::node &pattern, type_id type,
                              const std::vector<projection> &path,

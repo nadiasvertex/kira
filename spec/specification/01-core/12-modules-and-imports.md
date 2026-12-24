@@ -17,6 +17,27 @@ use my_app as app                      # rename a root module
 
 A `use_selector` may also be `*` for a wildcard import of everything a module exports.
 
+### `use` inside a function
+
+A `use` may also be a statement in a function. Its names are in scope from there to the end of the block it is in, and nowhere else.
+
+```cinder
+def smallest(xs: &mut list[int32]) -> int32:
+    use std.algo.sort
+    sort(&mut xs[0..xs.len()])
+    return xs[0]
+```
+
+It takes the same forms as a `use` at the top of a file, with two exceptions. It has no visibility, since nothing outside the block sees its names, and it cannot give a parameterized module its arguments ([Modules as Compile-Time Values](../03-advanced/36-modules-as-compile-time-values.md)), since that makes a module.
+
+A name it brings in may not have another meaning at that point: a variable or type parameter of the function, a declaration of the module, or an import of something else. The error suggests `as`. Importing the same thing again is allowed, and a later `let` may reuse the name. A name of the prelude or of a wildcard import may be replaced, as at the top of a file.
+
+`use` is the only declaration that may be inside a function. A `def`, `type`, `trait`, `concept`, `signature`, `impl`, `extend`, `module` or `static let` there is an error. A small function that only one function needs can be a lambda bound to a name.
+
+## Repeated names
+
+A module has one function of each name, over all of its files and whatever their visibility, and an `impl`, `extend`, `trait` or `signature` block has one function of each name. A second one is an error, also when its parameters differ: a call says only the name, so it could not choose. Types, traits, concepts, signatures and submodules of a module have names of their own in the same way.
+
 ## Visibility
 
 The keyword set is `pub` / `module` / `file` (`ast::visibility` in `src/parser/ast.h`; `spec/cinder-grammar.ebnf`'s `visibility` production):
@@ -102,6 +123,8 @@ Because every rule is evaluated against a finite, locally-declared set — the e
 ## Implementation status
 
 - `use`, visibility, and re-exporting are implemented.
+- A `use` inside a function is implemented (`checker::check_local_use`). It is validated by the same function as one at the top of a file (`validate_session_import`).
+- Repeated names are reported by `validate_declaration_scopes` (`src/semantic/resolution.cpp`). Some repeats are still accepted: two `static` bindings of a name, a type of the same name in two files of a module, a function beside a type or a static of its name, and one method in two `extend` blocks of a type.
 - Function and field visibility are implemented. `checker::check_function_visible` runs in the one call pipeline (`check_call`) for every call that names a declaration. `checker::check_field_visible` covers a field read or write, a struct literal, a struct pattern, and a call through a `fn`-typed field.
 - **Visible Modules** and **Dotted Names** are implemented. The checker alone decides what a dotted name means (`checker::classify_dotted_root`, `src/semantic/check.cpp`) and records value-rooted paths for lowering (the checker's `value_path_types` table); module-rooted ones are validated through `validate_module_reference` (`src/semantic/resolution.cpp`), and both path validation and the checker's own lookups apply the one visibility rule, `root_visible_without_import`. The compile-time evaluator asks the checker through `comptime::evaluator::set_path_resolver`, supplying only whether the root is one of its own frame locals. Rule 2 is `validate_module_name_conflicts`.
 - A read of a module-level `static`, whole or through a field path (rules 3 and 4), is the value of the part it names, at compile time and at run time. A part with a run-time form (a scalar, a `str`, or a struct, sum, tuple, array or `list` of those) is built from its compile-time value at each run-time read. A whole `static` that is not a scalar, a `str` or a struct of those is instead stored once as a global and read from there.

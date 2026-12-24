@@ -1,5 +1,3 @@
-module sample.loop
+module sample.pipe
 pub def outer(x: int32) -> int32:
-  def inner(y: int32) -> int32:
-    return y + 1
-  return inner(x)
+  return x | x

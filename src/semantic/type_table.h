@@ -559,4 +559,9 @@ private:
 /// `isize`); false for unsigned integer names and non-integer names.
 [[nodiscard]] auto is_signed_integer_name(std::string_view name) -> bool;
 
+/// The signed integer type to suggest for a value of the unsigned one `name`:
+/// one that holds all its values (`int64` for `uint32`), except `isize` for
+/// `usize` and `int128` for `uint128`.
+[[nodiscard]] auto signed_type_for(std::string_view name) -> std::string_view;
+
 } // namespace cinder::semantic

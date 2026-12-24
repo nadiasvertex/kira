@@ -111,6 +111,40 @@ struct carried_value {
 /// see where the value came from (a parameter, a field, a `var`).
 using carried_values = std::shared_ptr<const std::vector<carried_value>>;
 
+/// One name a `use` inside a function brings in, linked to the ones that were
+/// in scope before it. Never changed once made, so a check that is put off
+/// keeps the names of the place it was put off from.
+struct local_use {
+  import_binding binding;
+  const local_use *outer = nullptr;
+};
+
+/// The file whose imports the names being checked are looked up in, together
+/// with the `use`s inside the function that are in scope. Assigning a file's
+/// id alone stands in the file outside any function: what is written there (a
+/// callee's signature, a type's fields) never sees a caller's own `use`s, even
+/// when both are in one file.
+class source_context {
+public:
+  source_context() = default;
+  explicit source_context(file_id_type file) : file_(file) {}
+  auto operator=(file_id_type file) -> source_context & {
+    file_ = file;
+    uses_ = nullptr;
+    return *this;
+  }
+  // NOLINTNEXTLINE(google-explicit-constructor)
+  operator file_id_type() const { return file_; }
+
+  /// The innermost `use` in scope, or null.
+  [[nodiscard]] auto uses() const -> const local_use * { return uses_; }
+  auto set_uses(const local_use *uses) -> void { uses_ = uses; }
+
+private:
+  file_id_type file_ = 0;
+  const local_use *uses_ = nullptr;
+};
+
 struct value_binding {
   type_id type = k_unknown_type;
   /// For a `let` of a `fn` or `task` value: what it carries. See
@@ -382,7 +416,13 @@ public:
 
   /// Reports a declaration written inside a function body, and keeps the
   /// names it would declare from being reported as undefined.
+  /// Reports a declaration other than a `use` inside a function, and binds
+  /// its name so that later uses of it are not reported as well.
   auto report_nested_declaration(const ast::node &node) -> void;
+
+  /// Binds the names the declaration `node` would have made, so that a use of
+  /// one is not reported after the declaration was.
+  auto bind_as_reported(const ast::node &node) -> void;
 
   auto resolve_fmt_runtime_types() -> fmt_runtime_types;
 
@@ -865,6 +905,12 @@ private:
     /// abstractly and once per instantiation reports a bad path once.
     std::unordered_set<const ast::module_path_expr *> validated_module_paths_;
 
+    /// The names each `use` inside a function binds, or none for one that was
+    /// reported, so a body checked twice reports it once.
+    std::unordered_map<const ast::use_decl *,
+                       std::optional<std::vector<import_binding>>>
+        local_uses_;
+
     /// Each file's module-import aliases, for `validate_module_path`.
     std::unordered_map<file_id_type, module_alias_map> file_module_aliases_;
 
@@ -969,7 +1015,7 @@ private:
 
     std::string module_name_;
 
-    file_id_type file_id_ = 0;
+    source_context file_id_{};
 
     bool file_has_external_wildcard_ = false;
 
@@ -1012,6 +1058,11 @@ private:
     /// identity per (functor, arguments) tuple, session-wide (applicative
     /// functor semantics, `spec/module-values-design.md` §4).
     std::unordered_map<std::string, std::string> functor_instances_;
+
+    /// The names, by file, of instantiations that were reported, whose uses
+    /// are not reported as undefined.
+    std::unordered_map<file_id_type, std::unordered_set<std::string>>
+        reported_aliases_;
 
     /// One entry per `def` cloned into a materialized functor instantiation,
     /// each tagged with its synthetic module name. The emitter reads it
@@ -1074,6 +1125,10 @@ private:
     type_scope self_assoc_types_{};
 
     type_id return_type_ = k_unknown_type;
+
+    /// Whether the statements being checked are in a function's or a lambda's
+    /// body, and not in a `static if` at the top level of a file.
+    bool in_function_ = false;
 
     bool return_annotated_ = false;
 
@@ -1627,6 +1682,26 @@ private:
 
   [[nodiscard]] auto imports_for_current_file() const
       -> const std::vector<import_binding> *;
+
+  /// Every import in scope where the checker stands, nearest first: the
+  /// `use`s inside the function, the parameters of a parameterized module,
+  /// then the file's own.
+  [[nodiscard]] auto imports_in_scope() const
+      -> std::vector<const import_binding *>;
+
+  /// Brings the names of a `use` inside a function into scope, up to the end
+  /// of the block it is in, after checking it.
+  auto check_local_use(const ast::use_decl &use) -> void;
+
+  /// The names a `use` inside a function binds, or none after reporting why it
+  /// cannot be used.
+  auto resolve_local_use(const ast::use_decl &use)
+      -> std::optional<std::vector<import_binding>>;
+
+  /// Whether the name `binding` brings in may be used here: a `use` inside a
+  /// function may not hide what the name already means. Reports one that
+  /// would.
+  auto check_local_use_name(const import_binding &binding) -> bool;
 
   [[nodiscard]] auto find_renamed_import(std::string_view name) const
       -> const import_binding *;
@@ -2325,7 +2400,9 @@ private:
         self.file_.module_ = module;
         self.file_.module_name_ = module->module_name;
       }
-      self.file_.file_id_ = file.value_or(saved_file_);
+      if (file.has_value()) {
+        self.file_.file_id_ = *file;
+      }
     }
     declaring_scope(const declaring_scope &) = delete;
     auto operator=(const declaring_scope &) -> declaring_scope & = delete;
@@ -2341,7 +2418,7 @@ private:
     checker &self_;
     const module_members *saved_module_;
     std::string saved_name_;
-    file_id_type saved_file_;
+    source_context saved_file_;
   };
 
   /// The scope the type `decl` of `module_name` was declared in.
@@ -2938,7 +3015,7 @@ private:
     /// what `wire_default_list` distinguishes on. An empty `[]` is `0`.
     std::optional<uint64_t> count = 0;
     source_span span;
-    file_id_type file = 0;
+    source_context file{};
     /// The context the wiring was deferred *from*, restored before it runs.
     ///
     /// Deferred work has to carry the context it was deferred from, or it
@@ -2974,7 +3051,7 @@ private:
     const ast::pattern *pattern = nullptr;
     source_span span;
     type_id leaf = k_unknown_type;
-    file_id_type file = 0;
+    source_context file{};
     const module_members *module = nullptr;
     /// The uses that asked for the copy this parameter belongs to.
     std::vector<instantiation_frame> sites;
@@ -3073,7 +3150,7 @@ private:
     type_id receiver_type = k_unknown_type;
     /// How the obligation describes itself in a stall.
     std::string goal;
-    file_id_type file = 0;
+    source_context file{};
     const module_members *module = nullptr;
     const ast::func_decl *current_template = nullptr;
     /// The uses that asked for the copy this call stands in, so an error the
@@ -3115,7 +3192,7 @@ private:
     const ast::literal_expr *literal = nullptr;
     type_id leaf = k_unknown_type;
     bool negated = false;
-    file_id_type file = 0;
+    source_context file{};
   };
 
   std::vector<pending_leaf_literal_value> pending_leaf_values_;
@@ -3368,7 +3445,7 @@ private:
     /// The types this call checked its arguments against; an unannotated
     /// parameter's entry is this call's private copy of its leaf.
     std::vector<type_id> call_params{};
-    file_id_type file = 0;
+    source_context file{};
     const module_members *module = nullptr;
     /// The receiver of a UFCS call (`x.probe()`) or of a method call
     /// (`p.tag(3)`), which is the callee's first argument; `nullptr` for an
@@ -3465,7 +3542,7 @@ private:
     /// How the use reads in a message: "`+`", "the literal `1`".
     std::string use;
     source_span span;
-    file_id_type file = 0;
+    source_context file{};
   };
   std::vector<probe_use> probe_uses_;
 
@@ -3513,7 +3590,7 @@ private:
   /// can be checked again as a template once it is classified.
   struct implicit_recheck {
     body_context context;
-    file_id_type file = 0;
+    source_context file{};
     const module_members *module = nullptr;
     std::string module_name;
     const ast::func_decl *current_template = nullptr;
@@ -3611,7 +3688,7 @@ private:
     const ast::func_decl *instance = nullptr;
     type_id leaf = k_unknown_type;
     std::vector<type_id> fn_params;
-    file_id_type file = 0;
+    source_context file{};
   };
 
   std::vector<pending_open_result> pending_open_results_;
@@ -4135,6 +4212,15 @@ private:
   auto check_integer_fit(const ast::literal_expr &lit, type_id target,
                          bool negated = false) -> void;
 
+  /// Whether `id`, read as its base when it is refined, is an unsigned
+  /// integer type.
+  [[nodiscard]] auto is_unsigned_integer(type_id id) const -> bool;
+
+  /// Reports a unary `-` on a value of the unsigned type `operand`, or on the
+  /// number `literal` where that type is wanted.
+  auto report_negated_unsigned(source_span span, type_id operand,
+                               std::string_view literal = {}) -> void;
+
   auto open_integer_literal(const ast::literal_expr &lit, type_id expected,
                             bool negated) -> type_id;
 
@@ -4255,10 +4341,12 @@ private:
 
   auto infer_unary(const ast::unary_expr &unary, type_id expected) -> type_id;
 
-  /// `-v` where `v`'s type `target` is not a builtin number: a call of the
-  /// standard `neg` trait's method, through the impl `target` has
-  /// (`impl neg for money`). Records the call in `operator_dispatches_` and
-  /// returns the impl's `output`; reports a type with no such impl.
+  /// `-v` where `v`'s type is `target`. A builtin signed number or float has
+  /// the operator itself, and an unsigned integer is reported. For any other
+  /// type it is a call of the standard `neg` trait's method, through the impl
+  /// `target` has (`impl neg for money`). Records the call in
+  /// `operator_dispatches_` and returns the impl's `output`; reports a type
+  /// with no such impl.
   auto check_neg_operand(const ast::unary_expr &unary, type_id target)
       -> type_id;
 
@@ -4932,7 +5020,8 @@ private:
   template <typename F>
   auto in_module_context(const module_members &owner, file_id_type file,
                          F &&body) -> decltype(body()) {
-    if (&owner == file_.module_ && file == file_.file_id_) {
+    if (&owner == file_.module_ && file == file_.file_id_ &&
+        file_.file_id_.uses() == nullptr) {
       return std::forward<F>(body)();
     }
     const auto saved_module = file_.module_;
@@ -5145,6 +5234,9 @@ private:
 
   /// Every parsed file by id, for checking an item outside its file's turn.
   std::unordered_map<file_id_type, const ast::file *> input_files_;
+
+  /// Owns every `local_use` a `source_context` points at.
+  std::deque<local_use> local_use_nodes_;
 
   /// Items `check_item_for_comptime` has checked (or is checking), which
   /// `check_item` skips in file order.
@@ -5770,7 +5862,7 @@ private:
   struct param_probe {
     const ast::func_decl *decl = nullptr;
     std::vector<diagnostic> diags;
-    file_id_type file = 0;
+    source_context file{};
   };
 
   std::vector<diagnostic> *probe_capture_ = nullptr;
@@ -5932,6 +6024,11 @@ private:
   module_satisfies_signature(const module_members &mod,
                              const ast::signature_decl &sig,
                              std::vector<std::string> &failures) -> bool;
+
+  [[nodiscard]] auto is_module_param(const ast::type_param &param) const
+      -> bool;
+
+  auto check_module_params(const ast::sub_module_decl &decl) -> void;
 
   auto check_functor_instantiation(const ast::use_decl &decl) -> void;
 

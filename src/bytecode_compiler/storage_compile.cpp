@@ -289,6 +289,16 @@ private:
     return *kind;
   }
 
+  /// `kind_of` an operand of a binary operator, which may also be a raw
+  /// pointer: the address it holds, compared as a `usize`.
+  [[nodiscard]] auto comparable_kind_of(type_id type, const source_span &span)
+      -> checked<numeric_kind> {
+    return types().entry(types().strip_refinement(type)).kind ==
+                   semantic::type_kind::ptr_kind
+               ? checked<numeric_kind>{numeric_kind::u64}
+               : kind_of(type, span);
+  }
+
   // ------------------------------------------------------------------
   //  Preparation: where every slot lives
   // ------------------------------------------------------------------
@@ -1020,7 +1030,7 @@ private:
                               "compiler yet",
                               ast::binary_op_name(op.binary)));
     }
-    const auto kind = kind_of(op.operands[0].type, op.span);
+    const auto kind = comparable_kind_of(op.operands[0].type, op.span);
     if (!kind.has_value()) {
       return std::unexpected(kind.error());
     }

@@ -414,7 +414,7 @@ auto checker::in_bound_scope(const call_callee &callee, bool trait_file,
   struct restore {
     checker *self;
     const module_members *module;
-    file_id_type file;
+    source_context file;
     type_id self_type;
     decltype(function_.self_assoc_types_) self_assoc_types;
     ~restore() {

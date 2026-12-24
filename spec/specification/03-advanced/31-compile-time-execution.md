@@ -16,6 +16,7 @@ static LIMIT: int32            = 1_000_000
 static TABLE: array[int32, 256] = build_lookup_table()
 ```
 
+- A `static` binding is declared at the top level of a file, in a submodule, or in a `trait` or `impl`. One inside a function is an error: a value that only one function uses is a `let`.
 - A `static` binding's initializer is evaluated at compile time. Evaluation failure (an expression that is not closed, or that depends on runtime input) is a compile error.
 - `build_lookup_table` above is an ordinary function; nothing marks it `static` — the binding forces evaluation of whatever it calls.
 - The result is reified: frozen, immutable data baked into the binary. See [Compile-Time Semantics § Compile-Time Memory](32-compile-time-semantics.md#compile-time-memory).

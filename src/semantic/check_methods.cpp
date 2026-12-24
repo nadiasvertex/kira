@@ -2977,13 +2977,25 @@ auto checker::validate_module_path(const ast::module_path_expr &path) -> bool {
       !session_.validated_module_paths_.insert(&path).second) {
     return true;
   }
-  const auto aliases = session_.file_module_aliases_.find(file_.file_id_);
+  auto aliases = module_alias_map{};
+  for (const auto *use = file_.file_id_.uses(); use != nullptr;
+       use = use->outer) {
+    const auto &binding = use->binding;
+    if (!binding.is_wildcard) {
+      auto target = binding.path;
+      if (!binding.leaf_name.empty()) {
+        target.push_back(binding.leaf_name);
+      }
+      aliases.emplace(binding.local_name, std::move(target));
+    }
+  }
+  if (const auto found = session_.file_module_aliases_.find(file_.file_id_);
+      found != session_.file_module_aliases_.end()) {
+    aliases.insert(found->second.begin(), found->second.end());
+  }
   return validate_module_reference(
       path, visibility_module(), file_.file_id_, *session_.session_index_,
-      *session_.semantic_index_,
-      aliases != session_.file_module_aliases_.end() ? &aliases->second
-                                                     : nullptr,
-      diag_, file_has_errors_);
+      *session_.semantic_index_, &aliases, diag_, file_has_errors_);
 }
 
 /// Whether an identifier in callee/index position names a function or type

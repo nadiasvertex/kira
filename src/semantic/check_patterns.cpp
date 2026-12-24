@@ -427,7 +427,8 @@ auto checker::check_pattern_form(const ast::pattern &pattern,
   }
   case ast::node_kind::literal_pattern: {
     const auto &literal = ast::cast<const ast::literal_pattern>(pattern);
-    if (!check_literal_kind(literal.lit_kind, literal.value, literal.span,
+    const auto spelled = literal.negated ? "-" + literal.value : literal.value;
+    if (!check_literal_kind(literal.lit_kind, spelled, literal.span,
                             stripped)) {
       return;
     }
@@ -435,7 +436,7 @@ auto checker::check_pattern_form(const ast::pattern &pattern,
     lit.lit_kind = literal.lit_kind;
     lit.value = literal.value;
     lit.span = literal.span;
-    const auto found = infer_literal(lit, stripped);
+    const auto found = infer_literal(lit, stripped, literal.negated);
     type_mismatch(literal.span, stripped, found, "from the match subject");
     return;
   }
@@ -1120,10 +1121,14 @@ auto checker::check_range_pattern(const ast::range_pattern &range,
     }
     const auto expected =
         ordered && errors_reported_ == errors_before ? subject : k_unknown_type;
-    const auto *literal = ast::as<const ast::literal_expr>(end);
+    const auto *sign = ast::as<const ast::unary_expr>(end);
+    const auto *literal = ast::as<const ast::literal_expr>(
+        sign != nullptr ? sign->operand.get() : end);
     if (literal != nullptr &&
-        !check_literal_kind(literal->lit_kind, literal->value, literal->span,
-                            expected)) {
+        !check_literal_kind(literal->lit_kind,
+                            sign != nullptr ? "-" + literal->value
+                                            : literal->value,
+                            end->span, expected)) {
       continue;
     }
     const auto found = infer_expr(*end, expected);
@@ -1357,7 +1362,11 @@ auto unlisted_integer(const std::vector<coverage_row> &rows)
         })) {
       return std::nullopt;
     }
-    listed.push_back(literal.value);
+    // `-0` is 0; no other negative number is one of the candidates below.
+    if (!literal.negated ||
+        literal.value.find_first_not_of('0') == std::string::npos) {
+      listed.push_back(literal.negated ? "0" : literal.value);
+    }
   }
   // Every integer type holds these.
   for (int value = 0; value <= 127; ++value) {

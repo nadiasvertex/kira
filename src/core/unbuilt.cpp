@@ -71,17 +71,10 @@ auto describe(unbuilt feature) -> unbuilt_feature {
                     "`never`",
             .help = "Return the value itself, since the task cannot "
                     "fail."};
-  case unbuilt::local_static:
-    return {.what = "a `static let` inside a function or a `static if`",
-            .help = "Move the `static let` to the top level of the file, or "
-                    "use a `let`."};
   case unbuilt::membership:
     return {.what = "testing for a value with `in`",
             .help = "Look for the value in a loop. For a range, compare with "
                     "both ends, like `a <= x and x < b`."};
-  case unbuilt::nested_declaration:
-    return {.what = "a declaration inside a function",
-            .help = "Move the declaration out of the function."};
   case unbuilt::open_range:
     return {.what = "a range without both ends",
             .help = "Write both ends, like `0..n`. To count without an end, "
@@ -117,6 +110,11 @@ auto describe(unbuilt feature) -> unbuilt_feature {
     return {.what = "a `static` expression in a function",
             .help = "Write the value as a `static let` at the top of the file, "
                     "and use its name."};
+  case unbuilt::static_if_declaration:
+    return {.what = "a declaration inside a `static if` at the top level",
+            .help = "Move the declaration out of the `static if`. To choose "
+                    "between two values, write the `static if` in a "
+                    "function."};
   case unbuilt::static_function_value:
     return {.what = "a `static let` that holds a function",
             .help = "Name the function where it is used, or pass it as an "

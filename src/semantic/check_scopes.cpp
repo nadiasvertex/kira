@@ -472,39 +472,215 @@ auto checker::imports_for_current_file() const
   return it != index_.imports.end() ? &it->second : nullptr;
 }
 
+auto checker::imports_in_scope() const -> std::vector<const import_binding *> {
+  auto found = std::vector<const import_binding *>{};
+  for (const auto *use = file_.file_id_.uses(); use != nullptr;
+       use = use->outer) {
+    found.push_back(&use->binding);
+  }
+  const auto add = [&](const std::vector<import_binding> &imports) -> void {
+    for (const auto &binding : imports) {
+      found.push_back(&binding);
+    }
+  };
+  if (file_.module_ != nullptr) {
+    add(file_.module_->functor_imports);
+  }
+  if (const auto *imports = imports_for_current_file()) {
+    add(*imports);
+  }
+  return found;
+}
+
+auto checker::check_local_use(const ast::use_decl &use) -> void {
+  auto &made = session_.local_uses_;
+  auto known = made.find(&use);
+  if (known == made.end()) {
+    known = made.emplace(&use, resolve_local_use(use)).first;
+  }
+  if (!known->second.has_value()) {
+    // Reported. The names it would have bound are not reported again.
+    bind_as_reported(use);
+    return;
+  }
+  for (const auto &binding : *known->second) {
+    if (!check_local_use_name(binding)) {
+      continue;
+    }
+    file_.file_id_.set_uses(&local_use_nodes_.emplace_back(
+        local_use{.binding = binding, .outer = file_.file_id_.uses()}));
+  }
+}
+
+auto checker::resolve_local_use(const ast::use_decl &use)
+    -> std::optional<std::vector<import_binding>> {
+  if (use.has_error || use.path.empty()) {
+    return std::nullopt;
+  }
+  if (use.visibility != ast::visibility::def) {
+    error_with_help(use.span,
+                    "a `use` inside a function cannot have a visibility",
+                    "only this block sees the imported names",
+                    "Remove the visibility word. To re-export a name from "
+                    "the module, write the `pub use` at the top of the file.");
+    return std::nullopt;
+  }
+  if (!use.instantiation_args.empty()) {
+    error_with_help(
+        use.span,
+        std::format("the parameterized module `{}` cannot be given its "
+                    "arguments inside a function",
+                    join_strings(use.path, ".")),
+        "this makes a module",
+        "Move the `use` to the top of the file. Code in the function can then "
+        "use the module by its name.");
+    return std::nullopt;
+  }
+  const auto import = absolute_use(use, visibility_module());
+  if (import == nullptr) {
+    error_with_help(
+        use.span,
+        std::format("`super` has no parent module in `{}`",
+                    visibility_module()),
+        "`super` names the module around this one",
+        "Write the path from its root module, like `use std.mem.size_of`.");
+    return std::nullopt;
+  }
+  if (!session_owns_path_root(import->path)) {
+    const auto child =
+        append_module_name(visibility_module(), import->path.front());
+    error_with_help(
+        use.span,
+        std::format("there is no module named `{}`", import->path.front()),
+        "the path starts here",
+        index_.find_module(child) != nullptr
+            ? std::format("The path of a `use` starts at a root module. To "
+                          "import from the submodule, write `use {}...`.",
+                          child)
+            : "The path of a `use` starts at a root module, like `std` or the "
+              "first part of this file's own module name.");
+    return std::nullopt;
+  }
+  if (session_.session_index_ != nullptr &&
+      session_.semantic_index_ != nullptr) {
+    const auto errors_before = diag_.error_count();
+    validate_session_import(
+        use_decl_record{
+            .decl = import.get(),
+            .importer_module_name = visibility_module(),
+            .location = {.file_id = file_.file_id_, .span = use.span},
+            .file_id = file_.file_id_},
+        *session_.session_index_, *session_.semantic_index_, diag_,
+        file_has_errors_);
+    if (diag_.error_count() != errors_before) {
+      return std::nullopt;
+    }
+  }
+  auto bindings = bindings_of_use(*import);
+  for (auto &binding : bindings) {
+    index_.settle_module_import(binding);
+  }
+  return bindings;
+}
+
+auto checker::check_local_use_name(const import_binding &binding) -> bool {
+  if (binding.is_wildcard) {
+    return true;
+  }
+  const auto &name = binding.local_name;
+  const auto full_path = [](const import_binding &from) -> std::string {
+    return append_module_name(join_strings(from.path, "."), from.leaf_name);
+  };
+  const auto target = binding.leaf_name.empty()
+                          ? join_strings(binding.path, ".")
+                          : full_path(binding);
+  auto meaning = std::string{};
+  auto declared = std::optional<source_location>{};
+  if (const auto *value = find_value_in_scopes(name).binding) {
+    meaning = "a variable of this function";
+    declared = source_location{.file_id = file_.file_id_, .span = value->span};
+  } else if (lookup_type_param(name).has_value()) {
+    meaning = "a type parameter of this function";
+  } else if (const auto *symbol =
+                 session_.semantic_index_ != nullptr
+                     ? find_module_scope_symbol(*session_.semantic_index_,
+                                                visibility_module(), name)
+                     : nullptr) {
+    // The module's own declaration may be what the `use` imports.
+    if (append_module_name(visibility_module(), name) == target) {
+      return true;
+    }
+    meaning = std::format("a {} of the module `{}`", symbol->kind_name,
+                          visibility_module());
+    declared = symbol->location;
+  } else if (const auto *other = find_import(name)) {
+    const auto imported = other->leaf_name.empty()
+                              ? join_strings(other->path, ".")
+                              : full_path(*other);
+    if (imported == target) {
+      return true;
+    }
+    meaning = std::format("the import of `{}`", imported);
+    declared = source_location{.file_id = file_.file_id_, .span = other->span};
+  } else {
+    return true;
+  }
+  auto diag = diagnostic(
+      diagnostic_level::error,
+      std::format("this `use` brings in `{}`, which already has a meaning here",
+                  name),
+      file_.file_id_);
+  diag.with_label(binding.span, std::format("`{}` is {}", name, meaning));
+  if (declared.has_value()) {
+    diag.children.push_back(
+        diagnostic(diagnostic_level::note,
+                   std::format("`{}` is introduced here", name),
+                   declared->file_id)
+            .with_label(declared->span, meaning));
+  }
+  diag.with_help(std::format("Import it under another name: `use {} as "
+                             "other_{}`.",
+                             target, name));
+  emit_diag(diag);
+  mark_error();
+  return false;
+}
+
 /// The import that brings in something originally named `name` under a
 /// different local name (`use util as u`, `use a.{b as c}`), for the
 /// undefined-name diagnostic to point at.
 auto checker::find_renamed_import(std::string_view name) const
     -> const import_binding * {
-  const auto *imports = imports_for_current_file();
-  if (imports == nullptr) {
-    return nullptr;
-  }
-  for (const auto &binding : *imports) {
-    if (binding.is_wildcard || binding.local_name == name) {
+  for (const auto *binding : imports_in_scope()) {
+    if (binding->is_wildcard || binding->local_name == name) {
       continue;
     }
-    const auto &original = binding.leaf_name.empty() && !binding.path.empty()
-                               ? binding.path.back()
-                               : binding.leaf_name;
+    const auto &original = binding->leaf_name.empty() && !binding->path.empty()
+                               ? binding->path.back()
+                               : binding->leaf_name;
     if (original == name) {
-      return &binding;
+      return binding;
     }
   }
   return nullptr;
 }
 
-/// Finds the non-wildcard import binding that introduces `name` locally
-/// in the current file.
+/// Finds the non-wildcard import binding that introduces `name` where the
+/// checker stands, the nearest one first.
 auto checker::find_import(std::string_view name) const
     -> const import_binding * {
+  const auto introduces = [&](const import_binding &binding) -> bool {
+    return !binding.is_wildcard && binding.local_name == name;
+  };
+  for (const auto *use = file_.file_id_.uses(); use != nullptr;
+       use = use->outer) {
+    if (introduces(use->binding)) {
+      return &use->binding;
+    }
+  }
   const auto named = [&](const std::vector<import_binding> &imports)
       -> const import_binding * {
-    const auto found =
-        std::ranges::find_if(imports, [&](const import_binding &binding) {
-          return !binding.is_wildcard && binding.local_name == name;
-        });
+    const auto found = std::ranges::find_if(imports, introduces);
     return found != imports.end() ? &*found : nullptr;
   };
   if (file_.module_ != nullptr) {
@@ -517,7 +693,7 @@ auto checker::find_import(std::string_view name) const
 }
 
 /// The session-owned modules whose members a wildcard import
-/// (`use a.b.*`) in the current file makes available for unqualified
+/// (`use a.b.*`) in scope makes available for unqualified
 /// lookup. Recomputed per call because `file_.file_id_` swaps temporarily while
 /// checking a callee declared in another file. External-rooted wildcards
 /// never resolve here — they only suppress undefined-name errors
@@ -525,22 +701,14 @@ auto checker::find_import(std::string_view name) const
 auto checker::wildcard_import_sources() const
     -> std::vector<const module_members *> {
   auto sources = std::vector<const module_members *>{};
-  const auto add = [&](const std::vector<import_binding> &imports) -> void {
-    for (const auto &binding : imports) {
-      if (!binding.is_wildcard) {
-        continue;
-      }
-      if (const auto *source =
-              index_.find_module(join_strings(binding.path, "."))) {
-        sources.push_back(source);
-      }
+  for (const auto *binding : imports_in_scope()) {
+    if (!binding->is_wildcard) {
+      continue;
     }
-  };
-  if (file_.module_ != nullptr) {
-    add(file_.module_->functor_imports);
-  }
-  if (const auto *imports = imports_for_current_file()) {
-    add(*imports);
+    if (const auto *source =
+            index_.find_module(join_strings(binding->path, "."))) {
+      sources.push_back(source);
+    }
   }
   return sources;
 }
@@ -632,6 +800,11 @@ auto checker::value_name_candidates() -> std::vector<std::string> {
 /// suggestion or a define/import hint.
 auto checker::emit_undefined_name(source_span span, std::string_view name)
     -> void {
+  if (const auto reported = functor_.reported_aliases_.find(file_.file_id_);
+      reported != functor_.reported_aliases_.end() &&
+      reported->second.contains(std::string(name))) {
+    return;
+  }
   if (!function_.reported_undefined_.insert(std::format("value:{}", name))
            .second) {
     return;

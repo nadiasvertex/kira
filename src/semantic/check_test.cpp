@@ -2116,7 +2116,7 @@ auto test_reports_generic_return_literal_overflow() -> void {
          "error, at the definition");
   expect_diagnostic(
       analyzed,
-      "the literal `-9223372036854775808` cannot be a `T` when `T` is `int8`",
+      "the literal `-9223372036854775808` cannot be a `T` when `T` is `usize`",
       "expected the literal to be checked against every type `T: numeric` "
       "admits, and the first it does not fit to be named — at the "
       "definition, not from an instance");
@@ -3270,20 +3270,9 @@ auto test_reports_unbuilt_feature_at_the_construct() -> void {
     expect_diagnostic(analyzed, text.help, "expected the help for " + what);
   };
   using enum cinder::core::unbuilt;
-  expect_unbuilt("def main() -> int32:\n"
-                 "    static let x: int32 = 3\n"
-                 "    return x\n",
-                 local_static, "4:5");
-  expect_unbuilt("def main() -> int32:\n"
-                 "    def f(x: int32) -> int32:\n"
-                 "        return x\n"
-                 "    return f(3)\n",
-                 nested_declaration, "4:5");
-  expect_unbuilt("def main() -> int32:\n"
-                 "    type pt = { x: int32 }\n"
-                 "    let p = pt { x: 3 }\n"
-                 "    return p.x\n",
-                 nested_declaration, "4:5");
+  expect_unbuilt("static if 1 == 1:\n"
+                 "    static let x: int32 = 3\n",
+                 static_if_declaration, "4:5");
   expect_unbuilt("def main() -> int32:\n"
                  "    for i in 3..:\n"
                  "        return i\n"
@@ -6316,20 +6305,301 @@ auto test_ufcs_skips_private_functions_in_other_modules() -> void {
                     "expected the ordinary not-found diagnostic");
 }
 
-/// A `def` inside a function's body is not built yet (todo 43). It is
-/// reported once, at the declaration, and its name, read as a value and
-/// called, is not reported as undefined.
-auto test_nested_def_is_reported_once() -> void {
-  const auto analyzed = analyze_sources({{
-      .path = "nested_def.cn",
-      .text = read_program("nested_def_is_reported_once.cn"),
-  }});
-  expect_diagnostic(analyzed,
-                    "a declaration inside a function is not supported yet",
-                    "expected the nested `def` reported");
-  expect(!analyzed.diagnostics.contains("undefined"),
-         "expected no name of the nested `def` reported as undefined: " +
-             analyzed.diagnostics);
+/// A module that the tests of `use` inside a function import from.
+constexpr auto k_shapes_module = std::string_view{R"(module shapes
+pub type spot = { pub x: int32 }
+pub def make(x: int32) -> spot: spot { x: x }
+pub def twice(x: int32) -> int32: x * 2
+pub module deep:
+    pub def seven() -> int32: 7
+)"};
+
+/// Expects exactly one error for `body` in a module `inside`, at `line` of
+/// the program, with every one of `parts` in what is printed.
+auto expect_one_error(std::string_view body, int line,
+                      const std::vector<std::string_view> &parts) -> void {
+  const auto text = std::format("module inside\n{}", body);
+  const auto analyzed = analyze_sources(
+      {{.path = "inside.cn", .text = text},
+       {.path = "shapes.cn", .text = std::string(k_shapes_module)}});
+  if (analyzed.error_count != 1) {
+    std::cerr << text << '\n' << analyzed.diagnostics << '\n';
+    fail("expected exactly one error");
+  }
+  expect_diagnostic(analyzed, std::format("--> inside.cn:{}:", line),
+                    "expected the error on its line");
+  for (const auto part : parts) {
+    expect_diagnostic(analyzed, part, "expected the error to say this");
+  }
+}
+
+/// A declaration other than a `use` inside a function is an error (todo 43
+/// and 44). It is reported once, at the declaration, whatever its kind, and a
+/// later use of its name is not reported as undefined.
+auto test_reports_declaration_inside_a_function() -> void {
+  struct row {
+    std::string_view statement;
+    std::string_view what;
+    std::string_view help;
+  };
+  for (const auto &[statement, what, help] : std::vector<row>{
+           {"def f(x: int32) -> int32:\n        return x\n    let r = f(3)",
+            "a function cannot be declared inside another function",
+            "bind a lambda: `let f = (x: int32) -> int32 => x + 1`"},
+           {"static def f() -> int32: 3\n    let r = f()",
+            "a function cannot be declared inside another function",
+            "Move `f` to the top level of the file"},
+           {"pub def f() -> int32: 3\n    let r = f()",
+            "a function cannot be declared inside another function",
+            "Move `f` to the top level of the file"},
+           {"type q = { v: int32 }\n    let r: q = q { v: 1 }",
+            "a type cannot be declared inside a function",
+            "Move the `type` to the top level"},
+           {"trait q:\n        def m(self) -> int32",
+            "a trait cannot be declared inside a function",
+            "Move the `trait` to the top level"},
+           {"impl eq for pt:\n        def eq(self, other: &pt) -> bool: true",
+            "an `impl` block cannot be declared inside a function",
+            "Move the `impl` to the top level"},
+           {"extend pt:\n        def m(self) -> int32: 1",
+            "an `extend` block cannot be declared inside a function",
+            "Move the `extend` to the top level"},
+           {"concept q[T]:\n        T: eq",
+            "a concept cannot be declared inside a function",
+            "Move the `concept` to the top level"},
+           {"signature q:\n        type conn",
+            "a signature cannot be declared inside a function",
+            "Move the `signature` to the top level"},
+           {"module q:\n        pub def m() -> int32: 1",
+            "a module cannot be declared inside a function",
+            "Move the `module` to the top level"},
+           {"static let k: int32 = 5\n    let r = k + 1",
+            "a `static let` cannot be declared inside a function",
+            "For a value that only this function uses, write `let`"}}) {
+    expect_one_error(std::format("type pt = {{ x: int32 }}\n"
+                                 "def main() -> int32:\n    {}\n"
+                                 "    return 1\n",
+                                 statement),
+                     4, {what, help});
+  }
+}
+
+/// A `use` inside a function (todo 43) is checked like one at the top of a
+/// file, and may not give a new meaning to a name that has one. A name it
+/// could not bring in is not reported again where it is used.
+auto test_reports_bad_use_inside_a_function() -> void {
+  struct row {
+    std::string_view body;
+    int line;
+    std::vector<std::string_view> parts;
+  };
+  for (const auto &[body, line, parts] : std::vector<row>{
+           {"def f() -> int32:\n    use shapes.nope\n    return nope()\n",
+            3,
+            {"module `shapes` has no member named `nope`"}},
+           {"def f() -> int32:\n    use nowhere.twice\n    return twice(1)\n",
+            3,
+            {"there is no module named `nowhere`"}},
+           {"module near:\n    pub def one() -> int32: 1\n"
+            "def f() -> int32:\n    use near.one\n    return one()\n",
+            5,
+            {"there is no module named `near`", "write `use inside.near...`"}},
+           {"def f() -> int32:\n    use super.twice\n    return twice(1)\n",
+            3,
+            {"`super` has no parent module in `inside`"}},
+           {"def f() -> int32:\n    pub use shapes.twice\n"
+            "    return twice(1)\n",
+            3,
+            {"a `use` inside a function cannot have a visibility"}},
+           {"signature s:\n    def m() -> int32\nmodule wrap[S: s]:\n"
+            "    pub def m() -> int32: S.m()\ndef f() -> int32:\n"
+            "    use wrap[shapes] as w\n    return w.m()\n",
+            7,
+            {"the parameterized module `wrap` cannot be given its arguments "
+             "inside a function"}},
+           {"def twice(x: int32) -> int32: x\ndef f() -> int32:\n"
+            "    use shapes.twice\n    return twice(1)\n",
+            4,
+            {"this `use` brings in `twice`, which already has a meaning here",
+             "a function of the module `inside`",
+             "`use shapes.twice as other_twice`"}},
+           {"def f(twice: int32) -> int32:\n    use shapes.twice\n"
+            "    return twice\n",
+            3,
+            {"`twice` is a variable of this function"}},
+           {"def f[T](x: T) -> int32:\n    use shapes.twice as T\n"
+            "    return 1\n",
+            3,
+            {"`T` is a type parameter of this function"}},
+           {"use shapes.make as g\ndef f() -> int32:\n"
+            "    use shapes.twice as g\n    return 1\n",
+            4,
+            {"`g` is the import of `shapes.make`"}},
+           // The names end with the block, and begin at the `use`.
+           {"def f(k: bool) -> int32:\n    if k:\n        use shapes.twice\n"
+            "        return twice(1)\n    return twice(2)\n",
+            6,
+            {"undefined name `twice`"}},
+           {"def f() -> int32:\n    let a = twice(2)\n    use shapes.twice\n"
+            "    return a\n",
+            3,
+            {"undefined name `twice`"}},
+           {"def f(k: bool) -> int32:\n    if k:\n        use shapes\n"
+            "    let s: shapes.spot = shapes.make(1)\n    return 1\n",
+            5,
+            {"`shapes.spot` does not resolve"}},
+           // Another function does not see them.
+           {"def f() -> int32:\n    use shapes.twice\n    return g()\n"
+            "def g(): twice(2)\n",
+            5,
+            {"undefined name `twice`"}},
+           // An error elsewhere in the file does not stop an import from it.
+           {"def bad() -> int32: \"a\"\nmodule near:\n"
+            "    pub type side = @left(int32) | @right(int32)\n"
+            "def f() -> int32:\n    use inside.near.side\n"
+            "    let s: side = @left(1)\n    return match s:\n"
+            "        @left(n) => n\n        @right(n) => n\n",
+            2,
+            {"expected `int32`"}}}) {
+    expect_one_error(body, line, parts);
+  }
+}
+
+/// What a `use` inside a function may do besides bring in one name: import
+/// the same thing again, be hidden by a later `let`, and repeat what the
+/// module already names.
+auto test_accepts_use_inside_a_function() -> void {
+  expect_clean(analyze_sources({{.path = "inside.cn", .text = R"(module inside
+use shapes.make
+def one() -> int32: 1
+def f() -> int32:
+    use shapes.make
+    use shapes.{twice, twice as again}
+    use shapes.twice
+    use inside.one
+    use shapes.deep
+    let s = make(twice(again(one())))
+    let twice = deep.seven()
+    return s.x + twice
+module near:
+    pub def g() -> int32:
+        use super.one
+        return one()
+)"},
+                                {.path = "shapes.cn",
+                                 .text = std::string(k_shapes_module)}}),
+               "expected these uses to be accepted");
+}
+
+/// Two functions of a module, or of one block, with the same name are an
+/// error (todo 217). A name may repeat between modules, and between blocks
+/// that give different types a method.
+auto test_reports_repeated_function_name() -> void {
+  expect_one_error("def f() -> int32: 1\ndef f(x: int32) -> int32: x\n", 3,
+                   {"duplicate declaration name `f` in module `inside`",
+                    "`f` was first declared here as a function",
+                    "A module has one function of each name"});
+  expect_one_error("module near:\n    pub def f() -> int32: 1\n"
+                   "    pub def f() -> int32: 2\n",
+                   4,
+                   {"duplicate declaration name `f` in module `inside.near`"});
+  expect_one_error("signature s:\n    def m() -> int32\nmodule wrap[S: s]:\n"
+                   "    pub def f() -> int32: 1\n    pub def f() -> int32: 2\n",
+                   6,
+                   {"duplicate declaration name `f` in module `inside.wrap`"});
+  expect_one_error(
+      "type pt = { x: int32 }\nextend pt:\n"
+      "    def a(self) -> int32: 1\n    static def a() -> int32: 2\n",
+      5, {"this `extend` block has two functions named `a`"});
+  expect_one_error("type pt = { x: int32 }\ntrait size:\n"
+                   "    def size(self) -> int32\nimpl size for pt:\n"
+                   "    def size(self) -> int32: 1\n"
+                   "    def size(self) -> int32: 2\n",
+                   7, {"this `impl` block has two functions named `size`"});
+  expect_one_error("trait size:\n    def size(self) -> int32\n"
+                   "    def size(self) -> int32: 1\n",
+                   4, {"this trait has two functions named `size`"});
+  const auto split = analyze_sources(
+      {{.path = "a.cn", .text = "module split\ndef f() -> int32: 1\n"},
+       {.path = "b.cn", .text = "module split\ndef f() -> int32: 2\n"}});
+  expect(split.error_count == 1, split.diagnostics);
+  expect_diagnostic(split, "duplicate declaration name `f` in module `split`",
+                    "expected a repeat in another file of the module found");
+  expect_clean(analyze_sources({{.path = "inside.cn", .text = R"(module inside
+def f() -> int32: 1
+module near:
+    pub def f() -> int32: 2
+type a = { x: int32 }
+type b = { x: int32 }
+extend a:
+    def f(self) -> int32: 3
+extend b:
+    def f(self) -> int32: 4
+)"}}),
+               "expected one name in different modules and types accepted");
+}
+
+/// A parameter of a parameterized module is a module (todo 233): one with no
+/// bound, or a bound that is not a signature, is reported at the declaration,
+/// and an instantiation of the module is not reported again.
+auto test_reports_module_parameter_that_is_not_a_module() -> void {
+  const auto expect_rejected = [](std::string_view param,
+                                  std::string_view arg) -> void {
+    expect_one_error(std::format("use wrap[{}] as w\nmodule wrap[{}]:\n"
+                                 "    pub def id() -> int32: 1\n"
+                                 "def f() -> int32: w.id()\n",
+                                 arg, param),
+                     3,
+                     {"of the module `wrap` is not a module",
+                      "A parameterized module takes modules only"});
+  };
+  expect_rejected("T", "int32");
+  expect_rejected("T: eq", "int32");
+  expect_rejected("n: usize", "3");
+}
+
+/// An unsigned number has no negative, so `-` on one is an error (todo 115),
+/// also where the type is known only from the use of the value.
+auto test_reports_negated_unsigned() -> void {
+  expect_one_error("def f(x: usize) -> usize: -x\n", 2,
+                   {"`usize`", "has no negative"});
+  expect_one_error("def f() -> uint8: -1\n", 2, {"`uint8`"});
+  expect_one_error("def f() -> uint16:\n    let x = -4\n    return x\n", 3,
+                   {"`uint16`"});
+  expect_one_error("def f(x: uint8) -> int32:\n    return match x:\n"
+                   "        -1 => 1\n        _ => 2\n",
+                   4, {"`uint8`"});
+  expect_one_error("def f(x: uint8) -> int32:\n    return match x:\n"
+                   "        -1..3 => 1\n        _ => 2\n",
+                   4, {"`uint8`"});
+}
+
+/// Raw pointers have `==` and `!=`, for one type of referent, and nothing
+/// else.
+auto test_reports_operator_on_raw_pointers() -> void {
+  expect_one_error("def f(p: *int32, q: *int32) -> bool: p < q\n", 2,
+                   {"raw pointers have no order"});
+  expect_one_error("def f(p: *int32, q: *int64) -> bool: p == q\n", 2,
+                   {"`*int64`"});
+  expect_one_error("def f(p: *int32, q: *int32) -> bool: (p, 1) == (q, 1)\n", 2,
+                   {"`eq`"});
+}
+
+/// The end of a range pattern is a number, and a negative one is checked
+/// against the type like any other literal.
+auto test_reports_bad_negative_pattern() -> void {
+  expect_one_error("def f(x: int8) -> int32:\n    return match x:\n"
+                   "        -129 => 1\n        _ => 2\n",
+                   4, {"`int8`"});
+  expect_one_error("def f(x: int32) -> int32:\n    return match x:\n"
+                   "        -1.5 => 1\n        _ => 2\n",
+                   4, {"`int32`"});
+  expect_one_error("def f(x: char) -> int32:\n    return match x:\n"
+                   "        -5 => 1\n        _ => 2\n",
+                   4, {"`char`"});
+  expect_one_error("def f(x: int32) -> int32:\n    return match x:\n"
+                   "        ..0 => 1\n        1.. => 2\n",
+                   3, {"-"});
 }
 
 /// spec/todo.md item 7: `box[int32] { cur: @none }` — a struct literal whose
@@ -7939,7 +8209,21 @@ auto main() -> int {
          test_rejects_private_function_from_another_module},
         {"test_type_parameter_crosses_a_task_only_when_send",
          test_type_parameter_crosses_a_task_only_when_send},
-        {"test_nested_def_is_reported_once", test_nested_def_is_reported_once},
+        {"test_reports_declaration_inside_a_function",
+         test_reports_declaration_inside_a_function},
+        {"test_reports_bad_use_inside_a_function",
+         test_reports_bad_use_inside_a_function},
+        {"test_accepts_use_inside_a_function",
+         test_accepts_use_inside_a_function},
+        {"test_reports_repeated_function_name",
+         test_reports_repeated_function_name},
+        {"test_reports_module_parameter_that_is_not_a_module",
+         test_reports_module_parameter_that_is_not_a_module},
+        {"test_reports_negated_unsigned", test_reports_negated_unsigned},
+        {"test_reports_operator_on_raw_pointers",
+         test_reports_operator_on_raw_pointers},
+        {"test_reports_bad_negative_pattern",
+         test_reports_bad_negative_pattern},
         {"test_generic_struct_literal_explicit_type_args_drive_field_types",
          test_generic_struct_literal_explicit_type_args_drive_field_types},
         {"test_generic_struct_literal_explicit_type_args_accepted",

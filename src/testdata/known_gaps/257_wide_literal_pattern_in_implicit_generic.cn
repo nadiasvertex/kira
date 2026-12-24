@@ -1,0 +1,14 @@
+# todo: 257
+# tier: both
+# currently-error: integer literal `3000000000` does not fit in `int32`
+# want: the pattern takes the type of the parameter, as `x == 3000000000` does; main returns 5.
+module known_gaps.wide_literal_pattern_in_implicit_generic
+
+def of(x):
+    return match x:
+        3000000000 => 5
+        _ => 9
+
+def main() -> int32:
+    let v: int64 = 3000000000
+    return of(v)

@@ -1147,10 +1147,11 @@ struct wildcard_pattern : pattern {
   wildcard_pattern() : pattern(node_kind::wildcard_pattern) {}
 };
 
-/// Literal in pattern position: `42`, `"hello"`, `true`
+/// Literal in pattern position: `42`, `-5`, `"hello"`, `true`
 struct literal_pattern : pattern {
   token_kind lit_kind; ///< Literal token category being matched.
   std::string value;   ///< Raw literal spelling to compare semantically later.
+  bool negated = false; ///< Written with a leading `-` (a number only).
 
   literal_pattern() : pattern(node_kind::literal_pattern) {}
 };
@@ -1205,8 +1206,10 @@ struct array_pattern : pattern {
 
 /// Range: `1..10`, `1..=10`, `1..`, `..10`
 struct range_pattern : pattern {
-  ptr<expr> start;        ///< Lower bound; null for open-start ranges.
-  ptr<expr> end;          ///< Upper bound; null for open-end ranges.
+  /// The bounds, null where the range is open. A written number is a
+  /// `literal_expr`, or a `-` over one.
+  ptr<expr> start;
+  ptr<expr> end;
   bool inclusive = false; ///< Whether the upper bound is included.
 
   range_pattern() : pattern(node_kind::range_pattern) {}

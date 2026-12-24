@@ -247,7 +247,11 @@ auto scalar_builder::literal(token_kind lit_kind, std::string_view text,
     if (is_float(kind)) {
       return llvm::ConstantFP::get(ty, static_cast<double>(*parsed));
     }
-    return llvm::ConstantInt::get(ty, *parsed);
+    // A negative value the compiler made (a pattern, a `static`) is spelled
+    // as its 64-bit pattern, so the bits above the type's width are dropped.
+    return llvm::ConstantInt::get(ty, llvm::APInt(ty->getIntegerBitWidth(),
+                                                  *parsed, /*isSigned=*/false,
+                                                  /*implicitTrunc=*/true));
   }
   case token_kind::float_lit: {
     const auto parsed = parse_float_literal(text);
@@ -291,7 +295,9 @@ auto scalar_builder::negated_literal(std::string_view text, source_span span,
   if (!magnitude.has_value()) {
     return unparsed(span, "integer literal", text);
   }
-  return llvm::ConstantInt::get(ty, ~(*magnitude) + 1);
+  // As a signed value: LLVM keeps the bits above the type's width of an
+  // unsigned one, and a store of the constant then writes past its slot.
+  return llvm::ConstantInt::get(ty, ~(*magnitude) + 1, /*IsSigned=*/true);
 }
 
 // ==========================================================================

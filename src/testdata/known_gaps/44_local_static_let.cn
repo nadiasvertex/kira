@@ -1,9 +1,0 @@
-# todo: 44
-# tier: both
-# currently-error: a `static let` inside a function or a `static if` is not supported yet
-# want: a `static let` inside a function body compiles; main returns 1.
-module known_gaps.local_static_let
-
-def main() -> int32:
-    static let k: int32 = 5
-    return 1

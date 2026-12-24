@@ -94,6 +94,13 @@ struct import_binding {
   source_span span;              ///< Location of the imported item/selector.
 };
 
+/// The names `decl` binds: the trailing path segment for a bare `use a.b.c`,
+/// one per selected or renamed item for `use a.b.{c, d as e}`, or a single
+/// wildcard marker for `use a.b.*`. None for the instantiation of a
+/// parameterized module, whose name the checker binds to the instance.
+[[nodiscard]] auto bindings_of_use(const ast::use_decl &decl)
+    -> std::vector<import_binding>;
+
 /// Every declaration directly owned by one module, aggregated across every
 /// file that contributes to it (a module may span several files).
 struct module_members {
@@ -127,6 +134,10 @@ struct program_index {
   /// no file in the session declares it.
   [[nodiscard]] auto find_module(std::string_view module_name) const
       -> const module_members *;
+
+  /// Makes a binding whose selected member turns out to be a module name that
+  /// module (`use a.b as c`, where `a.b` is one), as `use a.b` does.
+  auto settle_module_import(import_binding &binding) const -> void;
 };
 
 /// Builds a `program_index` by walking every input file's items, recording

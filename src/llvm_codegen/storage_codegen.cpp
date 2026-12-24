@@ -851,7 +851,13 @@ private:
 
   [[nodiscard]] auto emit_binary(const hir::storage_op &op)
       -> checked<llvm::Value *> {
-    const auto kind = kind_of(mc_, op.operands[0].type, op.span);
+    // A raw pointer operand is the address it holds, compared as a `usize`.
+    const auto operand_type =
+        mc_.env.types().strip_refinement(op.operands[0].type);
+    const auto kind = mc_.env.types().entry(operand_type).kind ==
+                              semantic::type_kind::ptr_kind
+                          ? checked<numeric_kind>{numeric_kind::u64}
+                          : kind_of(mc_, operand_type, op.span);
     if (!kind.has_value()) {
       return std::unexpected(kind.error());
     }

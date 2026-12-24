@@ -985,4 +985,12 @@ auto is_signed_integer_name(std::string_view name) -> bool {
          name == "int64" || name == "int128" || name == "isize";
 }
 
+auto signed_type_for(std::string_view name) -> std::string_view {
+  return name == "usize"                     ? "isize"
+         : name == "uint8" || name == "byte" ? "int16"
+         : name == "uint16"                  ? "int32"
+         : name == "uint32"                  ? "int64"
+                                             : "int128";
+}
+
 } // namespace cinder::semantic

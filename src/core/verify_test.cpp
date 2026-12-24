@@ -2503,6 +2503,8 @@ auto test_e2_primitives() -> void {
   ok(run(prim_bin(bop::eq_eq, w.boolean, flag(), blit(w))), "`==` of bools");
   ok(run(prim_bin(bop::eq_eq, w.boolean, use_of(w, loc(w, sym::raw)), use_of(w, loc(w, sym::raw)))),
      "`==` of raw pointers");
+  bad(run(prim_bin(bop::lt, w.boolean, use_of(w, loc(w, sym::raw)), use_of(w, loc(w, sym::raw)))),
+      "E2", "`<` of raw pointers");
   bad(run(prim_bin(bop::lt, w.boolean, n(), ilit(w.i64))), "E2", "`<` of two types");
   bad(run(prim_bin(bop::gt_eq, w.i32, n(), n())), "E2", "a comparison whose result is not `bool`");
   // Logical operators.
@@ -2516,6 +2518,7 @@ auto test_e2_primitives() -> void {
   // Negation.
   ok(run(prim_un(uop::neg, w.i32, n())), "negation of the result type");
   bad(run(prim_un(uop::neg, w.i64, n())), "E2", "negation changing the type");
+  bad(run(prim_un(uop::neg, w.usize, ilit(w.usize))), "E2", "negation of an unsigned integer");
   ok(run(prim_un(uop::bit_not, w.i32, n())), "bitwise not of the result type");
   bad(run(prim_un(uop::bit_not, w.i64, n())), "E2", "bitwise not changing the type");
   // The operator and its operands.
@@ -3445,6 +3448,21 @@ auto test_template_forms() -> void {
   bad(with_domain({}, ilit(T), T), "E1", "an integer literal of `T` with no domain");
   bad(with_domain({w.i32, w.boolean}, ilit(T), T), "E1",
       "an integer literal of `T` whose domain holds `bool`");
+  // A range test of `T` needs a domain of builtin scalars.
+  const auto ranged = [&](std::vector<tid> members) {
+    const auto x = w.fresh();
+    auto params = std::vector<param>{};
+    params.push_back(prm(x, T));
+    auto f = make_fn("g", std::move(params), w.unit,
+                     blk(w.unit, S(match1(w, pl(x, T), t_range(T, ilit(T), nullptr)))));
+    f->generic_params = {T};
+    if (!members.empty()) {
+      f->domains.push_back(generic_domain{.param = T, .members = std::move(members)});
+    }
+    return verify_one(w, std::move(f));
+  };
+  ok(ranged({w.i32, w.i64}), "a range test of `T` under `T: {int32, int64}`");
+  bad(ranged({}), {"E1", "E7"}, "a range test of `T` with no domain");
   // A value parameter read.
   auto n_decl = ast::type_param{};
   n_decl.name = "n";

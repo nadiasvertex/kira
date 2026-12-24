@@ -12,7 +12,8 @@ namespace cinder::semantic::detail {
 /// target builtin type's range (a no-op for non-integer or non-builtin
 /// targets, or when the literal's value could not be parsed). When
 /// `negated` is set, the literal is the operand of a unary `-` that will
-/// be applied to it, so a signed target's range extends one further (a
+/// be applied to it: an unsigned target has no such value, and a signed
+/// target's range extends one further (a
 /// signed type's magnitude of its minimum value is one more than its
 /// maximum, e.g. `int8` allows magnitude 128 here for `-128`).
 auto checker::check_integer_fit(const ast::literal_expr &lit, type_id target,
@@ -25,7 +26,11 @@ auto checker::check_integer_fit(const ast::literal_expr &lit, type_id target,
   if (!max_value.has_value()) {
     return;
   }
-  const auto is_negative_min = negated && is_signed_integer_name(entry.name);
+  if (negated && !is_signed_integer_name(entry.name)) {
+    report_negated_unsigned(lit.span, target, lit.value);
+    return;
+  }
+  const auto is_negative_min = negated;
   if (is_negative_min) {
     *max_value += 1;
   }
@@ -50,6 +55,33 @@ auto checker::check_integer_fit(const ast::literal_expr &lit, type_id target,
   diag.with_help("Use a wider integer type, or reduce the value.");
   emit_diag(diag);
   mark_error();
+}
+
+auto checker::is_unsigned_integer(type_id id) const -> bool {
+  const auto shape = session_.types_.strip_refinement(id);
+  return session_.types_.is_integer(shape) &&
+         !is_signed_integer_name(session_.types_.entry(shape).name);
+}
+
+auto checker::report_negated_unsigned(source_span span, type_id operand,
+                                      std::string_view literal) -> void {
+  const auto shown = session_.types_.display(operand);
+  const auto signed_name = signed_type_for(
+      session_.types_.entry(session_.types_.strip_refinement(operand)).name);
+  if (!literal.empty()) {
+    error_with_help(
+        span, std::format("`-{}` cannot be a `{}`", literal, shown),
+        std::format("a `{}` is never below zero", shown),
+        std::format("Use a signed type, like `{}`, for a number that may be "
+                    "negative.",
+                    signed_name));
+    return;
+  }
+  error_with_help(
+      span, std::format("unary `-` is not defined for `{}`", shown),
+      std::format("a `{}` is never below zero, so it has no negative", shown),
+      std::format("Convert it to a signed type first, like `-{}(...)`.",
+                  signed_name));
 }
 
 /// An integer literal nothing has yet said the type of.
@@ -374,6 +406,9 @@ auto checker::require_operand_trait(const ast::binary_expr &binary,
                   "Take a value from the generator first, e.g. `.next()`."));
     return k_error_type;
   }
+  if (entry.kind == type_kind::ptr_kind && trait_name == "eq") {
+    return k_unknown_type; // two addresses, compared as they are
+  }
   if ((trait_name == "eq" || trait_name == "ord") &&
       (entry.kind == type_kind::fn_kind || entry.kind == type_kind::ptr_kind ||
        entry.kind == type_kind::builtin_generic_kind)) {
@@ -387,8 +422,8 @@ auto checker::require_operand_trait(const ast::binary_expr &binary,
   return k_unknown_type;
 }
 
-/// Reports a comparison of two values of a built-in type that has no
-/// comparison, and that no program can give one.
+/// Reports a comparison of two values of a built-in type that does not have
+/// it, and that no program can give one.
 auto checker::report_incomparable(const ast::binary_expr &binary,
                                   std::string_view op_name, type_id operand)
     -> void {
@@ -399,7 +434,7 @@ auto checker::report_incomparable(const ast::binary_expr &binary,
       std::format("operator `{}` is not defined for `{}`", op_name,
                   session_.types_.display(operand)),
       entry.kind == type_kind::fn_kind    ? "functions cannot be compared"
-      : entry.kind == type_kind::ptr_kind ? "raw pointers cannot be compared"
+      : entry.kind == type_kind::ptr_kind ? "raw pointers have no order"
       : session_.types_.is_unit(operand)
           ? "`unit` has only one value"
           : std::format("a `{}` cannot be compared", entry.name),
@@ -407,8 +442,8 @@ auto checker::report_incomparable(const ast::binary_expr &binary,
           ? "Compare what the functions return, or compare a value that says "
             "which function was chosen."
       : entry.kind == type_kind::ptr_kind
-          ? "Compare the values they point at, or the positions they were "
-            "made from."
+          ? "`==` and `!=` say whether two pointers hold one address. For an "
+            "order, compare the positions they were made from."
       : is_slice ? "Compare the elements one at a time in a loop."
                  : "Compare the values it gives or holds instead.");
 }
@@ -1353,6 +1388,13 @@ auto checker::raw_pointer_element_address(const ast::unary_expr &unary,
 
 auto checker::check_neg_operand(const ast::unary_expr &unary, type_id target)
     -> type_id {
+  if (is_unsigned_integer(target)) {
+    report_negated_unsigned(unary.span, target);
+    return k_error_type;
+  }
+  if (session_.types_.is_numeric(target)) {
+    return target;
+  }
   const auto entry = session_.types_.entry(target);
   // The operator means the standard trait, not a module's own `neg`.
   const auto *trait = standard_trait("neg");
@@ -1416,8 +1458,7 @@ auto checker::defer_neg_dispatch(const ast::unary_expr &unary, type_id operand)
         const auto target =
             strip_refs(base_shape(substitute_type(operand, subst)));
         if (session_.types_.is_unknown(target) ||
-            mentions_template_param(target) ||
-            session_.types_.is_numeric(target)) {
+            mentions_template_param(target)) {
           return;
         }
         (void)check_neg_operand(clone, target);
@@ -1514,8 +1555,7 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
               defer_neg_dispatch(unary, target);
               return;
             }
-            if (session_.types_.is_numeric(target) ||
-                session_.types_.is_unknown(target)) {
+            if (session_.types_.is_unknown(target)) {
               return;
             }
             (void)check_neg_operand(unary, target);
@@ -1550,8 +1590,7 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
       const auto output = bound_assoc_type(*fact, stripped, "output");
       return output == k_unknown_type ? stripped : output;
     }
-    if (session_.types_.is_unknown(stripped) ||
-        session_.types_.is_numeric(stripped)) {
+    if (session_.types_.is_unknown(stripped)) {
       return stripped;
     }
     // An operand written in a template's parameters (`-w` on a `wrap[T]`)

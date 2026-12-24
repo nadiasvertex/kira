@@ -10,5 +10,14 @@
 175 gap state/call/static
 175 gap state/call_of_tuple_element/static
 
-# A range pattern before a guard.
-182 rejected pattern/range/match_guard
+# A slice or an iterator of a value whose type is settled later, given to a
+# generic function.
+256 rejected state/use_in_function/late_assign
+256 rejected state/use_in_function/late_push
+256 rejected state/use_renamed_in_function/late_assign
+256 rejected state/use_renamed_in_function/late_push
+256 rejected state/use_module_in_function/late_assign
+256 rejected state/use_module_in_function/late_push
+
+# A literal pattern too large for `int32`, on an unannotated parameter.
+257 rejected pattern/negative_wide/match_implicit

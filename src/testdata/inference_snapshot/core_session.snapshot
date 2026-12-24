@@ -8923,6 +8923,315 @@ function codegen_stress.instances_by_substitution.width_of$int8
         literal : int32 origin=k8 continues=no
           token=integer literal spelling=32
   parameters_scope=k9
+module codegen_stress.list_element_references file=yes
+function codegen_stress.list_element_references.double_at
+  declared_name=double_at decl=set instance_of=null
+  generic_params=[]
+  return_type=bool body_type=bool yield_type=<unknown>
+  receiver=none receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 xs: &mut list[int32] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : bool origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        match : unit origin=- continues=no
+          form=if_let subject_origin=k5 subject_derefs=0 tail_statement=no
+          subject
+            place root=temporary symbol=- name= module= type=option[&mut int32]
+              root_value
+                call : option[&mut int32] origin=k5 continues=no
+                  context_origin=-
+                  callee form=function name=list::get_mut$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::get_mut$list_int32_ instance_of=get_mut
+                    generic_args=[int32]
+                    signature=fn(&mut list[int32], usize) -> option[&mut int32] receiver=exclusive
+                  arg
+                    borrow : &mut list[int32] origin=k6 continues=no
+                      is_mut=yes inserted=yes two_phase=no
+                      place root=local symbol=%0 name=xs module= type=&mut list[int32]
+                        step deref name= index=0 type=list[int32] in_bounds=no
+                  arg
+                    use : usize origin=k7 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=usize
+          arm origin=k8
+            disjoint=yes
+            alternative
+              test variant subject_type=option[&mut int32] high_inclusive=no variant_index=0 field_indices=[] origin=k8
+                disjoint=yes leaves=none named_fields=[]
+                test any subject_type=&mut int32 high_inclusive=no variant_index=0 field_indices=[] origin=k9
+                  disjoint=yes leaves=none named_fields=[]
+              binding %2 c: &mut int32 mode=move writable=no origin=k9
+                step variant_payload name=some index=0 type=&mut int32 in_bounds=no
+            body
+              block : unit origin=k10 continues=no
+                assign origin=k11 continues=no
+                  compound=no
+                  target
+                    place root=local symbol=%2 name=c module= type=&mut int32
+                      step deref name= index=0 type=int32 in_bounds=no
+                  primitive : int32 origin=k12 continues=no
+                    binary=* unary=-
+                    operand
+                      use : int32 origin=k13 continues=no
+                        mode=copy
+                        place root=local symbol=%2 name=c module= type=&mut int32
+                          step deref name= index=0 type=int32 in_bounds=no
+                    operand
+                      literal : int32 origin=k14 continues=no
+                        token=integer literal spelling=2
+                return origin=k15 continues=no
+                  suspension=-
+                  literal : bool origin=k16 continues=no
+                    token=`true` spelling=true
+          arm origin=-
+            disjoint=yes
+            alternative
+              test any subject_type=option[&mut int32] high_inclusive=no variant_index=0 field_indices=[] origin=-
+                disjoint=yes leaves=none named_fields=[]
+            body
+              block : unit origin=k17 continues=no
+      return origin=k18 continues=no
+        suspension=-
+        literal : bool origin=k19 continues=no
+          token=`false` spelling=false
+  parameters_scope=k20
+function codegen_stress.list_element_references.main
+  declared_name=main decl=set instance_of=null
+  generic_params=[]
+  return_type=int32 body_type=int32 yield_type=<unknown>
+  receiver=none receiver_type=<unknown> coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  body
+    block : int32 origin=k1 continues=no
+      let origin=k2 continues=no
+        %0 xs: list[int32] is_mut=yes binding_origin=k2
+        call : list[int32] origin=k3 continues=no
+          context_origin=-
+          callee form=function name=list::from_array$5$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::from_array$5$list_int32_ instance_of=from_array
+            generic_args=[int32, 5]
+            signature=fn(array[int32, 5]) -> list[int32] receiver=none
+          arg
+            array_init : array[int32, 5] origin=- continues=no
+              field_names=[] field_indices=[] repeat=-
+              element
+                literal : int32 origin=k4 continues=no
+                  token=integer literal spelling=10
+              element
+                literal : int32 origin=k5 continues=no
+                  token=integer literal spelling=20
+              element
+                literal : int32 origin=k6 continues=no
+                  token=integer literal spelling=30
+              element
+                literal : int32 origin=k7 continues=no
+                  token=integer literal spelling=40
+              element
+                literal : int32 origin=k8 continues=no
+                  token=integer literal spelling=50
+      let origin=k9 continues=no
+        %1 doubled: bool is_mut=no binding_origin=k10
+        call : bool origin=k11 continues=no
+          context_origin=-
+          callee form=function name=double_at owner_module=codegen_stress.list_element_references impl_target= trait_name= decl=double_at instance_of=null
+            generic_args=[]
+            signature=fn(&mut list[int32], usize) -> bool receiver=none
+          arg
+            borrow : &mut list[int32] origin=k12 continues=no
+              is_mut=yes inserted=no two_phase=no
+              place root=local symbol=%0 name=xs module= type=list[int32]
+          arg
+            literal : usize origin=k13 continues=no
+              token=integer literal spelling=2
+      let origin=k14 continues=no
+        %2 oob: bool is_mut=no binding_origin=k15
+        call : bool origin=k16 continues=no
+          context_origin=-
+          callee form=function name=double_at owner_module=codegen_stress.list_element_references impl_target= trait_name= decl=double_at instance_of=null
+            generic_args=[]
+            signature=fn(&mut list[int32], usize) -> bool receiver=none
+          arg
+            borrow : &mut list[int32] origin=k17 continues=no
+              is_mut=yes inserted=no two_phase=no
+              place root=local symbol=%0 name=xs module= type=list[int32]
+          arg
+            literal : usize origin=k18 continues=no
+              token=integer literal spelling=99
+      let origin=k19 continues=no
+        %3 c: &int32 is_mut=no binding_origin=k20
+        call : &int32 origin=k21 continues=no
+          context_origin=-
+          callee form=function name=list::at_ref$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at_ref$list_int32_$usize instance_of=at_ref
+            generic_args=[int32]
+            signature=fn(&list[int32], usize) -> &int32 receiver=shared
+          arg
+            borrow : &list[int32] origin=k22 continues=no
+              is_mut=no inserted=yes two_phase=no
+              place root=local symbol=%0 name=xs module= type=list[int32]
+          arg
+            literal : usize origin=k23 continues=no
+              token=integer literal spelling=3
+      let origin=k24 continues=no
+        %4 read_back: int32 is_mut=no binding_origin=k25
+        use : int32 origin=k26 continues=no
+          mode=copy
+          place root=local symbol=%3 name=c module= type=&int32
+            step deref name= index=0 type=int32 in_bounds=no
+      let origin=k27 continues=no
+        %5 sum: int32 is_mut=no binding_origin=k28
+        primitive : int32 origin=k29 continues=no
+          binary=+ unary=-
+          operand
+            primitive : int32 origin=k30 continues=no
+              binary=+ unary=-
+              operand
+                primitive : int32 origin=k31 continues=no
+                  binary=+ unary=-
+                  operand
+                    primitive : int32 origin=k32 continues=no
+                      binary=+ unary=-
+                      operand
+                        call : int32 origin=k33 continues=no
+                          context_origin=-
+                          callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
+                            generic_args=[int32]
+                            signature=fn(&list[int32], usize) -> int32 receiver=shared
+                          arg
+                            borrow : &list[int32] origin=k34 continues=no
+                              is_mut=no inserted=yes two_phase=no
+                              place root=local symbol=%0 name=xs module= type=list[int32]
+                          arg
+                            literal : usize origin=k35 continues=no
+                              token=integer literal spelling=0
+                      operand
+                        call : int32 origin=k36 continues=no
+                          context_origin=-
+                          callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
+                            generic_args=[int32]
+                            signature=fn(&list[int32], usize) -> int32 receiver=shared
+                          arg
+                            borrow : &list[int32] origin=k37 continues=no
+                              is_mut=no inserted=yes two_phase=no
+                              place root=local symbol=%0 name=xs module= type=list[int32]
+                          arg
+                            literal : usize origin=k38 continues=no
+                              token=integer literal spelling=1
+                  operand
+                    call : int32 origin=k39 continues=no
+                      context_origin=-
+                      callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
+                        generic_args=[int32]
+                        signature=fn(&list[int32], usize) -> int32 receiver=shared
+                      arg
+                        borrow : &list[int32] origin=k40 continues=no
+                          is_mut=no inserted=yes two_phase=no
+                          place root=local symbol=%0 name=xs module= type=list[int32]
+                      arg
+                        literal : usize origin=k41 continues=no
+                          token=integer literal spelling=2
+              operand
+                call : int32 origin=k42 continues=no
+                  context_origin=-
+                  callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
+                    generic_args=[int32]
+                    signature=fn(&list[int32], usize) -> int32 receiver=shared
+                  arg
+                    borrow : &list[int32] origin=k43 continues=no
+                      is_mut=no inserted=yes two_phase=no
+                      place root=local symbol=%0 name=xs module= type=list[int32]
+                  arg
+                    literal : usize origin=k44 continues=no
+                      token=integer literal spelling=3
+          operand
+            call : int32 origin=k45 continues=no
+              context_origin=-
+              callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
+                generic_args=[int32]
+                signature=fn(&list[int32], usize) -> int32 receiver=shared
+              arg
+                borrow : &list[int32] origin=k46 continues=no
+                  is_mut=no inserted=yes two_phase=no
+                  place root=local symbol=%0 name=xs module= type=list[int32]
+              arg
+                literal : usize origin=k47 continues=no
+                  token=integer literal spelling=4
+      let origin=k48 continues=no
+        %6 doubled_flag: int32 is_mut=no binding_origin=k49
+        if : int32 origin=k50 continues=no
+          tail_statement=no
+          condition
+            use : bool origin=k51 continues=no
+              mode=copy
+              place root=local symbol=%1 name=doubled module= type=bool
+          then
+            block : int32 origin=k52 continues=no
+              result
+                literal : int32 origin=k53 continues=no
+                  token=integer literal spelling=1
+          else
+            block : int32 origin=k54 continues=no
+              result
+                literal : int32 origin=k55 continues=no
+                  token=integer literal spelling=0
+      let origin=k56 continues=no
+        %7 oob_flag: int32 is_mut=no binding_origin=k57
+        if : int32 origin=k58 continues=no
+          tail_statement=no
+          condition
+            use : bool origin=k59 continues=no
+              mode=copy
+              place root=local symbol=%2 name=oob module= type=bool
+          then
+            block : int32 origin=k60 continues=no
+              result
+                literal : int32 origin=k61 continues=no
+                  token=integer literal spelling=1
+          else
+            block : int32 origin=k62 continues=no
+              result
+                literal : int32 origin=k63 continues=no
+                  token=integer literal spelling=0
+      return origin=k64 continues=no
+        suspension=-
+        primitive : int32 origin=k65 continues=no
+          binary=- unary=-
+          operand
+            primitive : int32 origin=k66 continues=no
+              binary=+ unary=-
+              operand
+                primitive : int32 origin=k67 continues=no
+                  binary=+ unary=-
+                  operand
+                    use : int32 origin=k68 continues=no
+                      mode=copy
+                      place root=local symbol=%5 name=sum module= type=int32
+                  operand
+                    use : int32 origin=k69 continues=no
+                      mode=copy
+                      place root=local symbol=%4 name=read_back module= type=int32
+              operand
+                primitive : int32 origin=k70 continues=no
+                  binary=* unary=-
+                  operand
+                    use : int32 origin=k71 continues=no
+                      mode=copy
+                      place root=local symbol=%6 name=doubled_flag module= type=int32
+                  operand
+                    literal : int32 origin=k72 continues=no
+                      token=integer literal spelling=1000
+          operand
+            primitive : int32 origin=k73 continues=no
+              binary=* unary=-
+              operand
+                use : int32 origin=k74 continues=no
+                  mode=copy
+                  place root=local symbol=%7 name=oob_flag module= type=int32
+              operand
+                literal : int32 origin=k75 continues=no
+                  token=integer literal spelling=1000
+  parameters_scope=k76
 module codegen_stress.method_on_literal_waits file=yes
 function codegen_stress.method_on_literal_waits.int64::twice
   declared_name=twice decl=set instance_of=null
@@ -16899,342 +17208,6 @@ function main.total
           mode=copy
           place root=local symbol=%0 name=sum module= type=int32
   parameters_scope=k45
-module main file=yes
-function main.apply$int32$int32
-  declared_name=apply$int32$int32 decl=set instance_of=main.apply
-  generic_params=[]
-  return_type=option[int32] body_type=option[int32] yield_type=<unknown>
-  receiver=none receiver_type=<unknown> coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: int32 origin=k1
-  param %1 f: fn(int32) -> option[int32] origin=k2
-  body
-    block : option[int32] origin=k3 continues=no
-      return origin=k4 continues=no
-        suspension=-
-        call : option[int32] origin=k5 continues=no
-          context_origin=-
-          callee form=value name= owner_module= impl_target= trait_name= decl=null instance_of=null
-            generic_args=[]
-            signature=fn(int32) -> option[int32] receiver=none
-            value
-              borrow : &fn(int32) -> option[int32] origin=- continues=no
-                is_mut=no inserted=yes two_phase=no
-                place root=local symbol=%1 name=f module= type=fn(int32) -> option[int32]
-          arg
-            use : int32 origin=k6 continues=no
-              mode=copy
-              place root=local symbol=%0 name=x module= type=int32
-  parameters_scope=k7
-function main.double_at
-  declared_name=double_at decl=set instance_of=null
-  generic_params=[]
-  return_type=bool body_type=bool yield_type=<unknown>
-  receiver=none receiver_type=<unknown> coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 xs: &mut list[int32] origin=k1
-  param %1 i: usize origin=k2
-  body
-    block : bool origin=k3 continues=no
-      expr_stmt origin=k4 continues=no
-        match : unit origin=- continues=no
-          form=if_let subject_origin=k5 subject_derefs=0 tail_statement=no
-          subject
-            place root=temporary symbol=- name= module= type=option[&mut int32]
-              root_value
-                call : option[&mut int32] origin=k5 continues=no
-                  context_origin=-
-                  callee form=function name=list::get_mut$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::get_mut$list_int32_ instance_of=get_mut
-                    generic_args=[int32]
-                    signature=fn(&mut list[int32], usize) -> option[&mut int32] receiver=exclusive
-                  arg
-                    borrow : &mut list[int32] origin=k6 continues=no
-                      is_mut=yes inserted=yes two_phase=no
-                      place root=local symbol=%0 name=xs module= type=&mut list[int32]
-                        step deref name= index=0 type=list[int32] in_bounds=no
-                  arg
-                    use : usize origin=k7 continues=no
-                      mode=copy
-                      place root=local symbol=%1 name=i module= type=usize
-          arm origin=k8
-            disjoint=yes
-            alternative
-              test variant subject_type=option[&mut int32] high_inclusive=no variant_index=0 field_indices=[] origin=k8
-                disjoint=yes leaves=none named_fields=[]
-                test any subject_type=&mut int32 high_inclusive=no variant_index=0 field_indices=[] origin=k9
-                  disjoint=yes leaves=none named_fields=[]
-              binding %2 c: &mut int32 mode=move writable=no origin=k9
-                step variant_payload name=some index=0 type=&mut int32 in_bounds=no
-            body
-              block : unit origin=k10 continues=no
-                assign origin=k11 continues=no
-                  compound=no
-                  target
-                    place root=local symbol=%2 name=c module= type=&mut int32
-                      step deref name= index=0 type=int32 in_bounds=no
-                  primitive : int32 origin=k12 continues=no
-                    binary=* unary=-
-                    operand
-                      use : int32 origin=k13 continues=no
-                        mode=copy
-                        place root=local symbol=%2 name=c module= type=&mut int32
-                          step deref name= index=0 type=int32 in_bounds=no
-                    operand
-                      literal : int32 origin=k14 continues=no
-                        token=integer literal spelling=2
-                return origin=k15 continues=no
-                  suspension=-
-                  literal : bool origin=k16 continues=no
-                    token=`true` spelling=true
-          arm origin=-
-            disjoint=yes
-            alternative
-              test any subject_type=option[&mut int32] high_inclusive=no variant_index=0 field_indices=[] origin=-
-                disjoint=yes leaves=none named_fields=[]
-            body
-              block : unit origin=k17 continues=no
-      return origin=k18 continues=no
-        suspension=-
-        literal : bool origin=k19 continues=no
-          token=`false` spelling=false
-  parameters_scope=k20
-function main.main#2
-  declared_name=main decl=set instance_of=null
-  generic_params=[]
-  return_type=int32 body_type=int32 yield_type=<unknown>
-  receiver=none receiver_type=<unknown> coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  body
-    block : int32 origin=k1 continues=no
-      let origin=k2 continues=no
-        %0 xs: list[int32] is_mut=yes binding_origin=k2
-        call : list[int32] origin=k3 continues=no
-          context_origin=-
-          callee form=function name=list::from_array$5$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::from_array$5$list_int32_ instance_of=from_array
-            generic_args=[int32, 5]
-            signature=fn(array[int32, 5]) -> list[int32] receiver=none
-          arg
-            array_init : array[int32, 5] origin=- continues=no
-              field_names=[] field_indices=[] repeat=-
-              element
-                literal : int32 origin=k4 continues=no
-                  token=integer literal spelling=10
-              element
-                literal : int32 origin=k5 continues=no
-                  token=integer literal spelling=20
-              element
-                literal : int32 origin=k6 continues=no
-                  token=integer literal spelling=30
-              element
-                literal : int32 origin=k7 continues=no
-                  token=integer literal spelling=40
-              element
-                literal : int32 origin=k8 continues=no
-                  token=integer literal spelling=50
-      let origin=k9 continues=no
-        %1 doubled: bool is_mut=no binding_origin=k10
-        call : bool origin=k11 continues=no
-          context_origin=-
-          callee form=function name=double_at owner_module=main impl_target= trait_name= decl=double_at instance_of=null
-            generic_args=[]
-            signature=fn(&mut list[int32], usize) -> bool receiver=none
-          arg
-            borrow : &mut list[int32] origin=k12 continues=no
-              is_mut=yes inserted=no two_phase=no
-              place root=local symbol=%0 name=xs module= type=list[int32]
-          arg
-            literal : usize origin=k13 continues=no
-              token=integer literal spelling=2
-      let origin=k14 continues=no
-        %2 oob: bool is_mut=no binding_origin=k15
-        call : bool origin=k16 continues=no
-          context_origin=-
-          callee form=function name=double_at owner_module=main impl_target= trait_name= decl=double_at instance_of=null
-            generic_args=[]
-            signature=fn(&mut list[int32], usize) -> bool receiver=none
-          arg
-            borrow : &mut list[int32] origin=k17 continues=no
-              is_mut=yes inserted=no two_phase=no
-              place root=local symbol=%0 name=xs module= type=list[int32]
-          arg
-            literal : usize origin=k18 continues=no
-              token=integer literal spelling=99
-      let origin=k19 continues=no
-        %3 c: &int32 is_mut=no binding_origin=k20
-        call : &int32 origin=k21 continues=no
-          context_origin=-
-          callee form=function name=list::at_ref$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::at_ref$list_int32_$usize instance_of=at_ref
-            generic_args=[int32]
-            signature=fn(&list[int32], usize) -> &int32 receiver=shared
-          arg
-            borrow : &list[int32] origin=k22 continues=no
-              is_mut=no inserted=yes two_phase=no
-              place root=local symbol=%0 name=xs module= type=list[int32]
-          arg
-            literal : usize origin=k23 continues=no
-              token=integer literal spelling=3
-      let origin=k24 continues=no
-        %4 read_back: int32 is_mut=no binding_origin=k25
-        use : int32 origin=k26 continues=no
-          mode=copy
-          place root=local symbol=%3 name=c module= type=&int32
-            step deref name= index=0 type=int32 in_bounds=no
-      let origin=k27 continues=no
-        %5 sum: int32 is_mut=no binding_origin=k28
-        primitive : int32 origin=k29 continues=no
-          binary=+ unary=-
-          operand
-            primitive : int32 origin=k30 continues=no
-              binary=+ unary=-
-              operand
-                primitive : int32 origin=k31 continues=no
-                  binary=+ unary=-
-                  operand
-                    primitive : int32 origin=k32 continues=no
-                      binary=+ unary=-
-                      operand
-                        call : int32 origin=k33 continues=no
-                          context_origin=-
-                          callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
-                            generic_args=[int32]
-                            signature=fn(&list[int32], usize) -> int32 receiver=shared
-                          arg
-                            borrow : &list[int32] origin=k34 continues=no
-                              is_mut=no inserted=yes two_phase=no
-                              place root=local symbol=%0 name=xs module= type=list[int32]
-                          arg
-                            literal : usize origin=k35 continues=no
-                              token=integer literal spelling=0
-                      operand
-                        call : int32 origin=k36 continues=no
-                          context_origin=-
-                          callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
-                            generic_args=[int32]
-                            signature=fn(&list[int32], usize) -> int32 receiver=shared
-                          arg
-                            borrow : &list[int32] origin=k37 continues=no
-                              is_mut=no inserted=yes two_phase=no
-                              place root=local symbol=%0 name=xs module= type=list[int32]
-                          arg
-                            literal : usize origin=k38 continues=no
-                              token=integer literal spelling=1
-                  operand
-                    call : int32 origin=k39 continues=no
-                      context_origin=-
-                      callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
-                        generic_args=[int32]
-                        signature=fn(&list[int32], usize) -> int32 receiver=shared
-                      arg
-                        borrow : &list[int32] origin=k40 continues=no
-                          is_mut=no inserted=yes two_phase=no
-                          place root=local symbol=%0 name=xs module= type=list[int32]
-                      arg
-                        literal : usize origin=k41 continues=no
-                          token=integer literal spelling=2
-              operand
-                call : int32 origin=k42 continues=no
-                  context_origin=-
-                  callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
-                    generic_args=[int32]
-                    signature=fn(&list[int32], usize) -> int32 receiver=shared
-                  arg
-                    borrow : &list[int32] origin=k43 continues=no
-                      is_mut=no inserted=yes two_phase=no
-                      place root=local symbol=%0 name=xs module= type=list[int32]
-                  arg
-                    literal : usize origin=k44 continues=no
-                      token=integer literal spelling=3
-          operand
-            call : int32 origin=k45 continues=no
-              context_origin=-
-              callee form=function name=list::index_at$list_int32_$usize owner_module=std.list impl_target= trait_name= decl=list::index_at$list_int32_$usize instance_of=index_at
-                generic_args=[int32]
-                signature=fn(&list[int32], usize) -> int32 receiver=shared
-              arg
-                borrow : &list[int32] origin=k46 continues=no
-                  is_mut=no inserted=yes two_phase=no
-                  place root=local symbol=%0 name=xs module= type=list[int32]
-              arg
-                literal : usize origin=k47 continues=no
-                  token=integer literal spelling=4
-      let origin=k48 continues=no
-        %6 doubled_flag: int32 is_mut=no binding_origin=k49
-        if : int32 origin=k50 continues=no
-          tail_statement=no
-          condition
-            use : bool origin=k51 continues=no
-              mode=copy
-              place root=local symbol=%1 name=doubled module= type=bool
-          then
-            block : int32 origin=k52 continues=no
-              result
-                literal : int32 origin=k53 continues=no
-                  token=integer literal spelling=1
-          else
-            block : int32 origin=k54 continues=no
-              result
-                literal : int32 origin=k55 continues=no
-                  token=integer literal spelling=0
-      let origin=k56 continues=no
-        %7 oob_flag: int32 is_mut=no binding_origin=k57
-        if : int32 origin=k58 continues=no
-          tail_statement=no
-          condition
-            use : bool origin=k59 continues=no
-              mode=copy
-              place root=local symbol=%2 name=oob module= type=bool
-          then
-            block : int32 origin=k60 continues=no
-              result
-                literal : int32 origin=k61 continues=no
-                  token=integer literal spelling=1
-          else
-            block : int32 origin=k62 continues=no
-              result
-                literal : int32 origin=k63 continues=no
-                  token=integer literal spelling=0
-      return origin=k64 continues=no
-        suspension=-
-        primitive : int32 origin=k65 continues=no
-          binary=- unary=-
-          operand
-            primitive : int32 origin=k66 continues=no
-              binary=+ unary=-
-              operand
-                primitive : int32 origin=k67 continues=no
-                  binary=+ unary=-
-                  operand
-                    use : int32 origin=k68 continues=no
-                      mode=copy
-                      place root=local symbol=%5 name=sum module= type=int32
-                  operand
-                    use : int32 origin=k69 continues=no
-                      mode=copy
-                      place root=local symbol=%4 name=read_back module= type=int32
-              operand
-                primitive : int32 origin=k70 continues=no
-                  binary=* unary=-
-                  operand
-                    use : int32 origin=k71 continues=no
-                      mode=copy
-                      place root=local symbol=%6 name=doubled_flag module= type=int32
-                  operand
-                    literal : int32 origin=k72 continues=no
-                      token=integer literal spelling=1000
-          operand
-            primitive : int32 origin=k73 continues=no
-              binary=* unary=-
-              operand
-                use : int32 origin=k74 continues=no
-                  mode=copy
-                  place root=local symbol=%7 name=oob_flag module= type=int32
-              operand
-                literal : int32 origin=k75 continues=no
-                  token=integer literal spelling=1000
-  parameters_scope=k76
 module prelude file=yes
 module semantic_stress.collections_and_lambdas file=yes
 function semantic_stress.collections_and_lambdas.run
@@ -124347,6 +124320,7 @@ module codegen_stress.impl_on_generic_target file=yes
 module codegen_stress.index_borrow_and_write_wait file=yes
 module codegen_stress.index_settles_its_receiver file=yes
 module codegen_stress.instances_by_substitution file=yes
+module codegen_stress.list_element_references file=yes
 module codegen_stress.method_on_literal_waits file=yes
 module codegen_stress.or_else file=yes
 function codegen_stress.or_else.at_compile_time
@@ -124454,7 +124428,6 @@ module codegen_stress.static_for_list_bindings file=yes
 module codegen_stress.ufcs file=yes
 module codegen_stress.unannotated_accumulator_in_generic file=yes
 module codegen_stress.user_iterator_for_loop file=yes
-module main file=yes
 module main file=yes
 module prelude file=yes
 module semantic_stress.collections_and_lambdas file=yes

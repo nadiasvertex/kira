@@ -1,4 +1,4 @@
-module main
+module codegen_stress.list_element_references
 
 # expect: 1220
 

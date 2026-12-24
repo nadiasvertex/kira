@@ -572,8 +572,8 @@ auto test_compile_sources_lowers_module_to_hir() -> void {
          "expected the summary to report the lowering outcome");
 }
 
-/// Verify that a feature the compiler does not build yet (here, a `def`
-/// inside a function, todo 43) is an error of an ordinary compile, with no
+/// Verify that a feature the compiler does not build yet (here, the operator
+/// `|` between two values) is an error of an ordinary compile, with no
 /// metadata and nothing lowered, and not only of a run.
 auto test_compile_sources_reports_unbuilt_feature() -> void {
   auto temp = make_temp_dir();
@@ -592,9 +592,9 @@ auto test_compile_sources_reports_unbuilt_feature() -> void {
 
   auto report = cinder::driver::compile_sources(cfg, false);
   expect(report.has_value(), "expected compile driver to return a report");
-  expect(report->error_count == 1, "expected the nested `def` to be an error");
+  expect(report->error_count == 1, "expected the `|` to be an error");
   expect(report->diagnostics.contains(
-             "a declaration inside a function is not supported yet"),
+             "the operator `|` between two values is not supported yet"),
          "expected the unbuilt feature named");
   expect(report->modules.empty(), "expected no metadata artifacts on failure");
 }

@@ -697,6 +697,8 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
     return static_decl_into(ast::cast<const ast::static_decl>(node), out);
   case ast::node_kind::asm_stmt:
     return fail_unbuilt(unbuilt::asm_block, node.span);
+  case ast::node_kind::use_decl:
+    return {}; // it only names things, which the checker looked up
   default:
     return fail(kind_name(node.kind), "a statement with no core form",
                 node.span);
@@ -879,6 +881,13 @@ auto body_builder::destructured_body(
   return outer;
 }
 
+auto spell_integer_bits(std::string_view type_name, unsigned __int128 bits)
+    -> std::string {
+  return type_name == "int128" || type_name == "uint128"
+             ? util::format_wide_decimal(bits)
+             : std::to_string(static_cast<std::uint64_t>(bits));
+}
+
 auto body_builder::reified(const semantic::reified_value &value,
                            source_span span) -> result<ptr<expr>> {
   using shape = semantic::reified_value::shape;
@@ -907,11 +916,6 @@ auto body_builder::reified(const semantic::reified_value &value,
     auto lit = make_node<literal>(span, type);
     switch (value.leaf.kind) {
     case comptime::value_kind::integer: {
-      // An integer literal is spelled without a sign; a negative value is
-      // written as its two's-complement bits, which the backends truncate
-      // to the type's width as for any literal. The pattern is 128 bits
-      // wide for a 128-bit type and 64 bits otherwise, since the 64-bit
-      // paths reject a spelling past `uint64`'s maximum.
       const auto base = src_.types.strip_refinement(type);
       const auto &name = src_.types.entry(base).name;
       // An integer of a float type is a literal leaf the program solved as
@@ -933,11 +937,8 @@ auto body_builder::reified(const semantic::reified_value &value,
         break;
       }
       lit->token = token_kind::int_lit;
-      lit->spelling =
-          name == "int128" || name == "uint128"
-              ? util::format_wide_decimal(
-                    static_cast<unsigned __int128>(value.leaf.integer))
-              : std::to_string(static_cast<std::uint64_t>(value.leaf.integer));
+      lit->spelling = spell_integer_bits(
+          name, static_cast<unsigned __int128>(value.leaf.integer));
       break;
     }
     case comptime::value_kind::floating:

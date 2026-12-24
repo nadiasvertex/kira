@@ -80,8 +80,8 @@ A pattern must have a shape that values of its type can have. One that could nev
 | `(a, b)` | a tuple, or a fixed-length array, with as many elements |
 | `{x, y}` | a struct that has the fields |
 | `[a, b]` | a fixed-length array with as many elements, a list or a slice |
-| a literal | the literal's type; an integer literal also matches a floating-point value |
-| `a..b`, `a..=b` | a number or a `char` |
+| a literal, or a number with a `-` | the literal's type; an integer literal also matches a floating-point value |
+| `a..b`, `a..=b`, `a..`, `..b` | a number or a `char` |
 | `&p` | a reference (see [Reference patterns](#reference-patterns)) |
 
 ```cinder
@@ -89,6 +89,16 @@ match 3:
     @some(x) => x
     _ => 0
 # error: the pattern `@some` matches a variant of a sum type, but this value is a `int32`
+```
+
+A bound of a range is a number, which may have a `-`, or a character. A `-` in a pattern belongs to the number after it, so `-5` matches the value minus five. An unsigned value has no negative, and a pattern that writes one for it is an error.
+
+```cinder
+match change:
+    ..-100 => "a large drop"
+    -100..0 => "a drop"
+    0 => "no change"
+    _ => "a rise"
 ```
 
 Except for `&p`, a pattern looks through references to the value they point at. In a generic function, a value whose type is a type parameter could be anything, so only a name or `_` matches it, and a literal where the parameter's bounds allow one. A `string` is matched against text through `.as_str()`.

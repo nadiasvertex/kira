@@ -129,7 +129,8 @@
 ///       Arithmetic and bitwise operators take two operands of the result
 ///       type; a shift takes an integer of the result type and an integer; a
 ///       comparison takes two operands of one type and gives `bool`; `and`,
-///       `or` and `not` take and give `bool`; negation takes the result type.
+///       `or` and `not` take and give `bool`; negation takes the result type,
+///       which is not unsigned. Raw pointers have only `==` and `!=`.
 ///   E3  A `cast` converts between builtin scalars, between raw pointers
 ///       and `usize`, or from one raw pointer type to another.
 ///   E4  A tuple, array, struct or variant is built from one element per
@@ -149,7 +150,9 @@
 ///       (E1 to E3, A1, E8, E10), and narrows only parameters the function
 ///       lists.
 ///   E7  Each `match` test has the type of the part it tests, starting from
-///       the subject's type. A `range` test has at least one bound. An arm has at least one alternative. Every
+///       the subject's type. A `range` test has at least one bound, and
+///       its type is a builtin scalar or a parameter whose domain has only
+///       those. An arm has at least one alternative. Every
 ///       alternative of an arm binds the same symbols, with the same type,
 ///       mode and `writable`.
 ///   E8  A binding's path is valid from the subject's place (P2, P3) and its

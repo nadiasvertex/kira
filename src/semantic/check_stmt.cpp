@@ -992,7 +992,7 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
       }
       check_item(node, /*at_module_scope=*/false);
       if (decl.decl_kind == ast::static_decl_kind::binding) {
-        report_unbuilt(core::unbuilt::local_static, decl.span);
+        report_nested_declaration(decl);
         const auto found = cache_.static_types_.find(&decl);
         bind_value(decl.name,
                    found != cache_.static_types_.end() ? found->second
@@ -1069,6 +1069,11 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
     if (const auto *expr = ast::as<const ast::expr>(&node)) {
       return infer_expr(*expr, expected_tail);
     }
+    if (const auto *use = ast::as<const ast::use_decl>(&node);
+        use != nullptr && function_.in_function_) {
+      check_local_use(*use);
+      return unit;
+    }
     report_nested_declaration(node);
     return unit;
   }
@@ -1091,44 +1096,102 @@ auto checker::require_leaving(const std::vector<ast::ptr<ast::node>> &body,
       "the block with `return`, `break`, `continue` or `panic(...)`.");
 }
 
-auto checker::report_nested_declaration(const ast::node &node) -> void {
-  auto names = std::vector<std::string>{};
-  auto name_span = node.span;
-  switch (node.kind) {
-  case ast::node_kind::func_decl:
-    names.push_back(ast::cast<const ast::func_decl>(node).name);
-    break;
-  case ast::node_kind::type_decl:
-    names.push_back(ast::cast<const ast::type_decl>(node).name);
-    break;
-  case ast::node_kind::trait_decl:
-    names.push_back(ast::cast<const ast::trait_decl>(node).name);
-    break;
-  case ast::node_kind::concept_decl:
-    names.push_back(ast::cast<const ast::concept_decl>(node).name);
-    break;
-  case ast::node_kind::use_decl: {
-    const auto &use = ast::cast<const ast::use_decl>(node);
-    if (use.alias.has_value()) {
-      names.push_back(*use.alias);
-    } else if (!use.selector.has_value() && !use.path.empty()) {
-      names.push_back(use.path.back());
-    }
-    if (use.selector.has_value()) {
-      for (const auto &item : use.selector->items) {
-        names.push_back(item.alias.value_or(item.name));
-      }
-    }
-    break;
-  }
-  default:
-    break;
-  }
-  report_unbuilt(core::unbuilt::nested_declaration, name_span);
-  for (const auto &name : names) {
+auto checker::bind_as_reported(const ast::node &node) -> void {
+  const auto bind = [&](const std::string &name) -> void {
     bind_value(name, k_error_type, binding_origin::let_binding, node.span);
     function_.reported_undefined_.insert(std::format("type:{}", name));
+  };
+  switch (node.kind) {
+  case ast::node_kind::func_decl:
+    bind(ast::cast<const ast::func_decl>(node).name);
+    return;
+  case ast::node_kind::type_decl:
+    bind(ast::cast<const ast::type_decl>(node).name);
+    return;
+  case ast::node_kind::trait_decl:
+    bind(ast::cast<const ast::trait_decl>(node).name);
+    return;
+  case ast::node_kind::concept_decl:
+    bind(ast::cast<const ast::concept_decl>(node).name);
+    return;
+  case ast::node_kind::signature_decl:
+    bind(ast::cast<const ast::signature_decl>(node).name);
+    return;
+  case ast::node_kind::use_decl: {
+    const auto &use = ast::cast<const ast::use_decl>(node);
+    if (!use.selector.has_value()) {
+      if (use.alias.has_value() || !use.path.empty()) {
+        bind(use.alias.has_value() ? *use.alias : use.path.back());
+      }
+      return;
+    }
+    for (const auto &item : use.selector->items) {
+      bind(item.alias.value_or(item.name));
+    }
+    return;
   }
+  default:
+    return;
+  }
+}
+
+auto checker::report_nested_declaration(const ast::node &node) -> void {
+  if (!function_.in_function_) {
+    report_unbuilt(core::unbuilt::static_if_declaration, node.span);
+    bind_as_reported(node);
+    return;
+  }
+  const auto report = [&](std::string_view what, std::string_view help) {
+    error_with_help(
+        node.span,
+        std::format("{} cannot be declared inside {} function", what,
+                    node.kind == ast::node_kind::func_decl ? "another" : "a"),
+        "declared inside a function", std::string(help));
+  };
+  switch (node.kind) {
+  case ast::node_kind::func_decl: {
+    const auto &decl = ast::cast<const ast::func_decl>(node);
+    report("a function",
+           std::format("Move `{0}` to the top level of the file. For a helper "
+                       "that only this function uses, bind a lambda: `let {0} "
+                       "= (x: int32) -> int32 => x + 1`.",
+                       decl.name));
+    break;
+  }
+  case ast::node_kind::type_decl:
+    report("a type", "Move the `type` to the top level of the file.");
+    break;
+  case ast::node_kind::trait_decl:
+    report("a trait", "Move the `trait` to the top level of the file.");
+    break;
+  case ast::node_kind::concept_decl:
+    report("a concept", "Move the `concept` to the top level of the file.");
+    break;
+  case ast::node_kind::signature_decl:
+    report("a signature", "Move the `signature` to the top level of the file.");
+    break;
+  case ast::node_kind::impl_decl:
+    report("an `impl` block",
+           "Move the `impl` to the top level of the file. It then holds for "
+           "the type everywhere in the program.");
+    break;
+  case ast::node_kind::extend_decl:
+    report("an `extend` block",
+           "Move the `extend` to the top level of the file.");
+    break;
+  case ast::node_kind::static_decl:
+    report("a `static let`",
+           "Move the `static let` to the top level of the file. For a value "
+           "that only this function uses, write `let`.");
+    break;
+  case ast::node_kind::sub_module_decl:
+    report("a module", "Move the `module` to the top level of the file.");
+    break;
+  default:
+    report("this", "Move the declaration to the top level of the file.");
+    break;
+  }
+  bind_as_reported(node);
 }
 
 } // namespace cinder::semantic::detail

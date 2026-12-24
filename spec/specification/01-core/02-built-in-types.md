@@ -35,6 +35,17 @@ let b: int64 = 42   # int64 from context
 let c: uint8 = 300  # compile error: 300 does not fit in uint8
 ```
 
+## Negation
+
+Unary `-` is for signed integers and floating-point numbers. An unsigned integer has no negative, so `-` on one is a compile error, for a variable and for a literal. Convert to a signed type first when a negative value is meant.
+
+```cinder
+let n: usize = 4
+let a = -n                # error: `usize` is unsigned
+let b = -(n as isize)     # -4
+let c: uint8 = -1         # error
+```
+
 ## Integer overflow
 
 Arithmetic on `+`, `-`, `*` is checked: a result that does not fit its type panics rather than wrapping silently or invoking undefined behavior. This is the same class of fault as an out-of-bounds index. `int32.min / -1`, negating `int32.min`, division by zero, and shifting by more than the type's bit width panic under the same principle.

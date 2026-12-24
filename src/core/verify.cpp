@@ -2142,6 +2142,10 @@ private:
     }
     const auto a = p.operands[0]->type;
     const auto b = arity == 2 ? p.operands[1]->type : a;
+    if (is_raw_pointer(a) && p.binary != ast::binary_op::eq_eq &&
+        p.binary != ast::binary_op::bang_eq) {
+      report("E2", p.span, "raw pointers have only `==` and `!=`");
+    }
     const auto both = [&](type_id t) {
       expect_type("E2", p.span, a, t, "the first operand");
       expect_type("E2", p.span, b, t, "the second operand");
@@ -2149,6 +2153,14 @@ private:
     if (p.unary) {
       switch (*p.unary) {
       case ast::unary_op::neg:
+        if (!all_members(a, [&](type_id m) {
+              return !is_integer(m) ||
+                     semantic::is_signed_integer_name(entry(m).name);
+            })) {
+          report("E2", p.span, std::format("`-` negates an unsigned `{}`", show(a)));
+        }
+        expect_type("E2", p.span, a, p.type, "the operand");
+        return;
       case ast::unary_op::bit_not:
         expect_type("E2", p.span, a, p.type, "the operand");
         return;
@@ -2537,7 +2549,8 @@ private:
           expect_type("E7", t.span, bound->type, part, "a pattern bound");
         }
       }
-      if (t.kind == pattern_test::form::range && !is_scalar(part)) {
+      if (t.kind == pattern_test::form::range &&
+          !all_members(part, [&](type_id m) { return is_scalar(m); })) {
         bad(std::format("a range test of `{}`, which is not a builtin scalar", show(part)));
       }
       return;

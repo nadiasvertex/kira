@@ -1,0 +1,118 @@
+# expect: 2350
+# max-live-blocks: 0
+module codegen_stress.use_in_function
+
+# A `use` inside a function brings its names in from there to the end of the
+# block it is in. The two submodules declare the same names, so a name looked
+# up in the wrong place gives another result.
+
+use codegen_stress.use_in_function.near.*
+
+module near:
+    pub type spot = { pub x: int32, pub y: int32 }
+    pub def make(x: int32) -> spot:
+        return spot { x: x, y: 10 }
+
+module far:
+    pub type spot = { pub x: int32 }
+    pub type side = @left(int32) | @right(int32)
+    pub trait weigh:
+        def weigh(self) -> int32
+    impl weigh for spot:
+        pub def weigh(self) -> int32: self.x * 2
+    pub static let base: int32 = 1000
+    pub def make(x: int32) -> spot:
+        return spot { x: x * 100 }
+    pub def grow(s: &spot, by: int32) -> int32:
+        return s.x + by
+    pub def keep[T](x: T) -> T:
+        return x
+    pub static def cube(x: int32) -> int32:
+        return x * x * x
+
+# These read the file's own `use`, also when a caller has a `use` of its own.
+def total(s: &spot) -> int32:
+    return s.x + s.y
+
+def total_with[T](s: &spot, t: T) -> int32:
+    let made = make(s.x)
+    return made.y + s.y
+
+def total_open(p) -> int32:
+    let made = make(p)
+    return made.y
+
+# 3 + 700 + 100 + 12 + 10
+def caller() -> int32:
+    let a = spot { x: 1, y: 2 }
+    use codegen_stress.use_in_function.far.{spot, make}
+    let c = spot { x: 7 }
+    return total(&a) + make(c.x).x + make(1).x + total_with(&a, true) + total_open(2)
+
+# 1000 + 8 + 5
+def through_module() -> int32:
+    use codegen_stress.use_in_function.far
+    use codegen_stress.use_in_function.far.grow
+    let s: far.spot = far.spot { x: 4 }
+    return far.base + s.weigh() + s.grow(1)
+
+def branches(k: bool) -> int32:
+    if k:
+        use codegen_stress.use_in_function.far.make as pick
+        return pick(1).x
+    else:
+        use codegen_stress.use_in_function.far.keep as pick
+        return pick(20)
+
+def variants(k: bool) -> int32:
+    use codegen_stress.use_in_function.far.side
+    let s: side = if k: @left(3) else: @right(4)
+    return match s:
+        @left(n) => n
+        @right(n) => n * 10
+
+# A lambda with a `use` of its own, and one whose parameter's type is known
+# only at its call.
+def lambdas() -> int32:
+    let f = (x: int32) =>:
+        use codegen_stress.use_in_function.far.make
+        make(x).x + 1
+    use codegen_stress.use_in_function.far.keep
+    let g = x => keep(x)
+    let xs = keep([1, 2, 3])
+    return f(1) + g(5) + xs[1]
+
+def per_type[T]() -> int32:
+    static if T.name() == "int32":
+        use codegen_stress.use_in_function.far.keep
+        return keep(1)
+    else:
+        use codegen_stress.use_in_function.far.make as keep
+        return keep(2).x
+
+static def table() -> int32:
+    var sum = 0
+    for i in 1..4:
+        use codegen_stress.use_in_function.far.cube as power
+        sum += power(i)
+    return sum
+
+static let cubes: int32 = table()
+
+generator def pair() -> some iterator[int32]:
+    use codegen_stress.use_in_function.far.keep
+    yield keep(1)
+    yield keep(2)
+
+def smallest() -> int32:
+    use std.algo.sort
+    var xs = [3, 1, 2]
+    sort(&mut xs[0..3])
+    return xs[0]
+
+def main() -> int32:
+    var n = 0
+    for v in pair():
+        n += v
+    println("{caller()} {through_module()} {branches(true)} {branches(false)} {variants(true)} {variants(false)} {lambdas()} {per_type[int32]()} {per_type[str]()} {cubes} {n} {smallest()}")
+    return caller() + through_module() + branches(true) + branches(false) + variants(true) + variants(false) + lambdas() + per_type[int32]() + per_type[str]() + cubes + n + smallest()

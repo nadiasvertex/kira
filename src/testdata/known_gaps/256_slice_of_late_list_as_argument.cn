@@ -1,0 +1,15 @@
+# todo: 256
+# tier: both
+# currently-error: cannot tell what `T` is in this call to `sorted`
+# want: `T` is taken from the later assignment to `x`; main returns 3.
+module known_gaps.slice_of_late_list_as_argument
+
+use std.algo.sorted
+
+def main() -> int32:
+    var x = @none
+    for i in 0..2:
+        if let @some(p) = x:
+            return sorted(&p[0..2])[0]
+        x = @some([4, 3])
+    return 99

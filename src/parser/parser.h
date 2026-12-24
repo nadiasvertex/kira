@@ -942,6 +942,12 @@ private:
   [[nodiscard]] auto parse_wildcard_pattern() -> ast::ptr<ast::pattern>;
   /// Parses a literal pattern.
   [[nodiscard]] auto parse_literal_pattern() -> ast::ptr<ast::pattern>;
+  /// One literal, or a `-` and a number. Null after reporting a `-` with no
+  /// number behind it.
+  [[nodiscard]] auto parse_pattern_literal() -> ast::ptr<ast::literal_pattern>;
+  /// The bound after the `..` or `..=` of a range pattern, or null when the
+  /// range is open.
+  [[nodiscard]] auto parse_range_pattern_end() -> ast::ptr<ast::expr>;
   /// Parses a bare identifier as a binding pattern (or an `ident..ident`
   /// range).
   [[nodiscard]] auto parse_ident_or_constructor_pattern()

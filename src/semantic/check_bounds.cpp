@@ -76,7 +76,7 @@ auto checker::in_scope_of(const module_members *module, file_id_type file,
   struct restore {
     checker *self;
     const module_members *module;
-    file_id_type file;
+    source_context file;
     ~restore() {
       self->file_.module_ = module;
       self->file_.file_id_ = file;
@@ -1197,11 +1197,13 @@ auto checker::check_literal_as_param(const ast::literal_expr &lit,
     if (accepts && is_int && session_.types_.is_integer(member)) {
       auto max_value = integer_max_value(entry.name);
       if (max_value.has_value()) {
-        if (negated && is_signed_integer_name(entry.name)) {
+        const auto is_signed = is_signed_integer_name(entry.name);
+        if (negated && is_signed) {
           *max_value += 1;
         }
         const auto value = util::parse_integer_literal_wide(lit.value);
-        fits = value.has_value() && *value <= *max_value;
+        fits = (is_signed || !negated) && value.has_value() &&
+               *value <= *max_value;
       }
     }
     if (!fits) {

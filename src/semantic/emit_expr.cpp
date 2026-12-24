@@ -1600,6 +1600,21 @@ auto body_builder::binary_of(const ast::binary_expr &bin) -> result<ptr<expr>> {
     CORE_TRY(value, operand_value(*operand, strip_refs(operand_type)));
     made->operands.push_back(std::move(value));
   }
+  // A `*mut T` compared with a `*T` is read as one, so that both operands
+  // have one type.
+  const auto is_mut_pointer = [&](const expr &operand) -> bool {
+    const auto &entry = src_.types.entry(operand.type);
+    return entry.kind == type_kind::ptr_kind && entry.is_mut;
+  };
+  auto &lhs = made->operands[0];
+  auto &rhs = made->operands[1];
+  if (is_mut_pointer(*lhs) != is_mut_pointer(*rhs)) {
+    auto &stronger = is_mut_pointer(*lhs) ? lhs : rhs;
+    const auto &weaker = is_mut_pointer(*lhs) ? rhs : lhs;
+    CORE_TRY(weakened, apply_conversion(std::move(stronger), weaker->type,
+                                        semantic::conversion_kind::weaken_ptr));
+    stronger = std::move(weakened);
+  }
   return ptr<expr>(std::move(made));
 }
 

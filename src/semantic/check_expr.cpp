@@ -434,6 +434,8 @@ auto checker::check_struct_literal(const ast::struct_expr &expr,
 auto checker::check_body_nodes(const std::vector<ast::ptr<ast::node>> &items,
                                type_id expected_tail) -> type_id {
   push_scope();
+  // A `use` in this block ends with it.
+  const auto outer_uses = file_.file_id_.uses();
   auto last = session_.types_.builtin("unit");
   // Every statement is still visited below regardless of reachability —
   // `hir::lower` walks this same list unconditionally and needs every
@@ -476,6 +478,7 @@ auto checker::check_body_nodes(const std::vector<ast::ptr<ast::node>> &items,
   }
   scoped_domains_.resize(scoped_domains_.size() - narrowed_past);
   function_.in_known_unreachable_code_ = saved_unreachable;
+  file_.file_id_.set_uses(outer_uses);
   pop_scope();
   return last;
 }
@@ -961,7 +964,9 @@ auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
                     "as the lambda result", nullptr, lambda.body_expr.get());
     }
   } else {
+    const auto saved_in_function = std::exchange(function_.in_function_, true);
     body_result = check_body_nodes(lambda.body_stmts, body_expectation);
+    function_.in_function_ = saved_in_function;
     require_lambda_value(lambda, body_expectation, body_result);
     if (function_.inferring_return_ && function_.inferred_return_seen_) {
       if (!session_.types_.is_unit(body_result)) {

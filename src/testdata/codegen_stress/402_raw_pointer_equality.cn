@@ -1,0 +1,26 @@
+# expect: 1201
+module codegen_stress.raw_pointer_equality
+
+# `==` and `!=` compare the addresses two raw pointers hold. A `*mut T` and a
+# `*T` may be compared, and a function that only compares need not be
+# `machine`.
+
+def same_place(p: *int32, q: *int32) -> bool:
+    return p == q
+
+machine def compare(p: *mut int32, q: *int32) -> int32:
+    var n = 0
+    if p == q:
+        n += 1
+    if q != p:
+        n += 2
+    return n
+
+machine def main() -> int32:
+    # Equal values, so that comparing what the pointers reach would be seen.
+    var xs: array[int32, 3] = [7, 7, 7]
+    let p = xs.as_mut_ptr()
+    var total = compare(p, p) + 100 * compare(p, &p[1])
+    if same_place(&p[1], &p[1]) and not same_place(&p[0], &p[1]):
+        total += 1000
+    return total
