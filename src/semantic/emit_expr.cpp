@@ -2184,6 +2184,20 @@ auto body_builder::value_of_node(const ast::expr &source)
 //  Calls
 // ==========================================================================
 
+auto body_builder::recorded_args(const semantic::resolved_callee &resolved)
+    -> std::vector<type_id> {
+  auto args = resolved.template_args;
+  // An implicit generic's call is recorded at its leaves.
+  if (!implicit_leaves_.params.empty()) {
+    for (auto &arg : args) {
+      arg = semantic::detail::substitute_type(src_.types, src_.settle_type,
+                                              implicit_leaves_,
+                                              src_.settle_type(arg));
+    }
+  }
+  return args;
+}
+
 auto body_builder::callee_of(const semantic::resolved_callee &resolved,
                              source_span span) -> result<callee> {
   if (resolved.decl == nullptr) {
@@ -2268,15 +2282,7 @@ auto body_builder::callee_of(const semantic::resolved_callee &resolved,
   auto target = callee{};
   target.signature = sig.fn_type;
   if (template_params != nullptr) {
-    target.generic_args = resolved.template_args;
-    // An implicit generic's call is recorded at its leaves.
-    if (!implicit_leaves_.params.empty()) {
-      for (auto &arg : target.generic_args) {
-        arg = semantic::detail::substitute_type(
-            src_.types, src_.settle_type, implicit_leaves_,
-            src_.settle_type(arg));
-      }
-    }
+    target.generic_args = recorded_args(resolved);
     target.signature = template_signature(src_.types, sig.fn_type,
                                           *template_params,
                                           target.generic_args);
@@ -2360,15 +2366,15 @@ auto body_builder::trait_method_callee(const semantic::resolved_callee &resolved
   // report (C9).
   auto args = std::vector<type_id>{bound.self_type};
   args.insert(args.end(), bound.trait_args.begin(), bound.trait_args.end());
-  args.insert(args.end(), resolved.template_args.begin(),
-              resolved.template_args.end());
+  const auto own = recorded_args(resolved);
+  args.insert(args.end(), own.begin(), own.end());
   auto target = callee{};
   target.kind = callee::form::trait_method;
   target.decl = resolved.decl;
   target.name = resolved.decl->name;
   target.owner_module = declared.owner_module;
   target.trait = declared.trait;
-  target.generic_args = resolved.template_args;
+  target.generic_args = own;
   target.self_type = bound.self_type;
   target.trait_args = bound.trait_args;
   target.signature = template_signature(src_.types, declared.signature,

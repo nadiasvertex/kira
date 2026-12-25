@@ -1,0 +1,11 @@
+# todo: 283
+# tier: both
+# currently-error: is a copy, but the type is not `copy`
+# want: the option is copied into the tuple, and main returns 4.
+module known_gaps.copy_of_option_of_parameter
+
+def f[T: copy](k: option[T]) -> (option[T], int32): (k, 1)
+
+def main() -> int32:
+    let (a, b) = f(@some(3))
+    return b + (a or else 0)

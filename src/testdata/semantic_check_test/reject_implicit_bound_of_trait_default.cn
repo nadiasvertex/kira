@@ -1,0 +1,19 @@
+module reject_implicit_bound_of_trait_default
+
+type w = { n: int32 }
+
+trait t:
+    def size(self) -> int32
+    def tag(self, u): u + 1
+
+impl t for w:
+    def size(self) -> int32: self.n
+
+def go[Q: t, R](x: &Q, r: R) -> int32:
+    let z = x.tag(r)
+    return 1
+
+def main() -> int32:
+    let v = w { n: 10 }
+    let z = v.tag("s")
+    return go(&v, 1)

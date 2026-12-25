@@ -235,6 +235,10 @@ auto checker::infer_implicit_bounds(const unclassified_param_decl &probe,
   const auto context = implicit_recheck_contexts_.find(&decl);
   auto per_instance = context == implicit_recheck_contexts_.end();
   auto why = std::string(per_instance ? "not at module scope" : "");
+  if (probe.in_cycle) {
+    per_instance = true;
+    why = "one of several functions that call each other";
+  }
   for (const auto &[owner, type] : probe_demands_) {
     if (owner == &decl && mentions_open(type)) {
       per_instance = true;
@@ -382,6 +386,9 @@ auto checker::run_implicit_rechecks() -> void {
                                                  recheck.current_template);
       auto context = recheck.context;
       swap_body_context(context);
+      auto saved_facts = std::exchange(scoped_facts_, recheck.scoped_facts);
+      auto saved_domains =
+          std::exchange(scoped_domains_, recheck.scoped_domains);
       file_.module_ = recheck.module;
       file_.module_name_ = recheck.module_name;
       file_.file_id_ = recheck.file;
@@ -434,6 +441,8 @@ auto checker::run_implicit_rechecks() -> void {
       }
       function_.type_params_.pop_back();
       swap_body_context(context);
+      scoped_facts_ = std::move(saved_facts);
+      scoped_domains_ = std::move(saved_domains);
       function_.current_template_ = saved_template;
       probing_decl_ = saved_probing;
 

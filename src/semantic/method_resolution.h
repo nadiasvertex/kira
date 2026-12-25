@@ -63,12 +63,12 @@ struct method_entry {
   /// module could not depend on another one.
   file_id_type file_id = 0;
   /// Bindings that are fixed for this method independent of any call — a
-  /// higher-kinded trait default monomorphized for one impl carries its
+  /// higher-kinded trait default copied for one impl carries its
   /// trait's constructor parameter here (`F := option`), so re-checking a
   /// per-call instance of it resolves `F[A]` the same way its own check did.
   type_scope fixed_type_params{};
   /// Type parameters of the `impl` or `extend` block this method was declared
-  /// in, or null for a trait default. Needed because a block's *own* generic
+  /// in; a trait default's copy has those of its impl. Needed because a block's *own* generic
   /// parameters (`impl[T] get_it[T] for holder[T]`, `extend[T] holder[T]`)
   /// scope the method's signature and body without appearing on the method's
   /// `type_params` — so the method looks non-generic while being anything but.

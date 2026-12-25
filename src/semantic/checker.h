@@ -1455,6 +1455,13 @@ private:
     std::unordered_map<const ast::func_decl *, std::vector<type_id>>
         inferred_param_types_;
 
+    /// The functions not to probe (`check_function`): an instance, whose
+    /// entry in `inferred_param_types_` a call gave it, and a function whose
+    /// probe has started, which a call in its own body can check again. Any
+    /// other entry is a function's own leaves, which a caller can make before
+    /// the body is checked.
+    std::unordered_set<const ast::func_decl *> never_probe_;
+
     bool methods_built_ = false;
 
     /// Every impl, trait-default, and `extend` method, filed for
@@ -2854,9 +2861,27 @@ private:
   /// the bound's `Self` and trait arguments. `nullopt` when the trait method
   /// has no `trait_method_signatures` entry, or an argument is unsettled;
   /// the call then has no record and the template does not build as core.
+  /// `own` are the arguments of the method's own parameters.
   auto bound_call_record(const call_callee &callee,
-                         const std::optional<generic_solution> &solution)
+                         std::optional<std::vector<type_id>> own)
       -> std::optional<resolved_callee>;
+
+  struct pending_open_param_call;
+
+  /// A call to a method with an unannotated parameter, whatever kind of
+  /// receiver it has: the method's body says what the parameter is, for this
+  /// call's block, so the call is queued like one to such a function
+  /// (`queue_open_param_call`).
+  auto check_open_member_call(const ast::call_expr &call,
+                              const call_callee &callee, call_signature &sig,
+                              const value_bindings &solved) -> type_id;
+
+  /// The queued form of a call to a member with an unannotated parameter,
+  /// whose block is instantiated at `target`. `params` are the types of the
+  /// parameters after the receiver.
+  auto open_member_call(const ast::call_expr &call, const call_callee &callee,
+                        type_id target, const std::vector<type_id> &params)
+      -> pending_open_param_call;
 
   /// Stage 5. Records the callee, names its instance, and returns the call's
   /// type, reading the result type under `decl_file` after the arguments.
@@ -2923,7 +2948,7 @@ private:
   /// parameters. `nullopt` when any of them is unsettled (unless
   /// `allow_leaves`, for a probed body whose leaves are its implicit
   /// parameters), and for an implicit-generic callee, whose arguments
-  /// `implicit_template_call_args` reads from the call instead.
+  /// `record_open_param_template_args` reads from the call instead.
   auto template_call_args(const call_callee &callee, const param_subst &block,
                           const generic_solution &solution,
                           bool allow_leaves = false)
@@ -2936,10 +2961,6 @@ private:
                                  const call_callee &callee,
                                  const param_subst &block,
                                  const generic_solution &solution) -> void;
-  auto implicit_template_call_args(const ast::call_expr &call,
-                                   const call_callee &callee,
-                                   const param_subst &block)
-      -> std::optional<std::vector<type_id>>;
   /// Fills the template arguments `record_template_call_args` waited for.
   auto finish_template_call_args() -> void;
   struct pending_template_call_args {
@@ -3399,6 +3420,7 @@ private:
     type_scope const_param_slots;
     type_id self_type = k_unknown_type;
     type_scope self_assoc_types;
+    const impl_record *default_of = nullptr;
     fact_set facts;
     type_scope type_name_aliases;
     const std::vector<ast::type_param> *enclosing_block_type_params = nullptr;
@@ -3562,9 +3584,9 @@ private:
     /// (`p.tag(3)`), which is the callee's first argument; `nullptr` for an
     /// ordinary call.
     const ast::expr *receiver = nullptr;
-    /// Set when the callee is a method of a non-generic `impl`/`extend` block
-    /// rather than a free function: its instance is named for the block's
-    /// target and checked with `self` bound to `self_type`.
+    /// Set when the callee is a method of an `impl`/`extend` block rather
+    /// than a free function: its instance is named for the block's target
+    /// and checked with `self` bound to `self_type`.
     std::optional<method_entry> method{};
     std::string target_type_name{};
     type_id self_type = k_unknown_type;
@@ -3572,6 +3594,11 @@ private:
     /// the instance is named for the receiver too, and the block's
     /// parameters are solved from it (`open_call_block_bindings`).
     bool block_generic = false;
+    /// Set for a call through a bound (`x.pick(v)` with `x: Q` and
+    /// `Q: picks`), whose `decl` is the trait's own. The call is typed from
+    /// the trait's body and names no instance: each instance of the caller
+    /// calls its own receiver's method.
+    std::optional<call_callee> bound{};
     /// The call's result when the callee declares no return type: a leaf that
     /// waits for the callee's inferred one, which for an open callee is the
     /// instance's, not the template's.
@@ -3601,7 +3628,12 @@ private:
 
   std::vector<pending_open_param_call> pending_open_param_calls_;
 
+  /// Gives the call just queued a result leaf if its callee declares no
+  /// return type.
   auto mint_open_result(const ast::func_decl &decl, source_span span) -> void;
+
+  /// The result leaf of each call `mint_open_result` gave one.
+  std::unordered_map<const ast::call_expr *, type_id> open_param_results_;
 
   [[nodiscard]] auto open_call_result(const ast::call_expr &call,
                                       type_id declared) const -> type_id;
@@ -3624,6 +3656,11 @@ private:
     size_t literal_end = 0;
     size_t call_begin = 0;
     size_t call_end = 0;
+    /// Set when it and another function with unannotated parameters call each
+    /// other. Their parameters are the same leaves, so naming one's leaves as
+    /// its own parameters would name the other's too: such a function is
+    /// checked per instance.
+    bool in_cycle = false;
   };
 
   std::vector<unclassified_param_decl> unclassified_param_decls_;
@@ -3705,6 +3742,9 @@ private:
     const module_members *module = nullptr;
     std::string module_name;
     const ast::func_decl *current_template = nullptr;
+    /// What is known of `self` in a trait's own body.
+    std::vector<std::pair<type_id, std::vector<type_fact>>> scoped_facts{};
+    std::vector<std::pair<type_id, type_domain>> scoped_domains{};
     bool at_module_scope = false;
     /// The probe held an error: the body has a mistake of its own, which
     /// the template check reports.
@@ -3775,14 +3815,22 @@ private:
 
   auto name_open_param_instance(pending_open_param_call item) -> void;
 
+  /// What a call through a bound answers for `self` and the trait's own
+  /// parameters.
+  auto bound_bindings(const call_callee &callee) -> param_subst;
+
   auto open_call_block_bindings(const pending_open_param_call &item)
       -> param_subst;
 
   auto name_block_method_instance(const pending_open_param_call &item) -> void;
 
+  /// Makes the instances that calls in `root` wait on for their result type,
+  /// for compile-time code that is about to run `root`.
+  auto finish_open_results_of(const ast::node &root) -> void;
+
   auto name_impl_method_instance(const ast::call_expr &call,
                                  const ast::func_decl &method,
-                                 const ast::expr &receiver, type_id settled)
+                                 const ast::expr *receiver, type_id settled)
       -> void;
 
   auto queue_open_param_call(pending_open_param_call item) -> void;
@@ -4619,40 +4667,49 @@ private:
 
   auto build_method_table() -> void;
 
-  /// A trait's default-bodied method, waiting to be monomorphized for one
-  /// `impl` target once every `impl` is registered (`build_method_table`).
-  struct deferred_trait_default {
-    const ast::func_decl *decl;
-    type_id target;
-    std::string target_type_name;
-    const ast::trait_decl *trait_decl;
+  /// One impl's copy of a default body its trait writes. The copy is a
+  /// method of the impl like the ones written in it: a template over the
+  /// impl's parameters and its own. It is in the method table from the
+  /// start; its body is checked once every `impl` is registered, or earlier
+  /// when something asks for its inferred result (`check_trait_default`).
+  struct trait_default {
+    const ast::trait_decl *trait_decl = nullptr;
     const impl_record *impl = nullptr;
-    const module_members *trait_module;
-    file_id_type trait_file_id;
-    std::deque<method_entry> *methods;
+    const module_members *trait_module = nullptr;
+    file_id_type trait_file_id = 0;
     /// The impl's own type parameters and `where` clause, and where it was
-    /// written: a generic impl's copy is a template over them (todo 57).
+    /// written.
     const std::vector<ast::type_param> *impl_type_params = nullptr;
     const std::vector<ast::where_constraint> *impl_where = nullptr;
     const module_members *impl_module = nullptr;
     file_id_type impl_file_id = 0;
+    /// See `trait_default_bindings`.
+    type_scope fixed_type_params;
+    bool checked = false;
   };
+  std::unordered_map<const ast::func_decl *, trait_default> trait_defaults_;
 
   auto
   register_impl_methods(const module_members &members, const impl_ref &impl,
-                        std::vector<deferred_trait_default> &deferred_defaults)
-      -> void;
-
-  auto monomorphize_trait_defaults(
-      const std::vector<deferred_trait_default> &deferred_defaults) -> void;
+                        std::vector<const ast::func_decl *> &defaults) -> void;
 
   auto add_synthesized_impl(impl_ref impl) -> void;
 
   auto add_derived_impl(const ast::type_decl &type, std::string_view trait,
                         impl_ref impl) -> void;
 
-  auto monomorphize_trait_default(const deferred_trait_default &deferred)
-      -> void;
+  /// Copies the default `decl` for one impl, puts the copy in `methods`, and
+  /// gives it back, or null when the body cannot be copied. `origin` names
+  /// the impl and the trait.
+  auto register_trait_default(const ast::func_decl &decl, type_id target,
+                              const std::string &target_type_name,
+                              trait_default origin,
+                              std::deque<method_entry> &methods)
+      -> const ast::func_decl *;
+
+  /// Checks the body of an impl's copy of a trait default, unless it has
+  /// been or is being checked.
+  auto check_trait_default(const ast::func_decl &decl) -> void;
 
   /// A view of the method tables for a lookup that needs none of the
   /// checker's own work (no table build, no derivation).
@@ -5323,8 +5380,9 @@ private:
   /// before file order would reach it. File order then skips the item.
   auto check_item_for_comptime(const ast::func_decl &decl) -> void;
 
-  /// The module-level item that holds a function (itself, or its `impl` or
-  /// `extend` block), and where the item is written.
+  /// The module-level item that holds a function (itself, or its `impl`,
+  /// `extend` or `trait` block), and where the item is written. An impl's
+  /// copy of a trait default is its own item, at home in the trait's file.
   struct item_home {
     const ast::node *item = nullptr;
     const module_members *owner = nullptr;

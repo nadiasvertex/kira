@@ -1,0 +1,40 @@
+module codegen_stress.defaults_with_own_parameters
+
+# expect: 89
+
+# Trait defaults with type parameters of their own, with an unannotated
+# parameter and without `self`, for a tuple, two lists and a number, called on
+# the type and through a bound. Todo 77.
+
+trait t:
+    def size(self) -> int32
+    def pick[U](self, u: U) -> (U, int32): (u, self.size())
+    def tag(self, u): (u, self.size())
+    def make[U](u: U) -> U: u
+    def plain(self) -> int32: self.size() + 1
+
+impl t for (int32, int32):
+    def size(self) -> int32: self.0
+
+impl t for list[int32]:
+    def size(self) -> int32: 7
+
+impl t for list[str]:
+    def size(self) -> int32: 8
+
+impl t for int32:
+    def size(self) -> int32: self
+
+def go[Q: t](x: &Q) -> int32:
+    let (a, b) = x.pick("s")
+    let (c, d) = x.tag(100)
+    b + d + x.plain() + Q.make(2)
+
+def main() -> int32:
+    let p = (1, 2)
+    let xs = [1, 2]
+    let ys = ["a"]
+    let k = 3
+    let (a, b) = xs.pick(1)
+    let (c, d) = ys.tag(k)
+    return go(&p) + go(&xs) + go(&ys) + go(&k) + b + d + a + c + k.make(1)

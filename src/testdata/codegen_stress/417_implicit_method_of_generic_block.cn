@@ -1,0 +1,17 @@
+module codegen_stress.implicit_method_of_generic_block
+
+# expect: 42
+
+# The call of `tag` in the template has the type of its argument. Todo 190.
+
+type box[T] = { v: T }
+
+extend[T] box[T]:
+    def tag(self, k):
+        return k
+
+def via_box[U](b: box[U]) -> int64:
+    return b.tag(int64(42))
+
+def main() -> int32:
+    return int32(via_box(box { v: 5 }))

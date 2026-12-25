@@ -1,0 +1,26 @@
+module codegen_stress.arguments_of_unannotated_default
+
+# expect: 154
+
+# Named and default arguments of a trait default with an unannotated
+# parameter, through a bound and on the type. Todo 190.
+
+type w = { n: int32 }
+
+trait t:
+    def size(self) -> int32
+    def tag(self, u, by: int32 = 3): (u, self.size() * by)
+
+impl t for w:
+    def size(self) -> int32: self.n
+
+def go[Q: t](x: &Q) -> int32:
+    let (a, b) = x.tag(u: "s", by: 2)
+    let (c, d) = x.tag(by: 5, u: 1)
+    let (e, f) = x.tag(1)
+    a.len() as int32 + b + c + d + e + f
+
+def main() -> int32:
+    let v = w { n: 10 }
+    let (a, b) = v.tag(by: 5, u: 1)
+    return go(&v) + a + b

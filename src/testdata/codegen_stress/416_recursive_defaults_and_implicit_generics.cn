@@ -1,0 +1,53 @@
+module codegen_stress.recursive_defaults_and_implicit_generics
+
+# expect: 139
+
+# Defaults that call themselves and later defaults, and functions and methods
+# with unannotated parameters that call each other.
+
+type w = { n: int32 }
+
+trait counts:
+    def step(self) -> int32
+    def down(self, n):
+        if n <= 0:
+            return 0
+        return self.step() + self.down(n - 1)
+    def first(self): self.second() + 1
+    def second(self): self.step() + 1
+
+impl counts for w:
+    def step(self) -> int32: self.n
+
+type g[T] = { n: T }
+
+impl[T] counts for g[T]:
+    def step(self) -> int32: 2
+
+extend w:
+    def even(self, n) -> bool:
+        if n == 0:
+            return true
+        return self.odd(n - 1)
+    def odd(self, n) -> bool:
+        if n == 0:
+            return false
+        return self.even(n - 1)
+
+def even(n):
+    if n == 0:
+        return true
+    return odd(n - 1)
+
+def odd(n):
+    if n == 0:
+        return false
+    return even(n - 1)
+
+def go[Q: counts](x: &Q) -> int32: x.down(4) * 10 + x.first()
+
+def main() -> int32:
+    let v = w { n: 1 }
+    let a = if v.even(5): 1 else: 2
+    let b = if even(6) and odd(int64(3)): 10 else: 20
+    return a + b + go(&v) + go(&g { n: "s" })

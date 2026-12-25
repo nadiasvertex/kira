@@ -27,7 +27,7 @@ auto checker::mark_error() -> void {
 /// One piece of source can be checked several times: a const-generic
 /// template's body is checked once as itself and again inside every
 /// instance made of it (`name_generic_call`), and a trait-default
-/// body once per implementing type (`monomorphize_trait_default`). A
+/// body once per implementing type (`register_trait_default`). A
 /// mistake in that source is *one* mistake — reporting it once per copy
 /// would tell the user, three times over, about a line they wrote once.
 /// Anything an instance discovers that the template could not (a contract

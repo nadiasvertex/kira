@@ -1097,6 +1097,23 @@ auto test_reports_bound_assoc_output_override() -> void {
                     "expected the help to name the impl's `output`");
 }
 
+// A default with an unannotated parameter has the bounds its body implies,
+// and a call is checked against them on the type and through a bound (todo
+// 77, 190).
+auto test_reports_implicit_bound_of_trait_default() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_implicit_bound_of_trait_default.cn");
+  expect_diagnostic(analyzed,
+                    "`str` does not satisfy `numeric`, which `tag` needs for "
+                    "the literal `1`",
+                    "expected a call on the type to refuse a `str`");
+  expect_diagnostic(analyzed,
+                    "`R` does not satisfy `numeric`, which `tag` needs for "
+                    "the literal `1`",
+                    "expected a call through a bound to refuse a parameter "
+                    "with no bounds");
+}
+
 auto test_accepts_bound_assoc_output_self() -> void {
   const auto analyzed =
       analyze_test_data_file("accept_bound_assoc_output_self.cn");
@@ -7907,6 +7924,8 @@ auto main() -> int {
          test_accepts_implicit_generic_unary},
         {"test_reports_implicit_generic_unary_at_call",
          test_reports_implicit_generic_unary_at_call},
+        {"test_reports_implicit_bound_of_trait_default",
+         test_reports_implicit_bound_of_trait_default},
         {"test_reports_bound_assoc_output_override",
          test_reports_bound_assoc_output_override},
         {"test_accepts_bound_assoc_output_self",

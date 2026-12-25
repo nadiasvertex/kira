@@ -235,6 +235,7 @@ struct emit_source {
   auto settle_in_place(semantic::conversion &record) const -> void;
   /// Settles `have`, and decides a `pending` lending from it.
   auto settle_in_place(semantic::lending &record) const -> void;
+  auto settle_in_place(semantic::resolved_callee &callee) const -> void;
   auto settle_in_place(semantic::pattern_name &name) const -> void {
     settle_in_place(name.type);
   }

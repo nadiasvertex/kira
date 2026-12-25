@@ -768,7 +768,7 @@ auto test_calls_an_associated_function_via_a_type_qualified_path() -> void {
 // Mirrors src/bytecode_compiler/compile_test.cpp's
 // `test_calls_a_self_receiver_trait_default_method_across_modules` exactly,
 // on the LLVM/AOT side: proves trait-default-method monomorphization
-// (`semantic::check.cpp`'s `monomorphize_trait_default`) and its
+// (`semantic::check.cpp`'s `register_trait_default`) and its
 // cross-module lowering (`synthesized_trait_defaults`)
 // produce IR the JIT can actually run, not just bytecode the VM can — no
 // existing test compiled a `self`-receiver method call through this

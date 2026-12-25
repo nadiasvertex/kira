@@ -31,6 +31,16 @@ trait greet:
         "Hello, {self.name()}!"
 ```
 
+A default is a method of each type whose impl does not override it, as if the impl had written it. It may have type and compile-time parameters of its own, parameters without a type, an inferred result, and no `self`:
+
+```cinder
+trait sized:
+    def size(self) -> int32
+    def beside[U](self, u: U) -> (int32, U): (self.size(), u)
+    def tag(self, u): (u, self.size())
+    def default_size() -> int32: 1
+```
+
 ## Associated Types
 
 A trait can declare a type that each `impl` chooses. Inside the trait and its impls it is written `self.item`:

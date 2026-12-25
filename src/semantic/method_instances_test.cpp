@@ -41,31 +41,24 @@ auto test_instance_name_joins_target_method_and_suffix() -> void {
 auto test_overridden_default_is_not_inherited() -> void {
   const auto decl = method("show", true, true);
   const auto action = classify_trait_item(
-      decl, "self", std::unordered_set<std::string>{"show"});
+      decl, std::unordered_set<std::string>{"show"});
   expect(action == trait_item_action::overridden,
          "a method the impl writes is not derived from the trait");
 }
 
-auto test_default_with_self_and_body_is_derived() -> void {
-  const auto decl = method("show", true, true);
-  expect(classify_trait_item(decl, "self", {}) ==
+auto test_default_with_a_body_is_derived() -> void {
+  expect(classify_trait_item(method("show", true, true), {}) ==
              trait_item_action::derive_default,
          "a default body that takes self is derived per impl");
+  expect(classify_trait_item(method("new", false, true), {}) ==
+             trait_item_action::derive_default,
+         "a default body without self is derived per impl too");
 }
 
-auto test_required_or_selfless_item_is_registered_as_declared() -> void {
-  const auto required = method("write", true, false);
-  expect(classify_trait_item(required, "self", {}) ==
+auto test_required_item_is_registered_as_declared() -> void {
+  expect(classify_trait_item(method("write", true, false), {}) ==
              trait_item_action::register_as_declared,
          "a method with no default body has nothing to derive");
-  const auto selfless = method("new", false, true);
-  expect(classify_trait_item(selfless, "", {}) ==
-             trait_item_action::register_as_declared,
-         "a function with no parameters has no self to derive against");
-  const auto other_first = method("make", true, true);
-  expect(classify_trait_item(other_first, "value", {}) ==
-             trait_item_action::register_as_declared,
-         "a first parameter that is not `self` is not a receiver");
 }
 
 auto test_hk_trait_binds_its_constructor_to_the_target() -> void {
@@ -95,8 +88,8 @@ auto test_hk_trait_binds_its_constructor_to_the_target() -> void {
 auto main() -> int {
   test_instance_name_joins_target_method_and_suffix();
   test_overridden_default_is_not_inherited();
-  test_default_with_self_and_body_is_derived();
-  test_required_or_selfless_item_is_registered_as_declared();
+  test_default_with_a_body_is_derived();
+  test_required_item_is_registered_as_declared();
   test_hk_trait_binds_its_constructor_to_the_target();
   return 0;
 }

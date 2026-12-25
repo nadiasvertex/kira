@@ -342,6 +342,7 @@ const auto k_signatures = std::vector<signature>{
     {"plain", "", "u: int64", "int64", "return u", "seven"},
     {"type_parameter", "[U]", "u: U", "U", "return u", "seven"},
     {"unannotated", "", "u", "", "return u", "seven"},
+    {"inferred_result", "", "u: int64", "", "return u", "seven"},
     {"value_parameter", "[k: usize]", "u: &array[int64, k]", "int64",
      "return u[0]", "&sevens"},
     {"lambda", "[A, R]", "f: fn(A) -> R, u: A", "R", "return f(u)",

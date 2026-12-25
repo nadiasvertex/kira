@@ -230,16 +230,11 @@ public:
     }
     for (const auto &method : src_.synthesized_trait_defaults) {
       if (method.owner_module == module_name && method.decl != nullptr) {
-        // A generic impl's copy is a template over the impl's parameters,
-        // as the impl's written methods are.
-        out.push_back(
-            {.decl = method.decl,
-             .name = std::format("{}::{}", method.target_type_name,
-                                 method.decl->name),
-             .generic = method.block_type_params != nullptr
-                            ? template_kind::declared
-                            : template_kind::none,
-             .block_params = method.block_type_params});
+        // A template or not by the rule for the impl's written methods.
+        out.push_back(planned(*method.decl,
+                              std::format("{}::{}", method.target_type_name,
+                                          method.decl->name),
+                              method.block_type_params));
       }
     }
     for (const auto &instance : src_.const_generic_instances) {

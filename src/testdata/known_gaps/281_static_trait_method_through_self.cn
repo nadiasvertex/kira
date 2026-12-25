@@ -1,0 +1,18 @@
+# todo: 281
+# tier: both
+# currently-error: no method `zero` on `self`
+# want: the call finds the impl's method, and main returns 4.
+module known_gaps.static_trait_method_through_self
+
+type w = { n: int32 }
+
+trait zeroed:
+    def zero() -> int32
+    def both(self) -> int32: self.zero()
+
+impl zeroed for w:
+    def zero() -> int32: 4
+
+def main() -> int32:
+    let v = w { n: 1 }
+    return v.both()

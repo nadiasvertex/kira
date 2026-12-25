@@ -292,6 +292,9 @@ public:
   auto add_deref(place &p) -> void;
 
   // ---- calls (emit_expr.cpp) ---------------------------------------------
+  /// The template arguments recorded for a call, in this body's parameters.
+  [[nodiscard]] auto recorded_args(const semantic::resolved_callee &resolved)
+      -> std::vector<type_id>;
   [[nodiscard]] auto callee_of(const semantic::resolved_callee &resolved,
                                source_span span) -> result<callee>;
   /// A call through a bound (`resolved_callee::bound`): the `trait_method`

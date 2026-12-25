@@ -87,7 +87,7 @@ A use that no trait provides is not a bound. Reading a field of the parameter (`
 - An implicit generic of this kind that is never called is never checked. So is an implicit generic declared inside another function, whatever its uses. Annotate the parameter, or write an explicit `[T]` with a `where` bound, to have the body checked on its own.
 - A call with a type that lacks what the body uses is reported inside the instance for that type, with a note naming the call that requested it.
 
-The bounds it does imply are still checked at the call. A method with an unannotated parameter is an implicit generic in the same way.
+The bounds it does imply are still checked at the call. A method with an unannotated parameter is an implicit generic in the same way, and so is a trait default. A call through a bound (`x.tag(1)` with `x: &T` and `T: tagged`) is checked against the bounds that the default's body implies.
 
 #### Literals and open types
 
@@ -152,5 +152,6 @@ Bounds of implicit generics (the section above) are implemented (stage S10 of `s
 
 - Iteration and indexing are among the uses that imply no bound because the compiler cannot infer one for them yet (todo 110). The bound each would imply names a type that is not one of the function's parameters: the element `E` of `into_iterator[E]`, and the index type and the `output` of `index[I]`. An implicit generic has one type parameter per unannotated parameter, so it has no parameter for the element, and a use of the element would have to imply bounds on it. With written bounds both work, and the body is checked once against them ([Bounded Generics](../02-intermediate/19-generics-and-inference.md#bounded-generics)).
 - An implicit generic declared inside another function, or one first checked because a call asked for it, is checked per instance.
+- Functions with unannotated parameters that call each other, such as `even` and `odd`, are checked per instance.
 - A body is checked against its inferred bounds after the probe that inferred them. If that check fails where the probe found no error, the function is checked per instance instead, so a program that was valid before stays valid. Some uses imply no bound yet and reach per-instance checking this way: the bitwise and shift operators, compound assignment (`+=`), an `as` cast, and calling a parameter as a function.
 - Instances of an implicit generic are still checked one by one, as before, and so is its ownership. No `copy` bound is inferred, so `def dup(x): (x, x)` stays valid for an `int64`.

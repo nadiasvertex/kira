@@ -1,0 +1,17 @@
+# todo: 282
+# tier: both
+# currently-error: no static member `pure2` on `F`
+# want: the default calls the impl's `pure2`, and main returns 6.
+module known_gaps.higher_kinded_default_uses_trait
+
+trait mk[F[_]]:
+    def pure2[A](a: A) -> F[A]
+    def pair[A: copy](a: A) -> F[(A, A)]: F.pure2((a, a))
+
+impl mk for option:
+    def pure2[A](a: A) -> option[A]: @some(a)
+
+def main() -> int32:
+    match option.pair(3):
+        @some((a, b)) => a + b
+        @none => 0

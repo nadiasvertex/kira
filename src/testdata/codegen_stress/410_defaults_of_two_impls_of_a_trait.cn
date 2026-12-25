@@ -1,0 +1,33 @@
+module codegen_stress.defaults_of_two_impls_of_a_trait
+
+# expect: 127
+
+# One type with two impls of a trait. Each has its own copy of a default whose
+# result is inferred, and the copy calls the methods of its own impl. Todo 77.
+
+type w = { n: int32 }
+
+trait conv[K]:
+    def get(self) -> K
+    def mix(self, u): (self.get(), u)
+    def twice(self) -> (K, K): (self.get(), self.get())
+
+impl conv[int32] for w:
+    def get(self) -> int32: self.n
+
+impl conv[int64] for w:
+    def get(self) -> int64: 40
+
+def go[Q: conv[int64]](x: &Q) -> int64:
+    let (a, b) = x.mix(2)
+    let (c, d) = x.twice()
+    a + b + c + d
+
+def go2[Q: conv[int32]](x: &Q) -> int32:
+    let (a, b) = x.mix(2)
+    let (c, d) = x.twice()
+    a + b + c + d
+
+def main() -> int32:
+    let v = w { n: 1 }
+    return (go(&v) as int32) + go2(&v)

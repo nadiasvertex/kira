@@ -1,0 +1,28 @@
+module codegen_stress.implicit_generics_at_compile_time
+
+# expect: 29
+
+# Functions and methods with unannotated parameters, called by compile-time
+# code, one of them from another and at run time too. Todo 190.
+
+type w = { n: int32 }
+
+def inc(x): x + 1
+
+def two(x): inc(inc(x))
+
+extend w:
+    def add(self, u): self.n + u
+    def of(u): w { n: u }
+    def pair(self, u): (u, self.add(1))
+
+static def go() -> int32:
+    let v = w.of(4)
+    let (a, b) = v.pair("s")
+    return two(5) + v.add(10) + b
+
+static let r = go()
+static let s = two(1)
+
+def main() -> int32:
+    return r + s

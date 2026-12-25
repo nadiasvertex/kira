@@ -1725,7 +1725,8 @@ auto checker::inferred_return_of(const ast::func_decl &decl,
       (decl.body_expr == nullptr && decl.body_stmts.empty())) {
     return k_unknown_type;
   }
-  if (!return_inference_started_.insert(&decl).second) {
+  if (bodies_in_progress_.contains(&decl) ||
+      !return_inference_started_.insert(&decl).second) {
     // A call from inside the body being checked: its result is whatever the
     // body's own returns turn out to be, so it waits as a leaf that they
     // pin (`return n * fact(n - 1)` beside `return 1`).
@@ -1748,10 +1749,12 @@ auto checker::inferred_return_of(const ast::func_decl &decl,
     }
     early_checked_.insert(&decl);
     auto *const outer_probe = std::exchange(probe_capture_, nullptr);
+    const auto *const outer_probing = std::exchange(probing_decl_, nullptr);
     const auto *const outer_only = std::exchange(only_method_, &decl);
     check_out_of_turn(home);
     only_method_ = outer_only;
     probe_capture_ = outer_probe;
+    probing_decl_ = outer_probing;
     const auto result = inferred_returns_.find(&decl);
     return result != inferred_returns_.end() ? result->second : k_unknown_type;
   }
@@ -1759,7 +1762,8 @@ auto checker::inferred_return_of(const ast::func_decl &decl,
   const auto saved_module = file_.module_;
   const auto saved_file = file_.file_id_;
   const auto saved_self = function_.self_type_;
-  const auto saved_probe = std::exchange(probe_capture_, nullptr);
+  auto *const saved_probe = std::exchange(probe_capture_, nullptr);
+  const auto *const saved_probing = std::exchange(probing_decl_, nullptr);
   file_.module_ = owner;
   file_.file_id_ = listed->second.file_id;
   function_.self_type_ = k_unknown_type;
@@ -1768,6 +1772,7 @@ auto checker::inferred_return_of(const ast::func_decl &decl,
   file_.file_id_ = saved_file;
   function_.self_type_ = saved_self;
   probe_capture_ = saved_probe;
+  probing_decl_ = saved_probing;
   const auto done = inferred_returns_.find(&decl);
   return done != inferred_returns_.end() ? done->second : k_unknown_type;
 }

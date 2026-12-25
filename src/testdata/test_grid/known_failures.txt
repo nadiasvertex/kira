@@ -22,46 +22,6 @@
 # A literal pattern too large for `int32`, on an unannotated parameter.
 257 rejected pattern/negative_wide/match_implicit
 
-# A trait default's own parameters, for a type that is not generic.
-77 rejected method/trait_default_type_parameter/function
-77 rejected method/trait_default_type_parameter/template
-77 rejected method/trait_default_type_parameter/bound
-77 rejected method/trait_default_type_parameter/static
-77 rejected method/trait_default_type_parameter/task
-77 rejected method/trait_default_unannotated/function
-77 rejected method/trait_default_unannotated/template
-77 rejected method/trait_default_unannotated/bound
-77 rejected method/trait_default_unannotated/static
-77 rejected method/trait_default_unannotated/task
-77 internal method/trait_default_value_parameter/function
-77 internal method/trait_default_value_parameter/template
-77 internal method/trait_default_value_parameter/bound
-77 internal method/trait_default_value_parameter/static
-77 internal method/trait_default_value_parameter/task
-77 rejected method/trait_default_lambda/function
-77 rejected method/trait_default_lambda/template
-77 rejected method/trait_default_lambda/bound
-77 rejected method/trait_default_lambda/static
-77 rejected method/trait_default_lambda/task
-
-# A function with an unannotated parameter, called where its result type
-# is not worked out.
-190 rejected method/function_unannotated/static
-190 rejected method/extend_unannotated/static
-190 rejected method/generic_extend_unannotated/template
-190 rejected method/generic_extend_unannotated/static
-190 rejected method/generic_trait_default_unannotated/template
-190 rejected method/generic_trait_default_unannotated/bound
-190 rejected method/generic_trait_default_unannotated/static
-190 rejected method/extend_without_self_unannotated/function
-190 rejected method/extend_without_self_unannotated/template
-190 rejected method/extend_without_self_unannotated/static
-190 rejected method/extend_without_self_unannotated/task
-190 rejected method/generic_extend_without_self_unannotated/function
-190 crash method/generic_extend_without_self_unannotated/template
-190 rejected method/generic_extend_without_self_unannotated/static
-190 rejected method/generic_extend_without_self_unannotated/task
-
 # A float literal that a later use makes a `float32`.
 260 rejected state/float_argument/literal
 260 rejected state/float_argument/late_call

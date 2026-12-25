@@ -1,0 +1,44 @@
+module codegen_stress.implicit_methods_of_generic_blocks
+
+# expect: 119
+
+# Methods with unannotated parameters called from a generic function and from
+# each other, and defaults that use names only their own module has. Todo 190.
+
+module m:
+    pub trait shape:
+        def area(self) -> int32
+        def scaled(self, k): (self.area(), helper(k))
+        def hid[U](self, u: U) -> (int32, U): (secret(), u)
+    def helper(k): k
+    def secret() -> int32: 9
+use codegen_stress.implicit_methods_of_generic_blocks.m.shape
+
+type sq = { n: int32 }
+
+impl shape for sq:
+    def area(self) -> int32: self.n * self.n
+
+extend sq:
+    def pick(self, u): u
+
+type box[T] = { v: T }
+
+extend[T] box[T]:
+    def tag(self, k): (&self.v, k)
+    def keep(self, k): k
+    def outer(self, k): self.keep(k)
+
+extend box[str]:
+    def only(self, k): k + 1
+
+def via[U](b: box[U]) -> int64:
+    let r = b.outer(int64(2))
+    r + b.tag(int64(40)).1
+
+def main() -> int32:
+    let s = sq { n: 3 }
+    let (a, b) = s.scaled(4)
+    let (c, d) = s.hid(5)
+    let f = box { v: "x" }.only(6)
+    return a + b + c + d + s.pick(1) + f + (via(box { v: 2 }) as int32) + (via(box { v: "s" }) as int32)

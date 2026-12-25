@@ -227,8 +227,8 @@ auto checker::check_function(const ast::func_decl &decl, bool at_module_scope)
   // instance is checked against a concrete type and reports for real.
   if (decl.has_error || probe_capture_ != nullptr ||
       decl.modifiers.is_intrinsic ||
-      cache_.inferred_param_types_.contains(&decl) ||
-      !has_unannotated_params(decl)) {
+      !has_unannotated_params(decl) ||
+      !cache_.never_probe_.insert(&decl).second) {
     check_function_impl(decl, at_module_scope);
     return;
   }
@@ -249,6 +249,8 @@ auto checker::check_function(const ast::func_decl &decl, bool at_module_scope)
                                 .module = file_.module_,
                                 .module_name = file_.module_name_,
                                 .current_template = function_.current_template_,
+                                .scoped_facts = scoped_facts_,
+                                .scoped_domains = scoped_domains_,
                                 .at_module_scope = at_module_scope,
                                 .probe_held_errors = false});
   }
@@ -1718,6 +1720,7 @@ auto checker::check_impl_members(const ast::impl_decl &impl,
 /// and associated-type defaults, and checks each method declaration
 /// (including any default body) as an ordinary function.
 auto checker::check_trait_decl(const ast::trait_decl &decl) -> void {
+  const auto *const only = std::exchange(only_method_, nullptr);
   push_type_params(decl.type_params);
   const auto saved_self = function_.self_type_;
   const auto saved_assoc = function_.self_assoc_types_;
@@ -1759,13 +1762,18 @@ auto checker::check_trait_decl(const ast::trait_decl &decl) -> void {
   const auto saved_block_type_params = session_.enclosing_block_type_params_;
   session_.enclosing_block_type_params_ = &decl.type_params;
   for (const auto &item : decl.items) {
-    if (item == nullptr || item->has_error) {
+    if (item == nullptr || item->has_error ||
+        (only != nullptr && item.get() != only)) {
       continue;
     }
     if (item->kind == ast::node_kind::func_decl) {
       const auto &method = ast::cast<const ast::func_decl>(*item);
       record_trait_method_signature(decl, method);
       check_function(method, /*at_module_scope=*/false);
+      if (method.return_type == nullptr) {
+        // The body has said what it returns.
+        record_trait_method_signature(decl, method);
+      }
     }
   }
   session_.enclosing_block_type_params_ = saved_block_type_params;
@@ -1837,15 +1845,41 @@ auto checker::record_trait_method_signature(const ast::trait_decl &trait,
   auto params = signature_params(method, file_.module_, /*skip_self=*/has_self,
                                  &trait.type_params);
   // A default body with no written result type is inferred when the body is
-  // checked; such a method gets no entry. Without a body it returns `unit`.
+  // checked; such a method has no entry before. Without a body it returns
+  // `unit`.
   const auto has_body =
       method.body_expr != nullptr || !method.body_stmts.empty();
-  const auto result =
-      method.return_type != nullptr
-          ? signature_return_type(method, file_.module_, &trait.type_params)
-      : has_body ? k_unknown_type
-                 : types.builtin("unit");
+  auto result = types.builtin("unit");
+  if (method.return_type != nullptr) {
+    result = signature_return_type(method, file_.module_, &trait.type_params);
+  } else if (has_body) {
+    const auto inferred = inferred_returns_.find(&method);
+    result = inferred != inferred_returns_.end() ? settle(inferred->second)
+                                                 : k_unknown_type;
+  }
   function_.self_assoc_types_ = saved_assoc;
+
+  // An unannotated parameter that the body leaves open is a parameter in
+  // brackets of the method, named by its implicit signature.
+  const auto implicit = implicit_signatures_.find(&method);
+  if (implicit != implicit_signatures_.end()) {
+    auto opened = param_subst{};
+    for (const auto &[leaf, param] : implicit->second.open_params) {
+      opened.emplace(leaf_ctxt_.zonk(leaf), param);
+    }
+    const auto in_params = [&](type_id type) -> type_id {
+      return substitute_solved(settle(type), opened);
+    };
+    const auto first = has_self ? std::size_t{1} : std::size_t{0};
+    for (std::size_t i = 0; i < params.size(); ++i) {
+      if (method.params[i + first].type_annotation == nullptr) {
+        params[i].type = in_params(implicit->second.params[i + first]);
+      }
+    }
+    if (method.return_type == nullptr) {
+      result = in_params(implicit->second.result);
+    }
+  }
 
   if (!is_settled_type(result)) {
     return;
@@ -1870,6 +1904,11 @@ auto checker::record_trait_method_signature(const ast::trait_decl &trait,
   }
   for (const auto &param : method.type_params) {
     generic_params.push_back(param_id(param));
+  }
+  if (implicit != implicit_signatures_.end()) {
+    for (const auto &[leaf, param] : implicit->second.open_params) {
+      generic_params.push_back(param);
+    }
   }
   trait_method_signatures_.insert_or_assign(
       &method,

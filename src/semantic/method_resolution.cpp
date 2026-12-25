@@ -190,7 +190,7 @@ auto method_resolver::resolve_declared(const type_entry &entry,
   return trait_fallback != nullptr ? trait_fallback : extension_fallback;
 }
 
-/// An impl-written method wins over a monomorphized trait default, the same
+/// An impl-written method wins over a copied trait default, the same
 /// priority rule as `resolve_declared`.
 ///
 /// Every tuple shares the table name `tuple`, so `impl[A, B] eq for (A, B)`

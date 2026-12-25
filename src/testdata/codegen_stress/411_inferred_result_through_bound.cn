@@ -1,0 +1,36 @@
+module codegen_stress.inferred_result_through_bound
+
+# expect: 171
+
+# The inferred result of a default names an associated type of `self`, which a
+# call through a bound reads from the bound and an instance from its impl.
+# Todo 190.
+
+type w = { n: int32 }
+
+trait seq:
+    type item
+    def head(self) -> self.item
+    def with(self, u): (self.head(), u)
+    def only(self): self.head()
+
+impl seq for w:
+    type item = int32
+    def head(self) -> int32: self.n
+
+impl seq for list[int64]:
+    type item = int64
+    def head(self) -> int64: self[0]
+
+def go[Q: seq](x: &Q, d: Q.item) -> (Q.item, int32):
+    let r = x.only()
+    let (a, b) = x.with(5)
+    return (a, b)
+
+def main() -> int32:
+    let v = w { n: 1 }
+    let ys: list[int64] = [30, 2]
+    let (a, b) = go(&v, 1)
+    let (c, d) = go(&ys, 1)
+    let (e, f) = ys.with(100)
+    return a + b + (c as int32) + d + (e as int32) + f

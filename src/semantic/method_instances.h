@@ -32,19 +32,16 @@ namespace cinder::semantic::detail {
 enum class trait_item_action {
   /// The impl writes its own, so the trait's is not inherited.
   overridden,
-  /// No `self` receiver (an associated-function-shaped requirement) or no
-  /// default body (a required method the impl must provide, validated
-  /// elsewhere): registered as it stands, nothing to derive.
+  /// No default body: a required method the impl must provide (validated
+  /// elsewhere), registered as it stands.
   register_as_declared,
-  /// A default body callable on `self`: cloned and checked once per impl.
+  /// A default body, with or without `self`: the impl gets a copy of it,
+  /// which is a method template like the ones the impl writes.
   derive_default,
 };
 
-/// Whether `decl`'s first parameter is `self`. `first_param_name` is that
-/// parameter's spelling, or empty when it has none.
 [[nodiscard]] auto
 classify_trait_item(const ast::func_decl &decl,
-                    std::string_view first_param_name,
                     const std::unordered_set<std::string> &overridden_names)
     -> trait_item_action;
 

@@ -271,27 +271,26 @@ auto checker::resolve_extend_target(const extend_ref &ext) -> type_id {
 /// `type_decl` when it names a user type or against the target's builtin
 /// name (`cache_.method_tables_.extend_by_builtin`) otherwise.
 ///
-/// Trait-default monomorphization is deferred to a second pass (below,
-/// `deferred_defaults`) rather than run inline as each impl is visited:
-/// `monomorphize_trait_default` type-checks a clone of the default body,
-/// and that check can itself call `find_method`/`build_method_table`
-/// reentrantly (e.g. a default `read_to_end` calling `list[byte].push`).
+/// An impl's copies of its trait's defaults are registered with its written
+/// methods, and their bodies are checked in a second pass (`defaults`,
+/// below) rather than inline as each impl is visited: checking one can
+/// itself call `find_method`/`build_method_table` reentrantly (e.g. a
+/// default `read_to_end` calling `list[byte].push`).
 /// `cache_.methods_built_` is already `true` by then, so a reentrant call would
 /// see whatever subset of
 /// `cache_.method_tables_.declared`/`cache_.method_tables_.extend_by_builtin`
 /// this loop happened to have populated so far — order-dependent on
 /// `index_.modules`'s (unordered) iteration order, i.e. on which module
 /// the compile's entry point happens to be (spec/todo.md item 18). Doing
-/// every extend/impl registration for every module first, then
-/// monomorphizing defaults only once that's complete, means a reentrant
-/// lookup during monomorphization always sees the fully built table.
+/// every registration for every module first, then checking the default
+/// bodies, means a reentrant lookup always sees the fully built table.
 auto checker::build_method_table() -> void {
   if (cache_.methods_built_) {
     return;
   }
   cache_.methods_built_ = true;
 
-  auto deferred_defaults = std::vector<deferred_trait_default>{};
+  auto defaults = std::vector<const ast::func_decl *>{};
 
   for (const auto &[module_name, members] : index_.modules) {
     for (const auto &ext : members.extends) {
@@ -335,20 +334,22 @@ auto checker::build_method_table() -> void {
     }
 
     for (const auto &impl : members.impls) {
-      register_impl_methods(members, impl, deferred_defaults);
+      register_impl_methods(members, impl, defaults);
     }
   }
 
-  monomorphize_trait_defaults(deferred_defaults);
+  for (const auto *decl : defaults) {
+    check_trait_default(*decl);
+  }
 }
 
 /// Registers one `impl` block's methods in the method table: its own methods
-/// and, for a trait impl, the trait's methods it does not override. A
-/// default-bodied trait method is queued on `deferred_defaults` rather than
-/// monomorphized here — see `build_method_table`.
+/// and, for a trait impl, the trait's methods it does not override. Each
+/// copy of a default is added to `defaults`, for the caller to check its body
+/// — see `build_method_table`.
 auto checker::register_impl_methods(
     const module_members &members, const impl_ref &impl,
-    std::vector<deferred_trait_default> &deferred_defaults) -> void {
+    std::vector<const ast::func_decl *> &defaults) -> void {
   const auto *trait_decl = trait_of_impl(impl);
   const auto target = strip_refs(resolve_impl_target(impl));
   const auto &target_entry = session_.types_.entry(target);
@@ -395,17 +396,8 @@ auto checker::register_impl_methods(
                       ? cache_.method_tables_.impl_by_builtin[target_entry.name]
                       : cache_.method_tables_.declared[target_entry.decl];
   auto overridden_names = std::unordered_set<std::string>{};
-  // Owned copy of `target_entry.name`, taken up front: `target_entry`
-  // is a reference into `type_table`'s backing store
-  // (`type_table::entries_`, a `std::vector`), and
-  // `monomorphize_trait_default` below calls `check_function` on each
-  // cloned default body, which can intern new types and reallocate
-  // that vector — silently invalidating `target_entry` (and any
-  // `string_view` still pointing into it) for every default *after*
-  // the first in this same impl. Reading through an owned string
-  // instead of `target_entry.name` keeps every call in this loop
-  // using a name that's still valid no matter how much interning the
-  // previous call triggered.
+  // Owned: `target_entry` is a reference into `type_table`, which reading
+  // the impl's header can grow.
   const auto target_type_name = std::string(target_entry.name);
 
   // Trait methods with default bodies are callable through the impl. Each
@@ -449,11 +441,7 @@ auto checker::register_impl_methods(
       continue;
     }
     const auto *decl = ast::as<const ast::func_decl>(item.get());
-    const auto first_param = decl->params.empty()
-                                 ? std::string{}
-                                 : param_name_of(decl->params.front());
-    const auto action =
-        classify_trait_item(*decl, first_param, overridden_names);
+    const auto action = classify_trait_item(*decl, overridden_names);
     if (action == trait_item_action::overridden) {
       continue;
     }
@@ -468,27 +456,22 @@ auto checker::register_impl_methods(
       });
       continue;
     }
-    deferred_defaults.push_back(deferred_trait_default{
-        .decl = decl,
-        .target = target,
-        .target_type_name = target_type_name,
-        .trait_decl = trait_decl,
-        .impl = record,
-        .trait_module = trait_module,
-        .trait_file_id = trait_file_id,
-        .methods = &methods,
-        .impl_type_params = &impl.decl->type_params,
-        .impl_where = &impl.decl->where_constraints,
-        .impl_module = &members,
-        .impl_file_id = impl.file_id,
-    });
-  }
-}
-
-auto checker::monomorphize_trait_defaults(
-    const std::vector<deferred_trait_default> &deferred_defaults) -> void {
-  for (const auto &deferred : deferred_defaults) {
-    monomorphize_trait_default(deferred);
+    const auto *copy = register_trait_default(
+        *decl, target, target_type_name,
+        trait_default{.trait_decl = trait_decl,
+                      .impl = record,
+                      .trait_module = trait_module,
+                      .trait_file_id = trait_file_id,
+                      .impl_type_params = &impl.decl->type_params,
+                      .impl_where = &impl.decl->where_constraints,
+                      .impl_module = &members,
+                      .impl_file_id = impl.file_id,
+                      .fixed_type_params = trait_default_bindings(
+                          session_.types_, trait_decl, target)},
+        methods);
+    if (copy != nullptr) {
+      defaults.push_back(copy);
+    }
   }
 }
 
@@ -515,32 +498,27 @@ auto checker::add_synthesized_impl(impl_ref impl) -> void {
   auto &members = index_.modules[impl.module_name];
   members.impls.push_back(std::move(impl));
   const auto &added = members.impls.back();
-  auto deferred_defaults = std::vector<deferred_trait_default>{};
-  register_impl_methods(members, added, deferred_defaults);
-  monomorphize_trait_defaults(deferred_defaults);
+  auto defaults = std::vector<const ast::func_decl *>{};
+  register_impl_methods(members, added, defaults);
+  for (const auto *decl : defaults) {
+    check_trait_default(*decl);
+  }
   record_impl_coherence(added);
 }
 
-/// Clones `decl` (an unwritten trait-default method) and type-checks the
-/// clone with `function_.self_type_` bound to `target` — the concrete impl
-/// target, e.g. `file` — instead of the trait's own abstract `self` type param
-/// (`check_trait_decl` checks the trait's own copy exactly once, generic
-/// over `self`; that copy's `session_.node_types_` entries can never resolve a
-/// concrete call like `self.write(buf)` against a real declaration). On
-/// success, registers the clone as an ordinary `method_entry` (so
-/// `find_method` and the call pipeline treat it exactly like a
-/// real impl-provided method — see `infer_method_call`) and records it in
-/// `session_.synthesized_trait_defaults_` so `hir::lower_module` lowers it into
-/// a real `hir_function`. On failure (a construct `ast::clone_func_decl`
-/// doesn't support — see its doc comment), reports a diagnostic rather
-/// than silently leaving the method uncallable through this impl.
-auto checker::monomorphize_trait_default(const deferred_trait_default &deferred)
-    -> void {
-  const auto &decl = *deferred.decl;
-  const auto target = deferred.target;
-  const auto *trait_decl = deferred.trait_decl;
-  const auto *trait_module = deferred.trait_module;
-  const auto trait_file_id = deferred.trait_file_id;
+/// The copy exists so that its body can be checked with `self` as the impl's
+/// target, e.g. `file`. The trait's own body is checked once, with `self` as
+/// a parameter (`check_trait_decl`), and its records can never resolve
+/// `self.write(buf)` to a real declaration. Everything after the copy is the
+/// path of a method the impl writes: a `method_entry` with the impl's
+/// parameters, and a place in `session_.synthesized_trait_defaults_` so that
+/// the emitter plans it. A body `ast::clone_func_decl` cannot copy is
+/// reported here rather than left uncallable.
+auto checker::register_trait_default(const ast::func_decl &decl, type_id target,
+                                     const std::string &target_type_name,
+                                     trait_default origin,
+                                     std::deque<method_entry> &methods)
+    -> const ast::func_decl * {
   auto cloned = ast::clone_func_decl(decl);
   if (!cloned.has_value()) {
     auto diag = diagnostic(
@@ -548,111 +526,97 @@ auto checker::monomorphize_trait_default(const deferred_trait_default &deferred)
         std::format("cannot make `{}` callable on `{}`: its default body "
                     "in `{}` uses a construct trait-default monomorphization "
                     "doesn't support yet",
-                    decl.name, deferred.target_type_name,
-                    trait_module->module_name),
-        trait_file_id);
+                    decl.name, target_type_name,
+                    origin.trait_module->module_name),
+        origin.trait_file_id);
     diag.with_label(cloned.error().span, cloned.error().message);
     emit_diag(diag);
-    return;
+    return nullptr;
   }
-
-  const auto *raw = cloned->get();
+  const auto *copy = cloned->get();
   session_.synthesized_decls_.push_back(std::move(*cloned));
 
-  // The copy for a generic impl (`impl[I, T] iterator[T] for
-  // filter_iter[I, T]`) is a template over the impl's parameters, checked
-  // as a written method of that impl is: under the impl's parameters and
-  // facts, with nothing outside it in scope. Each concrete receiver then
-  // gets its own instance, named and made by the machinery every generic
-  // impl method uses (`name_member_instance`). Todo 57.
-  const auto *block_params =
-      deferred.impl_type_params != nullptr && !deferred.impl_type_params->empty()
-          ? deferred.impl_type_params
-          : nullptr;
-  const auto saved_module = file_.module_;
-  const auto saved_file_id = file_.file_id_;
-  const auto saved_self = function_.self_type_;
-  auto saved_type_params = std::vector<type_scope>{};
-  auto saved_type_slots = decltype(session_.type_param_slots_){};
-  auto saved_const_slots = decltype(session_.const_param_slots_){};
-  auto saved_values = decltype(session_.const_param_values_){};
-  const auto *saved_block_params = session_.enclosing_block_type_params_;
-  const auto *saved_template = function_.current_template_;
-  if (block_params != nullptr) {
-    saved_type_params = std::exchange(function_.type_params_, {});
-    saved_type_slots = std::exchange(session_.type_param_slots_, {});
-    saved_const_slots = std::exchange(session_.const_param_slots_, {});
-    saved_values = std::exchange(session_.const_param_values_, {});
-    function_.current_template_ = nullptr;
-    session_.enclosing_block_type_params_ = block_params;
-    // The impl's `where` names resolve where the impl was written.
-    file_.module_ = deferred.impl_module;
-    file_.file_id_ = deferred.impl_file_id;
-    push_type_params(*block_params);
-    record_declared_facts(*block_params, deferred.impl_where);
-  }
-  file_.module_ = trait_module;
-  file_.file_id_ = trait_file_id;
-  const auto self = method_self{.type = target,
-                                .trait = trait_decl,
-                                .trait_args = deferred.impl != nullptr
-                                                  ? deferred.impl->args
-                                                  : std::vector<type_id>{},
-                                .is_default = true};
-  method_selves_.emplace(raw, self);
-  auto saved_assoc = function_.self_assoc_types_;
-  read_self_of(*raw);
-  auto bound_trait_params =
-      trait_default_bindings(session_.types_, trait_decl, target);
-  const auto pushed_trait_params = !bound_trait_params.empty();
-  if (pushed_trait_params) {
-    function_.type_params_.push_back(bound_trait_params);
-  }
-  function_.type_params_.push_back(default_trait_params(self));
-  const auto saved_module_name =
-      std::exchange(file_.module_name_, trait_module->module_name);
-  const auto *saved_default =
-      std::exchange(function_.default_of_, deferred.impl);
-  check_function(*raw, /*at_module_scope=*/false);
-  function_.default_of_ = saved_default;
-  file_.module_name_ = saved_module_name;
-  pop_type_params();
-  if (pushed_trait_params) {
-    pop_type_params();
-  }
-  if (block_params != nullptr) {
-    pop_type_params();
-    function_.type_params_ = std::move(saved_type_params);
-    session_.type_param_slots_ = std::move(saved_type_slots);
-    session_.const_param_slots_ = std::move(saved_const_slots);
-    session_.const_param_values_ = std::move(saved_values);
-    function_.current_template_ = saved_template;
-    session_.enclosing_block_type_params_ = saved_block_params;
-  }
-  file_.module_ = saved_module;
-  file_.file_id_ = saved_file_id;
-  function_.self_type_ = saved_self;
-  function_.self_assoc_types_ = std::move(saved_assoc);
-
-  deferred.methods->push_back(method_entry{
-      .decl = raw,
-      .owner = trait_module,
+  method_selves_.emplace(
+      copy, method_self{.type = target,
+                        .trait = origin.trait_decl,
+                        .trait_args = origin.impl != nullptr
+                                          ? origin.impl->args
+                                          : std::vector<type_id>{},
+                        .is_default = true});
+  methods.push_back(method_entry{
+      .decl = copy,
+      .owner = origin.trait_module,
       .from_trait = nullptr,
-      .trait_decl = trait_decl,
-      .impl = deferred.impl,
-      .file_id = trait_file_id,
-      .fixed_type_params = std::move(bound_trait_params),
-      .block_type_params = block_params,
-      .impl_target_pattern = block_params != nullptr ? target : k_unknown_type,
-      .block_where = block_params != nullptr ? deferred.impl_where : nullptr,
-      .block_module = block_params != nullptr ? deferred.impl_module : nullptr,
-      .block_file = deferred.impl_file_id,
+      .trait_decl = origin.trait_decl,
+      .impl = origin.impl,
+      .file_id = origin.trait_file_id,
+      .fixed_type_params = origin.fixed_type_params,
+      .block_type_params = origin.impl_type_params,
+      .impl_target_pattern = target,
+      .block_where = origin.impl_where,
+      .block_module = origin.impl_module,
+      .block_file = origin.impl_file_id,
   });
   session_.synthesized_trait_defaults_.push_back(synthesized_method{
-      .decl = raw,
-      .target_type_name = deferred.target_type_name,
-      .owner_module = trait_module->module_name,
-      .block_type_params = block_params});
+      .decl = copy,
+      .target_type_name = target_type_name,
+      .owner_module = origin.trait_module->module_name,
+      .block_type_params = origin.impl_type_params->empty()
+                               ? nullptr
+                               : origin.impl_type_params});
+  trait_defaults_.emplace(copy, std::move(origin));
+  return copy;
+}
+
+/// The body is checked as a written method of the impl is: under the impl's
+/// parameters and facts, with nothing of the code that asked in scope. The
+/// names in it are read where the trait is written.
+auto checker::check_trait_default(const ast::func_decl &decl) -> void {
+  auto &found = trait_defaults_.at(&decl);
+  if (std::exchange(found.checked, true)) {
+    return;
+  }
+  const auto origin = found; // copy: checking can register more
+  auto context = body_context{};
+  swap_body_context(context);
+  auto saved_values = std::exchange(session_.const_param_values_, {});
+  const auto *saved_template =
+      std::exchange(function_.current_template_, nullptr);
+  auto saved_facts = std::exchange(scoped_facts_, {});
+  auto saved_domains = std::exchange(scoped_domains_, {});
+  const auto saved_no_prelude = file_.file_no_prelude_;
+  session_.enclosing_block_type_params_ = origin.impl_type_params;
+  // The impl's `where` names resolve where the impl was written.
+  (void)in_module_context(
+      *origin.impl_module, origin.impl_file_id, [&] -> bool {
+        push_type_params(*origin.impl_type_params);
+        record_declared_facts(*origin.impl_type_params, origin.impl_where);
+        return true;
+      });
+  (void)in_module_context(
+      *origin.trait_module, origin.trait_file_id, [&] -> bool {
+        if (const auto file = input_files_.find(origin.trait_file_id);
+            file != input_files_.end()) {
+          file_.file_no_prelude_ = file->second->no_prelude;
+        }
+        read_self_of(decl);
+        if (!origin.fixed_type_params.empty()) {
+          function_.type_params_.push_back(origin.fixed_type_params);
+        }
+        function_.type_params_.push_back(
+            default_trait_params(method_selves_.at(&decl)));
+        function_.default_of_ = origin.impl;
+        push_scope();
+        check_function(decl, /*at_module_scope=*/false);
+        pop_scope();
+        return true;
+      });
+  file_.file_no_prelude_ = saved_no_prelude;
+  scoped_facts_ = std::move(saved_facts);
+  scoped_domains_ = std::move(saved_domains);
+  function_.current_template_ = saved_template;
+  session_.const_param_values_ = std::move(saved_values);
+  swap_body_context(context);
 }
 
 auto checker::method_lookup() -> method_resolver {

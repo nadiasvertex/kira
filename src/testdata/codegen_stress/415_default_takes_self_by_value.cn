@@ -1,0 +1,38 @@
+module codegen_stress.default_takes_self_by_value
+
+# expect: 14
+# max-live-blocks: 0
+
+# Defaults that take `self` by value, with parameters of their own, and defaults
+# whose result is inferred, called before their declaration. Todo 77.
+
+use std.traits.show
+
+type sq = { n: int32 }
+
+trait named:
+    def name(self) -> string
+    def hello(self) -> string: "hi {self.name()} {self.num()}"
+    def num(self): 5
+
+impl named for sq:
+    def name(self) -> string: "sq{self.n}"
+
+trait eats:
+    def go(self: self) -> int32
+    def eat(self: self, k): (self.go(), k)
+    def eat2[U](self: self, k: U) -> (int32, U): (self.go(), k)
+
+type bag = { xs: list[int32] }
+
+impl eats for bag:
+    def go(self: self) -> int32: self.xs.len() as int32
+
+def take[Q: eats](q: Q) -> int32:
+    let (a, b) = q.eat([1, 2, 3])
+    a + b.len() as int32
+
+def main() -> int32:
+    let s = sq { n: 3 }
+    let (c, d) = bag { xs: [1] }.eat2("s")
+    s.hello().len() as int32 + take(bag { xs: [1, 2] }) + c

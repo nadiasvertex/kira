@@ -219,6 +219,7 @@ auto checker::find_or_check_generic_instance(
   // `param_types_for`'s cache is all that takes.
   if (param_types != nullptr) {
     cache_.inferred_param_types_[instance] = *param_types;
+    cache_.never_probe_.insert(instance);
   }
 
   // Recorded against the *caller's* file — the whole point of the note is
@@ -400,6 +401,7 @@ auto checker::capture_body_context() const -> body_context {
       .const_param_slots = session_.const_param_slots_,
       .self_type = function_.self_type_,
       .self_assoc_types = function_.self_assoc_types_,
+      .default_of = function_.default_of_,
       .facts = function_.facts_,
       .type_name_aliases = function_.type_name_aliases_,
       .enclosing_block_type_params = session_.enclosing_block_type_params_,
@@ -422,6 +424,7 @@ auto checker::swap_body_context(body_context &context) -> void {
   std::swap(session_.const_param_slots_, context.const_param_slots);
   std::swap(function_.self_type_, context.self_type);
   std::swap(function_.self_assoc_types_, context.self_assoc_types);
+  std::swap(function_.default_of_, context.default_of);
   std::swap(function_.facts_, context.facts);
   std::swap(function_.type_name_aliases_, context.type_name_aliases);
   std::swap(session_.enclosing_block_type_params_,
@@ -976,8 +979,6 @@ auto checker::resolve_deferred_method_call(pending_method_call &deferred)
       .outcome = infer::obligation_outcome::discharged, .detail = {}};
 }
 
-/// Gives the call just registered a result leaf if its callee declares no
-/// return type.
 auto checker::mint_open_result(const ast::func_decl &decl, source_span span)
     -> void {
   if (decl.return_type != nullptr) {
@@ -986,17 +987,18 @@ auto checker::mint_open_result(const ast::func_decl &decl, source_span span)
   pending_open_param_calls_.back().result_leaf = leaf_ctxt_.fresh_type(
       std::format("the result of this call to `{}`", decl.name),
       source_location{.file_id = file_.file_id_, .span = span});
+  open_param_results_.insert_or_assign(
+      pending_open_param_calls_.back().call,
+      pending_open_param_calls_.back().result_leaf);
 }
 
 /// The type a call answers with: its result leaf if it has one.
 auto checker::open_call_result(const ast::call_expr &call,
                                type_id declared) const -> type_id {
-  if (!pending_open_param_calls_.empty() &&
-      pending_open_param_calls_.back().call == &call &&
-      pending_open_param_calls_.back().result_leaf != k_unknown_type) {
-    return pending_open_param_calls_.back().result_leaf;
-  }
-  return declared;
+  // Not read off the queue: reading `declared` can check the callee's body,
+  // which queues calls of its own or empties the queue.
+  const auto found = open_param_results_.find(&call);
+  return found != open_param_results_.end() ? found->second : declared;
 }
 
 /// Classifies every probed function whose body has been checked.
@@ -1027,10 +1029,26 @@ auto checker::classify_param_decls() -> void {
                  unclassified(call.decl);
         });
   };
+  // The unclassified functions `decl` reaches through its calls.
+  const auto reached = [&](const ast::func_decl *decl) {
+    auto out = std::vector<const ast::func_decl *>{};
+    auto pending = std::vector<const ast::func_decl *>{decl};
+    while (!pending.empty()) {
+      const auto *at = pending.back();
+      pending.pop_back();
+      for (const auto &call : pending_open_param_calls_) {
+        if (call.probe == at && unclassified(call.decl) &&
+            !std::ranges::contains(out, call.decl)) {
+          out.push_back(call.decl);
+          pending.push_back(call.decl);
+        }
+      }
+    }
+    return out;
+  };
   auto done = std::vector<bool>(batch.size(), false);
-  auto progress = true;
-  while (progress) {
-    progress = false;
+  const auto classify_ready = [&] -> bool {
+    auto progress = false;
     for (size_t i = 0; i < batch.size(); ++i) {
       if (!done[i] && !waits_on_callee(batch[i].decl)) {
         classify_probe(batch[i], unclassified);
@@ -1038,11 +1056,33 @@ auto checker::classify_param_decls() -> void {
         progress = true;
       }
     }
-  }
-  for (size_t i = 0; i < batch.size(); ++i) {
-    if (!done[i]) {
-      classify_probe(batch[i], unclassified);
+    return progress;
+  };
+  // Functions that call each other: a group that waits on nothing outside
+  // itself, whose members all reach each other.
+  const auto classify_group = [&] -> bool {
+    for (size_t i = 0; i < batch.size(); ++i) {
+      if (done[i]) {
+        continue;
+      }
+      const auto group = reached(batch[i].decl);
+      if (!std::ranges::all_of(group, [&](const auto *member) -> bool {
+            return std::ranges::contains(reached(member), batch[i].decl);
+          })) {
+        continue;
+      }
+      for (size_t j = 0; j < batch.size(); ++j) {
+        if (!done[j] && std::ranges::contains(group, batch[j].decl)) {
+          batch[j].in_cycle = true;
+          classify_probe(batch[j], unclassified);
+          done[j] = true;
+        }
+      }
+      return true;
     }
+    return false;
+  };
+  while (classify_ready() || classify_group()) {
   }
 }
 
@@ -1286,6 +1326,7 @@ auto checker::type_open_param_call(pending_open_param_call &item) -> void {
                       "as the result of this call");
       }
     }
+    record_open_param_template_args(item, block, param_subst{});
     file_.file_id_ = saved_file;
     file_.module_ = saved_module;
     return;
@@ -1405,9 +1446,11 @@ auto checker::record_open_param_template_args(
     const pending_open_param_call &item, const param_subst &block,
     const param_subst &fresh) -> void {
   const auto found = session_.resolved_callees_.find(item.call);
-  if (found == session_.resolved_callees_.end() ||
-      found->second.decl != item.decl ||
-      !found->second.template_args.empty() || !item.decl->type_params.empty()) {
+  if (!item.bound.has_value() &&
+      (found == session_.resolved_callees_.end() ||
+       found->second.decl != item.decl ||
+       !found->second.template_args.empty() ||
+       !item.decl->type_params.empty())) {
     return;
   }
   auto args = std::vector<type_id>{};
@@ -1417,22 +1460,37 @@ auto checker::record_open_param_template_args(
         continue;
       }
       const auto answer = block.find(param_id(param));
-      if (answer == block.end()) {
+      if (answer != block.end()) {
+        args.push_back(answer->second);
+      } else if (settle(item.self_type) == item.method->impl_target_pattern) {
+        // From another method of the same block, at the block's own.
+        args.push_back(param_id(param));
+      } else {
+        return;
+      }
+    }
+  }
+  if (const auto signature = implicit_signatures_.find(item.decl);
+      signature != implicit_signatures_.end()) {
+    for (const auto &[leaf, param] : signature->second.open_params) {
+      const auto answer = fresh.find(leaf);
+      if (answer == fresh.end()) {
         return;
       }
       args.push_back(answer->second);
     }
   }
-  for (const auto &[leaf, param] :
-       implicit_signatures_.at(item.decl).open_params) {
-    const auto answer = fresh.find(leaf);
-    if (answer == fresh.end()) {
-      return;
-    }
-    args.push_back(answer->second);
-  }
   for (auto &arg : args) {
     arg = settle(arg);
+  }
+  if (item.bound.has_value()) {
+    if (auto record = bound_call_record(*item.bound, std::move(args))) {
+      session_.resolved_callees_[item.call] = std::move(*record);
+      if (item.probe != nullptr) {
+        probe_template_calls_.emplace_back(item.call, item.probe);
+      }
+    }
+    return;
   }
   found->second.template_args = std::move(args);
   if (item.probe != nullptr) {
@@ -1476,13 +1534,16 @@ auto checker::name_open_param_instance(pending_open_param_call item) -> void {
   file_.module_ = saved_module;
 }
 
-/// The generic block's parameters, solved from the call's receiver:
-/// `T := int32` for `b.tag(3)` on a `box[int32]`. Empty for anything but
-/// a method of a generic block.
+/// The generic block's parameters, solved from the type the block is
+/// instantiated at: `T := int32` for `b.tag(3)` on a `box[int32]`. For a call
+/// through a bound, the bound's `self` and the trait's parameters. Empty for
+/// anything else.
 auto checker::open_call_block_bindings(const pending_open_param_call &item)
     -> param_subst {
   auto bindings = param_subst{};
-  if (item.block_generic) {
+  if (item.bound.has_value()) {
+    bindings = bound_bindings(*item.bound);
+  } else if (item.block_generic) {
     const auto self = settle(item.self_type);
     match_params(item.method->impl_target_pattern, self, bindings);
     solve_impl_value_params(*item.method, self, bindings);
@@ -1492,7 +1553,8 @@ auto checker::open_call_block_bindings(const pending_open_param_call &item)
 
 /// Names the block's instance for a call to a method of a generic block
 /// whose body pinned every unannotated parameter, once the receiver
-/// settles.
+/// settles. A block instantiated at the calling template's parameters is
+/// named by each instance of that template instead.
 auto checker::name_block_method_instance(const pending_open_param_call &item)
     -> void {
   const auto saved_file = std::exchange(file_.file_id_, item.file);
@@ -1503,12 +1565,12 @@ auto checker::name_block_method_instance(const pending_open_param_call &item)
   if (mentions_type_var(self)) {
     defer_method_call(item.decl->name, self, std::vector<type_id>{},
                       [this, &call = *item.call, &method = *item.decl,
-                       &receiver = *item.receiver](type_id settled) -> void {
+                       receiver = item.receiver](type_id settled) -> void {
                         name_impl_method_instance(call, method, receiver,
                                                   settled);
                       });
   } else {
-    name_impl_method_instance(*item.call, *item.decl, *item.receiver, self);
+    name_impl_method_instance(*item.call, *item.decl, item.receiver, self);
   }
   function_.current_template_ = saved_template;
   file_.file_id_ = saved_file;
@@ -1519,8 +1581,11 @@ auto checker::name_block_method_instance(const pending_open_param_call &item)
 /// and points the call at it.
 auto checker::name_impl_method_instance(const ast::call_expr &call,
                                         const ast::func_decl &method,
-                                        const ast::expr &receiver,
+                                        const ast::expr *receiver,
                                         type_id settled) -> void {
+  if (mentions_template_param(settled)) {
+    return;
+  }
   // The settled receiver's own entry and method, not the open one's:
   // `list[?a]` and `list[int32]` are different entries with different
   // method tables.
@@ -1538,8 +1603,9 @@ auto checker::name_impl_method_instance(const ast::call_expr &call,
       .owner = found->owner,
       .decl_file = found->file_id,
       .method = found,
-      .receiver = receiver_use::self_param,
-      .receiver_expr = &receiver,
+      .receiver = receiver != nullptr ? receiver_use::self_param
+                                      : receiver_use::none,
+      .receiver_expr = receiver,
       .self_type = settled,
       .target_name = std::string(session_.types_.entry(settled).name),
       .callee_node = field,
@@ -1567,7 +1633,9 @@ auto checker::name_impl_method_instance(const ast::call_expr &call,
 auto checker::queue_open_param_call(pending_open_param_call item) -> void {
   item.scoped_facts = scoped_facts_;
   item.scoped_domains = scoped_domains_;
-  if (function_.current_template_ != nullptr) {
+  // A call through a bound is replayed by `defer_call`, which finds the
+  // method of each instance's receiver.
+  if (function_.current_template_ != nullptr && !item.bound.has_value()) {
     defer_to_instances(*item.call, [this, item](instance_subst &subst) -> void {
       const auto written_in_template_params =
           mentions_template_param(settle(item.self_type)) ||
@@ -1617,7 +1685,7 @@ auto checker::instantiate_open_param_call(
         given[i] = settle(item.call_params[i]);
       }
     }
-    if (!check_implicit_call_bounds(item, given)) {
+    if (!check_implicit_call_bounds(item, given) || item.bound.has_value()) {
       return;
     }
   }
@@ -1677,8 +1745,11 @@ auto checker::instantiate_open_param_call(
       item.method.has_value()
           ? find_or_check_generic_instance(
                 *item.call, decl, item.owner, item.decl_file, block_solution,
-                method_instance_name(item.target_type_name, decl.name,
-                                     block_solution.suffix + suffix),
+                method_instance_name(
+                    item.block_generic
+                        ? std::string(session_.types_.entry(self_type).name)
+                        : item.target_type_name,
+                    decl.name, block_solution.suffix + suffix),
                 &scoped, self_type, item.method->block_type_params, &seeds)
           : find_or_check_generic_instance(
                 *item.call, decl, item.owner, item.decl_file,
@@ -1753,6 +1824,26 @@ auto checker::finish_open_results(bool last) -> void {
     }
   }
   file_.file_id_ = saved_file;
+}
+
+auto checker::finish_open_results_of(const ast::node &root) -> void {
+  auto calls = std::unordered_set<const ast::node *>{};
+  ast::walk(root, [&](const ast::node &node) -> bool {
+    if (node.kind == ast::node_kind::call_expr) {
+      calls.insert(&node);
+    }
+    return node.kind != ast::node_kind::quote_expr;
+  });
+  auto wanted = std::vector<const ast::func_decl *>{};
+  for (const auto &item : pending_open_results_) {
+    if (calls.contains(item.call) && !inferred_returns_.contains(item.instance)) {
+      wanted.push_back(item.instance);
+    }
+  }
+  for (const auto *instance : wanted) {
+    make_instance_now(*instance);
+  }
+  finish_open_results();
 }
 
 /// Drains both deferred queues until neither has anything left.
@@ -1916,7 +2007,11 @@ auto checker::make_instance_now(const ast::func_decl &instance) -> void {
   if (tmpl == nullptr) {
     return;
   }
-  check_item_for_comptime(*tmpl);
+  // Not twice: a second check of a function with unannotated parameters would
+  // read the parameters its first one gave names as types without bounds.
+  if (!instances_.is_checked(*tmpl)) {
+    check_item_for_comptime(*tmpl);
+  }
   // An instance made by substitution copies its template's records, so the
   // template's own literals must be settled first.
   default_leaves_of(*tmpl);
@@ -2090,10 +2185,35 @@ auto checker::with_instance_context(pending_instance item, Body body) -> void {
   if (item.fixed_type_params.has_value()) {
     function_.type_params_.push_back(*item.fixed_type_params);
   }
+  const auto *saved_default = std::exchange(function_.default_of_, nullptr);
+  auto saved_assoc = function_.self_assoc_types_;
+  if (const auto origin = trait_defaults_.find(item.tmpl);
+      origin != trait_defaults_.end()) {
+    // A copy of a trait's default reads the trait's parameters and `self`'s
+    // associated types as this instance's impl gives them.
+    function_.default_of_ = origin->second.impl;
+    auto self = method_selves_.at(item.tmpl); // copy: projecting can add methods
+    auto answers = param_subst{};
+    if (item.block_type_params != nullptr) {
+      for (const auto &param : *item.block_type_params) {
+        if (const auto answer = instance_answer(item, param.name)) {
+          answers.emplace(param_id(param), *answer);
+        }
+      }
+    }
+    for (auto &arg : self.trait_args) {
+      arg = substitute_solved(arg, answers);
+    }
+    function_.type_params_.push_back(default_trait_params(self));
+    function_.self_assoc_types_ =
+        assoc_types_for(function_.self_type_, *self.trait, self.trait_args);
+  }
   session_.instantiation_sites_ = std::move(item.sites);
 
   body();
 
+  function_.default_of_ = saved_default;
+  function_.self_assoc_types_ = std::move(saved_assoc);
   function_.current_template_ = saved_template;
   session_.instantiation_sites_ = std::move(saved_sites);
   function_.type_params_ = std::move(saved_type_params);

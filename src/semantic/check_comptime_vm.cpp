@@ -741,6 +741,12 @@ auto checker::prepare_for_comptime(const ast::func_decl &decl)
   if (!checked()) {
     return std::unexpected(std::string("its body has not been checked yet"));
   }
+  // A call in it to a function with an unannotated parameter names its
+  // instance, and gets its result from that instance, at the end of a file.
+  classify_param_decls();
+  resolve_open_param_calls();
+  default_leaves_of(decl);
+  finish_open_results_of(decl);
   default_leaves_of(decl);
   return {};
 }
@@ -1011,6 +1017,12 @@ auto checker::comptime_facts() -> core::program_facts {
 }
 
 auto checker::home_of(const ast::func_decl &decl) const -> item_home {
+  if (const auto found = trait_defaults_.find(&decl);
+      found != trait_defaults_.end()) {
+    return item_home{.item = &decl,
+                     .owner = found->second.trait_module,
+                     .file = found->second.trait_file_id};
+  }
   auto home = item_home{};
   const auto holds = [&decl](const std::vector<ast::ptr<ast::node>> &items) {
     return std::ranges::any_of(items, [&decl](const auto &member) -> bool {
@@ -1018,6 +1030,12 @@ auto checker::home_of(const ast::func_decl &decl) const -> item_home {
     });
   };
   for (const auto &[module_name, members] : index_.modules) {
+    for (const auto &[name, ref] : members.traits) {
+      if (ref.decl != nullptr && holds(ref.decl->items)) {
+        return item_home{
+            .item = ref.decl, .owner = &members, .file = ref.file_id};
+      }
+    }
     if (const auto found = members.functions.find(decl.name);
         found != members.functions.end() && found->second.decl == &decl) {
       return item_home{
@@ -1066,6 +1084,11 @@ auto checker::can_check_out_of_turn(const item_home &home) const -> bool {
 
 auto checker::check_out_of_turn(const item_home &home) -> void {
   const auto *item = home.item;
+  if (const auto *method = ast::as<const ast::func_decl>(item);
+      method != nullptr && trait_defaults_.contains(method)) {
+    check_trait_default(*method);
+    return;
+  }
   const auto saved_item = std::exchange(checking_item_early_, item);
   const auto saved_no_prelude = file_.file_no_prelude_;
   auto module_level = body_context{};
@@ -1075,6 +1098,11 @@ auto checker::check_out_of_turn(const item_home &home) -> void {
   // instance-only decisions (such as `deref` steps) to instances that are
   // never made (todo item 63).
   const auto *saved_template = std::exchange(function_.current_template_, nullptr);
+  // Nor is it in the bodies that narrow a type parameter around the code that
+  // asked: `self` would have the facts of a trait twice when one default
+  // asks for another.
+  auto saved_facts = std::exchange(scoped_facts_, {});
+  auto saved_domains = std::exchange(scoped_domains_, {});
   [[maybe_unused]] const auto done =
       in_module_context(*home.owner, home.file, [&] -> bool {
         file_.file_no_prelude_ = input_files_.at(home.file)->no_prelude;
@@ -1083,6 +1111,8 @@ auto checker::check_out_of_turn(const item_home &home) -> void {
         pop_scope();
         return true;
       });
+  scoped_facts_ = std::move(saved_facts);
+  scoped_domains_ = std::move(saved_domains);
   function_.current_template_ = saved_template;
   swap_body_context(module_level);
   file_.file_no_prelude_ = saved_no_prelude;

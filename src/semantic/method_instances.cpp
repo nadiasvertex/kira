@@ -10,15 +10,14 @@ auto method_instance_name(std::string_view target, std::string_view method,
 }
 
 auto classify_trait_item(
-    const ast::func_decl &decl, std::string_view first_param_name,
+    const ast::func_decl &decl,
     const std::unordered_set<std::string> &overridden_names)
     -> trait_item_action {
   if (overridden_names.contains(decl.name)) {
     return trait_item_action::overridden;
   }
-  const auto has_self = !decl.params.empty() && first_param_name == "self";
   const auto has_body = decl.body_expr != nullptr || !decl.body_stmts.empty();
-  return has_self && has_body ? trait_item_action::derive_default
+  return has_body ? trait_item_action::derive_default
                               : trait_item_action::register_as_declared;
 }
 

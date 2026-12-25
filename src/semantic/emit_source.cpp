@@ -122,6 +122,15 @@ auto emit_source::settle_in_place(semantic::lending &record) const -> void {
   }
 }
 
+auto emit_source::settle_in_place(semantic::resolved_callee &callee) const
+    -> void {
+  settle_in_place(callee.template_args);
+  if (callee.bound.has_value()) {
+    callee.bound->self_type = settle(callee.bound->self_type);
+    settle_in_place(callee.bound->trait_args);
+  }
+}
+
 auto emit_source::settle_in_place(semantic::conversion &record) const -> void {
   record.need = settle(record.need);
   record.have = settle(record.have);
