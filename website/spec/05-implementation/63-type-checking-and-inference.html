@@ -78,6 +78,9 @@ the method table is built.</li>
 <li>Build the method table and check impl coherence (<a
 href="../02-intermediate/21-coherence-and-orphan-rule.html">Coherence
 and the Orphan Rule</a>).</li>
+<li>Check that type declarations come to an end
+(<code>check_type_declarations_end</code>, described under
+Generics).</li>
 <li>Run item-level splices and <code>deriving</code> clauses. These
 execute compile-time code, which may check functions out of order; each
 <code>impl</code> they produce is added to the method table and
@@ -116,6 +119,34 @@ here. The diagnostic lists every variant the arms never name when that
 is what is missing, and otherwise names one uncovered value with
 <code>_</code> for its open parts. The search has a budget and counts
 the arms as covering when it runs out.</p>
+<p>A pattern is checked against its value’s type one level at a time
+(<code>checker::check_pattern_form</code>). <code>pattern_parts</code>
+gives the type of each part of a tuple, variant, array or struct
+pattern, or reports that the type has no such shape;
+<code>check_literal_kind</code> and <code>check_range_pattern</code> do
+the same for the patterns that have no parts. The parts of a pattern in
+error have the error type, so nothing below it is reported, and the
+pattern is recorded in <code>wrong_patterns_</code>, so the coverage
+checks below count it as covering. When the type is still an open
+variable after <code>demand_shape</code>, <code>defer_parts</code> gives
+each part a variable of its own and defers <code>pattern_parts</code>
+until the head of the type is known
+(<code>pending_method_call::needs_head_only</code>). The parts’
+variables are then unified with the answers, and a part that was used as
+another type is reported (<code>settle_part</code>). The coverage checks
+of a subject that still has open parts are deferred as well
+(<code>defer_coverage</code>).</p>
+<p>A pattern with no branch to take when it fails is checked with the
+same search, as the only row
+(<code>checker::check_irrefutable_pattern</code>). It is called for
+parameters of functions, methods and lambdas, <code>for</code> heads in
+loops and comprehensions, and <code>let</code> without
+<code>else</code>. A pattern that already had an error is not checked
+again. For this check the search names an integer the pattern does not
+list in place of <code>_</code> where it can, and the diagnostic leaves
+the value out when it would say nothing. An array of more than 64
+elements is not divided, and an array pattern covers it when it has the
+array’s length and every element covers its part by itself.</p>
 <p>A call is checked by finding its callee, then checking the arguments
 against that callee’s signature. A free function written bare or
 module-qualified is found by <code>find_function_callee</code>, and one
@@ -202,8 +233,9 @@ its own parameters, of any form, is named by each instance through one
 replay (<code>defer_call</code>, then <code>replay_call</code>). The
 replay rebuilds the callee on the instance’s types: a self method and a
 bound member are looked up again on the instance’s receiver, a bound
-member among the methods that implement its trait’s method (another
-trait may give the receiver a method of the same name), and a static or
+member in the impl that <code>find_impl</code> gives for the bound’s
+trait and arguments (another trait, or another impl of the same one, may
+give the receiver a method of the same name), and a static or
 receiver-style method keeps its member with the target substituted. It
 then runs stages 1, 4 and 5 from the arguments’ recorded types and
 checks nothing again. A free function is the same declaration in every
@@ -222,6 +254,26 @@ variant is looked up by <code>resolve_variant_value</code> for
 construction and by <code>check_constructor_pattern</code> for patterns,
 in the same order: the expected or subject type, the module’s sum types,
 the prelude.</p>
+<p>A name is looked up in the current module, then among the imports in
+scope (<code>checker::imports_in_scope</code>): the <code>use</code>s
+inside the function, nearest first, then a parameterized module’s
+parameters, then those of the module, of the modules around it, and of
+the rest of the file. An import that names what it brings in comes
+before every wildcard. <code>checker::look_up_name</code> is this search
+for a bare name, whatever kind of declaration is wanted, and
+<code>checker::readings_of_path</code> lists the modules and members a
+dotted path can mean. A bound, a <code>where</code> or
+<code>requires</code> clause, an <code>impl</code> header and a
+<code>some</code> type all find their trait or concept through
+<code>checker::find_declaration</code>, which joins the two with the
+prelude, so a trait may be named by a path or by a new name. The place
+names are looked up from is <code>file_state::file_id_</code>, a
+<code>source_context</code>: a file and the <code>use</code>s inside the
+function that are in scope there. Work that is put off keeps the whole
+<code>source_context</code>, so it finds the same names later. Going to
+another declaration assigns only a file, which drops the
+<code>use</code>s, so a callee’s signature never reads its caller’s
+imports.</p>
 <p>Visibility is checked where a name is used. <code>check_call</code>
 asks <code>checker::check_function_visible</code> about every callee it
 names except a trait’s methods, and a field access, a struct literal, a
@@ -287,7 +339,104 @@ messages.</li>
 <p>Integer and float literals start as open leaves and settle from the
 context that demands them. Demand is scoped: an operand of
 <code>==</code> or <code>&lt;</code> ties to the other operand, but an
-expected type alone never forces a leaf.</p>
+expected type alone never forces a leaf. The leaf of an integer literal
+has a sort of its own in the variable store
+(<code>meta_sort::number_sort</code>), and that of a float literal a
+narrower one (<code>float_sort</code>). They merge with each other and
+with an ordinary leaf, and the merged leaf has the narrowest sort of
+them. Only a numeric type, or for a float a floating-point type, solves
+such a leaf, and so does a type parameter. So <code>5</code> used as a
+condition or <code>1.5</code> passed as an <code>int32</code> is a
+mismatch wherever the pair is unified.
+<code>checker::default_number</code> gives the default,
+<code>int32</code> or <code>float64</code>, when nothing solved the
+leaf. An operation that takes only integers settles an open float first
+(<code>settle_as_integer</code>) and so reports it.</p>
+<p>Each number literal is checked against the type its leaf got after
+the leaves have settled (<code>checker::flush_leaf_values</code>): that
+an integer is in range, and that a type parameter can only be types that
+hold the literal (<code>check_literal_as_param</code>).</p>
+<p>An array literal has no open sort. It is a <code>list</code> unless
+its expected type is an array or another type that is built from a
+literal (<code>checker::literal_takes_type</code>). In a generic call,
+an argument that holds an array literal is therefore checked after the
+other arguments (<code>check_call_args_against</code>), with the
+parameter’s type as far as the other arguments, the bounds, the brackets
+and the expected type of the call give it. A binding remembers that an
+array literal with no type gave its value
+(<code>value_binding::untyped_array_literal</code>), so that a mismatch
+between an array and a list can point at it
+(<code>explain_untyped_literal</code>).</p>
+<p>A type parameter that a bound answers (<code>E</code> in
+<code>C: into_iterator[E]</code>) replaces the answer an argument gave,
+since the bound is certain. If the argument’s answer is still open, it
+is unified with the bound’s first (<code>checker::match_params</code>),
+so a literal argument gets the type the bound says.</p>
+<p>A call of a generic function whose solution is still open waits for
+it to settle before it names an instance. In a template the solution may
+settle to the template’s own parameters. The call is then recorded
+against the callee’s template, and each instance names its own copy
+(<code>name_call_in_template</code>, and
+<code>name_member_solution</code> for a method).</p>
+<p>An operation that needs to know what a value is waits when the
+value’s type is still open. All of them use one function,
+<code>checker::check_when_known</code> (<code>check_waiting.cpp</code>),
+or <code>infer_when_known</code> when the operation is an expression
+with a type of its own: field access, indexing and slicing,
+<code>for</code> loops and comprehensions, calls, method calls,
+conditions, <code>not</code>, comparisons, the operators,
+<code>?</code>, <code>or else</code>, <code>await</code>,
+<code>*</code>, assignment and compound assignment. The operation first
+asks <code>demand_shape</code>, so an open lambda parameter is still
+reported where the body needs its type. If the head is open after that,
+the expression gets a leaf as its type and the check is deferred on the
+subject’s leaves. When they settle, the same check runs again on the
+recorded operand types, in the scope and body it was written in, and its
+answer is unified with the leaf (<code>settle_result</code>).
+<code>known_enough</code> says whether the operation needs only the head
+of the type or all of it. A value of an open type used where a
+<code>str</code> or a reference is expected waits as well
+(<code>accept_when_known</code>), because it may turn out to be a
+<code>string</code> or a value to borrow; if nothing else settles it, it
+takes the expected type.</p>
+<p>A type that is still open is not the same as one that is absent.
+<code>checker::is_absent</code> is true for a type that was never stated
+or was already reported, and <code>has_open_shape</code> for a type
+whose head a later statement may give.
+<code>type_table::is_unknown</code> is true for both, so a check that
+must run on an open type waits before it asks.</p>
+<p>Every expression ends checking with a settled type or with a reported
+error. The emitter asks for the type of each expression and binding in
+one place (<code>body_builder::settle</code>), and one that has none
+becomes a gap marked <code>unsettled</code>, which
+<code>checker::report_gaps</code> reports as “cannot tell the type of
+this expression”. A program that has another error is not emitted, so
+this is reported only when nothing else was. A test session without the
+standard library does not ask for the report, because nothing there
+gives a list literal or a <code>println</code> its type.</p>
+<p>A function or method without a written result type is checked when a
+call first needs its result, in its own module, file and block
+(<code>checker::inferred_return_of</code>,
+<code>check_out_of_turn</code>), so the caller always checks against a
+known type. A call from inside its own body waits as a leaf.</p>
+<p>A lambda parameter that has no annotation, and no type from an
+expected function type, is an open leaf
+(<code>checker::lambda_param_types</code>). A call of a generic lambda,
+or of a lambda written in place, checks in three steps
+(<code>call_generic_lambda</code>, <code>call_written_lambda</code>):
+the arguments that have a type of their own, then the lambda’s body
+(<code>call_callee::check_body</code>), then the arguments that take
+their type from the parameter, which are lambdas with an unannotated
+parameter and names of generic lambdas
+(<code>takes_type_from_use</code>). The body so sees what each argument
+is, and a lambda argument sees what the body calls it with. A call of a
+value whose type is open (<code>g(40)</code> in
+<code>g =&gt; g(40)</code>) solves it to a function of those arguments
+(<code>call_open_value</code>), except for an unannotated parameter of a
+function being probed. When <code>demand_shape</code> finds the leaf of
+a lambda parameter still open, it reports the parameter and answers with
+the error type. A parameter still open once everything deferred has run
+is reported by <code>report_open_lambda_params</code>.</p>
 <p>A constructor’s type parameters that its own parts do not fix are
 open leaves too (<code>checker::open_constructor_params</code>). A
 struct literal or a variant of a generic type opens each parameter its
@@ -306,7 +455,8 @@ keep a <code>_</code>.</p>
 <code>checker::accept(have, need, site)</code>: an argument, a returned
 value, an annotated <code>let</code> or <code>var</code>, a field
 initializer, an assignment, and a branch or tail joined to the type its
-block gives. It solves the leaves from the pair, then asks one equality,
+block gives. It solves the leaves from the pair, and refuses a pair that
+no solution makes agree. Then it asks one equality,
 <code>checker::fits</code>: <code>type_table::compatible_under</code>
 with the value parameters of the code being checked held rigid (a rigid
 parameter is never chosen to make two value slots equal). When it
@@ -376,6 +526,39 @@ whose <code>block_type_params</code> and <code>block_where</code> carry
 them), with the block’s parameters solved from the receiver or the
 target. A block bound is checked even while the method’s own parameters
 wait for a leaf, since it is about the receiver alone.</p>
+<p>An associated type of a type parameter is a type of its own, a
+<em>projection</em> (<code>T.item</code>,
+<code>type_table::projection</code>): a <code>type_param_kind</code>
+entry that also names the trait, the associated type, its subject
+<code>T</code> and the bound’s trait arguments. It is interned by those,
+so two ways to write it give one type. <code>checker::project</code>
+answers <code>subject.item</code> for any subject. A parameter gives the
+projection, or the default when the trait declares one. A concrete type
+gives what its impl sets, read from the impl declaration
+(<code>impl_assoc_types</code>). A type still open gives a leaf that is
+solved when the subject is known. Substituting <code>T</code> in a type
+(<code>substitute_type</code>, <code>substitute_solved</code>,
+<code>type_table::project</code>) asks the same question again, which is
+how an instance gets its impl’s type. <code>T.item</code> as written is
+resolved from the bounds on <code>T</code>
+(<code>resolve_projection</code>), and the trait found there is kept
+with the written type (<code>projection_sites_</code>), because a copy
+of the signature reads the same words where <code>T</code> is answered
+and has no bounds.</p>
+<p>A trait’s bound on its associated type
+(<code>type iter: iterator[T]</code>) is recorded as facts about each
+projection when <code>checker::project</code> first makes it
+(<code>note_assoc_bound</code>), in the same tables as the bounds of a
+<code>where</code> clause. They are recorded then and not with the bound
+on the parameter, because a trait whose associated type meets the trait
+itself has projections of any depth. <code>check_assoc_bounds</code>
+checks each impl. The core verifier reads the bounds from
+<code>trait_entry::assoc_bounds</code>.</p>
+<p>The signature of a method says <code>self</code> and
+<code>self.item</code> in the terms of the block that declares it.
+<code>in_declaring_context</code> restores that block’s module, file and
+<code>self</code> (<code>method_selves_</code>) wherever a signature is
+read, so the caller’s own <code>self</code> is not used by mistake.</p>
 <p>One satisfaction query answers whether a type meets a trait or a
 concept (<code>checker::satisfies</code>). A bound is resolved into a
 <code>satisfaction_term</code> where it is written
@@ -406,9 +589,20 @@ type parameters under those bounds
 argument types against them before naming the instance
 (<code>checker::check_implicit_call_bounds</code>), and reports the use
 that implied a bound the argument lacks. A function with a use that
-implies no bound, or whose second check fails where the probe found no
-error, is checked per instance only, and its bounds are still checked at
-the call.</p>
+implies no bound, one of several functions that call each other, or one
+whose second check fails where the probe found no error, is checked per
+instance only, and its bounds are still checked at the call.</p>
+<p>An inferred result type comes from one operation,
+<code>checker::inferred_return_of</code>, which checks the body when a
+caller first needs the type. It covers functions, methods, trait
+defaults and the bodies in the trait itself. A body already being
+checked is not checked again: the call gets a leaf that the body’s own
+returns solve. A call through a bound reads the result from the
+default’s body in the trait, with <code>self</code> and the trait’s
+parameters replaced by the receiver and the bound’s arguments. A call of
+any member with an unannotated parameter goes through
+<code>checker::check_open_member_call</code>, whatever its receiver and
+wherever the call stands.</p>
 <p>Each call names an instance: the template plus the concrete types and
 constants it was solved with (for example <code>get$3</code>). The
 instance queue (<code>instance_queue.cpp</code>) decides when each
@@ -420,15 +614,87 @@ every instance as an ordinary concrete function. There is no runtime
 polymorphism for generics; <code>box[trait]</code> and trait objects are
 the explicit exception (<a
 href="../02-intermediate/24-trait-objects.html">Trait Objects</a>).</p>
+<p>The parameters of a pattern are unknowns of their own when a call is
+solved. In a recursive call the argument’s type mentions the caller’s
+<code>T</code>, which is the same declaration as the callee’s
+<code>T</code>, so <code>match_pattern</code> renames the pattern’s
+parameters apart, value and type parameters alike.
+<code>f((x, 1))</code> inside <code>f[T]</code> thus solves the callee’s
+<code>T</code> to <code>(T, int32)</code>.</p>
+<p>Three checks stop a program that needs endlessly many instances:</p>
+<ul>
+<li><strong>Declarations</strong> (<code>check_type_size.cpp</code>).
+Before any body is checked, <code>report_growing_types</code> builds a
+graph of the type parameters. It has an edge from <code>T</code> to
+<code>U</code> for each member that gives a type mentioning
+<code>T</code> as the argument for <code>U</code>, marked as growing
+when that argument is more than <code>T</code> alone. A growing edge on
+a cycle means endless types. <code>report_self_containing_types</code>
+follows the members a declaration stores in place back to itself. The
+members at fault then have the error type (<code>member_type</code>), so
+no later walk over the members of types runs without end.</li>
+<li><strong>Types in use.</strong> A cycle that only certain arguments
+make is found by <code>report_infinite_values</code> in the finished
+type table, or by <code>member_type</code>, which stops at a member type
+that nests more than 64 deep.</li>
+<li><strong>Functions.</strong> A request for an instance fails when 32
+uses lead to it, counted from the chain of uses it is reported with
+(<code>instantiation_depth</code>), or when its name passes 32 KiB,
+which a type that doubles in each copy reaches much sooner. An instance
+requested while compile-time code runs carries the same chain.</li>
+</ul>
+<p>Drop plans are made last (<code>resolve_every_drop_plan</code>). A
+<code>drop</code> may use types nothing named before, which need plans
+of their own, so plans and the instances they ask for are made in rounds
+until no type is new. After 32 rounds the types are reported as
+endless.</p>
 <p>A trait default that an impl does not override is copied for that
-impl and checked with <code>self</code> as the impl’s target
-(<code>checker::monomorphize_trait_default</code>). For a generic impl
-the copy is a template over the impl’s parameters, checked under them
-and their <code>where</code> clause as the impl’s written methods are. A
-call through a concrete receiver names an instance of it by the same
-rule as for a written method of a generic impl:
-<code>filter_iter::size_hint$</code> followed by the receiver’s mangled
-type. A copy for an impl with no parameters is an ordinary function.</p>
+impl and registered as a method the impl writes itself
+(<code>checker::register_trait_default</code>). Its <code>self</code> is
+the impl’s target, the trait’s parameters are the impl’s arguments, and
+its block parameters are the impl’s. This holds for every default with a
+body, with or without <code>self</code>, and for every impl. So one rule
+decides whether the copy is a template and how its instances are named:
+a default of a generic impl, or one with parameters of its own, gives
+<code>filter_iter::size_hint$</code> or <code>w::pick$int64</code> as a
+written method does. All copies are registered before any body is
+checked, since a default can call a later one. The bodies are checked by
+<code>checker::check_trait_default</code>, in turn or when a call needs
+an inferred result first.</p>
+<p>Which impl serves a type is answered in one place,
+<code>checker::find_impl</code>
+(<code>src/semantic/check_impls.cpp</code>), from the type, the trait’s
+declaration and its arguments. Every impl in the program is an
+<code>impl_record</code>, kept by trait declaration: its target, its
+trait arguments, and the module and file they are read in. The target
+and arguments are resolved when a lookup first needs them. A
+<code>deriving</code> clause has a record too, which gets its
+<code>impl</code> when one is produced. <code>impls_for</code> matches
+the records of a trait with a type and with the arguments that are
+known, solves the parameters of the impl, and substitutes them in its
+arguments. A match is certain, or possible when part of the type is
+still open. <code>find_impl</code> prefers a certain match, then a
+written impl to a derived one, then one without parameters. Two matches
+with different arguments are no answer, so the order of the source never
+decides. Bounds, <code>requires</code>, coherence, associated types,
+operators, <code>?</code>, <code>[...]</code>, loops, interpolation,
+<code>deref</code> steps and <code>drop</code> all ask here. A standard
+trait is found by <code>standard_trait</code> and compared by
+declaration, in the checker and in the core’s ownership check
+(<code>core::bound_table</code>).</p>
+<p>A method in the method table names the record it comes from
+(<code>method_entry::impl</code>), so once an impl is chosen its method
+is looked up in that impl (<code>impl_method</code>). A call by name can
+find the methods of several impls of one trait.
+<code>choose_impl_method</code> then compares the arguments the
+candidates disagree about, each checked once, and then the type wanted,
+and reports the call when no candidate or several are left. The instance
+of such a method has the trait’s arguments in its name
+(<code>impl_discriminator</code>).</p>
+<p>An index picks the impl that takes its key
+(<code>index_method</code>). A number in the brackets is typed by the
+key the impls take (<code>expected_index_key</code>): <code>usize</code>
+when one takes it, or else the only number type there is.</p>
 <p>An impl may target a type with no declaration: a builtin scalar, a
 prelude generic such as <code>option[T]</code>, a tuple, or an array.
 Its methods go in a table keyed by the type’s name
@@ -440,9 +706,11 @@ generic impl of this kind is instantiated per receiver type like any
 other. <code>==</code> on a tuple, array, <code>option</code> or
 <code>result</code> is dispatched to its <code>eq</code> impl in
 <code>std.traits</code>
-(<code>checker::require_structural_operator</code>). Such a type has the
-trait only when the impl’s bounds hold for what it holds
-(<code>checker::unmet_impl_bound</code>), and a failure names the
+(<code>checker::require_structural_operator</code>). A type has a trait
+only when the bounds of the impl hold for it
+(<code>checker::unmet_impl_bound</code>), so <code>wrap[plain]</code>
+does not have what <code>impl[T: show] show for wrap[T]</code> gives
+when <code>plain</code> has no <code>show</code>. A failure names the
 element type at the operator or the call (<a
 href="../02-intermediate/20-operator-overloading.html#equality-on-tuples-arrays-option-and-result">Equality
 on tuples, arrays, <code>option</code> and <code>result</code></a>).</p>

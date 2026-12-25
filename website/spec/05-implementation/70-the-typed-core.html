@@ -171,8 +171,8 @@ aggregates, blocks, <code>if</code>, <code>match</code>, lambdas, and
 <li><strong>S</strong>, statements: <code>let</code>, assignment, loops,
 jumps, and contract checks.</li>
 <li><strong>F</strong>, functions: each symbol is introduced once, the
-body has the function’s type, and a static’s value has the static’s
-type.</li>
+body has the function’s type, a static’s value has the static’s type,
+and no two functions of a module have one name (F5).</li>
 <li><strong>B</strong>, bounds: a call’s generic arguments meet the
 bounds of the callee’s template (B1), a <code>trait_method</code>
 callee’s <code>self_type</code> meets the trait in the calling function
@@ -233,10 +233,11 @@ calls and the calls to it like any other template’s.</p>
 type: a sum by its variants, <code>bool</code> by its two values, and a
 tuple, struct, fixed-length array or reference into its parts. A literal
 or range test covers nothing on its own, so a column of them needs a
-wildcard. An arm with a guard covers nothing. The search has a budget; a
-match too large for it is not reported. The message names one value no
-arm covers, such as <code>@rect(_, false)</code> or
-<code>(true, false)</code>.</p>
+wildcard. An array of more than 64 elements is not split, and a test of
+one covers it only when every part matches anything. An arm with a guard
+covers nothing. The search has a budget; a match too large for it is not
+reported. The message names one value no arm covers, such as
+<code>@rect(_, false)</code> or <code>(true, false)</code>.</p>
 <p>Known violations, each naming the todo item that removes it, are
 listed in <code>src/testdata/core_known_violations.txt</code> for
 <code>core_corpus_test</code> and in
@@ -301,6 +302,24 @@ copies is decided as the emitter meets the type
 over every type interned by then. Compile-time emission uses the same
 two hooks over the compile-time tables and refreshes the compile-time
 facts after each emission.</p>
+<p>Later stages link a call to its function by module and name, so each
+function needs a name of its own. The checker gives it one
+(<code>checker::function_name</code>): the name as it is written or
+generated, with <code>#2</code>, <code>#3</code> and so on added when
+another function of the module has it. Two instances of a generic
+function can have type arguments that are spelled alike, such as a
+<code>bag</code> from each of two modules, and two traits can each give
+a type a method of the same name. The checker, the emitter and
+compile-time code all read names from there. An instance itself is found
+by its template and the ids of its arguments
+(<code>checker::instance_key</code>), and never by its name.</p>
+<p>A generic lambda has a copy for each type it is used at, and the
+checker records the copies for the lambda as written. In an unrolled
+<code>static for</code> or an instance, the <code>let</code> that holds
+the lambda builds only the copies that iteration or instance uses
+(<code>body_builder::copies_in_use</code>), following the arm of each
+<code>static if</code> that is taken there. A copy that is not used
+would take the lambda’s captures for nothing.</p>
 <p>The checker records each implicit conversion where it accepts a value
 (<code>checker::accept</code>, the <code>conversions</code> table, keyed
 by the value’s expression, and <code>shorthand_conversions</code> for a
@@ -402,19 +421,22 @@ internal error.</p>
 and every place one of these is built on) is built with
 <code>mutate</code>; any other with <code>read</code>. The access
 matters only for an index of a user collection: a read is
-<code>at(v, i)</code>, or <code>*at_ref(&amp;v, i)</code> when the
+<code>index_at(v, i)</code>, or <code>*at_ref(&amp;v, i)</code> when the
 element is not <code>copy</code>, and a written place is
 <code>*at_mut(&amp;mut v, i)</code>, whose receiver is itself built with
-<code>mutate</code>. The checker records the <code>at_mut</code>
-dispatch beside every read of a user collection that has an
-<code>index_mut</code> impl, since only the context says which one a
-place needs. <code>v[i] = x</code> is a call to <code>set_at</code>;
+<code>mutate</code>. <code>&amp;mut v[a..b]</code> on a type with an
+<code>index_view_mut</code> impl calls <code>view_mut</code> and lends
+the view it returns; the record for it is the <code>at_mut</code> one.
+The checker records the <code>at_mut</code> dispatch beside every read
+of a user collection that has an <code>index_mut</code> or
+<code>index_view_mut</code> impl, since only the context says which one
+a place needs. <code>v[i] = x</code> is a call to <code>set_at</code>;
 <code>v[i] op= x</code> writes the element in place through
 <code>at_mut</code>.</p>
 <p>The checker keeps one record per place expression
 (<code>place_record</code>, the <code>places</code> table), which the
 emitter and the checker’s own mutability checks read. It names the index
-impl methods of a user collection’s element (<code>at</code>,
+impl methods of a user collection’s element (<code>index_at</code>,
 <code>at_ref</code>, <code>at_mut</code>, <code>set_at</code>). For the
 place used as the base of a member, element, <code>*</code>, call,
 method or pattern subject, and for each segment of a dotted path, a
@@ -428,45 +450,63 @@ after any steps; the emitter applies it
 for a field’s or builtin method’s receiver) and does not follow
 references by type. A missing or still-pending record, a place with
 fewer references than it records, or a reference left after it, is an
-internal error. The one allowed shortfall is a consuming receiver’s
-<code>self</code> (<code>into_iter</code>), which the checker types
-<code>&amp;T</code> and the core holds by value (todo item 94). An
-instance copies the index methods and <code>through</code> (classified
-again from the substituted type), and resolves its own
-<code>deref</code> steps, recording <code>through</code> after them. The
-record’s <code>place_origin</code> is set as each place expression is
-typed, from its base’s: the name of the binding it is rooted at through
-fields, elements, groups and dotted paths (none through <code>*</code>),
-and the nearest handle it is reached through.
-<code>checker::place_of</code> answers it, and the assignment and
-receiver mutability checks and the fact invalidation of an assignment
-and of <code>&amp;mut</code> read it rather than walking the expression;
-an assignment invalidates once its target is typed, before its value is
-checked. A type invariant’s <code>self</code> is a shared borrow,
-<code>&amp;T</code>, after construction (the constructed value is held
-and lent) and after a field write alike.</p>
-<p>When a record is missing, or a construct has no core form yet, the
-emitter reports an emission gap (<code>core::emission_gap</code>, in
-<code>src/core/program.h</code>) that names the construct and the
-function, and leaves that function out. A gap the program causes by
-using a feature the compiler does not build yet has
-<code>emission_gap::feature</code> set, and its <code>detail</code> is
-the message the user sees, the program’s author can act on. The emitter
-makes these with <code>fail_feature</code>, and core lowering makes the
-same kind of refusal with <code>refuse_feature</code>, which fills
-<code>unsupported::message</code>. When code is wanted
-(<code>--run</code>, <code>--build</code>), the driver sets
-<code>semantic_options::report_feature_gaps</code> and the checker
-reports each feature gap outside a template as an error at the
-construct, with the gap’s message as the label
-(<code>checker::report_feature_gaps</code>); the program then has an
-error and is not lowered. A check that wants no code stays quiet about
-them. Every other gap, and every other refusal in core lowering, is the
-compiler’s own: the driver reports it as an internal compiler error that
-names the item and the construct and says it is a bug in the compiler,
-not in the program. Core lowering never aborts on a malformed tree; it
-refuses it the same way. The verifier checks only the functions that
-were built.</p>
+internal error. An instance copies the index methods and
+<code>through</code> (classified again from the substituted type), and
+resolves its own <code>deref</code> steps, recording
+<code>through</code> after them. The record’s <code>place_origin</code>
+is set as each place expression is typed, from its base’s: the name of
+the binding it is rooted at through fields, elements, groups and dotted
+paths (none through <code>*</code>), and the nearest handle it is
+reached through. <code>checker::place_of</code> answers it, and the
+assignment and receiver mutability checks and the fact invalidation of
+an assignment and of <code>&amp;mut</code> read it rather than walking
+the expression; an assignment invalidates once its target is typed,
+before its value is checked. A type invariant’s <code>self</code> is a
+shared borrow, <code>&amp;T</code>, after construction (the constructed
+value is held and lent) and after a field write alike.</p>
+<p>No stage after the checker reports an error in the program. The
+checker’s report covers three cases, and an emission gap
+(<code>core::emission_gap</code>, in <code>src/core/program.h</code>)
+carries each from the emitter to it. The gap names the construct and the
+function, and the function is left out of the core.</p>
+<ul>
+<li>A program that is not legal is reported by the checker’s own rules,
+before the core is used. Two rules need the emitter to find the place.
+An expression left without a type, or a <code>static if</code> that
+nothing decides, is a gap marked <code>unsettled</code>
+(<code>core::unsettled_part</code>), reported as “cannot tell the type
+of this expression”, “cannot tell what <code>f</code> returns” or
+“cannot decide this <code>static if</code> at compile time”
+(<code>semantic_options::report_unsettled_types</code>).</li>
+<li>A valid program that uses a feature the compiler does not build is
+reported at the construct as “… is not supported yet”. All such features
+are in one list, <code>core::unbuilt</code>
+(<code>src/core/unbuilt.h</code>), and <code>core::describe</code> gives
+each its wording and a way to write the program without it. The checker
+reports the ones it sees itself (<code>checker::report_unbuilt</code>),
+the emitter returns <code>fail_unbuilt</code>, and
+<code>core::find_unbuilt</code> (<code>src/core/buildable.h</code>)
+walks the finished core for the ones that depend on what the lowering
+can express, such as a loop over an array whose elements need a drop or
+a wait in a part of a statement that may not run. A template is not
+reported unless every instance has the feature.</li>
+<li>Every other gap, and every refusal in core lowering, storage
+lowering, the storage verifier and the backends, is the compiler’s own.
+It is reported as an internal compiler error that names the item and the
+construct and says it is a bug in the compiler, not in the program.
+Lowering never aborts on a malformed tree; it refuses it the same
+way.</li>
+</ul>
+<p>Two limits are found later and are not internal errors, since they
+depend on the final layout: the 1 MiB budget of a stack frame that holds
+an <code>uninit</code> buffer, and the sizes the bytecode can encode
+(todo 207).</p>
+<p>The test grid enforces this. Its <code>mistakes</code> cells hold
+illegal programs and programs that use an unbuilt feature, in each kind
+of function, and require a checker diagnostic on the marked line. Any
+cell of any grid that prints an internal compiler error fails, and
+<code>known_failures.txt</code> cannot list one.</p>
+<p>The verifier checks only the functions that were built.</p>
 <p>Each node the drop schedule or the ownership check names has a
 <code>key</code> (<code>semantic::node_key</code>), given when the node
 is built. Keys are dense numbers from 1, unique within one function; the
@@ -490,9 +530,14 @@ AST node behind it. A parameter written as a pattern is a parameter
 named <code>&lt;param i&gt;</code> keyed by the pattern; the function
 body is a <code>let_pattern</code> match on it that binds the parts, and
 lowering puts the body in the parameters’ scope so the parts are dropped
-at the function’s end. Each core statement after the first that an AST
-statement becomes is marked <code>continues_statement</code>, so its
-temporaries end with that statement’s.</p>
+at the function’s end. After a body is built,
+<code>core::complete_keys</code> (<code>src/core/keys.h</code>) gives a
+key to each expression that has none, and a new one to an expression
+whose key another already has, such as a value and the borrow written
+around it. So the ownership graph can name every temporary. Each core
+statement after the first that an AST statement becomes is marked
+<code>continues_statement</code>, so its temporaries end with that
+statement’s.</p>
 <h2 id="program-facts">Program facts</h2>
 <p>The stages after the checker read the program through two things: the
 core, and <code>core::program_facts</code>
@@ -670,7 +715,12 @@ arrived as a <code>T</code> and points at nothing; that is used for a
 function value, a function that was not built, and a
 <code>machine</code> body’s own signature. Through a bound, an impl may
 make a <code>T</code> from whatever an argument holds, so the holding is
-open and only the pointing stays rigid. A function value’s summary
+open and only the pointing stays rigid. Such a call is read at the
+trait’s own declared signature, which says whether the result is the
+receiver’s type or an associated type. A result typed by an associated
+type may point at any reference argument, since an impl may set it to a
+view, and <code>T.item</code> counts as made of <code>T</code> where the
+two are compared (<code>subject_of</code>). A function value’s summary
 stores nothing into its environment, and <code>ownership_check</code>
 rejects a closure body that stores a borrow from its parameter in a
 capture. An instance of a template the emitter did not build has its own
@@ -698,6 +748,14 @@ value read from behind a parameter’s reference does not carry that
 parameter’s <code>identity</code> token
 (<code>flow_event::strip</code>), since a value never points at the
 place that holds it.</li>
+<li><strong>Pattern names.</strong> A binding that is an
+<code>alias</code> stands for its part of the subject, and a holder
+local carries a shared loan of that part (<code>name_part</code>). Each
+use of the name uses the holder, so a change of the subject conflicts
+while the name is still used. An access through one name of a pattern
+leaves out the loans of the names for other parts
+(<code>access_event::apart</code>). While a guard runs, a temporary
+holds a loan of the whole subject.</li>
 <li><strong>Escape.</strong> A closure without a capture list, or a
 capture named bare in one, borrows what it uses unless it escapes
 (ch. 16). A closure escapes when one of its capture loans outlives the
@@ -710,7 +768,9 @@ is reported with a note that names the escaping closure.</li>
 from the body it built (<code>settle_captures</code>). A capture loan
 records the closure that holds it (<code>loan_info::carrier</code>), so
 a conflict on a value the closure borrowed names the closure even when a
-call result keeps the loan alive.</li>
+call result keeps the loan alive. A captured value is a local of the
+closure’s own graph too (<code>capture_info::root</code>), so accesses
+in the body are checked against the loans taken there.</li>
 <li><strong>Writes.</strong> A write, <code>&amp;mut</code> or
 <code>mut self</code> call is checked against the place’s root: a
 <code>static</code>, a <code>let</code> binding or pattern binding that
@@ -776,16 +836,13 @@ core tree and the program facts. From the facts it reads the type table,
 <code>needs_drop</code>), and the drop schedule
 (<code>hir::compute_drop_schedule</code>), which is built from the
 ownership graphs of the function (<code>core::ownership_graphs</code>).
-Whether a callee or a function consumes its receiver is the core’s
-<code>receiver_mode</code>; the drop emitter no longer looks it up. It
-no longer reads <code>node_types</code> or
+It no longer reads <code>node_types</code> or
 <code>inferred_return_types</code>. It uses node keys as lookup keys and
 <code>function::decl</code> only as an identity; it neither includes
 <code>parser/ast.h</code> nor reads an AST node. The facts lowering once
 read from the AST are fields of the core, filled by the emitter: a
-function’s <code>declared_name</code>, <code>expression_body</code>, the
-coroutine <code>start</code> key and the consuming
-<code>receiver_type</code>; a parameter’s <code>span</code>;
+function’s <code>declared_name</code>, <code>expression_body</code>, and
+the coroutine <code>start</code> key; a parameter’s <code>span</code>;
 <code>if_expr::tail_statement</code> and
 <code>match_expr::tail_statement</code> for a block’s tail
 <code>if</code> or <code>match</code> statement;
@@ -804,24 +861,42 @@ reference pass lowering runs on each function
 direct call’s parameter types come from the core callee’s substituted
 signature (<code>hir_call::target_signature</code>), and the drop
 emitter builds one for a type’s own <code>drop</code>. Lowering returns
-<code>unsupported</code> for a construct it does not build: with a
-message when the program uses a feature the compiler does not build yet,
-and otherwise as an internal compiler error.</p>
+<code>unsupported</code> for a construct it does not build, which is an
+internal compiler error.</p>
 <p>HIR lowering reads only the core and the program facts. It covers
-scalar code, places, aggregates, direct calls, consuming receivers, the
-layout and container intrinsics, and drops: scope exits, early exits,
-assignment drops, drop flags and temporaries. The drops come from the
-drop schedule (<code>hir::compute_drop_schedule</code>, built from the
-ownership check’s graph of the declaration), looked up by each core
-node’s <code>key</code>, and are emitted by
-<code>hir::drop_emitter</code> (<code>src/hir/drop_emission.h</code>).
-HIR nodes carry the key of the core node they were lowered from
-(<code>hir_node::key</code>), which is how
-<code>make_references_explicit</code> finds where each temporary ends. A
-binding’s schedule key is <code>let::binding_key</code> (of a
-<code>let</code> or <code>var</code> binding, or of the iterator a
-<code>for</code> loop holds) and a parameter’s is
-<code>param::key</code>.</p>
+scalar code, places, aggregates, direct calls, the layout and container
+intrinsics, and drops: scope exits, early exits, assignment drops, drop
+flags and temporaries. The drops come from the drop schedule
+(<code>hir::compute_drop_schedule</code>, built from the ownership
+check’s graph of the declaration), looked up by each core node’s
+<code>key</code>, and are emitted by <code>hir::drop_emitter</code>
+(<code>src/hir/drop_emission.h</code>). HIR nodes carry no keys, and no
+pass after lowering decides whether a value drops. A binding’s schedule
+key is <code>let::binding_key</code> (of a <code>let</code> or
+<code>var</code> binding, or of the iterator a <code>for</code> loop
+holds) and a parameter’s is <code>param::key</code>.</p>
+<p>Temporaries take the same way. The ownership graph makes a local for
+each value that needs a drop and that no binding takes: a value that is
+borrowed or read a part from, a statement that is only a value, a
+match’s subject of which only a part is matched, and an operand that
+waits while a later operand may leave the statement (<code>leaves</code>
+in <code>src/core/ownership.cpp</code>). It moves out of the local where
+the value is taken, and lists the local at each way out of the statement
+or full expression (<code>cfg.temporaries</code>,
+<code>scope_exit_event::temporaries</code>). The schedule turns the list
+into <code>temporaries</code> (which expressions are one),
+<code>temporary_exits</code> (what drops where a statement or full
+expression ends) and the temporaries among a jump’s <code>exits</code>.
+Lowering gives each listed value a name, <code>&lt;borrowed&gt;</code>,
+where it is made (<code>core_lowerer::keep_temporary</code>), and emits
+the drops the schedule lists (<code>end_statement</code>,
+<code>full_expression</code>), under a run-time flag when only some
+paths moved it. A subject that stays in a temporary whose type has its
+own <code>drop</code>, <code>match make().inner: _ =&gt; ...</code>, is
+matched in place (<code>drop_schedule::lent_subjects</code>).
+<code>make_references_explicit</code> only writes the missing derefs and
+address-ofs. The storage verifier rejects a value that needs a drop and
+has no owner.</p>
 <p><code>match_expr</code> carries the surface form it was elaborated
 from (<code>match_form</code>: <code>match</code>, <code>if let</code>,
 <code>while let</code>, a pattern <code>let</code>,
@@ -846,11 +921,18 @@ matched through a reference (a <code>for</code> head over
 of a <code>match</code> pattern that is a reference), and HIR lowering
 tests the dereferenced part. A literal or range test reads through the
 reference to compare the value, and a name or <code>_</code> takes the
-reference itself. A <code>for</code> loop’s <code>while_loop</code> has
-the key of the <code>for</code> statement or comprehension clause, and
-its block the key of the iterator the loop holds.
-<code>lower_core_match.cpp</code> uses these to build HIR’s shapes:
-<code>hir_match</code> over a named subject local,
+reference itself. A <code>&amp;</code> pattern makes the same
+<code>deref</code> test around the pattern it holds, or none at the head
+of a subject the elaboration already dereferenced. Below it a binding
+copies a <code>copy</code> part, although the part is behind a
+reference, and is a read-only alias of any other part
+(<code>pattern_binding::below_ref</code>). HIR’s
+<code>hir_let::how</code> carries the difference between an alias and a
+copy to storage lowering. A <code>for</code> loop’s
+<code>while_loop</code> has the key of the <code>for</code> statement or
+comprehension clause, and its block the key of the iterator the loop
+holds. <code>lower_core_match.cpp</code> uses these to build HIR’s
+shapes: <code>hir_match</code> over a named subject local,
 <code>hir_let_else</code>, <code>hir_while_let</code>, and loop
 variables spliced into the enclosing block. A consumed <code>self</code>
 is the value in the core; HIR passes its reference, so each use reads
@@ -875,28 +957,57 @@ postconditions or crew ends, and a function body’s tail, which returns
 through the postconditions after the body’s drops. Indexing with an
 inclusive range uses the <code>range_view_inclusive</code> intrinsic,
 which takes the last index rather than one past it.</p>
-<p>An arm’s pattern becomes one <code>pattern_alternative</code> for
-each alternative of a top-level <code>|</code>. A <code>|</code> below
-the top of the pattern is expanded the same way
+<p>An arm’s pattern becomes one or more
+<code>pattern_alternative</code>s, built by one function for every
+position that takes a pattern
 (<code>body_builder::alternatives_of</code> in
-<code>emit_pattern.cpp</code>): the arm gets one alternative for each
-combination of choices at its nested <code>|</code>s, the product of the
-choices at each position, in source order with the leftmost varying
-slowest. Each alternative has its own test tree and bindings, and a name
-bound in several alternatives is one symbol. An arm that would expand to
-more than 64 alternatives is a feature gap reported to the user. The
-expansion makes no decision: the checker has already typed each
-alternative and its bindings.</p>
+<code>emit_pattern.cpp</code>). A <code>|</code> that binds no name is a
+single <code>any_of</code> test, whose parts are its alternatives,
+wherever it stands in the pattern. So the size of the core follows the
+size of the source. A <code>|</code> that binds names gives the arm one
+alternative for each choice, because each choice binds the names to
+different parts. Several such <code>|</code>s in one pattern multiply,
+with the leftmost varying slowest. An arm that would have more than 64
+alternatives is a feature gap reported to the user. A name bound in
+several alternatives is one symbol, and the arm has one body. An array
+test of a list or a slice also tests its length. An array test of a
+fixed array whose length differs, in an instance of a function with a
+length parameter, can never match, and the emitter drops the
+alternative. When an <code>if let</code>, <code>while let</code> or
+<code>let ... else</code> has no alternative left, only its failure path
+stays.</p>
+<p>A binding copies a <code>copy</code> part from wherever it stands,
+moves a part the subject can give up, and is an alias of any other
+(<code>body_builder::binding_of</code>). Whether a part is
+<code>copy</code> is asked of the type the template gives it
+(<code>body_builder::copies_part</code>, from the checker’s
+<code>pattern_names</code> table), because the ownership check reads the
+template: an instance at a <code>copy</code> type keeps the alias that
+was checked.</p>
+<p>A guard runs after the test and before the arm takes anything. Names
+that copy or alias a part are bound first. For a part the arm will move,
+the guard reads the part in place; the move, and the drops of what the
+pattern leaves behind, run after the guard holds. The ownership check
+rejects a move or a change of such a name inside the guard
+(<code>move_block::guard</code>).</p>
+<p><code>lower_core_match.cpp</code> lowers every position through the
+same functions: <code>arm_pattern</code> builds the test and
+<code>bind_part</code> the bindings. HIR’s <code>hir_or_pattern</code>
+carries, for each alternative that binds names, the names and the drops
+of that alternative (<code>hir_alternative_binds</code>), so the arm’s
+body is lowered once. A pattern <code>let</code> with no
+<code>else</code> is a <code>hir_let_else</code> with no else body.</p>
 <p>Tasks lower in <code>lower_core_task.cpp</code>. In a task, each
 suspension (an <code>await</code>, a <code>?</code>, a crew that ends, a
 <code>par</code> or <code>race</code>) is placed ahead of its statement:
 <code>core_lowerer::hoist_</code> collects those statements while one
 statement lowers, and a branch that produces a value and may suspend
 assigns a <code>&lt;branch value&gt;</code> local instead. A suspension
-in a place that cannot go first (the right side of
-<code>&amp;&amp;</code> or <code>||</code>, a later <code>elif</code>
-condition, a guard, or a loop condition outside a task) falls back. A
-task block lowers to a nested function named
+in a place that cannot go first (the right side of <code>and</code> or
+<code>or</code>, a later <code>elif</code> condition, or a guard) is
+reported as not supported yet before lowering;
+<code>core::may_suspend</code> (<code>src/core/buildable.h</code>) says
+which expressions wait. A task block lowers to a nested function named
 <code>&lt;task block FN@start&gt;</code> and an <code>on(...)</code> to
 a wrapper named <code>&lt;on FN@start&gt;</code>, which the module holds
 beside the function that made it. An <code>on(ctx): body</code> block
@@ -923,6 +1034,17 @@ The ownership check makes <code>task_get</code>‘s result borrow
 tasks borrow. A <code>crew_spawn</code> handle holds what its task
 borrows when the task’s result can hold a borrow, since the handle can
 outlive the crew.</p>
+<p>Going ahead of the statement would change the order operands run in,
+so when a later operand suspends, <code>later_operand</code> first holds
+the earlier ones in names of their own. What a wait gives, and what is
+held this way, is a <code>hir_let</code> whose name stands for the
+temporary the ownership graph listed. It drops at the end unless the
+statement moved it, and a jump or a cancel drops the ones that hold a
+value at that point.</p>
+<p>An argument is not the callee’s until the call runs. When a later
+argument leaves the function (<code>f(xs, o?)</code>), storage lowering
+drops the finished ones first, as it does for the finished parts of a
+list or a struct. The inliner leaves such a call as a call.</p>
 <p>The emitter takes <code>core::emit_options</code>. With
 <code>contract_checks</code> off it leaves out every
 <code>contract_check</code> and the <code>let return</code> and
@@ -963,9 +1085,8 @@ its task blocks made, and its statics (<code>lower_core_static</code>).
 A module with a function the emitter left out
 (<code>core::emission_gap::item</code> says whether a gap is a function,
 a static or an <code>intrinsic def</code>) or a construct the lowering
-does not support is not made, and the driver reports it as a lowering
-failure of that module: a feature gap as a feature the compiler does not
-build yet, anything else as an internal compiler error.</p>
+does not support is not made, and the driver reports it as an internal
+compiler error.</p>
 <p>Lowering has one entry point for a whole program’s core,
 <code>hir::lower_emitted_program</code> (<code>lower_core.h</code>): it
 runs <code>lower_core_program</code> over the core the checker emitted
@@ -1022,13 +1143,18 @@ It maps one to one onto <code>hir_host_call</code>. Outside compile-time
 code these constructs stay gaps. Every static read in a compile-time
 expression builds the static’s value again.</p>
 <p><code>hir::lower_core_comptime_function</code> lowers either kind of
-function; one with no declaration is an expression’s.
-<code>comptime_vm::comptime_lowering</code> carries whether to verify
-the core, which <code>vm_backend</code> reads from the environment. A
-feature gap is reported with its message; any other gap or unsupported
-node is reported as an internal compiler error with the construct and
-span. With <code>CINDER_CORE_VERIFY</code> the VM verifies the whole
-compile-time cache with each program it assembles, and reports the
+function; one with no declaration is an expression’s. An expression’s
+function takes the loop variables it reads as parameters, and drops them
+like any function. <code>comptime_vm::comptime_lowering</code> carries
+whether to verify the core, which <code>vm_backend</code> reads from the
+environment. A feature that is not built is reported from the same list
+as in run-time code. Any other gap or unsupported node is an internal
+compiler error with the construct and span; the checker holds it back
+until the ownership check has run, since a body with an ownership error
+may not lower (<code>emitted_program::held_errors</code>). A function
+whose body is still being checked cannot run, and is reported as needing
+its own value. With <code>CINDER_CORE_VERIFY</code> the VM verifies the
+whole compile-time cache with each program it assembles, and reports the
 violations in that program’s functions.
 <code>CINDER_COMPTIME_CORE_LOG=&lt;file&gt;</code> appends one line per
 function, expression and static built this way, with the reason for a
@@ -1067,12 +1193,12 @@ its arguments are recorded, and otherwise reports a gap.</p>
 method’s signature in the trait’s own terms, keyed by the method’s
 declaration: <code>self</code> is the type parameter <code>self</code>,
 the receiver is <code>&amp;self</code>, <code>&amp;mut self</code>, or
-(for <code>into_iterator</code>’s <code>into_iter</code>)
-<code>self</code> by value, and <code>generic_params</code> is
-<code>[self, the trait's parameters..., the method's own...]</code>. A
-method whose parameters or result mention an associated type
-(<code>self.item</code>) has no entry, nor does one with a default body
-and no written result type. Rule C9 reads it.</p>
+(for a method that takes <code>self: self</code>) <code>self</code> by
+value, and <code>generic_params</code> is
+<code>[self, the trait's parameters..., the method's own...]</code>.
+<code>self.item</code> in it is the projection of the parameter
+<code>self</code>. A method with a default body and no written result
+type has no entry. Rule C9 reads it.</p>
 <h2 id="calls-through-a-bound">Calls through a bound</h2>
 <p>Inside a template, a call through a bound (<code>x.next()</code> with
 <code>I: iterator[T]</code>, <code>T.zero()</code>) records the trait’s
@@ -1094,13 +1220,13 @@ replay records the impl’s method, as before.</p>
 <p>The record changes what the ownership check sees in a template. The
 receiver is lent by the trait’s declared mode, read from the table:
 <code>self</code> is a <code>&amp;</code> borrow, <code>mut self</code>
-a two-phase <code>&amp;mut</code>, and <code>into_iterator</code>’s
-<code>into_iter</code> moves it. Before the record, the receiver was
-only read, so a second consuming call, a <code>mut self</code> call on a
-<code>let</code>, and a <code>mut self</code> call while a
-<code>&amp;</code> of the receiver was live were all accepted in
-templates. A task’s carrier rule reads the receiver mode from the same
-table (<code>receiver_is_shared_borrow</code>), so an <code>async</code>
+a two-phase <code>&amp;mut</code>, and <code>self: self</code> moves it.
+Before the record, the receiver was only read, so a second consuming
+call, a <code>mut self</code> call on a <code>let</code>, and a
+<code>mut self</code> call while a <code>&amp;</code> of the receiver
+was live were all accepted in templates. A task’s carrier rule reads the
+receiver mode from the same table
+(<code>receiver_is_shared_borrow</code>), so an <code>async</code>
 method called through a bound is no longer refused as a hidden
 carrier.</p>
 <h2 id="dispatch-records-in-templates">Dispatch records in
@@ -1114,7 +1240,7 @@ are matched against the target, and the method’s own arguments follow.
 The tables that use it are:</p>
 <ul>
 <li>index dispatch (<code>xs[i]</code> on a <code>list[T]</code> records
-<code>at</code> at <code>[T]</code>), in
+<code>index_at</code> at <code>[T]</code>), in
 <code>dispatch_index</code>;</li>
 <li>list literals (<code>[x, x]</code> as a <code>list[T]</code> records
 <code>from_array</code> at <code>[T, 2]</code>), in
@@ -1136,9 +1262,9 @@ arguments.</li>
 and <code>adapter_template_args</code>, since each instance names
 concrete callees by its own replay.</p>
 <h2 id="template-forms">Template forms</h2>
-<p>Every generic template builds, except three classes. All three are
-checked per instance. <code>core_corpus_test</code> lists them as
-allowed, with their reasons, and fails on a template gap outside them
+<p>Every generic template builds, except two classes. Both are checked
+per instance. <code>core_corpus_test</code> lists them as allowed, with
+their reasons, and fails on a template gap outside them
 (<code>k_allowed_template_gaps</code>).</p>
 <ul>
 <li>A template whose block or inline <code>static for</code> iterates
@@ -1149,31 +1275,47 @@ through its instances, which each have a summary of their own.</li>
 <li>An implicit generic with a use that implies no bound (chapter 4): a
 field read, a method no trait declares or that an inherent method shares
 the name of, iteration, indexing, or a call to an implicit generic of
-this class. Its body is checked per instance only, so a template that
-needs a record its probe did not write is refused. The emitter names
-these gaps
+this class. Functions that call each other are in this class too,
+because their parameters share leaves. Its body is checked per instance
+only, so a template that needs a record its probe did not write is
+refused. The emitter names these gaps
 <code>implicit generic (checked per instance): &lt;construct&gt;</code>.
 The template is marked <code>function::checked_per_instance</code>.</li>
-<li>A template with a <code>for</code> over a value of a type parameter
-bounded by <code>into_iterator[E]</code>. The trait’s <code>iter</code>
-type carries no <code>iterator</code> bound, so the template has no
-<code>next</code> to call (todo 110). The emitter names these gaps
-<code>for over a type parameter</code>. Each instance routes its own
-loop. A loop over a reference to such a parameter is not in this
-class.</li>
 </ul>
 <p>The other constructs have these core forms in a template:</p>
 <ul>
+<li><strong>Associated types.</strong> A <code>T.item</code> is a
+projection type (chapter 63). The verifier holds it to be known when its
+subject is a parameter of the function (<code>is_own_param</code>), and
+answers it through the <code>bound_table</code>’s impl entries, which
+list what each impl sets (<code>impl_entry::assoc</code>), when it
+compares a call with its callee’s signature.</li>
+<li><strong>Indexing through a bound.</strong> <code>xs[i]</code>,
+<code>&amp;xs[i]</code>, <code>&amp;mut xs[i]</code> and
+<code>xs[i] = v</code> on a value of a type parameter call
+<code>index_at</code>, <code>at_ref</code>, <code>at_mut</code> and
+<code>set_at</code> through the <code>index</code>,
+<code>index_ref</code>, <code>index_mut</code> and
+<code>index_set</code> bounds (<code>checker::infer_bound_index</code>,
+<code>infer_bound_index_mut</code>, <code>infer_bound_index_set</code>).
+<code>&amp;mut xs[a..b]</code> calls <code>view_mut</code> through
+<code>index_view_mut</code>. The type of <code>&amp;mut xs[i]</code> is
+known in the template because <code>output_mut</code> is a default that
+no impl may change (<code>check_index_mut_output</code>).</li>
 <li><strong>Loops through a bound.</strong> A <code>for</code> over a
 value of a type parameter bounded by <code>iterator[E]</code> gives its
 variable the type <code>E</code>
 (<code>checker::bound_loop_element</code>) and records the trait’s
 <code>next</code> as a bound callee
 (<code>iterator_loop_dispatch::bound</code>,
-<code>checker::bound_loop_route</code>). The emitter calls it each step,
-as it calls an impl’s <code>next</code>. An instance’s copy of the
-record drops it, and the instance’s replay routes the loop through its
-own impl (<code>defer_loop_route</code>).</li>
+<code>checker::bound_loop_route</code>). One bounded by
+<code>into_iterator[E]</code> calls <code>into_iter</code> through that
+bound (<code>iterator_loop_dispatch::adapter_bound</code>) and
+<code>next</code> through the bound the trait puts on its
+<code>iter</code>. The emitter calls it each step, as it calls an impl’s
+<code>next</code>. An instance’s copy of the record drops it, and the
+instance’s replay routes the loop through its own impl
+(<code>defer_loop_route</code>).</li>
 <li><strong>Operators, compound assignment and interpolation through a
 bound.</strong> <code>x + y</code>, <code>-x</code>,
 <code>x == y</code>, <code>x &lt; y</code>, <code>a += y</code> and
@@ -1286,11 +1428,12 @@ appends the bounds to the template’s <code>function::bounds</code>.</li>
 <li><strong>Calls to and from implicit generics.</strong> A call in a
 template to an implicit generic records the block’s arguments and one
 argument per synthetic parameter, matched from the call’s settled
-argument types (<code>checker::implicit_template_call_args</code>,
-<code>record_open_param_template_args</code>). A call that the probed
-body of an implicit generic makes to a template records its arguments at
-the probe’s leaves, and they are restated in the synthetic parameters
-once the probe’s signature exists
+argument types (<code>checker::record_open_param_template_args</code>).
+A call through a bound records <code>self</code> and the trait’s
+arguments in place of the block’s. A call that the probed body of an
+implicit generic makes to a template records its arguments at the
+probe’s leaves, and they are restated in the synthetic parameters once
+the probe’s signature exists
 (<code>checker::name_probe_template_args</code>). The emitter reads an
 implicit callee’s signature under the callee’s own leaves.</li>
 <li><strong>Template callees recorded late.</strong> A call named while

@@ -42,6 +42,8 @@ Compiler Structure</a>
 <li><a href="#layers" id="toc-layers">Layers</a></li>
 <li><a href="#cross-cutting-rules"
 id="toc-cross-cutting-rules">Cross-cutting rules</a></li>
+<li><a href="#the-test-grid" id="toc-the-test-grid">The test
+grid</a></li>
 <li><a href="#see-also" id="toc-see-also">See also</a></li>
 </ul></li>
 </ul>
@@ -97,8 +99,17 @@ items.</li>
 (<code>src/semantic/analysis.cpp</code>, <code>resolution.cpp</code>,
 <code>scopes.cpp</code>). Files are grouped into modules, module
 boundaries and imports are validated, and a scope tree and symbol table
-are built. Types, values, type parameters and associated types live in
-separate namespaces.</li>
+are built. <code>build_program_index</code>
+(<code>program_index.cpp</code>) lists each module’s declarations and
+each file’s imports. An import is stored as the absolute path of the
+declaration it stands for, with <code>super</code> and every
+<code>pub use</code> already followed, so later stages see one form. The
+index is built once: the validation passes read it
+(<code>module_graph</code>), and the checker takes it over. Types,
+values, type parameters and associated types live in separate
+namespaces. A <code>use</code> inside a function is not part of the
+scope tree: the checker brings its names in when it reaches the
+statement (step 5).</li>
 <li><strong>Type checker</strong> (<code>src/semantic/check*.cpp</code>,
 <code>src/semantic/infer/</code>). Resolves every name, infers and
 checks every expression’s type, resolves every call to a specific
@@ -128,11 +139,11 @@ derived impl is placed at the <code>deriving</code> clause, with a note
 that says so. Places are the core’s places, so a loan is rooted at the
 deepest field path it borrows (<code>p.a.b</code>, stopping at a
 dereference, an element or a variant payload), and borrows of different
-fields of one local do not conflict. <code>self</code> is a reference: a
-method that moves a part that is not <code>copy</code> out of it is
-rejected in every body, including a generic body over <code>T</code>. A
-<code>crew</code> body holds the borrows of every task spawned into it
-until the crew ends. The check also rejects a write,
+fields of one local do not conflict. A lent <code>self</code> is a
+reference: a method that moves a part that is not <code>copy</code> out
+of it is rejected in every body, including a generic body over
+<code>T</code>. A <code>crew</code> body holds the borrows of every task
+spawned into it until the crew ends. The check also rejects a write,
 <code>&amp;mut</code>, <code>mut self</code> call, or move through a
 <code>static</code>, and a <code>&amp;mut</code> or
 <code>mut self</code> call on a <code>let</code> binding or on a name a
@@ -231,12 +242,14 @@ flag forgets what it told, a maybe-held value may not be overwritten or
 ended, and a return while one is still maybe-held is a leak.
 <code>never</code> has a zero-sized layout, and a call that returns it
 (<code>panic</code>) is followed by <code>unreachable</code>, which ends
-the path: the verifier accepts it only after such a call and checks
-nothing on the path past it, the bytecode compiler emits a panic there
-as a backstop, and LLVM emits <code>unreachable</code>. A branch whose
-value is <code>never</code> writes nothing to the destination the other
-branches write. The body’s trailing expression statement is the value
-the function returns (HIR types a trailing <code>match</code> or
+the path: the verifier accepts it only after such a call, or marked
+<code>covered</code> after the last test of patterns that cover every
+value (rule M1 of the core verifier), and checks nothing on the path
+past it, the bytecode compiler emits a panic there as a backstop, and
+LLVM emits <code>unreachable</code>. A branch whose value is
+<code>never</code> writes nothing to the destination the other branches
+write. The body’s trailing expression statement is the value the
+function returns (HIR types a trailing <code>match</code> or
 <code>if</code> with the result type), lowered as a <code>return</code>
 of that expression, unless every path through it already leaves, in
 which case it stays the statement it is. The drop calls HIR synthesizes
@@ -303,10 +316,16 @@ environment from the value’s bytes, and <code>drop_in_place</code> of a
 <code>test_variant</code> operations
 (<code>dest &lt;- source is @variant</code>, a <code>bool</code> read
 from a sum’s tag) and ordinary comparisons, nested so that a payload or
-a literal is read only inside the branch that confirmed its variant.
-Each arm is a flag set by its tests and an <code>if</code> on that flag;
-the last arm of a <code>match</code> has no test, because the checker
-requires every value to be covered. A subject that is a local is used
+a literal is read only inside the branch that confirmed its variant. The
+arms of a <code>match</code> are one chain inside a <code>block</code>.
+A test that fails falls through to the next test, and an arm that ends
+leaves the block, so each arm body, guard and failure path is emitted
+once and the operations grow with the size of the source. Every position
+that takes a pattern is lowered by the same functions
+(<code>select</code>, <code>require</code>). Where the checker showed
+that the patterns cover every value, the last test is left out when
+nothing has to learn from it; otherwise the path after it ends in
+<code>unreachable covered</code>. A subject that is a local is used
 where it stands, a computed subject is built in its own slot, a
 destructuring <code>let</code> reads its parts from its subject in place
 when the subject is a place (so binding <code>copy</code> parts of
@@ -319,10 +338,8 @@ leave a sum, and then the sum can no longer be read whole. A sum that
 needs a drop may lose a payload only where an <code>if</code> on its
 <code>test_variant</code> flag showed the variant (see below).
 Constructor, literal, tuple, struct, wildcard, and or-patterns are
-lowered. A sum that owes drops can be matched with wildcards, literals
-on scalar parts, tuple and struct patterns, constructors nested to any
-depth, and or-patterns whose alternatives are all of these and ranges;
-each tag test is the <code>if</code> itself, not a flag set in nested
+lowered. A sum that owes drops can be matched with any of these; each
+tag test is the <code>if</code> itself, not a flag set in nested
 branches, so the verifier can narrow the sum to the variant on each
 side. The sum tested may be a payload or member of another sum whose
 variant is already known, so the verifier narrows along a path: it
@@ -333,83 +350,80 @@ through the subject’s symbol. At a join, sums that differ only in the
 variants they may hold merge at any depth, and a sum that one path split
 and the other did not merges as a whole sum when the split one still has
 all its payloads; what the nested tests learned is forgotten and the
-tests after the join learn it again. A nested pattern has several places
-where a test can fail, and the lowering emits a copy of the failure path
-(the remaining arms, or the <code>else</code> block) at each. HIR
-already writes the drops of a sum as a <code>match</code> over its
-variants with <code>drop</code> calls on the payload places, and an arm
-that binds a payload moves it out and drops the rest, so no operation is
-added. Where two paths of a sum that owes drops meet, the variants it
-can still hold are merged, and a path that owes nothing on both sides
-leaves the slot empty. An arm may have a guard: the pattern is tested,
-the bindings HIR places ahead of the guard run, and the guard decides
-between the body and the remaining arms, which are built at both failure
-sites. A guard is refused when a binding needs a drop, or when HIR runs
-a drop (of a payload the pattern does not name) before the guard,
-because a failed guard must leave the subject whole. The guard’s own
-temporaries are another matter: a guard such as
-<code>mk(14).get() == 14</code> builds a value that HIR drops inside the
-guard block, before the guard’s value, and that drop is accepted when it
-reaches nothing rooted at the subject or a binding taken from it. An
-array literal whose elements are all one literal (a reified
-<code>[v; n]</code> static is spelled out this way) is built like a
-fill: the first element, then <code>replicate</code>. Any other literal
-writes each element, and the verifier tracks every element written,
-however long the array; an array with fewer elements written than it
-holds is incomplete without a scan. A tuple pattern or an array pattern
-on a fixed array tests the array’s elements. A <code>str</code> literal
-pattern copies the subject’s descriptor and the literal’s into two
-outgoing slots and calls <code>rt_str_eq</code>, whose <code>bool</code>
-is the test. A range pattern (<code>lo..hi</code>, <code>lo..=hi</code>,
-<code>lo..</code>, <code>..hi</code>) on a scalar is one comparison per
-bound, the lower first, each nested in the one before. Any other pattern
-on a subject that needs a drop, and an array pattern on a type whose
-length is not part of it, are refused by name. A value is built where it
-ends up: constructors, tuple and array literals, sum payloads,
-<code>if</code> and <code>match</code> branches, blocks, calls (direct,
-indirect, and generic instances), <code>?</code>, and
-<code>or else</code> all receive the destination place, so none of them
-builds a temporary and moves it. An assignment is the exception: the
-replacement is built apart, the old value dropped, and the replacement
-moved in. The failure arm of <code>x?</code> returns the operand itself
-in HIR; when the operand type is not the function’s result type (the
-success types differ), the lowering rebuilds the failing variant in the
-result from the operand’s payload (<code>err</code>, or
-<code>none</code>). A part of a value under construction that needs a
-drop is noted once it is built (<code>partials_</code>), and a
-<code>return</code> inside the construction (the failure arm of a later
-<code>?</code>) drops those parts first, newest first;
-<code>break</code> and <code>continue</code> inside such a construction
-are refused. When a variant is published over leftovers of another
-variant (the parts a failed construction wrote before the failure arm
-wrote its own payload), the verifier drops those leftovers from its
-state if none of them owes a drop, and reports a leak otherwise. NRVO is
-a pass over each lowered function (<code>storage_nrvo.{h,cpp}</code>, on
-by default, off with <code>storage_lower_options{.nrvo = false}</code>).
-When every <code>return</code> of a function whose result is written
-through an address moves the same whole local into the result, the
-local’s places become the result’s, the moves and the local’s
-<code>storage_dead</code> are removed, and its slot is deleted. The
-local qualifies when it is a <code>frame_local</code> of exactly the
-result type, holds no value on entry, is first written outside every
-<code>if</code> and loop, is moved only at the returns, has no address
-taken (a synthesized <code>drop</code> call excepted), and is not
-captured. A return that builds its value some other way, two different
-returned locals, a parameter, and a borrowed or captured local all keep
-the ordinary move. <code>storage_lowering::nrvo</code> records one
-decision per function with a returned local, with the reason when it was
-declined. The verifier’s <code>normalize</code> drops stale member
-records under a whole value, so a loop that mutates a local built in the
-result compares equal at its ends. The frame check
-(<code>storage_frame.{h,cpp}</code>) runs last in
-<code>lower_to_storage</code>, after NRVO. <code>plan_frame</code> adds
-up the <code>frame_local</code> and <code>outgoing_argument</code> slots
-of nonzero size, each at its layout’s alignment and in slot order;
-parameters, the caller’s result, globals, owner fields, closure
-environments, and coroutine frames belong to other storage and add
-nothing. No two slots share bytes, so a loop cannot grow its frame. A
-function over <code>storage_lower_options::max_frame_bytes</code> (the 1
-MiB <code>k_max_frame_stack_bytes</code> by default) is refused with
+tests after the join learn it again. HIR already writes the drops of a
+sum as a <code>match</code> over its variants with <code>drop</code>
+calls on the payload places, and an arm that binds a payload moves it
+out and drops the rest, so no operation is added. Where two paths of a
+sum that owes drops meet, the variants it can still hold are merged, and
+a path that owes nothing on both sides leaves the slot empty. An arm may
+have a guard: the pattern is tested, the names the guard reads are
+bound, and the guard decides between the body and the next test. HIR
+places the moves and the drops of an arm after its guard, so a failed
+guard leaves the subject whole. An or-pattern whose alternatives bind
+names binds them into the same slots at each alternative; a name for a
+part that is not copied holds its address there. With a guard, each
+alternative that matches runs the guard, and the next alternative is
+tested when it fails. An array literal whose elements are all one
+literal (a reified <code>[v; n]</code> static is spelled out this way)
+is built like a fill: the first element, then <code>replicate</code>.
+Any other literal writes each element, and the verifier tracks every
+element written, however long the array; an array with fewer elements
+written than it holds is incomplete without a scan. A tuple pattern or
+an array pattern on a fixed array tests the array’s elements, and a
+pattern can move an element out of an array: the verifier splits the
+array into its elements, as it does a tuple. An array pattern on a list
+or a slice tests the length first and reads the elements through the
+data pointer. A <code>str</code> literal pattern copies the subject’s
+descriptor and the literal’s into two outgoing slots and calls
+<code>rt_str_eq</code>, whose <code>bool</code> is the test. A range
+pattern (<code>lo..hi</code>, <code>lo..=hi</code>, <code>lo..</code>,
+<code>..hi</code>) on a scalar is one comparison per bound, the lower
+first, each nested in the one before. A value is built where it ends up:
+constructors, tuple and array literals, sum payloads, <code>if</code>
+and <code>match</code> branches, blocks, calls (direct, indirect, and
+generic instances), <code>?</code>, and <code>or else</code> all receive
+the destination place, so none of them builds a temporary and moves it.
+An assignment is the exception: the replacement is built apart, the old
+value dropped, and the replacement moved in. The failure arm of
+<code>x?</code> returns the operand itself in HIR; when the operand type
+is not the function’s result type (the success types differ), the
+lowering rebuilds the failing variant in the result from the operand’s
+payload (<code>err</code>, or <code>none</code>). A part of a value
+under construction that needs a drop is noted once it is built
+(<code>partials_</code>), and a <code>return</code> inside the
+construction (the failure arm of a later <code>?</code>) drops those
+parts first, newest first; <code>break</code> and <code>continue</code>
+inside such a construction are refused. When a variant is published over
+leftovers of another variant (the parts a failed construction wrote
+before the failure arm wrote its own payload), the verifier drops those
+leftovers from its state if none of them owes a drop, and reports a leak
+otherwise. NRVO is a pass over each lowered function
+(<code>storage_nrvo.{h,cpp}</code>, on by default, off with
+<code>storage_lower_options{.nrvo = false}</code>). When every
+<code>return</code> of a function whose result is written through an
+address moves the same whole local into the result, the local’s places
+become the result’s, the moves and the local’s <code>storage_dead</code>
+are removed, and its slot is deleted. The local qualifies when it is a
+<code>frame_local</code> of exactly the result type, holds no value on
+entry, is first written outside every <code>if</code> and loop, is moved
+only at the returns, has no address taken (a synthesized
+<code>drop</code> call excepted), and is not captured. A return that
+builds its value some other way, two different returned locals, a
+parameter, and a borrowed or captured local all keep the ordinary move.
+<code>storage_lowering::nrvo</code> records one decision per function
+with a returned local, with the reason when it was declined. The
+verifier’s <code>normalize</code> drops stale member records under a
+whole value, so a loop that mutates a local built in the result compares
+equal at its ends. The frame check (<code>storage_frame.{h,cpp}</code>)
+runs last in <code>lower_to_storage</code>, after NRVO.
+<code>plan_frame</code> adds up the <code>frame_local</code> and
+<code>outgoing_argument</code> slots of nonzero size, each at its
+layout’s alignment and in slot order; parameters, the caller’s result,
+globals, owner fields, closure environments, and coroutine frames belong
+to other storage and add nothing. No two slots share bytes, so a loop
+cannot grow its frame. A function over
+<code>storage_lower_options::max_frame_bytes</code> (the 1 MiB
+<code>k_max_frame_stack_bytes</code> by default) is refused with
 <code>frame_too_large</code>; the message gives the total, the limit,
 and the three largest contributors, and the span is the largest one’s.
 The arithmetic is checked and reports overflow rather than wrapping.
@@ -645,16 +659,22 @@ the descriptor’s data, its length, and the byte cursor. A
 over values that need a drop arrives as one) tests the variants as a
 <code>let else</code> does and leaves the loop where the pattern fails.
 A reified static (an array, tuple, or <code>str</code>; HIR folds a
-struct static into its value) is a <code>global</code> slot. Each module
-that has statics gets a function named <code>static init</code>
+struct static into its value) is a <code>global</code> slot. A module
+lists its statics in <code>storage_module::globals</code>. A static made
+only of literals, arrays, tuples, structs and variants is constant:
+<code>static_data.{h,cpp}</code> turns it into pieces, each a literal at
+a byte offset, and the backends store its bytes as data. Each backend
+decodes the literals itself. A static that owns memory (a collection),
+or that has a <code>str</code> in a packed struct, is not constant. A
+module with such statics gets a function named <code>static init</code>
 (<code>k_static_init_name</code>, which no source function can be named)
-that builds them, and the module lists them in
-<code>storage_module::globals</code>; a program runs each module’s
-static init once, in module order, before anything else. The verifier
-lets only the static init write a <code>global</code> slot, which starts
-unwritten there and must be complete at its return; elsewhere it starts
-written and nothing moves out of it. Where paths meet, a structure or
-tuple that owes drops settles member by member, so a struct whose
+that builds them; a program runs each module’s static init once, in
+module order, before anything else. The verifier lets only the static
+init write a <code>global</code> slot, which starts unwritten there and
+must be complete at its return; elsewhere it starts written and nothing
+moves out of it. It also checks that the pieces of a constant static
+stay inside its layout and do not overlap. Where paths meet, a structure
+or tuple that owes drops settles member by member, so a struct whose
 optional fields are each dropped under their own <code>if</code> joins
 cleanly, and a part whose variants a test narrowed is not folded back
 into a whole value. A variable read through <code>ptr_cast</code>, which
@@ -727,18 +747,98 @@ protobuf metadata for each module
 (<code>src/module_metadata.proto</code>) under
 <code>cinder-out/module-metadata/</code>, or the directory given by
 <code>--metadata-dir</code>.</li>
-<li><strong>Long tests are sharded.</strong> <code>check_test</code> and
-<code>storage_codegen_test</code> honour Bazel’s
-<code>TEST_TOTAL_SHARDS</code>, <code>TEST_SHARD_INDEX</code> and
-<code>TEST_SHARD_STATUS_FILE</code>: each shard runs the cases whose
+<li><strong>Long tests are sharded.</strong>
+<code>codegen_stress_test</code>, <code>cli_test</code>,
+<code>check_test</code> and <code>storage_codegen_test</code> honour
+Bazel’s <code>TEST_TOTAL_SHARDS</code>, <code>TEST_SHARD_INDEX</code>
+and <code>TEST_SHARD_STATUS_FILE</code> through
+<code>src/testing/shard.h</code>: each shard runs the cases whose
 position modulo the shard count is its index, and without the variables
-every case runs.</li>
+every case runs. A case of the corpus is one program.</li>
+<li><strong>The compiler is built at <code>-O1</code>.</strong>
+<code>.bazelrc</code> sets the level for every build that does not name
+another, with asserts on, because the tests spend most of their time in
+the compiler’s own code. <code>--config=debug</code> builds at
+<code>-O0</code> and <code>--config=release</code> at <code>-O3</code>
+without asserts.</li>
 <li><strong>One semantics, two executors.</strong> Run-time and
 compile-time code both execute as HIR. The language’s behavior is
 implemented once in lowering and twice in the backends, and the test
 suite cross-checks the two backends against each other and against
 expected values.</li>
 </ul>
+<h2 id="the-test-grid">The test grid</h2>
+<p><code>src/test_grid/</code> tries each rule of the language in every
+place it applies. Its tables hold short pieces of Cinder text, and
+crossing them generates about six thousand small programs. There are ten
+tests:</p>
+<ul>
+<li><code>constructs_test</code> crosses uses of a value <code>p</code>
+with type states and with positions. A type state is a way for
+<code>p</code> to get its type: an annotation, a literal, a reference
+parameter, a template, or a statement after the use, among others. A
+position is a place an expression can stand. Each cell varies two of the
+three and keeps the third plain. Every use is also tried in every
+position beside another value that needs a drop.</li>
+<li><code>patterns_test</code> crosses patterns with the contexts that
+take one. A pattern that can fail must be rejected where the pattern
+must always match.</li>
+<li><code>borrows_test</code> tries names for parts behind a reference.
+It crosses patterns that copy or borrow a part with the ways to change
+the matched value while the name is used, and adds elements of a list
+reached by name, with <code>at</code> (a reference) and
+<code>index_at</code> (a copy).</li>
+<li><code>copies_test</code> tries what the compiler makes copies of. It
+crosses pairs of types whose names are spelled alike with the kinds of
+function that are copied for each type, and bodies of an unrolled
+<code>static for</code> with the kinds of function that can hold one. It
+also crosses who declares a function (a free function, the blocks of a
+plain or a generic type, a trait’s default) with the kind of its
+parameter and with the kind of its caller.</li>
+<li><code>projections_test</code> tries associated types of type
+parameters. It crosses what an impl sets as its associated type with the
+ways generic code comes by a <code>T.item</code>, and adds what a bound
+allows and mistakes with both.</li>
+<li><code>temporaries_test</code> crosses the ways to make a value that
+owns memory with the places that take one, alone and beside another
+value that needs a drop.</li>
+<li><code>names_test</code> tries names between modules. It crosses the
+forms of <code>use</code> with the kinds of declaration, and adds
+repeated names, traits that share a name with another trait, and pairs
+of impls in both orders. A cell with a <code>use</code> is compiled
+alone, since an import holds for its whole file.</li>
+<li><code>literals_test</code> tries literals whose type something else
+in the statement says. It crosses number and array literals with the
+expressions they can be part of and with the places that state a type,
+and adds number literals typed by the bound on another argument.</li>
+<li><code>receivers_test</code> tries methods that take
+<code>self</code> by value: what they do with it, who declares them, and
+where the receiver comes from.</li>
+<li><code>mistakes_test</code> crosses wrong uses of <code>p</code> with
+the type states.</li>
+</ul>
+<p>Every grid but <code>temporaries_test</code>, which has its own cells
+for it, also runs each valid cell with a second value that needs a drop
+alive in each of its functions (<code>beside_owned</code> in
+<code>states.cpp</code>). Such a cell has <code>+owned</code> after its
+name.</p>
+<p>A valid program must give the expected value on the VM and on the
+LLVM JIT, pass the core and storage verifiers, and free every heap
+block. An invalid one must get an error from the checker, on the line of
+the mistake or on the line that settles the type it conflicts with. A
+refusal by a later stage is a failure.</p>
+<p><code>src/testdata/test_grid/known_failures.txt</code> lists the
+cells that fail, with the todo item and the kind of failure. The list
+may only shrink: a listed cell that passes fails the test, as does a
+failing cell that is not listed. To add a case, add an entry to a table:
+<code>states.cpp</code>, <code>constructs.cpp</code>,
+<code>patterns.cpp</code>, <code>copies.cpp</code>,
+<code>literals.cpp</code>, <code>projections.cpp</code>,
+<code>temporaries.cpp</code>, <code>names.cpp</code> or
+<code>mistakes.cpp</code>. Cells that should pass are compiled in
+batches, each cell in its own submodule, and a batch that fails is split
+to find the cell. <code>CINDER_GRID_FILTER=&lt;text&gt;</code> runs only
+the cells whose name contains the text and prints their programs.</p>
 <h2 id="see-also">See also</h2>
 <ul>
 <li><a href="../03-advanced/32-compile-time-semantics.html">Compile-Time

@@ -59,6 +59,11 @@ built.</p>
 adds it to a JIT session, resolves runtime symbols such as the panic and
 allocation entry points from the host process, and calls a zero-argument
 entry function.</p>
+<p>The requested optimization level sets both the optimizer passes and
+LLVM’s code generator (<code>jit_target</code>). At <code>o0</code>, the
+default, the generator is LLVM’s fast one, since the tests compile many
+programs and run each for a moment. Tests that ask for <code>o2</code>
+get the optimizing generator.</p>
 <p>A sanitized test build instruments the JIT’s code like the C++ around
 it. <code>instrument_for_host_sanitizer</code> runs after optimization:
 under <code>--config=asan</code> it adds AddressSanitizer checks to

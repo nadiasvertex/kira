@@ -38,7 +38,14 @@
 <li><a href="#modules-and-imports" id="toc-modules-and-imports">12.
 Modules and Imports</a>
 <ul>
-<li><a href="#use" id="toc-use"><code>use</code></a></li>
+<li><a href="#use" id="toc-use"><code>use</code></a>
+<ul>
+<li><a href="#use-inside-a-function"
+id="toc-use-inside-a-function"><code>use</code> inside a
+function</a></li>
+</ul></li>
+<li><a href="#repeated-names" id="toc-repeated-names">Repeated
+names</a></li>
 <li><a href="#visibility" id="toc-visibility">Visibility</a>
 <ul>
 <li><a href="#function-and-field-visibility"
@@ -69,7 +76,67 @@ use my_app.geometry.{ point, shape }   # multiple at once
 use my_app.geometry.point as pt        # rename
 use my_app as app                      # rename a root module</code></pre>
 <p>A <code>use_selector</code> may also be <code>*</code> for a wildcard
-import of everything a module exports.</p>
+import of everything a module exports: its declarations, its submodules,
+and what it re-exports. A name the importing module declares comes
+before one from a wildcard.</p>
+<p>The path of a <code>use</code> starts at a root module, at
+<code>std</code>, or with <code>super</code>, which is the module around
+the one the <code>use</code> is in. <code>super</code> may be repeated:
+in <code>my_app.shapes.round</code>, <code>use super.super.point</code>
+is <code>use my_app.point</code>. A <code>use</code> that names nothing
+is an error, also when no module has the name its path starts with. A
+module may import a module declared in it (<code>module lib</code>, then
+<code>use my_app.lib</code>), which gives the name no second
+meaning.</p>
+<h3 id="use-inside-a-function"><code>use</code> inside a function</h3>
+<p>A <code>use</code> may also be a statement in a function. Its names
+are in scope from there to the end of the block it is in, and nowhere
+else.</p>
+<pre class="cinder"><code>def smallest(xs: &amp;mut list[int32]) -&gt; int32:
+    use std.algo.sort
+    sort(&amp;mut xs[0..xs.len()])
+    return xs[0]</code></pre>
+<p>It takes the same forms as a <code>use</code> at the top of a file,
+with two exceptions. It has no visibility, since nothing outside the
+block sees its names, and it cannot give a parameterized module its
+arguments (<a
+href="../03-advanced/36-modules-as-compile-time-values.html">Modules as
+Compile-Time Values</a>), since that makes a module.</p>
+<p>A name it brings in may not have another meaning at that point: a
+variable or type parameter of the function, a declaration of the module,
+or an import of something else. The error suggests <code>as</code>.
+Importing the same thing again is allowed, and a later <code>let</code>
+may reuse the name. A name of the prelude or of a wildcard import may be
+replaced, as at the top of a file.</p>
+<p><code>use</code> is the only declaration that may be inside a
+function. A <code>def</code>, <code>type</code>, <code>trait</code>,
+<code>concept</code>, <code>signature</code>, <code>impl</code>,
+<code>extend</code>, <code>module</code> or <code>static let</code>
+there is an error. A small function that only one function needs can be
+a lambda bound to a name.</p>
+<h2 id="repeated-names">Repeated names</h2>
+<p>A name has one declaration where a use of it could not choose between
+two. A second one is an error, at the later declaration, with a note at
+the first. This holds for:</p>
+<ul>
+<li>the functions and <code>static</code> bindings of a module, over all
+of its files and whatever their visibility, also when the parameters of
+two functions differ;</li>
+<li>the types, traits, concepts, signatures and submodules of a module,
+over all of its files;</li>
+<li>the functions, and the associated types, of one <code>impl</code>,
+<code>extend</code>, <code>trait</code> or <code>signature</code>
+block;</li>
+<li>the methods that the <code>extend</code> blocks of one module give a
+type. Blocks for two different instances of a generic type, like
+<code>extend r[int32]</code> and <code>extend r[str]</code>, may repeat
+a name, and so may the blocks of two modules (<a
+href="../02-intermediate/22-extension-methods.html">Extension
+Methods</a>);</li>
+<li>the type parameters of one list.</li>
+</ul>
+<p>A function or a <code>static</code> may have the name of a type, as
+<code>std.traits.type_category</code> does.</p>
 <h2 id="visibility">Visibility</h2>
 <p>The keyword set is <code>pub</code> / <code>module</code> /
 <code>file</code> (<code>ast::visibility</code> in
@@ -142,9 +209,14 @@ import point.</p>
 pub use my_app.geometry.{ point, shape }
 pub use my_app.transform.rotate</code></pre>
 <p>Importers of <code>my_app</code> now see <code>point</code>,
-<code>shape</code>, and <code>rotate</code> directly. The standard
-library prelude itself is built this way: several <code>std.*</code>
-modules are re-exported into every file implicitly
+<code>shape</code>, and <code>rotate</code> directly, and
+<code>my_app.point</code> names the type where a path is written. A
+re-export may rename (<code>pub use my_app.geometry.point as pt</code>),
+be a wildcard, or name a module or another re-export. The name means the
+declaration itself, so a type re-exported by two modules is one type. A
+re-exported name may come from a submodule that importers cannot see.
+The standard library prelude itself is built this way: several
+<code>std.*</code> modules are re-exported into every file implicitly
 (<code>k_prelude_reexport_modules</code> in
 <code>src/semantic/check.cpp</code>).</p>
 <h2 id="visible-modules">Visible Modules</h2>
@@ -226,7 +298,25 @@ the file’s imports — whether a dotted name is ambiguous is decided
 entirely by the file it appears in.</p>
 <h2 id="implementation-status">Implementation status</h2>
 <ul>
-<li><code>use</code>, visibility, and re-exporting are implemented.</li>
+<li><code>use</code>, visibility, and re-exporting are implemented.
+<code>bindings_of_use</code>
+(<code>src/semantic/program_index.cpp</code>) turns every
+<code>use</code> into absolute paths, and
+<code>program_index::resolve_path</code> follows <code>pub use</code>.
+<code>validate_use</code> (<code>src/semantic/resolution.cpp</code>)
+reports a <code>use</code> that names nothing, at the top of a file, in
+a parameterized module, and in a function
+(<code>checker::check_local_use</code>).</li>
+<li>An import written in a submodule is also seen by the rest of its
+file, after the imports of the code’s own module and of the modules
+around it. So a file can use a name that only a submodule of it
+imports.</li>
+<li>Repeated names are reported by
+<code>validate_declaration_scopes</code>
+(<code>src/semantic/resolution.cpp</code>), and the methods of two
+<code>extend</code> blocks by
+<code>checker::validate_extend_methods</code>. A declaration beside an
+import of its name is accepted, and the declaration is used.</li>
 <li>Function and field visibility are implemented.
 <code>checker::check_function_visible</code> runs in the one call
 pipeline (<code>check_call</code>) for every call that names a

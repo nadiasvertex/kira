@@ -82,6 +82,10 @@ execution model this section’s constructs run inside.</p>
 static LIMIT: int32            = 1_000_000
 static TABLE: array[int32, 256] = build_lookup_table()</code></pre>
 <ul>
+<li>A <code>static</code> binding is declared at the top level of a
+file, in a submodule, or in a <code>trait</code> or <code>impl</code>.
+One inside a function is an error: a value that only one function uses
+is a <code>let</code>.</li>
 <li>A <code>static</code> binding’s initializer is evaluated at compile
 time. Evaluation failure (an expression that is not closed, or that
 depends on runtime input) is a compile error.</li>

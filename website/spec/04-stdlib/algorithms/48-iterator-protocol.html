@@ -91,16 +91,22 @@ elements remaining. Named <code>exact_len</code> rather than
 every container already provides.</li>
 </ul>
 <pre class="cinder"><code>pub trait into_iterator[T]:
-    type iter
-    def into_iter(self) -&gt; self.iter</code></pre>
+    type iter: iterator[T]
+    def into_iter(self: self) -&gt; self.iter</code></pre>
 <ul>
 <li>For types where iterating means handing back something
 <em>else</em>. <code>for</code> does not require this trait — it
 resolves iterators structurally, so a type with a suitable
 <code>next</code> is already usable in a <code>for</code> loop without
 implementing <code>into_iterator</code>.</li>
+<li>The type an impl sets as <code>iter</code> must implement
+<code>iterator[T]</code>. A <code>next</code> method in an
+<code>extend</code> block is not enough here, because generic code calls
+<code>next</code> through the trait.</li>
 </ul>
-<p><code>into_iter(self)</code> takes <code>self</code> by value, so
+<p><code>into_iter</code> takes <code>self</code> by value (<a
+href="../../02-intermediate/14-ownership-and-borrowing.html#receivers">Receivers</a>),
+and an impl writes it <code>into_iter(self: self)</code> too. So
 <code>for x in v</code> over a type that only implements
 <code>into_iterator</code> moves <code>v</code>. The loop owns the
 iterator <code>into_iter</code> returns and drops it when the loop ends,

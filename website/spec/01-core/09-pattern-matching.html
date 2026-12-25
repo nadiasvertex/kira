@@ -45,19 +45,30 @@ id="toc-exhaustiveness">Exhaustiveness</a></li>
 clauses</a></li>
 <li><a href="#destructuring"
 id="toc-destructuring">Destructuring</a></li>
+<li><a href="#patterns-and-types" id="toc-patterns-and-types">Patterns
+and types</a></li>
+<li><a href="#parts-behind-a-reference"
+id="toc-parts-behind-a-reference">Parts behind a reference</a></li>
+<li><a href="#reference-patterns" id="toc-reference-patterns">Reference
+patterns</a></li>
+<li><a href="#patterns-that-must-match"
+id="toc-patterns-that-must-match">Patterns that must match</a></li>
 <li><a href="#if-let-and-while-let"
 id="toc-if-let-and-while-let"><code>if let</code> and
 <code>while let</code></a></li>
 <li><a href="#let-...-else"
 id="toc-let-...-else"><code>let ... else</code></a></li>
+<li><a href="#implementation-status"
+id="toc-implementation-status">Implementation status</a></li>
 <li><a href="#see-also" id="toc-see-also">See also</a></li>
 </ul></li>
 </ul>
 </nav>
 <h1 id="pattern-matching">9. Pattern Matching</h1>
 <p><strong>Status:</strong> Implemented</p>
-<p>Covers <code>match</code>, guard clauses, destructuring of tuples and
-structs, and <code>if let</code>/<code>while let</code>.</p>
+<p>Covers <code>match</code>, guard clauses, destructuring of tuples,
+structs and references, and
+<code>if let</code>/<code>while let</code>.</p>
 <h2 id="match"><code>match</code></h2>
 <p><code>match_expr</code>, <code>pattern</code> in
 <code>spec/cinder-grammar.ebnf</code>. <code>match</code> is an
@@ -112,6 +123,11 @@ that arm matches; the pattern must still match, and the guard must also
 hold. A guarded arm does not count toward exhaustiveness on its own — a
 following unguarded arm for the same shape is required (as
 <code>@circle(r)</code> is, above).</p>
+<p>An arm takes parts out of its subject only once its guard holds. The
+guard can read the names the pattern binds and borrow them, but it
+cannot move them or change them, because a later arm may still match the
+whole value. In an arm with <code>|</code>, the guard is asked again for
+each alternative that matches, until one holds.</p>
 <pre class="cinder"><code>match s:
     @circle(r) if r &lt;= 0.0 =&gt; 0.0
     @circle(r)             =&gt; 3.14159 * r * r
@@ -124,6 +140,168 @@ let (x, y) = point
 
 type person = { name: str, age: int32 }
 let { name, age } = someone</code></pre>
+<h2 id="patterns-and-types">Patterns and types</h2>
+<p>A pattern must have a shape that values of its type can have. One
+that could never match is a compile error at the pattern, wherever the
+pattern stands:</p>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr>
+<th>Pattern</th>
+<th>Matches a value of</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>@name(...)</code></td>
+<td>a sum type, <code>option</code> or <code>result</code> that has the
+variant, with one pattern per value it carries</td>
+</tr>
+<tr>
+<td><code>(a, b)</code></td>
+<td>a tuple, or a fixed-length array, with as many elements</td>
+</tr>
+<tr>
+<td><code>{x, y}</code></td>
+<td>a struct that has the fields</td>
+</tr>
+<tr>
+<td><code>[a, b]</code></td>
+<td>a fixed-length array with as many elements, a list or a slice</td>
+</tr>
+<tr>
+<td>a literal, or a number with a <code>-</code></td>
+<td>the literal’s type; an integer literal also matches a floating-point
+value</td>
+</tr>
+<tr>
+<td><code>a..b</code>, <code>a..=b</code>, <code>a..</code>,
+<code>..b</code></td>
+<td>a number or a <code>char</code></td>
+</tr>
+<tr>
+<td><code>&amp;p</code></td>
+<td>a reference (see <a href="#reference-patterns">Reference
+patterns</a>)</td>
+</tr>
+</tbody>
+</table>
+<pre class="cinder"><code>match 3:
+    @some(x) =&gt; x
+    _ =&gt; 0
+# error: the pattern `@some` matches a variant of a sum type, but this value is a `int32`</code></pre>
+<p>A bound of a range is a number, which may have a <code>-</code>, or a
+character. A <code>-</code> in a pattern belongs to the number after it,
+so <code>-5</code> matches the value minus five. An unsigned value has
+no negative, and a pattern that writes one for it is an error.</p>
+<pre class="cinder"><code>match change:
+    ..-100 =&gt; &quot;a large drop&quot;
+    -100..0 =&gt; &quot;a drop&quot;
+    0 =&gt; &quot;no change&quot;
+    _ =&gt; &quot;a rise&quot;</code></pre>
+<p>Except for <code>&amp;p</code>, a pattern looks through references to
+the value they point at. In a generic function, a value whose type is a
+type parameter could be anything, so only a name or <code>_</code>
+matches it, and a literal where the parameter’s bounds allow one. A
+<code>string</code> is matched against text through
+<code>.as_str()</code>.</p>
+<p>A pattern may be written before the type of its value is known. It is
+then checked once a later statement gives the type:</p>
+<pre class="cinder"><code>var last = @none
+while let @some((id, name)) = last:
+    last = @none
+last = @some((1, &quot;a&quot;))      # `id` is an `int32` and `name` a `str`</code></pre>
+<h2 id="parts-behind-a-reference">Parts behind a reference</h2>
+<p>A pattern can match a value that has another owner: what a reference
+points at, an element of a list or array, or the value of a lock’s
+guard. What a name then holds depends on the type of its part:</p>
+<ul>
+<li>A <code>copy</code> part is copied. The name has a value of its own,
+which a later write to the matched value does not change.</li>
+<li>Any other part is borrowed. The matched value cannot be changed or
+moved while the name is in use, and nothing can be moved out through the
+name. Through a <code>&amp;mut</code>, a write through the name changes
+the part.</li>
+</ul>
+<pre class="cinder"><code>def f(r: &amp;mut (list[int32], int32)) -&gt; int32:
+    let (xs, n) = *r
+    let first = xs[0]
+    *r = ([], 0)            # fine: `xs` is not used again, and `n` is a copy
+    return first + n
+
+def g(r: &amp;mut (list[int32], int32)) -&gt; int32:
+    let (xs, _) = *r
+    *r = ([], 0)            # error: `xs`, a pattern&#39;s name for part of `r`, is still in use
+    return xs[0]</code></pre>
+<p>In a generic function a part of type <code>T</code> is borrowed
+unless a bound says that <code>T</code> is <code>copy</code>, also where
+the function is used with a <code>copy</code> type. The same holds in
+every position that takes a pattern.</p>
+<p>A guard cannot change the value being matched. The names of its arm,
+and the arms tried after it, need the value as the patterns found
+it.</p>
+<h2 id="reference-patterns">Reference patterns</h2>
+<p><code>&amp;p</code> matches a reference (<code>&amp;T</code> or
+<code>&amp;mut T</code>) and matches <code>p</code> against the value it
+points at. It can be written wherever a pattern can: a parameter, a
+<code>match</code> arm, a <code>let</code>, a <code>for</code> head, or
+inside another pattern.</p>
+<pre class="cinder"><code>def total(&amp;xs: &amp;list[int32]) -&gt; int32:
+    return xs.len() as int32
+
+match maybe_ref:            # an option[&amp;int32]
+    @some(&amp;0) =&gt; &quot;zero&quot;
+    @some(&amp;n) =&gt; &quot;{n}&quot;
+    @none     =&gt; &quot;nothing&quot;</code></pre>
+<ul>
+<li>A <code>copy</code> part that <code>p</code> names is copied. The
+name has a value of its own, and <code>&amp;mut n</code> makes that copy
+changeable.</li>
+<li>Any other part is read in place and still belongs to its owner. The
+name cannot be moved, changed or bound with <code>mut</code>. To change
+the value, bind the reference itself, without the
+<code>&amp;</code>.</li>
+<li>A <code>&amp;</code> pattern on a value that is not a reference is
+an error. A loop over a borrowed collection of <code>copy</code>
+elements yields the elements themselves, so its head takes no
+<code>&amp;</code>.</li>
+<li><code>&amp;</code> binds tighter than <code>|</code> and
+<code>as</code>: <code>&amp;1 | &amp;2</code> is two alternatives, and
+<code>&amp;(1 | 2)</code> is one reference to either value.</li>
+<li>A parameter written as a <code>&amp;</code> pattern needs a type, as
+any parameter pattern does, except in a lambda whose use gives it one
+(see <a href="04-functions.html">Functions</a>).</li>
+</ul>
+<p><code>match</code>, <code>if let</code>, <code>while let</code> and
+<code>let</code> read through every reference of their subject before
+matching, so a <code>&amp;</code> at the head of the pattern may be left
+out there. With a subject that is a reference to a reference,
+<code>&amp;q</code> cannot name the inner reference; bind it first with
+<code>let q = *r</code>.</p>
+<h2 id="patterns-that-must-match">Patterns that must match</h2>
+<p>A parameter of a function, method or lambda, a <code>for</code> head
+(in a loop or a comprehension) and a <code>let</code> without
+<code>else</code> have no branch to take when a pattern fails. A pattern
+there must be irrefutable: it must match every value of its type. One
+that does not is a compile error, and the error names a value it misses
+where it can.</p>
+<pre class="cinder"><code>def value(@some(x): option[int32]) -&gt; int32:
+    return x
+# error: this pattern does not match every value of `option[int32]`: `@none` is not matched</code></pre>
+<p>The rule is the one a <code>match</code> uses, applied to a single
+pattern (see <a href="#exhaustiveness">Exhaustiveness</a>). Names,
+<code>_</code>, and tuple, struct and fixed-length array patterns made
+of irrefutable parts qualify. So does the variant of a sum that has only
+one, and a <code>|</code> whose alternatives together cover the type. A
+literal, a range, a variant of a larger sum and an array pattern on a
+list or slice do not.</p>
+<p>To handle a value that may not match, give it a plain name and use
+<code>match</code> or <code>if let</code>, or write
+<code>let ... else:</code>.</p>
 <h2 id="if-let-and-while-let"><code>if let</code> and
 <code>while let</code></h2>
 <p><code>if let</code> matches a single pattern and binds on success,
@@ -150,6 +328,27 @@ or <code>panic(...)</code>.</p>
 href="11-error-handling.html#or-else"><code>or else</code></a> is
 shorter. <code>let ... else:</code> stays the form for other patterns,
 and for failure handling that takes several statements.</p>
+<h2 id="implementation-status">Implementation status</h2>
+<p>Every pattern above works in every position that takes one:
+<code>match</code>, <code>if let</code>, <code>while let</code>,
+<code>let</code>, <code>let ... else</code>, <code>for</code> heads,
+comprehensions and parameters. The test grid crosses the patterns with
+the positions on both tiers (<code>src/test_grid/patterns.cpp</code>),
+and names for parts behind a reference with writes to the matched value
+(<code>src/test_grid/borrows.cpp</code>).</p>
+<ul>
+<li>An arm whose <code>|</code> binds names may have at most 64
+combinations of alternatives. A <code>|</code> that binds nothing has no
+limit. The checker reports an arm over the limit as not supported
+yet.</li>
+<li>A pattern cannot take a part out of a value that a lambda captured,
+unless the part is <code>copy</code>. The lambda may run again and would
+find the part gone, so this is a move out of the closure, which the
+ownership checker rejects (<a
+href="../02-intermediate/16-closures-and-capture.html">Closures and
+Capture</a>). The pattern can match a borrow
+(<code>match &amp;k:</code>) and lend the part.</li>
+</ul>
 <h2 id="see-also">See also</h2>
 <ul>
 <li><a href="10-type-declarations.html">Type Declarations</a> — sum

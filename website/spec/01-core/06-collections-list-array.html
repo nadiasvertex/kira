@@ -115,6 +115,33 @@ repeat count is an array, otherwise a list” would make
 distinction nothing else in the language draws, and one a reader would
 have to memorize rather than derive. An <code>array</code> is what you
 ask for, matching the default this section states.</p>
+<p>A literal is asked for as an array by the place it is written in:</p>
+<ul>
+<li>the type written for a binding, a field, a parameter or a
+result;</li>
+<li>in a call of a generic function, what the rest of the call says of
+its type parameter: another argument, a type in brackets, or the type
+the result has to be.</li>
+</ul>
+<pre class="cinder"><code>def pick[T](a: T, b: T) -&gt; T: b
+
+let a: array[int32, 2] = [1, 2]
+let b = pick(a, [3, 4])                   # array[int32, 2], like `a`
+let c: array[int32, 2] = pick([1, 2], [3, 4])</code></pre>
+<p>A later use does not count. A name bound to a literal with no type is
+a <code>list</code>, also when the name is then used where an array is
+needed. The use is an error, and the message asks for the type where the
+name is bound:</p>
+<pre class="cinder"><code>def first(xs: array[int32, 2]) -&gt; int32: xs[0]
+
+let p = [3, 4]                            # list[int32]
+let x = first(p)                          # error: expected `array[int32, 2]`
+let q: array[int32, 2] = [3, 4]
+let y = first(q)</code></pre>
+<p>This differs from a number in the literal, whose type a later use
+does decide: a <code>list</code> and an <code>array</code> are built in
+different ways, so which one a name holds is visible where it is
+bound.</p>
 <h3 id="indexing-and-iteration-are-traits">Indexing and iteration are
 traits</h3>
 <p><code>v[i]</code>, <code>v[i] = x</code> and <code>for x in v</code>

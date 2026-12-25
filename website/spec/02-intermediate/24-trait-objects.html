@@ -180,9 +180,10 @@ dispatched statically against the underlying concrete type
 (<code>infer_method_call</code>’s <code>existential_kind</code> case in
 <code>check.cpp</code>). This works for any function, not only
 <code>generator def</code>.</li>
-<li><code>unique[trait]</code> <strong>is not implemented</strong>.
-<code>unique</code> exists only as a bare unary type constructor
-registered under the name <code>box</code>
+<li><code>unique[trait]</code> <strong>is not implemented</strong>, and
+the checker reports it as not supported yet. <code>unique</code> exists
+only as a bare unary type constructor registered under the name
+<code>box</code>
 (<code>{.name = "box", .min_args = 1, .max_args = 1}</code> in
 <code>src/semantic/types.cpp</code>) with no object-safety checking, no
 vtable construction, and no lowering: no reference to <code>"box"</code>

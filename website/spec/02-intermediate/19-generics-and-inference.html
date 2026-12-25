@@ -53,6 +53,9 @@ reaches</a></li>
 id="toc-explicit-type-arguments">Explicit Type Arguments</a></li>
 <li><a href="#bracket-disambiguation"
 id="toc-bracket-disambiguation">Bracket Disambiguation</a></li>
+<li><a href="#recursion-at-other-arguments"
+id="toc-recursion-at-other-arguments">Recursion at Other
+Arguments</a></li>
 <li><a href="#static-dispatch-through-a-type-parameter"
 id="toc-static-dispatch-through-a-type-parameter">Static Dispatch
 Through a Type Parameter</a></li>
@@ -179,6 +182,18 @@ and a valid instantiation) in a way no namespace lookup resolves,
 requiring unbounded lookahead or a disambiguating token
 (<code>::&lt;&gt;</code> in one language, the <code>template</code>
 keyword in another).</p>
+<h2 id="recursion-at-other-arguments">Recursion at Other Arguments</h2>
+<p>A generic function may call itself with other type or constant
+arguments. The compiler makes a copy for each set of arguments, so these
+must come to an end, usually by a <code>static if</code>:</p>
+<pre class="cinder"><code>def nest[T, n: usize](x: T) -&gt; int32:
+    static if n == 0:
+        return 0
+    else:
+        return nest[list[T], n - 1]([x]) + 1</code></pre>
+<p>A chain of more than 32 copies, each asked for by the one before, is
+reported as endless. An ordinary <code>if</code> does not end a chain,
+because both of its branches are compiled in every copy.</p>
 <h2 id="static-dispatch-through-a-type-parameter">Static Dispatch
 Through a Type Parameter</h2>
 <p>A trait’s <code>static</code> member can be called through a type
@@ -213,10 +228,11 @@ chain.</p>
 <ol type="1">
 <li><strong>Facts.</strong> A type parameter’s facts are its inline
 bounds (<code>[T: ord]</code>), its <code>where</code> bounds,
-everything those <code>require</code>, the bounds of an enclosing
-generic <code>impl</code>/<code>extend</code> block, and the narrowing
-facts of an enclosing <code>static if</code> (rule 5). Nothing
-else.</li>
+everything those <code>require</code>, what the trait of a bound says of
+its associated types (<code>type iter: iterator[T]</code>), the bounds
+of an enclosing generic <code>impl</code>/<code>extend</code> block, and
+the narrowing facts of an enclosing <code>static if</code> (rule 5).
+Nothing else.</li>
 <li><strong>Operations on a value of type <code>T</code></strong> are
 justified by a fact or rejected at the line that performs them:
 <ul>
@@ -229,10 +245,31 @@ a free function whose own signature accepts the receiver by UFCS;</li>
 <li>a numeric literal, or <code>as</code> to or from <code>T</code> — a
 <em>category</em> bound (rule 4);</li>
 <li>indexing and iteration — <code>index</code>,
-<code>into_iterator</code>/<code>iterator</code>;</li>
+<code>into_iterator</code>/<code>iterator</code> (below);</li>
 <li>a call to another generic — the callee’s bounds must follow from the
-caller’s facts (entailment, not instantiation).</li>
-</ul></li>
+caller’s facts (entailment, not instantiation). Under
+<code>C: index[usize]</code>, <code>xs[i]</code> has the type
+<code>C.output</code>. The value read must be <code>copy</code>
+(<code>where C.output: copy</code>), since the collection keeps its
+element; otherwise borrow it with <code>&amp;xs[i]</code> under
+<code>C: index_ref[usize]</code>. <code>xs[i] = v</code> needs
+<code>C: index_set[usize]</code>. <code>&amp;mut xs[i]</code> needs
+<code>C: index_mut[usize]</code> and has the type
+<code>&amp;mut C.output</code>; <code>xs[i] += v</code> needs the same
+bound, and one for the operator on <code>C.output</code>.
+<code>&amp;mut xs[a..b]</code> needs
+<code>C: index_view_mut[range[usize]]</code> and has the type
+<code>&amp;mut C.view</code>; since a view may own something, it lasts
+only to the end of its statement, so pass it to a call. A
+<code>for</code> over a <code>C: into_iterator[E]</code> needs no other
+bound, because the trait says that its <code>iter</code> is an
+<code>iterator[E]</code>:</li>
+</ul>
+<pre class="cinder"><code>def total[C](xs: C) -&gt; int64 where C: into_iterator[int64]:
+    var t: int64 = 0
+    for v in xs:
+        t += v
+    return t</code></pre></li>
 <li><strong>Call sites.</strong> When a call solves <code>T := X</code>,
 every bound on <code>T</code> is checked against <code>X</code> there,
 and a failure names the bound and where it was declared. No instance of
@@ -240,7 +277,11 @@ a function whose bounds do not hold is ever made. A method of a generic
 <code>impl</code> or <code>extend</code> block is called under its
 block’s bounds too: the block’s parameters are solved from the receiver
 or the target, and its inline bounds and an <code>impl</code> block’s
-<code>where</code> clause are checked at the call.</li>
+<code>where</code> clause are checked at the call. The bounds of a
+<code>type</code> declaration’s parameters
+(<code>type held[S: source]</code>) are checked where the type is
+written with its arguments, and where a struct literal or a variant
+gives them.</li>
 <li><strong>Category bounds</strong> are builtin concepts —
 <code>integer</code>, <code>signed_integer</code>,
 <code>unsigned_integer</code>, <code>float</code>, <code>numeric</code>,
@@ -302,6 +343,10 @@ concept, and <code>T: copy</code> for <code>copy</code>
 nothing for another concept), call-site bound checks
 (<code>check_call_bounds</code>), instances by substitution
 (<code>substitute_instance</code>).</li>
+<li>Changing an element in place through a bound
+(<code>&amp;mut xs[i]</code>, <code>xs[i] += v</code>):
+<code>infer_bound_index_mut</code>. Tests:
+<code>projections_test</code>, corpus 400.</li>
 <li>Explicit type arguments on method calls:
 <code>method_explicit_generic_args</code> — brackets on a method call
 are honored, not discarded.</li>

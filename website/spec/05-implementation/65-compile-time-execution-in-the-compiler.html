@@ -118,10 +118,7 @@ is held by handle.</p>
 <p>Because values are laid out while checking is under way, the checker
 records the shape of each struct and sum instance as soon as its field
 types are settled (<code>checker::add_aggregate_shapes</code>), instead
-of only once checking ends. Records the lowering reads that are
-otherwise filled late are recorded early for the same reason: which
-methods take <code>self</code> by value (<code>into_iter</code>) is
-recorded when impl methods are registered.</p>
+of only once checking ends.</p>
 <p>A compile-time expression is lowered without a drop schedule: it runs
 once, and what it owns is not dropped. Each static it reads is rebuilt
 as a fresh value, which reads the same as the static because a static

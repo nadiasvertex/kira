@@ -139,6 +139,11 @@ expected-vs-found.</p>
     pub def query(c: &amp;DB.conn, sql: str) -&gt; result[rows, db_error]:
         audit_log(sql)
         DB.query(c, sql)</code></pre>
+<p>Every parameter of a parameterized module is a module, and its bound
+names a signature. A type or value parameter
+(<code>module wrap[T]</code>, <code>module table[n: usize]</code>) is an
+error at the declaration: put the parameter on the functions and types
+that use it instead.</p>
 <p>A <code>module</code> declaration with type parameters registers as a
 <strong>functor</strong>: visible by name (symbol kind
 <code>submodule_symbol</code>, flagged as a functor), its body not
@@ -161,8 +166,10 @@ one instantiated module and one <code>conn</code>.</li>
 <li>If the key is already memoized, reuse the instantiated module.
 Otherwise, clone the functor body (distinct node identity per
 instantiation; no AST substitution of parameter references) and check
-it, with each module parameter bound as an <strong>import alias</strong>
-to its argument module in the clone’s synthetic file:
+it, in a synthetic module that has each module parameter as an
+<strong>import alias</strong> to its argument module, and the names of
+the module that declares the functor. The aliases belong to the module,
+so a member’s signature means the same wherever it is called from:
 <ul>
 <li>value projections (<code>DB.query(...)</code>) resolve through the
 alias the same way an ordinary <code>use ... as</code> alias
@@ -174,10 +181,14 @@ absolute path and resolves there.</li>
 </ul></li>
 <li><code>def</code>, <code>type</code>, <code>static</code> (binding
 form), <code>impl</code>, <code>extend</code>, and <code>trait</code>
-members are all cloned. A non-binding <code>static</code> or an inline
-submodule falls back with a diagnostic. Types, traits, and statics
-register into the synthetic module before its functions, so return
-types, <code>bump</code> references, and trait bounds resolve.</li>
+members are all cloned. A <code>use</code> in the body holds for the
+instance’s members; its path may start with a module parameter
+(<code>use DB.{conn}</code>), and <code>super</code> in it is the module
+that declares the functor. A non-binding <code>static</code>, an inline
+submodule, or a <code>use</code> that instantiates another parameterized
+module falls back with a diagnostic. Types, traits, and statics register
+into the synthetic module before its functions, so return types,
+<code>bump</code> references, and trait bounds resolve.</li>
 <li>Alias the result into the importing scope (<code>db</code>).</li>
 </ol>
 <p><strong>Type identity.</strong> A <code>DB.conn</code> projection

@@ -138,10 +138,12 @@ rather than the exact one it was sliced from.</li>
 <li>A reference to an element is implemented for builtin collections and
 for a user type through <code>std.traits.index_ref</code>
 (<code>&amp;v[i]</code>) and <code>std.traits.index_mut</code>
-(<code>&amp;mut v[i]</code>). <code>list.get_mut(i)</code> gives an
-<code>option[&amp;mut T]</code>. Until 2026-11-20 these were the
-separate types <code>cell[T]</code> and <code>mut cell[T]</code>, which
-the checker treated as equal to references without recording a
+(<code>&amp;mut v[i]</code>). A mutable view of a range
+(<code>&amp;mut v[a..b]</code>) comes from
+<code>std.traits.index_view_mut</code>. <code>list.get_mut(i)</code>
+gives an <code>option[&amp;mut T]</code>. Until 2026-11-20 these were
+the separate types <code>cell[T]</code> and <code>mut cell[T]</code>,
+which the checker treated as equal to references without recording a
 conversion (<code>spec/todo.md</code> items 33 and 38).</li>
 </ul>
 <h2 id="see-also">See also</h2>

@@ -223,6 +223,12 @@ writes at <code>p + i * size_of[T]()</code>, and <code>&amp;p[i]</code>
 is the offset address. Unchecked — a raw pointer carries no length,
 which is the whole distinction from a <code>slice</code>.
 <code>*p</code> is <code>p[0]</code>.</li>
+<li><code>p == q</code> and <code>p != q</code> compare the addresses
+two raw pointers hold. The pointers must have the same pointee type; a
+<code>*mut T</code> may be compared with a <code>*T</code>. They read no
+memory, so they need no <code>machine</code>. A raw pointer has no other
+operator, and it does not satisfy a <code>T: eq</code> bound, so a tuple
+or a struct that holds one has no <code>==</code> from its parts.</li>
 <li><code>size_of[T]()</code> and <code>align_of[T]()</code>, answered
 from the same layouts both backends read every field offset and element
 stride from, so a <code>size_of[T]()</code> cannot disagree with the
@@ -292,9 +298,9 @@ built.</li>
 tree.</li>
 <li>SIMD intrinsics do not exist.</li>
 <li><code>asm_stmt</code> parses to an AST node and type-checks to
-<code>unit</code>, but has no HIR lowering on either backend — an
-<code>asm { ... }</code> block is accepted and silently does
-nothing.</li>
+<code>unit</code>, but nothing builds it. The checker reports an
+<code>asm { ... }</code> block as not supported yet
+(<code>spec/todo.md</code> item 206).</li>
 <li><code>machine</code> does not relax any <em>other</em> rule:
 arithmetic overflow still traps, and the borrow/move checkers still run.
 It gates raw-memory access and nothing more.</li>

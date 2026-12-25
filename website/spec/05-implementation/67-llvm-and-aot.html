@@ -234,12 +234,16 @@ function keeps its name as its symbol, any other module’s is
 <code>module::name</code> (<code>hir::program_function_name</code>), and
 its entry thunk is named after that symbol; a call into another module
 is a direct call to the declared function. Each static is an internal
-global of zeroed bytes at its type’s alignment, and a
-<code>global</code> slot is that global’s address. One internal
-constructor calls each module’s <code>static init</code> in module order
-and is registered in <code>llvm.global_ctors</code>, so the JIT runs it
-when it loads the module (<code>jit_module::create</code>) and an
-executable before <code>main</code>. It refuses by name
+global at its type’s alignment, and a <code>global</code> slot is that
+global’s address. A constant static’s initializer is its bytes, or a
+packed struct of bytes and the addresses of its texts when it holds a
+<code>str</code>; any other static starts as zeroes. The Unicode case
+tables are constant, so a program that reaches them has no code to
+compile or run for them. When some module has a
+<code>static init</code>, one internal constructor calls them in module
+order and is registered in <code>llvm.global_ctors</code>, so the JIT
+runs it when it loads the module (<code>jit_module::create</code>) and
+an executable before <code>main</code>. It refuses by name
 <code>drop_in_place</code> of anything but a <code>fn</code> value, a
 generator, or a task, and 128-bit floats; <code>int128</code> and
 <code>uint128</code> are <code>i128</code>.

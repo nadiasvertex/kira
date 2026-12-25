@@ -139,17 +139,20 @@ destructures, it does not match</h3>
 <pre class="cinder"><code>for (x, y) in points:
     println(&quot;{x}, {y}&quot;)</code></pre>
 <p>This pattern must be <strong>irrefutable</strong> — guaranteed to
-match every element the iterable produces (see the note on
-irrefutability in <code>spec/cinder-grammar.ebnf</code>).
-<code>for</code> has no “skip elements that don’t match” mode the way
-<code>while let</code> does for a single scrutinee; a <code>for</code>
-head is a destructuring bind repeated per element, not a per-element
-test. To drop non-matching elements, filter with a guard instead:</p>
+match every element the iterable produces (see <a
+href="09-pattern-matching.html#patterns-that-must-match">Patterns that
+must match</a>). <code>for</code> has no “skip elements that don’t
+match” mode the way <code>while let</code> does for a single scrutinee;
+a <code>for</code> head is a destructuring bind repeated per element,
+not a per-element test. To drop non-matching elements, filter with a
+guard instead:</p>
 <pre class="cinder"><code>for x in xs if keep(x):
     ...</code></pre>
-<p>or, when the source is naturally an iterator that eventually stops
-matching, drive it with <code>while let</code> against
-<code>.next()</code> directly rather than a <code>for</code> loop.</p>
+<p>Or name the whole element and take it apart in the body with
+<code>if let</code> or <code>match</code>, or, when the source is
+naturally an iterator that eventually stops matching, drive it with
+<code>while let</code> against <code>.next()</code> directly rather than
+a <code>for</code> loop.</p>
 <h3 id="for-as-an-expression-comprehension"><code>for</code> as an
 expression (comprehension)</h3>
 <p><code>for ... =&gt; expr</code> collects results into a
@@ -224,15 +227,11 @@ type into beyond implementing <code>drop</code> itself.</li>
 <code>while let</code>), both forms of <code>for</code>, and
 <code>break</code>/<code>continue</code> are implemented
 end-to-end.</li>
-<li>The irrefutability rule for a <code>for</code> head (and for
-<code>let</code>/<code>var</code>) is not yet enforced: the checker
-records a for-loop pattern’s bindings without checking that it can’t
-fail, and lowering (<code>hir/lower.cpp</code>) assumes it never does —
-passing a refutable pattern (e.g. <code>for @some(x) in xs:</code>)
-currently compiles instead of being rejected, and its runtime behavior
-on a non-matching element is unspecified. Treat this as a checker gap
-against the rule stated above, not a supported way to filter a
-loop.</li>
+<li>A <code>for</code> head that can fail to match an element, such as
+<code>for @some(x) in xs:</code>, is an error in both forms of
+<code>for</code>. A head written with <code>|</code> alternatives that
+together cover the element type passes the check but does not build
+yet.</li>
 <li><code>scope</code> is implemented end-to-end on both backends
 (<code>src/testdata/std_test/scope_block.cn</code>). It is a statement
 with no value, so a <code>scope</code> block cannot be used as an

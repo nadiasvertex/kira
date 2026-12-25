@@ -168,11 +168,13 @@ end of each iteration.</li>
 non-<code>copy</code> part of it by value; the bindings then own the
 parts they bind, and a <code>_</code> drops the part it skips. When the
 patterns bind only copies, a place keeps its value and its owner drops
-it. A pattern whose bindings overlap (an <code>as</code> alias, a
-<code>|</code>, or an array pattern) cannot split a value between
-owners: an alias of the whole pattern (<code>p as whole</code>) owns the
-value, any other overlapping binding must be <code>copy</code>, and an
-arm that binds only copies owns and drops a moved subject itself.</li>
+it. A pattern on a fixed-length array takes its elements apart as a
+tuple pattern does. A pattern whose bindings overlap (an <code>as</code>
+alias, a <code>|</code> that binds names, or an array pattern on a list
+or a slice) cannot split a value between owners: an alias of the whole
+pattern (<code>p as whole</code>) owns the value, any other overlapping
+binding must be <code>copy</code>, and an arm that binds only copies
+owns and drops a moved subject itself.</li>
 <li><strong>A loop.</strong> <code>for x in xs</code> consumes
 <code>xs</code>: the iterator the loop makes of it
 (<code>into_iter</code>), or the iterator or generator it is handed,
@@ -224,7 +226,10 @@ and the value a block ends with each count as a statement of their own,
 so their temporaries drop as soon as they are evaluated. A borrow of a
 temporary cannot outlive its statement; to keep the value, bind it with
 <code>let</code> first. A value moved into a call or a binding is not a
-temporary.</li>
+temporary. An operand that is finished while a later operand of the same
+call or literal leaves the statement was not taken yet, so it drops as a
+temporary does: in <code>f(make(), o?)</code> with an empty
+<code>o</code>, the made value drops on the way out.</li>
 <li><strong>Order.</strong> Within one scope, bindings drop in reverse
 declaration order. Temporaries in one statement drop in reverse order of
 creation. A collection drops its elements in index order.</li>
@@ -276,7 +281,11 @@ implicit field-wise drop for a struct with no own
 <code>for</code> heads, including struct shorthand fields, a
 <code>match</code> on a field of a local, an <code>as</code> alias of
 the whole pattern, and an arm that owns a subject its <code>|</code>
-pattern binds nothing of
+pattern binds nothing of. Any test may stand before or beside a part
+that needs a drop, and a guard runs before the arm takes anything
+(<code>src/testdata/codegen_stress/374_tests_on_owned_parts.cn</code>,
+<code>375_guard_before_the_arm_takes.cn</code>,
+<code>376_array_pattern_takes_elements.cn</code>)
 (<code>src/testdata/std_test/pattern_drops.cn</code>). A
 non-<code>copy</code> binding in an overlapping pattern is rejected
 (<code>src/testdata/semantic_ownership_check_test/reject_overlapping_owned_binding.cn</code>).</li>
@@ -314,18 +323,30 @@ dropped under a flag that the move clears and an assignment sets again
 (<code>drop_schedule::binding_flags</code>/<code>move_clears</code>,
 <code>src/testdata/std_test/drop_flags.cn</code>). Pattern bindings and
 <code>for</code> loop variables get flags the same way.</li>
-<li>Temporaries drop at the end of their statement
-(<code>hir::make_references_explicit</code>,
-<code>src/hir/reference_check.cpp</code>), and the ownership checker
-ends them at the same points, so a borrow that outlives one is rejected
+<li>Temporaries drop at the end of their statement. The ownership graph
+lists each one that needs a drop, and where it ends, beside the
+bindings; the drop schedule gives lowering the list
+(<code>drop_schedule::temporaries</code>, <code>temporary_exits</code>),
+and no later stage finds temporaries for itself. The same graph rejects
+a borrow that outlives one
 (<code>src/testdata/std_test/temporary_drops.cn</code>,
 <code>src/testdata/semantic_ownership_check_test/reject_temporary_outlived.cn</code>).
 A <code>return</code>, <code>break</code>, <code>continue</code> or
-<code>?</code> that leaves a statement early drops the temporaries it
-has made so far under run-time live flags, and a <code>while let</code>
+<code>?</code> that leaves a statement drops the temporaries it has made
+so far, finished operands included, and a <code>while let</code>
 subject’s temporaries drop every iteration
-(<code>src/testdata/std_test/early_exit_drops.cn</code>). The failure
-path of <code>?</code> drops the function’s locals too.</li>
+(<code>src/testdata/std_test/early_exit_drops.cn</code>,
+<code>src/testdata/codegen_stress/423_leaving_beside_finished_values.cn</code>).
+A statement that is only a value drops it
+(<code>421_owned_value_as_statement.cn</code>). The failure path of
+<code>?</code> drops the function’s locals too.</li>
+<li>A value whose own <code>drop</code> reads through a borrow is not
+checked against the drop of what it borrows (todo 286).</li>
+<li>A field or tuple element taken from a temporary by value is moved
+out of it, and the temporary drops the rest; one that is called or
+borrowed stays, and drops with it. A function or lambda whose body ends
+in its value drops its by-value parameters after computing the value
+(<code>src/testdata/codegen_stress/340_call_of_stored_function.cn</code>).</li>
 <li><code>list</code> drops its elements
 (<code>std.mem.drop_in_place</code>/<code>drop_range</code>), as do
 <code>clear</code>, <code>set</code> and <code>v[i] = x</code>;

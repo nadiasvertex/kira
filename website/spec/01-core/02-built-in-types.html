@@ -41,6 +41,7 @@ Types</a>
 <li><a href="#type-list" id="toc-type-list">Type list</a></li>
 <li><a href="#numeric-literal-defaulting"
 id="toc-numeric-literal-defaulting">Numeric literal defaulting</a></li>
+<li><a href="#negation" id="toc-negation">Negation</a></li>
 <li><a href="#integer-overflow" id="toc-integer-overflow">Integer
 overflow</a></li>
 <li><a href="#converting-between-types"
@@ -86,14 +87,35 @@ and the standard library’s scalar trait impls.</p>
 <h2 id="numeric-literal-defaulting">Numeric literal defaulting</h2>
 <p>A numeric literal’s type is resolved from context:
 <code>let b: int64 = 42</code> types <code>42</code> as
-<code>int64</code>. With no surrounding constraint, an integer literal
-defaults to <code>int32</code> and a decimal literal to
-<code>float64</code>. A literal that cannot fit the type required by
-context is a compile error, diagnosed at the literal, not deferred to a
-runtime failure.</p>
+<code>int64</code>. The context may come later: a literal bound to a
+name with no type takes the type that a later use of the name needs. The
+first use that needs a particular type decides it. An integer literal
+can be of any numeric type, and a decimal literal of any floating-point
+type. With no surrounding constraint, an integer literal defaults to
+<code>int32</code> and a decimal literal to <code>float64</code>. A
+literal that cannot fit the type required by context is a compile error,
+diagnosed at the literal, not deferred to a runtime failure.</p>
 <pre class="cinder"><code>let a = 42          # int32 by default
 let b: int64 = 42   # int64 from context
-let c: uint8 = 300  # compile error: 300 does not fit in uint8</code></pre>
+let c: uint8 = 300  # compile error: 300 does not fit in uint8
+
+def half(x: float32) -&gt; float32: x / 2.0
+let d = 6.5         # float32, from the call below
+let e = half(d)</code></pre>
+<p>In a generic function a literal may get a type parameter as its type.
+It then has to fit every type the parameter can be: with
+<code>x: T</code> and <code>T: numeric</code>, <code>x + 1</code> is
+valid and <code>x + 300</code> is not, because <code>T</code> can be
+<code>int8</code>. This holds for a literal bound to a name as well.</p>
+<h2 id="negation">Negation</h2>
+<p>Unary <code>-</code> is for signed integers and floating-point
+numbers. An unsigned integer has no negative, so <code>-</code> on one
+is a compile error, for a variable and for a literal. Convert to a
+signed type first when a negative value is meant.</p>
+<pre class="cinder"><code>let n: usize = 4
+let a = -n                # error: `usize` is unsigned
+let b = -(n as isize)     # -4
+let c: uint8 = -1         # error</code></pre>
 <h2 id="integer-overflow">Integer overflow</h2>
 <p>Arithmetic on <code>+</code>, <code>-</code>, <code>*</code> is
 checked: a result that does not fit its type panics rather than wrapping

@@ -279,18 +279,21 @@ function table: an entry-module function is named plainly, any other
 module’s <code>module::name</code>
 (<code>hir::program_function_name</code>), and a call into another
 module is an ordinary <code>op_call</code> on the index its owner’s key
-resolves to. Every module’s statics share one block of bytes that the
-<code>vm</code> allocates zeroed and 16-byte aligned
-(<code>bytecode_module::global_byte_size</code>), each static at its
-type’s alignment; a function that reads a static gets its address once
-at entry with <code>op_global_addr</code>, and
-<code>bytecode_module::static_initializers</code> lists each module’s
-<code>static init</code>, which a host runs once on the <code>vm</code>
-before anything else. <code>zero_fill</code> of <code>uninit</code>
-storage is <code>op_zero_bytes</code>, which zeroes a count of bytes at
-an address; <code>forget</code> emits nothing.
-<code>rt_atomic_fetch_add</code> and <code>rt_atomic_fetch_sub</code>
-are <code>op_atomic_fetch_add</code>/<code>op_atomic_fetch_sub</code>. A
+resolves to. Every module’s statics share one block of bytes
+(<code>bytecode_module::static_data</code>), each static at its type’s
+alignment, which holds the constant statics’ values and zeroes for the
+rest. The <code>vm</code> works on a 16-byte aligned copy and fills in
+the address of each <code>str</code> in it (<code>static_texts</code>);
+a function that reads a static gets its address once at entry with
+<code>op_global_addr</code>, and
+<code>bytecode_module::static_initializers</code> lists the
+<code>static init</code> of each module that has one, which a host runs
+once on the <code>vm</code> before anything else. <code>zero_fill</code>
+of <code>uninit</code> storage is <code>op_zero_bytes</code>, which
+zeroes a count of bytes at an address; <code>forget</code> emits
+nothing. <code>rt_atomic_fetch_add</code> and
+<code>rt_atomic_fetch_sub</code> are
+<code>op_atomic_fetch_add</code>/<code>op_atomic_fetch_sub</code>. A
 call marked <code>tail_call</code> (chapter 62) is
 <code>op_tail_call</code>, which replaces the frame with the callee’s,
 so a chain of them runs in constant VM stack. A dereference in a place

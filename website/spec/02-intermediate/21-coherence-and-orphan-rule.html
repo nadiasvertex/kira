@@ -61,7 +61,11 @@ no two can apply to the same concrete type. A specific
 <code>impl show for point</code> and a blanket
 <code>impl[T: show] show for list[T]</code> coexist because they never
 apply to the same type; two impls of <code>show</code> for
-<code>point</code> do not.</p>
+<code>point</code> do not. The arguments of a trait are part of it, so
+<code>impl convert[int32] for point</code> and
+<code>impl convert[str] for point</code> do not overlap (<a
+href="18-traits.html#traits-with-parameters">Traits With
+Parameters</a>).</p>
 <p>This single-implementation guarantee is what lets
 <code>T: show</code> mean one unambiguous thing, and the standard
 library depends on it: <code>map[K, V]</code> relies on there being one

@@ -44,6 +44,8 @@ Declarations</a>
 id="toc-struct-layout-padding-and-packed">Struct layout: padding and
 <code>packed</code></a></li>
 <li><a href="#type-aliases" id="toc-type-aliases">Type aliases</a></li>
+<li><a href="#types-that-name-themselves"
+id="toc-types-that-name-themselves">Types that name themselves</a></li>
 <li><a href="#see-also" id="toc-see-also">See also</a></li>
 </ul></li>
 </ul>
@@ -103,6 +105,29 @@ those have no field layout to pack.</p>
 <h2 id="type-aliases">Type aliases</h2>
 <pre class="cinder"><code>type meters   = float64
 type name_map = list[(str, str)]</code></pre>
+<p>An alias is another name for a type written out in full, so it cannot
+name itself.</p>
+<h2 id="types-that-name-themselves">Types that name themselves</h2>
+<p>A type may name itself in its own members when the inner value is
+kept elsewhere, as the elements of a <code>list</code> or the value of a
+<code>shared</code> are:</p>
+<pre class="cinder"><code>type tree = { value: int32, children: list[tree] }</code></pre>
+<p>A struct or variant holds its members in place, so a type that stores
+a value of itself has no finite size and is rejected. A tuple, an array,
+an <code>option</code>, a <code>result</code> or another struct between
+the two does not change this.</p>
+<pre class="cinder"><code>type wrong = { value: int32, next: option[wrong] }   # error: contains itself
+type chain = { value: int32, next: option[shared[chain]] }</code></pre>
+<p>A generic type may name itself with its own parameters as the
+arguments, in any order. It may not name itself with an argument made
+from a parameter, directly or through other types, because each instance
+would then need another one:</p>
+<pre class="cinder"><code>type wrong[T] = { inner: list[wrong[(T, T)]] }       # error: needs endlessly many types</code></pre>
+<p>An associated type of a parameter counts as made from it. Both rules
+hold for a declaration whether or not the program uses it. When only
+certain arguments lead a type back to itself, as when a
+<code>trait</code>’s associated type names it, the error is reported
+once the type is used with them.</p>
 <h2 id="see-also">See also</h2>
 <ul>
 <li><a href="09-pattern-matching.html">Pattern Matching</a> —

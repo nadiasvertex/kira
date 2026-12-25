@@ -624,18 +624,21 @@ Before, compatibility treated every variable as solvable, and the
 instance failed in lowering. A <code>bool</code> argument resolves in
 <code>checker::resolve_bool_value_arg</code>, and an unsupported one is
 an error.</li>
-<li><strong>Remaining conformance gaps.</strong>
+<li><strong>Arguments the reasoning cannot hold.</strong>
 <code>checker::resolve_value_arg</code>
-(<code>src/semantic/check_type_resolution.cpp</code>) still returns
-<code>k_unknown_type</code> when <code>value_poly</code> cannot
-represent an integer argument. That fallback must report an error under
-the unsupported-expression rule above. The value solver rejects a
-negative constant solution for an unsigned parameter but permits a
-symbolic solution such as <code>n := m - 1</code> without proving its
-domain, leaving it to instantiation; the normative rule requires the
-domain obligation to be established in the generic context. End-to-end
-rejection of every unresolved value obligation is not established by the
-solver’s unit tests.</li>
+(<code>src/semantic/check_type_resolution.cpp</code>) reports an
+argument that is not a value: a type, an undefined name, a run-time
+variable, a number that is negative or too large, and arithmetic outside
+the linear fragment. An argument that has to be computed, such as a call
+or the name of a <code>static let</code>, is reported as not supported
+yet.</li>
+<li><strong>Remaining conformance gaps.</strong> The value solver
+rejects a negative constant solution for an unsigned parameter but
+permits a symbolic solution such as <code>n := m - 1</code> without
+proving its domain, leaving it to instantiation; the normative rule
+requires the domain obligation to be established in the generic context.
+End-to-end rejection of every unresolved value obligation is not
+established by the solver’s unit tests.</li>
 <li><strong>Refinement types as real types</strong> —
 <code>refinement_kind</code> type entries, <code>resolve_type</code>’s
 <code>ast::node_kind::refinement_type</code> case

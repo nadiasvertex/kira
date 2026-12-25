@@ -185,7 +185,17 @@ accepts it only in an <code>async def</code> or a task block
 (<code>async:</code>, <code>on(...):</code>).</li>
 <li>Not yet built: <code>async generator</code>, <code>async def</code>
 without a declared return type, a <code>post</code> on an
-<code>async def</code>.</li>
+<code>async def</code>. The checker reports each as not supported yet,
+and also a wait in a place that may not run (the right side of
+<code>and</code> or <code>or</code>, an <code>elif</code> condition, a
+<code>match</code> guard), and a task whose result is
+<code>result[T, never]</code> or an array of values that need a drop.
+<code>get()</code> and <code>next()</code> work on a task or generator
+with no name, which is a temporary of its statement
+(<code>src/testdata/codegen_stress/424_unnamed_task_and_generator.cn</code>).</li>
+<li>A task or generator dropped before it first runs drops its
+parameters and does nothing else, also when its body is one expression
+(<code>src/testdata/codegen_stress/427_one_line_task_dropped_before_it_runs.cn</code>).</li>
 </ul>
 <h2 id="see-also">See also</h2>
 <ul>

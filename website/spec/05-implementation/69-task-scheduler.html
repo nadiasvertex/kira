@@ -300,15 +300,19 @@ cancelled when the entry function returns.</p>
 <h2 id="cancellation">Cancellation</h2>
 <p><code>cancel(task)</code> marks a task the scheduler owns so that it
 unwinds. A queued task is flagged, a waiting task is flagged and queued,
-and a running task is flagged and handled when its step function
-returns. The flag is the same <code>cancel_requested</code> status a
-dropped generator sees, so the body runs its drops and returns at its
-next cancellation check. A cancelled task’s <code>await</code> cancels
-what it awaits and stays pending until that has stopped, so the check
-after it runs with nothing left borrowing from the frame. Cancelling a
-task also cancels the tasks of every crew it has open, at once,
-whichever <code>await</code> its body is at. A task the scheduler does
-not own is resumed by its dropper directly, as before.</p>
+and a running task is flagged and handled at its next poll, or when its
+step function returns if it does not poll again. Every poll checks for a
+cancel first, so a task stops at the next <code>await</code> it reaches
+even when that <code>await</code> does not suspend. The flag is the same
+<code>cancel_requested</code> status a dropped generator sees, so the
+body runs its drops and returns at its next cancellation check. A
+cancelled task’s <code>await</code> cancels what it awaits and stays
+pending until that has stopped, so the check after it runs with nothing
+left borrowing from the frame. Cancelling a task also cancels the tasks
+of every crew it has open, at once, whichever <code>await</code> its
+body is at, and a task the body spawns before it notices the cancel is
+cancelled when it does. A task the scheduler does not own is resumed by
+its dropper directly, as before.</p>
 <p>The losers of a <code>race</code> are the exception: they are
 cancelled but not waited for.</p>
 <h2 id="allocator">Allocator</h2>
@@ -324,17 +328,18 @@ including that a cancelled timer and reader are freed before their
 deadline or event. <code>scheduler_test</code> drives the scheduler with
 fake step functions, including 400 tasks on a four-worker pool, two
 tasks taking turns through <code>yield_poll</code> on one worker, a task
-cancelled while it yields, cancellation reaching awaited tasks and open
-crews, a panic in a crew body, and <code>shutdown</code>.
-<code>allocator_test</code> runs eight threads against the allocator,
-with the system and the arena allocator. Corpus files
-<code>150</code>–<code>153</code>, <code>155</code>–<code>159</code> and
-<code>169</code>–<code>175</code> (<code>on(cpu)</code>,
-<code>race</code> cancelling losers, <code>crew</code>,
-<code>crew</code> collecting errors, every exit from a <code>crew</code>
-body, <code>async:</code> blocks, borrows held across
-<code>await</code>, <code>std.sync</code>, suspending value branches,
-generic tasks, <code>match</code> subjects held across
+cancelled while it yields, a task cancelled while it runs, which stops
+at its next <code>await</code> along with what it spawned in between,
+cancellation reaching awaited tasks and open crews, a panic in a crew
+body, and <code>shutdown</code>. <code>allocator_test</code> runs eight
+threads against the allocator, with the system and the arena allocator.
+Corpus files <code>150</code>–<code>153</code>,
+<code>155</code>–<code>159</code> and <code>169</code>–<code>175</code>
+(<code>on(cpu)</code>, <code>race</code> cancelling losers,
+<code>crew</code>, <code>crew</code> collecting errors, every exit from
+a <code>crew</code> body, <code>async:</code> blocks, borrows held
+across <code>await</code>, <code>std.sync</code>, suspending value
+branches, generic tasks, <code>match</code> subjects held across
 <code>await</code>, and sleeps and pipes in the event loop) run awaiting
 tasks, multiword results, <code>par</code>, <code>race</code> and a
 shared atomic counter on both backends, and the harness runs them with

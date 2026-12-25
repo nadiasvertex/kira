@@ -40,9 +40,20 @@
 <li><a href="#defining-and-implementing-a-trait"
 id="toc-defining-and-implementing-a-trait">Defining and Implementing a
 Trait</a></li>
+<li><a href="#associated-types" id="toc-associated-types">Associated
+Types</a>
+<ul>
+<li><a href="#bounds-on-an-associated-type"
+id="toc-bounds-on-an-associated-type">Bounds on an associated
+type</a></li>
+</ul></li>
 <li><a href="#requires-trait-dependencies"
 id="toc-requires-trait-dependencies"><code>requires</code> — Trait
 Dependencies</a></li>
+<li><a href="#traits-with-parameters"
+id="toc-traits-with-parameters">Traits With Parameters</a></li>
+<li><a href="#which-trait-a-name-means"
+id="toc-which-trait-a-name-means">Which Trait a Name Means</a></li>
 <li><a href="#deriving-common-traits"
 id="toc-deriving-common-traits">Deriving Common Traits</a></li>
 <li><a href="#deref" id="toc-deref"><code>deref</code></a>
@@ -82,6 +93,89 @@ impl show for point:
 
     def greeting(self) -&gt; str:           # default — may be overridden
         &quot;Hello, {self.name()}!&quot;</code></pre>
+<p>A default is a method of each type whose impl does not override it,
+as if the impl had written it. It may have type and compile-time
+parameters of its own, parameters without a type, an inferred result,
+and no <code>self</code>:</p>
+<pre class="cinder"><code>trait sized:
+    def size(self) -&gt; int32
+    def beside[U](self, u: U) -&gt; (int32, U): (self.size(), u)
+    def tag(self, u): (u, self.size())
+    def default_size() -&gt; int32: 1</code></pre>
+<h2 id="associated-types">Associated Types</h2>
+<p>A trait can declare a type that each <code>impl</code> chooses.
+Inside the trait and its impls it is written <code>self.item</code>:</p>
+<pre class="cinder"><code>trait source:
+    type item
+    def get(self) -&gt; self.item
+
+type nums = { n: int64 }
+
+impl source for nums:
+    type item = int64
+    def get(self) -&gt; int64: self.n</code></pre>
+<p>In generic code, <code>T.item</code> is the associated type of the
+type parameter <code>T</code>. A bound on <code>T</code> must name a
+trait that declares it. <code>T.item</code> can be written wherever a
+type can, and it can have bounds of its own in a <code>where</code>
+clause:</p>
+<pre class="cinder"><code>def first[T: source](x: &amp;T) -&gt; T.item: x.get()
+
+def doubled[T: source](x: &amp;T) -&gt; T.item where T.item: add + copy:
+    let v = x.get()
+    return v + v
+
+type held[S: source] = { v: S.item }</code></pre>
+<ul>
+<li>Inside the generic, <code>T.item</code> is a type about which only
+its bounds are known. It is equal to no other type, <code>U.item</code>
+included. At each call it is the type that the impl for <code>T</code>
+sets.</li>
+<li><code>T.item.item</code> is the associated type of
+<code>T.item</code>, which then needs a bound that declares it
+(<code>where T.item: source</code>, or a bound in the trait).</li>
+<li>When no bound on <code>T</code> declares <code>item</code>, or two
+bounds do, <code>T.item</code> is an error.</li>
+<li>A default (<code>type output = self</code>) is what a bound on the
+trait fixes the type to, so <code>T.output</code> under
+<code>T: add</code> is <code>T</code> (<a
+href="20-operator-overloading.html">Operator Overloading</a>).</li>
+<li>A <code>T.item</code> returned by a method called through a bound is
+taken to borrow from the arguments that are references, the receiver
+included, because an impl may choose a view, such as
+<code>type item = slice[int64]</code>. So it cannot outlive a receiver
+the function owns. Take the receiver as <code>&amp;T</code>, or bound
+the type by a category (<code>where T.item: integer</code>), which no
+view meets.</li>
+</ul>
+<h3 id="bounds-on-an-associated-type">Bounds on an associated type</h3>
+<p>A trait can say what its associated type must meet. Generic code can
+then use a <code>T.size</code> in that way with no <code>where</code>
+clause of its own:</p>
+<pre class="cinder"><code>trait measured:
+    type size: integer
+    def size(self) -&gt; self.size
+
+impl measured for nums:
+    type size = int64
+    def size(self) -&gt; int64: self.n
+
+def next_size[T: measured](x: &amp;T) -&gt; T.size: x.size() + 1</code></pre>
+<ul>
+<li>The bound is written as a type parameter’s is: traits, concepts and
+<code>copy</code>, joined by <code>+</code>. It can name the trait’s
+parameters and <code>self</code>’s associated types:
+<code>into_iterator[T]</code> declares
+<code>type iter: iterator[T]</code>.</li>
+<li>Each impl is checked against the bound, and a type that does not
+meet it is an error where the impl sets it.</li>
+<li>A default is written after the bound
+(<code>type size: integer = int64</code>). A bound on the trait fixes
+the type to its default, so generic code knows the type itself.</li>
+<li>The bound can name the trait it is written in: with
+<code>type next: step</code> in <code>trait step</code>,
+<code>T.next.next</code> is a <code>step</code> as well.</li>
+</ul>
 <h2 id="requires-trait-dependencies"><code>requires</code> — Trait
 Dependencies</h2>
 <p>A trait can require that implementing types also implement other
@@ -92,6 +186,42 @@ traits:</p>
 <code>eq</code>. Given a bound <code>T: ord</code>, <code>eq</code>
 methods on <code>T</code> are callable without adding <code>T: eq</code>
 — <code>ord</code> implies it.</p>
+<h2 id="traits-with-parameters">Traits With Parameters</h2>
+<p>A type may implement a trait with parameters several times, with
+different arguments. Each is an impl of its own:</p>
+<pre class="cinder"><code>trait convert[T]:
+    def convert(self) -&gt; T
+
+impl convert[int32] for gauge:
+    def convert(self) -&gt; int32: self.n
+
+impl convert[str] for gauge:
+    def convert(self) -&gt; str: &quot;gauge&quot;</code></pre>
+<p>A bound names one of them, so <code>X: convert[str]</code> is met by
+the second impl. In a direct call the arguments and the type wanted
+decide:</p>
+<pre class="cinder"><code>let a: int32 = g.convert()    # the first
+let b = g.convert()           # error: `convert` is ambiguous on `gauge`</code></pre>
+<p>An argument that is a number literal means an <code>int32</code> when
+one of the impls takes one. The order of the impls in the source has no
+effect. <code>?</code> finds the <code>from</code> impl of its error
+type, and <code>v[i]</code> the <code>index</code> impl of its key, by
+the same rule. In a default method, a method of the same trait called on
+<code>self</code> is the one of the impl the default was copied for.</p>
+<h2 id="which-trait-a-name-means">Which Trait a Name Means</h2>
+<p>A trait’s method also states how it takes its receiver:
+<code>self</code>, <code>mut self</code>, or <code>self: self</code> to
+take ownership (<a
+href="14-ownership-and-borrowing.html#receivers">Receivers</a>). An
+impl’s method must take it the same way; an impl writes
+<code>self: self</code> or names its own type, <code>self: point</code>.
+A default body of a method that takes <code>self: self</code> owns the
+value, and may pass it to the trait’s other consuming methods.</p>
+<p>A trait is its declaration, not its name. A module may declare a
+trait called <code>eq</code> or <code>drop</code>; it has no effect on
+<code>==</code> or on when a value is dropped, which use the traits of
+<code>std.traits</code>. A <code>deriving</code> clause always means the
+standard trait.</p>
 <h2 id="deriving-common-traits">Deriving Common Traits</h2>
 <p>Common trait implementations can be generated automatically:</p>
 <pre class="cinder"><code>type color = @red | @green | @blue
@@ -185,6 +315,11 @@ never looked through. <code>shared[T]</code> implements
 <code>deref</code> (see <a
 href="17-shared-ownership-and-drop.html">Shared Ownership and
 Drop</a>).</p>
+<p>Associated types of type parameters are implemented
+(<code>checker::resolve_projection</code>,
+<code>checker::project</code>). Test grid <code>projections_test</code>
+and corpus <code>390_associated_type_of_a_parameter</code> cover
+them.</p>
 <p>Trait declarations, <code>impl</code>, default methods,
 <code>requires</code> (checked as
 <code>trait_decl::requires_bound</code> in

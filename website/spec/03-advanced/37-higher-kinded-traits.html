@@ -138,14 +138,13 @@ types inside a higher-kinded trait are not supported.</p>
 <p>The impl target resolves to an unapplied constructor; its arity must
 match the trait parameter’s kind (<code>impl functor for result</code>
 is diagnosed — <code>result</code> is 2-ary, <code>functor</code>
-requires 1-ary). Coherence uses the same string-keyed,
-one-impl-per-(trait, declaration) scheme as kind-<code>*</code> impls,
-keyed on the constructor’s declaration; the orphan rule is unchanged
-(own the trait or the constructor). Each impl method is checked against
-the trait signature under the constructor substitution —
-<code>F[A]</code> becomes <code>option[A]</code> and must equal the
-impl’s written <code>option[A]</code> by id. Trait defaults clone per
-impl, as for ordinary traits.</p>
+requires 1-ary). Coherence compares the impls of one trait as for
+kind-<code>*</code> impls; the orphan rule is unchanged (own the trait
+or the constructor). Each impl method is checked against the trait
+signature under the constructor substitution — <code>F[A]</code> becomes
+<code>option[A]</code> and must equal the impl’s written
+<code>option[A]</code> by id. Trait defaults clone per impl, as for
+ordinary traits.</p>
 <h3 id="inference-and-monomorphization">Inference and
 monomorphization</h3>
 <p>Unification for a higher-kinded parameter is <strong>rigid

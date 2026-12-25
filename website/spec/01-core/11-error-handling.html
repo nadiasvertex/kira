@@ -48,7 +48,6 @@ id="toc-error-type-conversion-via-from">Error-type conversion via
 <code>from</code></a></li>
 </ul></li>
 <li><a href="#or-else" id="toc-or-else"><code>or else</code></a></li>
-<li><a href="#limitations" id="toc-limitations">Limitations</a></li>
 <li><a href="#panics-vs.-errors" id="toc-panics-vs.-errors">Panics
 vs. errors</a></li>
 <li><a href="#see-also" id="toc-see-also">See also</a></li>
@@ -180,12 +179,6 @@ suspend, as in <code>o or else await fetch()</code>. Because
 <p><code>or else</code> lowers to a two-arm <code>match</code>, as
 <code>?</code> does, so it needs no support in either backend or in
 compile-time evaluation.</p>
-<h2 id="limitations">Limitations</h2>
-<p>Method resolution for <code>from</code> selects the first
-<code>impl from[...] for E2</code> block found for <code>E2</code>,
-regardless of its trait argument — a type with two
-<code>impl from[...]</code> blocks for different source error types does
-not reliably disambiguate between them.</p>
 <h2 id="panics-vs.-errors">Panics vs. errors</h2>
 <p>A panic means a bug — an out-of-bounds index, or a <code>@none</code>
 believed to be <code>@some</code>. Panics are not for expected failure;

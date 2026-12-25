@@ -44,6 +44,7 @@ move</a></li>
 <li><a href="#moving-out-of-places" id="toc-moving-out-of-places">Moving
 out of places</a></li>
 <li><a href="#borrowing" id="toc-borrowing">Borrowing</a></li>
+<li><a href="#receivers" id="toc-receivers">Receivers</a></li>
 <li><a href="#implementation-status"
 id="toc-implementation-status">Implementation status</a></li>
 <li><a href="#see-also" id="toc-see-also">See also</a></li>
@@ -154,14 +155,17 @@ element, or dereference move out of it only when a pattern binds a
 non-<code>copy</code> part by value. A pattern that binds only
 <code>copy</code> parts, or nothing, leaves the place as it was. To bind
 parts of a place that cannot be moved out of, match on a borrow of it
-(<code>match &amp;self.head</code>).</li>
+(<code>match &amp;self.head</code>). A name for a non-<code>copy</code>
+part of a place behind a reference is a borrow of that place (see <a
+href="../01-core/09-pattern-matching.html#parts-behind-a-reference">Parts
+behind a reference</a>).</li>
 <li><strong>Elements and dereferences.</strong> Moving out of
 <code>xs[i]</code>, <code>*r</code>, or a field reached through a
-reference or through <code>self</code> is an error. The owner of that
-storage would still drop the value later, so the move would give it two
-owners. Borrow the place instead, or exchange it with <code>swap</code>,
-<code>replace</code>, or a collection method that removes the element,
-such as <code>pop</code>.</li>
+reference or through a lent <code>self</code> is an error. The owner of
+that storage would still drop the value later, so the move would give it
+two owners. Borrow the place instead, or exchange it with
+<code>swap</code>, <code>replace</code>, or a collection method that
+removes the element, such as <code>pop</code>.</li>
 </ul>
 <pre class="cinder"><code>type job = { name: str, input: list[int32], output: list[int32] }
 
@@ -190,8 +194,10 @@ site is the idiomatic form and keeps mutation-through-a-call visible
 where it happens. Two borrows are also created implicitly: a bare
 argument passed to a <code>&amp;</code>/<code>&amp;mut</code> parameter
 is borrowed rather than moved (implicit autoref), and a method receiver
-<code>x</code> in <code>x.m(...)</code> is borrowed for the call. These
-implicit borrows obey exactly the same rules below as an explicit
+<code>x</code> in <code>x.m(...)</code> is borrowed for the call, unless
+the method takes <code>self</code> by value (see <a
+href="#receivers">Receivers</a>). These implicit borrows obey exactly
+the same rules below as an explicit
 <code>&amp;</code>/<code>&amp;mut</code>.</p>
 <pre class="cinder"><code>def sum(data: &amp;list[int32]) -&gt; int32:
     var total = 0
@@ -241,6 +247,79 @@ argument it came from, so the caller keeps <em>every</em> value it lent
 that call borrowed while the result is in use. A view (see <a
 href="15-views.html">Views</a>) is the same kind of tracked borrow, of a
 range or element of a collection.</p>
+<h2 id="receivers">Receivers</h2>
+<p>How a method takes its receiver is stated by how it writes
+<code>self</code>, and by nothing else. There are three ways:</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>Written</th>
+<th>Also written</th>
+<th>The method</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>self</code></td>
+<td><code>self: &amp;t</code></td>
+<td>borrows the receiver with <code>&amp;</code>, and only reads it</td>
+</tr>
+<tr>
+<td><code>mut self</code></td>
+<td><code>self: &amp;mut t</code></td>
+<td>borrows the receiver with <code>&amp;mut</code>, and may change
+it</td>
+</tr>
+<tr>
+<td><code>self: t</code></td>
+<td><code>self: self</code></td>
+<td>takes ownership of the receiver</td>
+</tr>
+</tbody>
+</table>
+<p><code>t</code> is the type the method is on. Any other type is an
+error. A name for a reference type is an error too, so that the method’s
+first line shows whether it takes ownership.</p>
+<p>A <code>self</code> taken by value is an ordinary parameter. The
+method owns it: it may move it, or a field of it, to somewhere else,
+change it in place, or let it drop when the method returns. The caller
+gives the value up, so using the receiver after the call is an error
+unless its type is <code>copy</code>:</p>
+<pre class="cinder"><code>type builder = { parts: list[string] }
+
+extend builder:
+    def count(self) -&gt; usize: self.parts.len()
+    def finish(self: builder) -&gt; list[string]: self.parts
+
+let b = builder { parts: [&quot;a&quot;.to_string()] }
+let n = b.count()        # borrows b
+let parts = b.finish()   # moves b
+b.count()                # error: `b` used after being moved</code></pre>
+<ul>
+<li>Such a call needs a receiver that can be moved out of: a value the
+caller owns, or a new one. Calling it through a reference, on an
+element, on a captured value, or on a value reached through
+<code>deref</code> is an error unless the type is
+<code>copy</code>.</li>
+<li>A borrow of a part of a <code>self</code> taken by value cannot be
+returned, since <code>self</code> is dropped when the method
+returns.</li>
+<li>A trait’s method states the receiver for every impl. An impl that
+takes it another way is an error, because code that knows only the trait
+passes the receiver as the trait says.</li>
+<li><code>into_iterator</code>’s <code>into_iter(self: self)</code> is
+an ordinary method of this kind. It is why <code>for x in xs</code>
+consumes <code>xs</code>.</li>
+</ul>
+<p>A scalar receiver written <code>self</code> or <code>mut self</code>
+is passed as a copy, which reads the same. A borrow of that copy cannot
+be returned. A method that returns a borrow of its scalar receiver
+writes <code>self: &amp;int32</code>.</p>
 <h2 id="implementation-status">Implementation status</h2>
 <ul>
 <li>All of this chapter’s rules — ownership transfer, the four borrow
@@ -292,12 +371,20 @@ shared reservation while the call’s arguments are evaluated, activated
 as <code>&amp;mut</code> when the call runs — so
 <code>xs.set(i, xs.get(j))</code> is accepted and
 <code>xs.set(i, take(&amp;mut xs))</code> is not.</li>
+<li><strong>Names of patterns.</strong> A name for a part that is
+neither copied nor moved is a loan of the matched place, live while the
+name is used. A guard holds a loan of the whole matched place while it
+runs. Two names from one pattern stand for separate parts, so they do
+not conflict. Tests: <code>borrows_test</code> in
+<code>src/test_grid/</code>,
+<code>reject_write_under_pattern_name.cn</code> and
+<code>reject_change_in_guard.cn</code>.</li>
 <li><strong>Dangling borrows.</strong> A loan still carried by a live
 value when the local it borrows goes out of scope is rejected: a view
 outliving the block of its source, or a returned view or closure that
 borrows one of the function’s own locals. Views of borrowed parameters
-and of <code>self</code> may be returned; the caller then keeps that
-data borrowed.</li>
+and of a lent <code>self</code> may be returned; the caller then keeps
+that data borrowed.</li>
 <li><strong>Stored and returned borrows.</strong> A
 <code>&amp;</code>/<code>&amp;mut</code> is a value like a view: bound,
 stored in an aggregate, or returned, it is a loan carried by whatever
@@ -339,10 +426,10 @@ caller can see: a borrow of the callee’s own local is rejected
 <li><strong>References are addresses.</strong> A
 <code>&amp;x</code>/<code>&amp;mut x</code> is the address of the place
 <code>x</code>, for every type, on both backends; a <code>*r</code>
-loads from it. <code>self</code> in a method on a heap-represented type
-is a <code>&amp;T</code> (<code>mut self</code>:
-<code>&amp;mut T</code>); a scalar <code>self</code> is passed by value.
-The checker still lets a <code>&amp;T</code> stand where a
+loads from it. A lent <code>self</code> in a method on a
+heap-represented type is a <code>&amp;T</code> (<code>mut self</code>:
+<code>&amp;mut T</code>); a lent scalar <code>self</code> is passed by
+value. The checker still lets a <code>&amp;T</code> stand where a
 <code>T</code> is expected for heap-represented types; lowering spells
 every such borrow and deref out
 (<code>hir::make_references_explicit</code>,
@@ -353,11 +440,21 @@ field of the place it borrows, stopping at a dereference, an element or
 a variant payload, so <code>&amp;mut p.a</code> and
 <code>&amp;mut p.b</code> do not conflict. An element borrow covers the
 whole collection.</li>
-<li><strong><code>self</code> is a reference</strong> in every method.
-Moving a non-<code>copy</code> part out of it, or out of anything
-reached through a reference, is rejected, in a generic body too, where a
-type parameter counts as non-<code>copy</code> unless a bound says
-otherwise. Tests: <code>reject_method_moves_out_of_self.cn</code>,
+<li><strong>Receivers</strong> are implemented.
+<code>declared_receiver</code> (<code>src/semantic/receiver.h</code>)
+reads the mode from the declaration, and every stage uses it: the
+checker for the type of <code>self</code>, for comparing an impl with
+its trait and for <code>deref</code>, the emitter for the core’s
+<code>receiver_mode</code>, and the ownership check from there. After
+the checker a <code>self</code> taken by value is a parameter like any
+other. Tests: <code>receivers_test</code> in
+<code>src/test_grid/</code>, corpus <code>407_self_by_value.cn</code>,
+<code>src/testdata/std_test/self_by_value_drops.cn</code>.</li>
+<li><strong>A lent <code>self</code> is a reference.</strong> Moving a
+non-<code>copy</code> part out of it, or out of anything reached through
+a reference, is rejected, in a generic body too, where a type parameter
+counts as non-<code>copy</code> unless a bound says otherwise. Tests:
+<code>reject_method_moves_out_of_self.cn</code>,
 <code>reject_generic_method_moves_out_of_self.cn</code>.</li>
 <li><strong><code>string</code> and <code>str</code>.</strong> The
 checker accepts a <code>string</code> where a <code>str</code> is
@@ -368,10 +465,7 @@ a lent <code>str</code> is a loan of its <code>string</code>. Returning
 a lent <code>str</code> or keeping one past its statement is rejected
 (<code>src/semantic/ownership_check_test.cpp</code>). A
 <code>string</code> is dropped by the same rule as any owner: a local,
-field, closure, task, generator, moved argument or temporary. Not
-checked: a <code>static def</code> body, so a <code>static def</code>
-declared <code>-&gt; str</code> that returns a lent <code>string</code>
-is accepted.</li>
+field, closure, task, generator, moved argument or temporary.</li>
 <li>The source material’s <code>E0013</code> example is illustrative
 only — this compiler attaches no numeric error codes to
 diagnostics.</li>
@@ -403,6 +497,10 @@ in the “maybe moved” pass. A move the rules forbid is an
 <code>reject_moves_out_of_places.cn</code>
 (<code>src/testdata/semantic_ownership_check_test/</code>).
 <ul>
+<li>A direct call of <code>index_at</code> that would copy out an
+element that is not <code>copy</code> is rejected
+(<code>graph_builder::duplicates_element</code>), as chapter 43
+describes. Test: <code>reject_at_of_owned_element.cn</code>.</li>
 <li>Not yet implemented: <code>match</code> on a whole local still moves
 it even when no pattern binds a non-<code>copy</code> part. The codegen
 corpus (<code>src/testdata/codegen_stress/</code>) is compiled without

@@ -79,11 +79,21 @@ itself and in a lambda that captures it. The bindings a destructuring
 rule. A <code>let</code> that holds a reference changes what it points
 at, not itself, so <code>let r = &amp;mut xs</code> followed by
 <code>r.push(4)</code> is allowed, and so is destructuring through one
-(<code>let (a, b) = &amp;mut pair</code>).</p>
+(<code>let (a, b) = &amp;mut pair</code>). A <code>var</code> that holds
+a reference can be given another one, <code>r = &amp;mut ys</code>, and
+then points at <code>ys</code>; <code>*r = value</code> writes the value
+it points at. <code>&amp;mut r</code> lends the reference itself only
+where a reference to a reference, such as
+<code>&amp;mut &amp;int32</code>, is expected.</p>
 <pre class="cinder"><code>let xs = [1, 2, 3]
 xs.push(4)          # error: `push` changes its receiver, and `xs` is bound with `let`
 var ys = [1, 2, 3]
 ys.push(4)          # fine</code></pre>
+<p>A <code>let</code> can destructure its value with a pattern that
+matches every value of the type, as <code>let (a, b) = pair</code> does.
+A pattern that can fail needs an <code>else</code> block (see <a
+href="09-pattern-matching.html#patterns-that-must-match">Patterns that
+must match</a>). A <code>var</code> takes only a name.</p>
 <h2 id="pattern-bindings">Pattern bindings</h2>
 <p>A name bound by a <code>match</code> arm, <code>if let</code>,
 <code>while let</code>, or <code>for</code> pattern cannot change, the
@@ -91,10 +101,14 @@ same as a <code>let</code>: it cannot be reassigned, written in place,
 borrowed with <code>&amp;mut</code>, or have a <code>mut self</code>
 method called on it. Writing <code>mut</code> before the name
 (<code>@some(mut xs)</code>, <code>for mut xs in v</code>) makes it
-changeable. A binding reached through a reference names part of what the
-reference points at, so through a <code>&amp;mut</code> subject
+changeable. A name for a part reached through a reference has a copy of
+a <code>copy</code> part and borrows any other (see <a
+href="09-pattern-matching.html#parts-behind-a-reference">Parts behind a
+reference</a>). So through a <code>&amp;mut</code> subject
 (<code>match o</code> with <code>o: &amp;mut option[list[int64]]</code>)
-it can be written, and through a <code>&amp;</code> it cannot.</p>
+a borrowed part can be written, and through a <code>&amp;</code> it
+cannot. A write to a copied part is an error unless the name is bound
+with <code>mut</code>, and then it changes only the copy.</p>
 <pre class="cinder"><code>for xs in lists:
     xs.push(0)          # error: `xs` is bound by a pattern
 for mut xs in lists:

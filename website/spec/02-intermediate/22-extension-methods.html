@@ -70,6 +70,8 @@ coherence nor the orphan rule — foreign types may be extended
 freely.</li>
 <li>Extensions are visible only where their module is
 <code>use</code>d.</li>
+<li>The <code>extend</code> blocks of one module may not give a type two
+methods of one name.</li>
 <li>A generic block’s bounds hold for every call of its methods. With
 <code>extend[T: copy] bag[T]:</code>, each call of one of its methods
 solves <code>T</code> from the receiver (<code>b.get()</code>) or the

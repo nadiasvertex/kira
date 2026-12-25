@@ -95,6 +95,17 @@ are determined by its own body alone. When the body underdetermines a
 type, the compiler reports it and asks for an annotation rather than
 inferring from callers.</li>
 </ol>
+<p>Only a parameter that is a plain name can leave its type out. A
+parameter written as a pattern (<code>(a, b)</code>,
+<code>{x, y}</code>, <code>[a, b]</code>, <code>&amp;v</code>,
+<code>_</code>) needs a type, as in <code>(a, b): (int32, int32)</code>,
+since the compiler does not infer a type from the shape of a pattern. A
+missing one is reported at the pattern. The pattern must also match
+every value of that type (see <a
+href="09-pattern-matching.html#patterns-that-must-match">Patterns that
+must match</a>). A lambda’s parameter may be a pattern without a type
+where the lambda’s use supplies the type (see <a
+href="05-lambdas.html">Lambdas</a>).</p>
 <h3 id="bounds-of-implicit-generics">Bounds of implicit generics</h3>
 <p>The compiler infers a bound for each unannotated parameter from how
 the body uses it, and checks the body once against those bounds. A call
@@ -197,7 +208,10 @@ the instance for that type, with a note naming the call that requested
 it.</li>
 </ul>
 <p>The bounds it does imply are still checked at the call. A method with
-an unannotated parameter is an implicit generic in the same way.</p>
+an unannotated parameter is an implicit generic in the same way, and so
+is a trait default. A call through a bound (<code>x.tag(1)</code> with
+<code>x: &amp;T</code> and <code>T: tagged</code>) is checked against
+the bounds that the default’s body implies.</p>
 <h4 id="literals-and-open-types">Literals and open types</h4>
 <p>A literal combined with an unannotated parameter gets its type from
 the parameter. In <code>def add_one(x): x + 1</code>, <code>x</code> is
@@ -245,6 +259,15 @@ that has not happened yet.</p>
 <p>A function name used as a value has type
 <code>fn(ParamTypes...) -&gt; ReturnType</code> and may be passed,
 stored, and called like any other value.</p>
+<p>A function held in a tuple, a struct or an array is called where it
+is held: <code>t.0(x)</code>, <code>s.f(x)</code>,
+<code>fs[i](x)</code>. The call borrows the function, so it can be
+called again. Calling a part that is not a function is an error. A
+method takes precedence over a field of the same name. Brackets between
+a member’s name and a call are read as a method’s compile-time
+arguments, so an element of a field is called as
+<code>(s.fs)[i](x)</code>; with a number as the index,
+<code>s.fs[0](x)</code> works too.</p>
 <pre class="cinder"><code>def apply(f: fn(int32) -&gt; int32, x: int32) -&gt; int32:
     return f(x)
 
@@ -257,6 +280,10 @@ anywhere a <code>fn(...)-&gt;...</code> value is expected.</li>
 unannotated-parameter inference as implicit generics.</li>
 </ul>
 <h2 id="implementation-status">Implementation status</h2>
+<p>A default value that depends on a parameter in the function’s
+brackets, such as <code>def f[T](a: T, b: option[T] = @none)</code>, is
+not built yet, and the checker reports it as not supported yet (todo
+203).</p>
 <p>Bounds of implicit generics (the section above) are implemented
 (stage S10 of <code>spec/adapter-removal-plan.md</code>). The
 differences from the section are these:</p>
@@ -268,19 +295,14 @@ parameters: the element <code>E</code> of <code>into_iterator[E]</code>,
 and the index type and the <code>output</code> of <code>index[I]</code>.
 An implicit generic has one type parameter per unannotated parameter, so
 it has no parameter for the element, and a use of the element would have
-to imply bounds on it. The compiler also has no type for an associated
-type of a type parameter that has no default, such as
-<code>index</code>’s <code>output</code>, so <code>xs[0]</code> has no
-type in a template even under an explicit
-<code>where C: index[usize]</code>. A loop through
-<code>into_iterator</code> has a further gap: the trait does not declare
-its <code>iter</code> type as an <code>iterator[E]</code>, so a template
-has no bound to call <code>next</code> through. With an explicit bound,
-a loop over a parameter bounded by <code>iterator[E]</code> or
-<code>into_iterator[E]</code> gives its variable the type
-<code>E</code>, and the body is checked once against it.</li>
+to imply bounds on it. With written bounds both work, and the body is
+checked once against them (<a
+href="../02-intermediate/19-generics-and-inference.html#bounded-generics">Bounded
+Generics</a>).</li>
 <li>An implicit generic declared inside another function, or one first
 checked because a call asked for it, is checked per instance.</li>
+<li>Functions with unannotated parameters that call each other, such as
+<code>even</code> and <code>odd</code>, are checked per instance.</li>
 <li>A body is checked against its inferred bounds after the probe that
 inferred them. If that check fails where the probe found no error, the
 function is checked per instance instead, so a program that was valid

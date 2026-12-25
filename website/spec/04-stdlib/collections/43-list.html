@@ -103,8 +103,9 @@ is stored:</p>
 <code>v[i]</code>) or take it out with <code>pop</code>.</li>
 <li><code>first</code>, <code>last</code> and <code>get</code> return
 copies, so they are available only when <code>T</code> is
-<code>copy</code>. <code>&amp;v[i]</code>, <code>&amp;mut v[i]</code>
-and <code>get_mut</code> borrow for any <code>T</code>.</li>
+<code>copy</code>. <code>at</code>, <code>&amp;v[i]</code>,
+<code>&amp;mut v[i]</code> and <code>get_mut</code> borrow for any
+<code>T</code>.</li>
 <li><code>v[i] = x</code>, <code>set</code>, and <code>clear</code> drop
 the elements they overwrite or remove.</li>
 <li><code>for x in v</code> consumes <code>v</code>: each element moves
@@ -114,8 +115,12 @@ into <code>x</code>, and the elements a loop leaves unvisited (through
 <p>Implemented as described, except that <code>v[i]</code> by value is
 rejected for a non-<code>copy</code> element by the ownership checker (a
 move out of an element) rather than by a bound on the <code>index</code>
-impl, so <code>v.at(i)</code> called by name still returns a bitwise
-copy.</p>
+impl. The same holds for <code>index_at</code>, the method behind
+<code>v[i]</code>, called by name on a list or through a
+<code>C: index[K]</code> bound, unless a bound says that
+<code>C.output</code> is <code>copy</code>. An <code>index</code> impl
+of a user type whose <code>index_at</code> makes a new value can be
+called by name.</p>
 <h2 id="operations">Operations</h2>
 <h3 id="inherent-methods">Inherent methods</h3>
 <table>
@@ -148,6 +153,11 @@ copy.</p>
 <tr>
 <td><code>get(self, i) -&gt; option[T]</code></td>
 <td><code>@none</code> when out of range; <code>T: copy</code></td>
+</tr>
+<tr>
+<td><code>at(self, i) -&gt; &amp;T</code></td>
+<td>reference to one element, the same as <code>&amp;v[i]</code>; out of
+range panics</td>
 </tr>
 <tr>
 <td><code>set(mut self, i, value) -&gt; bool</code></td>
@@ -241,7 +251,7 @@ responsibility</td>
 panics</td>
 </tr>
 <tr>
-<td><code>std.traits.index_mut[range[usize]]</code></td>
+<td><code>std.traits.index_view_mut[range[usize]]</code></td>
 <td><code>&amp;mut v[a..b]</code> → <code>slice_mut[T]</code></td>
 <td>same check</td>
 </tr>

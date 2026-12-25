@@ -43,6 +43,8 @@ id="toc-explicit-capture-lists">Explicit capture lists</a></li>
 <li><a href="#multi-line-form" id="toc-multi-line-form">Multi-line
 form</a></li>
 <li><a href="#typical-use" id="toc-typical-use">Typical use</a></li>
+<li><a href="#parameter-types" id="toc-parameter-types">Parameter
+types</a></li>
 <li><a href="#see-also" id="toc-see-also">See also</a></li>
 </ul></li>
 </ul>
@@ -104,9 +106,42 @@ such as <code>map</code> and <code>filter</code>:</p>
 <pre class="cinder"><code>let numbers = [1, 2, 3, 4, 5]
 let doubled = numbers.map(x =&gt; x * 2)
 let evens   = numbers.filter(x =&gt; x % 2 == 0)</code></pre>
-<p>A parameter’s type, when omitted, is inferred the same way an
-unannotated function parameter is — see <a
-href="04-functions.html">Functions</a>.</p>
+<h2 id="parameter-types">Parameter types</h2>
+<p>A parameter whose type is omitted takes it from the lambda’s use or
+from its body:</p>
+<ul>
+<li><strong>A function type.</strong> Where a function type is expected,
+as for an argument of <code>map</code> or an annotated <code>let</code>,
+it gives each parameter its type.</li>
+<li><strong>A call.</strong> The arguments of a call of the lambda give
+the parameters their types, and are checked before the lambda’s body. A
+lambda bound by <code>let</code> is generic, and each call has its own
+types, as for an unannotated function parameter (see <a
+href="04-functions.html">Functions</a>).</li>
+<li><strong>The body or a later use.</strong> In
+<code>[x =&gt; x + 1]</code> the body says that <code>x</code> is an
+integer. A later use may say which: <code>fs[0](n)</code> with an
+<code>int64</code> makes it an <code>int64</code>. With no such use the
+literal’s default, <code>int32</code>, applies.</li>
+</ul>
+<pre class="cinder"><code>let sum = p =&gt; p.0 + p.1        # `p` is the tuple each call passes
+let a = sum((40, 2))
+let b = ((x, y) =&gt; x * y)(6, 7)
+
+let fs = [x =&gt; x + 1]
+let c: int64 = fs[0](3)         # `x` is an `int64`</code></pre>
+<p>A body that reads a field of a parameter, indexes it, loops over it
+or destructures it needs the parameter’s type at that point, so a later
+use is too late to give it. <code>[p =&gt; p.0]</code> needs an
+annotation, as in <code>[(p: (int32, int32)) =&gt; p.0]</code>. A
+parameter that nothing gives a type is an error, reported at the
+parameter. An unannotated parameter of a called function gives a lambda
+no type: after <code>def ap(g, t): g(t)</code>, the call
+<code>ap(x =&gt; x, 41)</code> is an error, since inference does not
+cross a call.</p>
+<p>A parameter written as a pattern, such as <code>(a, b)</code>,
+follows the same rules. <code>let add = ((a, b)) =&gt; a + b</code>
+takes the shape from each call.</p>
 <h2 id="see-also">See also</h2>
 <ul>
 <li><a href="04-functions.html">Functions</a> — parameter/return

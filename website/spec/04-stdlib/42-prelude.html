@@ -62,7 +62,8 @@ types (<code>int8</code>..<code>int128</code>,
 <code>into</code>, <code>add</code>, <code>sub</code>, <code>mul</code>,
 <code>div</code>, <code>rem</code>, <code>neg</code>, <code>drop</code>,
 <code>clone</code>, <code>deref</code>, <code>index</code>,
-<code>index_ref</code>, <code>index_mut</code>, <code>index_set</code>,
+<code>index_ref</code>, <code>index_mut</code>,
+<code>index_view_mut</code>, <code>index_set</code>,
 <code>from_array</code>, and the remaining arithmetic operator traits.
 <code>clone</code> and <code>deref</code> are declared in
 <code>std.traits</code> and specified in <a
@@ -73,6 +74,61 @@ and <code>index_set</code> are what make <code>v[i]</code>,
 <code>v[i] = x</code> work on a user type, and <code>from_array</code>
 is what makes <code>let v: my_type = [1, 2, 3]</code> work — the
 operators that used to be reserved for the built-in sequences.</p>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr>
+<th>Written</th>
+<th>Trait</th>
+<th>Method</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>v[i]</code></td>
+<td><code>index[I]</code></td>
+<td><code>index_at(self, i: I)</code></td>
+<td><code>self.output</code>, which the impl chooses</td>
+</tr>
+<tr>
+<td><code>&amp;v[i]</code></td>
+<td><code>index_ref[I]</code></td>
+<td><code>at_ref(self, i: I)</code></td>
+<td><code>&amp;self.output</code></td>
+</tr>
+<tr>
+<td><code>&amp;mut v[i]</code>, <code>v[i] += x</code></td>
+<td><code>index_mut[I]</code></td>
+<td><code>at_mut(mut self, i: I)</code></td>
+<td><code>self.output_mut</code>, which the trait sets to
+<code>&amp;mut self.output</code></td>
+</tr>
+<tr>
+<td><code>&amp;mut v[a..b]</code></td>
+<td><code>index_view_mut[I]</code></td>
+<td><code>view_mut(mut self, i: I)</code></td>
+<td><code>self.view</code>, which the impl chooses; the expression lends
+it as a <code>&amp;mut self.view</code></td>
+</tr>
+<tr>
+<td><code>v[i] = x</code></td>
+<td><code>index_set[I]</code></td>
+<td><code>set_at(mut self, i: I, value: self.output)</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>An impl cannot set <code>output_mut</code> to another type. A type
+that hands out a mutable view and not a reference, as a
+<code>list</code> does for a range, implements
+<code>index_view_mut</code>. If a type has both for one key,
+<code>&amp;mut v[i]</code> uses <code>index_mut</code>.</p>
 <p><strong>Concepts:</strong> <code>copy</code>, <code>send</code>,
 <code>share</code>. <code>copy</code> is satisfied by the types listed
 in <a
