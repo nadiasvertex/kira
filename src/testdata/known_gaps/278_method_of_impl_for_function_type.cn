@@ -1,0 +1,17 @@
+# todo: 278
+# tier: both
+# currently-error: no field `eat` on a function
+# want: the call finds the impl's method, and main returns 7.
+module known_gaps.method_of_impl_for_function_type
+
+trait eats:
+    def eat(self, n: int32) -> int32
+
+impl eats for fn(int32) -> int32:
+    def eat(self, n: int32) -> int32: self(n)
+
+def inc(x: int32) -> int32: x + 1
+
+def main() -> int32:
+    let f: fn(int32) -> int32 = inc
+    return f.eat(6)

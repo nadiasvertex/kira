@@ -81,9 +81,9 @@ struct local_info {
   /// False for `copy` types (ch. 14) and anything whose type is unknown.
   bool movable = false;
   /// Owns its value, so a field may be moved out of it: a `let`/`var`
-  /// binding, a parameter other than `self`, or a pattern binding that owns
-  /// what it binds. A binding that only borrows its value (`self`, a
-  /// reference, a loop variable over a collection) does not.
+  /// binding, a parameter other than a lent `self`, or a pattern binding that
+  /// owns what it binds. A binding that only borrows its value (a lent
+  /// `self`, a reference, a loop variable over a collection) does not.
   bool owns = false;
   /// For a `field_path` local, the local it is a field of; `k_no_local`
   /// otherwise.
@@ -464,6 +464,14 @@ struct function_cfg {
   /// Where a lambda's captures move because the closure escapes (ch. 16):
   /// the lambda's span, for the note on a later use of a moved value.
   std::vector<source_span> escaping_lambdas;
+  /// The receivers written before a method that takes `self` by value, with
+  /// the method's name, for the diagnostics of a move that shows only as a
+  /// call.
+  struct consumed_receiver {
+    source_span span;
+    std::string method;
+  };
+  std::vector<consumed_receiver> consumed_receivers;
   /// The `match` arms (by `match_arm::key`) whose bindings overlap, so
   /// the arm owns the whole subject as a `<subject>` local.
   std::set<node_key> owning_subjects;
@@ -480,8 +488,6 @@ struct function_cfg {
   /// The top-level owning patterns whose subject is still owned by the path
   /// where the pattern misses (`let else`, `if let`, `while let`).
   std::set<node_key> unmatched_drops;
-  /// The calls whose receiver is consumed by `into_iter`.
-  std::set<node_key> consuming_calls;
   /// The droppable values each lambda moves into its environment, in
   /// capture order, keyed by `core::lambda::closure_key`.
   std::map<node_key, std::vector<owned_capture>> owned_captures;

@@ -232,8 +232,6 @@ auto compute_drop_schedule(
                                    cfg.leftover_drops.end());
     schedule.unmatched_drops.insert(cfg.unmatched_drops.begin(),
                                     cfg.unmatched_drops.end());
-    schedule.consuming_calls.insert(cfg.consuming_calls.begin(),
-                                    cfg.consuming_calls.end());
     schedule.temporary_ends.insert(cfg.temporary_ends.begin(),
                                    cfg.temporary_ends.end());
     schedule.owned_captures.insert(cfg.owned_captures.begin(),

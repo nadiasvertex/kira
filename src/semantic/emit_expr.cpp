@@ -427,23 +427,9 @@ auto body_builder::signature_of(const ast::func_decl &decl)
     }
     CORE_TRY(type, type_of(*param.pattern));
     if (i == 0 && is_self_param(param)) {
-      const auto &owners = src_.consuming_receivers;
-      const auto tmpl = src_.settled(src_.instance_templates, &decl);
-      const auto consuming =
-          owners.contains(&decl) ||
-          (tmpl.has_value() &&
-           owners.contains((*tmpl)));
-      if (consuming) {
-        type = strip_refs(type);
-        sig.receiver = receiver_mode::consuming;
-      } else if (is_ref(type)) {
-        sig.receiver = src_.types.entry(type).is_mut
-                           ? receiver_mode::exclusive
-                           : receiver_mode::shared;
-      } else if (!is_copy(type)) {
-        return fail_unbuilt(unbuilt::self_by_value, param.span);
-      } else {
-        sig.receiver = receiver_mode::by_value;
+      sig.receiver = semantic::declared_receiver(decl);
+      if (sig.receiver != receiver_mode::consuming && !is_ref(type)) {
+        sig.receiver = receiver_mode::by_value; // A scalar.
       }
     }
     sig.params.push_back(type);
@@ -766,16 +752,8 @@ auto body_builder::read_through(place p,
                             src_.types.display(through->have)),
                 span);
   }
-  // A consuming receiver's `self` is the one place with a reference fewer
-  // than recorded (`consumed_self_`); any other shortfall is an error.
-  const auto consumed_self =
-      p.root.kind == place_root::origin::local &&
-      p.root.symbol == consumed_self_ && p.path.empty();
   for (std::uint8_t i = 0; i < through->derefs; ++i) {
     if (!is_ref(p.type())) {
-      if (consumed_self && i + 1 == through->derefs) {
-        break;
-      }
       return fail("places",
                   std::format("a place of type `{}` read through {} reference "
                               "layers, as recorded for `{}`",
@@ -2395,20 +2373,7 @@ auto body_builder::trait_method_callee(const semantic::resolved_callee &resolved
   target.trait_args = bound.trait_args;
   target.signature = template_signature(src_.types, declared.signature,
                                         declared.generic_params, args);
-  switch (declared.receiver) {
-  case semantic::trait_receiver::none:
-    target.receiver = receiver_mode::none;
-    break;
-  case semantic::trait_receiver::shared:
-    target.receiver = receiver_mode::shared;
-    break;
-  case semantic::trait_receiver::exclusive:
-    target.receiver = receiver_mode::exclusive;
-    break;
-  case semantic::trait_receiver::consuming:
-    target.receiver = receiver_mode::consuming;
-    break;
-  }
+  target.receiver = declared.receiver;
   return target;
 }
 

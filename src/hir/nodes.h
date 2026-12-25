@@ -340,15 +340,6 @@ struct hir_call : hir_expr {
   /// With `target`: the callee's first parameter is its `self` receiver
   /// (`core::callee::receiver`).
   bool self_receiver = false;
-  /// The callee takes ownership of the value its `self` receiver refers to
-  /// (`into_iterator`'s `into_iter`, the one consuming `self`), though it
-  /// receives it by reference like every `self`: a receiver stored in a
-  /// temporary is not dropped after the call.
-  bool consumes_receiver = false;
-  /// The callee is a function that owns its receiver
-  /// (`hir_function::owns_receiver`), so the storage form moves the receiver
-  /// into the call instead of passing its address.
-  bool receiver_by_value = false;
   /// The arguments, by index, that a task block's call only lends to the
   /// task (`hir_param::lent`).
   std::vector<size_t> lent_args;
@@ -1176,10 +1167,6 @@ enum class coroutine_kind : uint8_t {
 struct hir_function : hir_item {
   std::string name;
   std::vector<hir_param> params;
-  /// The function owns the value its first parameter, `self: &T`, refers to
-  /// (`core::receiver_mode::consuming`). The storage form takes that
-  /// parameter as a `T` passed by address, and reads `*self` as it.
-  bool owns_receiver = false;
   type_id return_type = k_unknown_type;
   ptr<hir_block> body;
   /// What kind of suspendable state machine this function compiles into, if

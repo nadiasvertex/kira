@@ -102,10 +102,6 @@ auto describe(unbuilt feature) -> unbuilt_feature {
     return {.what = "a `for` loop over a range held in a variable",
             .help = "Write the range in the loop, like "
                     "`for i in r.start..r.end`."};
-  case unbuilt::self_by_value:
-    return {.what = "a method that takes `self` by value",
-            .help = "Write `self` to read the value or `mut self` to change "
-                    "it, or take the value as a parameter of a function."};
   case unbuilt::static_expression:
     return {.what = "a `static` expression in a function",
             .help = "Write the value as a `static let` at the top of the file, "

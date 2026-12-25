@@ -957,12 +957,28 @@ private:
     diag_.emit(d);
   }
 
+  /// The method whose call moves the receiver written at `span`, when it is
+  /// such a move.
+  [[nodiscard]] auto consuming_method_at(source_span span) const
+      -> std::optional<std::string> {
+    const auto found =
+        std::ranges::find(cfg_.consumed_receivers, span,
+                          &function_cfg::consumed_receiver::span);
+    return found == cfg_.consumed_receivers.end() ? std::nullopt
+                                                  : std::optional{found->method};
+  }
+
   auto report_use_after_move(const std::string &name, type_id type,
                              source_span span, source_span moved_at) -> void {
     auto d = diagnostic(diagnostic_level::error,
                         std::format("use of moved value `{}`", name), file_id_);
     d.with_label(span, std::format("`{}` used here after being moved", name));
-    d.with_secondary_label(moved_at, std::format("`{}` moved here", name));
+    const auto taker = consuming_method_at(moved_at);
+    d.with_secondary_label(
+        moved_at, taker.has_value()
+                      ? std::format("`{}` takes ownership of `{}` here", *taker,
+                                    name)
+                      : std::format("`{}` moved here", name));
     const auto is_param =
         types_.entry(type).kind == type_kind::type_param_kind;
     d.with_note(
@@ -988,7 +1004,13 @@ private:
                 "`match`, still counts: the use is rejected if any path to "
                 "it has already moved the value");
     d.with_help(
-        is_param
+        taker.has_value()
+            ? std::format("`{0}` takes `self` by value, so nothing is left in "
+                          "`{1}` after the call. Do what you need with `{1}` "
+                          "first, or, if `{0}` only reads or changes the "
+                          "value, declare it with `self` or `mut self`",
+                          *taker, name)
+        : is_param
             ? std::format("borrow it instead with `&{0}` if the callee only "
                           "needs to read it, or add `where {1}: copy` if "
                           "every `{1}` this is used with is a scalar or "
@@ -1150,6 +1172,11 @@ private:
                       "uses the same captured value, so no call can take it"
                     : "moving it out would give the value two owners, and the "
                       "one it was taken from would still drop it");
+    if (const auto taker = consuming_method_at(m.span)) {
+      d.with_note(std::format("`{}` takes `self` by value, so calling it moves "
+                              "its receiver",
+                              *taker));
+    }
     d.with_help(help);
     diag_.emit(d);
   }
@@ -1734,6 +1761,11 @@ private:
                           "capture list, or mark the lambda `move` — so the "
                           "closure owns what it uses",
                           root)
+        : root == "self"
+            ? std::format("return an owned value instead, or write `self: "
+                          "&{}`, so that the method borrows the caller's "
+                          "value and may return a borrow of it",
+                          types_.display(cfg_.locals[a.local].type))
             : std::format("return an owned value instead (copy the elements "
                           "into a new collection), or take `{}` as a `&` "
                           "parameter so the view borrows the caller's data",

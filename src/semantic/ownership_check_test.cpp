@@ -1211,7 +1211,7 @@ auto test_consuming_loop_over_borrow_is_rejected() -> void {
              analyzed.diagnostics);
 }
 
-/// `self` is a reference, so a method may not move a non-`copy` part out
+/// A lent `self` is a reference, so a method may not move a non-`copy` part out
 /// of it, in an ordinary body and in a generic one (todo 16).
 auto test_method_moving_out_of_self_is_rejected() -> void {
   for (const auto *file : {"reject_method_moves_out_of_self.cn",
@@ -1226,6 +1226,30 @@ auto test_method_moving_out_of_self_is_rejected() -> void {
            std::string("expected only the move out of `self`:\n") +
                analyzed.diagnostics);
   }
+}
+
+/// A `self` taken by value is an owned parameter: the caller gives the value
+/// up and the method cannot return a borrow of it (todo 83, 94, 219).
+auto test_self_by_value_is_owned() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_self_by_value_misuse.cn");
+  for (const auto *needle :
+       {"10:30", "11:43", "14:31", "20:16", "23:12",
+        "`close` takes ownership of `b` here",
+        "`close` takes `self` by value, so calling it moves its receiver",
+        "write `self: &bag`", "write `self: &int32`"}) {
+    expect(analyzed.diagnostics.find(needle) != std::string::npos,
+           std::string("expected `") + needle + "`:\n" + analyzed.diagnostics);
+  }
+  expect(analyzed.error_count == 5,
+         std::string("expected exactly five misuses of a `self` taken by "
+                     "value:\n") +
+             analyzed.diagnostics);
+
+  const auto accepted = analyze_test_data_file("accept_self_by_value.cn");
+  expect(accepted.error_count == 0,
+         std::string("expected a method to use the `self` it owns:\n") +
+             accepted.diagnostics);
 }
 
 /// An impl made by an item splice is ownership-checked like written code
@@ -1921,6 +1945,7 @@ auto main() -> int {
     test_closure_returning_borrow_of_owned_capture_is_rejected();
     test_consuming_loop_over_borrow_is_rejected();
     test_method_moving_out_of_self_is_rejected();
+    test_self_by_value_is_owned();
     test_spliced_impl_moving_out_of_self_is_rejected();
     test_callback_capture_names_the_closure();
     test_overlapping_owned_binding_is_rejected();

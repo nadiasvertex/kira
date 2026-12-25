@@ -1,6 +1,7 @@
 #include "src/test_grid/grid.h"
 
 #include <format>
+#include <regex>
 
 #include "src/testing/test_assert.h"
 
@@ -32,7 +33,7 @@ async def one() -> int32:
 
 } // namespace
 
-// The first four states give `p` a settled type. In the rest it comes from a
+// The states before `literal` give `p` a settled type. In the rest it comes from a
 // literal, from the call, or from a statement after the body. The line that
 // settles it says so (`k_settles_marker`).
 auto type_states() -> const std::vector<type_state> & {
@@ -75,6 +76,16 @@ pub def answer() -> int32:
     let f = (p: {type}) -> int32 =>:
         {body}
     return f({value})
+)"},
+      {.name = "receiver", .is_self = true, .program = R"(
+trait runs:
+    def run(self: self) -> int32
+impl runs for {type}:
+    def run(self: {type}) -> int32:
+        {body}
+pub def answer() -> int32:
+    let v: {type} = {value}
+    return v.run()
 )"},
       {.name = "literal", .program = R"(
 pub def answer() -> int32:
@@ -128,6 +139,11 @@ pub def answer() -> int32:
   return states;
 }
 
+/// `body` with the name `p` replaced by `self`.
+auto about_self(std::string_view body) -> std::string {
+  return std::regex_replace(std::string(body), std::regex{R"(\bp\b)"}, "self");
+}
+
 auto find_state(std::string_view name) -> const type_state & {
   for (const auto &state : type_states()) {
     if (state.name == name) {
@@ -147,7 +163,8 @@ auto program_in_state(const type_state &state, const subject &of,
   const auto argument_type =
       fill(of.type, {{"N", state.generic ? "int64" : "int32"}});
   const auto statements =
-      fill(body, {{"as", state.generic ? " as int32" : ""}});
+      fill(state.is_self ? about_self(body) : std::string(body),
+           {{"as", state.generic ? " as int32" : ""}});
   return program_of(
       fill(state.program.substr(1), {{"type", type},
                                      {"argument_type", argument_type},

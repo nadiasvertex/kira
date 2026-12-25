@@ -123,6 +123,8 @@ An argument that is a number literal means an `int32` when one of the impls take
 
 ## Which Trait a Name Means
 
+A trait's method also states how it takes its receiver: `self`, `mut self`, or `self: self` to take ownership ([Receivers](14-ownership-and-borrowing.md#receivers)). An impl's method must take it the same way; an impl writes `self: self` or names its own type, `self: point`. A default body of a method that takes `self: self` owns the value, and may pass it to the trait's other consuming methods.
+
 A trait is its declaration, not its name. A module may declare a trait called `eq` or `drop`; it has no effect on `==` or on when a value is dropped, which use the traits of `std.traits`. A `deriving` clause always means the standard trait.
 
 ## Deriving Common Traits

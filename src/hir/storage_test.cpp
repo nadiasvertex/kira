@@ -2914,12 +2914,11 @@ auto test_arrays_forget_and_owned_receivers() -> void {
   // A literal iterated directly is built in a temporary that moves into
   // `into_iter`; the iterator owns the list and drops it after the loop.
   const auto literal = op_lines(*f, f->function("literal_total"));
-  expect(std::ranges::find(literal, "move s4 <- s2") != literal.end() &&
-             std::ranges::find(
-                 literal, "call s1 = list::into_iter$list_int64_(move s4)") !=
+  expect(std::ranges::find(
+             literal, "call s1 = list::into_iter$list_int64_(move s2)") !=
                  literal.end() &&
              std::ranges::find(
-                 literal, "call.drop s8 = "
+                 literal, "call.drop s7 = "
                           "list_into_iter::drop$list_into_iter_int64_(&s1)") !=
                  literal.end(),
          "expected the literal to move into the iterator, which drops it");

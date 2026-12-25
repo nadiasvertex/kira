@@ -920,11 +920,6 @@ public:
   symbol_id next_symbol_ = 1;
   type_id body_type_ = k_unknown_type;
   type_id yield_type_ = k_unknown_type;
-  /// A consuming receiver's `self` (`into_iter`): the checker types it
-  /// `&T`, as every compound `self`, and the core holds it by value
-  /// (`signature_of`), so a read through it has one reference fewer than
-  /// recorded. `read_through` allows that one gap for this symbol only.
-  symbol_id consumed_self_ = semantic::k_invalid_symbol_id;
   std::unordered_map<const ast::func_decl *, signature> signatures_;
 };
 

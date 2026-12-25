@@ -722,7 +722,7 @@ pub def answer() -> int32: 1
 type sack = { n: int32 }
 impl into_iterator[int32] for sack:
     type iter = nums # mistake
-    def into_iter(self) -> nums: nums { n: 1 }
+    def into_iter(self: self) -> nums: nums { n: 1 }
 pub def answer() -> int32: 1
 )"},
     {"iter_of_another_element", R"(
@@ -732,7 +732,7 @@ impl iterator[int32] for ints:
     def next(mut self) -> option[int32]: @none
 impl into_iterator[string] for sack:
     type iter = ints # mistake
-    def into_iter(self) -> ints: ints { n: 1 }
+    def into_iter(self: self) -> ints: ints { n: 1 }
 pub def answer() -> int32: 1
 )"},
     {"bound_the_trait_does_not_give", R"(

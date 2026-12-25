@@ -1,0 +1,19 @@
+module main
+
+type bag = { xs: list[int32] }
+
+trait closer:
+    def close(self: self) -> int32
+    def peek(self) -> int32
+
+impl closer for bag:
+    def close(self) -> int32: 1
+    def peek(self: bag) -> int32: 2
+
+impl closer for int32:
+    def close(self: int32) -> int32: self
+    def peek(self) -> int32: self
+
+impl into_iterator[int32] for bag:
+    type iter = list_into_iter[int32]
+    def into_iter(self) -> list_into_iter[int32]: [1].into_iter()

@@ -90,48 +90,6 @@
 261 rejected state/array_in_tuple/late_call
 261 rejected state/array_in_tuple/late_assign
 
-# A loop over an owned part of a temporary.
-269 internal temporary/part_of_call/loop_alone
-269 internal temporary/part_of_call/for_left_early_alone
-269 internal temporary/part_of_call/loop_beside_owned
-269 internal temporary/part_of_call/for_left_early_beside_owned
-269 internal temporary/field_of_call/loop_alone
-269 internal temporary/field_of_call/for_left_early_alone
-269 internal temporary/field_of_call/loop_beside_owned
-269 internal temporary/field_of_call/for_left_early_beside_owned
-269 internal temporary/part_of_function_value/loop_alone
-269 internal temporary/part_of_function_value/for_left_early_alone
-269 internal temporary/part_of_function_value/loop_beside_owned
-269 internal temporary/part_of_function_value/for_left_early_beside_owned
-269 internal temporary/part_of_method/loop_alone
-269 internal temporary/part_of_method/for_left_early_alone
-269 internal temporary/part_of_method/loop_beside_owned
-269 internal temporary/part_of_method/for_left_early_beside_owned
-269 internal temporary/part_of_literal/loop_alone
-269 internal temporary/part_of_literal/for_left_early_alone
-269 internal temporary/part_of_literal/loop_beside_owned
-269 internal temporary/part_of_literal/for_left_early_beside_owned
-269 internal temporary/part_of_part/loop_alone
-269 internal temporary/part_of_part/for_left_early_alone
-269 internal temporary/part_of_part/loop_beside_owned
-269 internal temporary/part_of_part/for_left_early_beside_owned
-269 internal temporary/part_beside_owned/loop_alone
-269 internal temporary/part_beside_owned/for_left_early_alone
-269 internal temporary/part_beside_owned/loop_beside_owned
-269 internal temporary/part_beside_owned/for_left_early_beside_owned
-269 internal temporary/part_of_try/loop_alone
-269 internal temporary/part_of_try/for_left_early_alone
-269 internal temporary/part_of_try/loop_beside_owned
-269 internal temporary/part_of_try/for_left_early_beside_owned
-269 internal temporary/part_of_conditional/loop_alone
-269 internal temporary/part_of_conditional/for_left_early_alone
-269 internal temporary/part_of_conditional/loop_beside_owned
-269 internal temporary/part_of_conditional/for_left_early_beside_owned
-269 internal temporary/part_of_awaited/loop_alone
-269 internal temporary/part_of_awaited/for_left_early_alone
-269 internal temporary/part_of_awaited/loop_beside_owned
-269 internal temporary/part_of_awaited/for_left_early_beside_owned
-
 # A statement that is an owned value.
 270 internal temporary/name/unused_alone
 270 internal temporary/name/unused_beside_owned
@@ -161,3 +119,6 @@
 271 internal temporary/awaited/tail_beside_owned
 271 internal temporary/part_of_awaited/tail_alone
 271 internal temporary/part_of_awaited/tail_beside_owned
+
+# A method from an impl for a function type.
+278 rejected state/call/receiver

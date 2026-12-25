@@ -203,8 +203,6 @@ auto clone_node(const hir_node &node, symbol_renamer &rename) -> ptr<hir_node> {
                                     clone_all(n.args, rename));
     copy->is_tail_call = n.is_tail_call;
     copy->is_drop = n.is_drop;
-    copy->consumes_receiver = n.consumes_receiver;
-    copy->receiver_by_value = n.receiver_by_value;
     copy->lent_args = n.lent_args;
     copy->target = n.target;
     copy->target_signature = n.target_signature;
@@ -868,12 +866,9 @@ private:
     // A scheduled drop stays a call: the storage form discharges a value's
     // drop obligation at the drop call itself (`storage_lower`), and an
     // expanded body would leave the value still owing it. So does a call
-    // whose receiver or arguments pass by a convention of their own (an
-    // owned receiver handed over as `&v`, a lent task argument): the storage
-    // form implements that convention at the call, and a `let` of the
-    // argument would not.
-    if (call.is_drop || call.receiver_by_value || call.consumes_receiver ||
-        !call.lent_args.empty() ||
+    // with a lent task argument: the storage form implements that convention
+    // at the call, and a `let` of the argument would not.
+    if (call.is_drop || !call.lent_args.empty() ||
         call.callee->kind != hir_node_kind::hir_local_ref) {
       return nullptr;
     }

@@ -1,0 +1,59 @@
+module main
+
+# A trait's method that takes `self` by value, called on a value, through a
+# bound, from a default, on a generic type and on a scalar: each receiver drops
+# once. The scalar is `copy`, so it is used again. A generator that takes `self`
+# by value keeps it until the generator drops.
+
+type noisy = { id: int32 }
+impl drop for noisy:
+    def drop(mut self) -> unit:
+        println("drop {self.id}")
+trait closer:
+    def close(self: self) -> int32
+trait named:
+    def name(self) -> int32
+    def finish(self: self) -> int32: self.name() + 1
+    def me(self: self) -> self: self
+impl closer for noisy:
+    def close(self: noisy) -> int32: self.id
+impl closer for int32:
+    def close(self: int32) -> int32: self + 100
+impl named for noisy:
+    def name(self) -> int32: self.id
+type box2[T] = { v: T, n: int32 }
+extend[T] box2[T]:
+    def open(self: box2[T]) -> T: self.v
+    def open2(self: self) -> T: self.v
+    def map[U](self: self, f: fn(T) -> U) -> box2[U]: box2 { v: f(self.v), n: self.n }
+impl[T] closer for box2[T]:
+    def close(self: self) -> int32: self.n
+def shut[C: closer](c: C) -> int32: c.close()
+def shut_named[C: named](c: C) -> int32:
+    let d = c.me()
+    d.finish()
+extend noisy:
+    async def slow(self: noisy) -> int32: self.id
+    generator def gen(self: noisy) -> some iterator[int32]:
+        yield self.id
+        yield self.id + 1
+def mk(n: int32) -> noisy: noisy { id: n }
+def main() -> int32:
+    println("{mk(1).close()}")
+    println("{shut(mk(2))}")
+    println("{shut(5)}")
+    println("{shut_named(mk(3))}")
+    let b = box2 { v: mk(4), n: 40 }
+    let n = b.open()
+    println("open {n.id}")
+    let b2 = box2 { v: [1, 2, 3], n: 41 }
+    println("{b2.open2()[2]}")
+    println("{shut(box2 { v: mk(6), n: 42 })}")
+    let m = box2 { v: mk(7), n: 43 }.map(x => x.id + 1)
+    println("{m.v}")
+    let i = 7
+    println("{i.close()} {i.close()}")
+    for g in mk(8).gen():
+        println("g {g}")
+    println("bye")
+    return 0

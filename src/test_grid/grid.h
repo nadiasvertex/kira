@@ -52,6 +52,9 @@ struct type_state {
   bool generic = false;
   /// Whether `p` is a reference. An integer behind one needs a `*` to be used.
   bool by_reference = false;
+  /// Whether `p` is a `self` the method takes by value, so that the body has
+  /// `self` where it says `p`.
+  bool is_self = false;
   /// Whether the body may move `p`.
   bool can_move = true;
   std::string_view program;
@@ -108,6 +111,9 @@ fill(std::string_view text,
 /// Names between modules: ways to import, repeated declarations, and which
 /// trait and impl a use means when several share a name.
 [[nodiscard]] auto name_cells() -> std::vector<cell>;
+/// Methods that take `self` by value: what they do with it, who declares them,
+/// where the receiver comes from, and each use the rules forbid.
+[[nodiscard]] auto receiver_cells() -> std::vector<cell>;
 /// Mistakes in each type state, and mistakes and features the compiler does
 /// not build yet in each kind of body. The checker must report every program.
 [[nodiscard]] auto mistake_cells() -> std::vector<cell>;

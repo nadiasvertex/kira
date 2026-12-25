@@ -54,7 +54,7 @@ pub trait into_iterator[T]:
     #:   self: the value (moved).
     #: Returns:
     #:   an iterator over the value's elements.
-    def into_iter(self) -> self.iter
+    def into_iter(self: self) -> self.iter
 
 #: A collection that can be built from an iterator.
 #:

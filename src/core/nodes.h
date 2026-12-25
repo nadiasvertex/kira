@@ -13,6 +13,7 @@
 #include "src/parser/token.h"
 #include "src/semantic/checker_facts.h"
 #include "src/semantic/ids.h"
+#include "src/semantic/receiver.h"
 #include "src/semantic/type_table.h"
 
 /// The typed core: the one program the checker hands to every later stage
@@ -42,6 +43,7 @@ namespace cinder::core {
 
 using semantic::k_unknown_type;
 using semantic::node_key;
+using semantic::receiver_mode;
 using semantic::symbol_id;
 using semantic::type_id;
 
@@ -232,21 +234,6 @@ struct borrow : expr {
   /// starts, so the other arguments may still read the place.
   bool two_phase = false;
   borrow(source_span s, type_id t) : expr(node_kind::borrow, s, t) {}
-};
-
-/// How a function treats its receiver. A property of the signature, read
-/// the same way for every call. The mode fixes the type of the first
-/// parameter, with `S` the type the method is on:
-///
-///   shared     `&S`      exclusive  `&mut S`
-///   by_value   `S`, and `S` is `copy`
-///   consuming  `S`, and the callee owns it
-enum class receiver_mode : std::uint8_t {
-  none,     ///< Not a method.
-  shared,   ///< `self`
-  exclusive, ///< `mut self`
-  by_value, ///< A scalar `self`, passed by value.
-  consuming, ///< Takes ownership of the receiver (`into_iter`).
 };
 
 /// What a call calls.
@@ -766,10 +753,6 @@ struct function {
   /// `generator` only: what `yield` takes.
   type_id yield_type = k_unknown_type;
   receiver_mode receiver = receiver_mode::none;
-  /// A consuming receiver only: the type the checker gave the receiver's
-  /// pattern, which is how the caller passes it (a reference, when the
-  /// receiver is lent).
-  type_id receiver_type = k_unknown_type;
   coroutine_kind coroutine = coroutine_kind::none;
   /// Produced by a `deriving` clause or an item splice.
   bool generated = false;

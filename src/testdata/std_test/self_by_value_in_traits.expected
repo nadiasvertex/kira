@@ -1,0 +1,19 @@
+drop 1
+1
+drop 2
+2
+105
+drop 3
+4
+open 4
+3
+drop 6
+42
+drop 7
+8
+107 107
+g 8
+g 9
+drop 8
+bye
+drop 4

@@ -1806,20 +1806,6 @@ private:
     }
   }
 
-  [[nodiscard]] static auto receiver_of(semantic::trait_receiver r) -> receiver_mode {
-    switch (r) {
-    case semantic::trait_receiver::none:
-      return receiver_mode::none;
-    case semantic::trait_receiver::shared:
-      return receiver_mode::shared;
-    case semantic::trait_receiver::exclusive:
-      return receiver_mode::exclusive;
-    case semantic::trait_receiver::consuming:
-      return receiver_mode::consuming;
-    }
-    return receiver_mode::none;
-  }
-
   /// C9: a call through a bound names a trait method of the table, inside a
   /// template, with the trait's signature under `Self`, the trait's
   /// arguments and its own.
@@ -1879,10 +1865,10 @@ private:
                          "its arguments",
                          t.name, show(t.signature), show(declared.signature)));
     }
-    if (receiver_of(declared.receiver) != t.receiver) {
+    if (declared.receiver != t.receiver) {
       report("C9", span,
              std::format("trait method callee `{}` has receiver `{}`, but the trait declares `{}`",
-                         t.name, describe(t.receiver), describe(receiver_of(declared.receiver))));
+                         t.name, describe(t.receiver), describe(declared.receiver)));
     }
     // B2: the call goes through a bound the function has.
     if (bounds_apply_ &&

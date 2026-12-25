@@ -23,7 +23,7 @@ A compile-time expression that is not a call, such as a `static assert` conditio
 
 Arguments and results cross the boundary through `src/comptime_vm/values.cpp`. Each conversion is given the type the checker assigned and writes or reads the value's inline bytes under the program's `value_layouts`, the layouts compiled code uses. The entry function's calling convention says how each value travels: in a register, or as the address of bytes the run owns (an aggregate argument, or a result written through the caller's address). Integers, floats, `bool`, `char`, `unit`, `str`, `string` (a block of exactly its length, null when empty, so the program's drop frees it), tuples, arrays, `list[T]`, structs, sum types, `option`, and `result` convert in any nesting. Quoted syntax (`expr`, `stmt`, and related types) is held by handle.
 
-Because values are laid out while checking is under way, the checker records the shape of each struct and sum instance as soon as its field types are settled (`checker::add_aggregate_shapes`), instead of only once checking ends. Records the lowering reads that are otherwise filled late are recorded early for the same reason: which methods take `self` by value (`into_iter`) is recorded when impl methods are registered.
+Because values are laid out while checking is under way, the checker records the shape of each struct and sum instance as soon as its field types are settled (`checker::add_aggregate_shapes`), instead of only once checking ends.
 
 A compile-time expression is lowered without a drop schedule: it runs once, and what it owns is not dropped. Each static it reads is rebuilt as a fresh value, which reads the same as the static because a static never changes, so the expression never moves out of a shared global.
 

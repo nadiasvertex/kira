@@ -311,7 +311,7 @@ public:
     for (const auto &c : made.captures) {
       auto info = capture_of(c, made);
       if ((c.how == capture::mode::copy || c.how == capture::mode::move) &&
-          owns_storage(c.type, info.name)) {
+          owns_storage(c.type)) {
         // Not `whole`: the body never drops it, so it is in no exit group,
         // but its storage ends with the body's outermost scope. A reference
         // or view only points at storage owned elsewhere, as a parameter
@@ -837,13 +837,9 @@ private:
            it->second.own_drop.has_value();
   }
 
-  /// A local's storage ends with its scope: not `self`, a reference, a
-  /// view or a raw pointer, which only point at storage owned elsewhere.
-  [[nodiscard]] auto owns_storage(type_id type, std::string_view name) const
-      -> bool {
-    if (name == "self") {
-      return false;
-    }
+  /// A local's storage ends with its scope: not a reference, a view or a raw
+  /// pointer, which only point at storage owned elsewhere.
+  [[nodiscard]] auto owns_storage(type_id type) const -> bool {
     if (kind_of(type) == type_kind::ref_kind) {
       return false;
     }
@@ -907,9 +903,10 @@ private:
     auto &info = cfg_.locals[local];
     info.whole = whole;
     info.node = node;
-    info.owns = (whole || owned_binding) && owns_storage(type, spelled) &&
+    const auto owned = owns_storage(type);
+    info.owns = (whole || owned_binding) && owned &&
                 kind_of(type) != type_kind::ptr_kind;
-    if (owns_storage(type, spelled)) {
+    if (owned) {
       scopes_.back().owned.push_back(local);
     }
     return local;
@@ -2593,11 +2590,6 @@ private:
     if (c.target.value != nullptr) {
       hold(0, eval(*c.target.value));
     }
-    if (c.target.receiver == receiver_mode::consuming &&
-        calls_trait(c, facts_.bounds().into_iterator) &&
-        c.key != node_key::none) {
-      cfg_.consuming_calls.insert(c.key);
-    }
     const auto crew = intrinsic_named(c, "crew_spawn") ? crew_symbol(c)
                                                        : std::nullopt;
     struct activation {
@@ -2643,6 +2635,11 @@ private:
         receiver_of_.clear();
         hold(index, lent);
         continue;
+      }
+      if (is_receiver && c.target.receiver == receiver_mode::consuming &&
+          c.key != node_key::none && movable(arg.type)) {
+        cfg_.consumed_receivers.push_back(
+            {.span = arg.span, .method = c.target.decl->name});
       }
       auto passed = eval(arg);
       if (crew.has_value() && i == 1) {
@@ -3186,7 +3183,7 @@ private:
       // field of one. What it lends, as in `*guard`, has another owner.
       return field_prefix(subject) == subject.steps.size();
     }
-    return moves && root.name != "self" && subject.alias_name.empty();
+    return moves && subject.alias_name.empty();
   }
 
   auto eval_match(const match_expr &m) -> value {

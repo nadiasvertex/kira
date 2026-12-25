@@ -1,0 +1,55 @@
+module main
+
+# A method that takes `self` by value owns its receiver (chapter 14): what it
+# moves out stays alive, the rest drops when it returns, once, on every path,
+# and the caller drops nothing. Todo 83, 94 and 219.
+
+type noisy = { id: int32 }
+impl drop for noisy:
+    def drop(mut self) -> unit:
+        println("drop {self.id}")
+type bag = { a: noisy, b: noisy }
+extend bag:
+    def whole(self: bag) -> bag: self
+    def part(self: bag) -> noisy: self.a
+    def none(self: bag) -> int32: 5
+    def maybe(self: bag, go: bool) -> int32:
+        if go:
+            let t = self
+            println("took {t.a.id}")
+        println("end")
+        return 1
+    def change(self: self) -> bag:
+        self.a = noisy { id: 9 }
+        return self
+    def set(mut self, n: int32) -> unit:
+        self.a = noisy { id: n }
+    def both(self: self) -> int32:
+        self.set(77)
+        return self.a.id
+    def split(self: bag) -> noisy:
+        let { a: x, b: y } = self
+        return y
+    def lam(self: bag) -> int32:
+        let f = () => self.a.id
+        return f()
+def make(n: int32) -> bag: bag { a: noisy { id: n }, b: noisy { id: n + 1 } }
+def main() -> int32:
+    println("whole")
+    let w = make(10).whole()
+    println("part")
+    let p = w.part()
+    println("got {p.id}")
+    println("none {make(20).none()}")
+    println("maybe")
+    println("{make(30).maybe(true)}")
+    println("{make(40).maybe(false)}")
+    println("change")
+    let c = make(50).change()
+    println("both {c.both()}")
+    println("split")
+    let s = make(60).split()
+    println("got {s.id}")
+    println("lam {make(70).lam()}")
+    println("bye")
+    return 0

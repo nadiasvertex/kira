@@ -35,7 +35,7 @@ impl iterator[noisy] for bag_iter:
 # `self` is the bag itself, moved in by the caller.
 impl into_iterator[noisy] for bag:
     type iter = bag_iter
-    def into_iter(self) -> bag_iter:
+    def into_iter(self: self) -> bag_iter:
         return bag_iter{src: self}
 
 def walk(b: bag) -> unit:

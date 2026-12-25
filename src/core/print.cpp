@@ -209,8 +209,8 @@ public:
     }
     line(1, "return_type={} body_type={} yield_type={}", type(f.return_type),
          type(f.body_type), type(f.yield_type));
-    line(1, "receiver={} receiver_type={} coroutine={}",
-         receiver_name(f.receiver), type(f.receiver_type),
+    line(1, "receiver={} coroutine={}",
+         receiver_name(f.receiver),
          coroutine_name(f.coroutine));
     line(1, "generated={} compile_time={} expression_body={} start={}",
          flag(f.generated), flag(f.compile_time), flag(f.expression_body),

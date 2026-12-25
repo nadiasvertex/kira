@@ -1,0 +1,13 @@
+module main
+
+type bag = { n: int32 }
+type lent = &bag
+
+extend bag:
+    def other(self: int32) -> int32: 1
+    def hidden(self: lent) -> int32: 2
+    def lent_twice(self: &&bag) -> int32: 3
+    def owned(self: bag) -> int32: 4
+    def named(self: self) -> int32: 5
+    def shared_ref(self: &bag) -> int32: 6
+    def mut_ref(self: &mut bag) -> int32: 7

@@ -1,0 +1,23 @@
+module main
+
+# `self: t` takes ownership of the receiver (ch. 14), so the caller gives it
+# up, it must have it to give, and the method cannot return a borrow of it.
+
+type bag = { xs: list[int32], n: int32 }
+
+extend bag:
+    def close(self: bag) -> int32: self.n
+    def lent(self) -> int32: self.close()
+    def inner(self: bag) -> &list[int32]: &self.xs
+
+extend int32:
+    def back(self) -> &int32: &self
+    def fine(self: &int32) -> &int32: self
+
+def twice() -> int32:
+    let b = bag { xs: [1], n: 1 }
+    let r = b.close()
+    return r + b.n
+
+def through(b: &bag) -> int32:
+    return b.close()

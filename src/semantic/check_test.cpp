@@ -5912,6 +5912,41 @@ auto test_ufcs_ambiguity_is_an_error() -> void {
                     "expected the UFCS ambiguity diagnostic");
 }
 
+/// `self` has the type the method is on, and shows whether it borrows.
+auto test_self_of_the_wrong_type_is_an_error() -> void {
+  const auto analyzed = analyze_sources({{
+      .path = "self_type.cn",
+      .text = read_program("self_of_the_wrong_type.cn"),
+  }});
+  for (const auto *needle :
+       {"`self` of `other` has type `int32`, but the method is on `bag`",
+        "the type of `self` hides that `hidden` borrows it",
+        "`self` of `lent_twice` has type `&&bag`"}) {
+    expect_diagnostic(analyzed, needle, "expected a wrong `self` type");
+  }
+  expect(analyzed.error_count == 3,
+         "expected only the three wrong types of `self` to be rejected");
+}
+
+/// An impl's method takes its receiver as the trait's does.
+auto test_self_mode_differs_from_trait_is_an_error() -> void {
+  const auto analyzed = analyze_sources({{
+      .path = "self_mode.cn",
+      .text = read_program("self_mode_differs_from_trait.cn"),
+  }});
+  for (const auto *needle :
+       {"method `close` takes `self`, but trait `closer` declares it with "
+        "`self: self`",
+        "method `peek` takes `self: self`, but trait `closer` declares it with "
+        "`self`",
+        "method `into_iter` takes `self`, but trait `into_iterator` declares "
+        "it with `self: self`"}) {
+    expect_diagnostic(analyzed, needle, "expected a receiver mismatch");
+  }
+  expect(analyzed.error_count == 3,
+         "expected only the three receivers that differ from the trait");
+}
+
 /// A `&mut` first parameter against a non-`mut` binding is a hard error,
 /// never a silently skipped candidate — otherwise `v.iter_mut()` on a `let`
 /// collapses into a baffling "no method `iter_mut`", which is the opposite
@@ -7141,7 +7176,7 @@ trait sized_maker:
 trait resettable:
     def reset(mut self)
 
-# Named like std.iter's trait, which alone takes `self` by value.
+# Named like std.iter's trait, but with a borrowed `self`.
 trait into_iterator[T]:
     def into_iter(self) -> list[T]
 
@@ -7159,13 +7194,13 @@ def main() -> int32:
     }
     return out;
   };
-  using cinder::semantic::trait_receiver;
+  using cinder::semantic::receiver_mode;
 
   const auto *next = trait_signature(checked, "std.iter", "iterator", "next");
   expect(next != nullptr, "expected `iterator.next` in the table");
   expect(show(next->signature) == "fn(&mut self) -> option[T]" &&
              names(*next) == "self, T" &&
-             next->receiver == trait_receiver::exclusive &&
+             next->receiver == receiver_mode::exclusive &&
              next->owner_module == "std.iter",
          std::format("expected `iterator.next` to be `fn(&mut self) -> "
                      "option[T]` over `self, T` in std.iter, got `{}` over "
@@ -7175,18 +7210,18 @@ def main() -> int32:
   const auto *into_iter =
       trait_signature(checked, "trait_sigs", "into_iterator", "into_iter");
   expect(
-      into_iter != nullptr && into_iter->receiver == trait_receiver::shared &&
+      into_iter != nullptr && into_iter->receiver == receiver_mode::shared &&
           show(checked.types.entry(into_iter->signature).args.at(0)) == "&self",
       "expected a module's own `into_iterator.into_iter` to borrow `self`");
   const auto *consuming =
       trait_signature(checked, "std.iter", "into_iterator", "into_iter");
   expect(consuming != nullptr &&
-             consuming->receiver == trait_receiver::consuming,
+             consuming->receiver == receiver_mode::consuming,
          "expected std.iter's `into_iter` to consume a by-value `self`");
 
   const auto *zero = trait_signature(checked, "std.traits", "zero", "zero");
   expect(zero != nullptr && show(zero->signature) == "fn() -> self" &&
-             zero->receiver == trait_receiver::none,
+             zero->receiver == receiver_mode::none,
          std::format("expected `zero.zero` to be `fn() -> self`, got `{}`",
                      zero == nullptr ? "-" : show(zero->signature)));
 
@@ -8374,6 +8409,10 @@ auto main() -> int {
          test_free_function_callable_as_method},
         {"test_method_wins_over_ufcs", test_method_wins_over_ufcs},
         {"test_ufcs_ambiguity_is_an_error", test_ufcs_ambiguity_is_an_error},
+        {"test_self_of_the_wrong_type_is_an_error",
+         test_self_of_the_wrong_type_is_an_error},
+        {"test_self_mode_differs_from_trait_is_an_error",
+         test_self_mode_differs_from_trait_is_an_error},
         {"test_ufcs_mut_receiver_must_be_mutable",
          test_ufcs_mut_receiver_must_be_mutable},
         {"test_unknown_method_on_builtin_receiver_is_reported",

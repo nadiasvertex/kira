@@ -375,7 +375,7 @@ public:
   /// (`runtime::value_layouts`). Typing lets a compound value be used
   /// through a `&` without a `*` (`reference_is_transparent`), and a method
   /// on a compound type borrows its `self`, where a scalar `self` is passed
-  /// by value (`checker::self_param_type`).
+  /// by value (`checker::lent_self_type`).
   [[nodiscard]] auto is_compound_value(type_id id) const -> bool;
 
   /// Whether a `&` to `referent` has the same runtime representation as the

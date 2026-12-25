@@ -466,7 +466,6 @@ auto checker::build_bound_table() -> core::bound_table {
   table.index_set = std_trait("index_set");
   table.deref = std_trait("deref");
   table.deref_mut = std_trait("deref_mut");
-  table.into_iterator = std_trait("into_iterator");
   const auto params_of = [&](const std::vector<ast::type_param> &list,
                              type_scope &scope) -> std::vector<type_id> {
     auto ids = std::vector<type_id>{};
@@ -737,21 +736,61 @@ auto checker::concept_category(const ast::concept_decl &concept_decl)
   return category_members(concept_decl.name);
 }
 
-/// The type of a method's `self` parameter. `self` is always borrowed
-/// (ch. 14): a compound `self` is a `&T`, or a `&mut T` when
-/// written `mut self`, so that a borrow of it is the address of the
-/// caller's place (`spec/todo.md` item 20). A scalar `self` is passed by
-/// value, which reads the same.
-auto checker::self_param_type(const ast::param &param) -> type_id {
+/// The type of a method's `self` written without a type, which is borrowed
+/// (ch. 14): a compound `self` is a `&T`, or a `&mut T` when written
+/// `mut self`, so that a borrow of it is the address of the caller's place. A
+/// scalar `self` is passed by value, which reads the same.
+auto checker::lent_self_type(receiver_mode mode) -> type_id {
   if (session_.types_.is_unknown(function_.self_type_) ||
       function_.self_type_ == k_error_type ||
       !session_.types_.is_compound_value(function_.self_type_)) {
     return function_.self_type_;
   }
-  const auto *binding =
-      ast::as<const ast::binding_pattern>(param.pattern.get());
   return session_.types_.ref_to(function_.self_type_,
-                                binding != nullptr && binding->is_mut);
+                                mode == receiver_mode::exclusive);
+}
+
+/// Reports a `self` whose written type is not the type the method is on, or
+/// one reference to it. `type` is the annotation, resolved.
+auto checker::check_self_annotation(const ast::func_decl &decl, type_id type)
+    -> bool {
+  const auto on = function_.self_type_;
+  if (type == k_error_type || on == k_error_type ||
+      session_.types_.is_unknown(on)) {
+    return true;
+  }
+  const auto mode = declared_receiver(decl);
+  const auto fits =
+      mode == receiver_mode::consuming
+          ? type == on
+          : type == session_.types_.ref_to(on, mode == receiver_mode::exclusive);
+  if (fits) {
+    return true;
+  }
+  const auto shown = session_.types_.display(on);
+  if (mode == receiver_mode::consuming &&
+      (type == session_.types_.ref_to(on, false) ||
+       type == session_.types_.ref_to(on, true))) {
+    // The mode is read from the text, so a name may not hide the `&`.
+    const auto written = session_.types_.display(type);
+    error_with_help(
+        decl.params.front().type_annotation->span,
+        std::format("the type of `self` hides that `{}` borrows it", decl.name),
+        std::format("this is a name for `{}`", written),
+        std::format("Write `self: {}`, so that the method's first line shows "
+                    "whether it takes ownership.",
+                    written));
+    return false;
+  }
+  error_with_help(
+      decl.params.front().type_annotation->span,
+      std::format("`self` of `{}` has type `{}`, but the method is on `{}`",
+                  decl.name, session_.types_.display(type), shown),
+      std::format("not `{}`", shown),
+      std::format("Write `self` to read the value, `mut self` to change it, or "
+                  "`self: {}` to take ownership of it.",
+                  shown));
+  return false;
 }
 
 /// Whether `concept_decl` is `std.traits.copy`, which the checker answers

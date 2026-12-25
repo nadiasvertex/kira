@@ -103,10 +103,10 @@ auto checker::receiver_is_mutable_lvalue(const ast::expr &receiver,
   if (binding_entry.kind == type_kind::ref_kind) {
     return binding_entry.is_mut;
   }
-  // A parameter taken by value is the function's own (`self` never is: it
-  // is a reference, or a `copy` scalar a non-`mut` method may not change).
+  // A parameter taken by value is the function's own. A lent `self` is not:
+  // it is a reference, or a scalar a non-`mut` method may not change.
   if (binding->origin == binding_origin::parameter) {
-    return root != "self";
+    return root != "self" || function_.owns_self_;
   }
   return binding->origin == binding_origin::var_binding ||
          binding->origin == binding_origin::mut_binding;
@@ -707,7 +707,8 @@ auto checker::find_method_callee(const ast::call_expr &call,
         return k_error_type;
       }
       if (via_deref &&
-          !method_callable_through_deref(call, field, *method, handle)) {
+          !method_callable_through_deref(call, field, *method, object,
+                                         handle)) {
         infer_call_args_loosely(call);
         return k_error_type;
       }

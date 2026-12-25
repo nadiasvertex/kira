@@ -355,6 +355,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
   function_ = function_state{
       .type_params_ = outer.type_params_,
       .self_type_ = outer.self_type_,
+      .owns_self_ = declared_receiver(decl) == receiver_mode::consuming,
       .self_assoc_types_ = outer.self_assoc_types_,
       .in_contract_ = outer.in_contract_,
       .in_postcondition_ = outer.in_postcondition_,
@@ -453,8 +454,12 @@ auto checker::check_function_impl(const ast::func_decl &decl,
       // "not allowed here" diagnostic — parameters get no dedicated
       // message of their own.
       type = resolve_type(*param.type_annotation, declared_resolve_ctx());
+      if (i == 0 && declared_receiver(decl) != receiver_mode::none &&
+          !check_self_annotation(decl, type)) {
+        type = k_error_type;
+      }
     } else if (i == 0 && param_name_of(param) == "self") {
-      type = self_param_type(param);
+      type = lent_self_type(declared_receiver(decl));
     } else if (i < inferred_types.size()) {
       type = inferred_types[i];
     }
@@ -1381,24 +1386,33 @@ auto checker::check_impl_signatures(const ast::impl_decl &impl,
       const auto &expected = declared->params[i];
       const auto name = param_name_of(param);
       if (name == "self" && param_name_of(expected) == "self") {
-        const auto is_mut_self = [](const ast::param &p) -> bool {
-          return p.pattern != nullptr &&
-                 p.pattern->kind == ast::node_kind::binding_pattern &&
-                 ast::cast<const ast::binding_pattern>(*p.pattern).is_mut;
-        };
-        if (is_mut_self(param) != is_mut_self(expected)) {
-          const auto *wrote = is_mut_self(param) ? "mut self" : "self";
-          const auto *wants = is_mut_self(expected) ? "mut self" : "self";
+        const auto mode = declared_receiver(fn);
+        const auto declared_mode = declared_receiver(*declared);
+        if (mode != declared_mode) {
+          const auto spell = [](receiver_mode m) -> std::string_view {
+            return m == receiver_mode::consuming   ? "self: self"
+                   : m == receiver_mode::exclusive ? "mut self"
+                                                   : "self";
+          };
           error_with_help(
               param.span,
               std::format("method `{}` takes `{}`, but trait `{}` declares "
                           "it with `{}`",
-                          fn.name, wrote, trait_name, wants),
+                          fn.name, spell(mode), trait_name,
+                          spell(declared_mode)),
               "receiver differs from the trait",
-              std::format("Write `{}` here. Code that calls `{}` through "
+              std::format("Write `{}` here. {}Code that calls `{}` through "
                           "the trait passes the receiver the way the trait "
                           "declares it.",
-                          wants, fn.name));
+                          spell(declared_mode),
+                          declared_mode == receiver_mode::consuming
+                              ? "It takes ownership of the value, while "
+                                "`self` alone only borrows it. "
+                          : mode == receiver_mode::consuming
+                              ? "The trait only lends the value, so the "
+                                "method cannot take ownership of it. "
+                              : "",
+                          fn.name));
         }
         continue;
       }
@@ -1818,8 +1832,8 @@ auto checker::record_trait_method_signature(const ast::trait_decl &trait,
   }
   const auto saved_assoc = std::exchange(
       function_.self_assoc_types_, assoc_types_for(self, trait, self_args));
-  const auto has_self = !method.params.empty() &&
-                        param_name_of(method.params.front()) == "self";
+  const auto receiver = declared_receiver(method);
+  const auto has_self = receiver != receiver_mode::none;
   auto params = signature_params(method, file_.module_, /*skip_self=*/has_self,
                                  &trait.type_params);
   // A default body with no written result type is inferred when the body is
@@ -1836,26 +1850,13 @@ auto checker::record_trait_method_signature(const ast::trait_decl &trait,
   if (!is_settled_type(result)) {
     return;
   }
-  auto receiver = trait_receiver::none;
   auto param_types = std::vector<type_id>{};
   if (has_self) {
-    const auto &self_param = method.params.front();
-    if (self_param.type_annotation != nullptr) {
-      // A `self` written with a type has no receiver rule to read here.
-      return;
-    }
-    // The same rule that fills `consuming_receivers_` for each impl.
-    if (&trait == standard_trait("into_iterator") &&
-        method.name == "into_iter") {
-      receiver = trait_receiver::consuming;
-      param_types.push_back(self);
-    } else {
-      const auto *binding =
-          ast::as<const ast::binding_pattern>(self_param.pattern.get());
-      const auto is_mut = binding != nullptr && binding->is_mut;
-      receiver = is_mut ? trait_receiver::exclusive : trait_receiver::shared;
-      param_types.push_back(types.ref_to(self, is_mut));
-    }
+    // A `self` of another type is reported where the method is checked.
+    param_types.push_back(
+        receiver == receiver_mode::consuming
+            ? self
+            : types.ref_to(self, receiver == receiver_mode::exclusive));
   }
   for (const auto &param : params) {
     if (!is_settled_type(param.type)) {

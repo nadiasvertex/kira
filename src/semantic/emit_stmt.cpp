@@ -763,12 +763,6 @@ auto body_builder::function_of(const ast::func_decl &decl, std::string name,
   made->yield_type = sig.yield_type;
   made->coroutine = sig.coroutine;
   made->receiver = sig.receiver;
-  if (sig.receiver == receiver_mode::consuming && !decl.params.empty()) {
-    const auto found = src_.settled(src_.node_types, decl.params[0].pattern.get());
-    if (found.has_value()) {
-      made->receiver_type = (*found);
-    }
-  }
   made->generic_params = generic_params_;
   for (const auto &[param, members] : src_.type_domains) {
     if (is_open_param(param)) {
@@ -802,9 +796,6 @@ auto body_builder::function_of(const ast::func_decl &decl, std::string name,
                                  .key = key_of(pattern),
                                  .span = decl.params[i].span});
   }
-  consumed_self_ = sig.receiver == receiver_mode::consuming
-                       ? made->params.front().symbol
-                       : semantic::k_invalid_symbol_id;
   const auto plain_body = [&]() -> result<ptr<block>> {
     auto built = [&]() -> result<ptr<block>> {
       if (decl.body_expr != nullptr) {

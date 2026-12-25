@@ -33,14 +33,6 @@ public:
       file_id_ = module->file_id;
       for (const auto &function : module->functions) {
         function_ = function.get();
-        for (const auto &param : function->params) {
-          if (param.name == "self" && !is_ref(param.type) &&
-              types_.is_compound_value(param.type)) {
-            report(function->span, std::format("`self` is typed `{}`, not a "
-                                               "reference",
-                                               types_.display(param.type)));
-          }
-        }
         symbol_types_.clear();
         return_type_ = function->is_coroutine() ? semantic::k_unknown_type
                                                 : function->return_type;
@@ -323,9 +315,6 @@ private:
     /// the ownership checker names as a temporary's end. Null for a frame
     /// with no source construct.
     node_key key = node_key::none;
-    /// A frame whose temporaries are never dropped: the receiver a call
-    /// consumes.
-    bool discard = false;
   };
   /// The enclosing frames, innermost last. Each frame's temporaries are
   /// dropped when it closes.
@@ -386,8 +375,7 @@ private:
   /// record and ends with the innermost frame.
   [[nodiscard]] auto end_frame(const hir_expr &value) const -> std::size_t {
     const auto innermost = frames_.size() - 1;
-    if (frames_.back().discard || value.key == node_key::none ||
-        end_of_ == nullptr) {
+    if (value.key == node_key::none || end_of_ == nullptr) {
       return innermost;
     }
     if (const auto end = end_of_(value.key); end.has_value()) {
@@ -696,8 +684,7 @@ private:
     }
     frames_.push_back(frame{.temps = {},
                             .flag_all = false,
-                            .key = slot->key,
-                            .discard = false});
+                            .key = slot->key});
     visit(*slot);
     close_into(slot);
   }
@@ -744,8 +731,7 @@ private:
       }
       frames_.push_back(frame{.temps = {},
                               .flag_all = false,
-                              .key = stmts[i]->key,
-                              .discard = false});
+                              .key = stmts[i]->key});
       auto value_tail = false;
       auto after = std::vector<ptr_vec<hir_node>>(end - i);
       auto before = ptr_vec<hir_node>(end - i);
@@ -957,18 +943,6 @@ private:
     }
   }
 
-  /// Notes that the callee owns `receiver`, which it was passed as `&value`.
-  auto note_consumed(const hir_expr &receiver) -> void {
-    if (receiver.kind != hir_node_kind::hir_unary) {
-      return;
-    }
-    const auto &operand = dynamic_cast<const hir_unary &>(receiver).operand;
-    if (auto *temp = operand != nullptr ? named_temporary(*operand) : nullptr;
-        temp != nullptr) {
-      temp->moved_at = next_order_++;
-    }
-  }
-
   /// A use of `part` that leaves it where it is.
   auto leave_in_temporary(const hir_expr &part) -> void {
     auto path = std::vector<std::string>{};
@@ -1029,13 +1003,6 @@ private:
       }
       const auto &signature = types_.entry(call.target_signature);
       out.assign(signature.args.begin(), signature.args.end());
-      // A `self` taken by value is still passed by reference (`hir_call::
-      // consumes_receiver`), unless it is `copy`.
-      if (!out.empty() && call.self_receiver && !is_ref(out.front()) &&
-          !types_.is_copy(out.front())) {
-        out.front() =
-            const_cast<semantic::type_table &>(types_).ref_to(out.front(), false);
-      }
       return out;
     }
     if (call.callee == nullptr || types_.is_unknown(call.callee->type)) {
@@ -1158,8 +1125,7 @@ private:
       frames_.push_back(
           frame{.temps = {},
                 .flag_all = false,
-                .key = value != nullptr ? value->key : node_key::none,
-                .discard = false});
+                .key = value != nullptr ? value->key : node_key::none});
       if (value != nullptr) {
         visit(*value);
         if (node.kind == hir_node_kind::hir_return && !returns_.empty()) {
@@ -1215,8 +1181,7 @@ private:
       loop_bases_.push_back(frames_.size());
       frames_.push_back(frame{.temps = {},
                               .flag_all = true,
-                              .key = subject_key,
-                              .discard = false});
+                              .key = subject_key});
       if (loop.subject != nullptr) {
         visit(*loop.subject);
       }
@@ -1324,18 +1289,6 @@ private:
       const auto params = param_types(call);
       if (params.size() == call.args.size()) {
         for (std::size_t i = 0; i < params.size(); ++i) {
-          if (i == 0 && call.consumes_receiver) {
-            // The callee owns the receiver now; a temporary holding it is
-            // not dropped here.
-            frames_.push_back(frame{.temps = {},
-                                    .flag_all = false,
-                                    .key = node_key::none,
-                                    .discard = true});
-            coerce(call.args[i], params[i]);
-            frames_.pop_back();
-            note_consumed(*call.args[i]);
-            continue;
-          }
           coerce(call.args[i], params[i]);
         }
       }

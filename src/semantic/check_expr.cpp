@@ -2004,19 +2004,16 @@ auto checker::receiver_is_shared_borrow(const ast::call_expr &call) const
   if (found->second.bound.has_value()) {
     const auto entry = trait_method_signatures_.find(found->second.decl);
     if (entry == trait_method_signatures_.end() ||
-        entry->second.receiver == trait_receiver::none) {
+        entry->second.receiver == receiver_mode::none) {
       return std::nullopt;
     }
-    return entry->second.receiver == trait_receiver::shared;
+    return entry->second.receiver == receiver_mode::shared;
+  }
+  if (const auto mode = declared_receiver(*found->second.decl);
+      mode != receiver_mode::none) {
+    return mode == receiver_mode::shared;
   }
   const auto &front = found->second.decl->params.front();
-  if (const auto *binding =
-          front.pattern != nullptr
-              ? ast::as<const ast::binding_pattern>(front.pattern.get())
-              : nullptr;
-      binding != nullptr && binding->name == "self") {
-    return !binding->is_mut;
-  }
   // Auto-ref borrows the receiver only for a parameter written `&T`; a
   // receiver that is already a reference carries it as its own type.
   const auto *ref = front.type_annotation != nullptr

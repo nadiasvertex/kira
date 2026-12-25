@@ -1,0 +1,18 @@
+module codegen_stress.loop_over_part_of_temporary
+
+# expect: 14
+# max-live-blocks: 0
+
+# A `for` loop over an owned part of a temporary takes the part and drops the
+# rest. The loop's `into_iter` receives it as an ordinary argument. Todo 269.
+
+def beside(x: list[int32]) -> (list[int32], list[int32]): (x, [9])
+
+def main() -> int32:
+    var t = 0
+    for e in beside([3, 4]).0:
+        t = t + e
+    for e in beside([7, 4]).0:
+        t = t + e
+        break
+    return t

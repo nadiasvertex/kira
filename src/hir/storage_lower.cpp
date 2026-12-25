@@ -132,9 +132,6 @@ struct body_shape {
   bool releases_environment = false;
   /// The module's statics, which this function builds in their own storage.
   const std::vector<hir_static_global> *statics = nullptr;
-  /// The first parameter is `self: &T`, but the function owns the `T`
-  /// (`hir_function::owns_receiver`): it is a `T` passed by address.
-  bool owns_receiver = false;
 };
 
 /// The closure bodies and drop glue that lowering one function produced.
@@ -155,8 +152,7 @@ struct closure_sink {
                     .return_type = function.return_type,
                     .body = function.body.get(),
                     .span = function.span,
-                    .coroutine = function.is_coroutine(),
-                    .owns_receiver = function.owns_receiver};
+                    .coroutine = function.is_coroutine()};
 }
 
 class function_lowerer {
@@ -181,13 +177,6 @@ public:
     for (const auto &param : *fn_.params) {
       param_types.push_back(param.type);
     }
-    if (fn_.owns_receiver && !param_types.empty()) {
-      const auto owned = env_.pointee(param_types.front());
-      if (!owned.has_value()) {
-        return refuse(fn_.span, "a receiver it owns that is not a reference");
-      }
-      param_types.front() = *owned;
-    }
     auto signature =
         classify_signature(env_.layouts, param_types, fn_.return_type);
     if (!signature.has_value()) {
@@ -204,10 +193,6 @@ public:
       const auto id = new_slot(storage_class::parameter, param_types[i],
                                param.name, param.symbol, fn_.span, true);
       out_.param_slots.push_back(id);
-      if (i == 0 && fn_.owns_receiver) {
-        owned_receiver_ = receiver{.symbol = param.symbol, .slot = id};
-        continue;
-      }
       locals_[param.symbol] = id;
     }
     if (fn_.environment != nullptr) {
@@ -719,9 +704,6 @@ private:
           return inner;
         }
       }
-      if (const auto owned = owned_receiver_slot(*unary.operand)) {
-        return std::optional<place>{whole(*owned)};
-      }
       auto base = lower_place(*unary.operand);
       if (!base.has_value()) {
         return std::unexpected(base.error());
@@ -1202,11 +1184,6 @@ private:
   [[nodiscard]] auto lower_operand(const hir_expr &expr, bool later_effects,
                                    bool borrowed = false)
       -> std::expected<operand, storage_lower_error> {
-    if (const auto owned = owned_receiver_slot(expr)) {
-      return operand{.kind = operand_kind::address_of,
-                     .where = whole(*owned),
-                     .type = expr.type};
-    }
     const auto cls = class_of(expr.type, expr.span);
     if (!cls.has_value()) {
       return std::unexpected(cls.error());
@@ -1294,9 +1271,6 @@ private:
     case hir_node_kind::hir_literal:
       return lower_literal(as<hir_literal>(expr), dest);
     case hir_node_kind::hir_local_ref:
-      if (owned_receiver_slot(expr).has_value()) {
-        return lower_receiver_address(expr, dest);
-      }
       return transfer_from_place(expr, dest);
     case hir_node_kind::hir_global_ref:
     case hir_node_kind::hir_field:
@@ -1567,34 +1541,6 @@ private:
   /// an array, which is that of its first element. An empty container's
   /// data word is returned as it is, without a bounds check; an empty
   /// array's address is its zero-sized slot's.
-  /// The parameter slot of the receiver this function owns, when `expr` names
-  /// it (`self`, typed `&T` in the HIR, is a `T` here).
-  [[nodiscard]] auto owned_receiver_slot(const hir_expr &expr) const
-      -> std::optional<storage_id> {
-    if (!owned_receiver_.has_value() ||
-        expr.kind != hir_node_kind::hir_local_ref ||
-        as<hir_local_ref>(expr).symbol != owned_receiver_->symbol) {
-      return std::nullopt;
-    }
-    return owned_receiver_->slot;
-  }
-
-  /// `self` as a value, in a function that owns its receiver: the address of
-  /// the parameter.
-  [[nodiscard]] auto lower_receiver_address(const hir_expr &expr,
-                                            const place &dest) -> result {
-    auto value = lower_operand(expr, false);
-    if (!value.has_value()) {
-      return std::unexpected(value.error());
-    }
-    auto op = storage_op{.kind = op_kind::compute};
-    op.dest = dest;
-    op.computation = compute_kind::copy;
-    op.operands.push_back(std::move(*value));
-    emit(std::move(op), expr.span);
-    return {};
-  }
-
   [[nodiscard]] auto lower_container_data(const hir_container_data &node,
                                           const place &dest) -> result {
     auto object = container_place(*node.object);
@@ -2963,41 +2909,9 @@ private:
             dest);
       }
     }
-    // A callee that owns its receiver takes the value `&v` names, moved in.
-    const hir_expr *owned_receiver = nullptr;
-    if (call.receiver_by_value && !call.args.empty()) {
-      const auto &first = *call.args.front();
-      // `&v`, or a block that binds a temporary and ends in `&tmp`, whose
-      // statements run first.
-      const auto *address = &first;
-      if (first.kind == hir_node_kind::hir_block) {
-        const auto &block = as<hir_block>(first);
-        const auto *tail =
-            block.stmts.empty() ||
-                    block.stmts.back()->kind != hir_node_kind::hir_expr_stmt
-                ? nullptr
-                : as<hir_expr_stmt>(*block.stmts.back()).expr.get();
-        if (tail != nullptr) {
-          for (size_t i = 0; i + 1 < block.stmts.size(); ++i) {
-            if (auto ok = lower_stmt(*block.stmts[i]); !ok.has_value()) {
-              return ok;
-            }
-          }
-          address = tail;
-        }
-      }
-      if (address->kind != hir_node_kind::hir_unary ||
-          (as<hir_unary>(*address).op != ast::unary_op::addr_of &&
-           as<hir_unary>(*address).op != ast::unary_op::addr_of_mut)) {
-        return refuse(call.span, "a consumed receiver that is not a place");
-      }
-      owned_receiver = as<hir_unary>(*address).operand.get();
-    }
     auto params = std::vector<type_id>{};
     for (size_t i = 0; i < call.args.size(); ++i) {
-      params.push_back(
-          i == 0 && owned_receiver != nullptr ? owned_receiver->type
-                                              : call.args[i]->type);
+      params.push_back(call.args[i]->type);
     }
     auto signature = classify_signature(env_.layouts, params, call.type);
     if (!signature.has_value()) {
@@ -3041,8 +2955,7 @@ private:
     // ones the callee has not taken yet.
     const auto mark = partials_.size();
     for (size_t i = 0; i < call.args.size(); ++i) {
-      const auto &arg =
-          i == 0 && owned_receiver != nullptr ? *owned_receiver : *call.args[i];
+      const auto &arg = *call.args[i];
       const auto &param = signature->params[i];
       auto lowered = call_argument{.source_index = i, .cls = param.cls};
       if (is_indirect(param.cls) && !env_.is_copy(arg.type) &&
@@ -4966,13 +4879,6 @@ private:
   size_t state_align_ = 1;
   storage_function out_;
   std::unordered_map<symbol_id, storage_id> locals_;
-  /// The `self` this function owns (`body_shape::owns_receiver`): its symbol,
-  /// which is not in `locals_`, and its parameter slot, which holds the `T`.
-  struct receiver {
-    symbol_id symbol = k_invalid_symbol_id;
-    storage_id slot = 0;
-  };
-  std::optional<receiver> owned_receiver_;
   /// A pattern subject that is a part of a value: the place it names.
   std::unordered_map<symbol_id, place> subjects_;
   /// The pattern subjects reached through a reference (`match &s.hook`,

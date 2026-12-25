@@ -88,9 +88,6 @@ auto core_lowerer::function(const core::function &source)
   hoist_ = nullptr;
   compile_time_ = source.compile_time;
   function_name_ = source.declared_name;
-  // HIR passes a consumed receiver by reference to a callee that owns it
-  // (`hir_function::owns_receiver`); the core's `self` is the value.
-  const auto consuming = source.receiver == core::receiver_mode::consuming;
   // The drop schedule is keyed by AST node, and computed from the
   // function's ownership graphs.
   drops_.start(compute_drop_schedule(core::ownership_graphs(source, facts_),
@@ -103,28 +100,8 @@ auto core_lowerer::function(const core::function &source)
   for (std::size_t i = 0; i < source.params.size(); ++i) {
     const auto &param = source.params[i];
     const auto symbol = declare(param.symbol, param.name);
-    auto type = hir_type(param.type);
-    // A consumed `self` is the value in the core and its reference in HIR.
-    if (consuming && i == 0) {
-      if (source.receiver_type == k_unknown_type) {
-        pop_scope();
-        return refuse("consuming receiver with no checked type", source.span);
-      }
-      type = source.receiver_type;
-      // Each use of the value reads through the reference HIR passes.
-      if (type != hir_type(param.type) &&
-          facts_.types().entry(type).kind == semantic::type_kind::ref_kind) {
-        aliases_.insert_or_assign(
-            param.symbol, [symbol, type, value = hir_type(param.type),
-                           name = param.name, span = source.span] {
-              return ptr<hir_expr>(hir::make<hir_unary>(
-                  span, value, ast::unary_op::deref,
-                  hir::make<hir_local_ref>(span, type, symbol, name)));
-            });
-      }
-    }
     params.push_back(
-        hir_param{.symbol = symbol, .name = param.name, .type = type});
+        hir_param{.symbol = symbol, .name = param.name, .type = hir_type(param.type)});
     own(param.key, symbol);
     drops_.declare_flags(param.key, param.span, prelude);
   }
@@ -229,9 +206,6 @@ auto core_lowerer::function(const core::function &source)
       : is_generator ? coroutine_kind::generator
                      : coroutine_kind::none,
       item_type);
-  made->owns_receiver =
-      !made->params.empty() &&
-      source.receiver == core::receiver_mode::consuming;
   if (auto finished = explicit_references(*made); !finished) {
     return std::unexpected(finished.error());
   }

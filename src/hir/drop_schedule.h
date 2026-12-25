@@ -91,8 +91,6 @@ struct drop_schedule {
   /// `function_cfg::leftover_drops` and `unmatched_drops`.
   std::unordered_set<node_key> leftover_drops;
   std::unordered_set<node_key> unmatched_drops;
-  /// `function_cfg::consuming_calls`.
-  std::unordered_set<node_key> consuming_calls;
   /// `function_cfg::temporary_ends`.
   std::unordered_map<node_key, node_key> temporary_ends;
   /// `function_cfg::owned_captures`: what each lambda's drop glue drops.

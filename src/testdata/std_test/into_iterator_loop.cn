@@ -31,7 +31,7 @@ impl[T: copy] iterator[T] for trio_iter[T]:
 
 impl[T: copy] into_iterator[T] for trio[T]:
     type iter = trio_iter[T]
-    def into_iter(self) -> trio_iter[T]:
+    def into_iter(self: self) -> trio_iter[T]:
         return trio_iter[T] { a: self.a, b: self.b, c: self.c, i: 0 }
 
 def main() -> unit:

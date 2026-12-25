@@ -179,7 +179,6 @@ struct emit_source {
       &instance_templates;
   const std::unordered_map<const ast::func_decl *, std::vector<type_id>>
       &instance_generic_args;
-  const std::unordered_set<const ast::func_decl *> &consuming_receivers;
   const semantic::type_classes &classes;
   /// The builtin types a category bound limits each type parameter to
   /// (`checker::declared_domains_`), keyed by the parameter.

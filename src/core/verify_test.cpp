@@ -2223,7 +2223,7 @@ auto test_c9_trait_method_callee() -> void {
       .owner_module = "m",
       .generic_params = {self, Ti},
       .signature = t.fn_of({mut_self}, t.builtin_generic("option", {Ti})),
-      .receiver = sem::trait_receiver::exclusive};
+      .receiver = sem::receiver_mode::exclusive};
 
   const auto I = t.type_param("I");
   const auto T = w.typ_t;
@@ -2334,7 +2334,7 @@ auto test_c9_trait_method_callee() -> void {
                                   .owner_module = "m",
                                   .generic_params = {self, n},
                                   .signature = t.fn_of({}, array_of_poly(w.usize, n_plus_1)),
-                                  .receiver = sem::trait_receiver::none};
+                                  .receiver = sem::receiver_mode::none};
   const auto S_ = t.type_param("S");
   const auto m = t.type_param("m");
   const auto m_var = sem::poly_variable(sem::poly_param_var("m", m));
@@ -2384,7 +2384,7 @@ auto test_c9_trait_method_callee() -> void {
                                   .owner_module = "m",
                                   .generic_params = {self, F},
                                   .signature = t.fn_of({}, t.param_app(F, {w.i32})),
-                                  .receiver = sem::trait_receiver::none};
+                                  .receiver = sem::receiver_mode::none};
   const auto G = t.type_param("G", 1);
   const auto H = t.type_param("H", 1);
   const auto lift_callee = [&](tid trait_arg, tid signature) {
@@ -3897,7 +3897,7 @@ auto test_b_bounds() -> void {
                                   .owner_module = "m",
                                   .generic_params = {self},
                                   .signature = t.fn_of({t.ref_to(self, false)}, w.str),
-                                  .receiver = sem::trait_receiver::shared};
+                                  .receiver = sem::receiver_mode::shared};
   const auto call_text = [&](tid self_type, std::vector<tid> params, std::vector<bound> bounds) {
     auto c = callee{};
     c.kind = callee::form::trait_method;

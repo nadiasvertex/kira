@@ -1,0 +1,65 @@
+module codegen_stress.self_by_value
+
+# expect: 1477
+# max-live-blocks: 0
+
+# `self: t` takes ownership of the receiver (chapter 14). The method may move
+# it whole, or a field of it, on some paths only, change it in place, and drop
+# the rest. `into_iter` is an ordinary method of this kind, so it may move a
+# field of `self` too. Todo 83, 94 and 219.
+
+type bag = { xs: list[int32], ys: list[int32], n: int32 }
+
+extend bag:
+    def first(self) -> int32: self.xs[0]
+    def whole(self: bag) -> bag: self
+    def part(self: bag) -> list[int32]: self.xs
+    def sometimes(self: self) -> list[int32]:
+        if self.n > 1:
+            return self.ys
+        return self.xs
+    def changed(self: self) -> bag:
+        self.xs = [self.n]
+        self.n = 0
+        return self
+
+type bag_iter = { item: option[list[int32]] }
+
+impl iterator[list[int32]] for bag_iter:
+    def next(mut self) -> option[list[int32]]:
+        return replace(&mut self.item, @none)
+
+impl into_iterator[list[int32]] for bag:
+    type iter = bag_iter
+    def into_iter(self: self) -> bag_iter:
+        return bag_iter { item: @some(self.xs) }
+
+trait closer:
+    def close(self: self) -> int32
+    def close_twice(self: self, other: self) -> int32: self.close() + other.close()
+
+impl closer for bag:
+    def close(self: bag) -> int32: self.n
+
+impl[T] closer for list[T]:
+    def close(self: list[T]) -> int32: self.len() as int32
+
+def shut[C: closer](a: C, b: C) -> int32: a.close_twice(b)
+
+def make(n: int32) -> bag: bag { xs: [n, 1], ys: [n * 2], n: n }
+
+def main() -> int32:
+    var t = 0
+    t = t + make(1).whole().first()                      # 1
+    t = t + make(2).part()[0]                            # 2
+    t = t + make(1).sometimes()[0] + make(5).sometimes()[0]  # 1 + 10
+    let c = make(7).changed()
+    t = t + c.first() + c.n                              # 7 + 0
+    for xs in make(3):
+        t = t + xs[0]                                    # 3
+    let held = (make(1000), make(4))
+    t = t + held.0.close()                               # 1000
+    t = t + held.1.first()                               # 4
+    t = t + shut(make(200), make(245))                   # 445
+    t = t + shut([1, 2], [3, 4])                         # 4
+    return t

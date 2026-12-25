@@ -349,19 +349,7 @@ auto checker::build_method_table() -> void {
 auto checker::register_impl_methods(
     const module_members &members, const impl_ref &impl,
     std::vector<deferred_trait_default> &deferred_defaults) -> void {
-  // `into_iterator`'s `into_iter` takes `self` by value: the same rule as the
-  // ownership checker's `receiver_mode`. Recorded with the method rather
-  // than when the impl's bodies are checked, since compile-time code can
-  // call it (through a `for` loop) before then.
   const auto *trait_decl = trait_of_impl(impl);
-  if (trait_decl != nullptr && trait_decl == standard_trait("into_iterator")) {
-    for (const auto &item : impl.decl->items) {
-      if (item != nullptr && item->kind == ast::node_kind::func_decl &&
-          ast::cast<const ast::func_decl>(*item).name == "into_iter") {
-        consuming_receivers_.insert(&ast::cast<const ast::func_decl>(*item));
-      }
-    }
-  }
   const auto target = strip_refs(resolve_impl_target(impl));
   const auto &target_entry = session_.types_.entry(target);
   // An impl of a higher-kinded trait for a *prelude* constructor
@@ -2071,21 +2059,17 @@ auto checker::report_write_through_deref(source_span span, type_id handle,
 
 /// Whether `method`, found on the `deref` target of a receiver of type
 /// `handle`, may be called through the shared reference `deref()` lends.
-/// A `mut self` method would write through it, and `into_iter` would
-/// move out of it; both are reported here.
+/// A `mut self` method would write through it, and one that takes
+/// `self` by value would move `target` out of it; both are reported here.
 auto checker::method_callable_through_deref(const ast::call_expr &call,
                                             const ast::field_expr &field,
                                             const method_entry &method,
+                                            type_id target,
                                             type_id handle) -> bool {
-  if (method.decl->params.empty() ||
-      param_name_of(method.decl->params.front()) != "self") {
-    return true;
-  }
-  const auto *binding = ast::as<const ast::binding_pattern>(
-      method.decl->params.front().pattern.get());
-  const auto mutates = binding != nullptr && binding->is_mut;
-  const auto consumes = method.trait_decl != nullptr &&
-                        method.trait_decl == standard_trait("into_iterator");
+  const auto mode = declared_receiver(*method.decl);
+  const auto mutates = mode == receiver_mode::exclusive;
+  const auto consumes =
+      mode == receiver_mode::consuming && !value_is_copy(target);
   if (!mutates && !consumes) {
     return true;
   }
@@ -2116,8 +2100,9 @@ auto checker::method_callable_through_deref(const ast::call_expr &call,
                     "read-only through any of them. To change a shared value, "
                     "share a `mutex[T]` and change it while holding the lock.")
               : std::string("A value reached through `deref` is only "
-                            "borrowed, so it cannot be moved out. Iterate a "
-                            "borrow of it instead."));
+                            "borrowed, so it cannot be moved out. Call a "
+                            "method that borrows its receiver, or loop over "
+                            "a borrow of the value."));
   emit_diag(diag);
   mark_error();
   return false;

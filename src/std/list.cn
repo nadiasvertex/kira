@@ -248,7 +248,7 @@ impl[T] index_set[usize] for list[T]:
 #: duplicated here at a weaker (value-copy-only) level.
 impl[T] into_iterator[T] for list[T]:
     type iter = list_into_iter[T]
-    def into_iter(self) -> list_into_iter[T]:
+    def into_iter(self: self) -> list_into_iter[T]:
         let n = self.len
         return list_into_iter[T] { src: self, at: 0, end: n }
 

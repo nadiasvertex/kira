@@ -94,15 +94,13 @@ struct bound_table {
   const ast::trait_decl *send = nullptr;
   const ast::trait_decl *share = nullptr;
   /// The standard traits whose calls the ownership check reads: the ones
-  /// `xs[i]` and a handle's field access call, and the one a `for` loop
-  /// consumes its collection with.
+  /// `xs[i]` and a handle's field access call.
   /// Null like `send`; a module's own trait of the same name is none of them.
   const ast::trait_decl *index = nullptr;
   const ast::trait_decl *index_ref = nullptr;
   const ast::trait_decl *index_set = nullptr;
   const ast::trait_decl *deref = nullptr;
   const ast::trait_decl *deref_mut = nullptr;
-  const ast::trait_decl *into_iterator = nullptr;
 };
 
 } // namespace cinder::core

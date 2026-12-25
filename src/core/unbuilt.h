@@ -35,7 +35,6 @@ enum class unbuilt : std::uint8_t {
   pipe,
   range_value_index,
   range_value_loop,
-  self_by_value,
   static_expression,
   static_function_value,
   static_if_declaration,

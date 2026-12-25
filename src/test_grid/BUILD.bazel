@@ -11,6 +11,7 @@ cc_library(
         "names.cpp",
         "patterns.cpp",
         "projections.cpp",
+        "receivers.cpp",
         "states.cpp",
         "temporaries.cpp",
     ],
@@ -52,6 +53,7 @@ cc_library(
         "names",
         "patterns",
         "projections",
+        "receivers",
         "temporaries",
     ]
 ]

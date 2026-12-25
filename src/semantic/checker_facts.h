@@ -10,6 +10,7 @@
 
 #include "src/parser/ast.h"
 #include "src/semantic/ids.h"
+#include "src/semantic/receiver.h"
 #include "src/semantic/type_table.h"
 
 /// The checker's results that the stages after it read about the whole
@@ -18,14 +19,6 @@
 /// classes. The rest of what the checker records is in `checker_results.h`,
 /// which only the checker and the emitter read.
 namespace cinder::semantic {
-
-/// How a trait method takes its receiver, as the trait declares it.
-enum class trait_receiver : std::uint8_t {
-  none,      ///< A static: no `self`.
-  shared,    ///< `self`, lent as `&self`.
-  exclusive, ///< `mut self`, lent as `&mut self`.
-  consuming, ///< A `self` the method consumes (`into_iterator::into_iter`).
-};
 
 /// A trait method's signature as its trait declares it, in the trait's own
 /// terms. A call through a bound is this signature with `generic_params`
@@ -41,7 +34,8 @@ struct trait_method_signature {
   /// The `fn` type, receiver first: `&self` for `self`, `&mut self` for
   /// `mut self`, `self` for a consuming receiver.
   type_id signature = k_unknown_type;
-  trait_receiver receiver = trait_receiver::none;
+  /// The mode the trait declares; never `by_value`.
+  receiver_mode receiver = receiver_mode::none;
 };
 
 /// The declaration a module-qualified free-function call (`std.io.open(...)`),

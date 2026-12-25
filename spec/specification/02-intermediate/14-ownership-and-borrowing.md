@@ -64,7 +64,7 @@ A place is a local, or a field, element, or dereference reached from one: `p`, `
 - **Fields of a local.** Moving out of a field of a local the function owns is a partial move. The moved field cannot be used again, and neither can the whole local, until the field is assigned a new value. The other fields stay usable. When the local goes out of scope, only the fields it still owns are dropped.
 - **A type with its own `drop`.** A field of a value whose type implements `drop` cannot be moved out, because that type's `drop` needs the whole value.
 - **Matching.** `match`, `if let`, `while let`, and a destructuring `let` on a field, element, or dereference move out of it only when a pattern binds a non-`copy` part by value. A pattern that binds only `copy` parts, or nothing, leaves the place as it was. To bind parts of a place that cannot be moved out of, match on a borrow of it (`match &self.head`). A name for a non-`copy` part of a place behind a reference is a borrow of that place (see [Parts behind a reference](../01-core/09-pattern-matching.md#parts-behind-a-reference)).
-- **Elements and dereferences.** Moving out of `xs[i]`, `*r`, or a field reached through a reference or through `self` is an error. The owner of that storage would still drop the value later, so the move would give it two owners. Borrow the place instead, or exchange it with `swap`, `replace`, or a collection method that removes the element, such as `pop`.
+- **Elements and dereferences.** Moving out of `xs[i]`, `*r`, or a field reached through a reference or through a lent `self` is an error. The owner of that storage would still drop the value later, so the move would give it two owners. Borrow the place instead, or exchange it with `swap`, `replace`, or a collection method that removes the element, such as `pop`.
 
 ```cinder
 type job = { name: str, input: list[int32], output: list[int32] }
@@ -84,7 +84,7 @@ Assigning to a place that still holds a value drops the old value, after the new
 
 A borrow lends a value without giving up ownership: the owner keeps it, and whoever holds the borrow may use the value but not move it. Most borrows are made for a single call, but a borrow is also a value in its own right — it may be bound to a name, stored in a struct field or collection, and returned, as long as it never outlives the value it borrows. There are no lifetime annotations: the compiler tracks how long each borrow is held by following the values that carry it.
 
-Syntax: `&` marks an immutable-borrow parameter type and, at the call site, lends the value; `&mut` does the same for a mutable borrow. Writing `&mut` at the call site is the idiomatic form and keeps mutation-through-a-call visible where it happens. Two borrows are also created implicitly: a bare argument passed to a `&`/`&mut` parameter is borrowed rather than moved (implicit autoref), and a method receiver `x` in `x.m(...)` is borrowed for the call. These implicit borrows obey exactly the same rules below as an explicit `&`/`&mut`.
+Syntax: `&` marks an immutable-borrow parameter type and, at the call site, lends the value; `&mut` does the same for a mutable borrow. Writing `&mut` at the call site is the idiomatic form and keeps mutation-through-a-call visible where it happens. Two borrows are also created implicitly: a bare argument passed to a `&`/`&mut` parameter is borrowed rather than moved (implicit autoref), and a method receiver `x` in `x.m(...)` is borrowed for the call, unless the method takes `self` by value (see [Receivers](#receivers)). These implicit borrows obey exactly the same rules below as an explicit `&`/`&mut`.
 
 ```cinder
 def sum(data: &list[int32]) -> int32:
@@ -125,6 +125,40 @@ def dangle() -> &int32:
 
 When a function returns a borrow, the compiler does not know which argument it came from, so the caller keeps *every* value it lent that call borrowed while the result is in use. A view (see [Views](15-views.md)) is the same kind of tracked borrow, of a range or element of a collection.
 
+## Receivers
+
+How a method takes its receiver is stated by how it writes `self`, and by nothing else. There are three ways:
+
+| Written | Also written | The method |
+|---|---|---|
+| `self` | `self: &t` | borrows the receiver with `&`, and only reads it |
+| `mut self` | `self: &mut t` | borrows the receiver with `&mut`, and may change it |
+| `self: t` | `self: self` | takes ownership of the receiver |
+
+`t` is the type the method is on. Any other type is an error. A name for a reference type is an error too, so that the method's first line shows whether it takes ownership.
+
+A `self` taken by value is an ordinary parameter. The method owns it: it may move it, or a field of it, to somewhere else, change it in place, or let it drop when the method returns. The caller gives the value up, so using the receiver after the call is an error unless its type is `copy`:
+
+```cinder
+type builder = { parts: list[string] }
+
+extend builder:
+    def count(self) -> usize: self.parts.len()
+    def finish(self: builder) -> list[string]: self.parts
+
+let b = builder { parts: ["a".to_string()] }
+let n = b.count()        # borrows b
+let parts = b.finish()   # moves b
+b.count()                # error: `b` used after being moved
+```
+
+- Such a call needs a receiver that can be moved out of: a value the caller owns, or a new one. Calling it through a reference, on an element, on a captured value, or on a value reached through `deref` is an error unless the type is `copy`.
+- A borrow of a part of a `self` taken by value cannot be returned, since `self` is dropped when the method returns.
+- A trait's method states the receiver for every impl. An impl that takes it another way is an error, because code that knows only the trait passes the receiver as the trait says.
+- `into_iterator`'s `into_iter(self: self)` is an ordinary method of this kind. It is why `for x in xs` consumes `xs`.
+
+A scalar receiver written `self` or `mut self` is passed as a copy, which reads the same. A borrow of that copy cannot be returned. A method that returns a borrow of its scalar receiver writes `self: &int32`.
+
 ## Implementation status
 
 - All of this chapter's rules — ownership transfer, the four borrow rules, and the view and closure borrows of the next two chapters — are enforced by one pass, `check_ownership` (`src/semantic/ownership_check.cpp`), run on the typed core after type checking (`src/driver/driver.cpp`). It checks every function the core holds: the user's code, the standard library, generic bodies, and impls made by a `deriving` clause or an item splice. A diagnostic in a derived impl is placed at the `deriving` clause. A file with an ownership error never reaches lowering.
@@ -133,13 +167,14 @@ When a function returns a borrow, the compiler does not know which argument it c
 - **Loans.** A *loan* is one borrow of a local: an explicit `&`/`&mut`, an implicit autoref of an argument or method receiver, a `slice`/`cell` view made by indexing, or a closure's `&`/`&mut` capture. A loan is live exactly as long as some value carrying it is live: the call whose arguments are being evaluated, a view binding, a struct that stores a view, a closure, a `for` loop's source, or the returned value. Liveness is computed backward over the graph (last use, not lexical scope), so a view that is overwritten before it is read again is dead in between.
 - **Exclusivity.** Every access is checked against the live loans of the local it touches, with one table: a read conflicts with a live `&mut`; a `&` borrow conflicts with a live `&mut`; a `&mut` borrow, a write, a move, or the end of the local's scope conflicts with any live loan. A method receiver's mutable autoref is two-phase (as in Rust): a shared reservation while the call's arguments are evaluated, activated as `&mut` when the call runs — so `xs.set(i, xs.get(j))` is accepted and `xs.set(i, take(&mut xs))` is not.
 - **Names of patterns.** A name for a part that is neither copied nor moved is a loan of the matched place, live while the name is used. A guard holds a loan of the whole matched place while it runs. Two names from one pattern stand for separate parts, so they do not conflict. Tests: `borrows_test` in `src/test_grid/`, `reject_write_under_pattern_name.cn` and `reject_change_in_guard.cn`.
-- **Dangling borrows.** A loan still carried by a live value when the local it borrows goes out of scope is rejected: a view outliving the block of its source, or a returned view or closure that borrows one of the function's own locals. Views of borrowed parameters and of `self` may be returned; the caller then keeps that data borrowed.
+- **Dangling borrows.** A loan still carried by a live value when the local it borrows goes out of scope is rejected: a view outliving the block of its source, or a returned view or closure that borrows one of the function's own locals. Views of borrowed parameters and of a lent `self` may be returned; the caller then keeps that data borrowed.
 - **Stored and returned borrows.** A `&`/`&mut` is a value like a view: bound, stored in an aggregate, or returned, it is a loan carried by whatever holds it, with the same exclusivity and dangling checks. A `&mut T` is move-only, so it cannot be copied into a second live alias. A reference returned by a call reads the original storage on both backends (checked for a scalar local and a struct field).
 - **Function summaries.** The language has no lifetime annotations, so the compiler infers from each function's body which arguments its result may borrow, which borrows it may store where a `&mut` argument points, and which a task it spawns outside a `crew` may borrow. The summaries are inferred over the whole program, recursion included, and recorded in each module's metadata. A call applies its callee's summary, so `pick(&a, &b)` whose body returns a borrow of `a` keeps only `a` borrowed. A call without a body to infer from (through a trait bound, a function value, an intrinsic) uses what its signature allows: a result or `&mut` argument whose type can carry a borrow may receive the borrows of an argument it can hold, and a borrow of an argument's place only when that type can point at it. A type parameter counts as able to carry a borrow, except one bounded by a category (`T: numeric`, `T: integer`), which is always a builtin scalar. Through a function value, a `T` holds only what arrived as a `T`. Through a trait bound, the impl may make a `T` from anything an argument holds, but not from a borrow of an argument itself: an impl method must stay within what its trait method's signature allows, because generic code calls it knowing only that signature. A closure keeps nothing its caller gives it, so a closure body may not store a borrow from its parameter in a captured value.
 - **Stores through parameters.** A borrow stored where a parameter points (`*out = v`, `out.push(&n)`, through a local alias, a by-value argument that holds a `&mut`, or a closure's capture) must outlive what the caller can see: a borrow of the callee's own local is rejected (`cannot store a borrow of the local `n` through parameter `out``), and the caller's argument carries every borrow the callee may store in it. Tests: `reject_callee_stores_local_borrow.cn`, `reject_caller_mutates_after_callee_store.cn` and the other `reject_*store*` fixtures in `src/testdata/semantic_ownership_check_test/`.
-- **References are addresses.** A `&x`/`&mut x` is the address of the place `x`, for every type, on both backends; a `*r` loads from it. `self` in a method on a heap-represented type is a `&T` (`mut self`: `&mut T`); a scalar `self` is passed by value. The checker still lets a `&T` stand where a `T` is expected for heap-represented types; lowering spells every such borrow and deref out (`hir::make_references_explicit`, `src/hir/reference_check.cpp`), and the driver rejects any it missed (`find_implicit_references`) rather than run it.
+- **References are addresses.** A `&x`/`&mut x` is the address of the place `x`, for every type, on both backends; a `*r` loads from it. A lent `self` in a method on a heap-represented type is a `&T` (`mut self`: `&mut T`); a lent scalar `self` is passed by value. The checker still lets a `&T` stand where a `T` is expected for heap-represented types; lowering spells every such borrow and deref out (`hir::make_references_explicit`, `src/hir/reference_check.cpp`), and the driver rejects any it missed (`find_implicit_references`) rather than run it.
 - Borrows are compared by field path: a loan is rooted at the deepest field of the place it borrows, stopping at a dereference, an element or a variant payload, so `&mut p.a` and `&mut p.b` do not conflict. An element borrow covers the whole collection.
-- **`self` is a reference** in every method. Moving a non-`copy` part out of it, or out of anything reached through a reference, is rejected, in a generic body too, where a type parameter counts as non-`copy` unless a bound says otherwise. Tests: `reject_method_moves_out_of_self.cn`, `reject_generic_method_moves_out_of_self.cn`.
+- **Receivers** are implemented. `declared_receiver` (`src/semantic/receiver.h`) reads the mode from the declaration, and every stage uses it: the checker for the type of `self`, for comparing an impl with its trait and for `deref`, the emitter for the core's `receiver_mode`, and the ownership check from there. After the checker a `self` taken by value is a parameter like any other. Tests: `receivers_test` in `src/test_grid/`, corpus `407_self_by_value.cn`, `src/testdata/std_test/self_by_value_drops.cn`.
+- **A lent `self` is a reference.** Moving a non-`copy` part out of it, or out of anything reached through a reference, is rejected, in a generic body too, where a type parameter counts as non-`copy` unless a bound says otherwise. Tests: `reject_method_moves_out_of_self.cn`, `reject_generic_method_moves_out_of_self.cn`.
 - **`string` and `str`.** The checker accepts a `string` where a `str` is expected, and the emitter makes the lending a call of `string.as_str` on the string's place. The ownership graph treats `str` as a view whose pointee is `byte`, so a lent `str` is a loan of its `string`. Returning a lent `str` or keeping one past its statement is rejected (`src/semantic/ownership_check_test.cpp`). A `string` is dropped by the same rule as any owner: a local, field, closure, task, generator, moved argument or temporary.
 - The source material's `E0013` example is illustrative only — this compiler attaches no numeric error codes to diagnostics.
 - **Copy and move** is implemented. `type_table::is_copy` (`src/semantic/types.cpp`) classifies the built-in `copy` types, and `type_classes::copy_sum_types` the sums whose payloads copy (`checker::value_is_copy`); the checker answers the `copy` concept (`src/std/traits.cn`) from it, and the ownership graph uses it to decide what moves. A type parameter moves unless a `copy` bound (inline or `where`) puts it in `type_classes::copy_type_params`. Tests: `accept_copy_values_reused.cn` and `reject_type_param_reused_after_move.cn` (`src/testdata/semantic_ownership_check_test/`), `report_copy_bound_unsatisfied.cn` (`src/testdata/semantic_check_test/`). A category bound (`T: integer`, `T: numeric`) implies `copy`.

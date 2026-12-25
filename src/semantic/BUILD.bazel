@@ -9,6 +9,7 @@ cc_library(
     srcs = [
         "conversion.cpp",
         "linear_poly.cpp",
+        "receiver.cpp",
         "type_table.cpp",
     ],
     hdrs = [
@@ -17,6 +18,7 @@ cc_library(
         "conversion.h",
         "ids.h",
         "linear_poly.h",
+        "receiver.h",
         "type_table.h",
     ],
     deps = [

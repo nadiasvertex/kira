@@ -694,7 +694,6 @@ auto checker::live_source(bool compile_time, const emit_tables &tables)
       .implicit_signatures = implicit_signatures_,
       .instance_templates = instance_templates_,
       .instance_generic_args = instance_generic_args_,
-      .consuming_receivers = consuming_receivers_,
       .classes = tables.classes,
       .type_domains = declared_domains_,
       .declared_bounds = declared_bounds_,

@@ -397,27 +397,11 @@ auto core_lowerer::let_into(const core::let &source, ptr_vec<hir_node> &out)
   if (source.value == nullptr) {
     return refuse("let with no value", source.span);
   }
-  if (source.name == "<for iterator>") {
-    for_adapter_ = source.value.get();
-  }
   auto value = expr(*source.value);
-  for_adapter_ = nullptr;
   if (!value.has_value()) {
     return std::unexpected(value.error());
   }
   const auto symbol = declare(source.symbol, source.name);
-  // A `for` loop's adapter (`into_iter`, `iter`) hands the collection to
-  // the iterator, which the old lowerer marks as consuming its receiver.
-  if (source.binding_key != node_key::none && source.name == "<for iterator>" &&
-      source.value->kind == core::node_kind::call &&
-      source.value->key == node_key::none &&
-      (*value)->kind == hir_node_kind::hir_call) {
-    auto &adapter = dynamic_cast<hir_call &>(**value);
-    const auto &target = static_cast<const core::call &>(*source.value).target;
-    adapter.consumes_receiver = true;
-    adapter.receiver_by_value =
-        target.receiver == core::receiver_mode::consuming;
-  }
   out.push_back(hir::make<hir_let>(source.span, symbol, source.name,
                               std::move(*value), source.is_mut));
   if (const auto key = binding_key(source); key != node_key::none) {

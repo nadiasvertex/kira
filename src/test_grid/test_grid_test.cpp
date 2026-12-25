@@ -86,8 +86,8 @@ struct outcome {
 };
 
 constexpr auto k_grids =
-    std::array{"borrows", "constructs", "copies",      "mistakes",
-               "names",   "patterns",   "projections", "temporaries"};
+    std::array{"borrows",  "constructs",  "copies",    "mistakes",   "names",
+               "patterns", "projections", "receivers", "temporaries"};
 
 auto cells_of(std::string_view name) -> std::vector<grid::cell> {
   if (name == "constructs") {
@@ -104,6 +104,9 @@ auto cells_of(std::string_view name) -> std::vector<grid::cell> {
   }
   if (name == "projections") {
     return grid::projection_cells();
+  }
+  if (name == "receivers") {
+    return grid::receiver_cells();
   }
   if (name == "names") {
     return grid::name_cells();

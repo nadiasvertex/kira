@@ -831,10 +831,10 @@ pub def answer() -> int32:
 type own = { n: int32 }
 impl into_iterator[int32] for own:
     type iter = list_into_iter[int32]
-    def into_iter(self) -> list_into_iter[int32]: [self.n].into_iter()
+    def into_iter(self: self) -> list_into_iter[int32]: [self.n].into_iter()
 impl into_iterator[str] for own:
     type iter = list_into_iter[str]
-    def into_iter(self) -> list_into_iter[str]: ["a"].into_iter()
+    def into_iter(self: self) -> list_into_iter[str]: ["a"].into_iter()
 pub def answer() -> int32:
     for x in own { n: 2 }: # mistake
         return 1

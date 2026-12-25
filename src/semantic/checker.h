@@ -1118,6 +1118,9 @@ private:
     std::vector<type_scope> type_params_{};
 
     type_id self_type_ = k_unknown_type;
+    /// Whether the body's `self` is taken by value, so it is the function's
+    /// own like any other parameter.
+    bool owns_self_ = false;
 
     /// Associated-type names in scope for `self.<name>` references, valid
     /// while checking a trait's or impl's own members (see `check_trait_decl`
@@ -1986,7 +1989,9 @@ private:
   auto concept_category(const ast::concept_decl &concept_decl)
       -> std::optional<type_domain>;
 
-  auto self_param_type(const ast::param &param) -> type_id;
+  auto lent_self_type(receiver_mode mode) -> type_id;
+
+  auto check_self_annotation(const ast::func_decl &decl, type_id type) -> bool;
 
   auto is_copy_concept(const ast::concept_decl &concept_decl) -> bool;
 
@@ -3738,9 +3743,6 @@ private:
   /// function's own).
   std::unordered_map<const ast::func_decl *, std::vector<type_id>>
       instance_generic_args_;
-  /// The methods that own the value their `self` refers to: each
-  /// `into_iterator` impl's `into_iter`.
-  std::unordered_set<const ast::func_decl *> consuming_receivers_;
   /// Each trait method whose declared signature settles in the trait's own
   /// terms; see `trait_method_signature`. Moved into `checker_output` by
   /// `finish`.
@@ -5073,8 +5075,8 @@ private:
 
   auto method_callable_through_deref(const ast::call_expr &call,
                                      const ast::field_expr &field,
-                                     const method_entry &method, type_id handle)
-      -> bool;
+                                     const method_entry &method, type_id target,
+                                     type_id handle) -> bool;
 
   auto field_info_type() -> type_id;
 

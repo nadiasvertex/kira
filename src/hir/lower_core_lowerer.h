@@ -509,9 +509,6 @@ private:
   /// The core locals that stand for a part of a match subject (a binding
   /// the elaboration made up): a place rooted at one reads the part.
   std::unordered_map<symbol_id, place_fn> aliases_;
-  /// The value of the `let` of a `for` loop's iterator being lowered: its
-  /// adapter call consumes its receiver with no ownership record.
-  const core::expr *for_adapter_ = nullptr;
   /// The function's body, whose tail `return` and trailing postcondition
   /// checks follow its scope's drops, as in the old lowerer.
   const core::block *function_body_ = nullptr;

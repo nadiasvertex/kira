@@ -470,15 +470,6 @@ auto core_lowerer::call(const core::call &source)
                                              std::move(args)));
   }
   }
-  // A consuming receiver is passed by value in the core and as its place in
-  // HIR, where the call is marked as consuming it.
-  const auto consumes = target.receiver == core::receiver_mode::consuming;
-  // A call the elaboration made (a `for` loop's adapter) has no record;
-  // the `let` holding it marks it.
-  if (consumes && (source.key != node_key::none || &source != for_adapter_) &&
-      !drops_.schedule().consuming_calls.contains(source.key)) {
-    return refuse("consuming receiver with no ownership record", source.span);
-  }
   auto args = ptr_vec<hir_expr>{};
   args.reserve(source.args.size());
   if (auto done = operands_into(source.args, args); !done) {
@@ -490,11 +481,6 @@ auto core_lowerer::call(const core::call &source)
   made->target = target.decl;
   made->target_signature = target.signature;
   made->self_receiver = target.receiver != core::receiver_mode::none;
-  if (consumes && source.key != node_key::none) {
-    // The callee owns its receiver, so the storage form moves it in.
-    made->consumes_receiver = true;
-    made->receiver_by_value = true;
-  }
   return ptr<hir_expr>(std::move(made));
 }
 
