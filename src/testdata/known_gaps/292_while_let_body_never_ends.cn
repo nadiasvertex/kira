@@ -1,0 +1,22 @@
+# todo: 292
+# tier: both
+# currently-error: is in a different state at the end of the loop body than at its start
+# want: the program runs, and main returns 1.
+module known_gaps.while_let_body_never_ends
+
+type counter = { id: int64 }
+
+impl drop for counter:
+    def drop(mut self):
+        self.id = 0
+
+def next(id: int64) -> option[counter]: @some(counter { id: id })
+
+def main() -> int64:
+    var i: int64 = 0
+    while let @some(v) = next(i):
+        i += 1
+        if i < 1:
+            continue
+        break
+    return i

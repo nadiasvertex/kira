@@ -1,0 +1,177 @@
+module semantic_ownership_check_test.reject_drop_reads_borrow
+
+# A value whose own `drop` may read what it borrows keeps the borrow until it
+# drops (ch. 17, Drops that read a borrow). Each function has one error.
+use std.shared.shared
+use std.sync.{mutex, mutex_guard, rwlock, read_guard}
+
+type counter = { id: int64 }
+
+impl drop for counter:
+    def drop(mut self):
+        self.id = 0
+
+type hold = { r: &counter }
+
+impl drop for hold:
+    def drop(mut self):
+        println("{self.r.id}")
+
+type pair = { a: option[hold], b: option[hold] }
+type maybe = @holds(hold) | @empty
+type at_end = { f: fn() -> int64 }
+
+impl drop for at_end:
+    def drop(mut self):
+        println("{self.f()}")
+
+type bag[T] = { items: list[T] }
+
+impl[T] drop for bag[T]:
+    def drop(mut self):
+        self.items.clear()
+
+def make(id: int64) -> counter: counter { id: id }
+def wrap(x: &counter) -> option[hold]: @some(hold { r: x })
+def put(into: &mut option[hold], x: &counter) -> unit:
+    *into = wrap(x)
+
+def declared_first() -> unit:
+    var first: option[hold] = @none
+    let t1 = make(1)
+    first = wrap(&t1)
+
+def inner_scope(c: bool) -> unit:
+    var second: option[hold] = @none
+    if c:
+        let t2 = make(1)
+        second = wrap(&t2)
+
+# The old value drops where the new one is assigned.
+def overwritten(c: bool) -> unit:
+    let a = make(2)
+    var third: option[hold] = @none
+    if c:
+        let t3 = make(1)
+        third = wrap(&t3)
+    third = wrap(&a)
+
+def pushed() -> unit:
+    var fourth: list[hold] = []
+    let t4 = make(1)
+    fourth.push(hold { r: &t4 })
+
+def in_a_field() -> unit:
+    var fifth = pair { a: @none, b: @none }
+    let t5 = make(1)
+    fifth.a = wrap(&t5)
+
+def in_a_sum() -> unit:
+    var sixth: maybe = @empty
+    let t6 = make(1)
+    sixth = @holds(hold { r: &t6 })
+
+def in_a_handle() -> unit:
+    var seventh: option[shared[hold]] = @none
+    let t7 = make(1)
+    seventh = @some(shared hold { r: &t7 })
+
+def by_a_callee() -> unit:
+    var eighth: option[hold] = @none
+    let t8 = make(1)
+    put(&mut eighth, &t8)
+
+def owned_by_a_closure() -> unit:
+    var ninth: fn() -> int64 = () => 0
+    let t9 = make(1)
+    let h = hold { r: &t9 }
+    ninth = move () => h.r.id
+
+def stored_by_a_closure() -> unit:
+    var tenth: option[hold] = @none
+    let t10 = make(1)
+    let f = () =>:
+        tenth = wrap(&t10)
+    f()
+
+def in_a_field_of_a_generic() -> unit:
+    var eleventh = bag[hold] { items: [] }
+    let t11 = make(1)
+    eleventh.items.push(hold { r: &t11 })
+
+def in_a_template[T](x: T) -> unit:
+    var twelfth: option[(T, hold)] = @none
+    let t12 = make(1)
+    twelfth = @some((x, hold { r: &t12 }))
+
+generator def numbers(c: &counter) -> some iterator[int64]:
+    let h = hold { r: c }
+    yield 1
+
+def in_a_generator() -> unit:
+    let a = make(2)
+    var thirteenth = numbers(&a)
+    let t13 = make(1)
+    thirteenth = numbers(&t13)
+
+def of_a_temporary() -> unit:
+    let fourteenth = hold { r: &make(1) }
+
+def temporary_kept_by_an_earlier_one() -> int64:
+    return keep(&mut [], hold { r: &make(1) })
+
+def keep(into: &mut list[hold], x: hold) -> int64:
+    into.push(x)
+    return 1
+
+def changed() -> unit:
+    var u1 = make(1)
+    let sixteenth = hold { r: &u1 }
+    u1.id = 3
+
+def moved() -> unit:
+    let u2 = make(1)
+    let seventeenth = hold { r: &u2 }
+    drop(u2)
+
+def moved_on_one_path(c: bool) -> unit:
+    var u3 = make(1)
+    let eighteenth = hold { r: &u3 }
+    if c:
+        drop(eighteenth)
+    u3.id = 3
+
+def other_part_moved() -> unit:
+    let u4 = make(1)
+    var u5 = make(1)
+    let nineteenth = pair { a: wrap(&u4), b: wrap(&u5) }
+    drop(nineteenth.a)
+    u5.id = 3
+
+def called_by_a_drop() -> unit:
+    var u6 = make(1)
+    let twentieth = at_end { f: [&u6] () => u6.id }
+    u6.id = 3
+
+def guard_of_a_mutex() -> unit:
+    var g1: option[mutex_guard[int64]] = @none
+    let m1 = mutex[int64].new(3)
+    g1 = @some(m1.lock())
+
+def guard_of_a_rwlock() -> unit:
+    var g2: option[read_guard[int64]] = @none
+    let m2 = rwlock[int64].new(3)
+    g2 = @some(m2.read())
+
+def mutex_moved_while_locked() -> unit:
+    let m3 = mutex[int64].new(3)
+    let g3 = m3.lock()
+    drop(m3)
+
+def only_on_an_early_return(c: bool) -> unit:
+    var last: option[hold] = @none
+    let t24 = make(1)
+    last = wrap(&t24)
+    if c:
+        return
+    last = @none

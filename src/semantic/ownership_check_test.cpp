@@ -91,6 +91,7 @@ auto prelude_fixtures() -> std::vector<source_fixture> {
                                "mem.cn",
                                "list.cn",
                                "shared.cn",
+                               "sync.cn",
                                "io.cn",
                                "console.cn",
                                "algo.cn",
@@ -1152,6 +1153,47 @@ auto test_outlived_temporaries_are_rejected() -> void {
              analyzed.diagnostics);
 }
 
+/// A value whose own `drop` may read what it borrows keeps the borrow until
+/// it drops, however it came to hold it.
+auto test_drops_that_read_a_borrow_are_rejected() -> void {
+  const auto analyzed = analyze_test_data_file("reject_drop_reads_borrow.cn");
+  for (const auto *needle :
+       {"`t1` is dropped before `first`", "`t2` is dropped before `second`",
+        "`t3` is dropped before `third`", "`t4` is dropped before `fourth`",
+        "`t5` is dropped before `fifth`", "`t6` is dropped before `sixth`",
+        "`t7` is dropped before `seventh`", "`t8` is dropped before `eighth`",
+        "`t9` is dropped before `ninth`", "`t10` is dropped before `tenth`",
+        "`t11` is dropped before `eleventh`",
+        "`t12` is dropped before `twelfth`",
+        "`t13` is dropped before `thirteenth`",
+        "a temporary value is dropped before `fourteenth`",
+        "a temporary value is dropped before a value that borrows it",
+        "cannot assign to `u1` before `sixteenth` is dropped",
+        "cannot move `u2` before `seventeenth` is dropped",
+        "cannot assign to `u3` before `eighteenth` is dropped",
+        "cannot assign to `u5` before `nineteenth` is dropped",
+        "cannot assign to `u6` before `twentieth` is dropped",
+        "`m1` is dropped before `g1`", "`m2` is dropped before `g2`",
+        "cannot move `m3` before `g3` is dropped",
+        "`t24` is dropped before `last`",
+        "help: declare `t1` before `first`, so that it drops after it"}) {
+    expect(analyzed.diagnostics.find(needle) != std::string::npos,
+           std::string("expected `") + needle + "`:\n" + analyzed.diagnostics);
+  }
+  expect(analyzed.error_count == 24,
+         std::string("expected exactly one error in each function:\n") +
+             analyzed.diagnostics);
+}
+
+auto test_drops_after_a_borrow_ends_are_accepted() -> void {
+  const auto analyzed =
+      analyze_test_data_file("accept_drop_after_borrow_ends.cn");
+  expect(analyzed.error_count == 0,
+         std::string("expected a value that is gone, or whose drop reads "
+                     "nothing, to keep no borrow:\n") +
+             analyzed.diagnostics);
+}
+
 auto test_lent_string_outliving_statement_is_rejected() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_lent_string_outlived.cn");
@@ -1940,6 +1982,8 @@ auto main() -> int {
     test_partial_moves_are_accepted();
     test_moves_out_of_places_are_rejected();
     test_outlived_temporaries_are_rejected();
+    test_drops_that_read_a_borrow_are_rejected();
+    test_drops_after_a_borrow_ends_are_accepted();
     test_lent_string_outliving_statement_is_rejected();
     test_static_def_lent_string_is_rejected();
     test_closure_returning_borrow_of_owned_capture_is_rejected();

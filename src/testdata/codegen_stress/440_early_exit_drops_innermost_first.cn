@@ -1,0 +1,147 @@
+module codegen_stress.early_exit_drops_innermost_first
+
+# An early exit leaves scopes from the inside out, and in each scope drops the
+# temporaries of the statement it leaves there before the scope's names (ch. 17,
+# Order). A name bound out of a temporary's borrow so drops before the temporary,
+# which its own `drop` reads. A `hold` writes its counter's id plus 4 and a
+# `counter` its id, then spoils it: each case checks the digits in order.
+# expect: 100
+# max-live-blocks: 0
+
+type counter = { log: *mut int64, id: int64 }
+
+impl drop for counter:
+    machine def drop(mut self):
+        self.log[0] = self.log[0] * 10 + self.id
+        self.id = 9
+
+type hold = { r: &counter }
+
+impl drop for hold:
+    machine def drop(mut self):
+        self.r.log[0] = self.r.log[0] * 10 + self.r.id + 4
+
+machine def make(log: *mut int64, id: int64) -> counter: counter { log: log, id: id }
+
+def wrap(x: &counter) -> option[hold]: @some(hold { r: x })
+
+# Its `drop` reads a list the temporary owns, which AddressSanitizer checks.
+type items = { log: *mut int64, xs: list[int64] }
+
+type lent = { r: &items }
+
+impl drop for lent:
+    machine def drop(mut self):
+        self.r.log[0] = self.r.log[0] * 10 + self.r.xs[1]
+
+def lend(x: &items) -> option[lent]: @some(lent { r: x })
+
+machine def by_owned_list(log: *mut int64) -> int64:
+    if let @some(v) = lend(&items { log: log, xs: [1, 7] }):
+        return 1
+    return 0
+
+def nothing() -> option[int64]: @none
+
+machine def by_if_let(log: *mut int64) -> int64:
+    let z = make(log, 3)
+    if let @some(v) = wrap(&make(log, 1)):
+        let y = make(log, 2)
+        return 1
+    return 0
+
+machine def by_match(log: *mut int64) -> int64:
+    match wrap(&make(log, 1)):
+        @some(v) =>:
+            return 1
+        @none => return 0
+
+machine def by_try(log: *mut int64) -> option[int64]:
+    if let @some(v) = wrap(&make(log, 1)):
+        let n = nothing()?
+        return @some(n)
+    return @some(1)
+
+machine def by_continue(log: *mut int64) -> unit:
+    for i in 0..2:
+        if let @some(v) = wrap(&make(log, 1)):
+            continue
+
+machine def by_break(log: *mut int64) -> unit:
+    let z = make(log, 3)
+    for i in 0..3:
+        match wrap(&make(log, 1)):
+            @some(v) =>:
+                let q = make(log, 2)
+                break
+            @none =>:
+                log[0] = 9
+
+machine def by_while_let(log: *mut int64) -> unit:
+    while let @some(v) = wrap(&make(log, 1)):
+        log[0] = 3
+        break
+
+machine def nested(log: *mut int64) -> int64:
+    if let @some(v) = wrap(&make(log, 1)):
+        if let @some(w) = wrap(&make(log, 2)):
+            return 1
+    return 0
+
+generator def held(log: *mut int64) -> some iterator[int64]:
+    if let @some(v) = wrap(&make(log, 1)):
+        yield 1
+        yield 2
+
+machine def by_dropped_generator(log: *mut int64) -> unit:
+    var it = held(log)
+    it.next()
+
+async def zero() -> int64: 0
+
+machine async def in_task(log: *mut int64) -> int64:
+    let z = make(log, 6)
+    if let @some(v) = wrap(&make(log, 1)):
+        log[0] = 3 + await zero()
+        return 3
+    return 0
+
+machine def taken(log: *mut int64) -> int64:
+    let digits = log[0]
+    log[0] = 0
+    return digits
+
+machine async def main() -> int32:
+    var store: list[int64] = [0]
+    let log = store.as_mut_ptr()
+    by_if_let(log)
+    if taken(log) != 2513:
+        return 1
+    by_match(log)
+    if taken(log) != 51:
+        return 2
+    by_try(log)
+    if taken(log) != 51:
+        return 3
+    by_continue(log)
+    if taken(log) != 5151:
+        return 4
+    by_break(log)
+    if taken(log) != 2513:
+        return 5
+    by_while_let(log)
+    if taken(log) != 351:
+        return 6
+    nested(log)
+    if taken(log) != 6251:
+        return 7
+    by_dropped_generator(log)
+    if taken(log) != 51:
+        return 8
+    await in_task(log)
+    if taken(log) != 3516:
+        return 9
+    by_owned_list(log)
+    if taken(log) != 7:
+        return 10
+    return 100

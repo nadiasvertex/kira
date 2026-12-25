@@ -62,6 +62,9 @@ struct graph_result {
   /// borrow-or-move rule and outlive it: they escape, so they move it
   /// instead (ch. 16).
   std::set<node_key> escaping;
+  /// For a lambda's graph, the borrows its body may store from one capture
+  /// into another, by position in `function_cfg::closure_captures`.
+  std::vector<stored_borrow> capture_stores;
 };
 
 auto check_graph(const function_cfg &cfg, const type_table &types,

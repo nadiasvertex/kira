@@ -104,7 +104,7 @@ pub type mutex[T] = {
 
 #: Exclusive access to a `mutex`'s value, until the guard is dropped.
 pub type mutex_guard[T] = {
-    inner: *mut mutex_block[T],
+    of: &mutex[T],
 }
 
 extend[T] mutex[T]:
@@ -119,43 +119,43 @@ extend[T] mutex[T]:
         let word = ptr_cast[usize](&mut self.inner[0].state)
         while rt_atomic_compare_exchange(word, 0, 1) != 0:
             rt_word_wait(word, 1)
-        return mutex_guard[T] { inner: self.inner }
+        return mutex_guard[T] { of: self }
 
     #: The guard if the value is free now, else `@none`.
     pub machine def try_lock(self) -> option[mutex_guard[T]]:
         let word = ptr_cast[usize](&mut self.inner[0].state)
         if rt_atomic_compare_exchange(word, 0, 1) != 0:
             return @none
-        return @some(mutex_guard[T] { inner: self.inner })
+        return @some(mutex_guard[T] { of: self })
 
 extend[T] mutex_guard[T]:
     #: The value, to read.
     pub machine def get(self) -> &T:
-        return &self.inner[0].value
+        return &self.of.inner[0].value
 
     #: The value, to change.
     pub machine def get_mut(mut self) -> &mut T:
-        return &mut self.inner[0].value
+        return &mut self.of.inner[0].value
 
     #: Replaces the value with `value`, dropping the old one.
     pub machine def set(mut self, value: T) -> unit:
-        drop_in_place(ptr_cast[T](&mut self.inner[0].value))
-        self.inner[0].value = value
+        drop_in_place(ptr_cast[T](&mut self.of.inner[0].value))
+        self.of.inner[0].value = value
 
 impl[T] deref for mutex_guard[T]:
     type target = T
     machine def deref(self) -> &T:
-        return &self.inner[0].value
+        return &self.of.inner[0].value
 
 #: `*guard = v` and `*guard += 1` write the value while the lock is held.
 impl[T] deref_mut for mutex_guard[T]:
     machine def deref_mut(mut self) -> &mut T:
-        return &mut self.inner[0].value
+        return &mut self.of.inner[0].value
 
 impl[T] drop for mutex_guard[T]:
     #: Lets the next task in.
     machine def drop(mut self) -> unit:
-        let word = ptr_cast[usize](&mut self.inner[0].state)
+        let word = ptr_cast[usize](&mut self.of.inner[0].state)
         rt_atomic_store(word, 0)
         rt_word_wake(word)
 
@@ -188,12 +188,12 @@ pub type rwlock[T] = {
 
 #: Shared access to an `rwlock`'s value, until the guard is dropped.
 pub type read_guard[T] = {
-    inner: *mut rwlock_block[T],
+    of: &rwlock[T],
 }
 
 #: Exclusive access to an `rwlock`'s value, until the guard is dropped.
 pub type write_guard[T] = {
-    inner: *mut rwlock_block[T],
+    of: &rwlock[T],
 }
 
 extend[T] rwlock[T]:
@@ -212,8 +212,8 @@ extend[T] rwlock[T]:
             if state == k_writer:
                 rt_word_wait(word, k_writer)
             elif rt_atomic_compare_exchange(word, state, state + 1) == state:
-                return read_guard[T] { inner: self.inner }
-        return read_guard[T] { inner: self.inner }
+                return read_guard[T] { of: self }
+        return read_guard[T] { of: self }
 
     #: Waits until nobody holds the value, then holds it alone until the
     #: guard drops.
@@ -222,24 +222,24 @@ extend[T] rwlock[T]:
         while true:
             let state = rt_atomic_compare_exchange(word, 0, k_writer)
             if state == 0:
-                return write_guard[T] { inner: self.inner }
+                return write_guard[T] { of: self }
             rt_word_wait(word, state)
-        return write_guard[T] { inner: self.inner }
+        return write_guard[T] { of: self }
 
 extend[T] read_guard[T]:
     #: The value, to read.
     pub machine def get(self) -> &T:
-        return &self.inner[0].value
+        return &self.of.inner[0].value
 
 impl[T] deref for read_guard[T]:
     type target = T
     machine def deref(self) -> &T:
-        return &self.inner[0].value
+        return &self.of.inner[0].value
 
 impl[T] drop for read_guard[T]:
     #: The last reader out lets a writer in.
     machine def drop(mut self) -> unit:
-        let word = ptr_cast[usize](&mut self.inner[0].state)
+        let word = ptr_cast[usize](&mut self.of.inner[0].state)
         while true:
             let state = rt_atomic_load(word)
             if rt_atomic_compare_exchange(word, state, state - 1) == state:
@@ -250,31 +250,31 @@ impl[T] drop for read_guard[T]:
 extend[T] write_guard[T]:
     #: The value, to read.
     pub machine def get(self) -> &T:
-        return &self.inner[0].value
+        return &self.of.inner[0].value
 
     #: The value, to change.
     pub machine def get_mut(mut self) -> &mut T:
-        return &mut self.inner[0].value
+        return &mut self.of.inner[0].value
 
     #: Replaces the value with `value`, dropping the old one.
     pub machine def set(mut self, value: T) -> unit:
-        drop_in_place(ptr_cast[T](&mut self.inner[0].value))
-        self.inner[0].value = value
+        drop_in_place(ptr_cast[T](&mut self.of.inner[0].value))
+        self.of.inner[0].value = value
 
 impl[T] deref for write_guard[T]:
     type target = T
     machine def deref(self) -> &T:
-        return &self.inner[0].value
+        return &self.of.inner[0].value
 
 #: `*guard = v` and `*guard += 1` write the value while the lock is held.
 impl[T] deref_mut for write_guard[T]:
     machine def deref_mut(mut self) -> &mut T:
-        return &mut self.inner[0].value
+        return &mut self.of.inner[0].value
 
 impl[T] drop for write_guard[T]:
     #: Lets the next reader or writer in.
     machine def drop(mut self) -> unit:
-        let word = ptr_cast[usize](&mut self.inner[0].state)
+        let word = ptr_cast[usize](&mut self.of.inner[0].state)
         rt_atomic_store(word, 0)
         rt_word_wake(word)
 

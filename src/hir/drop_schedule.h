@@ -67,7 +67,8 @@ struct assignment_drop {
 /// (`core::function::key`) for its parameters' scope, or the `return`,
 /// `break` or `continue` that leaves early. Each entry lists the bindings
 /// still owned there, in the order they drop: innermost scope first, each
-/// scope in reverse declaration order.
+/// scope in reverse declaration order. A jump's entry has the temporaries of
+/// the statements it leaves too, ahead of the scope they are in.
 ///
 /// A value moved on some paths to a drop and not on others has a run-time
 /// drop flag (ch. 17, When drops run), numbered `0..flag_count`. Lowering

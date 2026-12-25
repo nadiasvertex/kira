@@ -42,6 +42,9 @@ struct graph_context {
   /// allows because it was not built (a template the emitter could not
   /// build, say); null to not record them.
   std::set<const ast::func_decl *> *signature_summaries = nullptr;
+  /// The types asked about so far, and whether dropping a value of each may
+  /// read through a borrow it holds.
+  std::unordered_map<type_id, bool> drop_reads{};
 };
 
 /// The graphs of `fn`: its body first, then one per lambda or task body

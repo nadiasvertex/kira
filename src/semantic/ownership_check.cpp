@@ -132,6 +132,35 @@ auto live_step(const event &e, live_set &live) -> void {
   }
 }
 
+/// Live-after to live-before across one event, for the drop of a value that
+/// may read what the value borrows (`local_info::drop_reads`). It runs where
+/// the local's scope ends and where an assignment replaces the value, and not
+/// once the value has been moved out.
+auto drop_live_step(const event &e, const function_cfg &cfg, live_set &live)
+    -> void {
+  if (const auto *a = std::get_if<access_event>(&e)) {
+    if (a->kind == access_kind::storage_dead) {
+      live[a->local] = cfg.locals[a->local].drop_reads;
+    } else if (a->kind == access_kind::write_whole ||
+               (a->kind == access_kind::move && !a->projected &&
+                cfg.locals[a->local].movable)) {
+      live[a->local] = false;
+    }
+  } else if (const auto *f = std::get_if<flow_event>(&e)) {
+    if (f->replace) {
+      live[f->dest] = false;
+    }
+  } else if (const auto *x = std::get_if<assign_event>(&e)) {
+    if (x->local != k_no_local && cfg.locals[x->local].drop_reads) {
+      auto root = x->local;
+      while (cfg.locals[root].parent != k_no_local) {
+        root = cfg.locals[root].parent;
+      }
+      live[root] = true;
+    }
+  }
+}
+
 /// Forgets that `local`, or any field path below it, was moved.
 auto reset_moved(local_id local, const function_cfg &cfg,
                  std::vector<std::optional<source_span>> &moved_at) -> void {
@@ -230,7 +259,12 @@ auto store_targets(const store_event &st, const function_cfg &cfg,
   const auto levels = st.transitive ? cfg.locals.size() : st.depth;
   for (std::size_t k = 0; k < levels && !level.empty(); ++k) {
     auto next = std::vector<local_id>{};
-    for (const auto holder : level) {
+    for (const auto place : level) {
+      // What a part of a local holds is recorded for the whole of it.
+      auto holder = place;
+      while (cfg.locals[holder].parent != k_no_local) {
+        holder = cfg.locals[holder].parent;
+      }
       for (const auto loan : state.contents[holder]) {
         const auto &info = cfg.loans[loan];
         if (!info.is_mut && !info.reserved_mut) {
@@ -265,8 +299,11 @@ auto store_step(const store_event &st, const function_cfg &cfg,
   for (const auto holder : st.through) {
     merge_into(state.contents[holder], stored);
   }
+  // A value's borrows are read from the whole of it, so a part's are its too.
   for (const auto target : targets) {
-    merge_into(state.contents[target], stored);
+    for (auto at = target; at != k_no_local; at = cfg.locals[at].parent) {
+      merge_into(state.contents[at], stored);
+    }
   }
 }
 
@@ -316,6 +353,105 @@ auto holder_rank(local_role role) -> int {
   }
 }
 
+using moved_set = std::vector<std::optional<source_span>>;
+
+/// The forward "maybe moved" facts at the entry of each block, and whether
+/// the block is reached at all.
+struct moved_facts {
+  std::vector<bool> reached;
+  std::vector<moved_set> in;
+};
+
+auto compute_moved_facts(const function_cfg &cfg) -> moved_facts {
+  const auto blocks = cfg.blocks.size();
+  auto facts = moved_facts{
+      .reached = std::vector<bool>(blocks, false),
+      .in = std::vector<moved_set>(blocks, moved_set(cfg.locals.size()))};
+  facts.reached[0] = true;
+  auto changed = true;
+  while (changed) {
+    changed = false;
+    for (std::size_t b = 0; b < blocks; ++b) {
+      if (!facts.reached[b]) {
+        continue;
+      }
+      auto moved = facts.in[b];
+      for (const auto &e : cfg.blocks[b].events) {
+        if (const auto *a = std::get_if<access_event>(&e)) {
+          moved_step(*a, cfg, moved);
+        }
+      }
+      for (const auto s : cfg.blocks[b].successors) {
+        if (!facts.reached[s]) {
+          facts.reached[s] = true;
+          facts.in[s] = moved;
+          changed = true;
+          continue;
+        }
+        for (std::size_t i = 0; i < moved.size(); ++i) {
+          if (moved[i].has_value() && !facts.in[s][i].has_value()) {
+            facts.in[s][i] = moved[i];
+            changed = true;
+          }
+        }
+      }
+    }
+  }
+  return facts;
+}
+
+/// "Moved on every path" facts in the shape `moved_step` updates: a
+/// placeholder span stands for "moved".
+auto must_as_moved_set(const std::vector<bool> &must) -> moved_set {
+  auto out = moved_set(must.size());
+  for (std::size_t i = 0; i < must.size(); ++i) {
+    if (must[i]) {
+      out[i] = source_span::dummy();
+    }
+  }
+  return out;
+}
+
+/// The forward "moved on every path" facts at the entry of each block: the
+/// same transfer as "maybe moved", met by intersection instead of union.
+auto compute_must_moved(const function_cfg &cfg, const moved_facts &maybe)
+    -> std::vector<std::vector<bool>> {
+  const auto blocks = cfg.blocks.size();
+  const auto locals = cfg.locals.size();
+  // Every block starts at "everything moved", the top of the lattice, and
+  // only falls; the entry starts with nothing moved.
+  auto in =
+      std::vector<std::vector<bool>>(blocks, std::vector<bool>(locals, true));
+  if (blocks == 0) {
+    return in;
+  }
+  in[0].assign(locals, false);
+  auto changed = true;
+  while (changed) {
+    changed = false;
+    for (std::size_t b = 0; b < blocks; ++b) {
+      if (!maybe.reached[b]) {
+        continue;
+      }
+      auto moved = must_as_moved_set(in[b]);
+      for (const auto &e : cfg.blocks[b].events) {
+        if (const auto *a = std::get_if<access_event>(&e)) {
+          moved_step(*a, cfg, moved);
+        }
+      }
+      for (const auto s : cfg.blocks[b].successors) {
+        for (std::size_t i = 0; i < locals; ++i) {
+          if (in[s][i] && !moved[i].has_value()) {
+            in[s][i] = false;
+            changed = true;
+          }
+        }
+      }
+    }
+  }
+  return in;
+}
+
 class ownership_checker {
 public:
   ownership_checker(const function_cfg &cfg, const type_table &types,
@@ -324,14 +460,17 @@ public:
       : cfg_(cfg), types_(types), classes_(classes), diag_(diag), file_id_(file_id) {}
 
   auto run() -> ownership::graph_result {
-    compute_liveness();
+    live_in_ = compute_liveness(&live_step_of);
+    drop_live_in_ = compute_liveness(&drop_live_step);
     compute_forward();
+    must_moved_in_ = compute_must_moved(cfg_, compute_moved_facts(cfg_));
     report();
     auto out = ownership::graph_result{};
     out.summary = summarize();
     if (!cfg_.is_function) {
       report_closure_spawns();
       report_closure_parameter_stores();
+      out.capture_stores = capture_stores();
     }
     out.escaping = std::move(escaping_);
     return out;
@@ -344,6 +483,8 @@ private:
   diagnostic_bag &diag_;
   file_id_type file_id_;
   std::vector<live_set> live_in_;
+  std::vector<live_set> drop_live_in_; ///< By `drop_live_step`.
+  std::vector<std::vector<bool>> must_moved_in_;
   std::vector<forward_state> in_;
   std::set<local_id> reported_moves_;
   std::set<std::pair<local_id, loan_id>> reported_conflicts_;
@@ -353,34 +494,61 @@ private:
     return cfg_.locals.size();
   }
 
-  [[nodiscard]] auto live_out(block_id b) const -> live_set {
+  using step_fn = auto(const event &, const function_cfg &, live_set &) -> void;
+
+  static auto live_step_of(const event &e, const function_cfg & /*cfg*/,
+                           live_set &live) -> void {
+    live_step(e, live);
+  }
+
+  [[nodiscard]] auto live_out(block_id b,
+                              const std::vector<live_set> &live_in) const
+      -> live_set {
     auto live = live_set(local_count(), false);
     for (const auto s : cfg_.blocks[b].successors) {
       for (std::size_t i = 0; i < live.size(); ++i) {
-        live[i] = live[i] || live_in_[s][i];
+        live[i] = live[i] || live_in[s][i];
       }
     }
     return live;
   }
 
-  auto compute_liveness() -> void {
-    live_in_.assign(cfg_.blocks.size(), live_set(local_count(), false));
+  /// The locals live at the start of each block, by `step`.
+  [[nodiscard]] auto compute_liveness(step_fn *step) const
+      -> std::vector<live_set> {
+    auto live_in = std::vector<live_set>(cfg_.blocks.size(),
+                                         live_set(local_count(), false));
     auto changed = true;
     while (changed) {
       changed = false;
       for (auto b = cfg_.blocks.size(); b > 0; --b) {
         const auto id = static_cast<block_id>(b - 1);
-        auto live = live_out(id);
+        auto live = live_out(id, live_in);
         const auto &events = cfg_.blocks[id].events;
         for (const auto &event : std::views::reverse(events)) {
-          live_step(event, live);
+          step(event, cfg_, live);
         }
-        if (live != live_in_[id]) {
-          live_in_[id] = std::move(live);
+        if (live != live_in[id]) {
+          live_in[id] = std::move(live);
           changed = true;
         }
       }
     }
+    return live_in;
+  }
+
+  /// The locals live after each event of block `b`, by `step`.
+  [[nodiscard]] auto live_after_events(block_id b, step_fn *step,
+                                       const std::vector<live_set> &live_in)
+      const -> std::vector<live_set> {
+    const auto &events = cfg_.blocks[b].events;
+    auto after = std::vector<live_set>(events.size());
+    auto live = live_out(b, live_in);
+    for (auto i = events.size(); i > 0; --i) {
+      after[i - 1] = live;
+      step(events[i - 1], cfg_, live);
+    }
+    return after;
   }
 
   auto compute_forward() -> void {
@@ -414,18 +582,18 @@ private:
         continue;
       }
       const auto &events = cfg_.blocks[b].events;
-      // Liveness after each event, walking back from the block's end.
-      auto live_after = std::vector<live_set>(events.size());
-      auto live = live_out(static_cast<block_id>(b));
-      for (auto i = events.size(); i > 0; --i) {
-        live_after[i - 1] = live;
-        live_step(events[i - 1], live);
-      }
+      const auto id = static_cast<block_id>(b);
+      const auto live_after = live_after_events(id, &live_step_of, live_in_);
+      const auto drop_live_after =
+          live_after_events(id, &drop_live_step, drop_live_in_);
       auto state = in_[b];
+      auto must_moved = must_as_moved_set(must_moved_in_[b]);
       for (std::size_t i = 0; i < events.size(); ++i) {
         if (const auto *a = std::get_if<access_event>(&events[i])) {
           check_move(*a, state);
-          check_conflict(*a, state, live_after[i]);
+          check_conflict(*a, state, live_after[i], drop_live_after[i],
+                         must_moved);
+          moved_step(*a, cfg_, must_moved);
         } else if (const auto *m =
                        std::get_if<invalid_move_event>(&events[i])) {
           report_invalid_move(*m);
@@ -561,13 +729,34 @@ private:
     return false;
   }
 
+  /// Whether dropping what is left of `local`'s value may read a borrow: the
+  /// parts in `moved` have surely been moved out.
+  [[nodiscard]] auto still_reads(local_id local, const moved_set &moved) const
+      -> bool {
+    const auto &info = cfg_.locals[local];
+    if (!info.drop_reads || moved[local].has_value()) {
+      return false;
+    }
+    return info.drop_reads_rest ||
+           std::ranges::any_of(info.children, [&](local_id child) -> bool {
+             return still_reads(child, moved);
+           });
+  }
+
+  /// A holder is live while it is used later (`live`), and while its drop,
+  /// still to come (`drop_live`), may read what it borrows. One that is used
+  /// later is the better reason to report.
   auto check_conflict(const access_event &a, const forward_state &state,
-                      const live_set &live) -> void {
+                      const live_set &live, const live_set &drop_live,
+                      const moved_set &must_moved) -> void {
+    constexpr auto k_no_rank = 8;
+    constexpr auto k_only_dropped = 4; ///< Added to the rank of such a holder.
     auto best_loan = k_no_loan;
     auto best_holder = local_id{0};
-    auto best_rank = 4;
+    auto best_rank = k_no_rank;
     for (std::size_t h = 0; h < live.size(); ++h) {
-      if (!live[h]) {
+      const auto holder = static_cast<local_id>(h);
+      if (!live[h] && (!drop_live[h] || !still_reads(holder, must_moved))) {
         continue;
       }
       for (const auto l : state.contents[h]) {
@@ -577,16 +766,21 @@ private:
             !conflicts(a.kind, loan)) {
           continue;
         }
-        const auto rank = holder_rank(cfg_.locals[h].role);
+        const auto rank = holder_rank(cfg_.locals[h].role) +
+                          (live[h] ? 0 : k_only_dropped);
         if (rank < best_rank || (rank == best_rank && l < best_loan)) {
           best_loan = l;
-          best_holder = static_cast<local_id>(h);
+          best_holder = holder;
           best_rank = rank;
         }
       }
     }
     if (best_loan == k_no_loan ||
         !reported_conflicts_.emplace(a.local, best_loan).second) {
+      return;
+    }
+    if (best_rank >= k_only_dropped) {
+      report_drop_reads(a, cfg_.loans[best_loan], best_holder);
       return;
     }
     report_conflict(a, cfg_.loans[best_loan], best_holder);
@@ -721,6 +915,39 @@ private:
                   "move the value into the task");
       diag_.emit(d);
     }
+  }
+
+  /// The borrows of a lambda's captures that its body stores in another
+  /// capture, read off the state at its exit.
+  [[nodiscard]] auto capture_stores() const -> std::vector<stored_borrow> {
+    auto out = std::vector<stored_borrow>{};
+    if (cfg_.exit >= in_.size() || !in_[cfg_.exit].reached) {
+      return out;
+    }
+    const auto &captures = cfg_.closure_captures;
+    for (std::uint32_t into = 0; into < captures.size(); ++into) {
+      if (captures[into].storage == k_no_local) {
+        continue;
+      }
+      const auto &stored = in_[cfg_.exit].contents[captures[into].storage];
+      for (std::uint32_t from = 0; from < captures.size(); ++from) {
+        auto parts = std::uint8_t{0};
+        for (const auto loan : stored) {
+          const auto &info = cfg_.loans[loan];
+          if (captures[from].storage != k_no_local &&
+              info.root == captures[from].storage) {
+            parts |= info.identity ? k_referent : k_contents;
+          } else if (overlaps_below(info.root, captures[from].root)) {
+            parts |= info.deep ? k_contents : k_referent;
+          }
+        }
+        if (parts != 0 && from != into) {
+          out.push_back(
+              stored_borrow{.into = into, .from = from, .parts = parts});
+        }
+      }
+    }
+    return out;
   }
 
   /// A closure that stores a borrow its caller gave it in a captured
@@ -935,6 +1162,90 @@ private:
       return;
     }
     report_access_while_held(a, loan, holder, root);
+  }
+
+  /// An access that conflicts with a loan only because a value that holds the
+  /// loan is dropped later, and its drop may read what it borrows.
+  auto report_drop_reads(const access_event &a, const loan_info &loan,
+                         local_id holder) -> void {
+    const auto &info = cfg_.locals[holder];
+    const auto &accessed = cfg_.locals[a.local];
+    const auto &root = overlaps_below(a.local, loan.root)
+                           ? cfg_.locals[loan.root].name
+                           : accessed.name;
+    const auto ends = a.kind == access_kind::storage_dead;
+    const auto of_temporary = accessed.role == local_role::temporary;
+    if (ends && loan.origin == loan_origin::capture && loan.implicit &&
+        loan.closure != node_key::none &&
+        (info.role != local_role::binding || may_hold_closure(info.type))) {
+      // The closure outlives what it borrows: it escapes, and moves the
+      // value instead (ch. 16).
+      escaping_.insert(loan.closure);
+    }
+    // A name the compiler made (`<for iterator>`, `<subject>`) is not one the
+    // user can look for.
+    const auto named = (info.role == local_role::binding ||
+                        info.role == local_role::loop_source) &&
+                       !info.name.starts_with('<');
+    const auto value = named ? std::format("`{}`", info.name)
+                             : std::string("a value that borrows it");
+    const auto borrowed = of_temporary ? std::string("a temporary value")
+                                       : std::format("`{}`", root);
+    const auto *verb = a.kind == access_kind::borrow_shared ||
+                               a.kind == access_kind::borrow_mut
+                           ? "borrow"
+                       : a.kind == access_kind::move ? "move"
+                       : a.kind == access_kind::read ? "use"
+                                                     : "assign to";
+    auto d = diagnostic(
+        diagnostic_level::error,
+        ends ? std::format("{} is dropped before {}, whose own drop may read "
+                           "it",
+                           borrowed, value)
+             : std::format("cannot {} {} before {} is dropped, since that drop "
+                           "may read it",
+                           verb, borrowed, value),
+        file_id_);
+    if (ends) {
+      d.with_label(loan.span, std::format("{} is borrowed here", borrowed));
+      d.with_secondary_label(
+          a.span,
+          of_temporary
+              ? std::string("the temporary value is created here, and dropped "
+                            "at the end of the statement")
+              : std::format("`{}` is declared here", root));
+    } else {
+      d.with_label(a.span, std::format("{} is still borrowed here", borrowed));
+      d.with_secondary_label(loan.span,
+                             std::format("{} is borrowed here", borrowed));
+    }
+    if (named) {
+      d.with_secondary_label(info.span,
+                             std::format("`{}` is declared here", info.name));
+    }
+    const auto type = types_.is_unknown(info.type)
+                          ? std::string{}
+                          : std::format(", a `{}`,", types_.display(info.type));
+    d.with_note(std::format(
+        "a value drops at the end of its scope even when nothing uses it "
+        "again, and the drop of {}{} may read what the value borrows",
+        value, type));
+    if (ends && !of_temporary) {
+      d.with_note("the names of a scope drop in reverse order of declaration, "
+                  "and an inner scope's before an outer one's");
+      d.with_help(std::format("declare `{}` before {}, so that it drops after "
+                              "it",
+                              root, value));
+    } else if (ends) {
+      d.with_help("store the value in a local with `let` first, and borrow "
+                  "the local");
+    } else {
+      d.with_help(std::format("drop {} first{}, or end its scope before this",
+                              value,
+                              named ? std::format(" (`drop({})`)", info.name)
+                                    : std::string{}));
+    }
+    diag_.emit(d);
   }
 
   /// A guard that changes the value its `match` is about.
@@ -1784,109 +2095,6 @@ auto ownership::check_graph(const function_cfg &cfg,
 }
 
 namespace {
-
-using moved_set = std::vector<std::optional<source_span>>;
-
-/// The forward "maybe moved" facts at the entry of each block, and whether
-/// the block is reached at all.
-struct moved_facts {
-  std::vector<bool> reached;
-  std::vector<moved_set> in;
-};
-
-auto compute_moved_facts(const function_cfg &cfg) -> moved_facts {
-  const auto blocks = cfg.blocks.size();
-  auto facts = moved_facts{
-      .reached = std::vector<bool>(blocks, false),
-      .in = std::vector<moved_set>(blocks, moved_set(cfg.locals.size()))};
-  facts.reached[0] = true;
-  auto changed = true;
-  while (changed) {
-    changed = false;
-    for (std::size_t b = 0; b < blocks; ++b) {
-      if (!facts.reached[b]) {
-        continue;
-      }
-      auto moved = facts.in[b];
-      for (const auto &e : cfg.blocks[b].events) {
-        if (const auto *a = std::get_if<access_event>(&e)) {
-          moved_step(*a, cfg, moved);
-        }
-      }
-      for (const auto s : cfg.blocks[b].successors) {
-        if (!facts.reached[s]) {
-          facts.reached[s] = true;
-          facts.in[s] = moved;
-          changed = true;
-          continue;
-        }
-        for (std::size_t i = 0; i < moved.size(); ++i) {
-          if (moved[i].has_value() && !facts.in[s][i].has_value()) {
-            facts.in[s][i] = moved[i];
-            changed = true;
-          }
-        }
-      }
-    }
-  }
-  return facts;
-}
-
-/// "Moved on every path" facts in the shape `moved_step` updates: a
-/// placeholder span stands for "moved".
-auto must_as_moved_set(const std::vector<bool> &must) -> moved_set {
-  auto out = moved_set(must.size());
-  for (std::size_t i = 0; i < must.size(); ++i) {
-    if (must[i]) {
-      out[i] = source_span::dummy();
-    }
-  }
-  return out;
-}
-
-} // namespace
-
-namespace {
-
-/// The forward "moved on every path" facts at the entry of each block: the
-/// same transfer as "maybe moved", met by intersection instead of union.
-auto compute_must_moved(const function_cfg &cfg, const moved_facts &maybe)
-    -> std::vector<std::vector<bool>> {
-  const auto blocks = cfg.blocks.size();
-  const auto locals = cfg.locals.size();
-  // Every block starts at "everything moved", the top of the lattice, and
-  // only falls; the entry starts with nothing moved.
-  auto in =
-      std::vector<std::vector<bool>>(blocks, std::vector<bool>(locals, true));
-  if (blocks == 0) {
-    return in;
-  }
-  in[0].assign(locals, false);
-  auto changed = true;
-  while (changed) {
-    changed = false;
-    for (std::size_t b = 0; b < blocks; ++b) {
-      if (!maybe.reached[b]) {
-        continue;
-      }
-      auto moved = must_as_moved_set(in[b]);
-      for (const auto &e : cfg.blocks[b].events) {
-        if (const auto *a = std::get_if<access_event>(&e)) {
-          moved_step(*a, cfg, moved);
-        }
-      }
-      for (const auto s : cfg.blocks[b].successors) {
-        for (std::size_t i = 0; i < locals; ++i) {
-          if (in[s][i] && !moved[i].has_value()) {
-            in[s][i] = false;
-            changed = true;
-          }
-        }
-      }
-    }
-  }
-  return in;
-}
 
 auto state_of(local_id local, const moved_set &maybe, const moved_set &must)
     -> move_state {

@@ -1,0 +1,83 @@
+module semantic_ownership_check_test.accept_drop_after_borrow_ends
+
+# What keeps a borrow until its drop does so only when the drop may read it, and
+# only while the value is still there (ch. 17, Drops that read a borrow).
+use std.sync.mutex
+
+type counter = { id: int64 }
+
+impl drop for counter:
+    def drop(mut self):
+        self.id = 0
+
+type hold = { r: &counter }
+
+impl drop for hold:
+    def drop(mut self):
+        println("{self.r.id}")
+
+type pair = { a: option[hold], b: int64 }
+type action = { f: fn() -> int64 }
+
+def make(id: int64) -> counter: counter { id: id }
+def wrap(x: &counter) -> option[hold]: @some(hold { r: x })
+
+def declared_last() -> unit:
+    let t = make(1)
+    let v = wrap(&t)
+
+def moved_away() -> unit:
+    var v: option[hold] = @none
+    var t = make(1)
+    v = wrap(&t)
+    drop(v)
+    t.id = 2
+
+def replaced() -> unit:
+    var v: option[hold] = @none
+    var t = make(1)
+    v = wrap(&t)
+    v = @none
+    t.id = 2
+
+def part_moved_away() -> unit:
+    var t = make(1)
+    let p = pair { a: wrap(&t), b: 1 }
+    drop(p.a)
+    t.id = 2
+
+def scope_ended() -> unit:
+    var t = make(1)
+    scope:
+        let v = wrap(&t)
+    t.id = 2
+
+# A list drops its elements, and dropping a reference reads nothing.
+def list_of_references() -> int64:
+    var xs: list[&counter] = []
+    var t = make(1)
+    xs.push(&t)
+    let n = xs[0].id
+    t.id = 2
+    return n
+
+# A closure's drop does not read what the closure borrows.
+def closure_unused() -> int64:
+    var xs: list[int64] = [1]
+    let f = () => xs[0]
+    let a = action { f: () => xs[0] }
+    let n = f() + a.f()
+    xs.push(n)
+    return n
+
+def guard_in_a_scope() -> int64:
+    let m = mutex[int64].new(3)
+    scope:
+        var g = m.lock()
+        *g += 1
+    return *m.lock()
+
+def left_early() -> int64:
+    if let @some(v) = wrap(&make(1)):
+        return v.r.id
+    return 0

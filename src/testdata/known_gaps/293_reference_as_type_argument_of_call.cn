@@ -1,0 +1,15 @@
+# todo: 293
+# tier: both
+# currently-error: cannot tell the type of this expression
+# want: the mutex holds the reference, and main returns 7.
+module known_gaps.reference_as_type_argument_of_call
+
+use std.sync.mutex
+
+type counter = { id: int64 }
+
+def main() -> int64:
+    let t = counter { id: 7 }
+    let m = mutex[&counter].new(&t)
+    let g = m.lock()
+    return g.get().id

@@ -1,0 +1,19 @@
+# todo: 291
+# tier: both
+# currently-accepted
+# want: rejected where `t` ends: the mutex still holds a borrow of it.
+module known_gaps.borrow_stored_through_shared_handle
+
+use std.sync.mutex
+
+type counter = { id: int64 }
+type held = { r: &counter }
+
+def main() -> int64:
+    let zero = counter { id: 0 }
+    let m = mutex[held].new(held { r: &zero })
+    if zero.id == 0:
+        let t = counter { id: 7 }
+        m.lock().set(held { r: &t })
+    let g = m.lock()
+    return g.get().r.id

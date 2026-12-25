@@ -78,10 +78,37 @@ Each of these owns a value, and drops it when its lifetime ends while it still h
 - **Assignment.** Assigning to a binding, field, or element that still holds a value drops the old value, after the new value has been computed.
 - **Temporaries.** A value that no binding holds is a temporary: a call result that is discarded, borrowed (`make().len()`, `&make()`), or read a field from (`make().id`). It drops at the end of the statement that made it. A field moved out of a temporary is not dropped with it; a type with its own `drop` does not allow that move. The condition of an `if` or `while`, a `match` guard, the right operand of `and`/`or`, a returned value, and the value a block ends with each count as a statement of their own, so their temporaries drop as soon as they are evaluated. A borrow of a temporary cannot outlive its statement; to keep the value, bind it with `let` first. A value moved into a call or a binding is not a temporary. An operand that is finished while a later operand of the same call or literal leaves the statement was not taken yet, so it drops as a temporary does: in `f(make(), o?)` with an empty `o`, the made value drops on the way out.
 - **Order.** Within one scope, bindings drop in reverse declaration order. Temporaries in one statement drop in reverse order of creation. A collection drops its elements in index order.
-- **Early exits.** `return`, `break`, `continue`, and `?` drop everything owned by each scope they leave, innermost scope first, after the temporaries of the statements they leave. A `while let` subject's temporaries last one iteration.
+- **Early exits.** `return`, `break`, `continue`, and `?` drop what they leave from the inside out, as if each scope and statement had ended there: the temporaries of the innermost statement, then the names of the scope around it, then the temporaries of the statement that scope is part of, and so on. In `if let @some(v) = wrap(&make()): return 3`, `v` drops before the temporary it may borrow from. A `while let` subject's temporaries last one iteration.
 - `shared[T]` drops the pointee when the atomic reference count reaches zero, not when any single handle goes out of scope.
 - There is no direct `x.drop()` call — calling it explicitly and then letting scope exit call it again would double-drop. To release a value early, use the prelude function `drop(x)`, which moves `x` in and drops it.
 - A panic **unwinds through drops**: every live destructor on the panicking path still runs, the same as on an ordinary early return.
+
+### Drops that read a borrow
+
+A drop is a use of what the value borrows, when it may read it. A borrow held by such a value lasts until the value drops, even if nothing else uses the value again. What it borrows cannot be dropped, moved or changed before that.
+
+```cinder
+type hold = { r: &counter }
+
+impl drop for hold:
+    def drop(mut self):
+        println("{self.r.id}")
+
+def out_of_order() -> unit:
+    var v: option[hold] = @none
+    let t = make(1)
+    v = @some(hold { r: &t })    # error: `t` is dropped before `v`, whose own
+                                 # drop may read it
+```
+
+Declaring `t` before `v` makes this correct, since the names of a scope drop in reverse order. `drop(v)`, or a new value for `v`, ends the borrow early.
+
+Dropping a value may read a borrow when a type inside the value has a `drop` that may:
+
+- A `drop` written in a program may read anything its type holds: its references and views, and the values of its type parameters.
+- A `drop` in the standard library reads only the references its own fields hold, and drops the elements it owns. A `list[&counter]` therefore does not keep its elements borrowed until it drops, and a `list[hold]` does. A guard of a `mutex` or `rwlock` reads the lock it came from.
+- A closure's drop drops the values the closure owns. It does not read what the closure only borrows. A closure that is not known to come from one lambda, such as a parameter, a call's result or an element, may own anything.
+- A generator or task that has not finished may own anything, and so may a value of a type parameter that is not `copy`.
 
 ```cinder
 def demo(flag: bool) -> unit:
@@ -104,8 +131,8 @@ def demo(flag: bool) -> unit:
   - A partly moved binding drops the fields it still owns, one by one (`pending_drop::moved_paths`, `src/hir/drop_schedule.h`).
   - Assigning over a value drops the old one first, for a local, a field of one, and a field or `*r` reached through a reference (`semantic::ownership::drop_facts_of`, `src/semantic/ownership_check.cpp`).
   - Run-time drop flags: a `let`/`var` binding or single-name parameter, or a field of one, moved on some paths only is dropped under a flag that the move clears and an assignment sets again (`drop_schedule::binding_flags`/`move_clears`, `src/testdata/std_test/drop_flags.cn`). Pattern bindings and `for` loop variables get flags the same way.
-  - Temporaries drop at the end of their statement. The ownership graph lists each one that needs a drop, and where it ends, beside the bindings; the drop schedule gives lowering the list (`drop_schedule::temporaries`, `temporary_exits`), and no later stage finds temporaries for itself. The same graph rejects a borrow that outlives one (`src/testdata/std_test/temporary_drops.cn`, `src/testdata/semantic_ownership_check_test/reject_temporary_outlived.cn`). A `return`, `break`, `continue` or `?` that leaves a statement drops the temporaries it has made so far, finished operands included, and a `while let` subject's temporaries drop every iteration (`src/testdata/std_test/early_exit_drops.cn`, `src/testdata/codegen_stress/423_leaving_beside_finished_values.cn`). A statement that is only a value drops it (`421_owned_value_as_statement.cn`). The failure path of `?` drops the function's locals too.
-  - A value whose own `drop` reads through a borrow is not checked against the drop of what it borrows (todo 286).
+  - Temporaries drop at the end of their statement. The ownership graph lists each one that needs a drop, and where it ends, beside the bindings; the drop schedule gives lowering the list (`drop_schedule::temporaries`, `temporary_exits`), and no later stage finds temporaries for itself. The same graph rejects a borrow that outlives one (`src/testdata/std_test/temporary_drops.cn`, `src/testdata/semantic_ownership_check_test/reject_temporary_outlived.cn`). A `return`, `break`, `continue` or `?` that leaves a statement drops the temporaries it has made so far, finished operands included, each statement's after the names of the scopes inside it (`src/testdata/codegen_stress/440_early_exit_drops_innermost_first.cn`), and a `while let` subject's temporaries drop every iteration (`src/testdata/std_test/early_exit_drops.cn`, `src/testdata/codegen_stress/423_leaving_beside_finished_values.cn`). A statement that is only a value drops it (`421_owned_value_as_statement.cn`). The failure path of `?` drops the function's locals too.
+  - A value whose drop may read a borrow keeps it until it drops (`graph_builder::drop_reads`, `src/core/ownership.cpp`; `report_drop_reads`, `src/semantic/ownership_check.cpp`; `src/testdata/semantic_ownership_check_test/reject_drop_reads_borrow.cn`, `accept_drop_after_borrow_ends.cn`). A borrow stored through a handle that is itself only read, such as `m.lock().set(v)` with a `mutex`, is not followed (todo 291).
   - A field or tuple element taken from a temporary by value is moved out of it, and the temporary drops the rest; one that is called or borrowed stays, and drops with it. A function or lambda whose body ends in its value drops its by-value parameters after computing the value (`src/testdata/codegen_stress/340_call_of_stored_function.cn`).
   - `list` drops its elements (`std.mem.drop_in_place`/`drop_range`), as do `clear`, `set` and `v[i] = x`; `list_into_iter` drops the elements it has not yielded (`src/testdata/std_test/list_element_drops.cn`).
   - `needs_drop[T]()` answers from the same drop plans scope exit reads, and `if` branches whose condition lowers to a literal `false` are not lowered (`src/testdata/std_test/needs_drop.cn`). It is a prelude query like `size_of`, usable in ordinary `if` conditions but not in `static if` or compile-time functions, since drop plans exist only after checking ends.

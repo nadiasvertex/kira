@@ -238,6 +238,9 @@ struct capture_info {
   /// reach the result or a place the caller reads, as a borrow of a local
   /// must not. `k_no_local` for a borrowed capture and in a task body.
   local_id owned = k_no_local;
+  /// What the capture's tokens are rooted at; `k_no_local` when its type
+  /// carries no borrow.
+  local_id storage = k_no_local;
   /// The captured place as a local of the body, which borrows and changes of
   /// it are checked against: `owned`, or a local whose storage outlives the
   /// body.
@@ -324,6 +327,8 @@ public:
         scopes_.back().owned.push_back(info.owned);
         info.root = info.owned;
       }
+      cfg_.closure_captures.push_back(function_cfg::closure_capture{
+          .root = info.root, .storage = info.storage});
       symbols_.insert_or_assign(c.symbol, sym{.kind = sym::form::capture,
                                               .local = k_no_local,
                                               .alias = {},
@@ -437,6 +442,8 @@ private:
   /// For each generic lambda already bound in this graph, the loans its
   /// first copy took: the later copies carry them instead of borrowing again.
   std::unordered_map<node_key, std::vector<loan_id>> generic_loans_;
+  /// Each local, and a local whose value it was given (`note_drop_reads`).
+  std::vector<std::pair<local_id, local_id>> drop_reads_from_;
   /// The temporary that holds each `user index/deref` result root.
   /// While an `index_set` call's receiver is checked.
   bool storing_ = false;
@@ -490,6 +497,7 @@ private:
     for (const auto storage : parameter_storage_) {
       emit(use_event{.local = storage});
     }
+    settle_drop_reads();
     out_.push_back(std::move(cfg_));
   }
 
@@ -508,6 +516,11 @@ private:
   }
 
   auto emit(semantic::ownership::event e) -> void {
+    if (const auto *a = std::get_if<access_event>(&e);
+        a != nullptr && a->kind == access_kind::borrow_mut) {
+      // Another value may be stored there: only the type says what.
+      mark_drop_reads(root_of(a->local));
+    }
     cfg_.blocks[current_].events.push_back(std::move(e));
   }
 
@@ -840,6 +853,278 @@ private:
            it->second.own_drop.has_value();
   }
 
+  /// Whether dropping a value of `type` may read through a borrow the value
+  /// holds: some type it owns has a `drop` that can. A type whose drop only
+  /// releases what it owns (a `list[&t]`) does not read the references.
+  ///
+  /// A `drop` written outside the standard library may read whatever its type
+  /// holds, a type parameter included. One in the standard library reads the
+  /// references its own fields hold, and drops the values of its type
+  /// arguments. A callable or coroutine may own anything, and so may what a
+  /// type parameter stands for.
+  [[nodiscard]] auto drop_reads(type_id type) const -> bool {
+    if (const auto found = context_.drop_reads.find(type);
+        found != context_.drop_reads.end()) {
+      return found->second;
+    }
+    auto pending = std::vector<type_id>{type};
+    auto seen = std::set<type_id>{};
+    auto reads = false;
+    while (!pending.empty() && !reads) {
+      const auto at = facts_.types().strip_refinement(pending.back());
+      pending.pop_back();
+      if (!seen.insert(at).second) {
+        continue;
+      }
+      if (!known(at)) {
+        reads = true;
+        break;
+      }
+      const auto &e = facts_.types().entry(at);
+      switch (e.kind) {
+      case type_kind::type_param_kind:
+      case type_kind::param_app_kind:
+        reads = bears(at) && !facts_.is_copy(at);
+        break;
+      case type_kind::fn_kind:
+        reads = true;
+        break;
+      case type_kind::existential_kind:
+        pending.push_back(e.result);
+        break;
+      case type_kind::array_kind:
+        pending.push_back(e.result);
+        break;
+      case type_kind::tuple_kind:
+        pending.insert(pending.end(), e.args.begin(), e.args.end());
+        break;
+      case type_kind::builtin_generic_kind:
+        if (e.name == "generator" || e.name == "task") {
+          reads = true;
+        } else if (e.name == "option" || e.name == "result") {
+          pending.insert(pending.end(), e.args.begin(), e.args.end());
+        }
+        break;
+      case type_kind::struct_kind:
+      case type_kind::sum_kind: {
+        const auto parts = parts_of(at);
+        pending.insert(pending.end(), parts.begin(), parts.end());
+        const auto plan = facts_.drop_plans().find(at);
+        if (plan == facts_.drop_plans().end() ||
+            !plan->second.own_drop.has_value()) {
+          break;
+        }
+        const auto &owner = plan->second.own_drop->owner_module;
+        if (owner == "std" || owner.starts_with("std.")) {
+          reads = holds_reference(at);
+          pending.insert(pending.end(), e.args.begin(), e.args.end());
+        } else {
+          reads = bears(at);
+        }
+        break;
+      }
+      default:
+        break;
+      }
+    }
+    context_.drop_reads.emplace(type, reads);
+    return reads;
+  }
+
+  /// The types of a struct's fields or of a sum's payloads.
+  [[nodiscard]] auto parts_of(type_id type) const -> std::vector<type_id> {
+    auto out = std::vector<type_id>{};
+    for (const auto *shapes : {&facts_.shapes(), &facts_.open_shapes()}) {
+      const auto found = shapes->find(type);
+      if (found == shapes->end()) {
+        continue;
+      }
+      for (const auto &field : found->second.fields) {
+        out.push_back(field.type);
+      }
+      for (const auto &variant : found->second.variants) {
+        out.insert(out.end(), variant.payload.begin(), variant.payload.end());
+      }
+    }
+    return out;
+  }
+
+  /// Whether a value of `type` holds a reference or view itself, in its
+  /// fields, payloads or elements, and not behind a raw pointer.
+  [[nodiscard]] auto holds_reference(type_id type) const -> bool {
+    auto pending = std::vector<type_id>{type};
+    auto seen = std::set<type_id>{};
+    while (!pending.empty()) {
+      const auto at = facts_.types().strip_refinement(pending.back());
+      pending.pop_back();
+      if (!seen.insert(at).second) {
+        continue;
+      }
+      const auto kind = kind_of(at);
+      if (kind == type_kind::ref_kind || kind == type_kind::fn_kind ||
+          facts_.types().bears_as_view(at)) {
+        return true;
+      }
+      const auto parts = parts_of(at);
+      pending.insert(pending.end(), parts.begin(), parts.end());
+      if (kind == type_kind::tuple_kind || kind == type_kind::array_kind ||
+          kind == type_kind::builtin_generic_kind) {
+        const auto &e = facts_.types().entry(at);
+        pending.insert(pending.end(), e.args.begin(), e.args.end());
+        if (e.result != k_unknown_type) {
+          pending.push_back(e.result);
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Whether dropping the value of `e` may read a borrow it holds. A closure
+  /// written here is known better than its type: its drop drops the values
+  /// it owns, and does not read what it only borrows. `from` receives the
+  /// locals whose values `e` takes.
+  auto value_drop_reads(const expr &e, std::vector<local_id> &from) const
+      -> bool {
+    if (!drop_reads(e.type)) {
+      return false;
+    }
+    const auto any = [&](const std::vector<ptr<expr>> &parts) -> bool {
+      auto reads = false;
+      for (const auto &part : parts) {
+        reads = value_drop_reads(*part, from) || reads;
+      }
+      return reads;
+    };
+    switch (e.kind) {
+    case node_kind::use: {
+      const auto local = whole_local(static_cast<const use &>(e).from);
+      if (local == k_no_local) {
+        return true;
+      }
+      from.push_back(local);
+      return false;
+    }
+    case node_kind::lambda: {
+      auto reads = false;
+      for (const auto &c : static_cast<const lambda &>(e).captures) {
+        if (c.how != capture::mode::move || !drop_reads(c.type)) {
+          continue;
+        }
+        const auto local = whole_local(c.from);
+        if (local == k_no_local) {
+          reads = true;
+        } else {
+          from.push_back(local);
+        }
+      }
+      return reads;
+    }
+    case node_kind::tuple_init:
+    case node_kind::array_init:
+    case node_kind::struct_init:
+      return has_own_drop(e.type) ||
+             any(static_cast<const aggregate_init &>(e).elements);
+    case node_kind::variant_init:
+      return has_own_drop(e.type) ||
+             any(static_cast<const variant_init &>(e).payload);
+    default:
+      return true;
+    }
+  }
+
+  /// The binding `p` names, when it is the whole of a local of this graph
+  /// that drops its own value.
+  [[nodiscard]] auto whole_local(const place &p) const -> local_id {
+    if (p.root.kind != place_root::origin::local || !p.path.empty()) {
+      return k_no_local;
+    }
+    const auto found = symbols_.find(p.root.symbol);
+    if (found == symbols_.end() || found->second.kind != sym::form::local ||
+        !cfg_.locals[found->second.local].whole) {
+      return k_no_local;
+    }
+    return found->second.local;
+  }
+
+  [[nodiscard]] auto root_of(local_id local) const -> local_id {
+    while (cfg_.locals[local].parent != k_no_local) {
+      local = cfg_.locals[local].parent;
+    }
+    return local;
+  }
+
+  /// `local` may hold any value of its type.
+  auto mark_drop_reads(local_id local) -> void {
+    if (cfg_.locals[local].whole) {
+      cfg_.locals[local].drop_reads = drop_reads(cfg_.locals[local].type);
+    }
+  }
+
+  /// `local` is given the value of `e`.
+  auto note_drop_reads(local_id local, const expr &e) -> void {
+    auto from = std::vector<local_id>{};
+    if (value_drop_reads(e, from)) {
+      mark_drop_reads(local);
+    }
+    for (const auto source : from) {
+      drop_reads_from_.emplace_back(local, source);
+    }
+  }
+
+  /// Settles what each local's drop may read once every value given to it is
+  /// known, and what is left of it when its parts have been moved out.
+  auto settle_drop_reads() -> void {
+    for (auto changed = true; changed;) {
+      changed = false;
+      for (const auto &[local, source] : drop_reads_from_) {
+        if (cfg_.locals[source].drop_reads && !cfg_.locals[local].drop_reads) {
+          mark_drop_reads(local);
+          changed = cfg_.locals[local].drop_reads || changed;
+        }
+      }
+    }
+    for (auto &info : cfg_.locals) {
+      if (info.role == local_role::field_path) {
+        info.drop_reads = drop_reads(info.type);
+      }
+      if (info.drop_reads) {
+        info.drop_reads_rest = drop_reads_beside(info);
+      }
+    }
+  }
+
+  /// Whether a part of `info`'s value with no `field_path` local, or a `drop`
+  /// of its type's own, may read a borrow.
+  [[nodiscard]] auto drop_reads_beside(const local_info &info) const -> bool {
+    if (info.children.empty() || has_own_drop(info.type)) {
+      return true;
+    }
+    auto parts = std::vector<std::pair<std::string, type_id>>{};
+    if (kind_of(info.type) == type_kind::tuple_kind) {
+      const auto &members = facts_.types().entry(info.type).args;
+      for (std::size_t i = 0; i < members.size(); ++i) {
+        parts.emplace_back(std::to_string(i), members[i]);
+      }
+    } else {
+      for (const auto *shapes : {&facts_.shapes(), &facts_.open_shapes()}) {
+        if (const auto found = shapes->find(info.type);
+            found != shapes->end()) {
+          for (const auto &field : found->second.fields) {
+            parts.emplace_back(field.name, field.type);
+          }
+        }
+      }
+    }
+    return parts.empty() ||
+           std::ranges::any_of(parts, [&](const auto &part) -> bool {
+             const auto name = std::format("{}.{}", info.name, part.first);
+             return drop_reads(part.second) &&
+                    std::ranges::none_of(info.children, [&](local_id child) {
+                      return cfg_.locals[child].name == name;
+                    });
+           });
+  }
+
   /// A local's storage ends with its scope: not a reference, a view or a raw
   /// pointer, which only point at storage owned elsewhere.
   [[nodiscard]] auto owns_storage(type_id type) const -> bool {
@@ -858,28 +1143,30 @@ private:
         scope{.key = key, .temporary_depth = temporaries_.size()});
   }
 
-  /// Ends the storage of the temporaries made inside the scope at `depth`,
-  /// then of each scope from there in, innermost first (ch. 17, Early exits).
-  /// The scopes and the frames stay open: this is one path that leaves them.
+  /// Ends the storage of what is inside the scope at `depth` and of the scope
+  /// itself, innermost first (ch. 17, Early exits): the temporaries of the
+  /// statements inside a scope, then the scope's names. The scopes and the
+  /// frames stay open: this is one path that leaves them.
   auto leave_scopes(std::size_t depth) -> void {
-    for (const auto temp : temporaries_inside(depth)) {
-      access(temp, access_kind::storage_dead, cfg_.locals[temp].span);
-    }
     for (auto i = scopes_.size(); i > depth; --i) {
+      for (const auto temp : temporaries_in(i - 1)) {
+        access(temp, access_kind::storage_dead, cfg_.locals[temp].span);
+      }
       for (const auto local : std::views::reverse(scopes_[i - 1].owned)) {
         access(local, access_kind::storage_dead, cfg_.locals[local].span);
       }
     }
   }
 
-  /// The temporaries of the statements inside the scope at `depth`, the last
-  /// made first.
-  [[nodiscard]] auto temporaries_inside(std::size_t depth) const
+  /// The temporaries of the statements inside the scope at `index` and
+  /// outside the scope it holds, the last made first.
+  [[nodiscard]] auto temporaries_in(std::size_t index) const
       -> std::vector<local_id> {
-    const auto outer =
-        depth < scopes_.size() ? scopes_[depth].temporary_depth : std::size_t{0};
+    const auto inner = index + 1 < scopes_.size()
+                           ? scopes_[index + 1].temporary_depth
+                           : temporaries_.size();
     auto out = std::vector<local_id>{};
-    for (auto i = temporaries_.size(); i > outer; --i) {
+    for (auto i = inner; i > scopes_[index].temporary_depth; --i) {
       const auto &temps = temporaries_[i - 1].temps;
       out.insert(out.end(), temps.rbegin(), temps.rend());
     }
@@ -911,8 +1198,8 @@ private:
 
   auto mark_jump(node_key jump, std::size_t depth) -> void {
     auto event = scope_exit_event{.key = jump, .groups = {}};
-    event.groups.push_back(whole_only(temporaries_inside(depth)));
     for (auto i = scopes_.size(); i > depth; --i) {
+      event.groups.push_back(whole_only(temporaries_in(i - 1)));
       event.groups.push_back(exit_group(scopes_[i - 1]));
     }
     emit(std::move(event));
@@ -935,6 +1222,7 @@ private:
     auto &info = cfg_.locals[local];
     info.whole = whole;
     info.node = node;
+    info.drop_reads = (whole || owned_binding) && drop_reads(type);
     const auto owned = owns_storage(type);
     info.owns = (whole || owned_binding) && owned &&
                 kind_of(type) != type_kind::ptr_kind;
@@ -1032,6 +1320,7 @@ private:
                              .place = k_no_local,
                              .contents = k_no_local,
                              .owned = k_no_local,
+                             .storage = k_no_local,
                              .root = k_no_local,
                              .outer = std::nullopt};
     if (outer_ != nullptr) {
@@ -1049,6 +1338,7 @@ private:
                   /*identity=*/true, made.span);
     const auto contents = new_token(storage, mut_bears(c.type), k_no_param,
                                     /*identity=*/false, made.span);
+    info.storage = storage;
     info.contents = new_local(info.name, local_role::binding, c.type,
                               made.span, false);
     flow(info.contents, value{.loans = {contents}, .sources = {}},
@@ -1463,6 +1753,7 @@ private:
       temporaries_.emplace_back();
     }
     temporaries_.back().temps.push_back(temp);
+    cfg_.locals[temp].drop_reads = drop_reads(held_expr.type);
     if (owned) {
       cfg_.locals[temp].whole = true;
       cfg_.locals[temp].node = held_expr.key;
@@ -1470,6 +1761,10 @@ private:
       if (held_expr.key == node_key::none ||
           temporaries_.back().key == node_key::none) {
         cfg_.unnamed_temporary = held_expr.span;
+      }
+      if (cfg_.locals[temp].drop_reads) {
+        cfg_.locals[temp].drop_reads = false;
+        note_drop_reads(temp, held_expr);
       }
     }
     return temp;
@@ -2975,11 +3270,18 @@ private:
       auto nested = graph_builder(facts_, out_, this, context_);
       nested.build_lambda(made, report_captures_ && !later_copy);
     }
+    const auto stores = capture_stores(made);
+    // What each capture lends the closure: its own loan and what it holds.
+    auto lent = std::vector<value>(made.captures.size());
     auto result = value{};
     auto loans = std::vector<loan_id>{};
-    for (const auto &c : made.captures) {
+    for (std::size_t i = 0; i < made.captures.size(); ++i) {
+      const auto &c = made.captures[i];
       auto r = resolve(c.from);
       const auto span = made.span;
+      if (r.kind == resolved_place::root::local && bears(c.type)) {
+        lent[i].sources.push_back(r.local);
+      }
       switch (c.how) {
       case capture::mode::copy:
         if (r.kind == resolved_place::root::local) {
@@ -3056,6 +3358,7 @@ private:
           cfg_.loans[loan].carrier = *bound_to;
         }
         loans.push_back(loan);
+        lent[i].loans.push_back(loan);
         if (bears(c.type)) {
           result.sources.push_back(r.local);
         }
@@ -3072,7 +3375,47 @@ private:
       }
     }
     result.loans.insert(result.loans.end(), loans.begin(), loans.end());
+    // A call of the closure may store one capture's borrows in another. The
+    // graph does not follow which calls run it, so it does when it is made.
+    for (const auto &stored : stores) {
+      const auto &into = lent[stored.into];
+      const auto &from = lent[stored.from];
+      auto part = value{.loans = {}, .sources = from.sources};
+      if ((stored.parts & k_referent) != 0) {
+        part.loans = from.loans;
+      }
+      if (into.empty() || part.empty()) {
+        continue;
+      }
+      const auto target = new_temp(local_role::call_temp);
+      flow(target, into, /*replace=*/true);
+      emit(store_event{.through = {target},
+                       .loans = std::move(part.loans),
+                       .sources = std::move(part.sources),
+                       .depth = 0,
+                       .transitive = true});
+    }
     return result;
+  }
+
+  /// The borrows the body of `made`, whose graph was built last, stores from
+  /// one of its captures into another.
+  [[nodiscard]] auto capture_stores(const lambda &made) const
+      -> std::vector<semantic::ownership::stored_borrow> {
+    const auto stores_into = [&](const capture &c) -> bool {
+      return bears(c.type) &&
+             (c.how == capture::mode::borrow_mut || mut_bears(c.type));
+    };
+    if (made.captures.size() < 2 ||
+        std::ranges::none_of(made.captures, stores_into)) {
+      return {};
+    }
+    // Its diagnostics are reported where the graph itself is checked.
+    auto unreported = diagnostic_bag{};
+    return semantic::ownership::check_graph(out_.back(), facts_.types(),
+                                            facts_.classes(), unreported,
+                                            file_id_type{})
+        .capture_stores;
   }
 
   /// An `async:` or `on(...)` block: its body runs as a task of its own. A
@@ -3361,6 +3704,11 @@ private:
     }
     const auto held = new_temp(local_role::subject_temp);
     flow(held, subject_value, /*replace=*/true);
+    if (let_like && owns && drop_reads(source_subject_type(m))) {
+      // The parts no name takes, or the whole value when the pattern misses,
+      // drop here, after the statement's temporaries.
+      emit(use_event{.local = held});
+    }
 
     const auto join = new_temp(local_role::join_temp);
     const auto end = new_block();
@@ -3753,6 +4101,10 @@ private:
     const auto local = declare(l.name, l.type, l.span, /*whole=*/true,
                                l.binding_key);
     cfg_.locals[local].immutable = !l.is_mut;
+    if (l.value != nullptr && cfg_.locals[local].drop_reads) {
+      cfg_.locals[local].drop_reads = false;
+      note_drop_reads(local, *l.value);
+    }
     if (spelled == "<for iterator>") {
       // What a `for` loop iterates, held for the whole loop.
       cfg_.locals[local].role = local_role::loop_source;
@@ -3809,6 +4161,9 @@ private:
         store_into_capture(r, v);
       }
       return;
+    }
+    if (a.value != nullptr && cfg_.locals[r.local].whole) {
+      note_drop_reads(r.local, *a.value);
     }
     if (r.steps.empty()) {
       emit(assign_event{.key = a.key, .local = r.local});

@@ -32,8 +32,9 @@
 ///     whose value carries loans. `flow_event`s say which loans a holder
 ///     receives, directly or by copying another holder's.
 ///   * A loan is **live** wherever some holder carrying it is live (will be
-///     used again). No lifetime annotations are needed: a loan lasts exactly
-///     as long as the values that carry it.
+///     used again, or dropped when its drop may read what it borrows:
+///     `local_info::drop_reads`). No lifetime annotations are needed: a loan
+///     lasts exactly as long as the values that carry it.
 ///
 /// Every access is then checked against the live loans of the local it
 /// touches, with one conflict table (`check_ownership`), and moves are
@@ -120,6 +121,14 @@ struct local_info {
   /// stands for a value a closure owns in its environment: worded so in
   /// diagnostics.
   bool capture = false;
+  /// Dropping the value may read through a borrow it holds: the drop of a
+  /// type inside it can (`core::graph_builder::drop_reads`), or the type is
+  /// not known. The local's loans then last until it drops, not only until
+  /// its last use. For a `field_path`, the same of that part.
+  bool drop_reads = false;
+  /// With `drop_reads`: still true once every part that has a `field_path`
+  /// local of its own has been moved out.
+  bool drop_reads_rest = false;
 };
 
 /// How a loan was made — used only to word diagnostics.
@@ -275,8 +284,10 @@ struct use_event {
 /// (or function) whose scope closes normally, or of the
 /// `return`/`break`/`continue` that leaves early. `groups` holds, per scope
 /// ended (innermost first), its `whole` locals that own storage, in reverse
-/// declaration order. An early exit has one group more, ahead of all of them:
-/// the temporaries of the statements it leaves. The checker ignores it.
+/// declaration order. An early exit also has the temporaries of the statements
+/// it leaves: a group for each scope, ahead of the scope's own, of the
+/// temporaries of the statements it leaves in that scope. The checker ignores
+/// it.
 struct scope_exit_event {
   node_key key = node_key::none;
   std::vector<std::vector<local_id>> groups;
@@ -291,7 +302,7 @@ struct scope_exit_event {
 /// old value must be dropped first. `local` is the target's local or
 /// `field_path` local, or `k_no_local` for a place reached through a borrow
 /// (`self.f`, `r.f`, `*r`), which always holds a value. `key` is the
-/// assignment's. The checker ignores it.
+/// assignment's. The checker reads it as the drop of the old value.
 struct assign_event {
   node_key key = node_key::none;
   local_id local = k_no_local;
@@ -458,6 +469,13 @@ struct function_cfg {
   /// The captures of a lambda or task body, which are given to it as a
   /// parameter is.
   std::vector<parameter_tokens> captures;
+  /// The captures of a lambda body, in order: the local each is borrowed as,
+  /// and the `parameter_storage` its tokens are rooted at, or `k_no_local`.
+  struct closure_capture {
+    local_id root = k_no_local;
+    local_id storage = k_no_local;
+  };
+  std::vector<closure_capture> closure_captures;
   block_id exit = 0;
   local_id return_slot = k_no_local;
   /// The `spawned_tasks` holder, or `k_no_local`.

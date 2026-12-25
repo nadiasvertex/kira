@@ -54669,13 +54669,11 @@ function std.sync.mutex::lock
       return origin=k20 continues=no
         suspension=-
         struct_init : mutex_guard[T] origin=k21 continues=no
-          field_names=[inner] field_indices=[0] repeat=-
+          field_names=[of] field_indices=[0] repeat=-
           element
-            use : *mut mutex_block[T] origin=k22 continues=no
+            use : &mutex[T] origin=k22 continues=no
               mode=copy
               place root=local symbol=%0 name=self module= type=&mutex[T]
-                step deref name= index=0 type=mutex[T] in_bounds=no
-                step field name=inner index=0 type=*mut mutex_block[T] in_bounds=no
   parameters_scope=k23
 function std.sync.mutex::new
   declared_name=new decl=set instance_of=null
@@ -54788,13 +54786,11 @@ function std.sync.mutex::try_lock
           variant=some index=0
           payload
             struct_init : mutex_guard[T] origin=k20 continues=no
-              field_names=[inner] field_indices=[0] repeat=-
+              field_names=[of] field_indices=[0] repeat=-
               element
-                use : *mut mutex_block[T] origin=k21 continues=no
+                use : &mutex[T] origin=k21 continues=no
                   mode=copy
                   place root=local symbol=%0 name=self module= type=&mutex[T]
-                    step deref name= index=0 type=mutex[T] in_bounds=no
-                    step field name=inner index=0 type=*mut mutex_block[T] in_bounds=no
   parameters_scope=k22
 function std.sync.mutex_guard::deref
   declared_name=deref decl=set instance_of=null
@@ -54812,6 +54808,8 @@ function std.sync.mutex_guard::deref
           is_mut=no inserted=no two_phase=no
           place root=local symbol=%0 name=self module= type=&mutex_guard[T]
             step deref name= index=0 type=mutex_guard[T] in_bounds=no
+            step field name=of index=0 type=&mutex[T] in_bounds=no
+            step deref name= index=0 type=mutex[T] in_bounds=no
             step field name=inner index=0 type=*mut mutex_block[T] in_bounds=no
             step element name= index=0 type=mutex_block[T] in_bounds=no
               subscript
@@ -54835,6 +54833,8 @@ function std.sync.mutex_guard::deref_mut
           is_mut=yes inserted=no two_phase=no
           place root=local symbol=%0 name=self module= type=&mut mutex_guard[T]
             step deref name= index=0 type=mutex_guard[T] in_bounds=no
+            step field name=of index=0 type=&mutex[T] in_bounds=no
+            step deref name= index=0 type=mutex[T] in_bounds=no
             step field name=inner index=0 type=*mut mutex_block[T] in_bounds=no
             step element name= index=0 type=mutex_block[T] in_bounds=no
               subscript
@@ -54864,6 +54864,8 @@ function std.sync.mutex_guard::drop
               is_mut=yes inserted=no two_phase=no
               place root=local symbol=%0 name=self module= type=&mut mutex_guard[T]
                 step deref name= index=0 type=mutex_guard[T] in_bounds=no
+                step field name=of index=0 type=&mutex[T] in_bounds=no
+                step deref name= index=0 type=mutex[T] in_bounds=no
                 step field name=inner index=0 type=*mut mutex_block[T] in_bounds=no
                 step element name= index=0 type=mutex_block[T] in_bounds=no
                   subscript
@@ -54910,6 +54912,8 @@ function std.sync.mutex_guard::get
           is_mut=no inserted=no two_phase=no
           place root=local symbol=%0 name=self module= type=&mutex_guard[T]
             step deref name= index=0 type=mutex_guard[T] in_bounds=no
+            step field name=of index=0 type=&mutex[T] in_bounds=no
+            step deref name= index=0 type=mutex[T] in_bounds=no
             step field name=inner index=0 type=*mut mutex_block[T] in_bounds=no
             step element name= index=0 type=mutex_block[T] in_bounds=no
               subscript
@@ -54933,6 +54937,8 @@ function std.sync.mutex_guard::get_mut
           is_mut=yes inserted=no two_phase=no
           place root=local symbol=%0 name=self module= type=&mut mutex_guard[T]
             step deref name= index=0 type=mutex_guard[T] in_bounds=no
+            step field name=of index=0 type=&mutex[T] in_bounds=no
+            step deref name= index=0 type=mutex[T] in_bounds=no
             step field name=inner index=0 type=*mut mutex_block[T] in_bounds=no
             step element name= index=0 type=mutex_block[T] in_bounds=no
               subscript
@@ -54968,6 +54974,8 @@ function std.sync.mutex_guard::set
                   is_mut=yes inserted=no two_phase=no
                   place root=local symbol=%0 name=self module= type=&mut mutex_guard[T]
                     step deref name= index=0 type=mutex_guard[T] in_bounds=no
+                    step field name=of index=0 type=&mutex[T] in_bounds=no
+                    step deref name= index=0 type=mutex[T] in_bounds=no
                     step field name=inner index=0 type=*mut mutex_block[T] in_bounds=no
                     step element name= index=0 type=mutex_block[T] in_bounds=no
                       subscript
@@ -54979,6 +54987,8 @@ function std.sync.mutex_guard::set
         target
           place root=local symbol=%0 name=self module= type=&mut mutex_guard[T]
             step deref name= index=0 type=mutex_guard[T] in_bounds=no
+            step field name=of index=0 type=&mutex[T] in_bounds=no
+            step deref name= index=0 type=mutex[T] in_bounds=no
             step field name=inner index=0 type=*mut mutex_block[T] in_bounds=no
             step element name= index=0 type=mutex_block[T] in_bounds=no
               subscript
@@ -55005,6 +55015,8 @@ function std.sync.read_guard::deref
           is_mut=no inserted=no two_phase=no
           place root=local symbol=%0 name=self module= type=&read_guard[T]
             step deref name= index=0 type=read_guard[T] in_bounds=no
+            step field name=of index=0 type=&rwlock[T] in_bounds=no
+            step deref name= index=0 type=rwlock[T] in_bounds=no
             step field name=inner index=0 type=*mut rwlock_block[T] in_bounds=no
             step element name= index=0 type=rwlock_block[T] in_bounds=no
               subscript
@@ -55034,6 +55046,8 @@ function std.sync.read_guard::drop
               is_mut=yes inserted=no two_phase=no
               place root=local symbol=%0 name=self module= type=&mut read_guard[T]
                 step deref name= index=0 type=read_guard[T] in_bounds=no
+                step field name=of index=0 type=&rwlock[T] in_bounds=no
+                step deref name= index=0 type=rwlock[T] in_bounds=no
                 step field name=inner index=0 type=*mut rwlock_block[T] in_bounds=no
                 step element name= index=0 type=rwlock_block[T] in_bounds=no
                   subscript
@@ -55137,6 +55151,8 @@ function std.sync.read_guard::get
           is_mut=no inserted=no two_phase=no
           place root=local symbol=%0 name=self module= type=&read_guard[T]
             step deref name= index=0 type=read_guard[T] in_bounds=no
+            step field name=of index=0 type=&rwlock[T] in_bounds=no
+            step deref name= index=0 type=rwlock[T] in_bounds=no
             step field name=inner index=0 type=*mut rwlock_block[T] in_bounds=no
             step element name= index=0 type=rwlock_block[T] in_bounds=no
               subscript
@@ -56042,23 +56058,19 @@ function std.sync.rwlock::read
                             return origin=k34 continues=no
                               suspension=-
                               struct_init : read_guard[T] origin=k35 continues=no
-                                field_names=[inner] field_indices=[0] repeat=-
+                                field_names=[of] field_indices=[0] repeat=-
                                 element
-                                  use : *mut rwlock_block[T] origin=k36 continues=no
+                                  use : &rwlock[T] origin=k36 continues=no
                                     mode=copy
                                     place root=local symbol=%0 name=self module= type=&rwlock[T]
-                                      step deref name= index=0 type=rwlock[T] in_bounds=no
-                                      step field name=inner index=0 type=*mut rwlock_block[T] in_bounds=no
       return origin=k37 continues=no
         suspension=-
         struct_init : read_guard[T] origin=k38 continues=no
-          field_names=[inner] field_indices=[0] repeat=-
+          field_names=[of] field_indices=[0] repeat=-
           element
-            use : *mut rwlock_block[T] origin=k39 continues=no
+            use : &rwlock[T] origin=k39 continues=no
               mode=copy
               place root=local symbol=%0 name=self module= type=&rwlock[T]
-                step deref name= index=0 type=rwlock[T] in_bounds=no
-                step field name=inner index=0 type=*mut rwlock_block[T] in_bounds=no
   parameters_scope=k40
 function std.sync.rwlock::write
   declared_name=write decl=set instance_of=null
@@ -56129,13 +56141,11 @@ function std.sync.rwlock::write
                     return origin=k22 continues=no
                       suspension=-
                       struct_init : write_guard[T] origin=k23 continues=no
-                        field_names=[inner] field_indices=[0] repeat=-
+                        field_names=[of] field_indices=[0] repeat=-
                         element
-                          use : *mut rwlock_block[T] origin=k24 continues=no
+                          use : &rwlock[T] origin=k24 continues=no
                             mode=copy
                             place root=local symbol=%0 name=self module= type=&rwlock[T]
-                              step deref name= index=0 type=rwlock[T] in_bounds=no
-                              step field name=inner index=0 type=*mut rwlock_block[T] in_bounds=no
             expr_stmt origin=k25 continues=no
               call : unit origin=k26 continues=no
                 context_origin=-
@@ -56153,13 +56163,11 @@ function std.sync.rwlock::write
       return origin=k29 continues=no
         suspension=-
         struct_init : write_guard[T] origin=k30 continues=no
-          field_names=[inner] field_indices=[0] repeat=-
+          field_names=[of] field_indices=[0] repeat=-
           element
-            use : *mut rwlock_block[T] origin=k31 continues=no
+            use : &rwlock[T] origin=k31 continues=no
               mode=copy
               place root=local symbol=%0 name=self module= type=&rwlock[T]
-                step deref name= index=0 type=rwlock[T] in_bounds=no
-                step field name=inner index=0 type=*mut rwlock_block[T] in_bounds=no
   parameters_scope=k32
 function std.sync.sender::clone
   declared_name=clone decl=set instance_of=null
@@ -57271,6 +57279,8 @@ function std.sync.write_guard::deref
           is_mut=no inserted=no two_phase=no
           place root=local symbol=%0 name=self module= type=&write_guard[T]
             step deref name= index=0 type=write_guard[T] in_bounds=no
+            step field name=of index=0 type=&rwlock[T] in_bounds=no
+            step deref name= index=0 type=rwlock[T] in_bounds=no
             step field name=inner index=0 type=*mut rwlock_block[T] in_bounds=no
             step element name= index=0 type=rwlock_block[T] in_bounds=no
               subscript
@@ -57294,6 +57304,8 @@ function std.sync.write_guard::deref_mut
           is_mut=yes inserted=no two_phase=no
           place root=local symbol=%0 name=self module= type=&mut write_guard[T]
             step deref name= index=0 type=write_guard[T] in_bounds=no
+            step field name=of index=0 type=&rwlock[T] in_bounds=no
+            step deref name= index=0 type=rwlock[T] in_bounds=no
             step field name=inner index=0 type=*mut rwlock_block[T] in_bounds=no
             step element name= index=0 type=rwlock_block[T] in_bounds=no
               subscript
@@ -57323,6 +57335,8 @@ function std.sync.write_guard::drop
               is_mut=yes inserted=no two_phase=no
               place root=local symbol=%0 name=self module= type=&mut write_guard[T]
                 step deref name= index=0 type=write_guard[T] in_bounds=no
+                step field name=of index=0 type=&rwlock[T] in_bounds=no
+                step deref name= index=0 type=rwlock[T] in_bounds=no
                 step field name=inner index=0 type=*mut rwlock_block[T] in_bounds=no
                 step element name= index=0 type=rwlock_block[T] in_bounds=no
                   subscript
@@ -57369,6 +57383,8 @@ function std.sync.write_guard::get
           is_mut=no inserted=no two_phase=no
           place root=local symbol=%0 name=self module= type=&write_guard[T]
             step deref name= index=0 type=write_guard[T] in_bounds=no
+            step field name=of index=0 type=&rwlock[T] in_bounds=no
+            step deref name= index=0 type=rwlock[T] in_bounds=no
             step field name=inner index=0 type=*mut rwlock_block[T] in_bounds=no
             step element name= index=0 type=rwlock_block[T] in_bounds=no
               subscript
@@ -57392,6 +57408,8 @@ function std.sync.write_guard::get_mut
           is_mut=yes inserted=no two_phase=no
           place root=local symbol=%0 name=self module= type=&mut write_guard[T]
             step deref name= index=0 type=write_guard[T] in_bounds=no
+            step field name=of index=0 type=&rwlock[T] in_bounds=no
+            step deref name= index=0 type=rwlock[T] in_bounds=no
             step field name=inner index=0 type=*mut rwlock_block[T] in_bounds=no
             step element name= index=0 type=rwlock_block[T] in_bounds=no
               subscript
@@ -57427,6 +57445,8 @@ function std.sync.write_guard::set
                   is_mut=yes inserted=no two_phase=no
                   place root=local symbol=%0 name=self module= type=&mut write_guard[T]
                     step deref name= index=0 type=write_guard[T] in_bounds=no
+                    step field name=of index=0 type=&rwlock[T] in_bounds=no
+                    step deref name= index=0 type=rwlock[T] in_bounds=no
                     step field name=inner index=0 type=*mut rwlock_block[T] in_bounds=no
                     step element name= index=0 type=rwlock_block[T] in_bounds=no
                       subscript
@@ -57438,6 +57458,8 @@ function std.sync.write_guard::set
         target
           place root=local symbol=%0 name=self module= type=&mut write_guard[T]
             step deref name= index=0 type=write_guard[T] in_bounds=no
+            step field name=of index=0 type=&rwlock[T] in_bounds=no
+            step deref name= index=0 type=rwlock[T] in_bounds=no
             step field name=inner index=0 type=*mut rwlock_block[T] in_bounds=no
             step element name= index=0 type=rwlock_block[T] in_bounds=no
               subscript
