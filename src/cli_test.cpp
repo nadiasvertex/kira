@@ -22,6 +22,7 @@
 #include "src/runtime/allocator.h"
 #include "src/module_metadata.pb.h"
 #include "src/parser/token.h"
+#include "src/testing/shard.h"
 #include "src/testing/test_data.h"
 
 namespace {
@@ -232,7 +233,7 @@ struct temp_dir {
 auto make_temp_dir() -> temp_dir {
   auto base =
       fs::temp_directory_path() /
-      std::format("cinder_cli_test_{}",
+      std::format("cinder_cli_test_{}_{}", ::getpid(),
                   std::chrono::steady_clock::now().time_since_epoch().count());
   auto ec = std::error_code{};
   fs::create_directories(base, ec);
@@ -5503,130 +5504,249 @@ auto test_compile_sources_enforces_frame_stack_budget() -> void {
                      aggregate.diagnostics));
 }
 
+/// A case `main` runs, alone or in its shard.
+struct test_case {
+  std::string_view name;
+  void (*run)();
+};
+
 } // namespace
 
 /// Run the CLI driver regression tests.
 auto main() -> int {
+  const auto cases = std::to_array<test_case>({
+      {"test_parse_args_accepts_sources", test_parse_args_accepts_sources},
+      {"test_parse_args_supports_help_and_double_dash",
+       test_parse_args_supports_help_and_double_dash},
+      {"test_parse_args_supports_version", test_parse_args_supports_version},
+      {"test_parse_args_accepts_metadata_dir",
+       test_parse_args_accepts_metadata_dir},
+      {"test_metadata_records_function_summaries",
+       test_metadata_records_function_summaries},
+      {"test_parse_args_rejects_unknown_options",
+       test_parse_args_rejects_unknown_options},
+      {"test_parse_args_accepts_show_compile_details",
+       test_parse_args_accepts_show_compile_details},
+      {"test_parse_args_accepts_optimization_level",
+       test_parse_args_accepts_optimization_level},
+      {"test_rendering_helpers", test_rendering_helpers},
+      {"test_compile_sources_writes_module_metadata",
+       test_compile_sources_writes_module_metadata},
+      {"test_compile_sources_writes_functor_instantiation_metadata",
+       test_compile_sources_writes_functor_instantiation_metadata},
+      {"test_compile_sources_folds_static_if_import_selection",
+       test_compile_sources_folds_static_if_import_selection},
+      {"test_ownership_error_blocks_run_and_build",
+       test_ownership_error_blocks_run_and_build},
+      {"test_shared_handle_misuse_is_rejected",
+       test_shared_handle_misuse_is_rejected},
+      {"test_compile_sources_rejects_use_gated_by_nonliteral_static_if",
+       test_compile_sources_rejects_use_gated_by_nonliteral_static_if},
+      {"test_compile_sources_folds_static_if_top_level_type_selection",
+       test_compile_sources_folds_static_if_top_level_type_selection},
+      {"test_compile_sources_folds_static_if_top_level_type_selection_else",
+       test_compile_sources_folds_static_if_top_level_type_selection_else},
+      {"test_compile_sources_lowers_module_to_hir",
+       test_compile_sources_lowers_module_to_hir},
+      {"test_compile_sources_reports_unbuilt_feature",
+       test_compile_sources_reports_unbuilt_feature},
+      {"test_compile_sources_skips_lowering_when_parse_only",
+       test_compile_sources_skips_lowering_when_parse_only},
+      {"test_compile_sources_enforces_frame_stack_budget",
+       test_compile_sources_enforces_frame_stack_budget},
+      {"test_compile_sources_reports_parser_errors",
+       test_compile_sources_reports_parser_errors},
+      {"test_local_binding_shadows_same_named_module",
+       test_local_binding_shadows_same_named_module},
+      {"test_platform_strings_are_dropped", test_platform_strings_are_dropped},
+      {"test_dotted_names_through_module_values_and_root_alias",
+       test_dotted_names_through_module_values_and_root_alias},
+      {"test_unary_minus_through_generic_impl_in_template",
+       test_unary_minus_through_generic_impl_in_template},
+      {"test_comptime_bare_names_resolve_per_module",
+       test_comptime_bare_names_resolve_per_module},
+      {"test_comptime_loops_compute_static_values",
+       test_comptime_loops_compute_static_values},
+      {"test_comptime_str_methods", test_comptime_str_methods},
+      {"test_comptime_str_casing", test_comptime_str_casing},
+      {"test_static_str_read_at_run_time", test_static_str_read_at_run_time},
+      {"test_static_list_read_at_run_time", test_static_list_read_at_run_time},
+      {"test_static_aggregate_read_at_run_time",
+       test_static_aggregate_read_at_run_time},
+      {"test_static_unreadable_at_run_time_is_reported",
+       test_static_unreadable_at_run_time_is_reported},
+      {"test_comptime_error_names_call_site",
+       test_comptime_error_names_call_site},
+      {"test_comptime_list_method_runs", test_comptime_list_method_runs},
+      {"test_comptime_vm_values_round_trip",
+       test_comptime_vm_values_round_trip},
+      {"test_comptime_vm_aggregate_arguments",
+       test_comptime_vm_aggregate_arguments},
+      {"test_comptime_vm_overflow_points_into_callee",
+       test_comptime_vm_overflow_points_into_callee},
+      {"test_comptime_vm_expression_overflow",
+       test_comptime_vm_expression_overflow},
+      {"test_comptime_vm_quote", test_comptime_vm_quote},
+      {"test_comptime_vm_item_splice", test_comptime_vm_item_splice},
+      {"test_comptime_vm_lazy_let", test_comptime_vm_lazy_let},
+      {"test_comptime_vm_call_time_static", test_comptime_vm_call_time_static},
+      {"test_comptime_typed_methods", test_comptime_typed_methods},
+      {"test_comptime_generic_receiver_method",
+       test_comptime_generic_receiver_method},
+      {"test_comptime_unannotated_static_read_early",
+       test_comptime_unannotated_static_read_early},
+      {"test_failed_static_initializer_blocks_lowering",
+       test_failed_static_initializer_blocks_lowering},
+      {"test_comparison_literal_follows_later_solved_operand",
+       test_comparison_literal_follows_later_solved_operand},
+      {"test_literal_follows_later_use_through_join_and_method",
+       test_literal_follows_later_use_through_join_and_method},
+      {"test_stdlib_immune_to_user_root_module_names",
+       test_stdlib_immune_to_user_root_module_names},
+      {"test_aliased_import_of_parentless_module_runs",
+       test_aliased_import_of_parentless_module_runs},
+      {"test_compile_sources_reports_nested_parser_errors",
+       test_compile_sources_reports_nested_parser_errors},
+      {"test_compile_sources_handles_multiple_files",
+       test_compile_sources_handles_multiple_files},
+      {"test_compile_sources_merges_multi_file_module_declarations",
+       test_compile_sources_merges_multi_file_module_declarations},
+      {"test_compile_sources_accepts_declared_external_submodule",
+       test_compile_sources_accepts_declared_external_submodule},
+      {"test_compile_sources_reports_missing_parent_submodule_declaration",
+       test_compile_sources_reports_missing_parent_submodule_declaration},
+      {"test_compile_sources_reports_inline_external_submodule_conflict",
+       test_compile_sources_reports_inline_external_submodule_conflict},
+      {"test_compile_sources_resolves_session_imports",
+       test_compile_sources_resolves_session_imports},
+      {"test_compile_sources_typechecks_stdlib_io_and_console",
+       test_compile_sources_typechecks_stdlib_io_and_console},
+      {"test_compile_sources_reports_duplicate_module_scope_symbol",
+       test_compile_sources_reports_duplicate_module_scope_symbol},
+      {"test_compile_sources_reports_duplicate_inline_submodule_scope_symbol",
+       test_compile_sources_reports_duplicate_inline_submodule_scope_symbol},
+      {"test_compile_sources_resolves_super_qualified_type_paths",
+       test_compile_sources_resolves_super_qualified_type_paths},
+      {"test_compile_sources_reports_unresolved_qualified_type_path",
+       test_compile_sources_reports_unresolved_qualified_type_path},
+      {"test_compile_sources_reports_unresolved_module_qualified_reference",
+       test_compile_sources_reports_unresolved_module_qualified_reference},
+      {"test_compile_sources_reports_unresolved_session_import",
+       test_compile_sources_reports_unresolved_session_import},
+      {"test_compile_sources_reports_inaccessible_session_import",
+       test_compile_sources_reports_inaccessible_session_import},
+      {"test_build_links_and_runs_a_heap_using_program",
+       test_build_links_and_runs_a_heap_using_program},
+      {"test_out_of_bounds_index_terminates_for_every_container",
+       test_out_of_bounds_index_terminates_for_every_container},
+      {"test_panic_in_task_stops_siblings_then_exits",
+       test_panic_in_task_stops_siblings_then_exits},
+      {"test_blocking_wait_in_a_task_finishes_on_both_tiers",
+       test_blocking_wait_in_a_task_finishes_on_both_tiers},
+      {"test_build_task_has_the_stack_of_the_main_thread",
+       test_build_task_has_the_stack_of_the_main_thread},
+      {"test_run_index_mut_dispatches_to_at_mut",
+       test_run_index_mut_dispatches_to_at_mut},
+      {"test_run_index_ref_dispatches_to_at_ref",
+       test_run_index_ref_dispatches_to_at_ref},
+      {"test_cross_module_function_used_as_a_value",
+       test_cross_module_function_used_as_a_value},
+      {"test_module_qualified_function_used_as_a_value",
+       test_module_qualified_function_used_as_a_value},
+      {"test_build_at_o2_still_links_and_runs_correctly",
+       test_build_at_o2_still_links_and_runs_correctly},
+      {"test_build_links_and_runs_a_string_interpolation_program",
+       test_build_links_and_runs_a_string_interpolation_program},
+      {"test_build_closure_drops_its_captures",
+       test_build_closure_drops_its_captures},
+      {"test_build_task_results_and_zero_sized_drops",
+       test_build_task_results_and_zero_sized_drops},
+      {"test_run_reports_exit_code_and_silent_summary",
+       test_run_reports_exit_code_and_silent_summary},
+      {"test_run_resolves_call_return_type_naming_a_transitively_used_type",
+       test_run_resolves_call_return_type_naming_a_transitively_used_type},
+      {"test_run_generic_bound_solves_t_over_conflicting_argument",
+       test_run_generic_bound_solves_t_over_conflicting_argument},
+      {"test_run_ord_dispatch_translates_ordering_to_bool",
+       test_run_ord_dispatch_translates_ordering_to_bool},
+      {"test_run_str_ord_dispatch_supports_lexicographic_max",
+       test_run_str_ord_dispatch_supports_lexicographic_max},
+      {"test_run_enforces_unproven_contract_unless_disabled",
+       test_run_enforces_unproven_contract_unless_disabled},
+      {"test_run_executes_spliced_quoted_expression",
+       test_run_executes_spliced_quoted_expression},
+      {"test_run_executes_spliced_builder_constructed_expression",
+       test_run_executes_spliced_builder_constructed_expression},
+      {"test_run_executes_item_level_splice_injected_impl",
+       test_run_executes_item_level_splice_injected_impl},
+      {"test_run_lambda_body_string_interpolation_captures",
+       test_run_lambda_body_string_interpolation_captures},
+      {"test_run_for_loop_over_user_std_iterator",
+       test_run_for_loop_over_user_std_iterator},
+      {"test_run_type_generic_free_function",
+       test_run_type_generic_free_function},
+      {"test_run_hygiene_prevents_spliced_let_from_clobbering_splice_site",
+       test_run_hygiene_prevents_spliced_let_from_clobbering_splice_site},
+      {"test_run_reflects_struct_field_count_into_runtime_constant",
+       test_run_reflects_struct_field_count_into_runtime_constant},
+      {"test_run_scalar_static_let_referenced_by_name",
+       test_run_scalar_static_let_referenced_by_name},
+      {"test_run_static_def_call_from_ordinary_generic_body",
+       test_run_static_def_call_from_ordinary_generic_body},
+      {"test_static_assert_in_generic_function_body",
+       test_static_assert_in_generic_function_body},
+      {"test_build_derives_show_via_deriving_clause",
+       test_build_derives_show_via_deriving_clause},
+      {"test_build_derives_eq_and_debug_via_deriving_clause",
+       test_build_derives_eq_and_debug_via_deriving_clause},
+      {"test_run_derives_ord_via_deriving_clause",
+       test_run_derives_ord_via_deriving_clause},
+      {"test_run_derives_hash_via_deriving_clause",
+       test_run_derives_hash_via_deriving_clause},
+      {"test_build_derives_hash_via_deriving_clause",
+       test_build_derives_hash_via_deriving_clause},
+      {"test_build_runs_std_test_suite_via_llvm_tier",
+       test_build_runs_std_test_suite_via_llvm_tier},
+      {"test_build_discovers_and_runs_tests_submodule_via_llvm_tier",
+       test_build_discovers_and_runs_tests_submodule_via_llvm_tier},
+      {"test_build_test_mode_leaves_existing_main_unchanged",
+       test_build_test_mode_leaves_existing_main_unchanged},
+      {"test_build_discovers_nested_tests_submodules_via_llvm_tier",
+       test_build_discovers_nested_tests_submodules_via_llvm_tier},
+      {"test_test_mode_without_any_tests_is_an_error",
+       test_test_mode_without_any_tests_is_an_error},
+      {"test_test_mode_hooks_without_cases_find_no_tests",
+       test_test_mode_hooks_without_cases_find_no_tests},
+      {"test_build_try_applies_from_conversion",
+       test_build_try_applies_from_conversion},
+      {"test_run_derives_hash_for_floats", test_run_derives_hash_for_floats},
+      {"test_run_derives_for_generic_types",
+       test_run_derives_for_generic_types},
+      {"test_build_derives_for_generic_types",
+       test_build_derives_for_generic_types},
+      {"test_deriving_reflects_field_concrete_type",
+       test_deriving_reflects_field_concrete_type},
+      {"test_deriving_ord_without_eq_points_at_the_deriving_clause",
+       test_deriving_ord_without_eq_points_at_the_deriving_clause},
+      {"test_run_derives_sum_type_via_deriving_clause",
+       test_run_derives_sum_type_via_deriving_clause},
+      {"test_build_runs_script_mode_implicit_main",
+       test_build_runs_script_mode_implicit_main},
+  });
+  const auto shard = cinder::testing::current_shard();
+  auto ran = std::size_t{0};
   try {
-    test_parse_args_accepts_sources();
-    test_parse_args_supports_help_and_double_dash();
-    test_parse_args_supports_version();
-    test_parse_args_accepts_metadata_dir();
-    test_metadata_records_function_summaries();
-    test_parse_args_rejects_unknown_options();
-    test_parse_args_accepts_show_compile_details();
-    test_parse_args_accepts_optimization_level();
-    test_rendering_helpers();
-    test_compile_sources_writes_module_metadata();
-    test_compile_sources_writes_functor_instantiation_metadata();
-    test_compile_sources_folds_static_if_import_selection();
-    test_ownership_error_blocks_run_and_build();
-    test_shared_handle_misuse_is_rejected();
-    test_compile_sources_rejects_use_gated_by_nonliteral_static_if();
-    test_compile_sources_folds_static_if_top_level_type_selection();
-    test_compile_sources_folds_static_if_top_level_type_selection_else();
-    test_compile_sources_lowers_module_to_hir();
-    test_compile_sources_reports_unbuilt_feature();
-    test_compile_sources_skips_lowering_when_parse_only();
-    test_compile_sources_enforces_frame_stack_budget();
-    test_compile_sources_reports_parser_errors();
-    test_local_binding_shadows_same_named_module();
-    test_platform_strings_are_dropped();
-    test_dotted_names_through_module_values_and_root_alias();
-    test_unary_minus_through_generic_impl_in_template();
-    test_comptime_bare_names_resolve_per_module();
-    test_comptime_loops_compute_static_values();
-    test_comptime_str_methods();
-    test_comptime_str_casing();
-    test_static_str_read_at_run_time();
-    test_static_list_read_at_run_time();
-    test_static_aggregate_read_at_run_time();
-    test_static_unreadable_at_run_time_is_reported();
-    test_comptime_error_names_call_site();
-    test_comptime_list_method_runs();
-    test_comptime_vm_values_round_trip();
-    test_comptime_vm_aggregate_arguments();
-    test_comptime_vm_overflow_points_into_callee();
-    test_comptime_vm_expression_overflow();
-    test_comptime_vm_quote();
-    test_comptime_vm_item_splice();
-    test_comptime_vm_lazy_let();
-    test_comptime_vm_call_time_static();
-    test_comptime_typed_methods();
-    test_comptime_generic_receiver_method();
-    test_comptime_unannotated_static_read_early();
-    test_failed_static_initializer_blocks_lowering();
-    test_comparison_literal_follows_later_solved_operand();
-    test_literal_follows_later_use_through_join_and_method();
-    test_stdlib_immune_to_user_root_module_names();
-    test_aliased_import_of_parentless_module_runs();
-    test_compile_sources_reports_nested_parser_errors();
-    test_compile_sources_handles_multiple_files();
-    test_compile_sources_merges_multi_file_module_declarations();
-    test_compile_sources_accepts_declared_external_submodule();
-    test_compile_sources_reports_missing_parent_submodule_declaration();
-    test_compile_sources_reports_inline_external_submodule_conflict();
-    test_compile_sources_resolves_session_imports();
-    test_compile_sources_typechecks_stdlib_io_and_console();
-    test_compile_sources_reports_duplicate_module_scope_symbol();
-    test_compile_sources_reports_duplicate_inline_submodule_scope_symbol();
-    test_compile_sources_resolves_super_qualified_type_paths();
-    test_compile_sources_reports_unresolved_qualified_type_path();
-    test_compile_sources_reports_unresolved_module_qualified_reference();
-    test_compile_sources_reports_unresolved_session_import();
-    test_compile_sources_reports_inaccessible_session_import();
-    test_build_links_and_runs_a_heap_using_program();
-    test_out_of_bounds_index_terminates_for_every_container();
-    test_panic_in_task_stops_siblings_then_exits();
-    test_blocking_wait_in_a_task_finishes_on_both_tiers();
-    test_build_task_has_the_stack_of_the_main_thread();
-    test_run_index_mut_dispatches_to_at_mut();
-    test_run_index_ref_dispatches_to_at_ref();
-    test_cross_module_function_used_as_a_value();
-    test_module_qualified_function_used_as_a_value();
-    test_build_at_o2_still_links_and_runs_correctly();
-    test_build_links_and_runs_a_string_interpolation_program();
-    test_build_closure_drops_its_captures();
-    test_build_task_results_and_zero_sized_drops();
-    test_run_reports_exit_code_and_silent_summary();
-    test_run_resolves_call_return_type_naming_a_transitively_used_type();
-    test_run_generic_bound_solves_t_over_conflicting_argument();
-    test_run_ord_dispatch_translates_ordering_to_bool();
-    test_run_str_ord_dispatch_supports_lexicographic_max();
-    test_run_enforces_unproven_contract_unless_disabled();
-    test_run_executes_spliced_quoted_expression();
-    test_run_executes_spliced_builder_constructed_expression();
-    test_run_executes_item_level_splice_injected_impl();
-    test_run_lambda_body_string_interpolation_captures();
-    test_run_for_loop_over_user_std_iterator();
-    test_run_type_generic_free_function();
-    test_run_hygiene_prevents_spliced_let_from_clobbering_splice_site();
-    test_run_reflects_struct_field_count_into_runtime_constant();
-    test_run_scalar_static_let_referenced_by_name();
-    test_run_static_def_call_from_ordinary_generic_body();
-    test_static_assert_in_generic_function_body();
-    test_build_derives_show_via_deriving_clause();
-    test_build_derives_eq_and_debug_via_deriving_clause();
-    test_run_derives_ord_via_deriving_clause();
-    test_run_derives_hash_via_deriving_clause();
-    test_build_derives_hash_via_deriving_clause();
-    test_build_runs_std_test_suite_via_llvm_tier();
-    test_build_discovers_and_runs_tests_submodule_via_llvm_tier();
-    test_build_test_mode_leaves_existing_main_unchanged();
-    test_build_discovers_nested_tests_submodules_via_llvm_tier();
-    test_test_mode_without_any_tests_is_an_error();
-    test_test_mode_hooks_without_cases_find_no_tests();
-    test_build_try_applies_from_conversion();
-    test_run_derives_hash_for_floats();
-    test_run_derives_for_generic_types();
-    test_build_derives_for_generic_types();
-    test_deriving_reflects_field_concrete_type();
-    test_deriving_ord_without_eq_points_at_the_deriving_clause();
-    test_run_derives_sum_type_via_deriving_clause();
-    test_build_runs_script_mode_implicit_main();
+    for (std::size_t position = 0; position < cases.size(); ++position) {
+      if (shard.owns(position)) {
+        cases[position].run();
+        ++ran;
+      }
+    }
   } catch (const std::exception &ex) {
     std::cerr << "cli_test failed with exception: " << ex.what() << '\n';
     return 1;
   }
+  std::cout << "cli_test: shard " << shard.index << " of " << shard.total
+            << " ran " << ran << " of " << cases.size() << " cases\n";
   return 0;
 }

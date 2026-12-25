@@ -224,8 +224,9 @@ cc_test(
         "CINDER_CORE_VERIFY": "1",
     },
     srcs = ["cli_test.cpp"],
-    # It takes four to five minutes alone, past the default timeout once the
-    # whole suite runs beside it.
+    # Most cases compile the standard library, and many link an executable.
+    # The runner splits them across the shards (`src/testing/shard.h`).
+    shard_count = 4,
     timeout = "long",
     tags = ["no-sandbox"],
     data = [
@@ -383,9 +384,12 @@ cc_test(
     name = "codegen_stress_test",
     env = {"CINDER_CORE_VERIFY": "1"},
     size = "medium",
-    # The corpus runs every program on both tiers, with and without inlining,
-    # and takes 10 to 15 minutes, which is at the edge of the long timeout.
-    timeout = "eternal",
+    # Every program is compiled and run on both tiers, with and without
+    # inlining. The runner splits the corpus across the shards
+    # (`src/testing/shard.h`), so a program added to it costs one of them a
+    # second or so.
+    shard_count = 8,
+    timeout = "long",
     srcs = ["codegen_stress_test.cpp"],
     data = [
         ":codegen_stress_corpus",

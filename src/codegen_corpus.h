@@ -38,8 +38,8 @@ struct corpus_options {
   std::function<bool(const std::string &)> include;
 };
 
-/// Runs every included corpus file as lowered and inlined, on both tiers,
-/// and fails the test (`cinder::testing::fail`) when any does not pass.
+/// Runs every included corpus file of this process's shard
+/// (`testing::current_shard`) as lowered and inlined, on both tiers, and fails the test (`cinder::testing::fail`) when any does not pass.
 /// Returns the number of files run. `CINDER_CORPUS_SURVEY=1` prints every
 /// file's status.
 auto run_corpus(const corpus_options &options) -> std::size_t;

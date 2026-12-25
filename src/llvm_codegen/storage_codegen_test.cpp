@@ -37,6 +37,7 @@
 #include "src/llvm_codegen/codegen.h"
 #include "src/llvm_codegen/jit_support.h"
 #include "src/llvm_codegen/storage_codegen.h"
+#include "src/testing/shard.h"
 #include "src/testing/storage_cases.h"
 #include "src/testing/storage_closure_cases.h"
 #include "src/testing/storage_fixture.h"
@@ -450,41 +451,20 @@ auto all_cases() -> std::vector<test_case> {
   return out;
 }
 
-auto env_size(const char *name) -> std::optional<std::size_t> {
-  const char *value = std::getenv(name);
-  if (value == nullptr || *value == '\0') {
-    return std::nullopt;
-  }
-  return static_cast<std::size_t>(std::strtoull(value, nullptr, 10));
-}
-
 } // namespace
 
-// Bazel sharding: when TEST_TOTAL_SHARDS and TEST_SHARD_INDEX are set, a
-// process runs only the cases whose position in `all_cases()` modulo the
-// total equals the shard index. Without them every case runs.
 auto main() -> int {
   const auto cases_to_run = all_cases();
-  const auto total = env_size("TEST_TOTAL_SHARDS").value_or(1);
-  const auto index = env_size("TEST_SHARD_INDEX").value_or(0);
-  if (total == 0 || index >= total) {
-    std::cerr << "storage_codegen_test: invalid shard " << index << " of "
-              << total << '\n';
-    return 1;
-  }
-  if (const char *status = std::getenv("TEST_SHARD_STATUS_FILE");
-      status != nullptr && *status != '\0') {
-    std::ofstream{status};
-  }
+  const auto shard = cinder::testing::current_shard();
   auto ran = std::size_t{0};
   for (std::size_t n = 0; n < cases_to_run.size(); ++n) {
-    if (n % total == index) {
+    if (shard.owns(n)) {
       std::cout << "case: " << cases_to_run[n].name << '\n';
       cases_to_run[n].run();
       ++ran;
     }
   }
-  std::cout << "storage_codegen_test: shard " << index << " of " << total
-            << " ran " << ran << " of " << cases_to_run.size() << " cases\n";
+  std::cout << "storage_codegen_test: shard " << shard.index << " of "
+            << shard.total << " ran " << ran << " of " << cases_to_run.size() << " cases\n";
   return 0;
 }

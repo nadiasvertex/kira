@@ -52,7 +52,8 @@ The checker also records the concrete fields of every struct instance and the co
 - **Diagnostics are part of the output.** Every stage reports what it expected, what it found, and how to fix it. Inference failures are explained from a retained record of constraints, not from whichever constraint failed last.
 - **Whole-module compilation.** A module the program reaches is compiled in full, not only the functions it calls.
 - **Module metadata.** After checking, the driver writes protobuf metadata for each module (`src/module_metadata.proto`) under `cinder-out/module-metadata/`, or the directory given by `--metadata-dir`.
-- **Long tests are sharded.** `check_test` and `storage_codegen_test` honour Bazel's `TEST_TOTAL_SHARDS`, `TEST_SHARD_INDEX` and `TEST_SHARD_STATUS_FILE`: each shard runs the cases whose position modulo the shard count is its index, and without the variables every case runs.
+- **Long tests are sharded.** `codegen_stress_test`, `cli_test`, `check_test` and `storage_codegen_test` honour Bazel's `TEST_TOTAL_SHARDS`, `TEST_SHARD_INDEX` and `TEST_SHARD_STATUS_FILE` through `src/testing/shard.h`: each shard runs the cases whose position modulo the shard count is its index, and without the variables every case runs. A case of the corpus is one program.
+- **The compiler is built at `-O1`.** `.bazelrc` sets the level for every build that does not name another, with asserts on, because the tests spend most of their time in the compiler's own code. `--config=debug` builds at `-O0` and `--config=release` at `-O3` without asserts.
 - **One semantics, two executors.** Run-time and compile-time code both execute as HIR. The language's behavior is implemented once in lowering and twice in the backends, and the test suite cross-checks the two backends against each other and against expected values.
 
 ## The test grid

@@ -49,6 +49,7 @@
 #include "src/runtime/scheduler.h"
 #include "src/runtime/value_layout.h"
 #include "src/semantic/analysis.h"
+#include "src/testing/shard.h"
 #include "src/testing/stdlib_fixtures.h"
 #include "src/testing/test_assert.h"
 #include "src/testing/test_data.h"
@@ -712,19 +713,28 @@ auto run_corpus(const corpus_options &options) -> std::size_t {
       files.push_back(entry.path());
     }
   }
+  // The shards agree on each file's position only if they agree on the order.
   std::ranges::sort(files);
   expect(files.size() >= 20,
          std::format("expected a broad codegen stress corpus, found only {} "
                      "files",
                      files.size()));
 
+  if (options.include) {
+    std::erase_if(files, [&](const fs::path &file) -> bool {
+      return !options.include(file.filename().string());
+    });
+  }
+
+  const auto shard = cinder::testing::current_shard();
   auto ran = size_t{0};
   auto failures = std::vector<std::string>{};
-  for (const auto &file : files) {
-    const auto name = file.filename().string();
-    if (options.include && !options.include(name)) {
+  for (size_t position = 0; position < files.size(); ++position) {
+    if (!shard.owns(position)) {
       continue;
     }
+    const auto &file = files[position];
+    const auto name = file.filename().string();
     ++ran;
     // Each program runs as lowered and again with small calls inlined, as
     // the driver runs it: both must pass on both tiers.
@@ -760,12 +770,15 @@ auto run_corpus(const corpus_options &options) -> std::size_t {
                      failures.size(), ran));
   }
   if (!options.include) {
-    expect(inlined_call_sites >= 100,
+    // Two for every program on average, so that every shard checks it.
+    expect(inlined_call_sites >= 2 * ran,
            std::format("expected the inlined pass to inline a real share of "
-                       "the corpus's calls, but it inlined only {}",
-                       inlined_call_sites));
+                       "the corpus's calls, but it inlined only {} in {} "
+                       "programs",
+                       inlined_call_sites, ran));
   }
-  std::cout << options.name << ": " << ran
+  std::cout << options.name << ": shard " << shard.index << " of "
+            << shard.total << ": " << ran << " of " << files.size()
             << " program(s) ran correctly on the bytecode VM and the LLVM JIT, "
                "with and without inlining ("
             << inlined_call_sites << " call sites inlined)\n";

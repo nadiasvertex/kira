@@ -19,6 +19,7 @@
 #include "src/parser/parser.h"
 #include "src/semantic/check.h"
 #include "src/semantic/checker_results.h"
+#include "src/testing/shard.h"
 #include "src/testing/stdlib_fixtures.h"
 #include "src/testing/test_assert.h"
 #include "src/testing/test_data.h"
@@ -7659,22 +7660,10 @@ auto test_none_argument_settles_from_solution() -> void {
 
 } // namespace
 
-// Bazel sharding: when TEST_TOTAL_SHARDS and TEST_SHARD_INDEX are set, a
-// process runs only the cases whose position in `cases` modulo the total
-// equals the shard index. Without them every case runs.
 struct test_case {
   const char *name;
   void (*run)();
 };
-
-auto env_size(const char *name) -> std::optional<std::size_t> {
-  const char *value = std::getenv(name);
-  if (value == nullptr || *value == '\0') {
-    return std::nullopt;
-  }
-  return static_cast<std::size_t>(std::strtoull(value, nullptr, 10));
-}
-
 
 /// A field without `pub` belongs to the module that declares its type
 /// (ch. 12, Visibility). Reading, writing, initializing and matching one
@@ -8515,17 +8504,7 @@ auto main() -> int {
          test_none_argument_settles_from_solution},
     };
 
-    const auto total = env_size("TEST_TOTAL_SHARDS").value_or(1);
-    const auto index = env_size("TEST_SHARD_INDEX").value_or(0);
-    if (total == 0 || index >= total) {
-      std::cerr << "check_test: invalid shard " << index << " of " << total
-                << '\n';
-      return 1;
-    }
-    if (const char *status = std::getenv("TEST_SHARD_STATUS_FILE");
-        status != nullptr && *status != '\0') {
-      std::ofstream{status};
-    }
+    const auto shard = cinder::testing::current_shard();
 
     // `CHECK_TEST_ONLY=<name>` runs one case, for working on it.
     const char *only = std::getenv("CHECK_TEST_ONLY");
@@ -8534,13 +8513,13 @@ auto main() -> int {
       if (only != nullptr && *only != '\0' && std::string_view(cases[n].name) != only) {
         continue;
       }
-      if (n % total == index) {
+      if (shard.owns(n)) {
         cases[n].run();
         ++ran;
       }
     }
-    std::cout << "check_test: shard " << index << " of " << total << " ran "
-              << ran << " of " << cases.size() << " cases\n";
+    std::cout << "check_test: shard " << shard.index << " of "
+              << shard.total << " ran " << ran << " of " << cases.size() << " cases\n";
   } catch (const std::exception &ex) {
     std::cerr << "check_test failed: unhandled exception: " << ex.what()
               << '\n';

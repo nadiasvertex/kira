@@ -3,6 +3,7 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 cc_library(
     name = "testing",
     hdrs = [
+        "shard.h",
         "test_assert.h",
         "test_data.h",
     ],
