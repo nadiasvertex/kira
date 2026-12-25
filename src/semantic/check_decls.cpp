@@ -360,6 +360,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
       .in_postcondition_ = outer.in_postcondition_,
       .in_speculative_static_branch_ = outer.in_speculative_static_branch_,
       .in_known_unreachable_code_ = outer.in_known_unreachable_code_,
+      .default_of_ = outer.default_of_,
       .current_template_ = outer.current_template_,
   };
   note_projections(decl, session_.enclosing_block_type_params_);
@@ -404,8 +405,13 @@ auto checker::check_function_impl(const ast::func_decl &decl,
     abstract.clear();
     for (const auto &scope : function_.type_params_) {
       for (const auto &[name, id] : scope) {
-        if (session_.types_.entry(id).kind == type_kind::type_param_kind) {
-          abstract.insert_or_assign(name, id);
+        // Under the parameter's own name, which the instance's answers go
+        // by: in a trait's default, the trait's `A` can be a name for the
+        // impl's `T`.
+        const auto &entry = session_.types_.entry(id);
+        if (entry.kind == type_kind::type_param_kind) {
+          abstract.insert_or_assign(
+              std::string(entry.name.empty() ? name : entry.name), id);
         }
       }
     }
@@ -753,10 +759,9 @@ auto checker::check_function_impl(const ast::func_decl &decl,
           session_.types_.mutable_entry(existential_return_id);
       if (session_.types_.is_unknown(existential_entry.result)) {
         existential_entry.result = function_.existential_underlying_;
-        const auto &underlying_entry =
-            session_.types_.entry(function_.existential_underlying_);
         for (const auto &required : existential_entry.existential_bound) {
-          if (!type_has_trait(underlying_entry, required.trait_name)) {
+          if (!has_impl(function_.existential_underlying_, required.trait,
+                        required.trait_args)) {
             error_with_help(
                 decl.return_type->span,
                 std::format(
@@ -1049,10 +1054,12 @@ auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
       }
     }
     if (!trait_name.empty()) {
-      if (const auto found = find_trait_decl(
-              ast::cast<const ast::named_type>(*decl.trait_type).path)) {
-        trait_decl = found->ref.decl;
-        trait_owner = found->owner;
+      if (const auto *found =
+              trait_of_impl(impl_ref{.decl = &decl,
+                                     .module_name = file_.module_name_,
+                                     .file_id = file_.file_id_})) {
+        trait_decl = found;
+        trait_owner = trait_home(*found).first;
         trait_name = trait_decl->name;
       } else if (file_.module_ != nullptr &&
                  file_.module_->types.contains(trait_name)) {
@@ -1174,26 +1181,6 @@ auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
     for (const auto &[name, type] :
          assoc_types_for(target, *trait_decl, trait_args)) {
       function_.self_assoc_types_.try_emplace(name, type);
-    }
-  }
-
-  // Persist this impl's associated-type bindings under (target, trait) so
-  // a method call resolved from outside the impl (an operator overload's
-  // dispatch — see `resolve_operator_return_type`) can still resolve a
-  // `self.output`-shaped return type correctly.
-  if (!trait_name.empty() && !session_.types_.is_unknown(target)) {
-    session_.impl_assoc_types_[target][trait_name] =
-        function_.self_assoc_types_;
-    // A parameterized trait can be implemented more than once for the
-    // same target — `index[usize]` for elements and `index[range[usize]]`
-    // for sub-views, with different `output`s. Under the bare trait name
-    // those two overwrite each other, so also file them apart by their
-    // arguments; `parameterized_trait_key` is how a use site asks for the
-    // one it resolved against.
-    if (const auto key =
-            impl_trait_arguments_key(decl, trait_name, current_resolve_ctx());
-        key != trait_name) {
-      session_.impl_assoc_types_[target][key] = function_.self_assoc_types_;
     }
   }
 
@@ -1655,11 +1642,12 @@ auto checker::check_impl_members(const ast::impl_decl &impl,
   }
 
   // `requires` obligations: implementing this trait demands the others.
-  // Constructor targets (`impl monad for option`) participate too — their
-  // coherence records are keyed by constructor name, which is exactly what
-  // `type_has_trait` consults.
-  if (trait.requires_bound.has_value() &&
+  // Constructor targets (`impl monad for option`) participate too.
+  const auto known = impl_of_decl_.find(&impl);
+  if (trait.requires_bound.has_value() && known != impl_of_decl_.end() &&
+      read_impl_header(*known->second) &&
       (target.decl != nullptr || target.kind == type_kind::ctor_ref_kind)) {
+    const auto &header = *known->second;
     for (const auto &term : trait.requires_bound->terms) {
       if (term.type == nullptr ||
           term.type->kind != ast::node_kind::named_type) {
@@ -1672,11 +1660,25 @@ auto checker::check_impl_members(const ast::impl_decl &impl,
       const auto [home, file] = trait_home(trait);
       const auto declared =
           in_scope_of(home, file, [&] { return find_trait_decl(named.path); });
-      const auto &required =
-          declared.has_value() ? declared->ref.decl->name : named.path.back();
-      if (type_has_trait(target, required)) {
+      // What is required is stated over the trait's own arguments:
+      // `index_mut[int64]` needs `index[int64]`, and an `index[usize]` is not
+      // it.
+      auto needed = std::vector<type_id>{};
+      if (header.args.size() == trait.type_params.size()) {
+        needed = in_trait_bounds(
+            trait, header.target, header.args, [&](const resolve_ctx &ctx) {
+              return resolve_type_args(named.type_args, ctx);
+            });
+      }
+      const auto *required_trait =
+          declared.has_value() ? declared->ref.decl : nullptr;
+      if (has_impl(header.target, required_trait, needed)) {
         continue;
       }
+      const auto required = required_trait == nullptr
+                                ? named.path.back()
+                                : display_fact(type_fact{
+                                      .trait = required_trait, .args = needed});
       const auto derived = session_.derived_impl_origin_spans_.contains(&impl);
       error_with_help(
           impl_report_span(impl),
@@ -1843,7 +1845,8 @@ auto checker::record_trait_method_signature(const ast::trait_decl &trait,
       return;
     }
     // The same rule that fills `consuming_receivers_` for each impl.
-    if (trait.name == "into_iterator" && method.name == "into_iter") {
+    if (&trait == standard_trait("into_iterator") &&
+        method.name == "into_iter") {
       receiver = trait_receiver::consuming;
       param_types.push_back(self);
     } else {
@@ -2816,11 +2819,10 @@ auto checker::check_item(const ast::node &item, bool at_module_scope) -> void {
 // ==========================================================================
 
 /// Session-wide coherence check: for every trait impl in every module,
-/// records the (trait, target-type) pair in `impl_trait_index_` and
-/// reports a duplicate-implementation error (with both locations) if the
-/// pair was already recorded — enforcing Cinder's "at most one impl per
-/// (trait, type)" rule. Inherent impls (no trait) are skipped since they
-/// cannot conflict by construction.
+/// compares its target and trait arguments with the impls of the same trait
+/// already seen, and reports a duplicate-implementation error (with both
+/// locations) when both can apply to one type. Inherent impls (no trait) are
+/// skipped since they cannot conflict by construction.
 auto checker::validate_impl_coherence() -> void {
   for (const auto &[module_name, members] : index_.modules) {
     for (const auto &impl : members.impls) {
@@ -2886,65 +2888,35 @@ auto checker::validate_extend_methods() -> void {
 /// Records one `impl` for `validate_impl_coherence`, reporting it if it
 /// conflicts with one already recorded.
 auto checker::record_impl_coherence(const impl_ref &impl) -> void {
-  if (impl.decl->has_error) {
-    return;
+  const auto *members = index_.find_module(impl.module_name);
+  auto *record = members != nullptr && !impl.decl->has_error
+                     ? add_impl_record(*members, impl)
+                     : nullptr;
+  if (record == nullptr || !read_impl_header(*record) ||
+      session_.types_.is_unknown(record->target)) {
+    return; // an inherent impl, or one whose header is reported elsewhere
   }
-  const auto trait_name = trait_name_of_impl(impl);
-  if (trait_name.empty()) {
-    return; // inherent impls never conflict by construction
-  }
-  const auto target = strip_refs(resolve_impl_target(impl));
-  const auto &target_entry = session_.types_.entry(target);
-  if (session_.types_.is_unknown(target)) {
-    return;
-  }
-  const auto type_key = type_key_of(target_entry);
-  auto &recorded_traits = traits_by_type_key_[type_key];
-  if (!std::ranges::contains(recorded_traits, trait_name)) {
-    recorded_traits.push_back(trait_name);
-  }
-  // Keyed by the trait *as instantiated*: `index[usize]` and
-  // `index[range[usize]]` are two different capabilities a collection
-  // can offer (an element and a sub-view), not two impls of one
-  // trait. A trait with no arguments keys under its bare name, so
-  // nothing about the `show`/`drop` cases changes.
-  const auto key =
-      std::format("{}:{}", resolve_impl_trait_key(impl, trait_name), type_key);
-  const auto bare_key = std::format("{}:{}", trait_name, type_key);
-  const auto location =
-      source_location{.file_id = impl.file_id, .span = impl.decl->span};
-  // Both keys are filed first-wins: they answer "does this type
-  // implement the trait at all" (`type_has_trait`, and the `requires`
-  // check behind it), which two impls of one parameterized trait both
-  // satisfy. Conflict detection is a separate question, decided below
-  // against every impl already recorded rather than against whichever
-  // one happened to claim the key.
-  impl_trait_index_.emplace(
-      key, recorded_impl{.location = location, .target = target});
-  if (key != bare_key) {
-    impl_trait_index_.emplace(
-        bare_key, recorded_impl{.location = location, .target = target});
-  }
-
-  const auto trait_arg = resolve_impl_trait_argument(impl);
-  const auto *trait_decl = trait_of_impl(impl);
-  auto &recorded = impl_coherence_records_[bare_key];
+  const auto target = record->target;
+  const auto &trait_name = record->trait->name;
+  const auto type_key = type_key_of(session_.types_.entry(target));
+  // `index[usize]` and `index[range[usize]]` on one type are two
+  // capabilities, not two impls of one, so the arguments count as much as
+  // the target. Every impl is compared with every other: a blanket `impl[T]
+  // get_it[T] for boxed[T]` answers `boxed[int32].get()` as much as an
+  // `impl get_it[int32] for boxed[int32]` does.
+  auto &recorded = coherent_impls_[record->trait];
   const auto found =
-      std::ranges::find_if(recorded, [&](const coherence_record &seen) -> bool {
-        return seen.trait_decl == trait_decl &&
-               impl_targets_overlap(seen.target, target) &&
-               impl_targets_overlap(seen.trait_arg, trait_arg);
+      std::ranges::find_if(recorded, [&](const impl_record *seen) -> bool {
+        return type_key_of(session_.types_.entry(seen->target)) == type_key &&
+               impl_targets_overlap(seen->target, target) &&
+               std::ranges::equal(seen->args, record->args,
+                                  [&](type_id first, type_id second) -> bool {
+                                    return impl_targets_overlap(first, second);
+                                  });
       });
-  const auto clash = found == recorded.end()
-                         ? std::optional<coherence_record>{}
-                         : std::optional<coherence_record>{*found};
-  recorded.push_back(coherence_record{.location = location,
-                                      .trait_decl = trait_decl,
-                                      .target = target,
-                                      .trait_arg = trait_arg});
-  if (!clash.has_value()) {
-    // Either the first impl for this pair, or two impls for two
-    // different instantiations of one generic declaration — legal.
+  const auto *clash = found == recorded.end() ? nullptr : *found;
+  recorded.push_back(record);
+  if (clash == nullptr) {
     return;
   }
   auto duplicate =
@@ -2958,8 +2930,8 @@ auto checker::record_impl_coherence(const impl_ref &impl) -> void {
                  std::format("`{}` was first implemented for `{}` here",
                              trait_name,
                              session_.types_.display(clash->target)),
-                 clash->location.file_id)
-          .with_label(clash->location.span, "previous implementation"));
+                 clash->ref.file_id)
+          .with_label(clash->ref.decl->span, "previous implementation"));
   duplicate.with_help(
       "A program contains at most one implementation of a trait for a "
       "type; remove or merge one of these.");

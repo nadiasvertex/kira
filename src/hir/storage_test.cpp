@@ -2887,7 +2887,7 @@ auto test_arrays_forget_and_owned_receivers() -> void {
   // An `at_ref` result is the `&T` the payload holds, so the call writes it
   // straight into the payload.
   expect_ops(*f, "first_of",
-             {"call s0.@some.0 = list::at_ref$list_noisy_$usize(s1, #0)",
+             {"call s0.@some.0 = list::at_ref$list_noisy_(s1, #0)",
               "publish s0 @some", "return"});
   expect_verifies(*f, f->function("first_of"), "first_of");
 

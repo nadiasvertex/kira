@@ -5746,11 +5746,10 @@ auto test_impl_type_param_substituted_at_call_site() -> void {
 }
 
 auto test_impls_on_distinct_instantiations_are_coherent() -> void {
-  // Coherence is keyed at the *declaration* level, because `type_has_trait`
-  // has to find `impl[T] show for holder[T]` when asked about
-  // `holder[int32]`. That key alone, used as the conflict test, rejected two
-  // impls for two genuinely different concrete types — which the reference
-  // explicitly permits ("no two can apply to the same concrete type").
+  // Two impls of one trait on one generic type conflict only when their
+  // targets can be the same type. Two genuinely different concrete types are
+  // what the reference explicitly permits ("no two can apply to the same
+  // concrete type").
   const auto analyzed = analyze_sources({{
       .path = "instantiation_coherence.cn",
       .text = read_program("impls_on_distinct_instantiations_are_coherent.cn"),
@@ -7142,8 +7141,7 @@ trait sized_maker:
 trait resettable:
     def reset(mut self)
 
-# Named like std.iter's trait, whose `into_iter` returns `self.iter` and so
-# has no entry: the consuming rule goes by the trait's name.
+# Named like std.iter's trait, which alone takes `self` by value.
 trait into_iterator[T]:
     def into_iter(self) -> list[T]
 
@@ -7176,11 +7174,15 @@ def main() -> int32:
 
   const auto *into_iter =
       trait_signature(checked, "trait_sigs", "into_iterator", "into_iter");
-  expect(into_iter != nullptr &&
-             into_iter->receiver == trait_receiver::consuming &&
-             show(checked.types.entry(into_iter->signature).args.at(0)) ==
-                 "self",
-         "expected `into_iterator.into_iter` to consume a by-value `self`");
+  expect(
+      into_iter != nullptr && into_iter->receiver == trait_receiver::shared &&
+          show(checked.types.entry(into_iter->signature).args.at(0)) == "&self",
+      "expected a module's own `into_iterator.into_iter` to borrow `self`");
+  const auto *consuming =
+      trait_signature(checked, "std.iter", "into_iterator", "into_iter");
+  expect(consuming != nullptr &&
+             consuming->receiver == trait_receiver::consuming,
+         "expected std.iter's `into_iter` to consume a by-value `self`");
 
   const auto *zero = trait_signature(checked, "std.traits", "zero", "zero");
   expect(zero != nullptr && show(zero->signature) == "fn() -> self" &&

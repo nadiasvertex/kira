@@ -97,6 +97,34 @@ trait ord requires eq:
 
 Any type implementing `ord` must first implement `eq`. Given a bound `T: ord`, `eq` methods on `T` are callable without adding `T: eq` — `ord` implies it.
 
+## Traits With Parameters
+
+A type may implement a trait with parameters several times, with different arguments. Each is an impl of its own:
+
+```cinder
+trait convert[T]:
+    def convert(self) -> T
+
+impl convert[int32] for gauge:
+    def convert(self) -> int32: self.n
+
+impl convert[str] for gauge:
+    def convert(self) -> str: "gauge"
+```
+
+A bound names one of them, so `X: convert[str]` is met by the second impl. In a direct call the arguments and the type wanted decide:
+
+```cinder
+let a: int32 = g.convert()    # the first
+let b = g.convert()           # error: `convert` is ambiguous on `gauge`
+```
+
+An argument that is a number literal means an `int32` when one of the impls takes one. The order of the impls in the source has no effect. `?` finds the `from` impl of its error type, and `v[i]` the `index` impl of its key, by the same rule. In a default method, a method of the same trait called on `self` is the one of the impl the default was copied for.
+
+## Which Trait a Name Means
+
+A trait is its declaration, not its name. A module may declare a trait called `eq` or `drop`; it has no effect on `==` or on when a value is dropped, which use the traits of `std.traits`. A `deriving` clause always means the standard trait.
+
 ## Deriving Common Traits
 
 Common trait implementations can be generated automatically:

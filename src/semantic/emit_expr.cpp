@@ -2306,7 +2306,7 @@ auto body_builder::callee_of(const semantic::resolved_callee &resolved,
   target.receiver = sig.receiver;
   target.owner_module = resolved.owner_module;
   target.impl_target = resolved.impl_target_type;
-  target.trait_name = resolved.trait_name;
+  target.trait = resolved.trait;
   target.name = resolved.impl_target_type.empty()
                     ? resolved.decl->name
                     : std::format("{}::{}", resolved.impl_target_type,
@@ -2389,7 +2389,7 @@ auto body_builder::trait_method_callee(const semantic::resolved_callee &resolved
   target.decl = resolved.decl;
   target.name = resolved.decl->name;
   target.owner_module = declared.owner_module;
-  target.trait_name = declared.trait_name;
+  target.trait = declared.trait;
   target.generic_args = resolved.template_args;
   target.self_type = bound.self_type;
   target.trait_args = bound.trait_args;
@@ -2498,12 +2498,13 @@ auto body_builder::lent_str_place(place p, std::size_t derefs,
     return fail("missing record: fmt_types",
                 "a `string` lent as a `str` with no `string.as_str`", span);
   }
-  CORE_TRY(target, callee_of(semantic::resolved_callee{.decl = as_str,
-                                                       .owner_module = "std.string",
-                                                       .impl_target_type = "string",
-                                                       .receiver = nullptr,
-                                                       .trait_name = {}},
-                             span));
+  CORE_TRY(target,
+           callee_of(semantic::resolved_callee{.decl = as_str,
+                                               .owner_module = "std.string",
+                                               .impl_target_type = "string",
+                                               .receiver = nullptr,
+                                               .trait = nullptr},
+                     span));
   const auto params = src_.types.entry(target.signature).args;
   if (params.size() != 1) {
     return fail("missing record: fmt_types",

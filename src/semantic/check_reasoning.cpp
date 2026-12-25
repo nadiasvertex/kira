@@ -1481,100 +1481,6 @@ auto checker::build_try_from_fragment(const ast::call_expr &call,
   return fragment;
 }
 
-/// Types an indexing expression `object[key]`. Distinguishes generic
-/// instantiation (`size_of[usize]`) from real indexing via
-/// `ident_names_callable_decl`, then, for `array`/`list`/`slice`/`str`,
-/// requires an integer key (except for a range key, which produces a
-/// slice/substring rather than a single element).
-/// Resolves `v[i]` on a user struct/sum/opaque receiver against its
-/// `std.traits.index` impl, recording the dispatch so `hir::lower_index`
-/// emits a call to `at` instead of the direct element addressing every
-/// builtin container uses.
-///
-/// This is what makes indexing an ordinary trait rather than a compiler
-/// privilege reserved for `list`/`slice`/`str`/`array`.
-/// The builtin receivers do not
-/// come through here at all — they keep their direct addressing, so this
-/// adds a capability without changing any existing lowering.
-/// The element type an index impl yields for *this* receiver.
-///
-/// `session_.impl_assoc_types_` is keyed by the impl's target type as written,
-/// so a generic `impl[T] index[usize] for holder[T]` files its `output = T`
-/// under `holder[T]` — with `T` still abstract — and a lookup against the
-/// concrete `holder[int32]` misses it entirely. Falling back to the
-/// pattern's own binding and substituting the receiver's arguments into it
-/// is what makes a generic collection indexable at all; without this the
-/// checker types `h[0]` as unknown and lowering fails with "no concrete
-/// checked type is available for this node" on correct code.
-auto checker::resolve_index_output(type_id target, std::string_view trait_name,
-                                   const method_entry &method) -> type_id {
-  const auto direct = resolve_operator_return_type(target, trait_name, method);
-  // `mentions_unknown`, not `is_unknown`: a generic impl whose `at`
-  // returns `slice[T]` resolves here to `slice[_]` when `T` has no
-  // binding yet — resolved-looking at the top and empty inside. Reading
-  // that as final is what typed `xs[a..b]` as `slice[_]` and then failed
-  // to lower for want of an element type.
-  if (!mentions_unknown(direct) && !mentions_type_param(direct)) {
-    return direct;
-  }
-  // Resolve the declaration's own return type with the impl block's type
-  // parameters in scope (so a literally-written `-> T` resolves to the
-  // parameter rather than to `unknown`), then apply the bindings the
-  // receiver pins — the same two-step the call pipeline (`callee_signature`)
-  // uses for this method's *parameter* types.
-  if (method.block_type_params != nullptr) {
-    auto bindings = param_subst{};
-    match_params(method.impl_target_pattern, target, bindings);
-    const auto declared = signature_return_type(*method.decl, method.owner,
-                                                method.block_type_params);
-    const auto substituted = substitute_solved(declared, bindings);
-    // A leaf is an answer here, not a gap: `[1, 2][0]` is `?a`, the same
-    // variable as the list's elements, so a later `let y: int64 = ...`
-    // pins both. `is_unknown` counts a variable as unknown, and reading it
-    // that way typed the element as `unknown` and cut it off from its list.
-    if (!session_.types_.is_unknown(substituted) ||
-        session_.types_.entry(substituted).kind == type_kind::type_var_kind) {
-      return substituted;
-    }
-  }
-  return direct;
-}
-
-/// The declared type of an index method's *key* parameter
-/// (`index_at`/`at_mut`'s `i`, `set_at`'s `i`), resolved for this concrete
-/// receiver — the same two-step the value parameter needs in
-/// `require_index_set_trait`, and for the same reason: a generic `impl[T]
-/// index[usize] for holder[T]` files its parameter types against the
-/// still-abstract `holder[T]`.
-auto checker::resolve_index_key_type(type_id target,
-                                     std::string_view trait_name,
-                                     const method_entry &method) -> type_id {
-  const auto params = resolve_impl_param_types(target, trait_name, method);
-  if (params.size() < 2) {
-    return k_unknown_type;
-  }
-  const auto declared = params[1].type;
-  if (!mentions_type_param(declared)) {
-    return declared;
-  }
-  auto bindings = param_subst{};
-  match_params(method.impl_target_pattern, target, bindings);
-  const auto pattern_params =
-      resolve_impl_param_types(method.impl_target_pattern, trait_name, method);
-  return pattern_params.size() >= 2
-             ? substitute_solved(pattern_params[1].type, bindings)
-             : declared;
-}
-
-/// Checks the key in `v[k]` against the index impl's declared key type.
-///
-/// Method lookup finds `index_at`/`at_mut`/`set_at` by *name*, so without this
-/// every key type reaches the one impl a type happens to have and is
-/// typed as if it fit. That is how `xs[0..n]` on a type implementing only
-/// `index[usize]` came back as a single element instead of a sub-view,
-/// silently, with the resulting mismatch surfacing a frame later at
-/// whatever the value was passed to. Reported here, at the index itself,
-/// where the reader can see which impl was consulted and what it takes.
 /// The type already inferred for `index`'s key expression, for the second
 /// look `&mut v[k]` takes at an index expression whose key `infer_index`
 /// has already typed — re-inferring it there would double-report any
@@ -1588,108 +1494,117 @@ auto checker::recorded_key_type(const ast::index_expr &index) -> type_id {
                                           : strip_refs(it->second);
 }
 
-/// What keeps two index impls' monomorphized methods apart. A receiver
-/// with both `index[usize]` and `index[range[usize]]` contributes two
-/// `index_at`s, and `instantiate_impl_method_for` names an instance after the
-/// receiver alone — so without this both mangle to
-/// `list::index_at$list_int32_`, one definition wins, and every caller of the
-/// other gets a function whose signature is not the one it is calling.
-/// Empty for a key the impl leaves generic, where there is nothing to
-/// tell apart.
-auto checker::index_instance_discriminator(type_id target,
-                                           std::string_view trait_name,
-                                           const method_entry &method)
-    -> std::string {
-  const auto key = resolve_index_key_type(target, trait_name, method);
-  if (session_.types_.is_unknown(key) || mentions_type_param(key)) {
-    return {};
-  }
-  return std::format("${}", mangle_type_for_instance(key));
-}
-
-/// A `find_method` filter selecting the index method whose declared key
-/// parameter accepts `key` — the impl `v[k]` actually means when a type
-/// carries more than one (`index[usize]` *and* `index[range[usize]]`).
-auto checker::index_key_filter(type_id target, std::string_view trait_name,
-                               type_id key) -> method_filter {
-  return [this, target, trait_name, key](const method_entry &method) -> bool {
-    if (method.decl->params.size() < 2) {
-      return false;
+/// A type may have an impl of one of these traits per key type (`index[usize]`
+/// for an element, `index[range[usize]]` for a sub-view), so the key is part
+/// of the question. A number literal, and a number nothing else types, is a
+/// `usize` where an impl takes one, and otherwise an `int32`, as anywhere.
+auto checker::index_method(type_id target, std::string_view trait_name,
+                           std::string_view name, type_id key)
+    -> std::optional<index_use> {
+  const auto *trait = standard_trait(trait_name);
+  const auto wanted = strip_refs(key);
+  const auto open_number = leaf_ctxt_.is_open_number(wanted);
+  auto fitting = std::vector<index_use>{};
+  for (const auto &match : impls_for(target, trait)) {
+    if (match.args.size() != 1) {
+      continue;
     }
-    const auto declared =
-        strip_refs(resolve_index_key_type(target, trait_name, method));
-    // An unresolved or still-abstract key type is no evidence either way;
-    // let the one candidate through rather than rejecting every impl and
-    // reporting a type as unindexable when it plainly is not.
-    return session_.types_.is_unknown(declared) ||
-           mentions_type_param(declared) ||
-           session_.types_.compatible(declared, strip_refs(key));
-  };
+    const auto taken = strip_refs(match.args.front());
+    const auto fits = session_.types_.is_unknown(taken) ||
+                      mentions_type_param(taken) ||
+                      (open_number ? session_.types_.is_integer(taken)
+                                   : session_.types_.compatible(taken, wanted));
+    if (!fits) {
+      continue;
+    }
+    const auto *method = impl_method(target, *match.impl, name);
+    if (method != nullptr && !method->decl->params.empty() &&
+        param_name_of(method->decl->params.front()) == "self") {
+      fitting.push_back(
+          index_use{.trait = trait, .method = method, .key = taken});
+    }
+  }
+  if (fitting.size() == 1) {
+    return fitting.front();
+  }
+  for (const auto preferred : {wanted, session_.types_.builtin("usize"),
+                               session_.types_.builtin("int32")}) {
+    const auto found = std::ranges::find(fitting, preferred, &index_use::key);
+    if (found != fitting.end()) {
+      return *found;
+    }
+  }
+  return std::nullopt;
 }
 
-/// Returns whether the key fits; a mismatch is reported here and makes the
-/// whole index expression an error, so nothing downstream sees a type
-/// invented from the wrong impl.
-auto checker::check_index_key(const ast::index_expr &index, type_id target,
-                              std::string_view trait_name,
-                              const method_entry &method, type_id key) -> bool {
-  const auto expected =
-      strip_refs(resolve_index_key_type(target, trait_name, method));
+/// Reported at the index itself, where the reader can see which impls were
+/// consulted and what they take.
+auto checker::report_index_key(const ast::index_expr &index, type_id target,
+                               std::string_view trait_name, type_id key)
+    -> bool {
   const auto found = strip_refs(key);
-  if (session_.types_.is_unknown(expected) ||
-      session_.types_.is_unknown(found) || expected == k_error_type ||
-      found == k_error_type || mentions_type_param(expected) ||
-      session_.types_.compatible(expected, found)) {
-    return true;
+  if ((session_.types_.is_unknown(found) &&
+       !leaf_ctxt_.is_open_number(found)) ||
+      found == k_error_type) {
+    return false;
   }
-  const auto key_span = index.index != nullptr ? index.index->span : index.span;
-  const auto key_is_range = is_range_type(found);
+  auto taken = std::vector<std::string>{};
+  for (const auto &match : impls_for(target, standard_trait(trait_name))) {
+    if (match.args.size() == 1 &&
+        !session_.types_.is_unknown(match.args.front())) {
+      taken.push_back(session_.types_.display(strip_refs(match.args.front())));
+    }
+  }
+  if (taken.empty()) {
+    return false;
+  }
+  std::ranges::sort(taken);
+  auto keys = std::string{};
+  auto impls = std::string{};
+  for (size_t i = 0; i < taken.size(); ++i) {
+    keys += std::format("{}`{}`", i == 0 ? "" : " or ", taken[i]);
+    impls +=
+        std::format("{}`{}[{}]`", i == 0 ? "" : " and ", trait_name, taken[i]);
+  }
+  const auto shown = session_.types_.display(target);
+  const auto &first = taken.front();
   error_with_help(
-      key_span,
-      std::format("cannot index `{}` with `{}`",
-                  session_.types_.display(target),
+      index.index != nullptr ? index.index->span : index.span,
+      std::format("cannot index `{}` with `{}`", shown,
                   session_.types_.display(found)),
-      std::format("expected an index of type `{}`",
-                  session_.types_.display(expected)),
-      key_is_range
+      std::format("expected an index of type {}", keys),
+      is_range_type(found)
           ? std::format(
-                "`{}` implements `{}[{}]`, which indexes one element at a "
+                "`{}` implements {}, which indexes one element at a "
                 "time. Indexing by a range is a separate impl with its own "
                 "`output` — a sub-view rather than an element:\n\n    impl "
                 "{}[range[{}]] for {}:\n        type output = ...\n",
-                session_.types_.display(target), trait_name,
-                session_.types_.display(expected), trait_name,
-                session_.types_.display(expected),
-                session_.types_.display(target))
-          : std::format(
-                "`{}` implements `{}[{}]`, so `[...]` takes a `{}`. Indexing "
-                "it by another type means adding an `{}[{}]` impl of its "
-                "own.",
-                session_.types_.display(target), trait_name,
-                session_.types_.display(expected),
-                session_.types_.display(expected), trait_name,
-                session_.types_.display(found)));
-  return false;
+                shown, impls, trait_name, first, shown)
+          : std::format("`{}` implements {}, so `[...]` takes a {}. Indexing "
+                        "it by another type means adding an `{}[{}]` impl of "
+                        "its own.",
+                        shown, impls, keys, trait_name,
+                        session_.types_.display(found)));
+  return true;
 }
 
 /// Records which `index_at`/`at_ref`/`at_mut`/`set_at` an index expression
 /// calls: the instance for `target`, or — on a receiver written in a
 /// template's parameters — the template's method now and each instance's
 /// own once it is made.
-auto checker::dispatch_index(
-    index_slot slot,
-    const ast::index_expr &index, const method_entry &method, type_id target,
-    std::string_view trait) -> void {
+auto checker::dispatch_index(index_slot slot, const ast::index_expr &index,
+                             const method_entry &method, type_id target)
+    -> void {
   const auto entry =
       session_.types_.entry(target); // copy: instantiating can intern
-  const auto *callee = instantiate_impl_method_for(
-      index, method, entry, target,
-      index_instance_discriminator(target, trait, method));
+  const auto *callee =
+      instantiate_impl_method_for(index, method, entry, target);
   session_.places_[&index].*slot =
       resolved_callee{.decl = callee != nullptr ? callee : method.decl,
                       .owner_module = method.owner->module_name,
                       .impl_target_type = callee != nullptr ? "" : entry.name,
-                      .receiver = index.object.get()};
+                      .receiver = index.object.get(),
+                      .trait = method.trait_decl};
   if (callee == nullptr) {
     // In a template, the template's own method, at the receiver's
     // arguments.
@@ -1699,12 +1614,32 @@ auto checker::dispatch_index(
   if (callee == nullptr && mentions_template_param(target)) {
     defer_to_instances(
         index,
-        [this, slot, &index, &method, target,
-         trait = std::string(trait)](instance_subst &subst) -> void {
+        [this, slot, &index, &method, target](instance_subst &subst) -> void {
           dispatch_index(slot, *clone_of(subst, &index), method,
-                         substitute_type(target, subst), trait);
+                         substitute_type(target, subst));
         });
   }
+}
+
+/// Once for one index, which can ask for a read, a borrow and a mutable
+/// borrow at the same time.
+auto checker::report_unindexed(const ast::index_expr &index, type_id target)
+    -> void {
+  if (!unindexed_.insert(&index).second) {
+    return;
+  }
+  error_with_help(
+      index.span,
+      std::format("`{}` cannot be indexed with `[...]`",
+                  session_.types_.display(target)),
+      std::format("this is a `{}`, which has no `index` impl",
+                  session_.types_.display(target)),
+      std::format(
+          "Indexing is a trait, not a builtin. Add an impl that says "
+          "what `{}[...]` means:\n\n    impl index[usize] for {}:\n"
+          "        type output = ...\n"
+          "        def index_at(self, i: usize) -> ...:\n            ...",
+          session_.types_.display(target), session_.types_.entry(target).name));
 }
 
 /// `dispatch_index`, once the receiver can name an instance.
@@ -1717,92 +1652,69 @@ auto checker::dispatch_index(
 /// ordinary method call on an open receiver gets. Shared by all four
 /// index traits, so reading, borrowing and writing an element all leave
 /// the element type to whatever later statement says it.
-auto checker::dispatch_index_when_settled(
-    index_slot slot,
-    const ast::index_expr &index, const method_entry &method, type_id target,
-    std::string_view trait) -> void {
+auto checker::dispatch_index_when_settled(index_slot slot,
+                                          const ast::index_expr &index,
+                                          const index_use &use, type_id target)
+    -> void {
+  const auto &method = *use.method;
   if (index.object != nullptr) {
     record_operand_lending(*index.object, target);
   }
   // A key that is still a number of any type (`let i = 0`, `for i in 0..n`)
   // is the number the impl takes.
-  if (const auto key = recorded_key_type(index); leaf_ctxt_.is_open_number(key)) {
-    const auto taken =
-        strip_refs(resolve_index_key_type(target, trait, method));
-    if (session_.types_.is_integer(taken)) {
-      solve_leaves(taken, key);
-    }
+  if (const auto key = recorded_key_type(index);
+      leaf_ctxt_.is_open_number(key) && session_.types_.is_integer(use.key)) {
+    solve_leaves(use.key, key);
   }
   if (!mentions_type_var(target)) {
-    dispatch_index(slot, index, method, target, trait);
+    dispatch_index(slot, index, method, target);
     return;
   }
   session_.places_[&index].*slot =
       resolved_callee{.decl = method.decl,
                       .owner_module = method.owner->module_name,
                       .impl_target_type = session_.types_.entry(target).name,
-                      .receiver = index.object.get()};
-  defer_method_call(method.decl->name, target, std::vector<type_id>{},
-                    [this, slot, &index, &method,
-                     trait = std::string(trait)](type_id receiver) -> void {
-                      dispatch_index(slot, index, method, receiver,
-                                     trait);
-                    });
+                      .receiver = index.object.get(),
+                      .trait = method.trait_decl};
+  defer_method_call(
+      method.decl->name, target, std::vector<type_id>{},
+      [this, slot, &index, &method](type_id receiver) -> void {
+        if (!mentions_type_param(receiver) &&
+            std::ranges::none_of(impls_for(receiver, method.trait_decl),
+                                 [&](const impl_match &match) -> bool {
+                                   return match.impl == method.impl;
+                                 })) {
+          report_unindexed(index, receiver);
+          return;
+        }
+        dispatch_index(slot, index, method, receiver);
+      });
 }
 
+/// Resolves `v[i]` on a user struct, sum or opaque receiver against its
+/// `index` impls, and gives the type of the element read.
 auto checker::require_index_trait(const ast::index_expr &index, type_id object,
-                                  const type_entry &entry, type_id key)
-    -> type_id {
+                                  type_id key) -> type_id {
   const auto target = strip_refs(object);
-  if (!type_has_trait(entry, "index")) {
-    error_with_help(
-        index.span,
-        std::format("`{}` cannot be indexed with `[...]`",
-                    session_.types_.display(target)),
-        std::format("this is a `{}`, which has no `index` impl",
-                    session_.types_.display(target)),
-        std::format(
-            "Indexing is a trait, not a builtin. Add an impl that says "
-            "what `{}[...]` means:\n\n    impl index[usize] for {}:\n"
-            "        type output = ...\n"
-            "        def index_at(self, i: usize) -> ...:\n            ...",
-            session_.types_.display(target), entry.name));
+  if (!has_impl(target, standard_trait("index"))) {
+    report_unindexed(index, target);
     return k_error_type;
   }
-  // The impl that takes *this* key, falling back to any `index_at` at all so a
-  // key no impl accepts is reported against a real signature rather than
-  // read as "not indexable".
-  const auto *method = find_method(entry, "index_at", target,
-                                   index_key_filter(target, "index", key));
-  const auto *any =
-      method != nullptr ? method : find_method(entry, "index_at", target);
-  if (any == nullptr || any->decl->params.empty() ||
-      param_name_of(any->decl->params.front()) != "self") {
-    // `index` is implemented but `index_at` is not resolvable for this receiver
-    // — already diagnosed by impl checking, so stay quiet rather than
-    // reporting the same missing method twice in different words.
-    return k_unknown_type;
+  const auto use = index_method(target, "index", "index_at", key);
+  if (!use.has_value()) {
+    // Nothing reported means the impl has no usable `index_at`, which
+    // checking the impl says.
+    return report_index_key(index, target, "index", key) ? k_error_type
+                                                         : k_unknown_type;
   }
-  if (method == nullptr) {
-    check_index_key(index, target, "index", *any, key);
-    return k_error_type;
-  }
-  dispatch_index_when_settled(&place_record::index_at, index, *method, target,
-                              "index");
+  dispatch_index_when_settled(&place_record::index_at, index, *use, target);
   // A read of an element that is not `copy` cannot take it out of the
   // container (ch. 14, Moving out of places): it reads the element in
   // place, through `at_ref`'s address, so a borrow or field read of it
   // does not see a bitwise copy. Lowering picks it when the element type
   // is not `copy`.
-  if (type_has_trait(entry, "index_ref")) {
-    if (const auto *by_ref =
-            find_method(entry, "at_ref", target,
-                        index_key_filter(target, "index_ref", key));
-        by_ref != nullptr && !by_ref->decl->params.empty() &&
-        param_name_of(by_ref->decl->params.front()) == "self") {
-      dispatch_index_when_settled(&place_record::at_ref, index,
-                                  *by_ref, target, "index_ref");
-    }
+  if (const auto by_ref = index_method(target, "index_ref", "at_ref", key)) {
+    dispatch_index_when_settled(&place_record::at_ref, index, *by_ref, target);
   }
   // A write to a part of `v[i]` (`v[i].f = x`, `v[i][j] = x`, `v[i] += x`,
   // a `mut self` method on `v[i]`) reaches the element through `at_mut`,
@@ -1810,48 +1722,28 @@ auto checker::require_index_trait(const ast::index_expr &index, type_id object,
   // only from its context, so the mutable borrow is recorded beside the
   // read, the way `at_ref` is, and lowering picks it where the place is
   // written.
-  record_index_mut_dispatch(index, target, entry, key);
-  // Resolved against *this* impl's bindings: a type with both
-  // `index[usize]` and `index[range[usize]]` has two `output`s, and the
-  // bare trait name names whichever was checked last.
-  return resolve_index_output(
-      target,
-      parameterized_trait_key("index",
-                              resolve_index_key_type(target, "index", *method)),
-      *method);
+  record_index_mut_dispatch(index, target, key);
+  return impl_method_result(target, *use->method);
 }
 
 /// The impl method that hands out `&mut v[key]`: `index_mut`'s `at_mut`, or
 /// `index_view_mut`'s `view_mut` where no `index_mut` impl takes the key.
 /// None for a type with neither.
-auto checker::mutable_index_method(type_id target, const type_entry &entry,
-                                   type_id key)
-    -> std::optional<mutable_index> {
-  for (const auto &[trait, name] : {std::pair{"index_mut", "at_mut"},
-                                    std::pair{"index_view_mut", "view_mut"}}) {
-    if (!type_has_trait(entry, trait)) {
-      continue;
-    }
-    const auto *method =
-        find_method(entry, name, target, index_key_filter(target, trait, key));
-    if (method != nullptr && !method->decl->params.empty() &&
-        param_name_of(method->decl->params.front()) == "self") {
-      return mutable_index{.trait = trait, .method = method};
-    }
+auto checker::mutable_index_method(type_id target, type_id key)
+    -> std::optional<index_use> {
+  if (auto by_mut = index_method(target, "index_mut", "at_mut", key)) {
+    return by_mut;
   }
-  return std::nullopt;
+  return index_method(target, "index_view_mut", "view_mut", key);
 }
 
 /// Records the method `&mut v[i]` calls when the receiver's type has one
 /// for this key. Quiet: without one it records nothing, and a write that
 /// needs it is then refused by the code that knows it is a write.
 auto checker::record_index_mut_dispatch(const ast::index_expr &index,
-                                        type_id target,
-                                        const type_entry &entry, type_id key)
-    -> void {
-  if (const auto found = mutable_index_method(target, entry, key)) {
-    dispatch_index_when_settled(&place_record::at_mut, index, *found->method,
-                                target, found->trait);
+                                        type_id target, type_id key) -> void {
+  if (const auto found = mutable_index_method(target, key)) {
+    dispatch_index_when_settled(&place_record::at_mut, index, *found, target);
   }
 }
 
@@ -1866,31 +1758,15 @@ auto checker::record_index_mut_dispatch(const ast::index_expr &index,
 /// all, so the caller can fall back to its own diagnostic (mirroring the
 /// missing-method hush in `require_index_trait`).
 auto checker::require_index_ref_trait(const ast::index_expr &index,
-                                      type_id object, const type_entry &entry,
-                                      type_id key) -> type_id {
+                                      type_id object, type_id key) -> type_id {
   const auto target = strip_refs(object);
-  if (!type_has_trait(entry, "index_ref")) {
-    return k_unknown_type;
+  const auto use = index_method(target, "index_ref", "at_ref", key);
+  if (!use.has_value()) {
+    return report_index_key(index, target, "index_ref", key) ? k_error_type
+                                                             : k_unknown_type;
   }
-  const auto *method = find_method(entry, "at_ref", target,
-                                   index_key_filter(target, "index_ref", key));
-  const auto *any =
-      method != nullptr ? method : find_method(entry, "at_ref", target);
-  if (any == nullptr || any->decl->params.empty() ||
-      param_name_of(any->decl->params.front()) != "self") {
-    return k_unknown_type;
-  }
-  if (method == nullptr) {
-    check_index_key(index, target, "index_ref", *any, key);
-    return k_error_type;
-  }
-  dispatch_index_when_settled(&place_record::at_ref, index, *method,
-                              target, "index_ref");
-  return resolve_index_output(
-      target,
-      parameterized_trait_key(
-          "index_ref", resolve_index_key_type(target, "index_ref", *method)),
-      *method);
+  dispatch_index_when_settled(&place_record::at_ref, index, *use, target);
+  return impl_method_result(target, *use->method);
 }
 
 /// The mutable-borrow half: `&mut v[i]` on a user receiver, against
@@ -1902,41 +1778,26 @@ auto checker::require_index_ref_trait(const ast::index_expr &index,
 /// `k_unknown_type` when the receiver has neither trait, so the caller can
 /// report that.
 auto checker::require_index_mut_trait(const ast::index_expr &index,
-                                      type_id object, const type_entry &entry,
-                                      type_id key) -> type_id {
+                                      type_id object, type_id key) -> type_id {
   const auto target = strip_refs(object);
-  const auto found = mutable_index_method(target, entry, key);
+  const auto found = mutable_index_method(target, key);
   if (!found.has_value()) {
-    for (const auto &[trait, name] :
-         {std::pair{"index_mut", "at_mut"},
-          std::pair{"index_view_mut", "view_mut"}}) {
-      const auto *any = type_has_trait(entry, trait)
-                            ? find_method(entry, name, target)
-                            : nullptr;
-      if (any != nullptr && !check_index_key(index, target, trait, *any, key)) {
-        return k_error_type;
-      }
-    }
-    return k_unknown_type;
+    return report_index_key(index, target, "index_mut", key) ||
+                   report_index_key(index, target, "index_view_mut", key)
+               ? k_error_type
+               : k_unknown_type;
   }
-  dispatch_index_when_settled(&place_record::at_mut, index, *found->method,
-                              target, found->trait);
-  return mutable_index_type(
-      target, found->trait,
-      resolve_index_key_type(target, found->trait, *found->method));
+  dispatch_index_when_settled(&place_record::at_mut, index, *found, target);
+  return mutable_index_type(target, *found->trait, found->key);
 }
 
 /// The type of `&mut v[key]` through `trait`, for a `v` of type `target`.
-auto checker::mutable_index_type(type_id target, std::string_view trait,
+auto checker::mutable_index_type(type_id target, const ast::trait_decl &trait,
                                  type_id key) -> type_id {
-  const auto *decl = standard_trait(trait);
-  if (decl == nullptr) {
-    return k_unknown_type;
+  if (&trait == standard_trait("index_mut")) {
+    return project(target, trait, {key}, "output_mut");
   }
-  if (trait == "index_mut") {
-    return project(target, *decl, {key}, "output_mut");
-  }
-  const auto view = project(target, *decl, {key}, "view");
+  const auto view = project(target, trait, {key}, "view");
   return session_.types_.is_unknown(view) && !is_rigid_param(view)
              ? view
              : session_.types_.ref_to(view, true);
@@ -1962,11 +1823,10 @@ auto checker::infer_bound_index_mut(const ast::index_expr &index,
     defer_to_instances(
         index, [this, &index, object, key](instance_subst &subst) -> void {
           const auto target = strip_refs(substitute_type(object, subst));
-          const auto entry = session_.types_.entry(target); // copy
-          record_index_mut_dispatch(*clone_of(subst, &index), target, entry,
+          record_index_mut_dispatch(*clone_of(subst, &index), target,
                                     substitute_type(key, subst));
         });
-    return mutable_index_type(object, trait, key);
+    return mutable_index_type(object, *fact->trait, key);
   }
   const auto other = std::ranges::find_if(facts, [&](const type_fact &held) {
     return held.trait == standard_trait("index_mut") ||
@@ -1988,36 +1848,11 @@ auto checker::infer_bound_index_mut(const ast::index_expr &index,
 /// Reported separately from `index` so a type that supports reads but not
 /// writes gets told *that*, rather than "not indexable" — which would be
 /// false, and would send the user looking at their working `v[i]` reads.
-/// `signature_params` for a method looked up from outside its own impl,
-/// with that impl's associated-type bindings reinstated — the parameter
-/// counterpart of `resolve_operator_return_type`, and needed for the same
-/// reason: `set_at`'s `value: self.output` resolves to `unknown` without
-/// them.
-auto checker::resolve_impl_param_types(type_id target,
-                                       std::string_view trait_name,
-                                       const method_entry &method)
-    -> std::vector<fn_param_info> {
-  const auto target_it = session_.impl_assoc_types_.find(target);
-  const auto trait_it = target_it == session_.impl_assoc_types_.end()
-                            ? decltype(target_it->second.end()){}
-                            : target_it->second.find(std::string(trait_name));
-  if (target_it == session_.impl_assoc_types_.end() ||
-      trait_it == target_it->second.end()) {
-    return signature_params(*method.decl, method.owner, false);
-  }
-  const auto saved_assoc = function_.self_assoc_types_;
-  function_.self_assoc_types_ = trait_it->second;
-  auto result = signature_params(*method.decl, method.owner, false);
-  function_.self_assoc_types_ = saved_assoc;
-  return result;
-}
-
 auto checker::require_index_set_trait(const ast::index_expr &index,
-                                      type_id object, const type_entry &entry,
-                                      type_id key) -> type_id {
+                                      type_id object, type_id key) -> type_id {
   const auto target = strip_refs(object);
-  if (!type_has_trait(entry, "index_set")) {
-    const auto reads = type_has_trait(entry, "index");
+  if (!has_impl(target, standard_trait("index_set"))) {
+    const auto reads = has_impl(target, standard_trait("index"));
     error_with_help(
         index.span,
         std::format("cannot assign to `{}[...]`",
@@ -2032,75 +1867,75 @@ auto checker::require_index_set_trait(const ast::index_expr &index,
             "        type output = ...\n"
             "        def set_at(mut self, i: usize, value: ...) -> unit:\n"
             "            ...",
-            entry.name));
+            session_.types_.entry(target).name));
     return k_error_type;
   }
-  const auto *method = find_method(entry, "set_at", target,
-                                   index_key_filter(target, "index_set", key));
-  const auto *any =
-      method != nullptr ? method : find_method(entry, "set_at", target);
-  if (any == nullptr || any->decl->params.empty() ||
-      param_name_of(any->decl->params.front()) != "self") {
-    return k_unknown_type;
+  const auto use = index_method(target, "index_set", "set_at", key);
+  if (!use.has_value()) {
+    return report_index_key(index, target, "index_set", key) ? k_error_type
+                                                             : k_unknown_type;
   }
-  if (method == nullptr) {
-    check_index_key(index, target, "index_set", *any, key);
-    return k_error_type;
-  }
-  dispatch_index_when_settled(&place_record::set_at, index, *method,
-                              target, "index_set");
-  // The assigned value's expected type is `set_at`'s `value` parameter,
-  // which is `self.output` in the trait and only resolves under the
-  // impl's associated-type bindings.
-  const auto trait_key = parameterized_trait_key(
-      "index_set", resolve_index_key_type(target, "index_set", *method));
-  auto params = resolve_impl_param_types(target, trait_key, *method);
+  dispatch_index_when_settled(&place_record::set_at, index, *use, target);
+  // The assigned value's expected type is `set_at`'s `value` parameter, read
+  // over the impl's own parameters and then at this receiver: on a
+  // `list[?a]` it is the element leaf, which the assigned value settles.
+  const auto &method = *use->method;
+  const auto params = signature_params(*method.decl, method.owner, false,
+                                       method.block_type_params);
   if (params.size() < 2) {
     return k_unknown_type;
   }
-  // Same generic-impl substitution the read half needs — `value:
-  // self.output` is `T` until the receiver's arguments are applied.
-  auto bindings = param_subst{};
-  match_params(method->impl_target_pattern, target, bindings);
-  // A receiver whose elements are still open (`list[?a]`) has no impl
-  // bindings of its own to resolve `self.output` under, so it reads as
-  // `_`; the pattern's `T`, substituted, is the element leaf itself — the
-  // thing the assigned value is about to say.
-  const auto declared = params.back().type;
-  if (!mentions_type_param(declared) && !session_.types_.is_unknown(declared)) {
-    return declared;
+  auto block = param_subst{};
+  if (method.block_type_params != nullptr) {
+    match_params(method.impl_target_pattern, target, block);
+    solve_impl_value_params(method, target, block);
   }
-  auto pattern_params =
-      resolve_impl_param_types(method->impl_target_pattern, trait_key, *method);
-  if (pattern_params.size() >= 2 &&
-      session_.types_.is_unknown(pattern_params.back().type) &&
-      method->block_type_params != nullptr) {
-    // `value: T` written directly, which only resolves with the impl
-    // block's own parameters in scope — the same two-step
-    // `resolve_index_output` takes for `at`'s result.
-    pattern_params = signature_params(*method->decl, method->owner, false,
-                                      method->block_type_params);
-  }
-  return pattern_params.size() >= 2
-             ? substitute_solved(pattern_params.back().type, bindings)
-             : declared;
+  return substitute_solved(params.back().type, block);
 }
 
-/// The type to infer an index key *against*. `usize` for an ordinary
-/// index, `range[usize]` when the key is written as a range — indices are
-/// `usize` either way, and saying so on both bounds is what keeps `v[0..n]`
-/// from typing as `range[int32]` off its bare left literal.
-auto checker::expected_index_key(const ast::index_expr &index) -> type_id {
+/// `v[0..n]` asks for a range and `v[0]` for anything else. Without the
+/// expectation a bare literal is an `int32`, which no `index[usize]` takes.
+auto checker::expected_index_key(const ast::index_expr &index, type_id object)
+    -> type_id {
   const auto usize = session_.types_.builtin("usize");
-  if (index.index == nullptr ||
-      index.index->kind != ast::node_kind::binary_expr) {
-    return usize;
+  const auto *binary = ast::as<const ast::binary_expr>(index.index.get());
+  const auto ranged =
+      binary != nullptr && (binary->op == ast::binary_op::range ||
+                            binary->op == ast::binary_op::range_inclusive);
+  const auto standard = ranged ? resolve_range_type(usize) : usize;
+  const auto target = strip_refs(object);
+  auto keys = std::vector<type_id>{};
+  const auto take = [&](const std::vector<type_id> &args) -> void {
+    if (args.size() != 1) {
+      return;
+    }
+    const auto key = strip_refs(settle(args.front()));
+    if (is_range_type(key) == ranged && !std::ranges::contains(keys, key)) {
+      keys.push_back(key);
+    }
+  };
+  const auto facts = facts_of(target);
+  for (const auto *name :
+       {"index", "index_ref", "index_mut", "index_view_mut", "index_set"}) {
+    const auto *trait = standard_trait(name);
+    if (trait == nullptr) {
+      continue;
+    }
+    for (const auto &fact : facts) {
+      if (fact.trait == trait) {
+        take(fact.args);
+      }
+    }
+    for (const auto &match : impls_for(target, trait)) {
+      take(match.args);
+    }
   }
-  const auto &binary = ast::cast<const ast::binary_expr>(*index.index);
-  return binary.op == ast::binary_op::range ||
-                 binary.op == ast::binary_op::range_inclusive
-             ? resolve_range_type(usize)
-             : usize;
+  if (keys.empty() || std::ranges::contains(keys, standard)) {
+    return standard;
+  }
+  return keys.size() == 1 && !mentions_type_param(keys.front())
+             ? keys.front()
+             : k_unknown_type;
 }
 
 /// Whether `field`, already checked, reads a field its receiver's struct
@@ -2175,8 +2010,7 @@ auto checker::infer_bound_index_set(const ast::index_expr &index,
   defer_to_instances(
       index, [this, &index, object, key](instance_subst &subst) -> void {
         const auto target = strip_refs(substitute_type(object, subst));
-        const auto entry = session_.types_.entry(target); // copy
-        (void)require_index_set_trait(*clone_of(subst, &index), target, entry,
+        (void)require_index_set_trait(*clone_of(subst, &index), target,
                                       substitute_type(key, subst));
       });
   return project(object, *fact->trait, fact->args, "output");
@@ -2236,13 +2070,17 @@ auto checker::infer_bound_index(const ast::index_expr &index, type_id object,
   defer_to_instances(
       index, [this, &index, object, key](instance_subst &subst) -> void {
         const auto target = strip_refs(substitute_type(object, subst));
-        const auto entry = session_.types_.entry(target); // copy
-        (void)require_index_trait(*clone_of(subst, &index), target, entry,
+        (void)require_index_trait(*clone_of(subst, &index), target,
                                   substitute_type(key, subst));
       });
   return output;
 }
 
+/// Types an indexing expression `object[key]`. Distinguishes generic
+/// instantiation (`size_of[usize]`) from real indexing via
+/// `ident_names_callable_decl`, then, for `array`/`slice`/`str`, requires an
+/// integer key (or a range key, which produces a view rather than a single
+/// element).
 auto checker::infer_index(const ast::index_expr &index) -> type_id {
   if (index.object == nullptr) {
     return k_unknown_type;
@@ -2284,10 +2122,10 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
   record_through(*index.object, object_have);
   const auto object = demand_shape(base_shape(object_have));
   const auto &entry = session_.types_.entry(object);
-  const auto key =
-      index.index != nullptr
-          ? strip_refs(infer_expr(*index.index, expected_index_key(index)))
-          : k_unknown_type;
+  const auto key = index.index != nullptr
+                       ? strip_refs(infer_expr(
+                             *index.index, expected_index_key(index, object)))
+                       : k_unknown_type;
   // An index written as a literal is a number whatever its width, which is
   // all the check below asks of it.
   const auto key_open = has_open_shape(key) && !leaf_ctxt_.is_open_number(key);
@@ -2423,7 +2261,7 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
   case type_kind::struct_kind:
   case type_kind::sum_kind:
   case type_kind::opaque_kind:
-    return require_index_trait(index, object, entry, key);
+    return require_index_trait(index, object, key);
   case type_kind::fn_kind:
     // `v.take[8]()`: the parser reads a number in brackets as an index, so a
     // method's value argument arrives here with the method as the object.

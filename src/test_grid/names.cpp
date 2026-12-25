@@ -349,6 +349,34 @@ pub def answer() -> int32:
     let q = own { v: [1], n: 2 }
     return q.add(1)
 )"},
+    {"index", R"(
+trait index[I]:
+    def index_at(self, i: I) -> int32
+type own = { v: list[int32], n: int32 }
+impl index[int32] for own:
+    def index_at(self, i: int32) -> int32: self.n + i
+pub def answer() -> int32:
+    let q = own { v: [1], n: 2 }
+    return q.index_at(1)
+)"},
+    {"deref", R"(
+trait deref:
+    def deref(self) -> int32
+type own = { v: list[int32], n: int32 }
+impl deref for own:
+    def deref(self) -> int32: self.n
+pub def answer() -> int32:
+    let q = own { v: [1], n: 2 }
+    return q.deref() + q.v[0]
+)"},
+    {"from", R"(
+trait from[T]:
+    def from(e: T) -> self
+type own = { n: int32 }
+impl from[int32] for own:
+    def from(e: int32) -> own: own { n: e }
+pub def answer() -> int32: own.from(3).n
+)"},
     {"deriving_eq", R"(
 trait eq:
     def same(self, other: int32) -> bool
@@ -482,6 +510,90 @@ impl index[str] for own:
     def index_at(self, i: str) -> int32: self.n + i.len() as int32
 )",
      "let k: int32 = 1\nreturn own { n: 2 }[k]", "return own { n: 2 }[\"a\"]",
+     ""},
+    {"index_literal", "type own = { n: int32 }\n", R"(
+impl index[int64] for own:
+    type output = int32
+    def index_at(self, i: int64) -> int32: self.n + i as int32
+)",
+     R"(
+impl index[range[int64]] for own:
+    type output = int32
+    def index_at(self, i: range[int64]) -> int32:
+        self.n + (i.end - i.start) as int32
+)",
+     "return own { n: 2 }[1]", "return own { n: 2 }[4..5]", ""},
+    {"static_method", "type own = { n: int32 }\n", R"(
+impl from[int32] for own:
+    def from(e: int32) -> own: own { n: e }
+)",
+     R"(
+impl from[str] for own:
+    def from(e: str) -> own: own { n: e.len() as int32 }
+)",
+     "return own.from(3).n", "return own.from(\"abc\").n", ""},
+    // The second of two arguments is what tells the impls apart.
+    {"second_argument", R"(
+trait conv[A, B]:
+    def conv(self, a: A) -> B
+type own = { n: int32 }
+)",
+     R"(
+impl conv[int32, int32] for own:
+    def conv(self, a: int32) -> int32: self.n + a
+)",
+     R"(
+impl conv[int32, str] for own:
+    def conv(self, a: int32) -> str: "abc"
+)",
+     "let r: int32 = own { n: 2 }.conv(1)\nreturn r",
+     "let r: str = own { n: 2 }.conv(1)\nreturn r.len() as int32", ""},
+    {"value_parameter", R"(
+trait conv[T]:
+    def conv(self) -> T
+type own[n: usize] = { v: int32 }
+)",
+     R"(
+impl[n: usize] conv[int32] for own[n]:
+    def conv(self) -> int32: self.v + n as int32
+)",
+     R"(
+impl[n: usize] conv[int64] for own[n]:
+    def conv(self) -> int64: n as int64 + 2
+)",
+     "let q: own[1] = own { v: 2 }\nlet r: int32 = q.conv()\nreturn r",
+     "let q: own[1] = own { v: 2 }\nlet r: int64 = q.conv()\n"
+     "return r as int32",
+     ""},
+    // The copy of a default calls the method of its own impl.
+    {"default_method", R"(
+trait conv[T]:
+    def conv(self) -> T
+    def again(self) -> T:
+        let r = self.conv()
+        return r
+type own = { n: int32 }
+)",
+     k_conv_left, k_conv_right, "return left(&own { n: 2 })",
+     "let r: int64 = own { n: 2 }.again()\nreturn r as int32", R"(
+def left[X: conv[int32]](x: &X) -> int32: x.again()
+)"},
+    {"default_method_of_generic", R"(
+trait conv[A]:
+    def conv(self) -> A
+    def pair(self) -> (A, A): (self.conv(), self.conv())
+type own[A, T] = { a: A, t: T }
+type other[A] = { a: A }
+)",
+     R"(
+impl[A, T] conv[T] for own[A, T] where T: copy:
+    def conv(self) -> T: self.t
+)",
+     R"(
+impl[T] conv[T] for other[T] where T: copy:
+    def conv(self) -> T: self.a
+)",
+     "return own { a: \"x\", t: 3 }.pair().1", "return other { a: 3 }.pair().1",
      ""},
     {"associated_type", R"(
 trait conv[T]:
@@ -640,6 +752,39 @@ impl reads for own[int32]:
 def get[X: reads](x: &X) -> int32: x.read()
 pub def answer() -> int32: get(&own { v: "a" }) # mistake
 )"},
+    // The type is settled by a later line, away from the impl.
+    {"other_instance_of_index", R"(
+type own[T] = { v: T }
+impl index[usize] for own[int32]:
+    type output = int32
+    def index_at(self, i: usize) -> int32: self.v
+pub def answer() -> int32:
+    let q = own { v: 2 }
+    let r = q[0] # mistake
+    let s: int64 = q.v
+    return r
+)"},
+    {"other_instance_of_eq", R"(
+type own[T] = { v: T }
+impl eq for own[int32]:
+    def eq(self, other: &own[int32]) -> bool: self.v == other.v
+pub def answer() -> int32:
+    let q = own { v: 2 }
+    let r = q == own { v: 3 } # mistake
+    let s: int64 = q.v
+    return 1
+)"},
+    {"other_instance_of_loop", R"(
+type own[T] = { v: T }
+impl iterator[int32] for own[int32]:
+    def next(mut self) -> option[int32]: @none
+pub def answer() -> int32:
+    var q = own { v: 2 }
+    let s: int64 = q.v
+    for x in q: # mistake
+        return x
+    return 1
+)"},
     {"other_instance_by_method", R"(
 trait reads:
     def read(self) -> int32
@@ -647,6 +792,66 @@ type own[T] = { v: T }
 impl reads for own[int32]:
     def read(self) -> int32: self.v
 pub def answer() -> int32: own { v: "a" }.read() # mistake
+)"},
+    {"bound_of_the_impl", R"(
+trait reads:
+    def read(self) -> int32
+type plain = { n: int32 }
+type own[T] = { v: T }
+impl[T: reads] reads for own[T]:
+    def read(self) -> int32: self.v.read()
+def get[X: reads](x: &X) -> int32: x.read()
+pub def answer() -> int32: get(&own { v: plain { n: 2 } }) # mistake
+)"},
+    {"required_argument", R"(
+trait base[T]:
+    def low(self) -> T
+trait conv[T] requires base[T]:
+    def conv(self) -> T
+type own = { n: int32 }
+impl base[int32] for own:
+    def low(self) -> int32: self.n
+impl conv[int64] for own: # mistake
+    def conv(self) -> int64: 1
+pub def answer() -> int32: 1
+)"},
+    {"ambiguous", R"(
+trait conv[T]:
+    def conv(self) -> T
+type own = { n: int32 }
+impl conv[int32] for own:
+    def conv(self) -> int32: self.n
+impl conv[int64] for own:
+    def conv(self) -> int64: self.n as int64
+pub def answer() -> int32:
+    let r = own { n: 2 }.conv() # mistake
+    return 1
+)"},
+    {"ambiguous_loop", R"(
+type own = { n: int32 }
+impl into_iterator[int32] for own:
+    type iter = list_into_iter[int32]
+    def into_iter(self) -> list_into_iter[int32]: [self.n].into_iter()
+impl into_iterator[str] for own:
+    type iter = list_into_iter[str]
+    def into_iter(self) -> list_into_iter[str]: ["a"].into_iter()
+pub def answer() -> int32:
+    for x in own { n: 2 }: # mistake
+        return 1
+    return 2
+)"},
+    {"own_from_for_try", R"(
+trait from[T]:
+    def from(e: T) -> self
+type low = { n: int32 }
+type own = { n: int32 }
+impl from[low] for own:
+    def from(e: low) -> own: own { n: e.n }
+def fails() -> result[int32, low]: @err(low { n: 2 })
+def wrapped() -> result[int32, own]:
+    let x = fails()? # mistake
+    return @ok(x)
+pub def answer() -> int32: 1
 )"},
     {"other_module", R"(
 module one:

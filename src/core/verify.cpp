@@ -387,6 +387,11 @@ private:
     return std::format("{}\x1f{}", module_name, name);
   }
 
+  [[nodiscard]] static auto trait_name(const ast::trait_decl *trait)
+      -> std::string {
+    return trait != nullptr ? trait->name : std::string{};
+  }
+
   auto report(std::string_view rule, source_span span, std::string message) -> void {
     violations_.push_back(violation{.rule = std::string(rule),
                                     .module = module_,
@@ -1828,10 +1833,11 @@ private:
       return;
     }
     const auto &declared = found->second;
-    if (declared.trait_name != t.trait_name) {
+    if (declared.trait != t.trait) {
       report("C9", span,
-             std::format("trait method callee `{}` says trait `{}`, but its method is `{}`'s",
-                         t.name, t.trait_name, declared.trait_name));
+             std::format("trait method callee `{}` says trait `{}`, but its "
+                         "method is `{}`'s",
+                         t.name, trait_name(t.trait), declared.trait_name));
     }
     if (t.value != nullptr || t.instance_of != nullptr) {
       report("C9", span,
@@ -1882,9 +1888,10 @@ private:
     if (bounds_apply_ &&
         !meets_trait({t.self_type, nullptr}, declared.trait, views_of(t.trait_args, nullptr), 0)) {
       report("B2", span,
-             std::format("trait method callee `{}` calls through `{}: {}`, which this function "
+             std::format("trait method callee `{}` calls through `{}: {}`, "
+                         "which this function "
                          "has no bound or impl for",
-                         t.name, show(t.self_type), t.trait_name));
+                         t.name, show(t.self_type), trait_name(t.trait)));
     }
     check_call_bounds(t, span);
   }

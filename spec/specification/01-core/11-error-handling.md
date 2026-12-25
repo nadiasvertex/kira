@@ -107,10 +107,6 @@ The checker (`infer_or_else` in `src/semantic/check_expr.cpp`) reports these err
 
 `or else` lowers to a two-arm `match`, as `?` does, so it needs no support in either backend or in compile-time evaluation.
 
-## Limitations
-
-Method resolution for `from` selects the first `impl from[...] for E2` block found for `E2`, regardless of its trait argument — a type with two `impl from[...]` blocks for different source error types does not reliably disambiguate between them. 
-
 ## Panics vs. errors
 
 A panic means a bug — an out-of-bounds index, or a `@none` believed to be `@some`. Panics are not for expected failure; use `result` for those. `panic()` is a recognized prelude intrinsic (`src/semantic/check.cpp`). `option` and `result` have no `unwrap`; write `x or else panic("...")`.

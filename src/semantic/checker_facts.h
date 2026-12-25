@@ -71,14 +71,9 @@ struct resolved_callee {
   std::string owner_module{};
   std::string impl_target_type{};
   const ast::expr *receiver = nullptr;
-  /// The trait this call's method implements, if resolution went through a
-  /// trait impl (`method_entry::trait_name`); empty for an inherent/`extend`
-  /// method, a plain free function, or an unresolved call. Lets a caller
-  /// identify a specific, known-consuming trait method
-  /// (`into_iterator::into_iter`) without a general by-value-`self`
-  /// convention to key off — see the consuming receiver of `core::callee`
-  /// (`src/core/ownership.cpp`).
-  std::string trait_name{};
+  /// The trait whose method this call reaches, when it goes through a trait
+  /// impl (`method_entry::trait_decl`) or a bound; null otherwise.
+  const ast::trait_decl *trait = nullptr;
   /// Inside a template, for a callee that is itself a template: its generic
   /// arguments in its template parameter order (the enclosing block's, then
   /// its own), written in the caller's parameters. Empty everywhere else,

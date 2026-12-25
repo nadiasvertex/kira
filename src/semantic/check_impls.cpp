@@ -1,0 +1,621 @@
+#include "checker.h"
+
+// ==========================================================================
+//  Impl selection — which impl serves a type, a trait and its arguments
+//
+//  `find_impl` is the one place that answers this. A trait is a declaration
+//  here and never a name, an impl is an `impl_record`, and the same match
+//  serves an operator, a bound, an interpolation, a loop, `?`, `xs[i]` and a
+//  method call.
+// ==========================================================================
+
+namespace cinder::semantic::detail {
+
+auto checker::add_impl_record(const module_members &members,
+                              const impl_ref &impl) -> impl_record * {
+  if (const auto known = impl_of_decl_.find(impl.decl);
+      known != impl_of_decl_.end()) {
+    return known->second;
+  }
+  const auto *trait = trait_of_impl(impl);
+  if (trait == nullptr || impl.decl->has_error) {
+    return nullptr;
+  }
+  auto &record = impl_records_.emplace_back();
+  record.trait = trait;
+  record.ref = impl;
+  record.module = &members;
+  impls_by_trait_[trait].push_back(&record);
+  impl_of_decl_.emplace(impl.decl, &record);
+  return &record;
+}
+
+auto checker::index_impls() -> void {
+  if (impls_indexed_) {
+    return;
+  }
+  // An instance of a parameterized module adds impls until the method table
+  // is built, so an answer before then reads what is there and looks again.
+  impls_indexed_ = cache_.methods_built_;
+  for (const auto &[module_name, members] : index_.modules) {
+    for (const auto &impl : members.impls) {
+      static_cast<void>(add_impl_record(members, impl));
+    }
+    for (const auto &[name, type] : members.types) {
+      if (type.decl == nullptr || type.decl->deriving.empty() ||
+          !derives_indexed_.insert(type.decl).second) {
+        continue;
+      }
+      for (const auto &derived : type.decl->deriving) {
+        const auto *trait = derived_trait(derived, members, type.file_id);
+        if (trait == nullptr) {
+          continue;
+        }
+        auto &record = impl_records_.emplace_back();
+        record.trait = trait;
+        record.module = &members;
+        record.ref.module_name = members.module_name;
+        record.ref.file_id = type.file_id;
+        record.derived_from = type.decl;
+        record.header = impl_record::stage::read;
+        impls_by_trait_[trait].push_back(&record);
+      }
+    }
+  }
+}
+
+auto checker::derived_trait(std::string_view name, const module_members &home,
+                            file_id_type file) -> const ast::trait_decl * {
+  // `deriving show` means the standard `show`, in a module that declares its
+  // own trait of that name too.
+  if (index_.find_module("std.traits") != nullptr) {
+    return standard_trait(name);
+  }
+  return resolve_trait_decl_from({std::string(name)}, &home, file);
+}
+
+auto checker::derived_record(const ast::type_decl &type, std::string_view trait)
+    -> impl_record * {
+  index_impls();
+  for (auto &record : impl_records_) {
+    if (record.derived_from == &type && record.trait->name == trait) {
+      return &record;
+    }
+  }
+  return nullptr;
+}
+
+auto checker::read_impl_header(impl_record &record) -> bool {
+  if (record.header == impl_record::stage::read) {
+    return true;
+  }
+  if (record.header == impl_record::stage::reading) {
+    // The header needs this same impl to be read; the lookup inside it does
+    // without.
+    return false;
+  }
+  record.header = impl_record::stage::reading;
+  record.target = strip_refs(resolve_impl_target(record.ref));
+  if (const auto *named =
+          ast::as<const ast::named_type>(record.ref.decl->trait_type.get())) {
+    auto params = type_scope{};
+    for (const auto &param : record.ref.decl->type_params) {
+      if (!param.name.empty()) {
+        params.emplace(param.name, param_id(param));
+      }
+    }
+    const auto ctx = resolve_ctx{.module = record.module,
+                                 .param_bindings = &params,
+                                 .use_type_param_stack = false,
+                                 .quiet = true};
+    const auto scope =
+        declaring_scope(*this, record.module, record.ref.file_id);
+    const auto saved_self = std::exchange(function_.self_type_, record.target);
+    record.args = resolve_type_args(named->type_args, ctx);
+    function_.self_type_ = saved_self;
+  }
+  record.header = impl_record::stage::read;
+  return true;
+}
+
+auto checker::impl_owns_param(const impl_record &impl, type_id param) -> bool {
+  return impl.ref.decl != nullptr &&
+         std::ranges::any_of(impl.ref.decl->type_params,
+                             [&](const ast::type_param &own) -> bool {
+                               return !own.name.empty() &&
+                                      param_id(own) == param;
+                             });
+}
+
+auto checker::impl_pattern_meets(const impl_record &impl, type_id pattern,
+                                 type_id concrete) -> bool {
+  if (pattern == concrete) {
+    return true;
+  }
+  const auto have = session_.types_.entry(concrete); // copy: may intern below
+  const auto want = session_.types_.entry(pattern);
+  if (have.kind == type_kind::type_var_kind) {
+    // The leaf of a number literal is some number; any other can be anything.
+    return !leaf_ctxt_.is_open_number(concrete) ||
+           session_.types_.is_numeric(pattern) ||
+           want.kind == type_kind::type_param_kind;
+  }
+  if (concrete == k_error_type || session_.types_.is_unknown(concrete) ||
+      session_.types_.is_unknown(pattern)) {
+    return true;
+  }
+  if (want.kind == type_kind::param_app_kind) {
+    return true;
+  }
+  if (want.kind == type_kind::type_param_kind) {
+    // A projection (`I.item`) is answered by an impl of its subject's.
+    return want.trait != nullptr || impl_owns_param(impl, pattern);
+  }
+  if (want.kind == type_kind::symbolic_value_kind) {
+    return impl.ref.decl != nullptr &&
+           std::ranges::any_of(want.value.terms, [&](const auto &term) -> bool {
+             return std::ranges::any_of(
+                 impl.ref.decl->type_params,
+                 [&](const ast::type_param &own) -> bool {
+                   return !own.name.empty() &&
+                          value_var(param_id(own)) == term.var;
+                 });
+           });
+  }
+  if (want.kind == type_kind::ctor_ref_kind) {
+    // An impl on a bare constructor (`impl monad for option`) serves the
+    // constructor and every type made with it.
+    return want.decl == have.decl &&
+           (want.decl != nullptr || want.name == have.name);
+  }
+  if (want.kind != have.kind || want.decl != have.decl ||
+      (want.decl == nullptr && want.name != have.name) ||
+      want.is_mut != have.is_mut || want.args.size() != have.args.size() ||
+      want.kind == type_kind::const_value_kind) {
+    return false;
+  }
+  for (size_t i = 0; i < want.args.size(); ++i) {
+    if (!impl_pattern_meets(impl, want.args[i], have.args[i])) {
+      return false;
+    }
+  }
+  switch (want.kind) {
+  case type_kind::array_kind:
+  case type_kind::fn_kind:
+  case type_kind::ref_kind:
+  case type_kind::ptr_kind:
+    return impl_pattern_meets(impl, want.result, have.result);
+  default:
+    return true;
+  }
+}
+
+auto checker::solve_impl_params(const impl_record &impl, type_id pattern,
+                                type_id concrete, param_subst &bindings)
+    -> void {
+  match_params(pattern, concrete, bindings);
+  const auto &params = impl.ref.decl->type_params;
+  if (std::ranges::none_of(params, &ast::type_param::is_value_param)) {
+    return;
+  }
+  auto solved = value_bindings{};
+  match_value_params(pattern, concrete, solved);
+  for (const auto &param : params) {
+    if (param.name.empty() || !param.is_value_param ||
+        bindings.contains(param_id(param))) {
+      continue;
+    }
+    const auto found = solved.find(value_var(param_id(param)));
+    if (found == solved.end()) {
+      continue;
+    }
+    if (const auto underlying = value_param_underlying(param, impl.module)) {
+      bindings.emplace(param_id(param), session_.types_.symbolic_value(
+                                            *underlying, found->second));
+    }
+  }
+}
+
+auto checker::match_impl(impl_record &impl, type_id type,
+                         const std::vector<type_id> &args)
+    -> std::optional<impl_match> {
+  if (impl.derived_from != nullptr && impl.ref.decl == nullptr) {
+    if (session_.types_.entry(type).decl != impl.derived_from) {
+      return std::nullopt;
+    }
+    return impl_match{
+        .impl = &impl, .bindings = {}, .args = {}, .certain = true};
+  }
+  if (!read_impl_header(impl) || session_.types_.is_unknown(impl.target) ||
+      !impl_pattern_meets(impl, impl.target, type) ||
+      (!args.empty() && args.size() != impl.args.size())) {
+    return std::nullopt;
+  }
+  auto match = impl_match{
+      .impl = &impl, .bindings = {}, .args = impl.args, .certain = true};
+  const auto solve = [&](type_id pattern, type_id concrete) -> bool {
+    auto read = substitute_solved(pattern, match.bindings);
+    if (read != concrete) {
+      solve_impl_params(impl, read, concrete, match.bindings);
+      read = substitute_solved(pattern, match.bindings);
+    }
+    if (read == concrete ||
+        session_.types_.entry(pattern).kind == type_kind::ctor_ref_kind) {
+      return true;
+    }
+    match.certain = false;
+    return impl_pattern_meets(impl, read, concrete);
+  };
+  if (!solve(impl.target, type)) {
+    return std::nullopt;
+  }
+  for (size_t i = 0; i < args.size(); ++i) {
+    // An argument nothing says yet (`T: iterator`) agrees with any.
+    if (session_.types_.is_unknown(args[i]) &&
+        session_.types_.entry(args[i]).kind != type_kind::type_var_kind) {
+      continue;
+    }
+    if (!solve(impl.args[i], args[i])) {
+      return std::nullopt;
+    }
+  }
+  for (auto &arg : match.args) {
+    arg = substitute_solved(arg, match.bindings);
+  }
+  return match;
+}
+
+auto checker::impls_for(type_id type, const ast::trait_decl *trait,
+                        const std::vector<type_id> &args)
+    -> std::vector<impl_match> {
+  auto matches = std::vector<impl_match>{};
+  if (trait == nullptr) {
+    return matches;
+  }
+  index_impls();
+  const auto known = impls_by_trait_.find(trait);
+  if (known == impls_by_trait_.end()) {
+    return matches;
+  }
+  const auto subject = strip_refs(settle(type));
+  // A type nothing says yet, or a caller's own parameter, has no impl: its
+  // bounds answer for it (`facts_of`).
+  const auto kind = session_.types_.entry(subject).kind;
+  if (session_.types_.is_unknown(subject) || subject == k_error_type ||
+      kind == type_kind::type_param_kind || kind == type_kind::param_app_kind) {
+    return matches;
+  }
+  auto wanted = args;
+  for (auto &arg : wanted) {
+    arg = settle(arg);
+  }
+  // A copy: reading a header can add the impls of another module.
+  const auto records = known->second;
+  for (auto *record : records) {
+    if (auto match = match_impl(*record, subject, wanted)) {
+      matches.push_back(*std::move(match));
+    }
+  }
+  return matches;
+}
+
+auto checker::find_impl(type_id type, const ast::trait_decl *trait,
+                        const std::vector<type_id> &args)
+    -> std::optional<impl_match> {
+  auto matches = impls_for(type, trait, args);
+  if (std::ranges::any_of(matches, &impl_match::certain)) {
+    std::erase_if(matches,
+                  [](const impl_match &match) { return !match.certain; });
+  }
+  if (matches.empty()) {
+    return std::nullopt;
+  }
+  const auto precedes = [](const impl_match &first,
+                           const impl_match &second) -> bool {
+    const auto rank = [](const impl_match &match) {
+      const auto &ref = match.impl->ref;
+      return std::tuple{match.impl->derived_from != nullptr,
+                        ref.decl != nullptr && !ref.decl->type_params.empty(),
+                        ref.file_id,
+                        ref.decl != nullptr ? ref.decl->span.start : 0};
+    };
+    return rank(first) < rank(second);
+  };
+  const auto best = std::ranges::min_element(matches, precedes);
+  // Two impls at different arguments are two answers. Two at the same ones
+  // overlap, which coherence reports; the order only keeps the rest of the
+  // messages the same from run to run.
+  if (std::ranges::any_of(matches, [&](const impl_match &match) -> bool {
+        return match.args != best->args;
+      })) {
+    return std::nullopt;
+  }
+  return *best;
+}
+
+auto checker::has_impl(type_id type, const ast::trait_decl *trait,
+                       const std::vector<type_id> &args) -> bool {
+  return !impls_for(type, trait, args).empty();
+}
+
+auto checker::impl_method(type_id type, const impl_record &impl,
+                          std::string_view name) -> const method_entry * {
+  // A written impl was matched already, also on a type that is still partly
+  // open. A `deriving` clause has a method for each instance of the type.
+  const auto instance = impl.ref.decl != nullptr ? k_unknown_type : type;
+  const auto entry = session_.types_.entry(type); // copy: may derive below
+  const auto accepts = [&](const method_entry &candidate) -> bool {
+    return candidate.impl == &impl;
+  };
+  build_method_table();
+  auto found = method_lookup().resolve(entry, instance, name, accepts);
+  if (!found.found() && instance != k_unknown_type) {
+    found = resolve_method(entry, type, name, accepts);
+  }
+  return found.method != nullptr && found.method->impl == &impl ? found.method
+                                                                : nullptr;
+}
+
+auto checker::trait_method(type_id type, const ast::trait_decl *trait,
+                           const std::vector<type_id> &args,
+                           std::string_view name) -> const method_entry * {
+  const auto subject = strip_refs(settle(type));
+  const auto match = find_impl(subject, trait, args);
+  return match.has_value() ? impl_method(subject, *match->impl, name) : nullptr;
+}
+
+auto checker::operator_method(type_id type, const ast::trait_decl *trait,
+                              std::string_view name) -> const method_entry * {
+  if (const auto *method = trait_method(type, trait, {}, name)) {
+    return method;
+  }
+  // `std.string` gives `str` its `eq` and `cmp` in an `extend` block.
+  if (session_.types_.entry(type).kind != type_kind::builtin_kind) {
+    return nullptr;
+  }
+  const auto *method = resolve_method(type, name).method;
+  return method != nullptr && method->trait_decl == nullptr ? method : nullptr;
+}
+
+auto checker::method_at(type_id type, const ast::func_decl &decl)
+    -> const method_entry * {
+  const auto *same =
+      resolve_method(type, decl.name, [&](const method_entry &method) -> bool {
+        return method.decl == &decl;
+      }).method;
+  if (same != nullptr && same->decl == &decl) {
+    return same;
+  }
+  // An impl for each instantiation: the settled type has another of the
+  // same trait's.
+  if (const auto self = method_selves_.find(&decl);
+      self != method_selves_.end() && self->second.trait != nullptr) {
+    const auto *trait = self->second.trait;
+    const auto *sibling =
+        resolve_method(type, decl.name,
+                       [&](const method_entry &method) -> bool {
+                         return method.trait_decl == trait;
+                       })
+            .method;
+    if (sibling != nullptr && sibling->trait_decl == trait) {
+      return sibling;
+    }
+  }
+  return resolve_method(type, decl.name).method;
+}
+
+auto checker::impl_discriminator(const method_entry &method, type_id target)
+    -> std::string {
+  if (method.impl == nullptr) {
+    return {};
+  }
+  const auto matches = impls_for(target, method.impl->trait);
+  if (matches.size() < 2) {
+    return {};
+  }
+  auto out = std::string{};
+  for (const auto &match : matches) {
+    if (match.impl == method.impl) {
+      for (const auto arg : match.args) {
+        out += std::format("${}", mangle_type_for_instance(arg));
+      }
+    }
+  }
+  return out;
+}
+
+// ==========================================================================
+//  A call by name that several impls of one trait answer
+// ==========================================================================
+
+auto checker::choose_impl_method(const ast::call_expr &call,
+                                 const ast::field_expr &field, type_id target,
+                                 const method_entry &found, type_id instance,
+                                 bool static_call)
+    -> std::optional<const method_entry *> {
+  if (found.impl == nullptr || found.impl->trait->type_params.empty()) {
+    return &found;
+  }
+  const auto takes_self = [this](const method_entry &method) -> bool {
+    return !method.decl->params.empty() &&
+           param_name_of(method.decl->params.front()) == "self";
+  };
+  auto candidates = std::vector<const method_entry *>{};
+  for (const auto *method : method_lookup().trait_methods(
+           session_.types_.entry(target), instance, field.field_name)) {
+    if (method->impl->trait == found.impl->trait &&
+        takes_self(*method) != static_call) {
+      candidates.push_back(method);
+    }
+  }
+  if (candidates.size() < 2) {
+    return &found;
+  }
+
+  if (function_.default_of_ != nullptr &&
+      strip_refs(target) == strip_refs(function_.self_type_)) {
+    const auto own = std::ranges::find(candidates, function_.default_of_,
+                                       &method_entry::impl);
+    if (own != candidates.end()) {
+      return *own;
+    }
+  }
+
+  // What each candidate takes and gives, at this receiver.
+  struct reading {
+    const method_entry *method = nullptr;
+    std::vector<fn_param_info> params;
+    type_id result = k_unknown_type;
+  };
+  auto readings = std::vector<reading>{};
+  for (const auto *method : candidates) {
+    auto block = param_subst{};
+    if (method->block_type_params != nullptr) {
+      match_params(method->impl_target_pattern, instance, block);
+      solve_impl_value_params(*method, instance, block);
+    }
+    auto one =
+        reading{.method = method,
+                .params = signature_params(*method->decl, method->owner,
+                                           /*skip_self=*/!static_call,
+                                           method->block_type_params),
+                .result = signature_return_type(*method->decl, method->owner,
+                                                method->block_type_params)};
+    for (auto &param : one.params) {
+      param.type = substitute_solved(param.type, block);
+    }
+    one.result = substitute_solved(one.result, block);
+    readings.push_back(std::move(one));
+  }
+  // What a parameter of the impl or the method stands for is open here, so
+  // it takes anything of its shape.
+  const auto fits = [&](const reading &one, type_id wanted, type_id have) {
+    const auto open = session_.types_.entry(strip_refs(wanted));
+    if (open.kind == type_kind::type_param_kind &&
+        (impl_owns_param(*one.method->impl, strip_refs(wanted)) ||
+         std::ranges::any_of(one.method->decl->type_params,
+                             [&](const ast::type_param &own) -> bool {
+                               return param_id(own) == strip_refs(wanted);
+                             }))) {
+      return true;
+    }
+    if (leaf_ctxt_.is_open_number(strip_refs(have))) {
+      return session_.types_.is_numeric(strip_refs(wanted));
+    }
+    return session_.types_.compatible(wanted, have) ||
+           (mentions_type_param(wanted) &&
+            impl_pattern_meets(*one.method->impl, strip_refs(wanted),
+                               strip_refs(have)));
+  };
+
+  // The arguments first: only the ones the candidates disagree about, and
+  // each is checked once, here.
+  auto said = std::vector<type_id>{};
+  for (size_t i = 0; i < call.args.size() && readings.size() > 1; ++i) {
+    const auto &arg = call.args[i];
+    if (arg.value == nullptr ||
+        arg.value->kind == ast::node_kind::lambda_expr) {
+      continue;
+    }
+    const auto param_of = [&](const reading &one) -> const fn_param_info * {
+      if (arg.name.has_value()) {
+        const auto named =
+            std::ranges::find(one.params, *arg.name, &fn_param_info::name);
+        return named == one.params.end() ? nullptr : &*named;
+      }
+      return i < one.params.size() ? &one.params[i] : nullptr;
+    };
+    const auto *first = param_of(readings.front());
+    if (std::ranges::all_of(readings, [&](const reading &one) -> bool {
+          const auto *param = param_of(one);
+          return (param == nullptr) == (first == nullptr) &&
+                 (param == nullptr || param->type == first->type);
+        })) {
+      continue;
+    }
+    const auto have = infer_expr(*arg.value, k_unknown_type);
+    if (have == k_error_type) {
+      return std::nullopt;
+    }
+    replayed_exprs_.insert_or_assign(arg.value.get(), have);
+    said.push_back(have);
+    std::erase_if(readings, [&](const reading &one) -> bool {
+      const auto *param = param_of(one);
+      return param == nullptr || !fits(one, param->type, have);
+    });
+    // A number literal is an `int32` where nothing says otherwise, and here
+    // the candidates say several things.
+    if (readings.size() > 1 && leaf_ctxt_.is_open_number(have)) {
+      const auto standard = session_.types_.builtin("int32");
+      const auto exact = [&](const reading &one) -> bool {
+        return strip_refs(param_of(one)->type) == standard;
+      };
+      if (std::ranges::any_of(readings, exact)) {
+        std::erase_if(readings,
+                      [&](const reading &one) { return !exact(one); });
+      }
+    }
+  }
+
+  auto wanted = k_unknown_type;
+  if (const auto expected = session_.call_expected_types_.find(&call);
+      expected != session_.call_expected_types_.end()) {
+    wanted = settle(expected->second);
+  }
+  if (readings.size() > 1 && !session_.types_.is_unknown(wanted) &&
+      wanted != k_error_type) {
+    std::erase_if(readings, [&](const reading &one) -> bool {
+      return !fits(one, one.result, wanted);
+    });
+  }
+  if (readings.size() == 1) {
+    return readings.front().method;
+  }
+
+  // None takes the arguments, or more than one does.
+  const auto shown = session_.types_.display(target);
+  auto listed = std::vector<std::string>{};
+  for (const auto *method : candidates) {
+    auto spelled = found.impl->trait->name;
+    if (const auto args = method->impl->args; !args.empty()) {
+      spelled =
+          display_fact(type_fact{.trait = method->impl->trait, .args = args});
+    }
+    listed.push_back(std::format("`{}`", spelled));
+  }
+  std::ranges::sort(listed);
+  auto impls = std::string{};
+  for (size_t i = 0; i < listed.size(); ++i) {
+    impls += i == 0 ? "" : i + 1 == listed.size() ? " and " : ", ";
+    impls += listed[i];
+  }
+  if (readings.empty()) {
+    auto has = std::string{};
+    for (const auto type : said) {
+      has += std::format("{}`{}`", has.empty() ? "" : ", ",
+                         session_.types_.display(type));
+    }
+    error_with_help(
+        call.span,
+        std::format("no `{}` of `{}` fits this call", field.field_name, shown),
+        has.empty() ? std::string("none gives the type wanted here")
+                    : std::format("called with {}", has),
+        std::format("`{}` implements {}. Pass what one of them takes, use the "
+                    "result as the type it gives, or add an `impl {}[...] for "
+                    "{}`.",
+                    shown, impls, found.impl->trait->name, shown));
+  } else {
+    error_with_help(
+        call.span,
+        std::format("`{}` is ambiguous on `{}`", field.field_name, shown),
+        "more than one impl provides this method",
+        std::format("`{}` implements {}, and neither the arguments nor the "
+                    "type wanted here says which one this call means. Give "
+                    "the result a type, like `let x: ... = ...`, or give an "
+                    "argument one.",
+                    shown, impls));
+  }
+  return std::nullopt;
+}
+
+} // namespace cinder::semantic::detail

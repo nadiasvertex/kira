@@ -99,31 +99,6 @@ auto checker::assoc_decl_of(const ast::trait_decl &trait, std::string_view name)
   return nullptr;
 }
 
-/// Runs `body` with the context a bound that `trait` writes is read in: the
-/// trait's module and file, its parameters as `args`, and `self` and its
-/// associated types as those of `subject`.
-template <typename Body>
-auto checker::in_trait_bounds(const ast::trait_decl &trait, type_id subject,
-                              const std::vector<type_id> &args, Body body)
-    -> decltype(body(std::declval<const resolve_ctx &>())) {
-  auto bindings = type_scope{};
-  for (size_t i = 0; i < trait.type_params.size() && i < args.size(); ++i) {
-    bindings.emplace(trait.type_params[i].name, args[i]);
-  }
-  const auto [home, file] = trait_home(trait);
-  const auto ctx = resolve_ctx{.module = home,
-                               .param_bindings = &bindings,
-                               .use_type_param_stack = false,
-                               .quiet = true};
-  auto assoc_types = assoc_types_for(subject, trait, args);
-  auto saved_self = std::exchange(function_.self_type_, subject);
-  std::swap(function_.self_assoc_types_, assoc_types);
-  auto result = in_scope_of(home, file, [&] { return body(ctx); });
-  std::swap(function_.self_assoc_types_, assoc_types);
-  function_.self_type_ = saved_self;
-  return result;
-}
-
 /// Records what a trait says of its own associated type as facts about
 /// `projection`, once. They hold wherever the projection is named, since the
 /// bound that lets it be named is what promises them. Recorded as each
@@ -478,16 +453,20 @@ auto checker::core_bound_terms(type_id subject, const ast::type_expr &bound,
 auto checker::build_bound_table() -> core::bound_table {
   build_method_table();
   auto table = core::bound_table{};
-  const auto *traits_module = index_.find_module("std.traits");
+  // Null without the standard library, where no trait of a module stands in
+  // for these.
   const auto std_trait = [&](std::string_view name) -> const ast::trait_decl * {
-    if (traits_module == nullptr) {
-      return nullptr;
-    }
-    const auto found = traits_module->traits.find(std::string(name));
-    return found == traits_module->traits.end() ? nullptr : found->second.decl;
+    return index_.find_module("std.traits") != nullptr ? standard_trait(name)
+                                                       : nullptr;
   };
   table.send = std_trait("send");
   table.share = std_trait("share");
+  table.index = std_trait("index");
+  table.index_ref = std_trait("index_ref");
+  table.index_set = std_trait("index_set");
+  table.deref = std_trait("deref");
+  table.deref_mut = std_trait("deref_mut");
+  table.into_iterator = std_trait("into_iterator");
   const auto params_of = [&](const std::vector<ast::type_param> &list,
                              type_scope &scope) -> std::vector<type_id> {
     auto ids = std::vector<type_id>{};
@@ -602,16 +581,18 @@ auto checker::build_bound_table() -> core::bound_table {
           impl.decl->trait_type->kind != ast::node_kind::named_type) {
         continue;
       }
-      const auto *trait = trait_of_impl(impl);
-      const auto target = strip_refs(resolve_impl_target(impl));
-      if (trait == nullptr || session_.types_.is_unknown(target)) {
+      auto *record = add_impl_record(members, impl);
+      if (record == nullptr || !read_impl_header(*record) ||
+          session_.types_.is_unknown(record->target)) {
         continue;
       }
+      const auto *trait = record->trait;
+      const auto target = record->target;
       auto scope = type_scope{};
       auto entry =
           core::impl_entry{.params = params_of(impl.decl->type_params, scope),
                            .target = target,
-                           .trait_args = {},
+                           .trait_args = record->args,
                            .bounds = {},
                            .assoc = {}};
       const auto ctx = resolve_ctx{.module = &members,
@@ -619,14 +600,6 @@ auto checker::build_bound_table() -> core::bound_table {
                                    .use_type_param_stack = false,
                                    .quiet = true};
       in_scope_of(&members, impl.file_id, [&] -> void {
-        const auto &named =
-            ast::cast<const ast::named_type>(*impl.decl->trait_type);
-        for (const auto &arg : named.type_args) {
-          const auto *arg_type = ast::as<const ast::type_expr>(arg.value.get());
-          entry.trait_args.push_back(arg_type != nullptr
-                                         ? resolve_type(*arg_type, ctx)
-                                         : k_unknown_type);
-        }
         const auto add = [&](type_id subject, const ast::type_expr &bound) {
           auto terms = core_bound_terms(subject, bound, ctx);
           entry.bounds.insert(entry.bounds.end(),
@@ -665,15 +638,13 @@ auto checker::build_bound_table() -> core::bound_table {
       });
       table.impls[trait].push_back(std::move(entry));
     }
-    // A `deriving` clause gives every instance of its type the trait, as
-    // `type_has_trait` reads it.
+    // A `deriving` clause gives every instance of its type the trait.
     for (const auto &[name, type] : members.types) {
       if (type.decl == nullptr) {
         continue;
       }
       for (const auto &derived : type.decl->deriving) {
-        const auto *trait =
-            resolve_trait_decl_from({derived}, &members, type.file_id);
+        const auto *trait = derived_trait(derived, members, type.file_id);
         if (trait == nullptr) {
           continue;
         }
@@ -855,7 +826,7 @@ auto checker::value_is_copy(type_id id, std::unordered_set<type_id> &visiting)
       return !session_.types_.is_unknown(arg) && value_is_copy(arg, visiting);
     });
   }
-  if (type_has_trait(entry, "drop")) {
+  if (has_impl(stripped, standard_trait("drop"))) {
     return false;
   }
   const auto *variants = sum_variants_of(entry);
@@ -949,7 +920,7 @@ auto checker::concurrency_offender(type_id id, bool need_share,
     }
   }
   if (entry.module_name.starts_with("std") ||
-      type_has_trait(entry, need_share ? "share" : "send")) {
+      has_impl(stripped, standard_trait(need_share ? "share" : "send"))) {
     return std::nullopt;
   }
   if (const auto *fields = struct_fields_of(entry); fields != nullptr) {
@@ -1035,7 +1006,7 @@ auto checker::require_sendable(type_id type, source_span span,
   const auto holder_named =
       offender->holder.has_value() ? std::format("`{}`", holder) : holder;
   if (offender->need_share && offender->holder.has_value() &&
-      type_has_trait(session_.types_.entry(*offender->holder), "send")) {
+      has_impl(*offender->holder, standard_trait("send"))) {
     error_with_help(
         span, headline, std::string(what),
         std::format("Several tasks may read {} at once here, through `&` or "
@@ -1889,38 +1860,49 @@ auto checker::builtin_has_trait(type_id member, const ast::trait_decl &trait)
          trait.name == "debug";
 }
 
-auto checker::unmet_impl_bound(const method_entry &method, type_id target)
+auto checker::unmet_impl_bound(const impl_match &match)
     -> std::optional<std::pair<type_id, std::string>> {
-  if (method.block_type_params == nullptr) {
+  const auto &impl = *match.impl;
+  if (impl.ref.decl == nullptr || (impl.ref.decl->type_params.empty() &&
+                                   impl.ref.decl->where_constraints.empty())) {
     return std::nullopt;
   }
-  auto bindings = param_subst{};
-  match_params(method.impl_target_pattern, target, bindings);
-  solve_impl_value_params(method, target, bindings);
-  auto scope = method.fixed_type_params;
-  scope.merge(bindings_by_name(bindings));
-  const auto ctx = resolve_ctx{.module = method.owner,
+  const auto subject = substitute_solved(impl.target, match.bindings);
+  if (!bounds_in_check_.emplace(subject, &impl).second) {
+    return std::nullopt;
+  }
+  const auto scope = bindings_by_name(match.bindings);
+  const auto ctx = resolve_ctx{.module = impl.module,
                                .param_bindings = &scope,
                                .use_type_param_stack = false,
                                .quiet = true};
   auto unmet = std::optional<std::pair<type_id, std::string>>{};
-  in_scope_of(method.owner, method.file_id, [&] -> void {
-    for (const auto &param : *method.block_type_params) {
-      if (param.name.empty() || param.is_value_param ||
-          param.bound_or_type == nullptr) {
-        continue;
-      }
+  const auto check = [&](type_id on, const ast::type_expr &bound) -> void {
+    auto missing = bound_holds(on, bound, ctx);
+    if (!unmet.has_value() && !missing.empty()) {
+      unmet.emplace(on, std::move(missing.front()));
+    }
+  };
+  in_scope_of(impl.module, impl.ref.file_id, [&] -> void {
+    for (const auto &param : impl.ref.decl->type_params) {
       const auto solved = scope.find(param.name);
-      if (solved == scope.end()) {
+      if (!param.name.empty() && !param.is_value_param &&
+          param.bound_or_type != nullptr && solved != scope.end()) {
+        check(solved->second, *param.bound_or_type);
+      }
+    }
+    for (const auto &constraint : impl.ref.decl->where_constraints) {
+      if (constraint.subject == nullptr ||
+          constraint.bound_or_type == nullptr) {
         continue;
       }
-      auto missing = bound_holds(solved->second, *param.bound_or_type, ctx);
-      if (!missing.empty()) {
-        unmet.emplace(solved->second, std::move(missing.front()));
-        return;
+      const auto on = resolve_type(*constraint.subject, ctx);
+      if (!session_.types_.is_unknown(on)) {
+        check(on, *constraint.bound_or_type);
       }
     }
   });
+  bounds_in_check_.erase({subject, &impl});
   return unmet;
 }
 
@@ -1932,11 +1914,9 @@ auto checker::structural_missing_element(type_id subject,
   if (!is_structural_comparand(entry)) {
     return std::nullopt;
   }
-  const auto *method = structural_impl_of(stripped, trait_name);
-  if (method == nullptr) {
-    return std::nullopt;
-  }
-  const auto unmet = unmet_impl_bound(*method, stripped);
+  const auto match = find_impl(stripped, standard_trait(trait_name));
+  const auto unmet =
+      match.has_value() ? unmet_impl_bound(*match) : std::nullopt;
   if (!unmet.has_value()) {
     return std::nullopt;
   }
@@ -2001,115 +1981,53 @@ auto checker::satisfies_trait(type_id subject, const ast::trait_decl &trait,
   if (builtin_has_trait(stripped, trait)) {
     return true;
   }
-  const auto entry = session_.types_.entry(stripped);
-  if (!type_has_trait(entry, trait)) {
-    return false;
-  }
-  // A tuple, array, `option` or `result` has its trait only when the
-  // impl's own bounds hold for its elements: `(int32, str)` is `eq`, and
-  // `(int32, fn() -> int32)` is not.
-  if (is_structural_comparand(entry)) {
-    const auto *method = structural_impl_of(stripped, trait.name);
-    if (method == nullptr || unmet_impl_bound(*method, stripped).has_value()) {
-      return false;
-    }
-  }
-  if (args.empty()) {
-    return true;
-  }
-  const auto impl_args = trait_args_of_impl_for(stripped, trait.name);
-  return !impl_args.has_value() || args_agree(*impl_args);
+  // An impl serves the type only when its own bounds hold there: `(int32,
+  // str)` is `eq` and `(int32, fn() -> int32)` is not, and with
+  // `impl[T: show] show for wrap[T]` neither is a `wrap[fn() -> int32]`.
+  return std::ranges::any_of(impls_for(stripped, &trait, args),
+                             [&](const impl_match &match) -> bool {
+                               return !unmet_impl_bound(match).has_value();
+                             });
 }
 
 /// The associated types the impl of `trait[args]` for `subject` sets, in
-/// `subject`'s own terms; none when there is no such impl. Read off the impl
-/// declarations rather than what checking an impl records, so the answer
-/// does not depend on whether that impl was checked yet. Empty `args` take
-/// the first impl of the trait.
+/// `subject`'s own terms; none when `find_impl` finds no such impl. Read off
+/// the impl's declaration rather than what checking an impl records, so the
+/// answer does not depend on whether that impl was checked yet.
 auto checker::impl_assoc_types(type_id subject, const ast::trait_decl &trait,
                                const std::vector<type_id> &args)
     -> std::optional<std::vector<std::pair<std::string, type_id>>> {
-  for (const auto &[module_name, members] : index_.modules) {
-    for (const auto &impl : members.impls) {
-      if (impl.decl->has_error || impl.decl->trait_type == nullptr ||
-          impl.decl->trait_type->kind != ast::node_kind::named_type ||
-          trait_of_impl(impl) != &trait) {
-        continue;
-      }
-      const auto target = strip_refs(resolve_impl_target(impl));
-      if (session_.types_.is_unknown(target)) {
-        continue;
-      }
-      auto solved = param_subst{};
-      match_params(target, subject, solved);
-      if (substitute_solved(target, solved) != subject) {
-        continue;
-      }
-      auto param_bindings = type_scope{};
-      for (const auto &param : impl.decl->type_params) {
-        if (!param.name.empty()) {
-          param_bindings.emplace(
-              param.name, session_.types_.type_param(
-                              param.name, param.higher_kinded_arity, &param));
-        }
-      }
-      const auto ctx = resolve_ctx{.module = &members,
-                                   .param_bindings = &param_bindings,
-                                   .use_type_param_stack = false,
-                                   .quiet = true};
-      const auto scope = declaring_scope(*this, &members, impl.file_id);
-      const auto saved_self = std::exchange(function_.self_type_, subject);
-      auto found =
-          std::optional(std::vector<std::pair<std::string, type_id>>{});
-      const auto &named =
-          ast::cast<const ast::named_type>(*impl.decl->trait_type);
-      // A trait implemented at several arguments (`index[usize]` and
-      // `index[range[usize]]`) is read from the impl the bound names.
-      const auto applies = [&] -> bool {
-        if (args.empty()) {
-          return true;
-        }
-        if (named.type_args.size() != args.size()) {
-          return false;
-        }
-        for (std::size_t i = 0; i < args.size(); ++i) {
-          const auto *arg =
-              ast::as<const ast::type_expr>(named.type_args[i].value.get());
-          if (arg == nullptr) {
-            return false;
-          }
-          const auto written = resolve_type(*arg, ctx);
-          // A parameter only the trait names (`impl[T] conv[T] for w`) is
-          // answered by the arguments asked for.
-          match_params(written, args[i], solved);
-          if (substitute_solved(written, solved) != args[i]) {
-            return false;
-          }
-        }
-        return true;
-      }();
-      if (applies) {
-        for (const auto &item : impl.decl->items) {
-          if (item == nullptr || item->has_error ||
-              item->kind != ast::node_kind::associated_type_def_node) {
-            continue;
-          }
-          const auto &def =
-              ast::cast<const ast::associated_type_def_node>(*item).value;
-          if (def.type != nullptr) {
-            found->emplace_back(
-                def.name,
-                substitute_solved(resolve_type(*def.type, ctx), solved));
-          }
-        }
-      }
-      function_.self_type_ = saved_self;
-      if (applies) {
-        return found;
-      }
+  const auto match = find_impl(subject, &trait, args);
+  if (!match.has_value()) {
+    return std::nullopt;
+  }
+  auto found = std::vector<std::pair<std::string, type_id>>{};
+  const auto &impl = *match->impl;
+  if (impl.ref.decl == nullptr) {
+    return found;
+  }
+  auto params = type_scope{};
+  for (const auto &param : impl.ref.decl->type_params) {
+    if (!param.name.empty()) {
+      params.emplace(param.name, param_id(param));
     }
   }
-  return std::nullopt;
+  const auto ctx = resolve_ctx{.module = impl.module,
+                               .param_bindings = &params,
+                               .use_type_param_stack = false,
+                               .quiet = true};
+  const auto scope = declaring_scope(*this, impl.module, impl.ref.file_id);
+  const auto saved_self = std::exchange(function_.self_type_, subject);
+  for (const auto &item : impl.ref.decl->items) {
+    const auto *def = ast::as<const ast::associated_type_def_node>(item.get());
+    if (def != nullptr && !def->has_error && def->value.type != nullptr) {
+      found.emplace_back(def->value.name,
+                         substitute_solved(resolve_type(*def->value.type, ctx),
+                                           match->bindings));
+    }
+  }
+  function_.self_type_ = saved_self;
+  return found;
 }
 
 /// What `subject`'s associated type `assoc` of `trait[args]` is
@@ -3508,7 +3426,7 @@ auto checker::bound_method_call(type_id subject, const type_fact &fact,
       .decl = method,
       .owner_module = home != nullptr ? home->module_name : "",
       .receiver = receiver,
-      .trait_name = fact.trait->name,
+      .trait = fact.trait,
       .template_args = {},
       .bound = bound_call{.trait = fact.trait,
                           .self_type = subject,

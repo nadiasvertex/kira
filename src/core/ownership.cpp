@@ -191,8 +191,8 @@ struct resolved_place {
   std::vector<step_info> steps;
   /// The root is a temporary holding a user `index`/`deref` result.
   bool projection_temp = false;
-  /// The callee name of that `index`/`deref` call.
-  std::string projection_callee;
+  /// That call reads an element (`xs[i]`), not through a handle's `deref`.
+  bool projection_indexes = false;
   /// The type whose `deref`/`index` call made the projection temporary.
   type_id projection_owner = semantic::k_unknown_type;
   /// The place was named through an alias binding: how it is spelled.
@@ -445,7 +445,8 @@ private:
   std::set<local_id> projection_temps_;
   /// The subset whose call reads a `static` (`nested[0]`).
   std::set<local_id> projection_statics_;
-  std::unordered_map<local_id, std::string> projection_callees_;
+  /// The subset whose call reads an element (`indexes`).
+  std::set<local_id> projection_elements_;
 
   // ------------------------------------------------------------------
   //  Graph primitives.
@@ -1122,7 +1123,7 @@ private:
       }
       out.projection_temp = projection_temps_.contains(out.local);
       if (out.projection_temp) {
-        out.projection_callee = projection_callees_[out.local];
+        out.projection_indexes = projection_elements_.contains(out.local);
         // An element is named by what it indexes (`xs`, not `at_ref(…)`).
         const auto &called = static_cast<const call &>(*p.root.value);
         if (!called.args.empty()) {
@@ -1243,8 +1244,9 @@ private:
               place_root::origin::global) {
         projection_statics_.insert(temp);
       }
-      projection_callees_.insert_or_assign(
-          temp, indexes(*called) ? "index" : "deref");
+      if (indexes(*called)) {
+        projection_elements_.insert(temp);
+      }
       return temp;
     }
     if (!hold) {
@@ -1381,15 +1383,21 @@ private:
     return count;
   }
 
+  /// Whether `c` calls a method of `trait`, one of the standard traits
+  /// `bound_table` names. A module's own trait is not one of them, whatever
+  /// its name and its methods' names are.
+  [[nodiscard]] static auto calls_trait(const call &c,
+                                        const ast::trait_decl *trait) -> bool {
+    return trait != nullptr && c.target.trait == trait;
+  }
+
   /// Whether `c` is `xs[i]` read through `index` or `index_ref`.
   [[nodiscard]] auto reads_element(const call &c) const -> bool {
     if (facts_.types().is_view(c.type)) {
       return false; // `xs[a..b]` makes a view, which borrows `xs`.
     }
-    const auto method = method_spelling(c.target);
-    return c.target.trait_name == "index" ||
-           c.target.trait_name == "index_ref" || method == "index_at" ||
-           method == "at_ref";
+    const auto &bounds = facts_.bounds();
+    return calls_trait(c, bounds.index) || calls_trait(c, bounds.index_ref);
   }
 
   /// Whether `c` calls an `index` impl's `index_at` that may hand out an
@@ -1397,8 +1405,7 @@ private:
   /// a raw read, as `list` does, and an impl behind a bound may be one. `xs[i]`
   /// reads an element that is not `copy` through `at_ref` instead.
   [[nodiscard]] auto duplicates_element(const call &c) const -> bool {
-    if (c.target.trait_name != "index" ||
-        method_spelling(c.target) != "index_at" || !movable(c.type)) {
+    if (!calls_trait(c, facts_.bounds().index) || !movable(c.type)) {
       return false;
     }
     const auto *decl = signature_decl(c.target);
@@ -1408,9 +1415,9 @@ private:
 
   /// Whether a place reading through `c`'s result reads an element of a
   /// collection, rather than through a handle's `deref`.
-  [[nodiscard]] static auto indexes(const call &c) -> bool {
-    const auto name = method_spelling(c.target);
-    return name != "deref" && name != "deref_mut";
+  [[nodiscard]] auto indexes(const call &c) const -> bool {
+    const auto &bounds = facts_.bounds();
+    return !calls_trait(c, bounds.deref) && !calls_trait(c, bounds.deref_mut);
   }
 
   auto hold_temporary(const expr &held_expr, const value &held) -> local_id {
@@ -1565,7 +1572,7 @@ private:
             *next == projection::step::element) {
           // `xs[0]` reads through `*at_ref(xs, 0)`, which the source does
           // not spell; `*h` through `deref` it does.
-          if (!(r.projection_temp && i == 0 && r.projection_callee != "deref")) {
+          if (!(r.projection_temp && i == 0 && r.projection_indexes)) {
             out.insert(0, "*");
           }
         }
@@ -1607,9 +1614,7 @@ private:
         continue;
       }
       if (step.kind == projection::step::deref && i == 0 && r.projection_temp) {
-        const auto indexed = r.projection_callee == "index" ||
-                             r.projection_callee == "index_mut";
-        if (indexed) {
+        if (r.projection_indexes) {
           return invalid_move_event{.span = span,
                                     .reason = move_block::element,
                                     .place = whole,
@@ -2550,9 +2555,7 @@ private:
                             ? via
                             : method_spelling(c.target);
     // `v[i] = x` through an `index_set` impl.
-    const auto stores =
-        c.target.trait_name == "index_set" ||
-        method_spelling(c.target) == "set_at";
+    const auto stores = calls_trait(c, facts_.bounds().index_set);
     const auto summary = call_summary(c);
     const auto offset = c.target.value != nullptr ? std::size_t{1} : 0;
     // Each operand's borrows: all of them (`top`), and, for a reference
@@ -2591,7 +2594,8 @@ private:
       hold(0, eval(*c.target.value));
     }
     if (c.target.receiver == receiver_mode::consuming &&
-        c.target.trait_name == "into_iterator" && c.key != node_key::none) {
+        calls_trait(c, facts_.bounds().into_iterator) &&
+        c.key != node_key::none) {
       cfg_.consuming_calls.insert(c.key);
     }
     const auto crew = intrinsic_named(c, "crew_spawn") ? crew_symbol(c)

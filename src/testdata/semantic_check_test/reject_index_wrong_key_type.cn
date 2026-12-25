@@ -1,10 +1,7 @@
 module sample
 
-# `index_at`/`at_mut`/`set_at` are found by name, so before `check_index_key` every
-# key type reached whatever single `index` impl a type happened to have and
-# was typed as if it fit: `r[0..2]` on an `index[usize]`-only type came back
-# as one `int32` element, and the mismatch only surfaced a frame later at
-# whatever that value was passed to. A wrong key belongs to the index.
+# An index whose key no `index` impl takes is reported at the index itself,
+# with what the impls do take, rather than typed as if an impl fitted.
 
 type readable = { a: int32 }
 

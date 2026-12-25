@@ -1116,17 +1116,17 @@ auto checker::compute_reach_types(
 
 /// Whether `id`'s own `impl drop` resolves, and if so to what — the leaf
 /// case `resolve_drop_plan` recurses down to. Mirrors `require_operand_
-/// trait`'s struct/sum handling (`type_has_trait` + `find_method`, then
+/// trait`'s struct/sum handling (`trait_method`, then
 /// `instantiate_impl_method_for` for a per-instance generic impl), but
 /// unconditionally rather than gated on an operator expression's
 /// `wire_dispatch` — every droppable type's own drop must be resolved
 /// here, not just the ones an operator happens to touch.
-auto checker::resolve_own_drop(const type_entry &entry, type_id id)
-    -> std::optional<resolved_callee> {
-  if (entry.decl == nullptr || !type_has_trait(entry, "drop")) {
-    return std::nullopt;
-  }
-  const auto *method = find_method(entry, "drop", id);
+auto checker::resolve_own_drop(type_id id) -> std::optional<resolved_callee> {
+  const auto entry = session_.types_.entry(id); // copy: may intern below
+  const auto *method =
+      entry.decl != nullptr
+          ? trait_method(id, standard_trait("drop"), {}, "drop")
+          : nullptr;
   if (method == nullptr || method->decl->params.empty() ||
       param_name_of(method->decl->params.front()) != "self") {
     return std::nullopt;
@@ -1216,7 +1216,7 @@ auto checker::resolve_drop_plan(type_id id,
   if (!visiting.insert(id).second) {
     return std::nullopt;
   }
-  auto plan = drop_plan{.own_drop = resolve_own_drop(entry, id)};
+  auto plan = drop_plan{.own_drop = resolve_own_drop(id)};
   if (plan.own_drop.has_value()) {
     const auto &own = *plan.own_drop;
     plan.own_drop_name = function_name(
@@ -1591,7 +1591,13 @@ auto checker::generic_param_bindings(
     const ast::func_decl &decl,
     const std::vector<ast::type_param> *enclosing_block_params) -> type_scope {
   note_projections(decl, enclosing_block_params);
+  // A trait's parameters in its default are what the impl gives them, also
+  // where the impl's block has a parameter of the same name.
   auto bindings = type_scope{};
+  if (const auto self = method_selves_.find(&decl);
+      self != method_selves_.end()) {
+    bindings = default_trait_params(self->second);
+  }
   const auto seed = [&](const ast::type_param &type_param) -> void {
     if (!type_param.name.empty()) {
       bindings.emplace(

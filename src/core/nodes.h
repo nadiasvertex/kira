@@ -279,8 +279,8 @@ struct callee {
   /// The type an associated function or method was resolved on; empty for a
   /// free function.
   std::string impl_target;
-  /// The trait whose method this implements; empty otherwise.
-  std::string trait_name;
+  /// The trait whose method this implements; null otherwise.
+  const ast::trait_decl *trait = nullptr;
   /// The type and value arguments the call was solved with, in the
   /// template's parameter order. Empty for a non-generic callee. Inside a
   /// template, a callee that is itself a template (`instance_of` null) has

@@ -2,9 +2,8 @@ module sample
 
 # Indexing by a position and indexing by a range are separate `index`
 # impls with different `output`s, and a use site picks the one whose key
-# type it supplies (`check_index_key`/`index_key_filter`). Before that,
-# method lookup found `index_at` by name alone, so `v[0..2]` reached the element
-# impl and typed as one `int32`.
+# type it supplies (`checker::index_method`). A lookup of `index_at` by name
+# alone would type `v[0..2]` as one `int32`.
 #
 # The annotations are the assertion: each names the `output` of the impl
 # that *should* answer, so picking the other one is a type error rather

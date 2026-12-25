@@ -68,6 +68,7 @@ cc_library(
         "check_helpers.cpp",
         "check_implicit_bounds.cpp",
         "check_instances.cpp",
+        "check_impls.cpp",
         "check_methods.cpp",
         "check_operators.cpp",
         "check_patterns.cpp",

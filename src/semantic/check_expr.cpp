@@ -1152,10 +1152,15 @@ auto checker::resolve_loop_iterable(const ast::expr &iterable_expr,
                       auto routed = iterator_loop_dispatch{};
                       (void)resolve_loop_route(iterable_expr, settled, &site,
                                                routed);
-                      if (routed.decl != nullptr) {
-                        require_copied_elements(iterable_expr, settled, routed);
-                        record_loop_route(site, std::move(routed));
+                      if (routed.decl == nullptr) {
+                        // `held[int32]` can be looped over where
+                        // `held[int64]`, which it became, cannot.
+                        (void)require_iterable(iterable_expr, settled,
+                                               k_unknown_type);
+                        return;
                       }
+                      require_copied_elements(iterable_expr, settled, routed);
+                      record_loop_route(site, std::move(routed));
                     });
   return element;
 }
@@ -1207,6 +1212,28 @@ auto checker::require_iterable(const ast::expr &iterable_expr, type_id iterable,
   if (kind == type_kind::unknown_kind || kind == type_kind::error_kind ||
       kind == type_kind::param_app_kind) {
     return element;
+  }
+  for (const auto *name : {"into_iterator", "iterator"}) {
+    const auto found = impls_for(iterable, standard_trait(name));
+    if (found.size() < 2) {
+      continue;
+    }
+    auto elements = std::string{};
+    for (const auto &match : found) {
+      elements += std::format("{}`{}`", elements.empty() ? "" : " and ",
+                              display_fact(type_fact{.trait = match.impl->trait,
+                                                     .args = match.args}));
+    }
+    const auto shown = session_.types_.display(strip_refs(iterable));
+    error_with_help(
+        iterable_expr.span,
+        std::format("`for` cannot tell which `{}` of `{}` this loop means",
+                    name, shown),
+        "more than one impl gives the loop its elements",
+        std::format("`{}` implements {}. Call a method that returns the "
+                    "iterator wanted, and loop over its result.",
+                    shown, elements));
+    return k_error_type;
   }
   error_with_help(
       iterable_expr.span,
@@ -1355,12 +1382,8 @@ auto checker::bound_loop_route(type_id param, type_id element,
                                iterator_loop_dispatch &out) -> void {
   const auto standard = [&](const type_fact &fact,
                             std::string_view name) -> bool {
-    if (fact.trait == nullptr || fact.trait->name != name ||
-        fact.args.size() != 1) {
-      return false;
-    }
-    const auto *home = trait_home(*fact.trait).first;
-    return home != nullptr && home->module_name == "std.iter";
+    return fact.trait != nullptr && fact.trait == standard_trait(name) &&
+           fact.args.size() == 1;
   };
   // `next` on `iterator_type`, through its own bound.
   const auto call_next = [&](type_id iterator_type) -> bool {
@@ -1404,13 +1427,9 @@ auto checker::bound_loop_element(type_id param) -> std::optional<type_id> {
     return std::nullopt;
   }
   for (const auto &fact : facts_of(param)) {
-    if (fact.trait == nullptr || fact.args.size() != 1 ||
-        (fact.trait->name != "iterator" &&
-         fact.trait->name != "into_iterator")) {
-      continue;
-    }
-    const auto *home = trait_home(*fact.trait).first;
-    if (home != nullptr && home->module_name == "std.iter") {
+    if (fact.trait != nullptr && fact.args.size() == 1 &&
+        (fact.trait == standard_trait("iterator") ||
+         fact.trait == standard_trait("into_iterator"))) {
       return settle(fact.args.front());
     }
   }
@@ -1483,10 +1502,9 @@ auto checker::maybe_wire_try_conversion(const ast::try_expr &expr,
       session_.types_.is_unknown(stripped_fn_err)) {
     return;
   }
-  const auto trait_args = trait_args_of_impl_for(stripped_fn_err, "from");
-  const auto convertible = trait_args.has_value() && !trait_args->empty() &&
-                           strip_refs((*trait_args)[0]) == stripped_operand_err;
-  if (!convertible) {
+  const auto *method = trait_method(stripped_fn_err, standard_trait("from"),
+                                    {stripped_operand_err}, "from");
+  if (method == nullptr) {
     error_with_help(
         expr.span,
         std::format("cannot propagate `{}` with `?` in a function that returns "
@@ -1501,10 +1519,6 @@ auto checker::maybe_wire_try_conversion(const ast::try_expr &expr,
     return;
   }
   const auto &fn_err_entry = session_.types_.entry(stripped_fn_err);
-  const auto *method = find_method(fn_err_entry, "from", stripped_fn_err);
-  if (method == nullptr) {
-    return;
-  }
   const auto *callee =
       instantiate_impl_method_for(expr, *method, fn_err_entry, stripped_fn_err);
   session_.try_conversions_[&expr] = resolved_callee{
@@ -2360,6 +2374,19 @@ auto checker::try_resolve_iter_borrow(type_id operand, bool is_mut,
   return std::nullopt;
 }
 
+/// The `next` or `into_iter` a `for` loop over `type` calls: the one of its
+/// impl of the standard `trait`, or, without such an impl, any method of the
+/// name. Null when several impls give the loop different elements.
+auto checker::loop_method(type_id type, std::string_view trait_name,
+                          std::string_view name) -> const method_entry * {
+  const auto *trait = standard_trait(trait_name);
+  if (has_impl(type, trait)) {
+    return trait_method(type, trait, {}, name);
+  }
+  const auto entry = session_.types_.entry(type); // copy: may derive below
+  return find_method(entry, name, type);
+}
+
 /// Resolves a *collection*'s `std.iter.into_iterator[T]` conformance for a
 /// `for` loop: finds `into_iter(self) -> I`, resolves `I`, and returns the
 /// dispatch for iterating that `I` with the adapter call recorded on it.
@@ -2378,7 +2405,7 @@ auto checker::try_resolve_into_iterator(type_id iterable, const ast::node *site)
   if (entry.decl == nullptr) {
     return std::nullopt;
   }
-  const auto *method = find_method(entry, "into_iter", stripped);
+  const auto *method = loop_method(stripped, "into_iterator", "into_iter");
   if (method == nullptr || method->decl->params.empty() ||
       param_name_of(method->decl->params.front()) != "self") {
     return std::nullopt;
@@ -2444,7 +2471,7 @@ auto checker::try_resolve_iterator(type_id iterable, const ast::node *site)
   if (entry.decl == nullptr) {
     return std::nullopt;
   }
-  const auto *method = find_method(entry, "next");
+  const auto *method = loop_method(stripped, "iterator", "next");
   if (method == nullptr || method->decl->params.empty() ||
       param_name_of(method->decl->params.front()) != "self") {
     return std::nullopt;
@@ -3078,18 +3105,12 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
       }
       return false;
     }
-    if (trait == nullptr || !type_has_trait(value_entry, *trait)) {
+    if (!has_impl(value_type, trait)) {
       return false;
     }
     dispatch.kind = interp_dispatch::kind_t::trait_method;
     dispatch.impl_target_type = value_entry.name;
-    // `value_type` is passed, not left to default: it is what lets a
-    // lookup on a concrete instantiation of a generic `deriving` type
-    // derive that instantiation's method (`ensure_derived_instance_
-    // impls`), and what lets `find_method` tell `wrap[int32]`'s impl
-    // from `wrap[str]`'s.
-    if (const auto *method = find_method(value_entry, trait_name, value_type,
-                                         method_of_trait(trait));
+    if (const auto *method = trait_method(value_type, trait, {}, trait_name);
         method != nullptr) {
       dispatch.decl = method->decl;
       dispatch.owner_module = method->owner->module_name;
@@ -3136,7 +3157,7 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
           std::pair{"octal", "`o` (`octal`)"},
           std::pair{"binary", "`b` (`binary`)"}}) {
       if (const auto *trait = standard_trait(trait_name);
-          trait != nullptr && type_has_trait(value_entry, *trait)) {
+          has_impl(value_type, trait)) {
         styles.emplace_back(label);
       }
     }
@@ -3214,9 +3235,11 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
     diag.with_label(seg.value->span,
                     std::format("`{}` does not implement a required trait",
                                 session_.types_.display(value_type)));
-    if (const auto *other = trait_hint.empty()
+    const auto *wanted =
+        trait_hint.empty() ? nullptr : standard_trait(trait_hint);
+    if (const auto *other = wanted == nullptr
                                 ? nullptr
-                                : same_name_impl_trait(value_entry, trait_hint)) {
+                                : same_name_impl_trait(value_type, *wanted)) {
       diag.with_note(same_name_trait_note(*other, "interpolation"));
     }
     diag.with_help(
@@ -3356,7 +3379,7 @@ auto checker::name_interp_helper(interp_dispatch &dispatch) -> void {
                                     .owner_module = "std.fmt",
                                     .impl_target_type = {},
                                     .receiver = nullptr,
-                                    .trait_name = {}};
+                                    .trait = nullptr};
   dispatch.helper_args = std::move(args);
 }
 
@@ -3507,6 +3530,11 @@ auto checker::fill_count_of(const ast::array_expr &array)
   return std::nullopt;
 }
 
+/// `target`'s `from_array`, whichever element types it has impls for.
+auto checker::from_array_method(type_id target) -> const method_entry * {
+  return trait_method(target, standard_trait("from_array"), {}, "from_array");
+}
+
 /// Compiles the `from_array` instance this literal needs and points the
 /// recorded conversion at it.
 ///
@@ -3543,7 +3571,7 @@ auto checker::instantiate_from_array_for(const ast::array_expr &array,
     return;
   }
   const auto &entry = session_.types_.entry(target);
-  const auto *method = find_method(entry, "from_array", target);
+  const auto *method = from_array_method(target);
   if (method == nullptr || method->decl->type_params.empty()) {
     return;
   }
@@ -3594,8 +3622,7 @@ auto checker::record_template_from_array(const ast::array_expr &array,
   if (conversion == session_.array_literal_conversions_.end()) {
     return;
   }
-  const auto &entry = session_.types_.entry(target);
-  const auto *method = find_method(entry, "from_array", target);
+  const auto *method = from_array_method(target);
   if (method == nullptr || method->decl != conversion->second.callee.decl ||
       method->decl->type_params.empty() ||
       !method->decl->type_params.front().is_value_param) {
@@ -3627,10 +3654,7 @@ auto checker::resolve_array_literal_conversion(const ast::array_expr &array,
       entry.kind != type_kind::opaque_kind) {
     return std::nullopt;
   }
-  if (!type_has_trait(entry, "from_array")) {
-    return std::nullopt;
-  }
-  const auto *method = find_method(entry, "from_array", target);
+  const auto *method = from_array_method(target);
   if (method == nullptr) {
     return std::nullopt;
   }
@@ -3830,7 +3854,7 @@ auto checker::resolve_new_push_dispatch(const ast::node &site,
                               .owner_module = method->owner->module_name,
                               .impl_target_type = entry.name,
                               .receiver = nullptr,
-                              .trait_name = method->trait_name,
+                              .trait = method->trait_decl,
                               .template_args = std::move(args)};
     }
     return dispatch;

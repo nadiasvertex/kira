@@ -63,10 +63,10 @@ auto checker::check_user_index_assignment(const ast::expr &target,
       entry.kind != type_kind::opaque_kind && !bounded) {
     return std::nullopt;
   }
-  const auto key =
-      index.index != nullptr
-          ? strip_refs(infer_expr(*index.index, expected_index_key(index)))
-          : k_unknown_type;
+  const auto key = index.index != nullptr
+                       ? strip_refs(infer_expr(
+                             *index.index, expected_index_key(index, object)))
+                       : k_unknown_type;
   if (bounded && compound) {
     // The element is read and written in place, so `index_mut` is enough.
     const auto borrowed =
@@ -82,13 +82,12 @@ auto checker::check_user_index_assignment(const ast::expr &target,
     return element;
   }
   // `v[i] += x` reads and writes the element in place, through `at_mut`.
-  const auto by_mut = compound
-                          ? mutable_index_method(strip_refs(object), entry, key)
-                          : std::nullopt;
+  const auto by_mut =
+      compound ? mutable_index_method(strip_refs(object), key) : std::nullopt;
   const auto element =
-      by_mut.has_value() && by_mut->trait == "index_mut"
-          ? strip_refs(require_index_mut_trait(index, object, entry, key))
-          : require_index_set_trait(index, object, entry, key);
+      by_mut.has_value() && by_mut->trait == standard_trait("index_mut")
+          ? strip_refs(require_index_mut_trait(index, object, key))
+          : require_index_set_trait(index, object, key);
   record_expr_type(target, element);
   return element;
 }
@@ -179,7 +178,9 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
                  has_open_shape(session_.node_types_.at(index->object.get()))) {
         // `p[i] = x` calls `index_set` or stores directly by what `p` is.
         if (index->index != nullptr) {
-          infer_expr(*index->index, expected_index_key(*index));
+          infer_expr(*index->index,
+                     expected_index_key(
+                         *index, session_.node_types_.at(index->object.get())));
         }
         assign_when_known(
             stmt,
@@ -448,14 +449,9 @@ auto checker::check_compound_dispatch(const ast::assign_stmt &stmt,
   const auto *trait = standard_trait(trait_name);
   if (entry.kind == type_kind::struct_kind ||
       entry.kind == type_kind::sum_kind ||
-      entry.kind == type_kind::opaque_kind) {
-    if (trait != nullptr && type_has_trait(entry, *trait)) {
-      method = find_method(entry, trait_name, operand, method_of_trait(trait));
-    }
-  } else if (entry.kind == type_kind::builtin_kind) {
-    method =
-        resolve_method(entry, operand, trait_name, method_of_trait(trait))
-            .method;
+      entry.kind == type_kind::opaque_kind ||
+      entry.kind == type_kind::builtin_kind) {
+    method = operator_method(operand, trait, trait_name);
   }
   if (method == nullptr || method->decl->params.size() != 2 ||
       param_name_of(method->decl->params.front()) != "self") {
@@ -476,8 +472,7 @@ auto checker::check_compound_dispatch(const ast::assign_stmt &stmt,
   }
   // The result is assigned back as it is, with no conversion: a `str`
   // target cannot hold the new `string` that `+` makes.
-  const auto result = settle(
-      resolve_operator_return_type(operand, trait_name, *method));
+  const auto result = settle(impl_method_result(operand, *method));
   if (!session_.types_.is_unknown(result) && result != k_error_type &&
       (!fits(target, result) ||
        classify_conversion(session_.types_, target, result) !=

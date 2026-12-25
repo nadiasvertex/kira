@@ -20,26 +20,13 @@ auto checker::trait_of_impl(const impl_ref &impl) -> const ast::trait_decl * {
   return trait;
 }
 
-auto checker::trait_name_of_impl(const impl_ref &impl) -> std::string {
-  if (const auto *trait = trait_of_impl(impl)) {
-    return trait->name;
-  }
-  const auto *named =
-      ast::as<const ast::named_type>(impl.decl->trait_type.get());
-  return named == nullptr || named->path.empty() ? std::string{}
-                                                 : named->path.back();
-}
-
 /// A stable string key identifying a type for impl-coherence bookkeeping:
 /// the declaration's address for user types, or the type's display name
 /// otherwise.
 ///
 /// Deliberately *declaration*-level: every instantiation of a generic type
-/// shares one key. That is what `type_has_trait` needs — asking whether
-/// `holder[int32]` implements `show` has to find an `impl[T] show for
-/// holder[T]` — so the key cannot carry type arguments. Whether two impls
-/// sharing a key actually *conflict* is a separate, finer question, and
-/// `impl_targets_overlap` answers it.
+/// shares one key. Whether two impls sharing a key actually conflict is a
+/// finer question, and `impl_targets_overlap` answers it.
 auto checker::type_key_of(const type_entry &entry) -> std::string {
   if (entry.decl != nullptr) {
     return std::format("u:{}", static_cast<const void *>(entry.decl));
@@ -93,9 +80,13 @@ auto checker::find_prelude_trait(std::string_view name) const
 
 auto checker::standard_trait(std::string_view name)
     -> const ast::trait_decl * {
-  if (const auto *traits_module = index_.find_module("std.traits")) {
-    const auto found = traits_module->traits.find(std::string(name));
-    return found == traits_module->traits.end() ? nullptr : found->second.decl;
+  static constexpr auto k_iteration = std::array<std::string_view, 5>{
+      "iterator", "into_iterator", "from_iter", "double_ended", "exact_size"};
+  const auto home =
+      std::ranges::contains(k_iteration, name) ? "std.iter" : "std.traits";
+  if (const auto *module = index_.find_module(home)) {
+    const auto found = module->traits.find(std::string(name));
+    return found == module->traits.end() ? nullptr : found->second.decl;
   }
   const auto found = find_trait_decl({std::string(name)});
   return found.has_value() ? found->ref.decl : nullptr;
@@ -110,12 +101,6 @@ auto checker::standard_concept(std::string_view name)
   }
   const auto found = find_concept_decl({std::string(name)});
   return found.has_value() ? found->decl : nullptr;
-}
-
-auto checker::method_of_trait(const ast::trait_decl *trait) -> method_filter {
-  return [trait](const method_entry &method) -> bool {
-    return method.trait_decl == nullptr || method.trait_decl == trait;
-  };
 }
 
 /// Finds a `type` declaration named `name` in the auto-imported prelude.
@@ -227,68 +212,6 @@ auto checker::impl_expected_ctor_arity(const impl_ref &impl)
 /// against the impl's own generic parameters. For an impl of a
 /// higher-kinded trait the target resolves to the unapplied constructor
 /// (`ctor_ref_kind`) rather than an instantiation.
-/// `impl_trait_arguments_key` for a session-wide `impl_ref`, resolved in
-/// the impl's *own* module with its block parameters rigid — the same
-/// context `resolve_impl_target` builds, so the two halves of a coherence
-/// key are read the same way.
-auto checker::resolve_impl_trait_key(const impl_ref &impl,
-                                     std::string_view trait_name)
-    -> std::string {
-  auto param_bindings = type_scope{};
-  for (const auto &param : impl.decl->type_params) {
-    if (!param.name.empty()) {
-      param_bindings.emplace(
-          param.name, session_.types_.type_param(
-                          param.name, param.higher_kinded_arity, &param));
-    }
-  }
-  const auto *home = index_.find_module(impl.module_name);
-  const auto scope = declaring_scope(*this, home, impl.file_id);
-  const auto ctx = resolve_ctx{.module = home,
-                               .param_bindings = &param_bindings,
-                               .use_type_param_stack = false,
-                               .quiet = true};
-  return impl_trait_arguments_key(*impl.decl, trait_name, ctx);
-}
-
-/// The single trait argument an impl supplies, as a type rather than as a
-/// key fragment — `usize` for `impl index[usize] for list[T]`, and
-/// `k_unknown_type` for a trait taking no arguments (or taking more than
-/// the one `impl_trait_arguments_key` keys on). Resolved in exactly the
-/// context `resolve_impl_trait_key` uses, so a block parameter comes back
-/// as a rigid `type_param` and `impl_targets_overlap` can see it for what
-/// it is.
-auto checker::resolve_impl_trait_argument(const impl_ref &impl) -> type_id {
-  if (impl.decl->trait_type == nullptr ||
-      impl.decl->trait_type->kind != ast::node_kind::named_type) {
-    return k_unknown_type;
-  }
-  const auto &named = ast::cast<const ast::named_type>(*impl.decl->trait_type);
-  if (named.type_args.size() != 1) {
-    return k_unknown_type;
-  }
-  const auto *argument =
-      ast::as<const ast::type_expr>(named.type_args.front().value.get());
-  if (argument == nullptr) {
-    return k_unknown_type;
-  }
-  auto param_bindings = type_scope{};
-  for (const auto &param : impl.decl->type_params) {
-    if (!param.name.empty()) {
-      param_bindings.emplace(
-          param.name, session_.types_.type_param(
-                          param.name, param.higher_kinded_arity, &param));
-    }
-  }
-  const auto *home = index_.find_module(impl.module_name);
-  const auto scope = declaring_scope(*this, home, impl.file_id);
-  const auto ctx = resolve_ctx{.module = home,
-                               .param_bindings = &param_bindings,
-                               .use_type_param_stack = false,
-                               .quiet = true};
-  return resolve_type(*argument, ctx);
-}
-
 auto checker::resolve_impl_target(const impl_ref &impl) -> type_id {
   if (impl.decl->for_type == nullptr) {
     return k_unknown_type;
@@ -430,7 +353,8 @@ auto checker::register_impl_methods(
   // ownership checker's `receiver_mode`. Recorded with the method rather
   // than when the impl's bodies are checked, since compile-time code can
   // call it (through a `for` loop) before then.
-  if (trait_name_of_impl(impl) == "into_iterator") {
+  const auto *trait_decl = trait_of_impl(impl);
+  if (trait_decl != nullptr && trait_decl == standard_trait("into_iterator")) {
     for (const auto &item : impl.decl->items) {
       if (item != nullptr && item->kind == ast::node_kind::func_decl &&
           ast::cast<const ast::func_decl>(*item).name == "into_iter") {
@@ -496,13 +420,14 @@ auto checker::register_impl_methods(
   // previous call triggered.
   const auto target_type_name = std::string(target_entry.name);
 
-  // Trait methods with default bodies are callable through the impl;
-  // also recorded on the impl's own overridden methods below, so a
-  // caller can identify a method by the trait it implements.
-  const auto trait_name = trait_name_of_impl(impl);
-  const auto *trait_decl = trait_of_impl(impl);
-
-  const auto trait_arg = resolve_impl_trait_argument(impl);
+  // Trait methods with default bodies are callable through the impl. Each
+  // method names the impl it comes from, which is how a lookup that has
+  // chosen the impl finds it.
+  const auto *record = add_impl_record(members, impl);
+  auto trait_args = std::vector<type_id>{};
+  if (record != nullptr && read_impl_header(*impl_of_decl_.at(impl.decl))) {
+    trait_args = record->args;
+  }
   for (const auto &item : impl.decl->items) {
     if (item == nullptr || item->has_error ||
         item->kind != ast::node_kind::func_decl) {
@@ -512,14 +437,14 @@ auto checker::register_impl_methods(
     overridden_names.insert(decl->name);
     method_selves_.emplace(decl, method_self{.type = target,
                                              .trait = trait_decl,
-                                             .trait_arg = trait_arg});
+                                             .trait_args = trait_args});
     methods.push_back(method_entry{
         .decl = decl,
         .owner = &members,
         .from_trait = nullptr,
         .is_extension = false,
-        .trait_name = trait_name,
         .trait_decl = trait_decl,
+        .impl = record,
         .file_id = impl.file_id,
         .block_type_params = &impl.decl->type_params,
         .impl_target_pattern = target,
@@ -549,8 +474,8 @@ auto checker::register_impl_methods(
           .decl = decl,
           .owner = trait_module,
           .from_trait = trait_decl,
-          .trait_name = trait_name,
           .trait_decl = trait_decl,
+          .impl = record,
           .file_id = trait_file_id,
       });
       continue;
@@ -560,7 +485,7 @@ auto checker::register_impl_methods(
         .target = target,
         .target_type_name = target_type_name,
         .trait_decl = trait_decl,
-        .trait_arg = trait_arg,
+        .impl = record,
         .trait_module = trait_module,
         .trait_file_id = trait_file_id,
         .methods = &methods,
@@ -577,6 +502,20 @@ auto checker::monomorphize_trait_defaults(
   for (const auto &deferred : deferred_defaults) {
     monomorphize_trait_default(deferred);
   }
+}
+
+/// The impl a `deriving` clause produced is of the trait the clause means.
+/// The name written in the impl is not looked up where the type is declared,
+/// since a module can have a trait of its own called `eq`.
+auto checker::add_derived_impl(const ast::type_decl &type,
+                               std::string_view trait, impl_ref impl) -> void {
+  if (auto *record = derived_record(type, trait)) {
+    cache_.trait_of_impl_.insert_or_assign(impl.decl, record->trait);
+    impl_of_decl_.emplace(impl.decl, record);
+    record->ref = impl;
+    record->header = impl_record::stage::unread;
+  }
+  add_synthesized_impl(std::move(impl));
 }
 
 /// Adds an `impl` a splice or a `deriving` clause produced to the program.
@@ -666,9 +605,13 @@ auto checker::monomorphize_trait_default(const deferred_trait_default &deferred)
   }
   file_.module_ = trait_module;
   file_.file_id_ = trait_file_id;
-  method_selves_.emplace(raw, method_self{.type = target,
-                                          .trait = trait_decl,
-                                          .trait_arg = deferred.trait_arg});
+  const auto self = method_self{.type = target,
+                                .trait = trait_decl,
+                                .trait_args = deferred.impl != nullptr
+                                                  ? deferred.impl->args
+                                                  : std::vector<type_id>{},
+                                .is_default = true};
+  method_selves_.emplace(raw, self);
   auto saved_assoc = function_.self_assoc_types_;
   read_self_of(*raw);
   auto bound_trait_params =
@@ -677,7 +620,15 @@ auto checker::monomorphize_trait_default(const deferred_trait_default &deferred)
   if (pushed_trait_params) {
     function_.type_params_.push_back(bound_trait_params);
   }
+  function_.type_params_.push_back(default_trait_params(self));
+  const auto saved_module_name =
+      std::exchange(file_.module_name_, trait_module->module_name);
+  const auto *saved_default =
+      std::exchange(function_.default_of_, deferred.impl);
   check_function(*raw, /*at_module_scope=*/false);
+  function_.default_of_ = saved_default;
+  file_.module_name_ = saved_module_name;
+  pop_type_params();
   if (pushed_trait_params) {
     pop_type_params();
   }
@@ -699,8 +650,8 @@ auto checker::monomorphize_trait_default(const deferred_trait_default &deferred)
       .decl = raw,
       .owner = trait_module,
       .from_trait = nullptr,
-      .trait_name = trait_decl != nullptr ? trait_decl->name : std::string{},
       .trait_decl = trait_decl,
+      .impl = deferred.impl,
       .file_id = trait_file_id,
       .fixed_type_params = std::move(bound_trait_params),
       .block_type_params = block_params,
@@ -907,6 +858,17 @@ auto checker::mentions_template_param(type_id id) -> bool {
   return false;
 }
 
+auto checker::mentions(type_id id, type_id part) -> bool {
+  if (id == part) {
+    return true;
+  }
+  const auto &entry = session_.types_.entry(id);
+  return (entry.result != k_unknown_type && mentions(entry.result, part)) ||
+         std::ranges::any_of(entry.args, [&](type_id arg) -> bool {
+           return mentions(arg, part);
+         });
+}
+
 auto checker::mentions_type_param(type_id id) -> bool {
   const auto entry =
       session_.types_.entry(id); // copy: callers may intern after
@@ -1061,118 +1023,24 @@ auto checker::substitute_solved(type_id id, const param_subst &bindings)
   }
 }
 
-/// Whether `instance` implements `trait_name`, via either a `deriving`
-/// clause or a recorded `impl` (session-wide coherence index).
-auto checker::type_has_trait(const type_entry &instance,
-                             std::string_view trait_name) -> bool {
-  build_method_table();
-  if (instance.decl != nullptr) {
-    for (const auto &derived : instance.decl->deriving) {
-      if (derived == trait_name) {
-        return true;
-      }
-    }
-  }
-  return impl_trait_index_.contains(
-      std::format("{}:{}", trait_name, type_key_of(instance)));
-}
-
-auto checker::type_has_trait(const type_entry &instance,
-                             const ast::trait_decl &trait) -> bool {
-  build_method_table();
-  // A `deriving` clause produces the standard trait of its name.
-  if (instance.decl != nullptr && standard_trait(trait.name) == &trait &&
-      std::ranges::contains(instance.decl->deriving, trait.name)) {
-    return true;
-  }
-  const auto found = impl_coherence_records_.find(
-      std::format("{}:{}", trait.name, type_key_of(instance)));
-  return found != impl_coherence_records_.end() &&
-         std::ranges::any_of(found->second,
-                             [&](const coherence_record &record) -> bool {
-                               return record.trait_decl == &trait;
-                             });
-}
-
-auto checker::same_name_impl_trait(const type_entry &instance,
-                                   std::string_view name)
+auto checker::same_name_impl_trait(type_id type, const ast::trait_decl &trait)
     -> const ast::trait_decl * {
-  build_method_table();
-  const auto *standard = standard_trait(name);
-  const auto found = impl_coherence_records_.find(
-      std::format("{}:{}", name, type_key_of(instance)));
-  if (found == impl_coherence_records_.end()) {
-    return nullptr;
-  }
-  for (const auto &record : found->second) {
-    if (record.trait_decl != nullptr && record.trait_decl != standard) {
-      return record.trait_decl;
+  index_impls();
+  auto found = std::vector<const ast::trait_decl *>{};
+  for (const auto &[other, records] : impls_by_trait_) {
+    if (other != &trait && other->name == trait.name) {
+      found.push_back(other);
     }
   }
-  return nullptr;
-}
-
-/// The concrete trait arguments the `impl` of `trait_name` for `concrete`
-/// supplies: asked about `counter` and `iterator`, an
-/// `impl iterator[int32] for counter` answers `[int32]`.
-///
-/// Searched over every module's impls rather than read out of
-/// `impl_trait_index_`, which is keyed at *declaration* level — one entry
-/// per generic type rather than per instantiation — and records no
-/// arguments at all. That is enough for `type_has_trait`'s "does some impl
-/// exist", and not enough for "what does that impl say `T` is".
-auto checker::trait_args_of_impl_for(type_id concrete,
-                                     std::string_view trait_name)
-    -> std::optional<std::vector<type_id>> {
-  for (const auto &[module_name, members] : index_.modules) {
-    for (const auto &impl : members.impls) {
-      if (impl.decl->has_error || impl.decl->trait_type == nullptr ||
-          impl.decl->trait_type->kind != ast::node_kind::named_type ||
-          trait_name_of_impl(impl) != trait_name) {
-        continue;
-      }
-      const auto target = strip_refs(resolve_impl_target(impl));
-      if (session_.types_.is_unknown(target)) {
-        continue;
-      }
-      // Rigid unification alone does not mean the impl applies —
-      // `match_params` reports what *would* make the pattern match without
-      // insisting that it does. Substituting the solution back and
-      // requiring the original settles it, so `impl ... for holder[T]` is
-      // accepted for `holder[int32]` and rejected for `boxed[int32]`.
-      auto impl_bindings = param_subst{};
-      match_params(target, concrete, impl_bindings);
-      if (substitute_solved(target, impl_bindings) != concrete) {
-        continue;
-      }
-
-      auto param_bindings = type_scope{};
-      for (const auto &param : impl.decl->type_params) {
-        if (!param.name.empty()) {
-          param_bindings.emplace(
-              param.name, session_.types_.type_param(
-                              param.name, param.higher_kinded_arity, &param));
-        }
-      }
-      const auto ctx = resolve_ctx{.module = &members,
-                                   .param_bindings = &param_bindings,
-                                   .use_type_param_stack = false,
-                                   .quiet = true};
-      const auto scope = declaring_scope(*this, &members, impl.file_id);
-      const auto &named =
-          ast::cast<const ast::named_type>(*impl.decl->trait_type);
-      auto args = std::vector<type_id>{};
-      for (const auto &arg : named.type_args) {
-        const auto *arg_type = ast::as<const ast::type_expr>(arg.value.get());
-        args.push_back(
-            arg_type != nullptr
-                ? substitute_solved(resolve_type(*arg_type, ctx), impl_bindings)
-                : k_unknown_type);
-      }
-      return args;
-    }
-  }
-  return std::nullopt;
+  // The table has no order of its own; a message names the same one each time.
+  std::ranges::sort(found, {}, [](const ast::trait_decl *other) {
+    return other->span.start;
+  });
+  const auto held =
+      std::ranges::find_if(found, [&](const ast::trait_decl *other) -> bool {
+        return has_impl(type, other);
+      });
+  return held == found.end() ? nullptr : *held;
 }
 
 /// Solves type parameters that a bound relates to an already-solved one.
@@ -1255,13 +1123,34 @@ auto checker::solve_from_bounds(const ast::func_decl &decl,
       if (!trait.has_value()) {
         continue;
       }
-      auto concrete_args = trait_args_of_impl_for(strip_refs(solved->second),
-                                                  trait->ref.decl->name);
-      if (!concrete_args.has_value()) {
+      auto impl = find_impl(solved->second, trait->ref.decl);
+      if (!impl.has_value()) {
+        // Several impls at different arguments: the ones the call has
+        // already solved choose among them.
+        auto known = std::vector<type_id>{};
+        for (const auto &arg : named.type_args) {
+          const auto *type = ast::as<const ast::type_expr>(arg.value.get());
+          const auto written = type == nullptr
+                                   ? k_unknown_type
+                                   : in_declaring_context(decl, [&] {
+                                       return resolve_type(*type, pattern_ctx);
+                                     });
+          const auto open =
+              std::ranges::any_of(pattern_params, [&](const auto &param) {
+                return !bindings.contains(param.second) &&
+                       mentions(written, param.second);
+              });
+          known.push_back(open ? k_unknown_type
+                               : substitute_solved(written, bindings));
+        }
+        impl = find_impl(solved->second, trait->ref.decl, known);
+      }
+      if (!impl.has_value()) {
         continue;
       }
-      for (size_t i = 0;
-           i < named.type_args.size() && i < concrete_args->size(); ++i) {
+      const auto &concrete_args = impl->args;
+      for (size_t i = 0; i < named.type_args.size() && i < concrete_args.size();
+           ++i) {
         const auto *arg_type =
             ast::as<const ast::type_expr>(named.type_args[i].value.get());
         if (arg_type == nullptr) {
@@ -1269,7 +1158,7 @@ auto checker::solve_from_bounds(const ast::func_decl &decl,
         }
         const auto resolved_arg = in_declaring_context(
             decl, [&] { return resolve_type(*arg_type, pattern_ctx); });
-        match_params(resolved_arg, (*concrete_args)[i], bindings,
+        match_params(resolved_arg, concrete_args[i], bindings,
                      /*allow_override=*/true);
       }
     }
@@ -1293,11 +1182,15 @@ auto checker::solve_from_bounds(const ast::func_decl &decl,
 }
 
 /// Result types of methods derived through `deriving` or prelude traits.
-auto checker::derived_method_result(const type_entry &instance,
-                                    std::string_view name)
+auto checker::derived_method_result(type_id instance, std::string_view name)
     -> std::optional<type_id> {
-  const auto has = [&](std::string_view trait_name) -> auto {
-    return type_has_trait(instance, trait_name);
+  const auto *decl = session_.types_.entry(instance).decl;
+  const auto has = [&](std::string_view trait_name) -> bool {
+    // The clause itself, so that a session without the standard library,
+    // where the trait has no declaration, types the method too.
+    return (decl != nullptr &&
+            std::ranges::contains(decl->deriving, trait_name)) ||
+           has_impl(instance, standard_trait(trait_name));
   };
   if (name == "show" && has("show")) {
     return session_.types_.builtin("str");
@@ -1342,11 +1235,11 @@ auto checker::type_has_member(type_id type, std::string_view name) -> bool {
   case type_kind::struct_kind:
     return struct_field_type(entry, name).has_value() ||
            find_method(entry, name, type) != nullptr ||
-           derived_method_result(entry, name).has_value();
+           derived_method_result(type, name).has_value();
   case type_kind::sum_kind:
   case type_kind::opaque_kind:
     return find_method(entry, name, type) != nullptr ||
-           derived_method_result(entry, name).has_value();
+           derived_method_result(type, name).has_value();
   case type_kind::tuple_kind:
     return tuple_index_of(name).has_value();
   case type_kind::builtin_kind:
@@ -1369,10 +1262,7 @@ auto checker::deref_method_of(type_id type) -> const method_entry * {
       entry.kind != type_kind::opaque_kind) {
     return nullptr;
   }
-  return find_method(entry, "deref", type,
-                     [](const method_entry &method) -> bool {
-                       return method.trait_name == "deref";
-                     });
+  return trait_method(type, standard_trait("deref"), {}, "deref");
 }
 
 /// Resolves one implicit `receiver.deref()` on a receiver of type
@@ -1399,10 +1289,7 @@ auto checker::deref_mut_method_of(type_id type) -> const method_entry * {
       entry.kind != type_kind::opaque_kind) {
     return nullptr;
   }
-  return find_method(entry, "deref_mut", type,
-                     [](const method_entry &method) -> bool {
-                       return method.trait_name == "deref_mut";
-                     });
+  return trait_method(type, standard_trait("deref_mut"), {}, "deref_mut");
 }
 
 /// `resolve_deref_step` for a given handle method (`deref` or `deref_mut`).
@@ -1424,13 +1311,13 @@ auto checker::resolve_handle_step(const ast::expr &receiver, type_id handle,
     auto template_callee = resolved_callee{};
     if (auto args = dispatch_template_args(*method, handle, generic_solution{});
         !args.empty()) {
-      template_callee = resolved_callee{
-          .decl = method->decl,
-          .owner_module = method->owner->module_name,
-          .impl_target_type = entry.name,
-          .receiver = nullptr,
-          .trait_name = method->trait_name,
-          .template_args = std::move(args)};
+      template_callee =
+          resolved_callee{.decl = method->decl,
+                          .owner_module = method->owner->module_name,
+                          .impl_target_type = entry.name,
+                          .receiver = nullptr,
+                          .trait = method->trait_decl,
+                          .template_args = std::move(args)};
     }
     return deref_step{.callee = std::move(template_callee),
                       .callee_type = callee_type,
@@ -1452,7 +1339,7 @@ auto checker::resolve_handle_step(const ast::expr &receiver, type_id handle,
                                 .owner_module = method->owner->module_name,
                                 .impl_target_type = entry.name,
                                 .receiver = nullptr,
-                                .trait_name = method->trait_name};
+                                .trait = method->trait_decl};
   if (!impl_needs_instance(*method, entry)) {
     return deref_step{.callee = std::move(callee),
                       .callee_type = callee_type,
@@ -2197,7 +2084,8 @@ auto checker::method_callable_through_deref(const ast::call_expr &call,
   const auto *binding = ast::as<const ast::binding_pattern>(
       method.decl->params.front().pattern.get());
   const auto mutates = binding != nullptr && binding->is_mut;
-  const auto consumes = method.trait_name == "into_iterator";
+  const auto consumes = method.trait_decl != nullptr &&
+                        method.trait_decl == standard_trait("into_iterator");
   if (!mutates && !consumes) {
     return true;
   }
@@ -2363,7 +2251,7 @@ auto checker::field_access_type(type_id object, std::string_view name,
     if (const auto *method = find_method(entry, name, stripped)) {
       return fn_type_of(*method->decl, method->owner);
     }
-    if (derived_method_result(entry, name)) {
+    if (derived_method_result(stripped, name)) {
       return k_unknown_type;
     }
     error_with_help(
@@ -2735,6 +2623,21 @@ auto checker::infer_module_static_projection(const ast::module_path_expr &path)
 /// function or a method of an `impl`/`extend` block; `nullopt` for
 /// anything else (a synthesized declaration), which then runs in its
 /// caller's context.
+auto checker::default_trait_params(const method_self &self) -> type_scope {
+  auto params = type_scope{};
+  if (!self.is_default || self.trait == nullptr ||
+      self.trait_args.size() != self.trait->type_params.size()) {
+    return params;
+  }
+  for (size_t i = 0; i < self.trait_args.size(); ++i) {
+    const auto &param = self.trait->type_params[i];
+    if (!param.name.empty() && !param.is_value_param) {
+      params.emplace(param.name, self.trait_args[i]);
+    }
+  }
+  return params;
+}
+
 auto checker::read_self_of(const ast::func_decl &decl) -> void {
   const auto found = method_selves_.find(&decl);
   if (found == method_selves_.end()) {
@@ -2744,11 +2647,8 @@ auto checker::read_self_of(const ast::func_decl &decl) -> void {
   function_.self_type_ = self.type;
   function_.self_assoc_types_.clear();
   if (self.trait != nullptr) {
-    auto args = std::vector<type_id>{};
-    if (self.trait_arg != k_unknown_type) {
-      args.push_back(self.trait_arg);
-    }
-    function_.self_assoc_types_ = assoc_types_for(self.type, *self.trait, args);
+    function_.self_assoc_types_ =
+        assoc_types_for(self.type, *self.trait, self.trait_args);
   }
 }
 

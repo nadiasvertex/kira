@@ -1,0 +1,78 @@
+# expect: 21100907
+# Which impl serves a type is settled by the trait's declaration, its
+# arguments and the instance of the type. Here one type has several impls of
+# one generic trait, and the module has its own `index`, `deref` and `hash`
+# beside the standard ones. Each function gives a number of its own, so a wrong
+# impl shows in one pair of digits.
+module codegen_stress.impl_by_trait_and_arguments
+
+use std.traits.index as standard_index
+
+trait index[I]:
+    def index_at(self, i: I) -> int32
+
+trait deref:
+    def deref(self) -> int32
+
+trait hash:
+    def digest(self) -> int32
+
+trait conv[A, B]:
+    def conv(self, a: A) -> B
+    def twice(self, a: A) -> (B, B): (self.conv(a), self.conv(a))
+
+type gauge = { n: int32 }
+    deriving eq, hash
+
+type held[A, T] = { a: A, t: T }
+
+impl index[int32] for gauge:
+    def index_at(self, i: int32) -> int32: self.n + i
+
+impl standard_index[int64] for held[int32, int32]:
+    type output = int32
+    def index_at(self, i: int64) -> int32: self.a + i as int32
+
+impl deref for gauge:
+    def deref(self) -> int32: self.n * 2
+
+impl hash for gauge:
+    def digest(self) -> int32: self.n * 3
+
+impl conv[int32, int64] for gauge:
+    def conv(self, a: int32) -> int64: (self.n + a) as int64
+
+impl conv[int32, str] for gauge:
+    def conv(self, a: int32) -> str: "four"
+
+impl conv[str, int64] for gauge:
+    def conv(self, a: str) -> int64: a.len() as int64
+
+impl[A, T] conv[int32, T] for held[A, T] where T: copy:
+    def conv(self, a: int32) -> T: self.t
+
+def own_traits() -> int64:
+    let g = gauge { n: 1 }
+    if g != gauge { n: 1 }:
+        return 0
+    return (g.index_at(1) + g.deref() + g.digest()) as int64
+
+def by_result_and_argument() -> int64:
+    let g = gauge { n: 1 }
+    let wide: int64 = g.conv(1)
+    let text: str = g.conv(1)
+    let size = g.conv("abc")
+    return wide + text.len() as int64 + size
+
+def through[X: conv[int32, int64]](x: &X) -> int64: x.twice(4).1
+
+def by_bound() -> int64:
+    return through(&gauge { n: 1 }) + through(&held { a: "x", t: int64(5) })
+
+def literal_key() -> int64:
+    let h = held { a: 20, t: 0 }
+    return h[1] as int64
+
+def main() -> int64:
+    let low = own_traits() + by_result_and_argument() * 100
+    return low + by_bound() * 10000 + literal_key() * 1000000

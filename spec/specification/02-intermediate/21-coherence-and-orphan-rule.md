@@ -6,7 +6,7 @@ The at-most-one-implementation guarantee, the orphan rule that keeps it enforcea
 
 ## Coherence
 
-For any pair of a trait and a type, a program contains **at most one** implementation, and implementations may not overlap — no two can apply to the same concrete type. A specific `impl show for point` and a blanket `impl[T: show] show for list[T]` coexist because they never apply to the same type; two impls of `show` for `point` do not.
+For any pair of a trait and a type, a program contains **at most one** implementation, and implementations may not overlap — no two can apply to the same concrete type. A specific `impl show for point` and a blanket `impl[T: show] show for list[T]` coexist because they never apply to the same type; two impls of `show` for `point` do not. The arguments of a trait are part of it, so `impl convert[int32] for point` and `impl convert[str] for point` do not overlap ([Traits With Parameters](18-traits.md#traits-with-parameters)).
 
 This single-implementation guarantee is what lets `T: show` mean one unambiguous thing, and the standard library depends on it: `map[K, V]` relies on there being one canonical `hash` and `ord` for `K`, or two modules could corrupt the same map by hashing its keys differently.
 

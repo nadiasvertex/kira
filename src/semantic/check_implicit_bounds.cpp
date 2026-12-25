@@ -616,14 +616,12 @@ auto checker::check_implicit_call_bounds(const pending_open_param_call &item,
                       std::format("this needs `{}`", bound.spelled)));
   // Only a type the program declares can be given the trait; for a builtin
   // one (`bool` passed where `+` is used) the fix is a different value.
-  const auto subject_entry = session_.types_.entry(strip_refs(subject));
-  const auto kind = subject_entry.kind;
+  const auto kind = session_.types_.entry(strip_refs(subject)).kind;
   const auto declared_here =
       kind == type_kind::struct_kind || kind == type_kind::sum_kind;
   if (bound.trait != nullptr &&
       standard_trait(bound.trait->name) == bound.trait) {
-    if (const auto *other =
-            same_name_impl_trait(subject_entry, bound.trait->name)) {
+    if (const auto *other = same_name_impl_trait(subject, *bound.trait)) {
       diag.with_note(same_name_trait_note(*other, use.use));
     }
   }

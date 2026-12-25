@@ -44,9 +44,6 @@
 77 rejected method/trait_default_lambda/static
 77 rejected method/trait_default_lambda/task
 
-# `deriving eq` beside a trait `eq` of the module's own.
-112 rejected own_trait/deriving_eq/same_method
-
 # A function with an unannotated parameter, called where its result type
 # is not worked out.
 190 rejected method/function_unannotated/static
@@ -64,22 +61,6 @@
 190 crash method/generic_extend_without_self_unannotated/template
 190 rejected method/generic_extend_without_self_unannotated/static
 190 rejected method/generic_extend_without_self_unannotated/task
-
-# Two impls of one generic trait for one type.
-232 rejected impl/result_by_bound/two_second
-232 rejected impl/result_by_bound/two_reversed_first
-232 rejected impl/result_by_annotation/two_second
-232 rejected impl/result_by_annotation/two_reversed_first
-232 rejected impl/argument_of_method/two_second
-232 rejected impl/argument_of_method/two_reversed_first
-232 rejected impl/argument_by_bound/two_second
-232 rejected impl/argument_by_bound/two_reversed_first
-232 rejected impl/error_of_try/two_first
-232 rejected impl/error_of_try/two_second
-232 rejected impl/error_of_try/two_reversed_first
-232 rejected impl/error_of_try/two_reversed_second
-232 rejected impl/associated_type/two_second
-232 rejected impl/associated_type/two_reversed_first
 
 # A float literal that a later use makes a `float32`.
 260 rejected state/float_argument/literal
@@ -108,11 +89,6 @@
 261 rejected state/array_in_tuple/literal
 261 rejected state/array_in_tuple/late_call
 261 rejected state/array_in_tuple/late_assign
-
-# Traits that share a name.
-265 rejected own_trait/drop/same_method
-265 rejected own_trait/into_iterator/same_method
-265 rejected own_trait/deriving_hash/same_method
 
 # A loop over an owned part of a temporary.
 269 internal temporary/part_of_call/loop_alone
@@ -185,6 +161,3 @@
 271 internal temporary/awaited/tail_beside_owned
 271 internal temporary/part_of_awaited/tail_alone
 271 internal temporary/part_of_awaited/tail_beside_owned
-
-# A bound that an impl for another instance of the type seems to meet.
-272 internal impl_missing/other_instance

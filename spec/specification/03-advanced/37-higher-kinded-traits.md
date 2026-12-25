@@ -51,7 +51,7 @@ impl monad for option:
             @none    => @none
 ```
 
-The impl target resolves to an unapplied constructor; its arity must match the trait parameter's kind (`impl functor for result` is diagnosed — `result` is 2-ary, `functor` requires 1-ary). Coherence uses the same string-keyed, one-impl-per-(trait, declaration) scheme as kind-`*` impls, keyed on the constructor's declaration; the orphan rule is unchanged (own the trait or the constructor). Each impl method is checked against the trait signature under the constructor substitution — `F[A]` becomes `option[A]` and must equal the impl's written `option[A]` by id. Trait defaults clone per impl, as for ordinary traits.
+The impl target resolves to an unapplied constructor; its arity must match the trait parameter's kind (`impl functor for result` is diagnosed — `result` is 2-ary, `functor` requires 1-ary). Coherence compares the impls of one trait as for kind-`*` impls; the orphan rule is unchanged (own the trait or the constructor). Each impl method is checked against the trait signature under the constructor substitution — `F[A]` becomes `option[A]` and must equal the impl's written `option[A]` by id. Trait defaults clone per impl, as for ordinary traits.
 
 ### Inference and monomorphization
 

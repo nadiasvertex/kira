@@ -2235,7 +2235,7 @@ auto test_c9_trait_method_callee() -> void {
     c.decl = &next_decl;
     c.name = "next";
     c.owner_module = "m";
-    c.trait_name = "iterator";
+    c.trait = &iterator;
     c.self_type = self_type;
     c.trait_args = std::move(trait_args);
     c.signature = signature;
@@ -2266,8 +2266,11 @@ auto test_c9_trait_method_callee() -> void {
   }
   {
     auto c = next_callee(I, {T}, good_sig);
-    c.trait_name = "into_iterator";
-    bad(run_next(std::move(c)), "C9", "1: a trait name that is not the method's trait");
+    // Another declaration of the same name is still another trait.
+    ast::trait_decl other_iterator;
+    other_iterator.name = "iterator";
+    c.trait = &other_iterator;
+    bad(run_next(std::move(c)), "C9", "1: a trait that is not the method's");
   }
   {
     auto c = next_callee(I, {T}, good_sig);
@@ -2340,7 +2343,7 @@ auto test_c9_trait_method_callee() -> void {
     c.kind = callee::form::trait_method;
     c.decl = &make_decl;
     c.name = "make";
-    c.trait_name = "maker";
+    c.trait = &maker;
     c.self_type = S_;
     c.generic_args = {arg};
     c.signature = signature;
@@ -2389,7 +2392,7 @@ auto test_c9_trait_method_callee() -> void {
     c.kind = callee::form::trait_method;
     c.decl = &lift_decl;
     c.name = "lift";
-    c.trait_name = "lift";
+    c.trait = &lift;
     c.self_type = S_;
     c.trait_args = {trait_arg};
     c.signature = signature;
@@ -3901,7 +3904,7 @@ auto test_b_bounds() -> void {
     c.decl = &text_decl;
     c.name = "text";
     c.owner_module = "m";
-    c.trait_name = "show";
+    c.trait = &show;
     c.self_type = self_type;
     c.signature = t.fn_of({t.ref_to(self_type, false)}, w.str);
     c.receiver = receiver_mode::shared;

@@ -88,6 +88,31 @@ auto method_resolver::resolve(const type_entry &entry, type_id instance,
   return {};
 }
 
+auto method_resolver::trait_methods(const type_entry &entry, type_id instance,
+                                    std::string_view name) const
+    -> std::vector<const method_entry *> {
+  const std::deque<method_entry> *methods = nullptr;
+  if (entry.decl != nullptr) {
+    const auto it = tables_->declared.find(entry.decl);
+    methods = it == tables_->declared.end() ? nullptr : &it->second;
+  } else {
+    const auto it = tables_->impl_by_builtin.find(entry.name);
+    methods = it == tables_->impl_by_builtin.end() ? nullptr : &it->second;
+  }
+  auto found = std::vector<const method_entry *>{};
+  if (methods == nullptr) {
+    return found;
+  }
+  for (const auto &method : *methods) {
+    if (method.impl != nullptr && method.decl->name == name &&
+        (types_->is_unknown(instance) ||
+         target_pattern_matches(method.impl_target_pattern, instance))) {
+      found.push_back(&method);
+    }
+  }
+  return found;
+}
+
 auto method_resolver::declared_names(const type_entry &entry) const
     -> std::vector<std::string> {
   auto names = std::vector<std::string>{};

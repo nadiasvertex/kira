@@ -234,16 +234,16 @@ auto body_builder::interpolation_of(const ast::interpolated_string_expr &node)
     }
     auto rendered = ptr<expr>{};
     if (dispatch.kind == kind::trait_method) {
-      CORE_TRY(called,
-               dispatch_call(semantic::resolved_callee{
-                                 .decl = dispatch.decl,
-                                 .owner_module = dispatch.owner_module,
-                                 .impl_target_type = dispatch.impl_target_type,
-                                 .receiver = seg.value.get(),
-                                 .trait_name = {},
-                                 .template_args = {},
-                                 .bound = dispatch.bound},
-                             *seg.value, {}, seg.value->span));
+      CORE_TRY(called, dispatch_call(
+                           semantic::resolved_callee{
+                               .decl = dispatch.decl,
+                               .owner_module = dispatch.owner_module,
+                               .impl_target_type = dispatch.impl_target_type,
+                               .receiver = seg.value.get(),
+                               .trait = nullptr,
+                               .template_args = {},
+                               .bound = dispatch.bound},
+                           *seg.value, {}, seg.value->span));
       rendered = std::move(called);
     }
     auto args = ptr_vec<expr>{};

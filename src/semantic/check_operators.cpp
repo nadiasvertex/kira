@@ -190,76 +190,21 @@ auto checker::infer_literal(const ast::literal_expr &lit, type_id expected,
 //  Binary and unary operators
 // ==========================================================================
 
-/// Resolves `method`'s return type the way it would have resolved *inside
-/// its own impl* — reinstating that impl's `self.output`-style associated
-/// type bindings (`session_.impl_assoc_types_`, keyed by `(target,
-/// trait_name)`) around an ordinary `signature_return_type` call. Without this,
-/// a method looked up from outside its impl (an operator overload's dispatch)
-/// would see `function_.self_assoc_types_` as whatever it happened to be left
-/// at — empty, most of the time — and `self.output` would resolve to `unknown`.
-/// `trait[arg]` as `session_.impl_assoc_types_` files a parameterized trait's
-/// bindings — the key that tells two impls of the same trait apart. Built
-/// from the resolved argument types so the impl side and the use site
-/// spell it the same way regardless of how each wrote them.
-auto checker::parameterized_trait_key(std::string_view trait_name,
-                                      type_id argument) -> std::string {
-  return std::format("{}[{}]", trait_name, session_.types_.display(argument));
-}
-
-/// The same key, read off an `impl trait[args] for ...` declaration.
-/// Falls back to the bare trait name when the trait takes no arguments.
-auto checker::impl_trait_arguments_key(const ast::impl_decl &decl,
-                                       std::string_view trait_name,
-                                       const resolve_ctx &ctx) -> std::string {
-  if (decl.trait_type == nullptr ||
-      decl.trait_type->kind != ast::node_kind::named_type) {
-    return std::string(trait_name);
-  }
-  const auto &named = ast::cast<const ast::named_type>(*decl.trait_type);
-  const auto *argument =
-      named.type_args.size() == 1
-          ? ast::as<const ast::type_expr>(named.type_args.front().value.get())
-          : nullptr;
-  if (argument == nullptr) {
-    return std::string(trait_name);
-  }
-  return parameterized_trait_key(trait_name, resolve_type(*argument, ctx));
-}
-
-auto checker::resolve_operator_return_type(type_id target,
-                                           std::string_view trait_name,
-                                           const method_entry &method)
+/// A generic impl's signature is written in the block's parameters
+/// (`impl[T: add] add for wrap[T]` returns `wrap[T]`), which `target` solves.
+/// Its `self.output` is read as the impl means it (`read_self_of`).
+auto checker::impl_method_result(type_id target, const method_entry &method)
     -> type_id {
-  // A generic impl's signature is written in the block's parameters
-  // (`impl[T: add] add for wrap[T]` returns `wrap[T]`), which `target`
-  // solves.
-  const auto in_target = [&](type_id declared) -> type_id {
-    if (method.block_type_params == nullptr ||
-        method.block_type_params->empty()) {
-      return declared;
-    }
-    auto block = param_subst{};
-    match_params(method.impl_target_pattern, target, block);
-    solve_impl_value_params(method, target, block);
-    return substitute_solved(declared, block);
-  };
-  const auto declared = [&]() -> type_id {
-    return in_target(signature_return_type(*method.decl, method.owner,
-                                           method.block_type_params));
-  };
-  const auto target_it = session_.impl_assoc_types_.find(target);
-  if (target_it == session_.impl_assoc_types_.end()) {
-    return declared();
+  const auto declared = signature_return_type(*method.decl, method.owner,
+                                              method.block_type_params);
+  if (method.block_type_params == nullptr ||
+      method.block_type_params->empty()) {
+    return declared;
   }
-  const auto trait_it = target_it->second.find(std::string(trait_name));
-  if (trait_it == target_it->second.end()) {
-    return declared();
-  }
-  const auto saved_assoc = function_.self_assoc_types_;
-  function_.self_assoc_types_ = trait_it->second;
-  const auto result = declared();
-  function_.self_assoc_types_ = saved_assoc;
-  return result;
+  auto block = param_subst{};
+  match_params(method.impl_target_pattern, target, block);
+  solve_impl_value_params(method, target, block);
+  return substitute_solved(declared, block);
 }
 
 /// For a user struct/sum/opaque operand, requires it to implement
@@ -286,10 +231,9 @@ auto checker::require_operand_trait(const ast::binary_expr &binary,
   if (entry.kind == type_kind::struct_kind ||
       entry.kind == type_kind::sum_kind ||
       entry.kind == type_kind::opaque_kind) {
-    if (trait != nullptr && type_has_trait(entry, *trait)) {
+    if (has_impl(target, trait)) {
       if (wire_dispatch && binary.lhs != nullptr) {
-        if (const auto *method = find_method(entry, trait_name, target,
-                                             method_of_trait(trait));
+        if (const auto *method = trait_method(target, trait, {}, trait_name);
             method != nullptr && !method->decl->params.empty() &&
             param_name_of(method->decl->params.front()) == "self") {
           // An operator whose overload comes from an impl over a generic
@@ -312,7 +256,7 @@ auto checker::require_operand_trait(const ast::binary_expr &binary,
                 dispatch_template_args(*method, target, generic_solution{});
           }
           record_binary_lendings(binary, target);
-          return resolve_operator_return_type(target, trait_name, *method);
+          return impl_method_result(target, *method);
         }
       }
       return k_unknown_type; // operator impl decides the result type
@@ -325,7 +269,8 @@ auto checker::require_operand_trait(const ast::binary_expr &binary,
     diag.with_label(binary.span,
                     std::format("`{}` does not implement the `{}` trait",
                                 entry.name, trait_name));
-    if (const auto *other = same_name_impl_trait(entry, trait_name)) {
+    if (const auto *other =
+            trait != nullptr ? same_name_impl_trait(target, *trait) : nullptr) {
       diag.with_note(
           same_name_trait_note(*other, std::format("`{}`", op_name)));
     }
@@ -362,9 +307,7 @@ auto checker::require_operand_trait(const ast::binary_expr &binary,
     if (wire_dispatch && binary.lhs != nullptr) {
       // An extension method on the builtin type, or an impl on it
       // (`impl add for str`).
-      if (const auto *method =
-              resolve_method(entry, target, trait_name, method_of_trait(trait))
-                  .method;
+      if (const auto *method = operator_method(target, trait, trait_name);
           method != nullptr && !method->decl->params.empty() &&
           param_name_of(method->decl->params.front()) == "self") {
         session_.operator_dispatches_[&binary] =
@@ -373,7 +316,7 @@ auto checker::require_operand_trait(const ast::binary_expr &binary,
                             .impl_target_type = entry.name,
                             .receiver = binary.lhs.get()};
         record_binary_lendings(binary, target);
-        return resolve_operator_return_type(target, trait_name, *method);
+        return impl_method_result(target, *method);
       }
     }
     if (arithmetic) {
@@ -489,7 +432,9 @@ auto checker::require_structural_operator(const ast::binary_expr &binary,
         std::format("{} has no order", noun), help);
     return k_error_type;
   }
-  const auto *method = structural_impl_of(target, "eq", "eq");
+  const auto match = find_impl(target, standard_trait("eq"));
+  const auto *method =
+      match.has_value() ? impl_method(target, *match->impl, "eq") : nullptr;
   if (method == nullptr) {
     error_with_help(
         binary.span,
@@ -504,7 +449,7 @@ auto checker::require_structural_operator(const ast::binary_expr &binary,
             : std::format("Compare the parts of {} yourself.", noun));
     return k_error_type;
   }
-  if (const auto unmet = unmet_impl_bound(*method, target)) {
+  if (const auto unmet = unmet_impl_bound(*match)) {
     error_with_help(
         binary.span,
         std::format("operator `{}` is not defined for `{}`", op_name, shown),
@@ -527,7 +472,7 @@ auto checker::require_structural_operator(const ast::binary_expr &binary,
                       .impl_target_type = callee != nullptr ? "" : entry.name,
                       .receiver = binary.lhs.get()};
   record_binary_lendings(binary, target);
-  return resolve_operator_return_type(target, "eq", *method);
+  return impl_method_result(target, *method);
 }
 
 auto checker::structural_noun(const type_entry &entry) -> std::string {
@@ -568,26 +513,6 @@ auto checker::structural_unmet_help(const type_entry &entry, type_id element,
   help[0] =
       static_cast<char>(std::toupper(static_cast<unsigned char>(help[0])));
   return help;
-}
-
-auto checker::structural_impl_of(type_id target, std::string_view trait_name,
-                                 std::string_view method_name)
-    -> const method_entry * {
-  build_method_table();
-  const auto &entry = session_.types_.entry(target);
-  const auto it = cache_.method_tables_.impl_by_builtin.find(entry.name);
-  if (it == cache_.method_tables_.impl_by_builtin.end()) {
-    return nullptr;
-  }
-  const auto lookup = method_lookup();
-  for (const auto &method : it->second) {
-    if (method.trait_name == trait_name &&
-        (method_name.empty() || method.decl->name == method_name) &&
-        lookup.target_pattern_matches(method.impl_target_pattern, target)) {
-      return &method;
-    }
-  }
-  return nullptr;
 }
 
 /// `true + true`, `'a' * 2`, `"a" - "b"`: an arithmetic operator on a
@@ -949,14 +874,26 @@ auto checker::infer_comparison(const ast::binary_expr &binary, bool is_equality)
           "operands have different types");
     return bool_type;
   }
-  const auto trait_name = is_equality ? "eq" : "ord";
-  require_operand_trait(binary, lhs, trait_name, ast::binary_op_name(binary.op),
-                        /*wire_dispatch=*/is_equality);
-  if (is_equality) {
-    wire_str_equality_dispatch(binary, lhs);
-  } else {
-    wire_ord_dispatch(binary, lhs);
+  const auto choose = [this, &binary, is_equality](type_id operand) -> void {
+    require_operand_trait(binary, operand, is_equality ? "eq" : "ord",
+                          ast::binary_op_name(binary.op),
+                          /*wire_dispatch=*/is_equality);
+    if (is_equality) {
+      wire_str_equality_dispatch(binary, operand);
+    } else {
+      wire_ord_dispatch(binary, operand);
+    }
+  };
+  // `held { a: 1 } == ...` before the literal has its type: `held[int32]`
+  // and `held[int64]` can have different impls, so the choice waits.
+  if (session_.types_.entry(strip_refs(lhs)).decl != nullptr &&
+      mentions_type_var(lhs)) {
+    defer_method_call(
+        std::format("the `{}` operator", ast::binary_op_name(binary.op)), lhs,
+        std::vector<type_id>{}, choose);
+    return bool_type;
   }
+  choose(lhs);
   return bool_type;
 }
 
@@ -993,13 +930,9 @@ auto checker::wire_ord_dispatch(const ast::binary_expr &binary, type_id lhs)
   }
   if (entry.kind == type_kind::struct_kind ||
       entry.kind == type_kind::sum_kind ||
-      entry.kind == type_kind::opaque_kind) {
-    method = find_method(entry, "cmp", target,
-                         method_of_trait(standard_trait("ord")));
-  } else if (entry.kind == type_kind::builtin_kind) {
-    method =
-        resolve_method(entry, target, "cmp", method_of_trait(standard_trait("ord")))
-            .method;
+      entry.kind == type_kind::opaque_kind ||
+      entry.kind == type_kind::builtin_kind) {
+    method = operator_method(target, standard_trait("ord"), "cmp");
   }
   if (!is_self_method(method)) {
     return;
@@ -1015,7 +948,7 @@ auto checker::wire_ord_dispatch(const ast::binary_expr &binary, type_id lhs)
                       .receiver = binary.lhs.get()};
   record_binary_lendings(binary, target);
   session_.ord_dispatch_result_types_[&binary] =
-      resolve_operator_return_type(target, "ord", *method);
+      impl_method_result(target, *method);
 }
 
 /// Wires `==`/`!=` between two `str` operands to a real call of
@@ -1401,10 +1334,7 @@ auto checker::check_neg_operand(const ast::unary_expr &unary, type_id target)
   const auto declared = entry.kind == type_kind::struct_kind ||
                         entry.kind == type_kind::sum_kind ||
                         entry.kind == type_kind::opaque_kind;
-  const method_entry *method = nullptr;
-  if (trait != nullptr && (!declared || type_has_trait(entry, *trait))) {
-    method = resolve_method(entry, target, "neg", method_of_trait(trait)).method;
-  }
+  const auto *method = operator_method(target, trait, "neg");
   if (method != nullptr && unary.operand != nullptr &&
       !method->decl->params.empty() &&
       param_name_of(method->decl->params.front()) == "self") {
@@ -1422,7 +1352,7 @@ auto checker::check_neg_operand(const ast::unary_expr &unary, type_id target)
           dispatch_template_args(*method, target, generic_solution{});
     }
     record_operand_lending(*unary.operand, target);
-    const auto output = resolve_operator_return_type(target, "neg", *method);
+    const auto output = impl_method_result(target, *method);
     return output == k_unknown_type ? target : output;
   }
   const auto shown = session_.types_.display(target);
@@ -1434,7 +1364,8 @@ auto checker::check_neg_operand(const ast::unary_expr &unary, type_id target)
                   std::format("`{}` is not a number and does not implement "
                               "`neg`",
                               shown));
-  if (const auto *other = same_name_impl_trait(entry, "neg")) {
+  if (const auto *other =
+          trait != nullptr ? same_name_impl_trait(target, *trait) : nullptr) {
     diag.with_note(same_name_trait_note(*other, "unary `-`"));
   }
   if (declared) {
@@ -1511,7 +1442,8 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
     const auto object = strip_refs(infer_expr(*index->object, k_unknown_type));
     const auto key =
         index->index != nullptr
-            ? strip_refs(infer_expr(*index->index, expected_index_key(*index)))
+            ? strip_refs(
+                  infer_expr(*index->index, expected_index_key(*index, object)))
             : k_unknown_type;
     if (const auto root = place_of(*index).root; !root.empty()) {
       invalidate_facts(root);
@@ -1697,21 +1629,21 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
             object_entry.kind == type_kind::opaque_kind) {
           if (stripped == k_error_type) {
             // The read dispatch this `&` sits on top of already rejected
-            // the key (`check_index_key`); re-dispatching against
+            // the key (`report_index_key`); re-dispatching against
             // `index_ref` would report the same mismatch a second time in
             // the trait's own words.
             return k_error_type;
           }
-          if (type_has_trait(object_entry, "index_ref")) {
+          if (has_impl(object_type, standard_trait("index_ref"))) {
             const auto result = require_index_ref_trait(
-                index, object_type, object_entry, recorded_key_type(index));
+                index, object_type, recorded_key_type(index));
             if (!session_.types_.is_unknown(result)) {
               record_expr_type(index, result);
               // `at_ref`'s `&T` is the address of the element, so it
               // stands as the whole `&v[i]`.
               return result;
             }
-          } else if (type_has_trait(object_entry, "index")) {
+          } else if (has_impl(object_type, standard_trait("index"))) {
             error_with_help(
                 unary.span,
                 std::format("cannot borrow `{}[...]` this way",
@@ -1788,13 +1720,13 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
         if (found == session_.node_types_.end()) {
           return false;
         }
-        const auto &entry =
-            session_.types_.entry(strip_refs(settle(found->second)));
+        const auto user_type = strip_refs(settle(found->second));
+        const auto entry = session_.types_.entry(user_type);
         return (entry.kind == type_kind::struct_kind ||
                 entry.kind == type_kind::sum_kind ||
                 entry.kind == type_kind::opaque_kind) &&
-               (type_has_trait(entry, "index_mut") ||
-                type_has_trait(entry, "index_view_mut"));
+               (has_impl(user_type, standard_trait("index_mut")) ||
+                has_impl(user_type, standard_trait("index_view_mut")));
       };
       const auto &stripped_entry = session_.types_.entry(stripped);
       if (stripped_entry.kind == type_kind::builtin_generic_kind &&
@@ -1830,20 +1762,20 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
             object_entry.kind == type_kind::opaque_kind) {
           if (stripped == k_error_type) {
             // The read dispatch this `&mut` sits on top of already
-            // rejected the key (`check_index_key`); re-dispatching against
+            // rejected the key (`report_index_key`); re-dispatching against
             // `index_mut` would report the same mismatch a second time in
             // the trait's own words.
             return k_error_type;
           }
-          if (type_has_trait(object_entry, "index_mut") ||
-              type_has_trait(object_entry, "index_view_mut")) {
+          if (has_impl(object_type, standard_trait("index_mut")) ||
+              has_impl(object_type, standard_trait("index_view_mut"))) {
             const auto result = require_index_mut_trait(
-                index, object_type, object_entry, recorded_key_type(index));
+                index, object_type, recorded_key_type(index));
             if (!session_.types_.is_unknown(result)) {
               record_expr_type(index, result);
               return result;
             }
-          } else if (type_has_trait(object_entry, "index")) {
+          } else if (has_impl(object_type, standard_trait("index"))) {
             error_with_help(
                 unary.span,
                 std::format("cannot borrow `{}[...]` mutably",

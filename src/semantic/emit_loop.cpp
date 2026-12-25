@@ -369,7 +369,7 @@ auto body_builder::loop_of(const ast::expr &iterable,
                          .owner_module = dispatch->adapter_owner_module,
                          .impl_target_type = dispatch->adapter_impl_target_type,
                          .receiver = nullptr,
-                         .trait_name = {},
+                         .trait = nullptr,
                          .template_args = dispatch->adapter_template_args,
                          .bound = dispatch->adapter_bound},
                      span));
@@ -391,15 +391,16 @@ auto body_builder::loop_of(const ast::expr &iterable,
           let_of("<for iterator>", handle_type, true, std::move(handle), span);
       handle_let->binding_key = key_of(handle_key);
       CORE_TRY(next_target,
-               callee_of(semantic::resolved_callee{
-                             .decl = dispatch->decl,
-                             .owner_module = dispatch->owner_module,
-                             .impl_target_type = dispatch->impl_target_type,
-                             .receiver = nullptr,
-                             .trait_name = {},
-                             .template_args = dispatch->template_args,
-                             .bound = dispatch->bound},
-                         span));
+               callee_of(
+                   semantic::resolved_callee{
+                       .decl = dispatch->decl,
+                       .owner_module = dispatch->owner_module,
+                       .impl_target_type = dispatch->impl_target_type,
+                       .receiver = nullptr,
+                       .trait = nullptr,
+                       .template_args = dispatch->template_args,
+                       .bound = dispatch->bound},
+                   span));
       const auto params = src_.types.entry(next_target.signature).args;
       if (params.size() != 1) {
         return fail("missing record: for_iterator_dispatches",

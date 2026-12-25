@@ -411,6 +411,15 @@ auto test_bound_consuming_call_then_use_is_rejected() -> void {
                     "to be rejected");
 }
 
+auto test_own_into_iterator_borrows_its_receiver() -> void {
+  const auto analyzed =
+      analyze_test_data_file("accept_own_into_iterator_twice.cn");
+  expect(analyzed.error_count == 0,
+         std::string("expected a module's own `into_iterator` to borrow its "
+                     "receiver:\n") +
+             analyzed.diagnostics);
+}
+
 auto test_bound_mut_call_while_shared_borrow_live_is_rejected() -> void {
   const auto analyzed = analyze_test_data_file(
       "reject_bound_mut_call_while_shared_borrow_live.cn");
@@ -1832,6 +1841,7 @@ auto main() -> int {
     test_generic_method_result_not_tied_to_receiver_is_accepted();
     test_bound_consuming_call_twice_is_rejected();
     test_bound_consuming_call_then_use_is_rejected();
+    test_own_into_iterator_borrows_its_receiver();
     test_bound_mut_call_while_shared_borrow_live_is_rejected();
     test_bound_shared_call_while_mut_borrow_live_is_rejected();
     test_bound_mut_call_on_let_is_rejected();

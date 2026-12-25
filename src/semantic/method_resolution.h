@@ -19,6 +19,27 @@ namespace cinder::semantic::detail {
 /// into the other where an instance body is about to be resolved under it.
 using type_scope = std::unordered_map<std::string, type_id>;
 
+/// One implementation of a trait for a type: an `impl` block, or the trait a
+/// `deriving` clause gives a type. The checker keeps one for each and picks
+/// among them in one place (`checker::find_impl`); the address identifies the
+/// impl for the whole session.
+struct impl_record {
+  const ast::trait_decl *trait = nullptr;
+  /// The block, and where it was written. The declaration is null for a
+  /// `deriving` clause whose impl has not been made, which for a generic type
+  /// is always: each instance gets its own methods.
+  impl_ref ref{};
+  const module_members *module = nullptr;
+  /// The type whose `deriving` clause this is. Every instance has the trait.
+  const ast::type_decl *derived_from = nullptr;
+  /// The target and the trait's arguments, over the impl's own parameters.
+  /// Resolved on the first lookup, since a type written in one impl can need
+  /// another impl to be read.
+  type_id target = k_unknown_type;
+  std::vector<type_id> args{};
+  enum class stage : uint8_t { unread, reading, read } header = stage::unread;
+};
+
 struct method_entry {
   const ast::func_decl *decl = nullptr; ///< The method's declaration.
   const module_members *owner =
@@ -27,18 +48,12 @@ struct method_entry {
       nullptr; ///< Owning trait, if this is a default method.
   bool is_extension =
       false; ///< Whether this method came from an `extend` block.
-  /// The trait this method implements, if any — set for both a trait's
-  /// default body (redundant with `from_trait->name`) and an impl's own
-  /// override of a required/provided trait method; empty for an `extend`
-  /// block or any other inherent method. Lets a caller identify a specific,
-  /// known-consuming trait method (`into_iterator::into_iter`) without a
-  /// general by-value-`self` convention to key off — see the consuming
-  /// receiver of `core::callee` (`src/core/ownership.cpp`).
-  std::string trait_name{};
-  /// The declaration of the trait named by `trait_name`, when the method
-  /// comes from a trait impl. Two modules can declare traits of one name, and
-  /// an operator or an interpolation needs the standard one's method.
+  /// The trait this method implements, when it comes from a trait impl: the
+  /// trait's default body, or the impl's own. Null for an `extend` block's
+  /// method. The declaration and never the name, which two modules can share.
   const ast::trait_decl *trait_decl = nullptr;
+  /// The impl the method comes from, when it has a trait.
+  const impl_record *impl = nullptr;
   /// File the method was written in. Every per-call instance of this method
   /// is re-checked, and name resolution reads imports out of the file being
   /// checked — so an instance checked under the *caller's* file cannot see
@@ -190,6 +205,12 @@ public:
   [[nodiscard]] auto constructor_method(std::string_view constructor,
                                         std::string_view name) const
       -> const method_entry *;
+
+  /// Every method `name` that a trait impl gives `receiver` (or any instance
+  /// of its declaration, when `instance` is unknown), in no useful order.
+  [[nodiscard]] auto trait_methods(const type_entry &entry, type_id instance,
+                                   std::string_view name) const
+      -> std::vector<const method_entry *>;
 
   /// Every method name `entry` declares through an impl or `extend`, for the
   /// "did you mean" suggestion on an unknown method. Unsorted, with repeats.

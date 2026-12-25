@@ -1,0 +1,14 @@
+module ownership.own_into_iterator_twice
+
+# Only std.iter's `into_iterator` takes its receiver by value. A module's own
+# trait of that name has an ordinary `self`, which a call borrows.
+trait into_iterator[T]:
+    def into_iter(self) -> list[T]
+
+def both[C](c: C) -> usize where C: into_iterator[int64]:
+    let a = c.into_iter()
+    let b = c.into_iter()
+    return a.len() + b.len()
+
+def main() -> int32:
+    return 0

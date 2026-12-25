@@ -678,19 +678,22 @@ auto checker::find_method_callee(const ast::call_expr &call,
   case type_kind::struct_kind:
   case type_kind::sum_kind:
   case type_kind::opaque_kind: {
-    if (const auto *method = find_method(entry, field.field_name, object)) {
+    if (const auto *named = find_method(entry, field.field_name, object)) {
+      const auto chosen =
+          choose_impl_method(call, field, object, *named, object,
+                             /*static_call=*/false);
+      if (!chosen.has_value()) {
+        infer_call_args_loosely(call);
+        return k_error_type;
+      }
+      const auto *method = *chosen;
       // `x.drop()` is refused outright (spec/specification/02-intermediate/
       // 17-shared-ownership-and-drop.md, "no direct `x.drop()` call") —
       // calling it explicitly and then letting scope-exit call it again
-      // would double-drop. Gated on the type actually implementing the
-      // `drop` trait, not merely on the method being named "drop" — an
-      // unrelated user method that happens to share the name is fine.
-      // `method->from_trait` is *not* the right test here: it is set only
-      // for a trait-*default* method reached with no override, and every
-      // real `impl drop for T: def drop(mut self) -> unit: ...` writes its
-      // own body, so `from_trait` is null for the exact case this must
-      // catch.
-      if (field.field_name == "drop" && type_has_trait(entry, "drop")) {
+      // would double-drop. Only the standard `drop`: a method of another
+      // trait, or of none, that has the name is called like any other.
+      if (field.field_name == "drop" && method->trait_decl != nullptr &&
+          method->trait_decl == standard_trait("drop")) {
         error_with_help(
             call.span,
             std::format("`{}.drop()` may not be called directly", entry.name),
@@ -710,7 +713,7 @@ auto checker::find_method_callee(const ast::call_expr &call,
       }
       return callee_of(*method);
     }
-    if (const auto derived = derived_method_result(entry, field.field_name)) {
+    if (const auto derived = derived_method_result(object, field.field_name)) {
       infer_call_args_loosely(call);
       return *derived;
     }
@@ -787,8 +790,17 @@ auto checker::find_method_callee(const ast::call_expr &call,
       infer_call_args_loosely(call);
       return k_error_type;
     }
+    // The impl of the bound's own trait and arguments: the type behind it
+    // may have others the bound does not promise.
     const auto &underlying = session_.types_.entry(entry.result);
-    if (const auto *method = find_method(underlying, field.field_name)) {
+    const auto promised = std::ranges::find_if(
+        entry.existential_bound, [&](const bound_trait_ref &required) -> bool {
+          return required.trait != nullptr &&
+                 trait_declares_method(*required.trait, field.field_name);
+        });
+    if (const auto *method =
+            trait_method(entry.result, promised->trait, promised->trait_args,
+                         field.field_name)) {
       auto callee = method_call_callee(*method, field, entry.result,
                                        std::string(underlying.name),
                                        explicit_args);
@@ -816,7 +828,14 @@ auto checker::find_method_callee(const ast::call_expr &call,
       // A generic impl or `extend` on a prelude generic or a structural
       // type (`impl[T] eq for option[T]`, `extend[T] option[T]`) is
       // compiled once per receiver type, by the call pipeline.
-      return callee_of(*resolved.method);
+      const auto chosen =
+          choose_impl_method(call, field, object, *resolved.method, object,
+                             /*static_call=*/false);
+      if (!chosen.has_value()) {
+        infer_call_args_loosely(call);
+        return k_error_type;
+      }
+      return callee_of(**chosen);
     }
     if (resolved.origin == method_origin::none) {
       // Same last arm as the struct/sum/opaque case above, and the one
@@ -1016,8 +1035,18 @@ auto checker::find_static_callee(const ast::call_expr &call,
     return !method.decl->params.empty() &&
            param_name_of(method.decl->params.front()) == "self";
   };
-  const auto callee_for = [&](const method_entry &method, type_id self_type,
-                              std::string target_name) -> call_callee {
+  // `target` is the type the member is looked up on; `self_type` is unknown
+  // when the call says only its generic name.
+  const auto callee_for = [&](const method_entry &named, type_id target,
+                              type_id self_type,
+                              std::string target_name) -> static_callee {
+    const auto chosen = choose_impl_method(call, field, target, named,
+                                           self_type, /*static_call=*/true);
+    if (!chosen.has_value()) {
+      infer_call_args_loosely(call);
+      return k_error_type;
+    }
+    const auto &method = **chosen;
     auto display_name = std::format("{}.{}", target_name, fn_name);
     return call_callee{.form = callee_form::member,
                        .decl = method.decl,
@@ -1049,7 +1078,7 @@ auto checker::find_static_callee(const ast::call_expr &call,
     }
     const auto target_name = session_.types_.display(*target);
     if (const auto *method = static_of(*target)) {
-      return callee_for(*method, *target, target_name);
+      return callee_for(*method, *target, *target, target_name);
     }
     // A `self` method or a free function named on the type, not on a value,
     // has no receiver; `report_missing_type_static` says which. A value the
@@ -1078,7 +1107,7 @@ auto checker::find_static_callee(const ast::call_expr &call,
         method != nullptr && !takes_self(*method)) {
       // The bare name of a generic type says nothing about its arguments.
       const auto generic = !found_type->first->type_params.empty();
-      return callee_for(*method, generic ? k_unknown_type : type,
+      return callee_for(*method, type, generic ? k_unknown_type : type,
                         found_type->first->name);
     }
     // A type with no static function by this name. Answering nothing here
@@ -1099,7 +1128,7 @@ auto checker::find_static_callee(const ast::call_expr &call,
   if (builtin_generic_arity(root).has_value()) {
     if (const auto *method = method_lookup().constructor_method(root, fn_name);
         method != nullptr && !takes_self(*method)) {
-      return callee_for(*method, k_unknown_type, root);
+      return callee_for(*method, k_unknown_type, k_unknown_type, root);
     }
   }
 
@@ -1123,7 +1152,8 @@ auto checker::find_static_callee(const ast::call_expr &call,
       return k_unknown_type;
     }
     if (const auto *method = static_of(*bound)) {
-      return callee_for(*method, *bound, session_.types_.display(*bound));
+      return callee_for(*method, *bound, *bound,
+                        session_.types_.display(*bound));
     }
     // `C` is bound, so this is a type-parameter static that does not
     // resolve. Reported here: falling through would call the parameter
@@ -1138,7 +1168,7 @@ auto checker::find_static_callee(const ast::call_expr &call,
   if (is_builtin_scalar_name(root)) {
     const auto type = session_.types_.builtin(root);
     if (const auto *method = static_of(type)) {
-      return callee_for(*method, type, root);
+      return callee_for(*method, type, type, root);
     }
     report_missing_type_static(field, type, root);
     infer_call_args_loosely(call);

@@ -720,7 +720,8 @@ auto checker::solve_member_callee(const ast::call_expr &call,
       }
       if (callee.receiver != receiver_use::none) {
         report_block_param_not_on_receiver(call.span, type_param, decl.name,
-                                           !callee.method->trait_name.empty());
+                                           callee.method->trait_decl !=
+                                               nullptr);
       } else if (callee.self_type == k_unknown_type) {
         error_with_help(
             call.span,
@@ -838,10 +839,8 @@ auto checker::report_block_param_not_on_receiver(
 }
 
 auto checker::member_instance_solution(const call_callee &callee,
-                                       type_id target,
-                                       const param_subst &block,
-                                       const generic_solution &solution,
-                                       std::string_view discriminator)
+                                       type_id target, const param_subst &block,
+                                       const generic_solution &solution)
     -> generic_solution {
   auto named = solution;
   if (callee.method->block_type_params != nullptr) {
@@ -849,10 +848,12 @@ auto checker::member_instance_solution(const call_callee &callee,
   }
   // One generic only through its block is keyed on the target, since that
   // is what tells two impls on two instantiations of one type apart.
+  // The trait's arguments tell apart two impls of one trait on one type,
+  // which both have a method of this name.
   if (callee.decl->type_params.empty()) {
-    named.suffix =
-        std::format("${}{}", mangle_type_for_instance(target), discriminator);
+    named.suffix = std::format("${}", mangle_type_for_instance(target));
   }
+  named.suffix += impl_discriminator(*callee.method, target);
   return named;
 }
 
@@ -910,7 +911,7 @@ auto checker::name_member_instance(const ast::call_expr &call,
                       .owner_module = callee.owner->module_name,
                       .impl_target_type = "",
                       .receiver = callee.receiver_expr,
-                      .trait_name = method.trait_name};
+                      .trait = method.trait_decl};
   return instance;
 }
 
@@ -957,8 +958,7 @@ auto checker::name_member_solution(const ast::call_expr &call,
           if (mentions_type_var(self_type)) {
             return;
           }
-          const auto *method =
-              resolve_method(self_type, callee.decl->name).method;
+          const auto *method = method_at(self_type, *callee.decl);
           if (method == nullptr) {
             return;
           }
@@ -986,7 +986,7 @@ auto checker::name_member_solution(const ast::call_expr &call,
                                 .owner_module = method->owner->module_name,
                                 .impl_target_type = settled_callee.target_name,
                                 .receiver = callee.receiver_expr,
-                                .trait_name = method->trait_name};
+                                .trait = method->trait_decl};
             const auto own = method->decl->type_params.empty()
                                  ? std::optional<generic_solution>{solution}
                                  : settled_solution(*method->decl, solution);
@@ -1369,20 +1369,19 @@ auto checker::instance_callee(const call_callee &tmpl, instance_subst &subst)
   // A call through a bound reaches the impl of the bound's trait, not a
   // method of the same name another trait gives the receiver (a module's
   // own `from_iter` beside `std.iter`'s).
-  auto accepts = method_filter{};
+  const method_entry *method = nullptr;
   if (tmpl.form == callee_form::bound_member && tmpl.trait != nullptr) {
-    accepts = [&](const method_entry &candidate) -> bool {
-      if (candidate.trait_decl != nullptr) {
-        return candidate.trait_decl == tmpl.trait;
-      }
-      const auto implements = impl_trait_methods_.find(candidate.decl);
-      return implements != impl_trait_methods_.end() &&
-             implements->second == tmpl.decl;
-    };
-  }
-  const auto *method = resolve_method(target, tmpl.decl->name, accepts).method;
-  if (method == nullptr && accepts) {
-    method = resolve_method(target, tmpl.decl->name).method;
+    auto args = tmpl.trait_args;
+    for (auto &arg : args) {
+      arg = substitute_type(arg, subst);
+    }
+    method = trait_method(target, tmpl.trait, args, tmpl.decl->name);
+    if (method == nullptr) {
+      // A builtin type the compiler gives the trait (`str: eq`).
+      method = resolve_method(target, tmpl.decl->name).method;
+    }
+  } else {
+    method = method_at(target, *tmpl.decl);
   }
   if (method == nullptr || callee.callee_node == nullptr ||
       callee.callee_node->kind != ast::node_kind::field_expr) {
@@ -1488,7 +1487,7 @@ auto checker::replay_call(const ast::call_expr &clone, const call_callee &tmpl,
                         .owner_module = callee.owner->module_name,
                         .impl_target_type = callee.target_name,
                         .receiver = callee.receiver_expr,
-                        .trait_name = callee.method->trait_name};
+                        .trait = callee.method->trait_decl};
     return;
   }
   // Stage 4, from the recorded types: a member may be another declaration
@@ -1622,7 +1621,7 @@ auto checker::name_call(const ast::call_expr &call, const call_callee &callee,
                                     .owner_module = owner->module_name,
                                     .impl_target_type = callee.target_name,
                                     .receiver = callee.receiver_expr,
-                                    .trait_name = callee.method->trait_name};
+                                    .trait = callee.method->trait_decl};
       if (solution->bounds_hold) {
         auto block = sig.seed;
         for (const auto &[id, type] : sig.receiver_bindings) {
@@ -1650,12 +1649,12 @@ auto checker::name_call(const ast::call_expr &call, const call_callee &callee,
     return record_expr_type(call, result);
   }
 
-  session_.resolved_callees_[&call] = resolved_callee{
-      .decl = &decl,
-      .owner_module = owner->module_name,
-      .impl_target_type = member ? callee.target_name : "",
-      .receiver = callee.receiver_expr,
-      .trait_name = member ? callee.method->trait_name : ""};
+  session_.resolved_callees_[&call] =
+      resolved_callee{.decl = &decl,
+                      .owner_module = owner->module_name,
+                      .impl_target_type = member ? callee.target_name : "",
+                      .receiver = callee.receiver_expr,
+                      .trait = member ? callee.method->trait_decl : nullptr};
   if (fold_static_call(call, decl, result, /*type_slots=*/{})) {
     return record_expr_type(call, result);
   }
@@ -1740,7 +1739,7 @@ auto checker::bound_call_record(const call_callee &callee,
       .decl = callee.decl,
       .owner_module = callee.owner != nullptr ? callee.owner->module_name : "",
       .receiver = callee.receiver_expr,
-      .trait_name = callee.trait->name,
+      .trait = callee.trait,
       .template_args = std::move(*own),
       .bound = bound_call{.trait = callee.trait,
                           .self_type = self_type,
@@ -1804,7 +1803,7 @@ auto checker::check_call(const ast::call_expr &call, const call_callee &found)
   // A trait's methods are as visible as the trait; the rest by their own
   // modifier.
   if (callee.form != callee_form::bound_member && owner != nullptr &&
-      (callee.method == nullptr || (callee.method->trait_name.empty() &&
+      (callee.method == nullptr || (callee.method->trait_decl == nullptr &&
                                     callee.method->from_trait == nullptr))) {
     check_function_visible(decl, owner->module_name, callee.decl_file,
                            call.callee != nullptr ? call.callee->span
@@ -1834,7 +1833,7 @@ auto checker::check_call(const ast::call_expr &call, const call_callee &found)
                         .owner_module = owner->module_name,
                         .impl_target_type = callee.target_name,
                         .receiver = callee.receiver_expr,
-                        .trait_name = callee.method->trait_name};
+                        .trait = callee.method->trait_decl};
   }
 
   call_error_floors_.push_back(errors_emitted_);
@@ -2157,15 +2156,10 @@ auto checker::available_method_names(const type_entry &instance)
 ///
 /// `nullptr` means "no instance is needed or possible", and the caller
 /// should keep the declaration it already had.
-/// `discriminator` distinguishes two instances that would otherwise
-/// mangle alike: `index[usize]` and `index[range[usize]]` both contribute
-/// an `at` for the same receiver, so the receiver type alone does not name
-/// the instance. Empty for every other caller.
 auto checker::instantiate_impl_method_for(const ast::node &site,
                                           const method_entry &method,
                                           const type_entry &receiver_entry,
-                                          type_id receiver_type,
-                                          std::string_view discriminator)
+                                          type_id receiver_type)
     -> const ast::func_decl * {
   if (!impl_needs_instance(method, receiver_entry) ||
       mentions_template_param(receiver_type)) {
@@ -2193,10 +2187,9 @@ auto checker::instantiate_impl_method_for(const ast::node &site,
                                   .self_type = receiver_type,
                                   .target_name = receiver_entry.name,
                                   .display_name = method.decl->name};
-  return member_instance(
-      site, callee, receiver_type, block,
-      member_instance_solution(callee, receiver_type, block,
-                               generic_solution{}, discriminator));
+  return member_instance(site, callee, receiver_type, block,
+                         member_instance_solution(callee, receiver_type, block,
+                                                  generic_solution{}));
 }
 
 /// Whether calling `method` on a receiver of type `receiver` needs a

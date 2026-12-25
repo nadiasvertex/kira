@@ -372,7 +372,8 @@ private:
          "callee form={} name={} owner_module={} impl_target={} "
          "trait_name={} decl={} instance_of={}",
          callee_form_name(c.kind), c.name, c.owner_module, c.impl_target,
-         c.trait_name, c.decl != nullptr ? c.decl->name : std::string("null"),
+         c.trait != nullptr ? c.trait->name : std::string{},
+         c.decl != nullptr ? c.decl->name : std::string("null"),
          c.instance_of != nullptr ? c.instance_of->name : std::string("null"));
     line(depth + 1, "generic_args=[{}]", types_list(c.generic_args));
     line(depth + 1, "signature={} receiver={}", type(c.signature),

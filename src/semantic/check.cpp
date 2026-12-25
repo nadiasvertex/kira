@@ -437,9 +437,9 @@ auto checker::names_reflectable_module(std::string_view name) const -> bool {
 /// entry in `k_real_derive_traits` present in `decl.deriving`, for a
 /// concrete (non-generic), struct-shaped `type ... deriving <trait>` —
 /// M7's replacement for the old hardcoded `derived_method_result` type-
-/// only rule (each derived trait stays listed there too, purely for the
-/// `type_has_trait` bookkeeping every `deriving`d trait needs; the *real*
-/// runtime method now comes from here for `show`/`eq`/`debug`). Reuses
+/// only rule (each derived trait stays listed there too, for a shape this
+/// does not derive; the *real*
+/// runtime method comes from here for `show`/`eq`/`debug`). Reuses
 /// `resolve_item_splices`'s own tail exactly (evaluate, extract the
 /// wrapped `impl_decl`, push into `index_.modules[...].impls`) via a
 /// synthesized call — there's no literal `splice_stmt` AST node for this
@@ -619,6 +619,8 @@ auto checker::ensure_derived_instance_impls(type_id instance_id,
     return false;
   }
   session_.derived_impl_origin_spans_[impl] = decl->span;
+  const auto *record = derived_record(*decl, trait_name);
+  const auto *trait = record != nullptr ? record->trait : nullptr;
   auto &methods = cache_.method_tables_.declared[decl];
   auto registered = false;
   for (const auto &item : impl->items) {
@@ -626,10 +628,15 @@ auto checker::ensure_derived_instance_impls(type_id instance_id,
         item->kind != ast::node_kind::func_decl) {
       continue;
     }
+    const auto *method = ast::as<const ast::func_decl>(item.get());
+    method_selves_.emplace(method,
+                           method_self{.type = instance_id, .trait = trait});
     methods.push_back(method_entry{
-        .decl = ast::as<const ast::func_decl>(item.get()),
+        .decl = method,
         .owner = owner,
         .from_trait = nullptr,
+        .trait_decl = trait,
+        .impl = record,
         .file_id = type_it->second.file_id,
         // Non-null and empty, exactly as a hand-written non-generic `impl`
         // over an applied target registers: that combination is what marks
@@ -666,9 +673,10 @@ auto checker::resolve_deriving_traits(const ast::type_decl &decl,
     if (impl == nullptr) {
       continue;
     }
-    add_synthesized_impl(impl_ref{.decl = impl,
-                                  .module_name = file_.module_name_,
-                                  .file_id = owner_file});
+    add_derived_impl(decl, trait_name,
+                     impl_ref{.decl = impl,
+                              .module_name = file_.module_name_,
+                              .file_id = owner_file});
     session_.synthesized_item_splices_.push_back(
         synthesized_item_splice{.impl = impl,
                                 .owner_module = file_.module_name_,

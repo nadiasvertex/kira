@@ -92,6 +92,17 @@ enum class binding_origin : uint8_t {
 /// never answers the other.
 using param_subst = std::unordered_map<type_id, type_id>;
 
+/// An impl that serves a type: what its parameters stand for there, and the
+/// trait's arguments it supplies.
+struct impl_match {
+  const impl_record *impl = nullptr;
+  param_subst bindings;
+  std::vector<type_id> args;
+  /// False when it serves the type only if something still open (a leaf, an
+  /// unknown) turns out to be what the impl is for.
+  bool certain = true;
+};
+
 /// One name bound in the current lexical scope stack, with enough
 /// information to type future references and to diagnose illegal mutation.
 /// One value a function value or a task carries with it: a closure's
@@ -589,19 +600,6 @@ private:
     /// `from_array` impl, recorded by `try_wire_from_array`.
     std::unordered_map<const ast::array_expr *, array_literal_conversion>
         array_literal_conversions_;
-
-    /// Per-(target type, trait name) associated-type bindings captured while
-    /// checking that trait's impl (`check_impl_decl`) — the only place
-    /// `function_.self_assoc_types_` is ever populated. A method resolved by
-    /// `find_method` from *outside* its own impl (an operator overload's
-    /// dispatch, say) has no `function_.self_assoc_types_` context of its own
-    /// by the time it's looked up, since that map is scoped to the impl body's
-    /// own checking and restored afterward — so a return type mentioning
-    /// `self.output` would otherwise resolve to `unknown`. Consulted by
-    /// `resolve_operator_return_type`, which temporarily reinstates the
-    /// right impl's bindings before resolving such a method's return type.
-    std::unordered_map<type_id, std::unordered_map<std::string, type_scope>>
-        impl_assoc_types_;
 
     /// Every interpolation segment's resolved rendering dispatch — see
     /// `interp_dispatch`'s doc comment in types.h. Populated by
@@ -1287,6 +1285,11 @@ private:
     bool checking_existential_return_ = false;
 
     type_id existential_underlying_ = k_unknown_type;
+
+    /// The impl whose copy of a trait's default body is being checked. There,
+    /// a method of that trait on `self` is this impl's, whatever other impls
+    /// of the trait the type has.
+    const impl_record *default_of_ = nullptr;
 
     /// The values a function with an existential return type returns
     /// (`return` values and an expression body), whose conversions to the
@@ -2582,8 +2585,7 @@ private:
                            const std::unordered_set<type_id> &own_bearing,
                            type_classes &out) -> void;
 
-  auto resolve_own_drop(const type_entry &entry, type_id id)
-      -> std::optional<resolved_callee>;
+  auto resolve_own_drop(type_id id) -> std::optional<resolved_callee>;
 
   auto resolve_drop_plan(type_id id, std::unordered_set<type_id> &visiting)
       -> std::optional<drop_plan>;
@@ -2895,8 +2897,7 @@ private:
   /// block, the suffix `$mangle(target)` plus `discriminator`.
   auto member_instance_solution(const call_callee &callee, type_id target,
                                 const param_subst &block,
-                                const generic_solution &solution,
-                                std::string_view discriminator = {})
+                                const generic_solution &solution)
       -> generic_solution;
 
   /// The naming stage's instance: `display(target)::m$own` for a member
@@ -3778,7 +3779,7 @@ private:
   auto name_block_method_instance(const pending_open_param_call &item) -> void;
 
   auto name_impl_method_instance(const ast::call_expr &call,
-                                 std::string_view method_name,
+                                 const ast::func_decl &method,
                                  const ast::expr &receiver, type_id settled)
       -> void;
 
@@ -4332,15 +4333,10 @@ private:
   auto infer_literal(const ast::literal_expr &lit, type_id expected,
                      bool negated = false) -> type_id;
 
-  auto parameterized_trait_key(std::string_view trait_name, type_id argument)
-      -> std::string;
-
-  auto impl_trait_arguments_key(const ast::impl_decl &decl,
-                                std::string_view trait_name,
-                                const resolve_ctx &ctx) -> std::string;
-
-  auto resolve_operator_return_type(type_id target, std::string_view trait_name,
-                                    const method_entry &method) -> type_id;
+  /// What `method`, reached through its impl, returns for a receiver of type
+  /// `target`.
+  auto impl_method_result(type_id target, const method_entry &method)
+      -> type_id;
 
   auto require_operand_trait(const ast::binary_expr &binary, type_id operand,
                              std::string_view trait_name,
@@ -4363,14 +4359,6 @@ private:
   /// tuples, arrays, `option` and `result`.
   [[nodiscard]] static auto is_structural_comparand(const type_entry &entry)
       -> bool;
-
-  /// The method of `trait_name`'s impl that applies to `target`, a type with
-  /// no declaration of its own (a tuple, an array, a prelude generic), or
-  /// null. `method_name` picks one method when given; otherwise any of the
-  /// impl's methods stands for the impl.
-  auto structural_impl_of(type_id target, std::string_view trait_name,
-                          std::string_view method_name = {})
-      -> const method_entry *;
 
   /// The help for a bound `subject: trait_name` that fails because
   /// `subject` is a structural type holding something without the trait;
@@ -4395,8 +4383,12 @@ private:
   /// The first bound on `method`'s impl block (`impl[A: eq, B: eq] ...`)
   /// that `target` breaks once the block's parameters are solved from it:
   /// the parameter's type and the trait it lacks.
-  auto unmet_impl_bound(const method_entry &method, type_id target)
+  auto unmet_impl_bound(const impl_match &match)
       -> std::optional<std::pair<type_id, std::string>>;
+
+  /// The pairs of a type and an impl whose bounds are being checked, so that
+  /// a bound that comes back to the question it answers ends.
+  std::set<std::pair<type_id, const impl_record *>> bounds_in_check_;
 
   auto check_range_bounds(const ast::binary_expr &binary, type_id lhs,
                           type_id rhs) -> bool;
@@ -4464,58 +4456,101 @@ private:
   //  Impl / method tables
   // ==========================================================================
 
-  /// Maps `"{trait_name}:{type_key}"` to the location of the first impl
-  /// seen for that (trait, type) pair, session-wide — built by
-  /// `validate_impl_coherence` and consulted by `type_has_trait`.
-  /// One recorded trait impl, keyed by `type_key_of` (declaration-level, so
-  /// `type_has_trait` finds an impl through any instantiation). `target` is
-  /// the impl's actual target type, which is what conflict detection needs
-  /// and the key deliberately drops.
-  struct recorded_impl {
-    source_location location;
-    type_id target = k_unknown_type;
-  };
+  // ==========================================================================
+  //  check_impls.cpp — which impl serves a type, a trait and its arguments
+  // ==========================================================================
 
-  std::unordered_map<std::string, recorded_impl> impl_trait_index_;
+  /// Every impl in the program, in a deque so that a record's address names
+  /// the impl. Read through `impls_for` alone.
+  std::deque<impl_record> impl_records_;
+  std::unordered_map<const ast::trait_decl *, std::vector<impl_record *>>
+      impls_by_trait_;
+  std::unordered_map<const ast::impl_decl *, impl_record *> impl_of_decl_;
+  std::unordered_set<const ast::type_decl *> derives_indexed_;
+  bool impls_indexed_ = false;
 
-  /// One impl as conflict detection sees it: where it is, what it targets,
-  /// and which single trait argument it supplies (`k_unknown_type` for a
-  /// trait that takes none).
-  struct coherence_record {
-    source_location location;
-    /// The trait's *declaration*, not its spelling. Two different traits can
-    /// share a name — a module defining its own `trait from_iter` alongside
-    /// `std.iter`'s — and implementing both for one type is no conflict at
-    /// all. The key below carries only the name, so this is what actually
-    /// decides identity.
-    const ast::trait_decl *trait_decl = nullptr;
-    type_id target = k_unknown_type;
-    type_id trait_arg = k_unknown_type;
-  };
+  auto add_impl_record(const module_members &members, const impl_ref &impl)
+      -> impl_record *;
 
-  /// Every impl seen, grouped by `"{trait_name}:{type_key}"` — the *bare*
-  /// key, with no trait arguments in it.
-  ///
-  /// Conflict detection cannot key on the instantiated trait
-  /// (`"index[usize]:list"`) the way `impl_trait_index_` does: two impls
-  /// that key differently may still both apply. `impl get_it[T] for
-  /// boxed[T]` and `impl get_it[int32] for boxed[int32]` key as
-  /// `get_it[T]:boxed` and `get_it[int32]:boxed`, and both answer
-  /// `boxed[int32].get()`. So every impl for a (trait, type declaration)
-  /// pair is kept here and compared pairwise on *both* halves — the target
-  /// and the trait argument — which keeps `index[usize]` and
-  /// `index[range[usize]]` on one `list[T]` legal (their arguments are
-  /// disjoint concrete types) without letting a blanket impl slip past a
-  /// concrete sibling.
-  std::unordered_map<std::string, std::vector<coherence_record>>
-      impl_coherence_records_;
+  auto index_impls() -> void;
 
-  /// Reverse of `impl_trait_index_`, keyed by `type_key_of` alone (not
-  /// `"{trait_name}:{type_key}"`): every trait name a type has a kind-`*`
-  /// impl for. Built alongside `impl_trait_index_` in `validate_impl_
-  /// coherence`; `fold_implements` answers `implements[T, Trait]()`
-  /// (`spec/specification/04-stdlib/type-traits/{58,60}-*.md`) from it.
-  std::unordered_map<std::string, std::vector<std::string>> traits_by_type_key_;
+  /// The trait `deriving name` gives a type declared in `home`.
+  auto derived_trait(std::string_view name, const module_members &home,
+                     file_id_type file) -> const ast::trait_decl *;
+
+  /// The record of `trait` in `type`'s `deriving` clause, or null.
+  auto derived_record(const ast::type_decl &type, std::string_view trait)
+      -> impl_record *;
+
+  /// Resolves the record's target and trait arguments. False while they are
+  /// being resolved further up.
+  auto read_impl_header(impl_record &record) -> bool;
+
+  auto impl_owns_param(const impl_record &impl, type_id param) -> bool;
+
+  /// Whether `pattern`, over `impl`'s parameters, may be `concrete`, where a
+  /// leaf in `concrete` may be anything it can still become.
+  auto impl_pattern_meets(const impl_record &impl, type_id pattern,
+                          type_id concrete) -> bool;
+
+  auto solve_impl_params(const impl_record &impl, type_id pattern,
+                         type_id concrete, param_subst &bindings) -> void;
+
+  auto match_impl(impl_record &impl, type_id type,
+                  const std::vector<type_id> &args)
+      -> std::optional<impl_match>;
+
+  /// Every impl of `trait` that serves `type`, at `args` when they are given.
+  /// Empty `args` ask about any, and an unknown argument agrees with any.
+  auto impls_for(type_id type, const ast::trait_decl *trait,
+                 const std::vector<type_id> &args = {})
+      -> std::vector<impl_match>;
+
+  /// The impl of `trait[args]` that serves `type`. None when there is no such
+  /// impl, and none when several at different arguments fit the question: it
+  /// never picks one by the order they were written in.
+  auto find_impl(type_id type, const ast::trait_decl *trait,
+                 const std::vector<type_id> &args = {})
+      -> std::optional<impl_match>;
+
+  auto has_impl(type_id type, const ast::trait_decl *trait,
+                const std::vector<type_id> &args = {}) -> bool;
+
+  /// `impl`'s method `name` for `type`, the impl's own or the trait's
+  /// default.
+  auto impl_method(type_id type, const impl_record &impl, std::string_view name)
+      -> const method_entry *;
+
+  /// `impl_method` of the impl `find_impl` gives.
+  auto trait_method(type_id type, const ast::trait_decl *trait,
+                    const std::vector<type_id> &args, std::string_view name)
+      -> const method_entry *;
+
+  /// The method an operator on `type` calls: `trait`'s, or the one an
+  /// `extend` block gives a builtin type.
+  auto operator_method(type_id type, const ast::trait_decl *trait,
+                       std::string_view name) -> const method_entry *;
+
+  /// The method a call that resolved to `decl` means once its receiver has
+  /// settled to `type`: the same one, or the same trait's in the impl that
+  /// serves `type`.
+  auto method_at(type_id type, const ast::func_decl &decl)
+      -> const method_entry *;
+
+  /// What tells the instances of `method` for `target` from those of another
+  /// impl of the same trait: the trait's arguments. Empty for the only impl.
+  auto impl_discriminator(const method_entry &method, type_id target)
+      -> std::string;
+
+  /// Which of the impls of one trait a call by name means: `v.put(1)` with
+  /// `impl sink[int32] for w` and `impl sink[str] for w`. The arguments
+  /// decide, then the type wanted of the result; a call neither decides is
+  /// reported and gives nothing. `found` is what the name alone reaches.
+  auto choose_impl_method(const ast::call_expr &call,
+                          const ast::field_expr &field, type_id target,
+                          const method_entry &found, type_id instance,
+                          bool static_call)
+      -> std::optional<const method_entry *>;
 
   // ==========================================================================
   //  check_methods.cpp
@@ -4524,10 +4559,6 @@ private:
   /// The trait `impl` implements, or null for an inherent impl and for a
   /// name that means no trait.
   auto trait_of_impl(const impl_ref &impl) -> const ast::trait_decl *;
-
-  /// The name of the trait `impl` implements, as the trait declares it: an
-  /// import may have renamed it. Empty for an inherent impl.
-  auto trait_name_of_impl(const impl_ref &impl) -> std::string;
 
   auto type_key_of(const type_entry &entry) -> std::string;
 
@@ -4543,19 +4574,15 @@ private:
   auto find_prelude_trait(std::string_view name) const
       -> std::optional<scope_match<trait_decl_ref>>;
 
-  /// The trait `std.traits` declares as `name`: the one an operator, a
-  /// comparison or an interpolation means, whatever a module of the same
-  /// name declares. In a session without the standard library, the trait
+  /// The trait `std.traits` or `std.iter` declares as `name`: the one an
+  /// operator, a comparison or an interpolation means, whatever a module of the
+  /// same name declares. In a session without the standard library, the trait
   /// `name` finds in scope stands in for it.
   auto standard_trait(std::string_view name) -> const ast::trait_decl *;
 
   /// The concept `std.traits` declares as `name` (`numeric`), with the same
   /// fallback as `standard_trait`.
   auto standard_concept(std::string_view name) -> const ast::concept_decl *;
-
-  /// A lookup filter that keeps a method of `trait`'s impl, or an inherent
-  /// or derived method, and drops a method of another trait's impl.
-  static auto method_of_trait(const ast::trait_decl *trait) -> method_filter;
 
   auto find_prelude_type(std::string_view name)
       -> std::optional<std::pair<const ast::type_decl *, std::string>>;
@@ -4584,11 +4611,6 @@ private:
 
   auto impl_expected_ctor_arity(const impl_ref &impl) -> std::optional<size_t>;
 
-  auto resolve_impl_trait_key(const impl_ref &impl, std::string_view trait_name)
-      -> std::string;
-
-  auto resolve_impl_trait_argument(const impl_ref &impl) -> type_id;
-
   auto resolve_impl_target(const impl_ref &impl) -> type_id;
 
   auto resolve_extend_target(const extend_ref &ext) -> type_id;
@@ -4602,8 +4624,7 @@ private:
     type_id target;
     std::string target_type_name;
     const ast::trait_decl *trait_decl;
-    /// The impl's argument for the trait, when it takes one.
-    type_id trait_arg = k_unknown_type;
+    const impl_record *impl = nullptr;
     const module_members *trait_module;
     file_id_type trait_file_id;
     std::deque<method_entry> *methods;
@@ -4624,6 +4645,9 @@ private:
       const std::vector<deferred_trait_default> &deferred_defaults) -> void;
 
   auto add_synthesized_impl(impl_ref impl) -> void;
+
+  auto add_derived_impl(const ast::type_decl &type, std::string_view trait,
+                        impl_ref impl) -> void;
 
   auto monomorphize_trait_default(const deferred_trait_default &deferred)
       -> void;
@@ -4664,6 +4688,9 @@ private:
 
   auto mentions_type_param(type_id id) -> bool;
 
+  /// Whether `part` is `id` or appears inside it.
+  auto mentions(type_id id, type_id part) -> bool;
+
   auto mentions_unknown(type_id id) -> bool;
 
   /// Whether `id` holds no `unknown`, error, or inference variable anywhere.
@@ -4673,29 +4700,17 @@ private:
 
   auto substitute_solved(type_id id, const param_subst &bindings) -> type_id;
 
-  auto type_has_trait(const type_entry &instance, std::string_view trait_name)
-      -> bool;
-
-  /// Whether `instance` implements `trait` itself, by a `deriving` clause or
-  /// an `impl` whose trait is that declaration. A same-named trait of another
-  /// module does not count.
-  auto type_has_trait(const type_entry &instance, const ast::trait_decl &trait)
-      -> bool;
-
-  /// A trait named `name` that `instance` implements and that is not the
-  /// standard one, or null: what a message names when a type has a module's
-  /// own `show` where interpolation needs the standard `show`.
-  auto same_name_impl_trait(const type_entry &instance, std::string_view name)
+  /// A trait that `type` implements and that has the name of `trait` without
+  /// being it, or null: what a message names when a type has a module's own
+  /// `show` where interpolation needs the standard `show`.
+  auto same_name_impl_trait(type_id type, const ast::trait_decl &trait)
       -> const ast::trait_decl *;
-
-  auto trait_args_of_impl_for(type_id concrete, std::string_view trait_name)
-      -> std::optional<std::vector<type_id>>;
 
   auto solve_from_bounds(const ast::func_decl &decl,
                          const module_members *owner, param_subst &bindings)
       -> void;
 
-  auto derived_method_result(const type_entry &instance, std::string_view name)
+  auto derived_method_result(type_id instance, std::string_view name)
       -> std::optional<type_id>;
 
   // ==========================================================================
@@ -4722,8 +4737,7 @@ private:
   auto instantiate_impl_method_for(const ast::node &site,
                                    const method_entry &method,
                                    const type_entry &receiver_entry,
-                                   type_id receiver_type,
-                                   std::string_view discriminator = {})
+                                   type_id receiver_type)
       -> const ast::func_decl *;
 
   auto impl_needs_instance(const method_entry &method,
@@ -5160,11 +5174,16 @@ private:
   /// trait declares is not here: its `self` is the caller's to say.
   struct method_self {
     type_id type = k_unknown_type;
-    /// The trait the method is of, and its argument when it takes one.
+    /// The trait the method is of, and the arguments its impl supplies.
     const ast::trait_decl *trait = nullptr;
-    type_id trait_arg = k_unknown_type;
+    std::vector<type_id> trait_args{};
+    /// Whether the method is the impl's copy of a default the trait writes,
+    /// where the trait's own parameters are names for `trait_args`.
+    bool is_default = false;
   };
   std::unordered_map<const ast::func_decl *, method_self> method_selves_;
+
+  static auto default_trait_params(const method_self &self) -> type_scope;
 
   /// Makes `self` and `self.item` read as they do where `decl` is written.
   auto read_self_of(const ast::func_decl &decl) -> void;
@@ -5409,67 +5428,66 @@ private:
                                type_id base, type_id refined)
       -> const ast::node *;
 
-  auto resolve_index_output(type_id target, std::string_view trait_name,
-                            const method_entry &method) -> type_id;
-
-  auto resolve_index_key_type(type_id target, std::string_view trait_name,
-                              const method_entry &method) -> type_id;
-
   auto recorded_key_type(const ast::index_expr &index) -> type_id;
 
-  auto index_instance_discriminator(type_id target, std::string_view trait_name,
-                                    const method_entry &method) -> std::string;
-
-  auto index_key_filter(type_id target, std::string_view trait_name,
-                        type_id key) -> method_filter;
-
-  auto check_index_key(const ast::index_expr &index, type_id target,
-                       std::string_view trait_name, const method_entry &method,
-                       type_id key) -> bool;
-
-  auto dispatch_index(
-      index_slot slot,
-      const ast::index_expr &index, const method_entry &method, type_id target,
-      std::string_view trait) -> void;
-
-  auto dispatch_index_when_settled(
-      index_slot slot,
-      const ast::index_expr &index, const method_entry &method, type_id target,
-      std::string_view trait) -> void;
-
-  auto require_index_trait(const ast::index_expr &index, type_id object,
-                           const type_entry &entry, type_id key) -> type_id;
-
-  auto require_index_ref_trait(const ast::index_expr &index, type_id object,
-                               const type_entry &entry, type_id key) -> type_id;
-
-  struct mutable_index {
-    std::string_view trait;
+  /// The method an index on `target` calls: `trait` is the standard trait it
+  /// goes through and `key` the index type that trait's impl takes.
+  struct index_use {
+    const ast::trait_decl *trait = nullptr;
     const method_entry *method = nullptr;
+    type_id key = k_unknown_type;
   };
 
-  auto mutable_index_method(type_id target, const type_entry &entry,
-                            type_id key) -> std::optional<mutable_index>;
+  /// `name`, from the impl of the standard `trait` for `target` that takes
+  /// `key`.
+  auto index_method(type_id target, std::string_view trait,
+                    std::string_view name, type_id key)
+      -> std::optional<index_use>;
 
-  auto mutable_index_type(type_id target, std::string_view trait, type_id key)
-      -> type_id;
+  /// Reports that no impl of the standard `trait` for `target` takes `key`.
+  /// False when there is nothing to say: one of the types is not known, or
+  /// `target` has no such impl.
+  auto report_index_key(const ast::index_expr &index, type_id target,
+                        std::string_view trait, type_id key) -> bool;
+
+  auto dispatch_index(index_slot slot, const ast::index_expr &index,
+                      const method_entry &method, type_id target) -> void;
+
+  auto dispatch_index_when_settled(index_slot slot,
+                                   const ast::index_expr &index,
+                                   const index_use &use, type_id target)
+      -> void;
+
+  auto report_unindexed(const ast::index_expr &index, type_id target) -> void;
+  std::unordered_set<const ast::index_expr *> unindexed_;
+
+  auto require_index_trait(const ast::index_expr &index, type_id object,
+                           type_id key) -> type_id;
+
+  auto require_index_ref_trait(const ast::index_expr &index, type_id object,
+                               type_id key) -> type_id;
+
+  auto mutable_index_method(type_id target, type_id key)
+      -> std::optional<index_use>;
+
+  auto mutable_index_type(type_id target, const ast::trait_decl &trait,
+                          type_id key) -> type_id;
 
   auto infer_bound_index_mut(const ast::index_expr &index, type_id object,
                              type_id key, source_span span) -> type_id;
 
   auto record_index_mut_dispatch(const ast::index_expr &index, type_id target,
-                                 const type_entry &entry, type_id key) -> void;
+                                 type_id key) -> void;
   auto require_index_mut_trait(const ast::index_expr &index, type_id object,
-                               const type_entry &entry, type_id key) -> type_id;
-
-  auto resolve_impl_param_types(type_id target, std::string_view trait_name,
-                                const method_entry &method)
-      -> std::vector<fn_param_info>;
+                               type_id key) -> type_id;
 
   auto require_index_set_trait(const ast::index_expr &index, type_id object,
-                               const type_entry &entry, type_id key) -> type_id;
+                               type_id key) -> type_id;
 
-  auto expected_index_key(const ast::index_expr &index) -> type_id;
+  /// The type to infer the key of `object[...]` against: the one the impls or
+  /// the bounds of `object` take, when they take one of the shape written.
+  auto expected_index_key(const ast::index_expr &index, type_id object)
+      -> type_id;
 
   auto index_fact(const std::vector<type_fact> &facts, std::string_view trait,
                   type_id key) -> const type_fact *;
@@ -5621,6 +5639,9 @@ private:
                                const ast::node *site)
       -> std::optional<iterator_loop_dispatch>;
 
+  auto loop_method(type_id type, std::string_view trait_name,
+                   std::string_view name) -> const method_entry *;
+
   auto try_resolve_into_iterator(type_id iterable, const ast::node *site)
       -> std::optional<iterator_loop_dispatch>;
 
@@ -5681,6 +5702,8 @@ private:
   /// arguments, then the length).
   auto record_template_from_array(const ast::array_expr &array,
                                   type_id target, uint64_t length) -> void;
+
+  auto from_array_method(type_id target) -> const method_entry *;
 
   auto resolve_array_literal_conversion(const ast::array_expr &array,
                                         type_id &target)
@@ -6277,6 +6300,10 @@ private:
 
   auto record_impl_coherence(const impl_ref &impl) -> void;
 
+  /// The impls of each trait `record_impl_coherence` has seen.
+  std::unordered_map<const ast::trait_decl *, std::vector<const impl_record *>>
+      coherent_impls_;
+
   // ==========================================================================
   //  check.cpp
   // ==========================================================================
@@ -6377,9 +6404,8 @@ private:
   /// to it, so those scalar impls carry none of the infinite recursion that
   /// keeps `impl ord for int32` from existing (see `ord_cmp`).
   ///
-  /// `derived_method_result` still lists all five names, for the
-  /// `type_has_trait` bookkeeping every `deriving`d trait needs and as the
-  /// fallback for shapes this path declines.
+  /// `derived_method_result` lists all five names too, as the fallback for
+  /// shapes this path declines.
   static constexpr std::array<std::string_view, 5> k_real_derive_traits = {
       "show", "eq", "debug", "ord", "hash"};
 
@@ -6515,6 +6541,31 @@ auto checker::find_in_prelude(member_table<Ref> table,
     }
   }
   return std::nullopt;
+}
+
+/// Runs `body` with the context a bound that `trait` writes is read in: the
+/// trait's module and file, its parameters as `args`, and `self` and its
+/// associated types as those of `subject`.
+template <typename Body>
+auto checker::in_trait_bounds(const ast::trait_decl &trait, type_id subject,
+                              const std::vector<type_id> &args, Body body)
+    -> decltype(body(std::declval<const resolve_ctx &>())) {
+  auto bindings = type_scope{};
+  for (size_t i = 0; i < trait.type_params.size() && i < args.size(); ++i) {
+    bindings.emplace(trait.type_params[i].name, args[i]);
+  }
+  const auto [home, file] = trait_home(trait);
+  const auto ctx = resolve_ctx{.module = home,
+                               .param_bindings = &bindings,
+                               .use_type_param_stack = false,
+                               .quiet = true};
+  auto assoc_types = assoc_types_for(subject, trait, args);
+  auto saved_self = std::exchange(function_.self_type_, subject);
+  std::swap(function_.self_assoc_types_, assoc_types);
+  auto result = in_scope_of(home, file, [&] { return body(ctx); });
+  std::swap(function_.self_assoc_types_, assoc_types);
+  function_.self_type_ = saved_self;
+  return result;
 }
 
 } // namespace cinder::semantic::detail

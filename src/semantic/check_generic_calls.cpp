@@ -1502,14 +1502,13 @@ auto checker::name_block_method_instance(const pending_open_param_call &item)
   const auto self = settle(item.self_type);
   if (mentions_type_var(self)) {
     defer_method_call(item.decl->name, self, std::vector<type_id>{},
-                      [this, &call = *item.call, name = item.decl->name,
+                      [this, &call = *item.call, &method = *item.decl,
                        &receiver = *item.receiver](type_id settled) -> void {
-                        name_impl_method_instance(call, name, receiver,
+                        name_impl_method_instance(call, method, receiver,
                                                   settled);
                       });
   } else {
-    name_impl_method_instance(*item.call, item.decl->name, *item.receiver,
-                              self);
+    name_impl_method_instance(*item.call, *item.decl, *item.receiver, self);
   }
   function_.current_template_ = saved_template;
   file_.file_id_ = saved_file;
@@ -1519,13 +1518,13 @@ auto checker::name_block_method_instance(const pending_open_param_call &item)
 /// Names the instance of a generic block's method for a settled receiver
 /// and points the call at it.
 auto checker::name_impl_method_instance(const ast::call_expr &call,
-                                        std::string_view method_name,
+                                        const ast::func_decl &method,
                                         const ast::expr &receiver,
                                         type_id settled) -> void {
   // The settled receiver's own entry and method, not the open one's:
   // `list[?a]` and `list[int32]` are different entries with different
   // method tables.
-  const auto *found = resolve_method(settled, method_name).method;
+  const auto *found = method_at(settled, method);
   if (found == nullptr) {
     return;
   }
