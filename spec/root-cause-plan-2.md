@@ -1,6 +1,6 @@
 # Root causes of the newer open items
 
-Status: approved, 2026-12-24. Step 1 is done, 2026-12-24: the grids cover the missing axes, 239 has its narrow fix, and types and functions that never end are reported. What the grids found is in items 260 to 271 and in the longer texts of 77, 190 and 234. The analysis was made of commit 82e0963; the change for todo 236 and 238 (commit 9dafe37) came after it.
+Status: approved, 2026-12-24. Step 1 is done, 2026-12-24: the grids cover the missing axes, 239 has its narrow fix, and types and functions that never end are reported. What the grids found is in items 260 to 271 and in the longer texts of 77 and 190. Step 2 is done, 2026-12-24: every `use` is resolved and checked in one place, repeated names are reported in every kind of list, and items 217, 234, 254, 255, 262, 263 and 264 are closed. Traits that share a name (265) are left to step 3. The analysis was made of commit 82e0963; the change for todo 236 and 238 (commit 9dafe37) came after it.
 
 Of the 36 open items numbered 170 and up, about half are features the checker now reports as not supported yet. They were found by step 3 and are a work list, not faults with a common cause. The remaining bugs, with some older items, come mostly from six causes: impls are chosen by trait name without the trait's arguments; float and array literals fix their type too early; imports and repeated names are checked only in some forms; trait defaults and inferred result types are missing from some kinds of method call; a consuming `self` has two types; and the drops of temporaries are worked out a second time after the core. Parser context, already step 6, is a seventh and also has more cases than its items say. Each earlier step closed what its grid measured, and new items came from combinations the grids do not cross. No new hole was found in the ownership rules. The recommendation is to extend the grids first, then fix imports and names, impl selection, consuming `self`, method instances, literals and temporaries, with step 6 done at any time.
 
@@ -158,7 +158,7 @@ Most new items were older faults that better reporting and wider testing exposed
 ## Recommended order
 
 1. **Grids and small fixes** (done). Add the missing axes, with failures listed. Fix 239 narrowly, and report self-containing types and endless expansion.
-2. **Cause 3, imports and names.** Small and low risk. It implements the decision on 217 and prepares the one on 43 (`use` in a function).
+2. **Cause 3, imports and names** (done). Small and low risk. It implements the decision on 217 and prepares the one on 43 (`use` in a function).
 3. **Cause 1, impl selection**, once the work on 236 and 238 is merged. The decided `contains` trait for `in` (200) and bounds on associated types should come after it, so they do not add more lookups by name.
 4. **Cause 5, consuming `self`**, together with the decision on 219.
 5. **Cause 4, methods as templates.** The decision on 216, generic functions as values, should follow, since it needs the same instances.

@@ -18,6 +18,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -110,6 +112,16 @@ struct carried_value {
 /// What a `fn` or `task` value carries, or null when the compiler cannot
 /// see where the value came from (a parameter, a field, a `var`).
 using carried_values = std::shared_ptr<const std::vector<carried_value>>;
+
+/// One kind of declaration in a module: `&module_members::types`.
+template <typename Ref>
+using member_table = std::unordered_map<std::string, Ref> module_members::*;
+
+/// A declaration that a name or a path means, with the module declaring it.
+template <typename Ref> struct scope_match {
+  Ref ref;
+  const module_members *owner = nullptr;
+};
 
 /// One name a `use` inside a function brings in, linked to the ones that were
 /// in scope before it. Never changed once made, so a check that is put off
@@ -906,9 +918,6 @@ private:
                        std::optional<std::vector<import_binding>>>
         local_uses_;
 
-    /// Each file's module-import aliases, for `validate_module_path`.
-    std::unordered_map<file_id_type, module_alias_map> file_module_aliases_;
-
     /// Every ordinary-code call to a comptime-only `static def` instance that
     /// `fold_static_call` ran while compiling, mapped to its result. The call
     /// names a function that is never lowered, so the value replaces it.
@@ -1011,8 +1020,6 @@ private:
     std::string module_name_;
 
     source_context file_id_{};
-
-    bool file_has_external_wildcard_ = false;
 
     bool file_no_prelude_ = false;
   } file_;
@@ -1326,6 +1333,17 @@ private:
   /// Caches of compile-time results, keyed by declaration or node.
   struct cache_state {
     std::unordered_map<const ast::static_decl *, type_id> static_types_;
+
+    /// `imports_in_scope`'s answers, by where the checker stands. Filled by a
+    /// `const` lookup, and cleared when an import is added.
+    mutable std::map<
+        std::tuple<const local_use *, const module_members *, file_id_type>,
+        std::vector<const import_binding *>>
+        imports_in_scope_;
+
+    /// The trait each `impl` implements (`trait_of_impl`).
+    std::unordered_map<const ast::impl_decl *, const ast::trait_decl *>
+        trait_of_impl_;
 
     /// The type inferred for `static for pat in iter => yield_expr`'s
     /// `for_yield` expression, keyed by the enclosing `static_decl`. Populated
@@ -1650,42 +1668,68 @@ private:
 
   auto lookup_type_param(std::string_view name) -> std::optional<type_id>;
 
-  [[nodiscard]] auto
-  find_session_module_of_path(const std::vector<std::string> &path) const
-      -> const module_members *;
+  /// The module and member a dotted path names, one way of reading it.
+  struct path_reading {
+    const module_members *owner = nullptr;
+    std::string member;
+  };
 
+  /// The readings of a dotted path whose owner is a module of the session, in
+  /// the order they are tried: through an import that binds its first name,
+  /// from its root module, then from the current module. `super` steps up
+  /// from the current module. Each follows `pub use`, so the owner is the
+  /// module that declares the member. The member need not exist.
   [[nodiscard]] auto
-  find_visible_module_of_path(const std::vector<std::string> &path) const
-      -> const module_members *;
+  readings_of_path(const std::vector<std::string> &path) const
+      -> std::vector<path_reading>;
 
-  [[nodiscard]] auto
-  find_submodule_of_current_module(const std::vector<std::string> &path) const
-      -> const module_members *;
+  /// The first reading of `path` whose owner has the member in `table`.
+  template <typename Ref>
+  [[nodiscard]] auto find_by_path(member_table<Ref> table,
+                                  const std::vector<std::string> &path) const
+      -> std::optional<scope_match<Ref>>;
 
-  template <typename OwnsFn>
-  [[nodiscard]] auto
-  find_member_owner_of_path(const std::vector<std::string> &path,
-                            const OwnsFn &owns) const -> const module_members *;
+  /// The first meaning of the bare `name` that `look_in(module, member)`
+  /// answers: the declaration of `home`, then what an import binds the name
+  /// to, then what a wildcard import brings in. An import of something
+  /// `look_in` does not answer, like a function where a type is wanted, does
+  /// not end the search.
+  template <typename LookIn>
+  [[nodiscard]] auto look_up_name(std::string_view name,
+                                  const module_members *home,
+                                  const LookIn &look_in) const
+      -> std::invoke_result_t<LookIn, const module_members &,
+                              const std::string &>;
 
-  [[nodiscard]] auto
-  find_static_owner_of_path(const std::vector<std::string> &path) const
-      -> const module_members *;
+  /// `look_up_name` for one kind of declaration, from the current module.
+  template <typename Ref>
+  [[nodiscard]] auto find_by_name(member_table<Ref> table,
+                                  std::string_view name) const
+      -> std::optional<scope_match<Ref>>;
 
+  /// The declaration of one kind that a name or a dotted path means, the
+  /// prelude included.
+  template <typename Ref>
   [[nodiscard]] auto
-  find_fn_owner_of_path(const std::vector<std::string> &path) const
-      -> const module_members *;
+  find_declaration(member_table<Ref> table,
+                   const std::vector<std::string> &path) const
+      -> std::optional<scope_match<Ref>>;
+
+  /// The declaration of one kind that the prelude makes visible as `name`.
+  template <typename Ref>
+  [[nodiscard]] auto find_in_prelude(member_table<Ref> table,
+                                     std::string_view name) const
+      -> std::optional<scope_match<Ref>>;
 
   [[nodiscard]] auto
   session_owns_path_root(const std::vector<std::string> &path) const -> bool;
 
-  [[nodiscard]] auto imports_for_current_file() const
-      -> const std::vector<import_binding> *;
-
-  /// Every import in scope where the checker stands, nearest first: the
-  /// `use`s inside the function, the parameters of a parameterized module,
-  /// then the file's own.
+  /// Every import in scope where the checker stands. One that names what it
+  /// brings in comes before every wildcard; otherwise the nearest is first:
+  /// the `use`s inside the function, the parameters of a parameterized
+  /// module, those of the module and the modules around it.
   [[nodiscard]] auto imports_in_scope() const
-      -> std::vector<const import_binding *>;
+      -> const std::vector<const import_binding *> &;
 
   /// Brings the names of a `use` inside a function into scope, up to the end
   /// of the block it is in, after checking it.
@@ -1704,17 +1748,18 @@ private:
   [[nodiscard]] auto find_renamed_import(std::string_view name) const
       -> const import_binding *;
 
+  /// The import that binds `name`, by name or through a wildcard.
   [[nodiscard]] auto find_import(std::string_view name) const
       -> const import_binding *;
 
-  [[nodiscard]] auto wildcard_import_sources() const
-      -> std::vector<const module_members *>;
+  /// The import that binds `name` by name.
+  [[nodiscard]] auto find_named_import(std::string_view name) const
+      -> const import_binding *;
 
+  /// The module an import takes its member from, or null for an import of a
+  /// module.
   [[nodiscard]] auto import_source_module(const import_binding &binding) const
       -> const module_members *;
-
-  [[nodiscard]] auto imported_member_name(const import_binding &binding) const
-      -> std::string;
 
   // ==========================================================================
   //  Type resolution
@@ -1833,7 +1878,8 @@ private:
   auto trait_home(const ast::trait_decl &trait)
       -> std::pair<const module_members *, file_id_type>;
 
-  auto find_concept_decl_by_name(std::string_view name)
+  /// The concept a name or a path means here.
+  auto find_concept_decl(const std::vector<std::string> &path)
       -> std::optional<concept_decl_ref>;
 
   template <typename Body>
@@ -4475,14 +4521,17 @@ private:
   //  check_methods.cpp
   // ==========================================================================
 
-  auto trait_name_of_impl(const ast::impl_decl &impl) -> std::string;
+  /// The trait `impl` implements, or null for an inherent impl and for a
+  /// name that means no trait.
+  auto trait_of_impl(const impl_ref &impl) -> const ast::trait_decl *;
+
+  /// The name of the trait `impl` implements, as the trait declares it: an
+  /// import may have renamed it. Empty for an inherent impl.
+  auto trait_name_of_impl(const impl_ref &impl) -> std::string;
 
   auto type_key_of(const type_entry &entry) -> std::string;
 
   auto impl_targets_overlap(type_id first, type_id second) -> bool;
-
-  auto find_session_trait(std::string_view name)
-      -> std::optional<trait_decl_ref>;
 
   /// The stdlib modules whose members are reachable without an explicit
   /// `use`. Shared by the type and variant lookups below, which have to agree:
@@ -4491,11 +4540,8 @@ private:
   static constexpr std::array<std::string_view, 5> k_prelude_reexport_modules =
       {"prelude", "std.traits", "std.iter", "std.list", "std.string"};
 
-  auto find_prelude_trait(std::string_view name)
-      -> std::optional<trait_decl_ref>;
-
-  auto find_prelude_concept(std::string_view name)
-      -> std::optional<concept_decl_ref>;
+  auto find_prelude_trait(std::string_view name) const
+      -> std::optional<scope_match<trait_decl_ref>>;
 
   /// The trait `std.traits` declares as `name`: the one an operator, a
   /// comparison or an interpolation means, whatever a module of the same
@@ -4530,14 +4576,13 @@ private:
   auto find_prelude_function(std::string_view name)
       -> std::optional<std::pair<func_decl_ref, const module_members *>>;
 
-  auto resolve_trait_decl_from(const std::string &trait_name,
-                               const module_members *home,
-                               std::optional<file_id_type> file = std::nullopt)
+  /// The trait `path` names in `home` and `file`. A file without the prelude
+  /// still derives and implements the prelude's traits by name.
+  auto resolve_trait_decl_from(const std::vector<std::string> &path,
+                               const module_members *home, file_id_type file)
       -> const ast::trait_decl *;
 
-  auto impl_expected_ctor_arity(const ast::impl_decl &impl,
-                                const module_members *home, file_id_type file)
-      -> std::optional<size_t>;
+  auto impl_expected_ctor_arity(const impl_ref &impl) -> std::optional<size_t>;
 
   auto resolve_impl_trait_key(const impl_ref &impl, std::string_view trait_name)
       -> std::string;
@@ -4877,14 +4922,6 @@ private:
   /// `std.io.open()`), or nullopt when it is rooted at a value.
   auto qualified_call_root(const ast::expr &object)
       -> std::optional<std::vector<std::string>>;
-
-  /// The free function `root.fn_name` calls: a member of a visible module
-  /// spelled in full, of a child of the current module, or of a module a
-  /// single-segment import binds.
-  /// The modules `root` can name here when `member` is looked up in it.
-  auto modules_of_path(const std::vector<std::string> &root,
-                       const std::string &member)
-      -> std::vector<const module_members *>;
 
   /// Reports `root.member` when `root` names a module that declares nothing
   /// by that name, or a trait, which has no functions of its own. Returns
@@ -5344,6 +5381,13 @@ private:
 
   [[nodiscard]] auto visibility_module() const -> const std::string &;
 
+  /// The path of the module whose code is being checked, which `super` steps
+  /// up from: the parameterized module's own for an instance of one.
+  [[nodiscard]] auto scope_path() const -> const std::string &;
+
+  /// The session's modules, for the passes that validate an import or a path.
+  [[nodiscard]] auto graph() const -> module_graph;
+
   auto validate_module_path(const ast::module_path_expr &path) -> bool;
 
   auto ident_names_callable_decl(const ast::ident_expr &ident) -> bool;
@@ -5454,8 +5498,9 @@ private:
   auto find_type_decl_by_name(std::string_view name)
       -> std::optional<std::pair<const ast::type_decl *, std::string>>;
 
-  auto find_trait_decl_by_name(std::string_view name)
-      -> std::optional<const ast::trait_decl *>;
+  /// The trait a name or a path means here.
+  auto find_trait_decl(const std::vector<std::string> &path)
+      -> std::optional<scope_match<trait_decl_ref>>;
 
   auto resolve_struct_literal_head(const ast::type_decl &decl,
                                    std::string_view owner_module,
@@ -5939,13 +5984,6 @@ private:
   auto check_type_decl(const ast::type_decl &decl) -> void;
 
   // ==========================================================================
-  //  check_methods.cpp
-  // ==========================================================================
-
-  auto find_trait_anywhere(std::string_view name) -> std::optional<
-      std::pair<const ast::trait_decl *, const module_members *>>;
-
-  // ==========================================================================
   //  check_reasoning.cpp
   // ==========================================================================
 
@@ -6068,7 +6106,7 @@ private:
   /// A resolved functor: its declaration/file and the module that owns it.
   struct resolved_functor {
     const functor_decl_ref *ref = nullptr;
-    std::string owner_module; ///< Qualified name of the owning module.
+    const module_members *owner = nullptr;
   };
 
   [[nodiscard]] auto resolve_functor(const std::vector<std::string> &path) const
@@ -6232,13 +6270,16 @@ private:
 
   auto validate_impl_coherence() -> void;
 
+  /// Reports a method that two `extend` blocks of one module give the same
+  /// type. Blocks of two modules may: an import chooses between them. A
+  /// repeat within one block is reported by `validate_declaration_scopes`.
+  auto validate_extend_methods() -> void;
+
   auto record_impl_coherence(const impl_ref &impl) -> void;
 
   // ==========================================================================
   //  check.cpp
   // ==========================================================================
-
-  auto compute_external_wildcard() -> void;
 
   auto check_file(const ast::file &file) -> void;
 
@@ -6378,5 +6419,102 @@ public:
 
   auto run_impl(const std::vector<parsed_module> &inputs) -> void;
 };
+
+/// Runs `body` as if checking code in `module` and `file`, so name lookup
+/// sees that file's imports.
+template <typename Body>
+auto checker::in_scope_of(const module_members *module, file_id_type file,
+                          Body body) -> decltype(body()) {
+  const auto scope = declaring_scope(*this, module, file);
+  return body();
+}
+
+template <typename LookIn>
+auto checker::look_up_name(std::string_view name, const module_members *home,
+                           const LookIn &look_in) const
+    -> std::invoke_result_t<LookIn, const module_members &,
+                            const std::string &> {
+  const auto key = std::string(name);
+  if (home != nullptr) {
+    if (auto found = look_in(*home, key)) {
+      return found;
+    }
+  }
+  for (const auto *binding : imports_in_scope()) {
+    if (!binding->is_wildcard &&
+        (binding->local_name != name || binding->leaf_name.empty())) {
+      continue;
+    }
+    const auto *source = index_.find_module(join_strings(binding->path, "."));
+    if (source == nullptr) {
+      continue;
+    }
+    if (auto found =
+            look_in(*source, binding->is_wildcard ? key : binding->leaf_name)) {
+      return found;
+    }
+  }
+  return {};
+}
+
+template <typename Ref>
+auto checker::find_by_path(member_table<Ref> table,
+                           const std::vector<std::string> &path) const
+    -> std::optional<scope_match<Ref>> {
+  for (const auto &[owner, member] : readings_of_path(path)) {
+    const auto &members = owner->*table;
+    if (const auto found = members.find(member); found != members.end()) {
+      return scope_match<Ref>{.ref = found->second, .owner = owner};
+    }
+  }
+  return std::nullopt;
+}
+
+template <typename Ref>
+auto checker::find_by_name(member_table<Ref> table, std::string_view name) const
+    -> std::optional<scope_match<Ref>> {
+  return look_up_name(
+      name, file_.module_,
+      [&](const module_members &module,
+          const std::string &member) -> std::optional<scope_match<Ref>> {
+        const auto &members = module.*table;
+        const auto found = members.find(member);
+        return found == members.end()
+                   ? std::optional<scope_match<Ref>>{}
+                   : scope_match<Ref>{.ref = found->second, .owner = &module};
+      });
+}
+
+template <typename Ref>
+auto checker::find_declaration(member_table<Ref> table,
+                               const std::vector<std::string> &path) const
+    -> std::optional<scope_match<Ref>> {
+  if (path.size() != 1) {
+    return find_by_path(table, path);
+  }
+  if (auto found = find_by_name(table, path.front())) {
+    return found;
+  }
+  return find_in_prelude(table, path.front());
+}
+
+template <typename Ref>
+auto checker::find_in_prelude(member_table<Ref> table,
+                              std::string_view name) const
+    -> std::optional<scope_match<Ref>> {
+  if (file_.file_no_prelude_) {
+    return std::nullopt;
+  }
+  for (const auto module_name : k_prelude_reexport_modules) {
+    if (const auto *source = index_.find_module(module_name)) {
+      const auto &members = source->*table;
+      if (const auto found = members.find(std::string(name));
+          found != members.end()) {
+        return scope_match<Ref>{.ref = found->second, .owner = source};
+      }
+    }
+  }
+  return std::nullopt;
+}
 
 } // namespace cinder::semantic::detail

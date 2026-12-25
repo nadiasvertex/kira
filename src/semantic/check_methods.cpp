@@ -4,16 +4,30 @@
 
 namespace cinder::semantic::detail {
 
-/// Extracts the trailing name of an impl's trait-type path (e.g. `show`
-/// from `impl show for point:`), or empty for an inherent impl with no
-/// trait.
-auto checker::trait_name_of_impl(const ast::impl_decl &impl) -> std::string {
-  if (impl.trait_type == nullptr ||
-      impl.trait_type->kind != ast::node_kind::named_type) {
-    return {};
+auto checker::trait_of_impl(const impl_ref &impl) -> const ast::trait_decl * {
+  const auto *named =
+      ast::as<const ast::named_type>(impl.decl->trait_type.get());
+  if (named == nullptr || named->path.empty()) {
+    return nullptr;
   }
-  const auto &named = ast::cast<const ast::named_type>(*impl.trait_type);
-  return named.path.empty() ? std::string{} : named.path.back();
+  if (const auto known = cache_.trait_of_impl_.find(impl.decl);
+      known != cache_.trait_of_impl_.end()) {
+    return known->second;
+  }
+  const auto *trait = resolve_trait_decl_from(
+      named->path, index_.find_module(impl.module_name), impl.file_id);
+  cache_.trait_of_impl_.emplace(impl.decl, trait);
+  return trait;
+}
+
+auto checker::trait_name_of_impl(const impl_ref &impl) -> std::string {
+  if (const auto *trait = trait_of_impl(impl)) {
+    return trait->name;
+  }
+  const auto *named =
+      ast::as<const ast::named_type>(impl.decl->trait_type.get());
+  return named == nullptr || named->path.empty() ? std::string{}
+                                                 : named->path.back();
 }
 
 /// A stable string key identifying a type for impl-coherence bookkeeping:
@@ -64,33 +78,6 @@ auto checker::impl_targets_overlap(type_id first, type_id second) -> bool {
   return resolver.mentions_param(first) || resolver.mentions_param(second);
 }
 
-/// Finds a trait declaration named `name` in the current module or
-/// reachable through a non-wildcard import.
-auto checker::find_session_trait(std::string_view name)
-    -> std::optional<trait_decl_ref> {
-  if (file_.module_ != nullptr) {
-    if (const auto it = file_.module_->traits.find(std::string(name));
-        it != file_.module_->traits.end()) {
-      return it->second;
-    }
-  }
-  if (const auto *binding = find_import(name)) {
-    if (const auto *source = import_source_module(*binding)) {
-      if (const auto it = source->traits.find(imported_member_name(*binding));
-          it != source->traits.end()) {
-        return it->second;
-      }
-    }
-  }
-  for (const auto *source : wildcard_import_sources()) {
-    if (const auto it = source->traits.find(std::string(name));
-        it != source->traits.end()) {
-      return it->second;
-    }
-  }
-  return find_prelude_trait(name);
-}
-
 /// Finds a trait declaration named `name` in the auto-imported prelude —
 /// module `prelude` itself, or one of the stdlib modules it re-exports
 /// (currently `std.traits`, home of `from`/`drop`) — without requiring an
@@ -99,20 +86,9 @@ auto checker::find_session_trait(std::string_view name)
 /// `src/driver/driver.cpp`); a file that writes `no_prelude` opts out.
 /// Absent from a session that never included those files (most unit
 /// tests), this is simply inert.
-auto checker::find_prelude_trait(std::string_view name)
-    -> std::optional<trait_decl_ref> {
-  if (file_.file_no_prelude_) {
-    return std::nullopt;
-  }
-  for (const auto module_name : k_prelude_reexport_modules) {
-    if (const auto *source = index_.find_module(module_name)) {
-      if (const auto it = source->traits.find(std::string(name));
-          it != source->traits.end()) {
-        return it->second;
-      }
-    }
-  }
-  return std::nullopt;
+auto checker::find_prelude_trait(std::string_view name) const
+    -> std::optional<scope_match<trait_decl_ref>> {
+  return find_in_prelude(&module_members::traits, name);
 }
 
 auto checker::standard_trait(std::string_view name)
@@ -121,8 +97,8 @@ auto checker::standard_trait(std::string_view name)
     const auto found = traits_module->traits.find(std::string(name));
     return found == traits_module->traits.end() ? nullptr : found->second.decl;
   }
-  const auto found = find_trait_decl_by_name(name);
-  return found.has_value() ? *found : nullptr;
+  const auto found = find_trait_decl({std::string(name)});
+  return found.has_value() ? found->ref.decl : nullptr;
 }
 
 auto checker::standard_concept(std::string_view name)
@@ -132,7 +108,7 @@ auto checker::standard_concept(std::string_view name)
     return found == traits_module->concepts.end() ? nullptr
                                                   : found->second.decl;
   }
-  const auto found = find_concept_decl_by_name(name);
+  const auto found = find_concept_decl({std::string(name)});
   return found.has_value() ? found->decl : nullptr;
 }
 
@@ -142,26 +118,6 @@ auto checker::method_of_trait(const ast::trait_decl *trait) -> method_filter {
   };
 }
 
-/// Finds a `concept` declaration named `name` in the auto-imported
-/// prelude — `std.traits`'s category concepts (`numeric`, `integer`, ...)
-/// are bounds a body needs as routinely as `ord`, so they are reachable the
-/// same way. Mirrors `find_prelude_trait`.
-auto checker::find_prelude_concept(std::string_view name)
-    -> std::optional<concept_decl_ref> {
-  if (file_.file_no_prelude_) {
-    return std::nullopt;
-  }
-  for (const auto module_name : k_prelude_reexport_modules) {
-    if (const auto *source = index_.find_module(module_name)) {
-      if (const auto it = source->concepts.find(std::string(name));
-          it != source->concepts.end()) {
-        return it->second;
-      }
-    }
-  }
-  return std::nullopt;
-}
-
 /// Finds a `type` declaration named `name` in the auto-imported prelude.
 /// Mirrors `find_prelude_trait`, one map over instead of `traits`, and
 /// returns the declaring module because a user type's identity includes it
@@ -169,18 +125,10 @@ auto checker::find_prelude_concept(std::string_view name)
 /// distinct from the one `cmp` returns.
 auto checker::find_prelude_type(std::string_view name)
     -> std::optional<std::pair<const ast::type_decl *, std::string>> {
-  if (file_.file_no_prelude_) {
-    return std::nullopt;
-  }
-  for (const auto module_name : k_prelude_reexport_modules) {
-    if (const auto *source = index_.find_module(module_name)) {
-      if (const auto it = source->types.find(std::string(name));
-          it != source->types.end()) {
-        return std::pair{it->second.decl, source->module_name};
-      }
-    }
-  }
-  return std::nullopt;
+  const auto found = find_in_prelude(&module_members::types, name);
+  return found.has_value() ? std::optional{std::pair{found->ref.decl,
+                                                     found->owner->module_name}}
+                           : std::nullopt;
 }
 
 auto checker::find_prelude_variant(std::string_view name)
@@ -249,82 +197,25 @@ auto checker::find_prelude_function(std::string_view name)
   return std::nullopt;
 }
 
-/// The declaration a trait name refers to from inside `home`: that module
-/// first, then what `file` imports (when given), then the prelude, then
-/// anywhere else in the session. The imports and the prelude come before the
-/// rest so that an `impl show for p` in a module without its own `show`
-/// means the trait its file sees, as `check_impl_decl` reads it, even when
-/// another module declares one named `show`. Null for an empty name or a
-/// trait the session does not declare.
-auto checker::resolve_trait_decl_from(const std::string &trait_name,
+auto checker::resolve_trait_decl_from(const std::vector<std::string> &path,
                                       const module_members *home,
-                                      std::optional<file_id_type> file)
+                                      file_id_type file)
     -> const ast::trait_decl * {
-  if (trait_name.empty()) {
-    return nullptr;
-  }
-  if (home != nullptr) {
-    if (const auto it = home->traits.find(trait_name);
-        it != home->traits.end()) {
-      return it->second.decl;
-    }
-  }
-  if (file.has_value()) {
-    const auto saved_file = file_.file_id_;
-    file_.file_id_ = *file;
-    const ast::trait_decl *imported = nullptr;
-    if (const auto *binding = find_import(trait_name)) {
-      if (const auto *source = import_source_module(*binding)) {
-        if (const auto it = source->traits.find(imported_member_name(*binding));
-            it != source->traits.end()) {
-          imported = it->second.decl;
-        }
-      }
-    }
-    if (imported == nullptr) {
-      for (const auto *source : wildcard_import_sources()) {
-        if (const auto it = source->traits.find(trait_name);
-            it != source->traits.end()) {
-          imported = it->second.decl;
-          break;
-        }
-      }
-    }
-    file_.file_id_ = saved_file;
-    if (imported != nullptr) {
-      return imported;
-    }
-  }
-  for (const auto module_name : k_prelude_reexport_modules) {
-    if (const auto *source = index_.find_module(module_name)) {
-      if (const auto it = source->traits.find(trait_name);
-          it != source->traits.end()) {
-        return it->second.decl;
-      }
-    }
-  }
-  for (const auto &[module_name, other] : index_.modules) {
-    if (const auto it = other.traits.find(trait_name);
-        it != other.traits.end()) {
-      return it->second.decl;
-    }
-  }
-  return nullptr;
+  const auto scope = declaring_scope(*this, home, file);
+  const auto saved_no_prelude = std::exchange(file_.file_no_prelude_, false);
+  const auto found = find_trait_decl(path);
+  file_.file_no_prelude_ = saved_no_prelude;
+  return found.has_value() ? found->ref.decl : nullptr;
 }
 
 /// The arity of the trait's constructor parameter when `impl`'s trait
 /// abstracts over a type constructor (`trait monad[M[_]]`) — the fact
 /// that makes a *bare* generic name legal as the impl's `for` target
 /// (`impl monad for option` names the constructor, not an instantiation).
-/// `nullopt` for ordinary traits and trait-less inherent impls. `home` is
-/// the impl's own module, searched first; the trait may live anywhere in
-/// the session.
-auto checker::impl_expected_ctor_arity(const ast::impl_decl &impl,
-                                       const module_members *home,
-                                       file_id_type file)
+/// `nullopt` for ordinary traits and trait-less inherent impls.
+auto checker::impl_expected_ctor_arity(const impl_ref &impl)
     -> std::optional<size_t> {
-  const auto *trait_decl =
-      resolve_trait_decl_from(trait_name_of_impl(impl), home, file);
+  const auto *trait_decl = trait_of_impl(impl);
   if (trait_decl == nullptr || trait_decl->type_params.empty()) {
     return std::nullopt;
   }
@@ -413,13 +304,12 @@ auto checker::resolve_impl_target(const impl_ref &impl) -> type_id {
   }
   const auto *home = index_.find_module(impl.module_name);
   const auto scope = declaring_scope(*this, home, impl.file_id);
-  const auto ctx = resolve_ctx{.module = home,
-                               .param_bindings = &param_bindings,
-                               .use_type_param_stack = false,
-                               .quiet = true,
-                               .expected_ctor_arity =
-                                   impl_expected_ctor_arity(*impl.decl, home,
-                                                            impl.file_id)};
+  const auto ctx =
+      resolve_ctx{.module = home,
+                  .param_bindings = &param_bindings,
+                  .use_type_param_stack = false,
+                  .quiet = true,
+                  .expected_ctor_arity = impl_expected_ctor_arity(impl)};
   return resolve_type(*impl.decl->for_type, ctx);
 }
 
@@ -540,16 +430,11 @@ auto checker::register_impl_methods(
   // ownership checker's `receiver_mode`. Recorded with the method rather
   // than when the impl's bodies are checked, since compile-time code can
   // call it (through a `for` loop) before then.
-  if (impl.decl->trait_type != nullptr &&
-      impl.decl->trait_type->kind == ast::node_kind::named_type) {
-    const auto &trait =
-        ast::cast<const ast::named_type>(*impl.decl->trait_type);
-    if (!trait.path.empty() && trait.path.back() == "into_iterator") {
-      for (const auto &item : impl.decl->items) {
-        if (item != nullptr && item->kind == ast::node_kind::func_decl &&
-            ast::cast<const ast::func_decl>(*item).name == "into_iter") {
-          consuming_receivers_.insert(&ast::cast<const ast::func_decl>(*item));
-        }
+  if (trait_name_of_impl(impl) == "into_iterator") {
+    for (const auto &item : impl.decl->items) {
+      if (item != nullptr && item->kind == ast::node_kind::func_decl &&
+          ast::cast<const ast::func_decl>(*item).name == "into_iter") {
+        consuming_receivers_.insert(&ast::cast<const ast::func_decl>(*item));
       }
     }
   }
@@ -614,9 +499,8 @@ auto checker::register_impl_methods(
   // Trait methods with default bodies are callable through the impl;
   // also recorded on the impl's own overridden methods below, so a
   // caller can identify a method by the trait it implements.
-  const auto trait_name = trait_name_of_impl(*impl.decl);
-  const auto *trait_decl =
-      resolve_trait_decl_from(trait_name, &members, impl.file_id);
+  const auto trait_name = trait_name_of_impl(impl);
+  const auto *trait_decl = trait_of_impl(impl);
 
   const auto trait_arg = resolve_impl_trait_argument(impl);
   for (const auto &item : impl.decl->items) {
@@ -1244,7 +1128,7 @@ auto checker::trait_args_of_impl_for(type_id concrete,
     for (const auto &impl : members.impls) {
       if (impl.decl->has_error || impl.decl->trait_type == nullptr ||
           impl.decl->trait_type->kind != ast::node_kind::named_type ||
-          trait_name_of_impl(*impl.decl) != trait_name) {
+          trait_name_of_impl(impl) != trait_name) {
         continue;
       }
       const auto target = strip_refs(resolve_impl_target(impl));
@@ -1274,6 +1158,7 @@ auto checker::trait_args_of_impl_for(type_id concrete,
                                    .param_bindings = &param_bindings,
                                    .use_type_param_stack = false,
                                    .quiet = true};
+      const auto scope = declaring_scope(*this, &members, impl.file_id);
       const auto &named =
           ast::cast<const ast::named_type>(*impl.decl->trait_type);
       auto args = std::vector<type_id>{};
@@ -1365,8 +1250,13 @@ auto checker::solve_from_bounds(const ast::func_decl &decl,
 
     for (const auto *term : terms) {
       const auto &named = *term;
-      auto concrete_args =
-          trait_args_of_impl_for(strip_refs(solved->second), named.path.back());
+      const auto trait = in_declaring_context(
+          decl, [&] { return find_trait_decl(named.path); });
+      if (!trait.has_value()) {
+        continue;
+      }
+      auto concrete_args = trait_args_of_impl_for(strip_refs(solved->second),
+                                                  trait->ref.decl->name);
       if (!concrete_args.has_value()) {
         continue;
       }
@@ -1377,7 +1267,8 @@ auto checker::solve_from_bounds(const ast::func_decl &decl,
         if (arg_type == nullptr) {
           continue;
         }
-        const auto resolved_arg = resolve_type(*arg_type, pattern_ctx);
+        const auto resolved_arg = in_declaring_context(
+            decl, [&] { return resolve_type(*arg_type, pattern_ctx); });
         match_params(resolved_arg, (*concrete_args)[i], bindings,
                      /*allow_override=*/true);
       }
@@ -2688,12 +2579,8 @@ auto checker::infer_module_static_field(const ast::field_expr &field)
     return std::nullopt;
   }
   segments.push_back(field.field_name);
-  const auto *owner = find_static_owner_of_path(segments);
-  if (owner == nullptr) {
-    return std::nullopt;
-  }
-  const auto it = owner->statics.find(field.field_name);
-  if (it == owner->statics.end()) {
+  const auto found = find_by_path(&module_members::statics, segments);
+  if (!found.has_value()) {
     return std::nullopt;
   }
   if (const auto *path =
@@ -2701,8 +2588,8 @@ auto checker::infer_module_static_field(const ast::field_expr &field)
       path != nullptr && !validate_module_path(*path)) {
     return k_error_type;
   }
-  const auto type = static_binding_type(*it->second.decl, owner);
-  record_static_read(field, *it->second.decl, {}, type, owner);
+  const auto type = static_binding_type(*found->ref.decl, found->owner);
+  record_static_read(field, *found->ref.decl, {}, type, found->owner);
   return type;
 }
 
@@ -2775,25 +2662,22 @@ auto checker::infer_module_path(const ast::module_path_expr &path) -> type_id {
   // reference a concrete type *and* a literal for lowering to embed —
   // without both, the path typed as unknown and the program died in
   // codegen with "only a two-segment `value.field` path is lowered".
-  if (const auto *owner = find_static_owner_of_path(path.segments)) {
-    if (const auto it = owner->statics.find(path.segments.back());
-        it != owner->statics.end()) {
-      const auto type = static_binding_type(*it->second.decl, owner);
-      record_static_read(path, *it->second.decl, {}, type, owner);
-      return type;
-    }
+  if (const auto found =
+          find_by_path(&module_members::statics, path.segments)) {
+    const auto type = static_binding_type(*found->ref.decl, found->owner);
+    record_static_read(path, *found->ref.decl, {}, type, found->owner);
+    return type;
   }
   // A module-qualified function named as a plain value rather than called
   // (`app.geometry.tests.test_area` passed to `case(...)`). The bare-name
   // spelling records this in `resolve_ident`; recording it here is what
   // lets `hir::lower_module_path` build the same owner-carrying reference
   // instead of failing as an unsupported long path.
-  if (const auto *owner = find_fn_owner_of_path(path.segments)) {
-    if (const auto it = owner->functions.find(path.segments.back());
-        it != owner->functions.end()) {
-      record_fn_value_reference(path, *it->second.decl, owner->module_name);
-      return fn_value_type(*it->second.decl, owner);
-    }
+  if (const auto found =
+          find_by_path(&module_members::functions, path.segments)) {
+    record_fn_value_reference(path, *found->ref.decl,
+                              found->owner->module_name);
+    return fn_value_type(*found->ref.decl, found->owner);
   }
   const auto projected = infer_module_static_projection(path);
   if (projected == k_unknown_type) {
@@ -2806,7 +2690,7 @@ auto checker::infer_module_path(const ast::module_path_expr &path) -> type_id {
     }
     if (!is_type_like_name(root) && !lookup_type_param(root).has_value() &&
         find_import(root) == nullptr && !session_owns_path_root({root}) &&
-        find_submodule_of_current_module(path.segments) == nullptr) {
+        readings_of_path(path.segments).empty()) {
       emit_undefined_name(path.span, root);
       return k_error_type;
     }
@@ -2820,14 +2704,9 @@ auto checker::find_module_static_prefix(
   for (auto end = segments.size(); end >= 2; --end) {
     const auto prefix = std::vector<std::string>(
         segments.begin(), segments.begin() + static_cast<std::ptrdiff_t>(end));
-    const auto *owner = find_static_owner_of_path(prefix);
-    if (owner == nullptr) {
-      continue;
-    }
-    if (const auto it = owner->statics.find(prefix.back());
-        it != owner->statics.end()) {
+    if (const auto found = find_by_path(&module_members::statics, prefix)) {
       return module_static_prefix{
-          .decl = it->second.decl, .owner = owner, .first_field = end};
+          .decl = found->ref.decl, .owner = found->owner, .first_field = end};
     }
   }
   return std::nullopt;
@@ -2969,6 +2848,20 @@ auto checker::visibility_module() const -> const std::string & {
              : file_.module_->functor_owner;
 }
 
+auto checker::scope_path() const -> const std::string & {
+  if (file_.module_ == nullptr) {
+    return file_.module_name_;
+  }
+  return file_.module_->functor_path.empty() ? file_.module_->module_name
+                                             : file_.module_->functor_path;
+}
+
+auto checker::graph() const -> module_graph {
+  return module_graph{.session = *session_.session_index_,
+                      .semantic = *session_.semantic_index_,
+                      .program = index_};
+}
+
 /// Validates a module-rooted dotted path against the module graph, once
 /// per node. Returns false after reporting it.
 auto checker::validate_module_path(const ast::module_path_expr &path) -> bool {
@@ -2977,25 +2870,9 @@ auto checker::validate_module_path(const ast::module_path_expr &path) -> bool {
       !session_.validated_module_paths_.insert(&path).second) {
     return true;
   }
-  auto aliases = module_alias_map{};
-  for (const auto *use = file_.file_id_.uses(); use != nullptr;
-       use = use->outer) {
-    const auto &binding = use->binding;
-    if (!binding.is_wildcard) {
-      auto target = binding.path;
-      if (!binding.leaf_name.empty()) {
-        target.push_back(binding.leaf_name);
-      }
-      aliases.emplace(binding.local_name, std::move(target));
-    }
-  }
-  if (const auto found = session_.file_module_aliases_.find(file_.file_id_);
-      found != session_.file_module_aliases_.end()) {
-    aliases.insert(found->second.begin(), found->second.end());
-  }
-  return validate_module_reference(
-      path, visibility_module(), file_.file_id_, *session_.session_index_,
-      *session_.semantic_index_, &aliases, diag_, file_has_errors_);
+  const auto aliases = module_aliases(imports_in_scope());
+  return validate_module_reference(path, scope_path(), file_.file_id_, graph(),
+                                   &aliases, diag_, file_has_errors_);
 }
 
 /// Whether an identifier in callee/index position names a function or type
@@ -3084,27 +2961,6 @@ auto checker::check_index_in_bounds(const ast::index_expr &index,
     // a tax on code that never asked for it.
     return;
   }
-}
-
-/// Finds a trait by name reachable from the current module (own
-/// declarations or imports), then locates which module actually owns it
-/// (needed because `find_session_trait` doesn't track the owning module
-/// for an imported trait).
-auto checker::find_trait_anywhere(std::string_view name) -> std::optional<
-    std::pair<const ast::trait_decl *, const module_members *>> {
-  if (const auto found = find_session_trait(name)) {
-    const auto *owner = file_.module_;
-    // The trait may live in another module of the session.
-    for (const auto &[module_name, members] : index_.modules) {
-      if (const auto it = members.traits.find(std::string(name));
-          it != members.traits.end() && it->second.decl == found->decl) {
-        owner = &members;
-        break;
-      }
-    }
-    return std::pair{found->decl, owner};
-  }
-  return std::nullopt;
 }
 
 /// Whether `trait` declares a method item named `name` — used to check

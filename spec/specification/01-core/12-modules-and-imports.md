@@ -15,7 +15,9 @@ use my_app.geometry.point as pt        # rename
 use my_app as app                      # rename a root module
 ```
 
-A `use_selector` may also be `*` for a wildcard import of everything a module exports.
+A `use_selector` may also be `*` for a wildcard import of everything a module exports: its declarations, its submodules, and what it re-exports. A name the importing module declares comes before one from a wildcard.
+
+The path of a `use` starts at a root module, at `std`, or with `super`, which is the module around the one the `use` is in. `super` may be repeated: in `my_app.shapes.round`, `use super.super.point` is `use my_app.point`. A `use` that names nothing is an error, also when no module has the name its path starts with. A module may import a module declared in it (`module lib`, then `use my_app.lib`), which gives the name no second meaning.
 
 ### `use` inside a function
 
@@ -36,7 +38,15 @@ A name it brings in may not have another meaning at that point: a variable or ty
 
 ## Repeated names
 
-A module has one function of each name, over all of its files and whatever their visibility, and an `impl`, `extend`, `trait` or `signature` block has one function of each name. A second one is an error, also when its parameters differ: a call says only the name, so it could not choose. Types, traits, concepts, signatures and submodules of a module have names of their own in the same way.
+A name has one declaration where a use of it could not choose between two. A second one is an error, at the later declaration, with a note at the first. This holds for:
+
+- the functions and `static` bindings of a module, over all of its files and whatever their visibility, also when the parameters of two functions differ;
+- the types, traits, concepts, signatures and submodules of a module, over all of its files;
+- the functions, and the associated types, of one `impl`, `extend`, `trait` or `signature` block;
+- the methods that the `extend` blocks of one module give a type. Blocks for two different instances of a generic type, like `extend r[int32]` and `extend r[str]`, may repeat a name, and so may the blocks of two modules ([Extension Methods](../02-intermediate/22-extension-methods.md));
+- the type parameters of one list.
+
+A function or a `static` may have the name of a type, as `std.traits.type_category` does.
 
 ## Visibility
 
@@ -85,7 +95,7 @@ pub use my_app.geometry.{ point, shape }
 pub use my_app.transform.rotate
 ```
 
-Importers of `my_app` now see `point`, `shape`, and `rotate` directly. The standard library prelude itself is built this way: several `std.*` modules are re-exported into every file implicitly (`k_prelude_reexport_modules` in `src/semantic/check.cpp`).
+Importers of `my_app` now see `point`, `shape`, and `rotate` directly, and `my_app.point` names the type where a path is written. A re-export may rename (`pub use my_app.geometry.point as pt`), be a wildcard, or name a module or another re-export. The name means the declaration itself, so a type re-exported by two modules is one type. A re-exported name may come from a submodule that importers cannot see. The standard library prelude itself is built this way: several `std.*` modules are re-exported into every file implicitly (`k_prelude_reexport_modules` in `src/semantic/check.cpp`).
 
 ## Visible Modules
 
@@ -122,9 +132,9 @@ Because every rule is evaluated against a finite, locally-declared set — the e
 
 ## Implementation status
 
-- `use`, visibility, and re-exporting are implemented.
-- A `use` inside a function is implemented (`checker::check_local_use`). It is validated by the same function as one at the top of a file (`validate_session_import`).
-- Repeated names are reported by `validate_declaration_scopes` (`src/semantic/resolution.cpp`). Some repeats are still accepted: two `static` bindings of a name, a type of the same name in two files of a module, a function beside a type or a static of its name, and one method in two `extend` blocks of a type.
+- `use`, visibility, and re-exporting are implemented. `bindings_of_use` (`src/semantic/program_index.cpp`) turns every `use` into absolute paths, and `program_index::resolve_path` follows `pub use`. `validate_use` (`src/semantic/resolution.cpp`) reports a `use` that names nothing, at the top of a file, in a parameterized module, and in a function (`checker::check_local_use`).
+- An import written in a submodule is also seen by the rest of its file, after the imports of the code's own module and of the modules around it. So a file can use a name that only a submodule of it imports.
+- Repeated names are reported by `validate_declaration_scopes` (`src/semantic/resolution.cpp`), and the methods of two `extend` blocks by `checker::validate_extend_methods`. A declaration beside an import of its name is accepted, and the declaration is used.
 - Function and field visibility are implemented. `checker::check_function_visible` runs in the one call pipeline (`check_call`) for every call that names a declaration. `checker::check_field_visible` covers a field read or write, a struct literal, a struct pattern, and a call through a `fn`-typed field.
 - **Visible Modules** and **Dotted Names** are implemented. The checker alone decides what a dotted name means (`checker::classify_dotted_root`, `src/semantic/check.cpp`) and records value-rooted paths for lowering (the checker's `value_path_types` table); module-rooted ones are validated through `validate_module_reference` (`src/semantic/resolution.cpp`), and both path validation and the checker's own lookups apply the one visibility rule, `root_visible_without_import`. The compile-time evaluator asks the checker through `comptime::evaluator::set_path_resolver`, supplying only whether the root is one of its own frame locals. Rule 2 is `validate_module_name_conflicts`.
 - A read of a module-level `static`, whole or through a field path (rules 3 and 4), is the value of the part it names, at compile time and at run time. A part with a run-time form (a scalar, a `str`, or a struct, sum, tuple, array or `list` of those) is built from its compile-time value at each run-time read. A whole `static` that is not a scalar, a `str` or a struct of those is instead stored once as a global and read from there.

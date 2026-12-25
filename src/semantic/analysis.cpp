@@ -1,5 +1,7 @@
 #include "analysis.h"
 
+#include <utility>
+
 #include "src/semantic/check.h"
 #include "src/semantic/module_index.h"
 #include "src/semantic/resolution.h"
@@ -29,18 +31,21 @@ auto validate_semantics(const std::vector<parsed_module> &inputs,
   const auto session_index = build_module_session_index(inputs);
   const auto semantic_index = build_semantic_resolution_index(inputs);
 
+  auto program = build_program_index(inputs);
+  const auto graph = module_graph{
+      .session = session_index, .semantic = semantic_index, .program = program};
+
   validate_module_boundaries(session_index, diag, file_has_errors);
-  validate_session_imports(inputs, session_index, semantic_index, diag,
-                           file_has_errors);
+  if (options.check_names_and_types) {
+    validate_session_imports(inputs, graph, diag, file_has_errors);
+  }
   validate_declaration_scopes(inputs, diag, file_has_errors);
-  validate_module_name_conflicts(inputs, session_index, semantic_index, diag,
-                                 file_has_errors);
-  validate_qualified_paths(inputs, session_index, semantic_index, diag,
-                           file_has_errors);
+  validate_module_name_conflicts(inputs, graph, diag, file_has_errors);
+  validate_qualified_paths(inputs, graph, diag, file_has_errors);
 
   if (options.check_names_and_types) {
-    return check_program(inputs, session_index, semantic_index, diag,
-                         file_has_errors, options);
+    return check_program(inputs, session_index, semantic_index,
+                         std::move(program), diag, file_has_errors, options);
   }
   return checker_output{};
 }

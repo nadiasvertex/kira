@@ -330,30 +330,11 @@ auto checker::owned_string_type() -> type_id {
 //  Per-file entry
 // ==========================================================================
 
-/// Recomputes `file_.file_has_external_wildcard_` for the file currently being
-/// checked: true when it has a `use pkg.*` wildcard import whose root the
-/// session does not own, meaning some undefined-looking name might
-/// actually come from that external module.
-auto checker::compute_external_wildcard() -> void {
-  file_.file_has_external_wildcard_ = false;
-  const auto *imports = imports_for_current_file();
-  if (imports == nullptr) {
-    return;
-  }
-  for (const auto &binding : *imports) {
-    if (binding.is_wildcard && !session_owns_path_root(binding.path)) {
-      file_.file_has_external_wildcard_ = true;
-      return;
-    }
-  }
-}
-
 /// Checks one file's items end to end: enforces the "`main` xor top-level
 /// statements" rule, recomputes the external-wildcard flag, and checks
 /// every top-level item (statements via `check_body_node`, declarations
 /// via `check_item`) in a fresh top-level scope.
 auto checker::check_file(const ast::file &file) -> void {
-  compute_external_wildcard();
   function_.reported_undefined_.clear();
 
   // A file may declare `main` or use top-level statements, not both.
@@ -857,9 +838,14 @@ auto checker::settle_bounded_params(
     case ast::node_kind::type_decl:
       settle(ast::cast<const ast::type_decl>(*item).type_params);
       break;
-    case ast::node_kind::sub_module_decl:
-      settle_bounded_params(ast::cast<const ast::sub_module_decl>(*item).items);
+    case ast::node_kind::sub_module_decl: {
+      const auto &sub = ast::cast<const ast::sub_module_decl>(*item);
+      const auto *inner =
+          index_.find_module(append_module_name(file_.module_name_, sub.name));
+      const auto scope = declaring_scope(*this, inner, std::nullopt);
+      settle_bounded_params(sub.items);
       break;
+    }
     default:
       break;
     }
@@ -870,8 +856,6 @@ auto checker::run_impl(const std::vector<parsed_module> &inputs) -> void {
   for (const auto &input : inputs) {
     if (input.ast_file != nullptr) {
       input_files_.emplace(input.file_id, input.ast_file);
-      session_.file_module_aliases_.emplace(
-          input.file_id, collect_module_aliases(*input.ast_file));
     }
   }
   // Eagerly, before anything below can take a `const type_entry &`
@@ -913,7 +897,6 @@ auto checker::run_impl(const std::vector<parsed_module> &inputs) -> void {
     file_.module_name_ = join_strings(input.ast_file->module_decl->path, ".");
     file_.module_ = index_.find_module(file_.module_name_);
     file_.file_no_prelude_ = input.ast_file->no_prelude;
-    compute_external_wildcard();
     settle_bounded_params(input.ast_file->items);
   }
 
@@ -936,7 +919,6 @@ auto checker::run_impl(const std::vector<parsed_module> &inputs) -> void {
     file_.module_name_ = join_strings(input.ast_file->module_decl->path, ".");
     file_.module_ = index_.find_module(file_.module_name_);
     file_.file_no_prelude_ = input.ast_file->no_prelude;
-    compute_external_wildcard();
     push_scope();
     discover_functor_instantiations(input.ast_file->items);
     pop_scope();
@@ -944,6 +926,7 @@ auto checker::run_impl(const std::vector<parsed_module> &inputs) -> void {
 
   build_method_table();
   validate_impl_coherence();
+  validate_extend_methods();
   check_type_declarations_end();
   // From here on the method table and coherence records hold every written
   // declaration, so compile-time code may check functions out of turn to run
@@ -967,7 +950,6 @@ auto checker::run_impl(const std::vector<parsed_module> &inputs) -> void {
     file_.module_name_ = join_strings(input.ast_file->module_decl->path, ".");
     file_.module_ = index_.find_module(file_.module_name_);
     file_.file_no_prelude_ = input.ast_file->no_prelude;
-    compute_external_wildcard();
     push_scope();
     resolve_item_splices(input.ast_file->items, input.file_id);
     pop_scope();
@@ -1018,8 +1000,6 @@ auto checker::run(const std::vector<parsed_module> &inputs) -> void {
   run_impl(inputs);
 }
 
-/// Builds the session-wide `program_index` once, then runs one `checker`
-/// instance over every input file.
 auto check_program(const std::vector<parsed_module> &inputs,
                    diagnostic_bag &diag, std::vector<bool> &file_has_errors,
                    comptime_backend *comptime) -> checker_output {
@@ -1032,19 +1012,20 @@ auto check_program(const std::vector<parsed_module> &inputs,
                    const semantic_options &options) -> checker_output {
   const auto session_index = build_module_session_index(inputs);
   const auto semantic_index = build_semantic_resolution_index(inputs);
-  return check_program(inputs, session_index, semantic_index, diag,
-                       file_has_errors, options);
+  return check_program(inputs, session_index, semantic_index,
+                       build_program_index(inputs), diag, file_has_errors,
+                       options);
 }
 
 auto check_program(const std::vector<parsed_module> &inputs,
                    const module_session_index &session_index,
                    const semantic_resolution_index &semantic_index,
-                   diagnostic_bag &diag, std::vector<bool> &file_has_errors,
+                   program_index index, diagnostic_bag &diag,
+                   std::vector<bool> &file_has_errors,
                    const semantic_options &options) -> checker_output {
-  // Not `const`: `checker::resolve_item_splices` mutates this in place to
-  // graft splice-synthesized impls in before method-table/coherence build —
-  // see `checker::index_`'s doc comment.
-  auto index = build_program_index(inputs);
+  // `index` is the checker's own to change: the modules that instantiations
+  // of parameterized modules make and the impls that splices and `deriving`
+  // make are added to it. See `checker::index_`'s doc comment.
   auto session_checker = checker(index, diag, file_has_errors);
   session_checker.set_module_graph(session_index, semantic_index);
   session_checker.set_comptime_backend(options.comptime);

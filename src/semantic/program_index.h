@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -83,22 +84,41 @@ struct extend_ref {
   file_id_type file_id = 0;
 };
 
+/// An inline or separate-file submodule, as its parent declares it.
+struct submodule_ref {
+  ast::visibility visibility = ast::visibility::def;
+  file_id_type file_id = 0; ///< The file of the parent that declares it.
+};
+
 /// One name a `use` declaration binds into a file's local scope — either the
 /// final path segment (`use a.b.c` binds `c`), a selected/renamed item
-/// (`use a.b.{c as d}`), or a wildcard marker (`use a.b.*`).
+/// (`use a.b.{c as d}`), or a wildcard marker (`use a.b.*`). Paths are
+/// absolute: a leading `super` is gone, and a settled binding (`settle_import`)
+/// names the declaration itself rather than a `pub use` of it.
 struct import_binding {
   std::string local_name;        ///< Name the import introduces locally.
   std::vector<std::string> path; ///< Source module path of the import.
   std::string leaf_name;         ///< Imported member name; empty for modules.
   bool is_wildcard = false;      ///< Whether this is a `use a.b.*` wildcard.
   source_span span;              ///< Location of the imported item/selector.
+  std::string scope{};           ///< The module the `use` is written in.
+  /// Whether a wildcard brought this name in. The members a wildcard's module
+  /// declares have no binding of their own; its submodules and what it
+  /// re-exports do.
+  bool from_wildcard = false;
 };
 
-/// The names `decl` binds: the trailing path segment for a bare `use a.b.c`,
-/// one per selected or renamed item for `use a.b.{c, d as e}`, or a single
-/// wildcard marker for `use a.b.*`. None for the instantiation of a
-/// parameterized module, whose name the checker binds to the instance.
-[[nodiscard]] auto bindings_of_use(const ast::use_decl &decl)
+/// The absolute path of what `binding` names: a module or a module's member.
+[[nodiscard]] auto import_target(const import_binding &binding)
+    -> std::vector<std::string>;
+
+/// The names `decl`, written in the module `scope`, binds: the trailing path
+/// segment for a bare `use a.b.c`, one per selected or renamed item for
+/// `use a.b.{c, d as e}`, or a single wildcard marker for `use a.b.*`. None
+/// for the instantiation of a parameterized module, whose name the checker
+/// binds to the instance, and none for a `super` above a root module.
+[[nodiscard]] auto bindings_of_use(const ast::use_decl &decl,
+                                   std::string_view scope)
     -> std::vector<import_binding>;
 
 /// Every declaration directly owned by one module, aggregated across every
@@ -115,12 +135,20 @@ struct module_members {
   std::unordered_map<std::string, variant_ref> variants;
   std::vector<impl_ref> impls;
   std::vector<extend_ref> extends;
+  std::map<std::string, submodule_ref> submodules;
+  /// What each `pub use` in the module makes a member of it, as written.
+  std::vector<import_binding> reexports;
   /// For the module an instantiated functor makes: the module that declares
   /// the functor, whose names its members are written with, and the names
   /// only they see: each module parameter, bound to its argument, and the
   /// declaring module's own members.
   std::string functor_owner;
+  /// The functor's own path. Its `super` is the declaring module.
+  std::string functor_path;
   std::vector<import_binding> functor_imports;
+
+  /// Whether the module itself declares `name`, other than as a submodule.
+  [[nodiscard]] auto declares(const std::string &name) const -> bool;
 };
 
 /// Session-wide index of every module's declarations and every file's
@@ -135,9 +163,25 @@ struct program_index {
   [[nodiscard]] auto find_module(std::string_view module_name) const
       -> const module_members *;
 
-  /// Makes a binding whose selected member turns out to be a module name that
-  /// module (`use a.b as c`, where `a.b` is one), as `use a.b` does.
-  auto settle_module_import(import_binding &binding) const -> void;
+  /// The absolute path of what `path` names once every `pub use` on the way
+  /// is followed. A path that names nothing is returned as far as it could be
+  /// followed.
+  [[nodiscard]] auto resolve_path(std::vector<std::string> path) const
+      -> std::vector<std::string>;
+
+  /// `binding`, written in `file`, naming the declaration it stands for, and
+  /// after a wildcard one binding for each submodule and each re-exported
+  /// name it brings in. Needs every module to be indexed.
+  [[nodiscard]] auto settle_import(import_binding binding,
+                                   file_id_type file) const
+      -> std::vector<import_binding>;
+
+  /// Every import of `file` as code in `module` sees them: those of the module
+  /// itself, then of each module around it, then the file's other ones. One
+  /// that names what it brings in comes before every wildcard.
+  [[nodiscard]] auto imports_seen_from(file_id_type file,
+                                       std::string_view module) const
+      -> std::vector<const import_binding *>;
 };
 
 /// Builds a `program_index` by walking every input file's items, recording

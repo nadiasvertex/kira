@@ -1911,8 +1911,7 @@ auto checker::find_module_variant(std::string_view name) -> std::optional<
       continue;
     }
     if (const auto *source = import_source_module(*binding)) {
-      const auto member = imported_member_name(*binding);
-      if (const auto it = source->types.find(member);
+      if (const auto it = source->types.find(binding->leaf_name);
           it != source->types.end()) {
         const auto member_it = source->variants.find(std::string(name));
         if (member_it != source->variants.end() &&
@@ -1925,7 +1924,14 @@ auto checker::find_module_variant(std::string_view name) -> std::optional<
   }
   // Variants of sum types re-exported by a session-owned wildcard import
   // (`use a.b.*` brings every type along, so every variant comes too).
-  for (const auto *source : wildcard_import_sources()) {
+  for (const auto *binding : imports_in_scope()) {
+    const auto *source =
+        binding->is_wildcard
+            ? index_.find_module(join_strings(binding->path, "."))
+            : nullptr;
+    if (source == nullptr) {
+      continue;
+    }
     if (const auto it = source->variants.find(std::string(name));
         it != source->variants.end()) {
       return std::pair{it->second.sum_decl, it->second.variant};

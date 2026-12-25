@@ -8,6 +8,7 @@
 #include "src/semantic/checker_results.h"
 #include "src/semantic/emit_source.h"
 #include "src/semantic/module_index.h"
+#include "src/semantic/program_index.h"
 
 namespace cinder::semantic {
 
@@ -46,7 +47,8 @@ namespace cinder::semantic {
 check_program(const std::vector<parsed_module> &inputs,
               const module_session_index &session_index,
               const semantic_resolution_index &semantic_index,
-              diagnostic_bag &diag, std::vector<bool> &file_has_errors,
+              program_index index, diagnostic_bag &diag,
+              std::vector<bool> &file_has_errors,
               const semantic_options &options) -> checker_output;
 
 /// The checker's records as a test reads them (`semantic_options::inspect`):

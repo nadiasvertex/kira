@@ -1,6 +1,9 @@
 #include "src/semantic/program_index.h"
 
+#include <algorithm>
 #include <string>
+#include <unordered_set>
+#include <utility>
 
 #include "src/parser/ast_traversal.h"
 #include "src/semantic/module_index.h"
@@ -107,8 +110,12 @@ auto index_items(const std::vector<ast::ptr<ast::node>> &items,
       continue;
     }
     if (item->kind == ast::node_kind::use_decl) {
-      index.imports[file_id].append_range(
-          bindings_of_use(ast::cast<const ast::use_decl>(*item)));
+      const auto &use = ast::cast<const ast::use_decl>(*item);
+      auto bindings = bindings_of_use(use, module_name);
+      if (use.visibility == ast::visibility::pub) {
+        members.reexports.append_range(bindings);
+      }
+      index.imports[file_id].append_range(std::move(bindings));
       continue;
     }
     if (item->kind == ast::node_kind::sub_module_decl) {
@@ -123,6 +130,9 @@ auto index_items(const std::vector<ast::ptr<ast::node>> &items,
         }
         continue;
       }
+      members.submodules.emplace(
+          decl.name,
+          submodule_ref{.visibility = decl.visibility, .file_id = file_id});
       if (!decl.items.empty()) {
         index_items(decl.items, append_module_name(module_name, decl.name),
                     file_id, index);
@@ -133,7 +143,105 @@ auto index_items(const std::vector<ast::ptr<ast::node>> &items,
   }
 }
 
+/// One search for the declaration behind a path. It never looks for the same
+/// name of the same module twice, so re-exports that lead to each other end.
+class reexport_search {
+public:
+  explicit reexport_search(const program_index &index) : index_(index) {}
+
+  auto resolve(std::vector<std::string> path) -> std::vector<std::string> {
+    while (auto next = follow_first(path)) {
+      path = std::move(*next);
+    }
+    return path;
+  }
+
+private:
+  /// `path` with its first re-exported segment replaced by what that names,
+  /// or none when no segment is one.
+  auto follow_first(const std::vector<std::string> &path)
+      -> std::optional<std::vector<std::string>> {
+    auto prefix = std::string{};
+    for (size_t i = 0; i < path.size(); ++i) {
+      const auto *module = i == 0 ? nullptr : index_.find_module(prefix);
+      if (module != nullptr && !module->submodules.contains(path[i])) {
+        if (module->declares(path[i])) {
+          return std::nullopt; // the rest is not a module path
+        }
+        if (auto target = reexported(*module, path[i])) {
+          target->insert(target->end(),
+                         path.begin() + static_cast<std::ptrdiff_t>(i) + 1,
+                         path.end());
+          return target;
+        }
+      }
+      prefix = append_module_name(prefix, path[i]);
+    }
+    return std::nullopt;
+  }
+
+  /// What `module` re-exports as `name`: by name first, then by wildcard.
+  auto reexported(const module_members &module, const std::string &name)
+      -> std::optional<std::vector<std::string>> {
+    if (!searched_.insert(append_module_name(module.module_name, name))
+             .second) {
+      return std::nullopt;
+    }
+    for (const auto &binding : module.reexports) {
+      if (!binding.is_wildcard && binding.local_name == name) {
+        return import_target(binding);
+      }
+    }
+    for (const auto &binding : module.reexports) {
+      if (!binding.is_wildcard) {
+        continue;
+      }
+      auto path = resolve(binding.path);
+      const auto *source = index_.find_module(join_strings(path, "."));
+      if (source == nullptr) {
+        continue;
+      }
+      if (source->declares(name) || source->submodules.contains(name)) {
+        path.push_back(name);
+        return path;
+      }
+      if (auto target = reexported(*source, name)) {
+        return target;
+      }
+    }
+    return std::nullopt;
+  }
+
+  const program_index &index_;
+  std::unordered_set<std::string> searched_;
+};
+
+/// Whether a name `module` declares, or a root it sees without an import,
+/// hides `binding`, a name that a wildcard brings in.
+auto hides_wildcard_name(const module_members *module,
+                         const import_binding &binding) -> bool {
+  return module != nullptr && binding.from_wildcard &&
+         (module->submodules.contains(binding.local_name) ||
+          module->declares(binding.local_name) || binding.local_name == "std" ||
+          binding.local_name == module_root_name(module->module_name));
+}
+
 } // namespace
+
+auto import_target(const import_binding &binding) -> std::vector<std::string> {
+  auto target = binding.path;
+  if (!binding.leaf_name.empty()) {
+    target.push_back(binding.leaf_name);
+  }
+  return target;
+}
+
+auto module_members::declares(const std::string &name) const -> bool {
+  return types.contains(name) || traits.contains(name) ||
+         concepts.contains(name) || signatures.contains(name) ||
+         functors.contains(name) || functions.contains(name) ||
+         statics.contains(name);
+}
 
 /// Exact-match lookup in the `modules` map.
 auto program_index::find_module(std::string_view module_name) const
@@ -142,52 +250,131 @@ auto program_index::find_module(std::string_view module_name) const
   return it != modules.end() ? &it->second : nullptr;
 }
 
-auto program_index::settle_module_import(import_binding &binding) const
-    -> void {
-  if (binding.is_wildcard || binding.leaf_name.empty()) {
-    return;
-  }
-  auto module_path = binding.path;
-  module_path.push_back(binding.leaf_name);
-  if (find_module(join_strings(module_path, ".")) != nullptr) {
-    binding.path = std::move(module_path);
-    binding.leaf_name.clear();
-  }
+auto program_index::resolve_path(std::vector<std::string> path) const
+    -> std::vector<std::string> {
+  return reexport_search(*this).resolve(std::move(path));
 }
 
-auto bindings_of_use(const ast::use_decl &decl) -> std::vector<import_binding> {
+auto program_index::settle_import(import_binding binding,
+                                  file_id_type file) const
+    -> std::vector<import_binding> {
+  auto target = resolve_path(import_target(binding));
+  if (binding.is_wildcard || target.size() < 2 ||
+      find_module(join_strings(target, ".")) != nullptr) {
+    binding.path = std::move(target);
+    binding.leaf_name.clear();
+  } else {
+    binding.leaf_name = std::move(target.back());
+    target.pop_back();
+    binding.path = std::move(target);
+  }
+  auto settled = std::vector<import_binding>{std::move(binding)};
+  auto expanded = std::unordered_set<std::string>{};
+  // Grows while it is walked: a wildcard may re-export another one.
+  for (size_t i = 0; i < settled.size(); ++i) {
+    if (!settled[i].is_wildcard) {
+      continue;
+    }
+    const auto from = settled[i];
+    const auto *source = find_module(join_strings(from.path, "."));
+    if (source == nullptr || !expanded.insert(source->module_name).second) {
+      continue;
+    }
+    for (const auto &[name, submodule] : source->submodules) {
+      if (is_visible_from(submodule.visibility, source->module_name,
+                          submodule.file_id, from.scope, file)) {
+        auto named = from;
+        named.local_name = name;
+        named.path.push_back(name);
+        named.is_wildcard = false;
+        named.from_wildcard = true;
+        settled.push_back(std::move(named));
+      }
+    }
+    for (const auto &reexport : source->reexports) {
+      if (!reexport.is_wildcard &&
+          (source->declares(reexport.local_name) ||
+           source->submodules.contains(reexport.local_name))) {
+        continue;
+      }
+      auto named = reexport;
+      named.span = from.span;
+      named.scope = from.scope;
+      named.from_wildcard = !reexport.is_wildcard;
+      if (reexport.is_wildcard) {
+        named.path = resolve_path(named.path);
+        settled.push_back(std::move(named));
+      } else {
+        settled.append_range(settle_import(std::move(named), file));
+      }
+    }
+  }
+  std::erase_if(settled, [&](const import_binding &found) -> bool {
+    return hides_wildcard_name(find_module(found.scope), found);
+  });
+  return settled;
+}
+
+auto program_index::imports_seen_from(file_id_type file,
+                                      std::string_view module) const
+    -> std::vector<const import_binding *> {
+  auto seen = std::vector<const import_binding *>{};
+  const auto found = imports.find(file);
+  if (found == imports.end()) {
+    return seen;
+  }
+  seen.reserve(found->second.size());
+  const auto *members = find_module(module);
+  for (const auto &binding : found->second) {
+    if (!hides_wildcard_name(members, binding)) {
+      seen.push_back(&binding);
+    }
+  }
+  // The longer the path of a module around the code, the nearer it is.
+  const auto rank =
+      [&](const import_binding *binding) -> std::pair<bool, size_t> {
+    const auto around = is_same_or_descendant_module(module, binding->scope);
+    return {binding->is_wildcard || binding->from_wildcard,
+            around ? module.size() - binding->scope.size() : module.size() + 1};
+  };
+  std::ranges::stable_sort(seen, {}, rank);
+  return seen;
+}
+
+auto bindings_of_use(const ast::use_decl &decl, std::string_view scope)
+    -> std::vector<import_binding> {
   auto bindings = std::vector<import_binding>{};
   if (!decl.instantiation_args.empty() || decl.path.empty()) {
     return bindings;
   }
+  const auto bind = [&](const std::optional<std::string> &alias,
+                        const std::optional<std::string> &selected,
+                        bool is_wildcard, source_span span) -> void {
+    auto written = decl.path;
+    if (selected.has_value()) {
+      written.push_back(*selected);
+    }
+    auto path = absolute_module_path(written, scope);
+    if (!path.has_value()) {
+      return;
+    }
+    auto local_name =
+        is_wildcard ? std::string{} : alias.value_or(path->back());
+    bindings.push_back(import_binding{.local_name = std::move(local_name),
+                                      .path = std::move(*path),
+                                      .leaf_name = {},
+                                      .is_wildcard = is_wildcard,
+                                      .span = span,
+                                      .scope = std::string(scope)});
+  };
   if (!decl.selector.has_value()) {
-    bindings.push_back(import_binding{
-        .local_name = decl.alias.value_or(decl.path.back()),
-        .path = decl.path,
-        .leaf_name = {},
-        .is_wildcard = false,
-        .span = decl.span,
-    });
-    return bindings;
-  }
-  if (decl.selector->kind == ast::use_selector_kind::wildcard) {
-    bindings.push_back(import_binding{
-        .local_name = {},
-        .path = decl.path,
-        .leaf_name = {},
-        .is_wildcard = true,
-        .span = decl.selector->span,
-    });
-    return bindings;
-  }
-  for (const auto &item : decl.selector->items) {
-    bindings.push_back(import_binding{
-        .local_name = item.alias.value_or(item.name),
-        .path = decl.path,
-        .leaf_name = item.name,
-        .is_wildcard = false,
-        .span = item.span,
-    });
+    bind(decl.alias, std::nullopt, false, decl.span);
+  } else if (decl.selector->kind == ast::use_selector_kind::wildcard) {
+    bind(std::nullopt, std::nullopt, true, decl.selector->span);
+  } else {
+    for (const auto &item : decl.selector->items) {
+      bind(item.alias, item.name, false, item.span);
+    }
   }
   return bindings;
 }
@@ -209,12 +396,14 @@ auto build_program_index(const std::vector<parsed_module> &inputs)
     index_items(input.ast_file->items, module_name, input.file_id, index);
   }
 
-  // While one file is being indexed it is not yet known whether `a.b` in
-  // `use a.b as c` is a module. Now that every module is, it is settled.
+  // What a path names depends on every module, so the imports are settled
+  // once all of them are indexed.
   for (auto &[file_id, bindings] : index.imports) {
+    auto settled = std::vector<import_binding>{};
     for (auto &binding : bindings) {
-      index.settle_module_import(binding);
+      settled.append_range(index.settle_import(std::move(binding), file_id));
     }
+    bindings = std::move(settled);
   }
   return index;
 }

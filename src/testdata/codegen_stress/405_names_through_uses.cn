@@ -1,0 +1,85 @@
+# expect: 81302
+# What a name means when a `use` stands between it and its declaration: `super`
+# at any depth, `pub use` by name, renamed and by wildcard, also through another
+# one and around a cycle, a module that a submodule imports, imports in a
+# parameterized module, and two submodules that import different things under
+# one name. Each function gives a number of its own.
+module codegen_stress.names_through_uses
+
+pub module lib:
+    pub type bag = { pub n: int32 }
+    pub trait reads:
+        def read(self) -> int32
+    pub concept small[T]:
+        T: reads
+    pub def three() -> int32: 3
+    pub static let limit: int32 = 30
+    extend bag:
+        pub static def make() -> bag: bag { n: 2 }
+    pub module deep:
+        pub def f() -> int32: 400
+        pub module deeper:
+            use super.super.bag
+            use super.super.super.near as n
+            use super.f as g
+            pub def h(b: &bag) -> int32: b.n + n.k() + g()
+
+pub module near:
+    pub def k() -> int32: 5000
+
+module front:
+    pub use super.lib.*
+    pub use super.near.k as five
+
+module back:
+    pub use codegen_stress.names_through_uses.front.*
+
+module cyc_a:
+    pub use codegen_stress.names_through_uses.cyc_b.*
+    pub use codegen_stress.names_through_uses.cyc_b.x as y
+    pub def own() -> int32: 7
+module cyc_b:
+    pub use codegen_stress.names_through_uses.cyc_a.*
+    pub use codegen_stress.names_through_uses.cyc_a.own as x
+
+module one:
+    use codegen_stress.names_through_uses.lib.three as f
+    pub def run() -> int32: f()
+module two:
+    use codegen_stress.names_through_uses.near.k as f
+    pub def run() -> int32: f()
+
+signature backend:
+    type conn
+    def open() -> conn
+
+module pg:
+    pub type conn = { pub id: int32 }
+    pub def open() -> conn: conn { id: 60000 }
+
+module audited[DB: backend]:
+    use DB.{conn}
+    use super.lib.three
+    use super.near
+    pub use super.lib.limit
+    pub def go() -> int32:
+        let c: conn = DB.open()
+        use super.lib.deep
+        c.id + three() + near.k() + deep.f()
+
+use codegen_stress.names_through_uses.audited[codegen_stress.names_through_uses.pg] as db
+use codegen_stress.names_through_uses.back.{bag, five, reads, small, limit}
+use codegen_stress.names_through_uses.back
+
+type mine = { n: int32 }
+impl reads for mine:
+    def read(self) -> int32: self.n
+def via[T: back.reads](x: &T) -> int32: x.read()
+def via2[T](x: &T) -> int32 where T: front.small: x.read()
+
+def main() -> int32:
+    let b: bag = lib.bag.make()
+    var sum = lib.deep.deeper.h(&b) + five() + limit + back.deep.f()
+    sum += codegen_stress.names_through_uses.cyc_b.y() + cyc_a.x()
+    sum += one.run() + two.run() + back.three()
+    return sum + db.go() + db.limit + via(&mine { n: 8 }) + via2(&mine { n: 9 })

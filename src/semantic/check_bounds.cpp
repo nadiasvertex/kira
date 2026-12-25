@@ -36,53 +36,10 @@ auto checker::trait_home(const ast::trait_decl &trait)
   return {file_.module_, file_.file_id_};
 }
 
-/// The concept `name` names from the current module and file, if any —
-/// the same scope rules `find_trait_decl_by_name` applies to traits.
-auto checker::find_concept_decl_by_name(std::string_view name)
+auto checker::find_concept_decl(const std::vector<std::string> &path)
     -> std::optional<concept_decl_ref> {
-  const auto key = std::string(name);
-  if (file_.module_ != nullptr) {
-    if (const auto it = file_.module_->concepts.find(key);
-        it != file_.module_->concepts.end()) {
-      return it->second;
-    }
-  }
-  if (const auto *binding = find_import(name)) {
-    if (const auto *source = import_source_module(*binding)) {
-      if (const auto it = source->concepts.find(imported_member_name(*binding));
-          it != source->concepts.end()) {
-        return it->second;
-      }
-    }
-  }
-  for (const auto *source : wildcard_import_sources()) {
-    if (const auto it = source->concepts.find(key);
-        it != source->concepts.end()) {
-      return it->second;
-    }
-  }
-  return find_prelude_concept(name);
-}
-
-/// Runs `body` as if checking code in `module` and `file`, so name lookup
-/// sees that file's imports.
-template <typename Body>
-auto checker::in_scope_of(const module_members *module, file_id_type file,
-                          Body body) -> decltype(body()) {
-  const auto *saved_module = file_.module_;
-  const auto saved_file = file_.file_id_;
-  file_.module_ = module;
-  file_.file_id_ = file;
-  struct restore {
-    checker *self;
-    const module_members *module;
-    source_context file;
-    ~restore() {
-      self->file_.module_ = module;
-      self->file_.file_id_ = file;
-    }
-  } guard{this, saved_module, saved_file};
-  return body();
+  const auto found = find_declaration(&module_members::concepts, path);
+  return found.has_value() ? std::optional{found->ref} : std::nullopt;
 }
 
 /// Adds `trait[args]` to `out`, and everything it `requires`, once each. A
@@ -120,12 +77,10 @@ auto checker::add_fact_closure(const ast::trait_decl &trait,
       continue;
     }
     const auto required =
-        in_scope_of(home, file, [&] -> std::optional<const ast::trait_decl *> {
-          return find_trait_decl_by_name(named.path.back());
-        });
-    if (required.has_value() && *required != nullptr) {
-      add_fact_closure(**required, resolve_type_args(named.type_args, ctx),
-                       out);
+        in_scope_of(home, file, [&] { return find_trait_decl(named.path); });
+    if (required.has_value()) {
+      add_fact_closure(*required->ref.decl,
+                       resolve_type_args(named.type_args, ctx), out);
     }
   }
 }
@@ -251,13 +206,13 @@ auto checker::add_bound_facts(type_id subject, const ast::type_expr &bound,
       copy_type_params_.insert(subject);
       continue;
     }
-    if (const auto trait = find_trait_decl_by_name(named.path.back());
-        trait.has_value() && *trait != nullptr) {
-      add_fact_closure(**trait, resolve_type_args(named.type_args, ctx),
+    if (const auto trait = find_trait_decl(named.path)) {
+      add_fact_closure(*trait->ref.decl,
+                       resolve_type_args(named.type_args, ctx),
                        declared_facts_[subject]);
       continue;
     }
-    const auto concept_ref = find_concept_decl_by_name(named.path.back());
+    const auto concept_ref = find_concept_decl(named.path);
     if (!concept_ref.has_value() || concept_ref->decl == nullptr) {
       continue;
     }
@@ -350,8 +305,8 @@ auto checker::names_trait_or_concept(const ast::type_expr &bound) -> bool {
            const auto &named = ast::cast<const ast::named_type>(*term);
            return !named.path.empty() &&
                   (names_copy(named) ||
-                   find_trait_decl_by_name(named.path.back()).has_value() ||
-                   find_concept_decl_by_name(named.path.back()).has_value());
+                   find_trait_decl(named.path).has_value() ||
+                   find_concept_decl(named.path).has_value());
          });
 }
 
@@ -434,12 +389,11 @@ auto checker::core_bound_term(type_id subject, const ast::named_type &named,
                        .members = {},
                        .spelled = "copy"};
   }
-  if (const auto trait = find_trait_decl_by_name(named.path.back());
-      trait.has_value() && *trait != nullptr) {
-    return core_bound_of(subject, *trait, nullptr,
+  if (const auto trait = find_trait_decl(named.path)) {
+    return core_bound_of(subject, trait->ref.decl, nullptr,
                          resolve_type_args(named.type_args, ctx));
   }
-  const auto concept_ref = find_concept_decl_by_name(named.path.back());
+  const auto concept_ref = find_concept_decl(named.path);
   if (!concept_ref.has_value() || concept_ref->decl == nullptr) {
     return std::nullopt;
   }
@@ -648,9 +602,7 @@ auto checker::build_bound_table() -> core::bound_table {
           impl.decl->trait_type->kind != ast::node_kind::named_type) {
         continue;
       }
-      const auto trait_name = trait_name_of_impl(*impl.decl);
-      const auto *trait =
-          resolve_trait_decl_from(trait_name, &members, impl.file_id);
+      const auto *trait = trait_of_impl(impl);
       const auto target = strip_refs(resolve_impl_target(impl));
       if (trait == nullptr || session_.types_.is_unknown(target)) {
         continue;
@@ -720,7 +672,8 @@ auto checker::build_bound_table() -> core::bound_table {
         continue;
       }
       for (const auto &derived : type.decl->deriving) {
-        const auto *trait = resolve_trait_decl_from(derived, &members);
+        const auto *trait =
+            resolve_trait_decl_from({derived}, &members, type.file_id);
         if (trait == nullptr) {
           continue;
         }
@@ -846,16 +799,12 @@ auto checker::is_copy_concept(const ast::concept_decl &concept_decl) -> bool {
 /// one, or the bare name when no stdlib is loaded, unless a trait or
 /// another concept of that name is in scope.
 auto checker::names_copy(const ast::named_type &named) -> bool {
-  if (named.path.empty() || named.path.back() != "copy") {
+  if (named.path.empty() || find_trait_decl(named.path).has_value()) {
     return false;
   }
-  if (const auto trait = find_trait_decl_by_name("copy");
-      trait.has_value() && *trait != nullptr) {
-    return false;
-  }
-  const auto found = find_concept_decl_by_name("copy");
-  return !found.has_value() || found->decl == nullptr ||
-         is_copy_concept(*found->decl);
+  const auto found = find_concept_decl(named.path);
+  return found.has_value() ? is_copy_concept(*found->decl)
+                           : named.path.back() == "copy";
 }
 
 /// Whether `subject` satisfies `copy`. Not through `strip_refs`: `&T` is
@@ -1807,8 +1756,10 @@ auto checker::resolve_existential_type(const ast::existential_type &ety,
     if (named.path.empty()) {
       continue;
     }
-    const auto &trait_name = named.path.back();
-    if (!ctx.quiet && !find_trait_anywhere(trait_name).has_value()) {
+    const auto trait = find_trait_decl(named.path);
+    const auto &trait_name =
+        trait.has_value() ? trait->ref.decl->name : named.path.back();
+    if (!ctx.quiet && !trait.has_value()) {
       error_with_help(
           term.span, std::format("`{}` is not a known trait", trait_name),
           "unknown trait in existential bound",
@@ -1829,8 +1780,10 @@ auto checker::resolve_existential_type(const ast::existential_type &ety,
       }
       display_name += ']';
     }
-    bound.push_back(bound_trait_ref{.trait_name = trait_name,
-                                    .trait_args = std::move(args)});
+    bound.push_back(
+        bound_trait_ref{.trait_name = trait_name,
+                        .trait = trait.has_value() ? trait->ref.decl : nullptr,
+                        .trait_args = std::move(args)});
   }
   const auto id = session_.types_.fresh_existential(std::move(display_name),
                                                     std::move(bound));
@@ -2080,9 +2033,7 @@ auto checker::impl_assoc_types(type_id subject, const ast::trait_decl &trait,
     for (const auto &impl : members.impls) {
       if (impl.decl->has_error || impl.decl->trait_type == nullptr ||
           impl.decl->trait_type->kind != ast::node_kind::named_type ||
-          trait_name_of_impl(*impl.decl) != trait.name ||
-          resolve_trait_decl_from(trait.name, &members, impl.file_id) !=
-              &trait) {
+          trait_of_impl(impl) != &trait) {
         continue;
       }
       const auto target = strip_refs(resolve_impl_target(impl));
@@ -2371,13 +2322,12 @@ auto checker::resolve_satisfaction_term(const ast::named_type &named,
   if (names_copy(named)) {
     return satisfaction_term{.is_copy = true, .trait_args = {}};
   }
-  if (const auto trait = find_trait_decl_by_name(named.path.back());
-      trait.has_value() && *trait != nullptr) {
-    return satisfaction_term{.trait = *trait,
+  if (const auto trait = find_trait_decl(named.path)) {
+    return satisfaction_term{.trait = trait->ref.decl,
                              .trait_args =
                                  resolve_type_args(named.type_args, ctx)};
   }
-  if (const auto concept_ref = find_concept_decl_by_name(named.path.back());
+  if (const auto concept_ref = find_concept_decl(named.path);
       concept_ref.has_value() && concept_ref->decl != nullptr) {
     return satisfaction_term{.trait_args = {},
                              .concept_decl = concept_ref->decl};

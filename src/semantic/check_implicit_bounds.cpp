@@ -181,8 +181,8 @@ auto checker::traits_declaring_method(std::string_view name)
         continue;
       }
       // In scope: the name the trait is declared under finds it here.
-      const auto found = find_trait_decl_by_name(ref.decl->name);
-      if (found.has_value() && *found == ref.decl) {
+      const auto found = find_trait_decl({ref.decl->name});
+      if (found.has_value() && found->ref.decl == ref.decl) {
         out.push_back(ref.decl);
       }
     }

@@ -75,13 +75,6 @@ struct semantic_symbol_spec {
 /// diagnostics (e.g. "type", "trait", "binding").
 auto semantic_symbol_kind_name(semantic_symbol_kind kind) -> std::string_view;
 
-/// Whether a symbol of `kind` participates in the "duplicate name in this
-/// module scope" check (types, traits, concepts, and submodules only —
-/// functions and value bindings are excluded because Cinder allows a value and
-/// a type to share a spelling).
-auto participates_in_duplicate_module_scope_check(semantic_symbol_kind kind)
-    -> bool;
-
 /// Whether a symbol of `kind` can be the target of a named-type reference
 /// (used when validating qualified type paths like `pkg.mod.Thing`).
 auto can_resolve_named_type(semantic_symbol_kind kind) -> bool;

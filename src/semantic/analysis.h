@@ -26,7 +26,8 @@ struct parsed_module {
 
 /// Options controlling how much of the semantic pipeline runs.
 struct semantic_options {
-  /// Run name resolution and type checking after module-graph validation.
+  /// Resolve names, those of each `use` included, and check types after
+  /// module-graph validation.
   /// Parser-focused drivers (e.g. the parser stress corpus) disable this to
   /// exercise syntax without requiring semantically complete programs.
   bool check_names_and_types = true;

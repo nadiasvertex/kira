@@ -945,8 +945,7 @@ auto checker::copy_projection_sites(const ast::clone_map &pairs) -> void {
 /// `self`; a builtin scalar or prelude container; the current module's
 /// declarations; an imported name; a prelude trait used in bound position;
 /// or (failing all of that) reports an undefined-type error, unless
-/// suppressed by `ctx.quiet` or an external wildcard import that might
-/// plausibly supply the name.
+/// suppressed by `ctx.quiet`.
 auto checker::resolve_named_type(const ast::named_type &named,
                                  const resolve_ctx &ctx) -> type_id {
   if (named.path.empty()) {
@@ -1066,55 +1065,32 @@ auto checker::resolve_named_type(const ast::named_type &named,
     return k_unknown_type;
   }
 
-  // Current module declarations (across all of the module's files).
-  const auto *members = ctx.module != nullptr
-                            ? ctx.module
-                            : index_.find_module(file_.module_name_);
-  if (members != nullptr) {
-    if (const auto it = members->types.find(name); it != members->types.end()) {
-      return instantiate_user_type(*it->second.decl, members->module_name,
-                                   named, ctx);
-    }
-    if (members->traits.contains(name) || members->concepts.contains(name)) {
-      return unresolved_trait_name(named, ctx);
-    }
-  }
-
-  // Imported names.
-  if (const auto *binding = find_import(name)) {
-    if (const auto *source = import_source_module(*binding)) {
-      const auto member = imported_member_name(*binding);
-      if (const auto it = source->types.find(member);
-          it != source->types.end()) {
-        return instantiate_user_type(*it->second.decl, source->module_name,
-                                     named, ctx);
-      }
-      if (source->traits.contains(member) ||
-          source->concepts.contains(member)) {
-        return unresolved_trait_name(named, ctx);
-      }
-    }
-    return k_unknown_type; // external or non-type import; trust it
-  }
-
-  // Names re-exported by a session-owned wildcard import (`use a.b.*`).
-  for (const auto *source : wildcard_import_sources()) {
-    if (const auto it = source->types.find(std::string(name));
-        it != source->types.end()) {
-      return instantiate_user_type(*it->second.decl, source->module_name, named,
-                                   ctx);
-    }
-    if (source->traits.contains(std::string(name)) ||
-        source->concepts.contains(std::string(name))) {
-      return unresolved_trait_name(named, ctx);
-    }
+  const auto declared = look_up_name(
+      name,
+      ctx.module != nullptr ? ctx.module
+                            : index_.find_module(file_.module_name_),
+      [&](const module_members &module,
+          const std::string &member) -> std::optional<type_id> {
+        if (const auto it = module.types.find(member);
+            it != module.types.end()) {
+          return instantiate_user_type(*it->second.decl, module.module_name,
+                                       named, ctx);
+        }
+        if (module.traits.contains(member) ||
+            module.concepts.contains(member)) {
+          return unresolved_trait_name(named, ctx);
+        }
+        return std::nullopt;
+      });
+  if (declared.has_value()) {
+    return *declared;
   }
 
   // Prelude traits and concepts used in bound positions (`T: show`,
   // `T: numeric`).
   if (find_prelude_trait(name).has_value() ||
-      find_prelude_concept(name).has_value() || name == "send" ||
-      name == "share" || name == "pool" || name == "copy") {
+      find_in_prelude(&module_members::concepts, name).has_value() ||
+      name == "send" || name == "share" || name == "pool" || name == "copy") {
     return unresolved_trait_name(named, ctx);
   }
 
@@ -1125,7 +1101,7 @@ auto checker::resolve_named_type(const ast::named_type &named,
     return instantiate_user_type(*found->first, found->second, named, ctx);
   }
 
-  if (ctx.quiet || file_.file_has_external_wildcard_) {
+  if (ctx.quiet) {
     return k_unknown_type;
   }
   if (name == "unique") {
@@ -1149,7 +1125,10 @@ auto checker::user_type_shadows_builtin(std::string_view name,
   if (members != nullptr && members->types.contains(std::string(name))) {
     return true;
   }
-  return find_import(name) != nullptr;
+  const auto *binding = find_named_import(name);
+  const auto *source =
+      binding != nullptr ? import_source_module(*binding) : nullptr;
+  return source != nullptr && source->types.contains(binding->leaf_name);
 }
 
 /// Resolves a bare `mut` prefix in type position (`mut slice[T]`) to the

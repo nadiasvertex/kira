@@ -46,9 +46,6 @@ auto checker::struct_field_names(const type_entry &instance) -> std::string {
 //  Struct literals
 // ==========================================================================
 
-/// Finds a `type` declaration by name in the current module or
-/// reachable through a non-wildcard import; returns the declaration paired
-/// with its owning module's name.
 /// The type a multi-segment path names, with the module that owns it.
 /// Shared by qualified type annotations (`q.holder` in a signature) and
 /// qualified struct-literal heads (`q.holder { value: 7 }`) so the two
@@ -59,107 +56,25 @@ auto checker::struct_field_names(const type_entry &instance) -> std::string {
 /// only recovers the declaration when the path stays in this session.
 auto checker::find_type_decl_by_path(const std::vector<std::string> &path)
     -> std::optional<std::pair<const ast::type_decl *, std::string>> {
-  // A leading import alias (`use pkg.db as db` → `db.conn`): rewrite the
-  // alias to the aliased module's absolute path and resolve there. This is
-  // what makes a functor's `DB.conn` projection resolve, where `DB` is the
-  // module parameter bound to the argument module as an import alias.
-  if (const auto *binding = find_import(path.front());
-      binding != nullptr && binding->leaf_name.empty()) {
-    // The module the alias' head names. A whole-module import — a functor
-    // parameter `DB` bound to `postgres`, or a plain `use pkg.sub` — names
-    // a module directly (its `path`); a renamed member import falls back
-    // to the member's owning module. `import_source_module` deliberately
-    // returns null for a whole-module import (its members are reached by
-    // path), so it cannot be the only source consulted here.
-    const module_members *aliased =
-        index_.find_module(join_strings(binding->path, "."));
-    if (aliased == nullptr) {
-      aliased = import_source_module(*binding);
-    }
-    if (aliased != nullptr) {
-      auto absolute = split_module_name(aliased->module_name);
-      absolute.insert(absolute.end(), path.begin() + 1, path.end());
-      if (const auto *owner = find_session_module_of_path(absolute)) {
-        if (const auto it = owner->types.find(absolute.back());
-            it != owner->types.end()) {
-          return std::pair{it->second.decl, owner->module_name};
-        }
-      }
-    }
-  }
-  if (const auto *owner = find_visible_module_of_path(path)) {
-    if (const auto it = owner->types.find(path.back());
-        it != owner->types.end()) {
-      return std::pair{it->second.decl, owner->module_name};
-    }
-  }
-  // Last: relative to the module being checked, so a submodule declared in
-  // this same file is reachable as `inner.holder` and not only as the
-  // fully-qualified `main.inner.holder`.
-  if (const auto *owner = find_submodule_of_current_module(path)) {
-    if (const auto it = owner->types.find(path.back());
-        it != owner->types.end()) {
-      return std::pair{it->second.decl, owner->module_name};
-    }
-  }
-  return std::nullopt;
+  const auto found = find_by_path(&module_members::types, path);
+  return found.has_value() ? std::optional{std::pair{found->ref.decl,
+                                                     found->owner->module_name}}
+                           : std::nullopt;
 }
 
+/// The type a bare name means here, with the module that owns it. A type of
+/// the prelude is not found: `find_prelude_type` is asked where it counts.
 auto checker::find_type_decl_by_name(std::string_view name)
     -> std::optional<std::pair<const ast::type_decl *, std::string>> {
-  if (file_.module_ != nullptr) {
-    if (const auto it = file_.module_->types.find(std::string(name));
-        it != file_.module_->types.end()) {
-      return std::pair{it->second.decl, file_.module_->module_name};
-    }
-  }
-  if (const auto *binding = find_import(name)) {
-    if (const auto *source = import_source_module(*binding)) {
-      if (const auto it = source->types.find(imported_member_name(*binding));
-          it != source->types.end()) {
-        return std::pair{it->second.decl, source->module_name};
-      }
-    }
-  }
-  for (const auto *source : wildcard_import_sources()) {
-    if (const auto it = source->types.find(std::string(name));
-        it != source->types.end()) {
-      return std::pair{it->second.decl, source->module_name};
-    }
-  }
-  return std::nullopt;
+  const auto found = find_by_name(&module_members::types, name);
+  return found.has_value() ? std::optional{std::pair{found->ref.decl,
+                                                     found->owner->module_name}}
+                           : std::nullopt;
 }
 
-/// Mirrors `find_type_decl_by_name` exactly, one map over (`.traits`
-/// instead of `.types`) — used only by `infer_implements_call`'s `Trait`
-/// argument, which names a trait rather than a type and so cannot go
-/// through `explicit_type_argument`'s ordinary type resolution.
-auto checker::find_trait_decl_by_name(std::string_view name)
-    -> std::optional<const ast::trait_decl *> {
-  if (file_.module_ != nullptr) {
-    if (const auto it = file_.module_->traits.find(std::string(name));
-        it != file_.module_->traits.end()) {
-      return it->second.decl;
-    }
-  }
-  if (const auto *binding = find_import(name)) {
-    if (const auto *source = import_source_module(*binding)) {
-      if (const auto it = source->traits.find(imported_member_name(*binding));
-          it != source->traits.end()) {
-        return it->second.decl;
-      }
-    }
-  }
-  for (const auto *source : wildcard_import_sources()) {
-    if (const auto it = source->traits.find(std::string(name));
-        it != source->traits.end()) {
-      return it->second.decl;
-    }
-  }
-  if (const auto found = find_prelude_trait(name)) {
-    return found->decl;
-  }
-  return std::nullopt;
+auto checker::find_trait_decl(const std::vector<std::string> &path)
+    -> std::optional<scope_match<trait_decl_ref>> {
+  return find_declaration(&module_members::traits, path);
 }
 
 /// Resolves a struct-literal head's target type once the declaration is
@@ -211,10 +126,9 @@ auto checker::check_struct_literal(const ast::struct_expr &expr,
       if (const auto found = find_type_decl_by_name(ident.name)) {
         target = resolve_struct_literal_head(
             *found->first, found->second, expr.type_args, expr.type_name->span);
-      } else if (!file_.file_has_external_wildcard_ &&
-                 !is_builtin_scalar_name(ident.name) &&
+      } else if (!is_builtin_scalar_name(ident.name) &&
                  !builtin_generic_arity(ident.name).has_value() &&
-                 find_import(ident.name) == nullptr) {
+                 find_named_import(ident.name) == nullptr) {
         if (function_.reported_undefined_
                 .insert(std::format("type:{}", ident.name))
                 .second) {
@@ -509,20 +423,8 @@ auto checker::capture_allow_set(const ast::lambda_expr &lambda)
 /// Whether `name` names a function or `static` this file can already see
 /// without capturing it — a module member, an import, or a prelude name.
 auto checker::is_module_level_value(std::string_view name) -> bool {
-  const auto key = std::string(name);
-  if (file_.module_ != nullptr && (file_.module_->functions.contains(key) ||
-                                   file_.module_->statics.contains(key))) {
-    return true;
-  }
-  if (find_import(name) != nullptr) {
-    return true;
-  }
-  for (const auto *source : wildcard_import_sources()) {
-    if (source->functions.contains(key) || source->statics.contains(key)) {
-      return true;
-    }
-  }
-  return is_prelude_value_name(name);
+  return find_module_scope_value(name).has_value() ||
+         find_import(name) != nullptr || is_prelude_value_name(name);
 }
 
 /// Warns about a listed name the body never read. Runs after the body has

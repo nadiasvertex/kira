@@ -1069,7 +1069,6 @@ auto checker::check_out_of_turn(const item_home &home) -> void {
   const auto *item = home.item;
   const auto saved_item = std::exchange(checking_item_early_, item);
   const auto saved_no_prelude = file_.file_no_prelude_;
-  const auto saved_wildcard = file_.file_has_external_wildcard_;
   auto module_level = body_context{};
   swap_body_context(module_level);
   // A module-level item is never part of the template whose compile-time
@@ -1080,7 +1079,6 @@ auto checker::check_out_of_turn(const item_home &home) -> void {
   [[maybe_unused]] const auto done =
       in_module_context(*home.owner, home.file, [&] -> bool {
         file_.file_no_prelude_ = input_files_.at(home.file)->no_prelude;
-        compute_external_wildcard();
         push_scope();
         check_item(*item, /*at_module_scope=*/true);
         pop_scope();
@@ -1089,7 +1087,6 @@ auto checker::check_out_of_turn(const item_home &home) -> void {
   function_.current_template_ = saved_template;
   swap_body_context(module_level);
   file_.file_no_prelude_ = saved_no_prelude;
-  file_.file_has_external_wildcard_ = saved_wildcard;
   checking_item_early_ = saved_item;
 }
 

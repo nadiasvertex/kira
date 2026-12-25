@@ -81,55 +81,6 @@
 232 rejected impl/associated_type/two_second
 232 rejected impl/associated_type/two_reversed_first
 
-# Imports through `super`, and of modules that do not exist.
-234 rejected import/struct/super
-234 rejected import/generic_struct/super
-234 rejected import/sum/super
-234 rejected import/function/super
-234 rejected import/generic_function/super
-234 rejected import/trait_as_bound/super
-234 rejected import/static/super
-234 rejected import/module/super
-234 accepted import/undeclared/super
-234 rejected import/struct/super_module
-234 rejected import/generic_struct/super_module
-234 rejected import/sum/super_module
-234 rejected import/function/super_module
-234 rejected import/generic_function/super_module
-234 rejected import/trait_as_bound/super_module
-234 rejected import/trait_to_implement/super_module
-234 rejected import/static/super_module
-234 rejected import/module/super_module
-234 rejected import/struct/super_braces
-234 rejected import/generic_struct/super_braces
-234 rejected import/sum/super_braces
-234 rejected import/function/super_braces
-234 rejected import/generic_function/super_braces
-234 rejected import/trait_as_bound/super_braces
-234 rejected import/static/super_braces
-234 rejected import/module/super_braces
-234 accepted import/undeclared/super_braces
-234 rejected import/struct/super_renamed
-234 rejected import/generic_struct/super_renamed
-234 rejected import/sum/super_renamed
-234 rejected import/function/super_renamed
-234 rejected import/generic_function/super_renamed
-234 rejected import/trait_as_bound/super_renamed
-234 rejected import/static/super_renamed
-234 rejected import/module/super_renamed
-234 accepted import/undeclared/super_renamed
-234 rejected import/struct/super_wildcard
-234 rejected import/generic_struct/super_wildcard
-234 rejected import/sum/super_wildcard
-234 rejected import/function/super_wildcard
-234 rejected import/generic_function/super_wildcard
-234 rejected import/trait_as_bound/super_wildcard
-234 rejected import/static/super_wildcard
-234 rejected import/module/super_wildcard
-234 accepted import/unknown_module/root
-234 accepted import/unknown_module/wildcard
-234 accepted import/unknown_module/super
-
 # A float literal that a later use makes a `float32`.
 260 rejected state/float_argument/literal
 260 rejected state/float_argument/late_call
@@ -158,60 +109,10 @@
 261 rejected state/array_in_tuple/late_call
 261 rejected state/array_in_tuple/late_assign
 
-# Names reached through a module that a submodule imports.
-262 rejected import/struct/root_module
-262 rejected import/generic_struct/root_module
-262 rejected import/sum/root_module
-262 rejected import/trait_as_bound/root_module
-262 rejected import/trait_to_implement/root_module
-262 rejected import/module/root_module
-262 rejected import/struct/root_module_renamed
-262 rejected import/generic_struct/root_module_renamed
-262 rejected import/sum/root_module_renamed
-262 rejected import/trait_as_bound/root_module_renamed
-262 rejected import/trait_to_implement/root_module_renamed
-262 rejected import/module/root_module_renamed
-262 rejected import/module/root_wildcard
-
-# `pub use` in a submodule.
-263 rejected import/struct/reexported
-263 rejected import/generic_struct/reexported
-263 rejected import/sum/reexported
-263 rejected import/function/reexported
-263 rejected import/generic_function/reexported
-263 rejected import/trait_as_bound/reexported
-263 rejected import/trait_to_implement/reexported
-263 rejected import/static/reexported
-263 rejected import/module/reexported
-
-# A trait named by a path or by a new name.
-264 rejected import/trait_as_bound/super_path
-264 rejected impl/traits_of_two_modules/one_first
-264 rejected impl/standard_and_own/one_first
-264 rejected impl/standard_and_own/two_first
-264 rejected impl/standard_and_own/two_reversed_first
-264 misplaced impl_missing/own_for_standard
-
 # Traits that share a name.
 265 rejected own_trait/drop/same_method
 265 rejected own_trait/into_iterator/same_method
 265 rejected own_trait/deriving_hash/same_method
-265 rejected impl/traits_of_two_modules/two_first
-265 rejected impl/traits_of_two_modules/two_second
-265 rejected impl/traits_of_two_modules/two_reversed_first
-265 rejected impl/traits_of_two_modules/two_reversed_second
-265 rejected impl/methods_of_two_modules/two_first
-265 rejected impl/methods_of_two_modules/two_second
-265 rejected impl/methods_of_two_modules/two_reversed_first
-265 rejected impl/methods_of_two_modules/two_reversed_second
-
-# Other repeated names.
-255 accepted repeated/methods_of_two_extends
-255 accepted repeated/statics
-255 accepted repeated/function_and_static
-255 accepted repeated/type_parameters
-255 accepted repeated/type_parameters_of_type
-255 accepted repeated/associated_types
 
 # A loop over an owned part of a temporary.
 269 internal temporary/part_of_call/loop_alone
@@ -284,3 +185,6 @@
 271 internal temporary/awaited/tail_beside_owned
 271 internal temporary/part_of_awaited/tail_alone
 271 internal temporary/part_of_awaited/tail_beside_owned
+
+# A bound that an impl for another instance of the type seems to meet.
+272 internal impl_missing/other_instance

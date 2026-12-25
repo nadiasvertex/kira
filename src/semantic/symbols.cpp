@@ -84,31 +84,6 @@ auto semantic_symbol_kind_name(semantic_symbol_kind kind) -> std::string_view {
   return "symbol";
 }
 
-/// Only type/trait/concept/submodule symbols compete for a unique name
-/// within one module scope; values and bindings may shadow them freely.
-auto participates_in_duplicate_module_scope_check(semantic_symbol_kind kind)
-    -> bool {
-  switch (kind) {
-  case semantic_symbol_kind::type_symbol:
-  case semantic_symbol_kind::trait_symbol:
-  case semantic_symbol_kind::concept_symbol:
-  case semantic_symbol_kind::signature_symbol:
-  case semantic_symbol_kind::submodule_symbol:
-    return true;
-  case semantic_symbol_kind::function_symbol:
-  case semantic_symbol_kind::static_binding_symbol:
-  case semantic_symbol_kind::parameter_symbol:
-  case semantic_symbol_kind::local_binding_symbol:
-  case semantic_symbol_kind::mutable_local_symbol:
-  case semantic_symbol_kind::pattern_binding_symbol:
-  case semantic_symbol_kind::where_binding_symbol:
-  case semantic_symbol_kind::type_parameter_symbol:
-  case semantic_symbol_kind::associated_type_symbol:
-    return false;
-  }
-  return false;
-}
-
 /// A named-type reference may land on a type, trait, concept, or submodule;
 /// nothing else is a valid type-position target.
 auto can_resolve_named_type(semantic_symbol_kind kind) -> bool {

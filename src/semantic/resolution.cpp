@@ -1,7 +1,11 @@
 #include "resolution.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <format>
+#include <map>
+#include <ranges>
 #include <utility>
 
 #include "src/parser/ast_traversal.h"
@@ -30,39 +34,6 @@ auto mark_file_has_error(std::vector<bool> &file_has_errors,
   file_has_errors[file_id] = true;
 }
 
-/// Emits the "duplicate declaration name in this module" diagnostic, with a
-/// note pointing at the earlier declaration.
-auto emit_duplicate_module_scope_symbol(
-    std::string_view module_name, const module_scope_symbol_record &current,
-    const module_scope_symbol_record &previous, diagnostic_bag &diag,
-    std::vector<bool> &file_has_errors) -> void {
-  auto duplicate =
-      diagnostic(diagnostic_level::error,
-                 std::format("duplicate declaration name `{}` in module `{}`",
-                             current.name, module_name),
-                 current.location.file_id);
-  duplicate.with_label(
-      current.location.span,
-      std::format("duplicate {} declaration", current.kind_name));
-  duplicate.children.push_back(
-      diagnostic(diagnostic_level::note,
-                 std::format("`{}` was first declared here as a {}",
-                             current.name, previous.kind_name),
-                 previous.location.file_id)
-          .with_label(
-              previous.location.span,
-              std::format("previous {} declaration", previous.kind_name)));
-  duplicate.with_help(
-      current.kind_name == previous.kind_name && current.kind_name == "function"
-          ? "A module has one function of each name. Rename one of them. To "
-            "have one function take several types, give it a type parameter, "
-            "or declare a trait and an `impl` for each type."
-          : "Give each type, trait, concept, function and submodule of a "
-            "module a name of its own.");
-  diag.emit(duplicate);
-  mark_file_has_error(file_has_errors, current.location.file_id);
-}
-
 /// Emits the "import does not resolve in this session" diagnostic, noting
 /// the nearest declared module when one exists.
 auto emit_unresolved_import(const module_session_index &index,
@@ -88,8 +59,8 @@ auto emit_unresolved_import(const module_session_index &index,
   }
 
   unresolved.with_help(
-      std::format("Load module `{}` into this compilation session, or change "
-                  "the import to reference an external module namespace.",
+      std::format("Check the spelling of `{}`, or add the file that declares "
+                  "it to the program.",
                   imported_module_name));
   diag.emit(unresolved);
   mark_file_has_error(file_has_errors, import_record.file_id);
@@ -215,133 +186,226 @@ auto emit_missing_import_member(const module_session_index &index,
   mark_file_has_error(file_has_errors, import_record.file_id);
 }
 
-/// Validates the leaf of a member-selecting import (`use a.b.c`,
-/// `use a.b.{c}`): the leaf may name a submodule of the already-validated
-/// parent module (checked like any module import, including visibility) or
-/// any declaration in the parent's module scope. Returns whether the leaf
-/// resolved.
-auto validate_import_leaf(const module_session_index &index,
-                          const semantic_resolution_index &semantic_index,
-                          const use_decl_record &import_record,
-                          std::string_view parent_module_name,
-                          std::string_view leaf_name, source_span leaf_span,
-                          diagnostic_bag &diag,
-                          std::vector<bool> &file_has_errors) -> bool {
-  const auto leaf_module_name =
-      append_module_name(parent_module_name, leaf_name);
-  if (session_contains_module(index, leaf_module_name)) {
-    return validate_import_target(index, import_record, leaf_module_name,
-                                  leaf_span, diag, file_has_errors);
-  }
-  if (find_module_scope_symbol(semantic_index, parent_module_name, leaf_name) !=
-      nullptr) {
-    return true;
-  }
-  emit_missing_import_member(index, semantic_index, import_record,
-                             parent_module_name, leaf_name, leaf_span, diag,
-                             file_has_errors);
-  return false;
+/// One name a declaration list declares.
+struct declared_name {
+  std::string name;
+  std::string kind_name; ///< "function", "type parameter", ...
+  source_location location;
+  symbol_namespace name_space = symbol_namespace::module_type_namespace;
+};
+
+/// The one report of a repeated name: at `current`, with a note at the
+/// declaration that had the name first.
+auto emit_repeated_name(const declared_name &current,
+                        const declared_name &previous, std::string message,
+                        std::string help, diagnostic_bag &diag,
+                        std::vector<bool> &file_has_errors) -> void {
+  auto repeated = diagnostic(diagnostic_level::error, std::move(message),
+                             current.location.file_id);
+  repeated.with_label(
+      current.location.span,
+      std::format("duplicate {} declaration", current.kind_name));
+  repeated.children.push_back(
+      diagnostic(diagnostic_level::note,
+                 std::format("`{}` was first declared here as {} {}",
+                             previous.name,
+                             previous.kind_name.starts_with('a') ? "an" : "a",
+                             previous.kind_name),
+                 previous.location.file_id)
+          .with_label(
+              previous.location.span,
+              std::format("previous {} declaration", previous.kind_name)));
+  repeated.with_help(std::move(help));
+  diag.emit(repeated);
+  mark_file_has_error(file_has_errors, current.location.file_id);
 }
 
-/// The first function of each name in each module, over every file of the
-/// session: the files of one module share its functions.
-using module_functions = std::unordered_map<
-    std::string, std::unordered_map<std::string, module_scope_symbol_record>>;
-
-/// Reports each method of a block (`what`: "`impl` block") that has the name
-/// of an earlier one.
-auto validate_method_names(const std::vector<ast::ptr<ast::node>> &items,
-                           std::string_view what, file_id_type file_id,
+/// Reports each name of a list, all of one kind, that an earlier entry has.
+/// `where` is what holds the list: "this `impl` block".
+auto report_repeated_names(const std::vector<declared_name> &names,
+                           std::string_view where, std::string_view help,
                            diagnostic_bag &diag,
                            std::vector<bool> &file_has_errors) -> void {
-  auto seen = std::unordered_map<std::string, source_span>{};
-  for (const auto &item : items) {
-    const auto *method =
-        item != nullptr ? ast::as<const ast::func_decl>(item.get()) : nullptr;
-    if (method == nullptr || method->has_error) {
-      continue;
+  for (auto it = names.begin(); it != names.end(); ++it) {
+    const auto previous =
+        std::ranges::find_if(names.begin(), it, [&](const auto &seen) -> bool {
+          return seen.name == it->name && seen.kind_name == it->kind_name;
+        });
+    if (previous != it) {
+      emit_repeated_name(*it, *previous,
+                         std::format("{} has two {}s named `{}`", where,
+                                     it->kind_name, it->name),
+                         std::string(help), diag, file_has_errors);
     }
-    const auto [previous, first] = seen.emplace(method->name, method->span);
-    if (first) {
-      continue;
-    }
-    auto duplicate = diagnostic(
-        diagnostic_level::error,
-        std::format("this {} has two functions named `{}`", what, method->name),
-        file_id);
-    duplicate.with_label(method->span, "repeats the name");
-    duplicate.children.push_back(
-        diagnostic(diagnostic_level::note,
-                   std::format("`{}` is first declared here", method->name),
-                   file_id)
-            .with_label(previous->second, "the first one"));
-    duplicate.with_help("A call says only the name, so it could not tell the "
-                        "two apart. Rename or remove one of them.");
-    diag.emit(duplicate);
-    mark_file_has_error(file_has_errors, file_id);
   }
 }
 
-/// Recursively checks `items` for duplicate type/trait/concept/submodule
-/// names within the same module scope, and for a function whose name another
-/// function of the module has, in this file or another. Descends into inline
-/// submodules and parameterized modules under their own qualified name.
-auto validate_module_scope(const std::vector<ast::ptr<ast::node>> &items,
-                           const std::string &module_name, file_id_type file_id,
-                           module_functions &functions, diagnostic_bag &diag,
-                           std::vector<bool> &file_has_errors) -> void {
-  auto seen_symbols = std::vector<module_scope_symbol_record>{};
-  const auto methods_of = [&](const auto &block, std::string_view what) {
-    validate_method_names(block.items, what, file_id, diag, file_has_errors);
+/// The type parameters `node` declares.
+auto type_params_of(const ast::node &node, file_id_type file_id)
+    -> std::vector<declared_name> {
+  auto names = std::vector<declared_name>{};
+  const auto add = [&](const auto &params) -> void {
+    for (const auto &param : params) {
+      names.push_back({.name = param.name,
+                       .kind_name = "type parameter",
+                       .location = {.file_id = file_id, .span = param.span}});
+    }
   };
+  switch (node.kind) {
+  case ast::node_kind::func_decl:
+    add(ast::cast<const ast::func_decl>(node).type_params);
+    break;
+  case ast::node_kind::type_decl:
+    add(ast::cast<const ast::type_decl>(node).type_params);
+    break;
+  case ast::node_kind::trait_decl:
+    add(ast::cast<const ast::trait_decl>(node).type_params);
+    break;
+  case ast::node_kind::impl_decl:
+    add(ast::cast<const ast::impl_decl>(node).type_params);
+    break;
+  case ast::node_kind::extend_decl:
+    add(ast::cast<const ast::extend_decl>(node).type_params);
+    break;
+  case ast::node_kind::concept_decl:
+    add(ast::cast<const ast::concept_decl>(node).params);
+    break;
+  case ast::node_kind::sub_module_decl:
+    add(ast::cast<const ast::sub_module_decl>(node).type_params);
+    break;
+  default:
+    break;
+  }
+  return names;
+}
 
+/// The members of an `impl`, `extend`, `trait` or `signature` block and what
+/// to call the block, or null for any other item.
+auto members_of_block(const ast::node &item)
+    -> std::pair<const std::vector<ast::ptr<ast::node>> *, std::string_view> {
+  switch (item.kind) {
+  case ast::node_kind::impl_decl:
+    return {&ast::cast<const ast::impl_decl>(item).items, "this `impl` block"};
+  case ast::node_kind::extend_decl:
+    return {&ast::cast<const ast::extend_decl>(item).items,
+            "this `extend` block"};
+  case ast::node_kind::trait_decl:
+    return {&ast::cast<const ast::trait_decl>(item).items, "this trait"};
+  case ast::node_kind::signature_decl:
+    return {&ast::cast<const ast::signature_decl>(item).items,
+            "this signature"};
+  default:
+    return {nullptr, {}};
+  }
+}
+
+/// The name a member of a block or a module declares, if it declares one.
+auto declared_name_of(const ast::node &item, file_id_type file_id)
+    -> std::optional<declared_name> {
+  const auto associated = [&](const auto &type) -> declared_name {
+    return {.name = type.name,
+            .kind_name = "associated type",
+            .location = {.file_id = file_id, .span = item.span}};
+  };
+  if (const auto *decl = ast::as<ast::associated_type_decl_node>(&item)) {
+    return associated(decl->value);
+  }
+  if (const auto *def = ast::as<ast::associated_type_def_node>(&item)) {
+    return associated(def->value);
+  }
+  if (const auto symbol = module_scope_symbol(item, file_id)) {
+    return declared_name{.name = symbol->name,
+                         .kind_name = symbol->kind_name,
+                         .location = symbol->location,
+                         .name_space = symbol->name_space};
+  }
+  return std::nullopt;
+}
+
+/// The declarations of each module, over every file of the session: the files
+/// of one module share its names. Values and types are apart, since the place
+/// a name is written in tells a value from a type.
+using module_names = std::map<std::pair<std::string, symbol_namespace>,
+                              std::unordered_map<std::string, declared_name>>;
+
+/// Reports the names repeated in a module, in its blocks, and in the type
+/// parameter lists of its declarations. Descends into inline submodules and
+/// parameterized modules under their own qualified name.
+auto validate_repeated_names(const std::vector<ast::ptr<ast::node>> &items,
+                             const std::string &module_name,
+                             file_id_type file_id, module_names &names,
+                             diagnostic_bag &diag,
+                             std::vector<bool> &file_has_errors) -> void {
+  const auto check_type_params = [&](const ast::node &node) -> void {
+    auto listed = type_params_of(node, file_id);
+    std::erase_if(listed, [](const declared_name &param) -> bool {
+      return param.name.empty() || param.name == "_";
+    });
+    report_repeated_names(listed, "this list",
+                          "The name could mean either of them. Rename or "
+                          "remove one.",
+                          diag, file_has_errors);
+  };
+  const auto submodule =
+      semantic_symbol_kind_name(semantic_symbol_kind::submodule_symbol);
   for (const auto &item : items) {
     if (item == nullptr || item->has_error) {
       continue;
     }
+    check_type_params(*item);
 
-    const auto symbol = module_scope_symbol(*item, file_id);
-    if (symbol && item->kind == ast::node_kind::func_decl) {
-      const auto [previous, first] =
-          functions[module_name].emplace(symbol->name, *symbol);
-      if (!first) {
-        emit_duplicate_module_scope_symbol(
-            module_name, *symbol, previous->second, diag, file_has_errors);
+    if (const auto current = declared_name_of(*item, file_id);
+        current.has_value() && !current->name.empty()) {
+      const auto [entry, first] =
+          names[{module_name, current->name_space}].emplace(current->name,
+                                                            *current);
+      const auto &previous = entry->second;
+      // `module c` may stand in more than one file of its parent, and a value
+      // named like a submodule is reported with what makes the pair ambiguous
+      // (`validate_module_name_conflicts`).
+      const auto submodules =
+          std::ranges::count(std::array{current->kind_name, previous.kind_name},
+                             std::string(submodule));
+      const auto elsewhere =
+          submodules == 1 ||
+          (submodules == 2 && previous.location.file_id != file_id);
+      if (!first && !elsewhere) {
+        emit_repeated_name(
+            *current, previous,
+            std::format("duplicate declaration name `{}` in module `{}`",
+                        current->name, module_name),
+            current->kind_name == "function" && previous.kind_name == "function"
+                ? "A module has one function of each name. Rename one of "
+                  "them. To have one function take several types, give it a "
+                  "type parameter, or declare a trait and an `impl` for each "
+                  "type."
+                : "Give each declaration of a module a name of its own.",
+            diag, file_has_errors);
       }
     }
-    if (symbol && participates_in_duplicate_module_scope_check(symbol->kind)) {
-      const auto previous = std::ranges::find(
-          seen_symbols, symbol->name, &module_scope_symbol_record::name);
-      if (previous != seen_symbols.end()) {
-        emit_duplicate_module_scope_symbol(module_name, *symbol, *previous,
-                                           diag, file_has_errors);
-      } else {
-        seen_symbols.push_back(*symbol);
-      }
-    }
 
-    switch (item->kind) {
-    case ast::node_kind::impl_decl:
-      methods_of(ast::cast<const ast::impl_decl>(*item), "`impl` block");
-      break;
-    case ast::node_kind::extend_decl:
-      methods_of(ast::cast<const ast::extend_decl>(*item), "`extend` block");
-      break;
-    case ast::node_kind::trait_decl:
-      methods_of(ast::cast<const ast::trait_decl>(*item), "trait");
-      break;
-    case ast::node_kind::signature_decl:
-      methods_of(ast::cast<const ast::signature_decl>(*item), "signature");
-      break;
-    case ast::node_kind::sub_module_decl: {
+    if (const auto [members, where] = members_of_block(*item);
+        members != nullptr) {
+      auto listed = std::vector<declared_name>{};
+      for (const auto &member : *members) {
+        if (member == nullptr || member->has_error) {
+          continue;
+        }
+        check_type_params(*member);
+        if (auto name = declared_name_of(*member, file_id)) {
+          listed.push_back(std::move(*name));
+        }
+      }
+      report_repeated_names(listed, where,
+                            "A use says only the name, so it could not tell "
+                            "the two apart. Rename or remove one of them.",
+                            diag, file_has_errors);
+    }
+    if (item->kind == ast::node_kind::sub_module_decl) {
       const auto &decl = ast::cast<const ast::sub_module_decl>(*item);
-      validate_module_scope(decl.items,
-                            append_module_name(module_name, decl.name), file_id,
-                            functions, diag, file_has_errors);
-      break;
-    }
-    default:
-      break;
+      validate_repeated_names(decl.items,
+                              append_module_name(module_name, decl.name),
+                              file_id, names, diag, file_has_errors);
     }
   }
 }
@@ -387,25 +451,8 @@ struct semantic_walk_context {
 
 /// The names of the type parameters `node` declares.
 auto declared_type_params(const ast::node &node) -> std::vector<std::string> {
-  auto names = std::vector<std::string>{};
-  const auto add = [&](const auto *decl) -> void {
-    if (decl != nullptr) {
-      for (const auto &param : decl->type_params) {
-        names.push_back(param.name);
-      }
-    }
-  };
-  add(ast::as<ast::func_decl>(&node));
-  add(ast::as<ast::type_decl>(&node));
-  add(ast::as<ast::trait_decl>(&node));
-  add(ast::as<ast::impl_decl>(&node));
-  add(ast::as<ast::extend_decl>(&node));
-  if (const auto *decl = ast::as<ast::concept_decl>(&node)) {
-    for (const auto &param : decl->params) {
-      names.push_back(param.name);
-    }
-  }
-  return names;
+  return type_params_of(node, 0) | std::views::transform(&declared_name::name) |
+         std::ranges::to<std::vector>();
 }
 
 /// Only multi-segment or `super`-rooted named-type paths are qualified
@@ -463,22 +510,23 @@ auto is_better_resolution_candidate(const qualified_path_resolution &candidate,
   return candidate.symbol != nullptr && current.symbol == nullptr;
 }
 
-/// Resolves an already-absolute segment list against the session: finds the
-/// longest prefix that names a declared module, then (if segments remain)
+/// Resolves an already-absolute segment list against the session: follows any
+/// `pub use` on the way (`program_index::resolve_path`), finds the longest
+/// prefix that names a declared module, then (if segments remain)
 /// looks up the next segment as a module-scope symbol.
-auto resolve_absolute_qualified_path(
-    const semantic_resolution_index &semantic_index,
-    const module_session_index &session_index,
-    const std::vector<std::string> &absolute_segments,
-    const std::vector<bool> &file_has_errors) -> qualified_path_resolution {
+auto resolve_absolute_qualified_path(const module_graph &graph,
+                                     const std::vector<std::string> &path,
+                                     const std::vector<bool> &file_has_errors)
+    -> qualified_path_resolution {
   auto result = qualified_path_resolution{
       .status = qualified_path_status::unresolved,
-      .absolute_path = join_strings(absolute_segments, "."),
+      .absolute_path = join_strings(path, "."),
       .containing_module_name = {},
       .resolved_module_prefix = 0,
       .symbol = nullptr,
   };
 
+  const auto absolute_segments = graph.program.resolve_path(path);
   if (absolute_segments.empty()) {
     result.status = qualified_path_status::resolved;
     return result;
@@ -486,7 +534,7 @@ auto resolve_absolute_qualified_path(
 
   for (size_t i = 1; i <= absolute_segments.size(); ++i) {
     const auto prefix = join_module_path_prefix(absolute_segments, i);
-    if (!session_contains_module(session_index, prefix)) {
+    if (!session_contains_module(graph.session, prefix)) {
       continue;
     }
 
@@ -499,7 +547,7 @@ auto resolve_absolute_qualified_path(
   }
 
   if (module_resolution_blocked_by_errors(
-          session_index, result.containing_module_name, file_has_errors)) {
+          graph.session, result.containing_module_name, file_has_errors)) {
     result.status = qualified_path_status::blocked;
     return result;
   }
@@ -510,7 +558,7 @@ auto resolve_absolute_qualified_path(
   }
 
   result.symbol = find_module_scope_symbol(
-      semantic_index, result.containing_module_name,
+      graph.semantic, result.containing_module_name,
       absolute_segments[result.resolved_module_prefix]);
   if (result.symbol == nullptr) {
     return result;
@@ -528,8 +576,7 @@ auto resolve_absolute_qualified_path(
 /// module, be absolute if its root is a session-owned module, or lead with a
 /// name one of the file's imports bound — trying each interpretation and
 /// keeping the better one.
-auto resolve_named_type_path(const semantic_resolution_index &semantic_index,
-                             const module_session_index &session_index,
+auto resolve_named_type_path(const module_graph &graph,
                              std::string_view current_module_name,
                              const std::vector<std::string> &path,
                              const std::vector<bool> &file_has_errors,
@@ -540,42 +587,27 @@ auto resolve_named_type_path(const semantic_resolution_index &semantic_index,
   }
 
   if (path.front() == "super") {
-    const auto parent_name = parent_module_name(current_module_name);
-    if (parent_name.empty()) {
-      return qualified_path_resolution{};
-    }
-    if (path.size() == 1) {
-      return qualified_path_resolution{
-          .status = qualified_path_status::resolved,
-          .absolute_path = parent_name,
-          .containing_module_name = parent_name,
-          .resolved_module_prefix = split_module_name(parent_name).size(),
-          .symbol = nullptr,
-      };
-    }
-
-    auto absolute_segments = split_module_name(parent_name);
-    absolute_segments.insert(absolute_segments.end(), path.begin() + 1,
-                             path.end());
-    return resolve_absolute_qualified_path(semantic_index, session_index,
-                                           absolute_segments, file_has_errors);
+    const auto absolute = absolute_module_path(path, current_module_name);
+    return absolute.has_value() ? resolve_absolute_qualified_path(
+                                      graph, *absolute, file_has_errors)
+                                : qualified_path_resolution{};
   }
 
   auto best = qualified_path_resolution{};
 
   auto relative_segments = split_module_name(current_module_name);
   relative_segments.insert(relative_segments.end(), path.begin(), path.end());
-  auto relative = resolve_absolute_qualified_path(
-      semantic_index, session_index, relative_segments, file_has_errors);
+  auto relative = resolve_absolute_qualified_path(graph, relative_segments,
+                                                  file_has_errors);
   best = std::move(relative);
 
   const auto session_root =
-      session_owns_root_module(session_index, path.front());
+      session_owns_root_module(graph.session, path.front());
   const auto root_visible =
       root_visible_without_import(current_module_name, path.front());
   if (session_root && root_visible) {
-    auto absolute = resolve_absolute_qualified_path(
-        semantic_index, session_index, path, file_has_errors);
+    auto absolute =
+        resolve_absolute_qualified_path(graph, path, file_has_errors);
     if (is_better_resolution_candidate(absolute, best)) {
       best = std::move(absolute);
     }
@@ -592,8 +624,8 @@ auto resolve_named_type_path(const semantic_resolution_index &semantic_index,
         alias != aliases->end()) {
       auto aliased = alias->second;
       aliased.insert(aliased.end(), path.begin() + 1, path.end());
-      auto through_import = resolve_absolute_qualified_path(
-          semantic_index, session_index, aliased, file_has_errors);
+      auto through_import =
+          resolve_absolute_qualified_path(graph, aliased, file_has_errors);
       if (is_better_resolution_candidate(through_import, best)) {
         best = std::move(through_import);
       }
@@ -630,27 +662,21 @@ auto accept_static_field_projection(qualified_path_resolution result)
   return result;
 }
 
-auto resolve_module_reference_path(
-    const semantic_resolution_index &semantic_index,
-    const module_session_index &session_index,
-    std::string_view current_module_name, const std::vector<std::string> &path,
-    const std::vector<bool> &file_has_errors, const module_alias_map *aliases)
+auto resolve_module_reference_path(const module_graph &graph,
+                                   std::string_view current_module_name,
+                                   const std::vector<std::string> &path,
+                                   const std::vector<bool> &file_has_errors,
+                                   const module_alias_map *aliases)
     -> qualified_path_resolution {
   if (path.empty()) {
     return qualified_path_resolution{.status = qualified_path_status::resolved};
   }
 
   if (path.front() == "super") {
-    const auto parent_name = parent_module_name(current_module_name);
-    if (parent_name.empty()) {
-      return qualified_path_resolution{};
-    }
-
-    auto absolute_segments = split_module_name(parent_name);
-    absolute_segments.insert(absolute_segments.end(), path.begin() + 1,
-                             path.end());
-    return resolve_absolute_qualified_path(semantic_index, session_index,
-                                           absolute_segments, file_has_errors);
+    const auto absolute = absolute_module_path(path, current_module_name);
+    return absolute.has_value() ? resolve_absolute_qualified_path(
+                                      graph, *absolute, file_has_errors)
+                                : qualified_path_resolution{};
   }
 
   if (aliases != nullptr) {
@@ -658,16 +684,14 @@ auto resolve_module_reference_path(
         alias != aliases->end()) {
       auto aliased = alias->second;
       aliased.insert(aliased.end(), path.begin() + 1, path.end());
-      return resolve_absolute_qualified_path(semantic_index, session_index,
-                                             aliased, file_has_errors);
+      return resolve_absolute_qualified_path(graph, aliased, file_has_errors);
     }
   }
   if (!root_visible_without_import(current_module_name, path.front())) {
     return qualified_path_resolution{.absolute_path = join_strings(path, "."),
                                      .invisible_root = path.front()};
   }
-  return resolve_absolute_qualified_path(semantic_index, session_index, path,
-                                         file_has_errors);
+  return resolve_absolute_qualified_path(graph, path, file_has_errors);
 }
 
 /// Emits the "`super` has no parent module here" diagnostic for a `super`-
@@ -695,9 +719,8 @@ auto emit_invalid_super_path(std::string_view kind_name,
 auto emit_unresolved_qualified_path(
     std::string_view kind_name, std::string_view path_text,
     source_location location, std::string_view module_name,
-    const qualified_path_resolution &resolution,
-    const module_session_index &session_index, diagnostic_bag &diag,
-    std::vector<bool> &file_has_errors) -> void {
+    const qualified_path_resolution &resolution, const module_graph &graph,
+    diagnostic_bag &diag, std::vector<bool> &file_has_errors) -> void {
   auto unresolved =
       diagnostic(diagnostic_level::error,
                  std::format("{} `{}` does not resolve from module `{}`",
@@ -724,7 +747,7 @@ auto emit_unresolved_qualified_path(
                         "path stops at this declaration"));
   } else if (!resolution.containing_module_name.empty()) {
     if (const auto anchor = find_nearest_module_anchor(
-            session_index, resolution.containing_module_name)) {
+            graph.session, resolution.containing_module_name)) {
       unresolved.children.push_back(
           diagnostic(
               diagnostic_level::note,
@@ -788,9 +811,7 @@ auto emit_non_type_qualified_path(std::string_view path_text,
 /// unresolved path, or a target that is not a type.
 auto validate_named_type_path(const ast::named_type &named,
                               const semantic_walk_context &context,
-                              const semantic_resolution_index &semantic_index,
-                              const module_session_index &session_index,
-                              diagnostic_bag &diag,
+                              const module_graph &graph, diagnostic_bag &diag,
                               std::vector<bool> &file_has_errors) -> void {
   if (!should_validate_named_type_path(named) || named.path.empty()) {
     return;
@@ -807,23 +828,21 @@ auto validate_named_type_path(const ast::named_type &named,
       .span = named.span,
   };
 
-  if (named.path.front() == "super" &&
-      parent_module_name(context.module_name).empty()) {
+  if (!absolute_module_path(named.path, context.module_name).has_value()) {
     emit_invalid_super_path("qualified type path", path_text, location,
                             context.module_name, diag, file_has_errors);
     return;
   }
 
   const auto resolution = resolve_named_type_path(
-      semantic_index, session_index, context.module_name, named.path,
-      file_has_errors, context.aliases);
+      graph, context.module_name, named.path, file_has_errors, context.aliases);
   if (resolution.status == qualified_path_status::blocked) {
     return;
   }
   if (resolution.status != qualified_path_status::resolved) {
     emit_unresolved_qualified_path("qualified type path", path_text, location,
-                                   context.module_name, resolution,
-                                   session_index, diag, file_has_errors);
+                                   context.module_name, resolution, graph, diag,
+                                   file_has_errors);
     return;
   }
   if (resolution.symbol != nullptr &&
@@ -839,39 +858,46 @@ auto validate_named_type_path(const ast::named_type &named,
 /// other node's children come from `ast::for_each_child`.
 auto validate_ast_node(const ast::node &node,
                        const semantic_walk_context &context,
-                       const semantic_resolution_index &semantic_index,
-                       const module_session_index &session_index,
-                       diagnostic_bag &diag, std::vector<bool> &file_has_errors)
-    -> void;
+                       const module_graph &graph, diagnostic_bag &diag,
+                       std::vector<bool> &file_has_errors) -> void;
 
 /// Validates each item in `items` in order, skipping null entries.
 auto validate_node_list(const std::vector<ast::ptr<ast::node>> &items,
                         const semantic_walk_context &context,
-                        const semantic_resolution_index &semantic_index,
-                        const module_session_index &session_index,
-                        diagnostic_bag &diag,
+                        const module_graph &graph, diagnostic_bag &diag,
                         std::vector<bool> &file_has_errors) -> void {
   for (const auto &item : items) {
     if (item != nullptr) {
-      validate_ast_node(*item, context, semantic_index, session_index, diag,
-                        file_has_errors);
+      validate_ast_node(*item, context, graph, diag, file_has_errors);
     }
   }
 }
 
+/// Validates the paths in the items of `module_name`, in `file_id`, with the
+/// imports its code sees.
+auto validate_module_paths(const std::vector<ast::ptr<ast::node>> &items,
+                           const std::string &module_name, file_id_type file_id,
+                           const module_graph &graph, diagnostic_bag &diag,
+                           std::vector<bool> &file_has_errors) -> void {
+  const auto aliases =
+      module_aliases(graph.program.imports_seen_from(file_id, module_name));
+  validate_node_list(items,
+                     semantic_walk_context{.module_name = module_name,
+                                           .file_id = file_id,
+                                           .aliases = &aliases},
+                     graph, diag, file_has_errors);
+}
+
 auto validate_ast_node(const ast::node &node,
                        const semantic_walk_context &context,
-                       const semantic_resolution_index &semantic_index,
-                       const module_session_index &session_index,
-                       diagnostic_bag &diag, std::vector<bool> &file_has_errors)
-    -> void {
+                       const module_graph &graph, diagnostic_bag &diag,
+                       std::vector<bool> &file_has_errors) -> void {
   if (node.has_error) {
     return;
   }
 
   const auto recurse = [&](const ast::node &child) -> void {
-    validate_ast_node(child, context, semantic_index, session_index, diag,
-                      file_has_errors);
+    validate_ast_node(child, context, graph, diag, file_has_errors);
   };
 
   switch (node.kind) {
@@ -880,8 +906,7 @@ auto validate_ast_node(const ast::node &node,
     ast::for_each_child(node, recurse);
     const auto *named = ast::as<ast::named_type>(&node);
     if (named != nullptr) {
-      validate_named_type_path(*named, context, semantic_index, session_index,
-                               diag, file_has_errors);
+      validate_named_type_path(*named, context, graph, diag, file_has_errors);
     }
     return;
   }
@@ -911,16 +936,9 @@ auto validate_ast_node(const ast::node &node,
       // `spec/module-values-design.md` §4).
       return;
     }
-    auto child_context = semantic_walk_context{
-        .module_name = append_module_name(context.module_name, decl->name),
-        .file_id = context.file_id,
-        // An inline submodule sits in the same file, and sees the same `use`
-        // declarations its enclosing file wrote.
-        .aliases = context.aliases,
-        .type_params = context.type_params,
-    };
-    validate_node_list(decl->items, child_context, semantic_index,
-                       session_index, diag, file_has_errors);
+    validate_module_paths(decl->items,
+                          append_module_name(context.module_name, decl->name),
+                          context.file_id, graph, diag, file_has_errors);
     return;
   }
 
@@ -932,16 +950,20 @@ auto validate_ast_node(const ast::node &node,
     ast::for_each_child(node, [&](const ast::node &child) -> void {
       if (const auto *use = ast::as<const ast::use_decl>(&child);
           use != nullptr && !use->has_error) {
-        if (const auto import = absolute_use(*use, context.module_name)) {
-          add_module_aliases(*import, aliases);
-          if (inner.aliases != nullptr) {
-            aliases.insert(inner.aliases->begin(), inner.aliases->end());
+        auto bound = module_alias_map{};
+        for (const auto &binding : bindings_of_use(*use, context.module_name)) {
+          for (const auto &settled :
+               graph.program.settle_import(binding, context.file_id)) {
+            add_module_alias(settled, bound);
           }
-          inner.aliases = &aliases;
         }
+        if (inner.aliases != nullptr) {
+          bound.insert(inner.aliases->begin(), inner.aliases->end());
+        }
+        aliases = std::move(bound);
+        inner.aliases = &aliases;
       }
-      validate_ast_node(child, inner, semantic_index, session_index, diag,
-                        file_has_errors);
+      validate_ast_node(child, inner, graph, diag, file_has_errors);
     });
     return;
   }
@@ -950,61 +972,18 @@ auto validate_ast_node(const ast::node &node,
 
 } // namespace
 
-auto absolute_use(const ast::use_decl &use, std::string_view module_name)
-    -> ast::ptr<ast::use_decl> {
-  auto made = ast::make<ast::use_decl>();
-  made->span = use.span;
-  made->visibility = use.visibility;
-  made->selector = use.selector;
-  made->alias = use.alias;
-  auto base = std::string(module_name);
-  auto rest = use.path.begin();
-  while (rest != use.path.end() && *rest == "super") {
-    base = parent_module_name(base);
-    if (base.empty()) {
-      return nullptr;
-    }
-    ++rest;
-  }
-  if (rest != use.path.begin()) {
-    made->path = split_module_name(base);
-  }
-  made->path.append_range(std::ranges::subrange(rest, use.path.end()));
-  return made;
-}
-
-auto add_module_aliases(const ast::use_decl &use, module_alias_map &aliases)
+auto add_module_alias(const import_binding &binding, module_alias_map &aliases)
     -> void {
-  // A functor instantiation binds its alias to a module the checker
-  // materializes later, which is not something this pass can resolve a
-  // path through; `bindings_of_use` skips these for the same reason.
-  if (!use.instantiation_args.empty() || use.path.empty()) {
-    return;
-  }
-  if (!use.selector.has_value()) {
-    aliases.emplace(use.alias.value_or(use.path.back()), use.path);
-    return;
-  }
-  if (use.selector->kind == ast::use_selector_kind::wildcard) {
-    return;
-  }
-  for (const auto &selected : use.selector->items) {
-    auto full = use.path;
-    full.push_back(selected.name);
-    aliases.emplace(selected.alias.value_or(selected.name), std::move(full));
+  if (!binding.is_wildcard) {
+    aliases.emplace(binding.local_name, import_target(binding));
   }
 }
 
-/// Collects `file`'s module-import aliases, so a qualified path written
-/// through one (`q.holder` after `use p.q`) can be resolved the way the
-/// checker already resolves it (`check.cpp`'s `resolve_named_type`).
-auto collect_module_aliases(const ast::file &file) -> module_alias_map {
+auto module_aliases(const std::vector<const import_binding *> &imports)
+    -> module_alias_map {
   auto aliases = module_alias_map{};
-  for (const auto &item : file.items) {
-    if (item != nullptr && !item->has_error &&
-        item->kind == ast::node_kind::use_decl) {
-      add_module_aliases(ast::cast<const ast::use_decl>(*item), aliases);
-    }
+  for (const auto *binding : imports) {
+    add_module_alias(*binding, aliases);
   }
   return aliases;
 }
@@ -1086,104 +1065,110 @@ auto validate_module_boundaries(const module_session_index &index,
   }
 }
 
-auto validate_session_import(const use_decl_record &import_record,
-                             const module_session_index &index,
-                             const semantic_resolution_index &semantic_index,
-                             diagnostic_bag &diag,
-                             std::vector<bool> &file_has_errors) -> void {
+auto validate_import(const import_binding &binding,
+                     const use_decl_record &import_record,
+                     const module_graph &graph, diagnostic_bag &diag,
+                     std::vector<bool> &file_has_errors) -> bool {
+  const auto is_module = [&](const std::vector<std::string> &path) -> bool {
+    return session_contains_module(graph.session, join_strings(path, "."));
+  };
+  const auto validate_module = [&](const std::vector<std::string> &path) {
+    return validate_import_target(graph.session, import_record,
+                                  join_strings(path, "."), binding.span, diag,
+                                  file_has_errors);
+  };
+  const auto written = import_target(binding);
+  const auto target = graph.program.resolve_path(written);
+  if (binding.is_wildcard || is_module(target) || written.size() == 1) {
+    return validate_module(target);
+  }
+  auto parent = target;
+  const auto member = parent.back();
+  parent.pop_back();
+  if (!is_module(parent)) {
+    emit_unresolved_import(graph.session, import_record,
+                           join_strings(written, "."), binding.span, diag,
+                           file_has_errors);
+    return false;
+  }
+  // A re-exported name may come from a module that the importer cannot see.
+  if (target == written && !validate_module(parent)) {
+    return false;
+  }
+  const auto parent_name = join_strings(parent, ".");
+  if (find_module_scope_symbol(graph.semantic, parent_name, member) !=
+      nullptr) {
+    return true;
+  }
+  emit_missing_import_member(graph.session, graph.semantic, import_record,
+                             parent_name, member, binding.span, diag,
+                             file_has_errors);
+  return false;
+}
+
+auto validate_use(const use_decl_record &import_record,
+                  const module_graph &graph, diagnostic_bag &diag,
+                  std::vector<bool> &file_has_errors) -> void {
   const auto &decl = *import_record.decl;
-  if (!decl.selector.has_value()) {
-    // `use a.b.c` — the whole path may name a module, or the trailing
-    // segment may name a member of module `a.b`.
-    const auto imported_module_name = join_strings(decl.path, ".");
-    if (decl.path.size() == 1 ||
-        session_contains_module(index, imported_module_name)) {
-      validate_import_target(index, import_record, imported_module_name,
-                             decl.span, diag, file_has_errors);
+  const auto &importer = import_record.importer_module_name;
+  // `use audited[postgres] as db` names a parameterized module, which is not
+  // in the module graph: the checker looks it up and makes the instance
+  // (`check_functor_instantiation`).
+  if (!decl.instantiation_args.empty()) {
+    return;
+  }
+  const auto refuse = [&](std::string message, std::string label,
+                          std::string help) -> void {
+    auto refused = diagnostic(diagnostic_level::error, std::move(message),
+                              import_record.file_id);
+    refused.with_label(decl.span, std::move(label));
+    refused.with_help(std::move(help));
+    diag.emit(refused);
+    mark_file_has_error(file_has_errors, import_record.file_id);
+  };
+  const auto path = absolute_module_path(decl.path, importer);
+  if (!path.has_value()) {
+    refuse(std::format("`super` has no parent module in `{}`", importer),
+           "`super` names the module around this one",
+           "Write the path from its root module, like `use std.mem.size_of`.");
+    return;
+  }
+  if (const auto &root = path->front();
+      !session_owns_root_module(graph.session, root)) {
+    const auto child = append_module_name(importer, root);
+    refuse(std::format("there is no module named `{}`", root),
+           "the path starts here",
+           session_contains_module(graph.session, child)
+               ? std::format("The path of a `use` starts at a root module. To "
+                             "import from the submodule, write `use {}...`.",
+                             child)
+               : "The path of a `use` starts at a root module, like `std` or "
+                 "the first part of this file's own module name.");
+    return;
+  }
+  for (const auto &binding : bindings_of_use(decl, importer)) {
+    if (!validate_import(binding, import_record, graph, diag,
+                         file_has_errors)) {
       return;
-    }
-
-    auto parent_path = decl.path;
-    parent_path.pop_back();
-    const auto parent_module_name = join_strings(parent_path, ".");
-    if (!session_contains_module(index, parent_module_name)) {
-      // Neither the full path nor its parent names a module — report the
-      // full path so the diagnostic matches what the user wrote.
-      emit_unresolved_import(index, import_record, imported_module_name,
-                             decl.span, diag, file_has_errors);
-      return;
-    }
-    if (validate_import_target(index, import_record, parent_module_name,
-                               decl.span, diag, file_has_errors)) {
-      validate_import_leaf(index, semantic_index, import_record,
-                           parent_module_name, decl.path.back(), decl.span,
-                           diag, file_has_errors);
-    }
-    return;
-  }
-
-  const auto base_module_name = join_strings(decl.path, ".");
-  // `use a.b as c` arrives as base `a` with the selector `{b as c}`. When
-  // `a.b` is itself a module the import names *it*, whether or not `a`
-  // is a module too — `a` need not be (a file may declare `a.b` with no
-  // `a` anywhere), and requiring it would leave a module with no parent
-  // unimportable under any alias.
-  if (decl.selector->kind != ast::use_selector_kind::wildcard &&
-      !session_contains_module(index, base_module_name) &&
-      !decl.selector->items.empty() &&
-      std::ranges::all_of(decl.selector->items, [&](const auto &item) -> auto {
-        return session_contains_module(
-            index, append_module_name(base_module_name, item.name));
-      })) {
-    for (const auto &item : decl.selector->items) {
-      validate_import_target(index, import_record,
-                             append_module_name(base_module_name, item.name),
-                             item.span, diag, file_has_errors);
-    }
-    return;
-  }
-  if (!validate_import_target(index, import_record, base_module_name,
-                              decl.selector->span, diag, file_has_errors) ||
-      decl.selector->kind == ast::use_selector_kind::wildcard) {
-    return;
-  }
-  for (const auto &item : decl.selector->items) {
-    if (!validate_import_leaf(index, semantic_index, import_record,
-                              base_module_name, item.name, item.span, diag,
-                              file_has_errors)) {
-      break;
     }
   }
 }
 
-/// Collects every `use` declaration rooted in a session-owned module and
-/// validates each imported target: a whole module path via
-/// `validate_import_target`, or a selected/trailing member via
-/// `validate_import_leaf` (which also accepts declarations of the parent
-/// module, not just submodules).
 auto validate_session_imports(const std::vector<parsed_module> &inputs,
-                              const module_session_index &index,
-                              const semantic_resolution_index &semantic_index,
-                              diagnostic_bag &diag,
+                              const module_graph &graph, diagnostic_bag &diag,
                               std::vector<bool> &file_has_errors) -> void {
-  const auto imports = collect_use_decl_records(inputs, file_has_errors);
-
-  for (const auto &import_record : imports) {
-    if (import_record.decl == nullptr || import_record.decl->has_error ||
-        import_record.decl->path.empty() ||
-        has_file_error(file_has_errors, import_record.file_id)) {
-      continue;
-    }
-
-    const auto &decl = *import_record.decl;
-    // A functor instantiation (`use audited[postgres] as db`) targets a
-    // parameterized module, not a plain one — the checker resolves and
-    // materializes it (`check_functor_instantiation`). It is not a
-    // module-graph import, so the in-session import validation skips it.
-    if (decl.instantiation_args.empty() &&
-        session_owns_root_module(index, decl.path.front())) {
-      validate_session_import(import_record, index, semantic_index, diag,
-                              file_has_errors);
+  // A path into a file with errors is not checked. One bad `use` is no reason
+  // to leave out another, so each is checked as if it were the first.
+  const auto before = file_has_errors;
+  for (const auto &import_record :
+       collect_use_decl_records(inputs, file_has_errors)) {
+    if (import_record.decl != nullptr && !import_record.decl->has_error &&
+        !import_record.decl->path.empty()) {
+      auto marked = before;
+      validate_use(import_record, graph, diag, marked);
+      for (size_t file = 0; file < marked.size(); ++file) {
+        file_has_errors[file] = file_has_errors[file] || marked[file];
+      }
     }
   }
 }
@@ -1328,157 +1313,162 @@ auto emit_module_module_conflict(std::string_view local_name,
   mark_file_has_error(file_has_errors, imported.location.file_id);
 }
 
-/// The names a file's `use` declarations bind, split by what they bind:
+/// The names the imports that a module sees bind, split by what they bind:
 /// a module in this session, or anything else (a member of one).
-struct file_imports {
+struct seen_imports {
   std::vector<std::pair<std::string, introduced_module_name>> modules;
   std::vector<scope_name> members;
+  /// The submodules a wildcard brings in. They clash with other imports of the
+  /// same module only: a name declared there hides them.
+  std::vector<std::pair<std::string, introduced_module_name>> wildcard_modules;
 };
 
-/// Collects `items`' `use` bindings. Only imports rooted in this session can
-/// be classified; a member import from outside it is left alone, since
-/// nothing here can tell whether it names a module. A wildcard contributes
-/// every name it brings in — the checker reads a wildcard-imported `def` or
-/// `static` as a module-level value (`find_module_scope_value`), so it must
-/// meet the same rule as a named import.
-auto collect_file_imports(const std::vector<ast::ptr<ast::node>> &items,
-                          file_id_type file_id,
-                          const module_session_index &session_index,
-                          const semantic_resolution_index &semantic_index)
-    -> file_imports {
-  auto imports = file_imports{};
-  const auto add = [&](std::string local_name, std::string target,
-                       source_span span) -> void {
-    const auto location = source_location{.file_id = file_id, .span = span};
-    if (session_contains_module(session_index, target)) {
-      imports.modules.emplace_back(
-          std::move(local_name),
-          introduced_module_name{.module_name = std::move(target),
-                                 .location = location,
-                                 .imported = true});
-      return;
+/// Collects the imports written in `scope` of the file. Only imports rooted
+/// in this session can be classified; a member import from outside it is left
+/// alone, since nothing here can tell whether it names a module. A wildcard
+/// contributes every name it brings in — the checker reads a
+/// wildcard-imported `def` or `static` as a module-level value
+/// (`find_module_scope_value`), so it must meet the same rule as a named
+/// import.
+auto collect_imports_of(std::string_view scope, file_id_type file_id,
+                        const module_graph &graph) -> seen_imports {
+  auto imports = seen_imports{};
+  const auto written = graph.program.imports.find(file_id);
+  if (written == graph.program.imports.end()) {
+    return imports;
+  }
+  for (const auto &binding : written->second) {
+    if (binding.scope != scope) {
+      continue;
     }
-    const auto root = target.substr(0, target.find('.'));
-    if (session_owns_root_module(session_index, root)) {
+    const auto location =
+        source_location{.file_id = file_id, .span = binding.span};
+    const auto target = join_strings(import_target(binding), ".");
+    if (binding.is_wildcard) {
+      for (auto &name : module_scope_names(graph.semantic, target)) {
+        imports.members.push_back(scope_name{
+            .name = name.name,
+            .kind_name = std::format("import of `{}.{}` (through `{}.*`)",
+                                     target, name.name, target),
+            .location = location,
+            .imported = true,
+            .imported_path = append_module_name(target, name.name)});
+      }
+    } else if (session_contains_module(graph.session, target)) {
+      auto &modules =
+          binding.from_wildcard ? imports.wildcard_modules : imports.modules;
+      modules.emplace_back(binding.local_name,
+                           introduced_module_name{.module_name = target,
+                                                  .location = location,
+                                                  .imported = true});
+    } else if (session_owns_root_module(graph.session,
+                                        module_root_name(target))) {
       imports.members.push_back(
-          scope_name{.name = std::move(local_name),
+          scope_name{.name = binding.local_name,
                      .kind_name = std::format("import of `{}`", target),
                      .location = location,
                      .imported = true,
                      .imported_path = target});
     }
-  };
-  for (const auto &item : items) {
-    if (item == nullptr || item->has_error ||
-        item->kind != ast::node_kind::use_decl) {
-      continue;
-    }
-    const auto &use = ast::cast<const ast::use_decl>(*item);
-    if (!use.instantiation_args.empty() || use.path.empty()) {
-      continue;
-    }
-    if (!use.selector.has_value()) {
-      add(use.alias.value_or(use.path.back()), join_strings(use.path, "."),
-          use.span);
-      continue;
-    }
-    if (use.selector->kind == ast::use_selector_kind::wildcard) {
-      const auto base = join_strings(use.path, ".");
-      for (auto &name : module_scope_names(semantic_index, base)) {
-        imports.members.push_back(scope_name{
-            .name = name.name,
-            .kind_name = std::format("import of `{}.{}` (through `{}.*`)", base,
-                                     name.name, base),
-            .location =
-                source_location{.file_id = file_id, .span = use.selector->span},
-            .imported = true,
-            .imported_path = append_module_name(base, name.name)});
-      }
-      continue;
-    }
-    for (const auto &selected : use.selector->items) {
-      add(selected.alias.value_or(selected.name),
-          append_module_name(join_strings(use.path, "."), selected.name),
-          selected.span);
-    }
   }
   return imports;
 }
 
-/// Reports a module import and another import (of a module or a member)
-/// that bind the same local name in one file, at the later of the two.
-auto check_import_import_conflicts(const file_imports &imports,
+/// Reports a module import and another import (of a module or a member) that
+/// bind the same local name, at the later of the two. At least one of them is
+/// in `own`, the imports of the module itself; the other may be in `around`,
+/// those of the modules around it.
+auto check_import_import_conflicts(const seen_imports &own,
+                                   const seen_imports &around,
                                    std::string_view module_name,
                                    diagnostic_bag &diag,
                                    std::vector<bool> &file_has_errors) -> void {
-  const auto &modules = imports.modules;
-  for (size_t i = 0; i < modules.size(); ++i) {
-    for (size_t j = i + 1; j < modules.size(); ++j) {
-      if (modules[i].first == modules[j].first &&
-          modules[i].second.module_name != modules[j].second.module_name) {
-        const auto later_is_j = modules[i].second.location.span.start <
-                                modules[j].second.location.span.start;
-        emit_module_module_conflict(
-            modules[i].first, module_name,
-            later_is_j ? modules[j].second : modules[i].second,
-            later_is_j ? modules[i].second : modules[j].second, diag,
-            file_has_errors);
+  const auto check_modules = [&](const auto &one, const auto &other) -> void {
+    if (one.first != other.first ||
+        one.second.module_name == other.second.module_name) {
+      return;
+    }
+    const auto other_is_later =
+        one.second.location.span.start < other.second.location.span.start;
+    emit_module_module_conflict(
+        one.first, module_name, other_is_later ? other.second : one.second,
+        other_is_later ? one.second : other.second, diag, file_has_errors);
+  };
+  const auto check_members = [&](const seen_imports &modules,
+                                 const seen_imports &members) -> void {
+    for (const auto &[name, visible] : modules.modules) {
+      for (const auto &member : members.members) {
+        if (member.name == name) {
+          emit_module_name_conflict(member, module_name, visible,
+                                    member.location.span.start <
+                                        visible.location.span.start,
+                                    diag, file_has_errors);
+        }
       }
     }
-    for (const auto &member : imports.members) {
-      if (member.name == modules[i].first) {
-        const auto at_module =
-            member.location.span.start < modules[i].second.location.span.start;
-        emit_module_name_conflict(member, module_name, modules[i].second,
-                                  at_module, diag, file_has_errors);
-      }
+  };
+  for (size_t i = 0; i < own.modules.size(); ++i) {
+    for (size_t j = i + 1; j < own.modules.size(); ++j) {
+      check_modules(own.modules[i], own.modules[j]);
+    }
+    for (const auto &outer : around.modules) {
+      check_modules(own.modules[i], outer);
     }
   }
+  check_members(own, own);
+  check_members(own, around);
+  check_members(around, own);
 }
 
 /// Checks `module_name` (a file's module, or an inline submodule inside it)
-/// against the file's imports, recursing into inline submodules, which
-/// share their file's imports: an imported module may not share its local
-/// name with a declaration of the module, and an imported member may not
-/// share its local name with a declared child module.
+/// against the imports it sees, its own and those of the modules `around` it
+/// in the file, recursing into inline submodules: an imported module may not
+/// share its local name with a declaration of the module, and an imported
+/// member may not share its local name with a declared child module.
 auto check_import_conflicts(const std::vector<ast::ptr<ast::node>> &items,
-                            std::string_view module_name,
-                            const file_imports &imports,
-                            const module_session_index &session_index,
-                            const semantic_resolution_index &semantic_index,
-                            diagnostic_bag &diag,
+                            std::string_view module_name, file_id_type file_id,
+                            const seen_imports &around,
+                            const module_graph &graph, diagnostic_bag &diag,
                             std::vector<bool> &file_has_errors) -> void {
-  for (const auto &name : module_scope_names(semantic_index, module_name)) {
-    for (const auto &[local_name, visible] : imports.modules) {
-      if (local_name == name.name) {
-        emit_module_name_conflict(name, module_name, visible,
-                                  /*report_at_module=*/true, diag,
-                                  file_has_errors);
+  auto imports = collect_imports_of(module_name, file_id, graph);
+  auto own = imports;
+  own.modules.append_range(own.wildcard_modules);
+  check_import_import_conflicts(own, around, module_name, diag,
+                                file_has_errors);
+  imports.modules.append_range(around.modules);
+  imports.members.append_range(around.members);
+  if (!imports.modules.empty() || !imports.members.empty()) {
+    for (const auto &name : module_scope_names(graph.semantic, module_name)) {
+      for (const auto &[local_name, visible] : imports.modules) {
+        if (local_name == name.name) {
+          emit_module_name_conflict(name, module_name, visible,
+                                    /*report_at_module=*/true, diag,
+                                    file_has_errors);
+        }
       }
     }
-  }
-  for (const auto &child : session_index.submodule_declarations) {
-    if (child.parent_module_name != module_name) {
-      continue;
-    }
-    for (const auto &[local_name, visible] : imports.modules) {
-      if (local_name == child.child_name) {
-        emit_module_module_conflict(
-            local_name, module_name, visible,
-            introduced_module_name{.module_name = child.module_name,
-                                   .location = child.location,
-                                   .imported = false},
-            diag, file_has_errors);
+    for (const auto &child : graph.session.submodule_declarations) {
+      if (child.parent_module_name != module_name) {
+        continue;
       }
-    }
-    for (const auto &member : imports.members) {
-      if (member.name == child.child_name) {
-        emit_module_name_conflict(
-            member, module_name,
-            introduced_module_name{.module_name = child.module_name,
-                                   .location = child.location,
-                                   .imported = false},
-            /*report_at_module=*/false, diag, file_has_errors);
+      const auto declared =
+          introduced_module_name{.module_name = child.module_name,
+                                 .location = child.location,
+                                 .imported = false};
+      for (const auto &[local_name, visible] : imports.modules) {
+        // Importing the child itself gives its name no second meaning.
+        if (local_name == child.child_name &&
+            visible.module_name != child.module_name) {
+          emit_module_module_conflict(local_name, module_name, visible,
+                                      declared, diag, file_has_errors);
+        }
+      }
+      for (const auto &member : imports.members) {
+        if (member.name == child.child_name) {
+          emit_module_name_conflict(member, module_name, declared,
+                                    /*report_at_module=*/false, diag,
+                                    file_has_errors);
+        }
       }
     }
   }
@@ -1488,9 +1478,9 @@ auto check_import_conflicts(const std::vector<ast::ptr<ast::node>> &items,
     }
     const auto &sub = ast::cast<const ast::sub_module_decl>(*item);
     if (!sub.is_functor() && !sub.items.empty()) {
-      check_import_conflicts(
-          sub.items, append_module_name(module_name, sub.name), imports,
-          session_index, semantic_index, diag, file_has_errors);
+      check_import_conflicts(sub.items,
+                             append_module_name(module_name, sub.name), file_id,
+                             imports, graph, diag, file_has_errors);
     }
   }
 }
@@ -1504,14 +1494,14 @@ auto check_import_conflicts(const std::vector<ast::ptr<ast::node>> &items,
 /// marked failing is skipped, which is also what keeps a same-file
 /// `type c` + `module c` pair — already a duplicate declaration — from being
 /// reported twice.
-auto validate_module_name_conflicts(
-    const std::vector<parsed_module> &inputs,
-    const module_session_index &session_index,
-    const semantic_resolution_index &semantic_index, diagnostic_bag &diag,
-    std::vector<bool> &file_has_errors) -> void {
-  for (const auto &child : session_index.submodule_declarations) {
+auto validate_module_name_conflicts(const std::vector<parsed_module> &inputs,
+                                    const module_graph &graph,
+                                    diagnostic_bag &diag,
+                                    std::vector<bool> &file_has_errors)
+    -> void {
+  for (const auto &child : graph.session.submodule_declarations) {
     for (const auto &name :
-         module_scope_names(semantic_index, child.parent_module_name)) {
+         module_scope_names(graph.semantic, child.parent_module_name)) {
       if (name.name == child.child_name &&
           !has_file_error(file_has_errors, name.location.file_id) &&
           !has_file_error(file_has_errors, child.location.file_id)) {
@@ -1532,25 +1522,18 @@ auto validate_module_name_conflicts(
         has_file_error(file_has_errors, input.file_id)) {
       continue;
     }
-    const auto imports = collect_file_imports(
-        input.ast_file->items, input.file_id, session_index, semantic_index);
-    if (imports.modules.empty() && imports.members.empty()) {
-      continue;
-    }
-    const auto module_name =
-        join_strings(input.ast_file->module_decl->path, ".");
-    check_import_import_conflicts(imports, module_name, diag, file_has_errors);
-    check_import_conflicts(input.ast_file->items, module_name, imports,
-                           session_index, semantic_index, diag,
+    check_import_conflicts(input.ast_file->items,
+                           join_strings(input.ast_file->module_decl->path, "."),
+                           input.file_id, seen_imports{}, graph, diag,
                            file_has_errors);
   }
 }
 
-/// Runs `validate_module_scope` over each input file's top-level items.
+/// Runs `validate_repeated_names` over each input file's top-level items.
 auto validate_declaration_scopes(const std::vector<parsed_module> &inputs,
                                  diagnostic_bag &diag,
                                  std::vector<bool> &file_has_errors) -> void {
-  auto functions = module_functions{};
+  auto names = module_names{};
   for (const auto &input : inputs) {
     if (input.ast_file == nullptr || input.ast_file->module_decl == nullptr ||
         input.ast_file->module_decl->has_error ||
@@ -1559,9 +1542,10 @@ auto validate_declaration_scopes(const std::vector<parsed_module> &inputs,
       continue;
     }
 
-    validate_module_scope(input.ast_file->items,
-                          join_strings(input.ast_file->module_decl->path, "."),
-                          input.file_id, functions, diag, file_has_errors);
+    validate_repeated_names(
+        input.ast_file->items,
+        join_strings(input.ast_file->module_decl->path, "."), input.file_id,
+        names, diag, file_has_errors);
   }
 }
 
@@ -1571,13 +1555,11 @@ auto validate_declaration_scopes(const std::vector<parsed_module> &inputs,
 /// the caller.
 auto validate_module_reference(const ast::module_path_expr &path,
                                std::string_view module_name,
-                               file_id_type file_id,
-                               const module_session_index &session_index,
-                               const semantic_resolution_index &semantic_index,
+                               file_id_type file_id, const module_graph &graph,
                                const module_alias_map *aliases,
                                diagnostic_bag &diag,
                                std::vector<bool> &file_has_errors) -> bool {
-  if (!should_validate_module_reference(path, session_index) ||
+  if (!should_validate_module_reference(path, graph.session) ||
       path.segments.empty()) {
     return true;
   }
@@ -1588,16 +1570,15 @@ auto validate_module_reference(const ast::module_path_expr &path,
       .span = path.span,
   };
 
-  if (path.segments.front() == "super" &&
-      parent_module_name(module_name).empty()) {
+  if (!absolute_module_path(path.segments, module_name).has_value()) {
     emit_invalid_super_path("module-qualified reference", path_text, location,
                             module_name, diag, file_has_errors);
     return false;
   }
 
-  const auto resolution = accept_static_field_projection(
-      resolve_module_reference_path(semantic_index, session_index, module_name,
-                                    path.segments, file_has_errors, aliases));
+  const auto resolution =
+      accept_static_field_projection(resolve_module_reference_path(
+          graph, module_name, path.segments, file_has_errors, aliases));
   if (resolution.status == qualified_path_status::blocked) {
     return true;
   }
@@ -1605,8 +1586,8 @@ auto validate_module_reference(const ast::module_path_expr &path,
       (resolution.symbol != nullptr &&
        !can_resolve_module_reference(resolution.symbol->kind))) {
     emit_unresolved_qualified_path("module-qualified reference", path_text,
-                                   location, module_name, resolution,
-                                   session_index, diag, file_has_errors);
+                                   location, module_name, resolution, graph,
+                                   diag, file_has_errors);
     return false;
   }
   return true;
@@ -1615,9 +1596,7 @@ auto validate_module_reference(const ast::module_path_expr &path,
 /// Runs `validate_node_list` over each input file's top-level items,
 /// walking the whole AST to find and resolve qualified type/module paths.
 auto validate_qualified_paths(const std::vector<parsed_module> &inputs,
-                              const module_session_index &session_index,
-                              const semantic_resolution_index &semantic_index,
-                              diagnostic_bag &diag,
+                              const module_graph &graph, diagnostic_bag &diag,
                               std::vector<bool> &file_has_errors) -> void {
   for (const auto &input : inputs) {
     if (input.ast_file == nullptr || input.ast_file->module_decl == nullptr ||
@@ -1627,14 +1606,9 @@ auto validate_qualified_paths(const std::vector<parsed_module> &inputs,
       continue;
     }
 
-    const auto aliases = collect_module_aliases(*input.ast_file);
-    auto context = semantic_walk_context{
-        .module_name = join_strings(input.ast_file->module_decl->path, "."),
-        .file_id = input.file_id,
-        .aliases = &aliases,
-    };
-    validate_node_list(input.ast_file->items, context, semantic_index,
-                       session_index, diag, file_has_errors);
+    validate_module_paths(input.ast_file->items,
+                          join_strings(input.ast_file->module_decl->path, "."),
+                          input.file_id, graph, diag, file_has_errors);
   }
 }
 

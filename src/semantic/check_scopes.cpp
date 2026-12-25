@@ -309,143 +309,46 @@ auto checker::lookup_type_param(std::string_view name)
 //  imports and the prelude).
 // ==========================================================================
 
-/// Finds the session module that owns the longest matching prefix of
-/// `path`, used to resolve a multi-segment named-type path like
-/// `pkg.mod.Thing` to the module `pkg.mod` and member `Thing`.
-auto checker::find_session_module_of_path(
-    const std::vector<std::string> &path) const -> const module_members * {
-  // Longest module prefix registered in the session wins.
-  const module_members *found = nullptr;
-  for (size_t i = path.size(); i >= 1; --i) {
-    const auto prefix = join_module_path_prefix(path, i);
-    if (const auto *members = index_.find_module(prefix)) {
-      found = members;
-      break;
+auto checker::readings_of_path(const std::vector<std::string> &path) const
+    -> std::vector<path_reading> {
+  auto readings = std::vector<path_reading>{};
+  if (path.empty()) {
+    return readings;
+  }
+  const auto read_as = [&](std::vector<std::string> absolute) -> void {
+    absolute = index_.resolve_path(std::move(absolute));
+    if (absolute.size() < 2) {
+      return;
     }
-    if (i == 1) {
-      break;
+    auto member = std::move(absolute.back());
+    absolute.pop_back();
+    if (const auto *owner = index_.find_module(join_strings(absolute, "."))) {
+      readings.push_back({.owner = owner, .member = std::move(member)});
     }
-  }
-  return found;
-}
-
-/// `find_session_module_of_path` for a path read as *absolute*, which is
-/// only a reading at all when the path's root is visible here without an
-/// import (`root_visible_without_import` — the same rule `resolution.cpp`
-/// validates paths with, so the checker never resolves a path the
-/// validator would reject). A path read through an import alias is
-/// rewritten to its absolute form first and does not come through here.
-auto checker::find_visible_module_of_path(
-    const std::vector<std::string> &path) const -> const module_members * {
-  if (path.empty() ||
-      !root_visible_without_import(visibility_module(), path.front())) {
-    return nullptr;
-  }
-  return find_session_module_of_path(path);
-}
-
-/// The module a *relative* qualified path names: `inner.holder` written
-/// inside `module main` means `main.inner`'s `holder`, which is how a
-/// submodule declared in the same file is meant to be reachable from its
-/// parent (`resolution.cpp`'s `resolve_named_type_path` has always
-/// accepted this spelling; only the checker did not, so the reference
-/// typed as unknown and the failure surfaced from lowering).
-///
-/// Unlike `find_session_module_of_path` this requires the *whole* prefix
-/// to name a module, rather than taking the longest one that matches:
-/// falling back to a shorter prefix here would make `bogus.holder`
-/// silently resolve to the current module's own `holder`.
-///
-/// Always tried *after* imports and the absolute reading — after
-/// `use pkg.inner`, `inner.holder` is the imported module's, not a
-/// submodule of this one (see `test_qualified_type_path_through_import`).
-/// A leading `super` chain steps up to the parent module first, so a
-/// submodule can name a sibling (`super.a.holder` from inside `main.b`) —
-/// the same reading `resolution.cpp`'s `resolve_named_type_path` gives it.
-auto checker::find_submodule_of_current_module(
-    const std::vector<std::string> &path) const -> const module_members * {
-  if (file_.module_ == nullptr || path.empty()) {
-    return nullptr;
-  }
-  auto base = file_.module_->module_name;
-  auto first = size_t{0};
-  while (first < path.size() && path[first] == "super") {
-    base = parent_module_name(base);
-    if (base.empty()) {
-      return nullptr; // `super` from a root module has no parent
+  };
+  if (path.front() == "super") {
+    if (auto absolute = absolute_module_path(path, scope_path())) {
+      read_as(*std::move(absolute));
     }
-    ++first;
+    return readings;
   }
-  // Without a `super` prefix the path needs at least one segment naming a
-  // module plus the member itself; with one, the parent module alone can
-  // be the owner (`super.helper`).
-  if (path.size() - first < (first == 0 ? 2 : 1)) {
-    return nullptr;
-  }
-  auto qualified = base;
-  for (size_t i = first; i + 1 < path.size(); ++i) {
-    qualified += '.';
-    qualified += path[i];
-  }
-  return index_.find_module(qualified);
-}
-
-/// The module that owns the member `path` names, where "owns" is decided
-/// by `owns` — trying the three readings `find_type_decl_by_path` tries, in
-/// the same order: a leading import alias, the absolute path, then relative
-/// to the module being checked. Returns null when no reading names an
-/// owning module, so the caller can fall through to the existing
-/// "validated elsewhere" behavior rather than reporting anything here.
-template <typename OwnsFn>
-auto checker::find_member_owner_of_path(const std::vector<std::string> &path,
-                                        const OwnsFn &owns) const
-    -> const module_members * {
   if (path.size() < 2) {
-    return nullptr;
+    return readings;
   }
-  if (const auto *binding = find_import(path.front());
-      binding != nullptr && binding->leaf_name.empty()) {
-    const module_members *aliased =
-        index_.find_module(join_strings(binding->path, "."));
-    if (aliased == nullptr) {
-      aliased = import_source_module(*binding);
-    }
-    if (aliased != nullptr) {
-      auto absolute = split_module_name(aliased->module_name);
-      absolute.insert(absolute.end(), path.begin() + 1, path.end());
-      if (const auto *owner = find_session_module_of_path(absolute);
-          owns(owner)) {
-        return owner;
-      }
-    }
+  if (const auto *binding = find_import(path.front())) {
+    auto through_import = import_target(*binding);
+    through_import.insert(through_import.end(), path.begin() + 1, path.end());
+    read_as(std::move(through_import));
   }
-  if (const auto *owner = find_visible_module_of_path(path); owns(owner)) {
-    return owner;
+  if (root_visible_without_import(visibility_module(), path.front())) {
+    read_as(path);
   }
-  if (const auto *owner = find_submodule_of_current_module(path); owns(owner)) {
-    return owner;
+  if (file_.module_ != nullptr) {
+    auto relative = split_module_name(file_.module_->module_name);
+    relative.insert(relative.end(), path.begin(), path.end());
+    read_as(std::move(relative));
   }
-  return nullptr;
-}
-
-/// The module whose `static` bindings include the one `path` names.
-auto checker::find_static_owner_of_path(
-    const std::vector<std::string> &path) const -> const module_members * {
-  return find_member_owner_of_path(
-      path, [&path](const module_members *members) -> bool {
-        return members != nullptr && members->statics.contains(path.back());
-      });
-}
-
-/// The module whose functions include the one `path` names — the call-free
-/// counterpart of the callee resolution a qualified *call* goes through, so
-/// `a.b.f` written as a plain value finds the same declaration.
-auto checker::find_fn_owner_of_path(const std::vector<std::string> &path) const
-    -> const module_members * {
-  return find_member_owner_of_path(
-      path, [&path](const module_members *members) -> bool {
-        return members != nullptr && members->functions.contains(path.back());
-      });
+  return readings;
 }
 
 /// Whether `path`'s first segment names (or prefixes) a module declared
@@ -464,31 +367,28 @@ auto checker::session_owns_path_root(const std::vector<std::string> &path) const
       });
 }
 
-/// Returns the `use` bindings recorded for the file currently being
-/// checked, or `nullptr` if it has none.
-auto checker::imports_for_current_file() const
-    -> const std::vector<import_binding> * {
-  const auto it = index_.imports.find(file_.file_id_);
-  return it != index_.imports.end() ? &it->second : nullptr;
-}
-
-auto checker::imports_in_scope() const -> std::vector<const import_binding *> {
-  auto found = std::vector<const import_binding *>{};
+auto checker::imports_in_scope() const
+    -> const std::vector<const import_binding *> & {
+  const auto [entry, added] = cache_.imports_in_scope_.try_emplace(
+      std::tuple{file_.file_id_.uses(), file_.module_,
+                 static_cast<file_id_type>(file_.file_id_)});
+  auto &found = entry->second;
+  if (!added) {
+    return found;
+  }
   for (const auto *use = file_.file_id_.uses(); use != nullptr;
        use = use->outer) {
     found.push_back(&use->binding);
   }
-  const auto add = [&](const std::vector<import_binding> &imports) -> void {
-    for (const auto &binding : imports) {
+  if (file_.module_ != nullptr) {
+    for (const auto &binding : file_.module_->functor_imports) {
       found.push_back(&binding);
     }
-  };
-  if (file_.module_ != nullptr) {
-    add(file_.module_->functor_imports);
   }
-  if (const auto *imports = imports_for_current_file()) {
-    add(*imports);
-  }
+  found.append_range(index_.imports_seen_from(file_.file_id_, scope_path()));
+  std::ranges::stable_partition(found, [](const auto *binding) -> bool {
+    return !binding->is_wildcard && !binding->from_wildcard;
+  });
   return found;
 }
 
@@ -536,64 +436,30 @@ auto checker::resolve_local_use(const ast::use_decl &use)
         "use the module by its name.");
     return std::nullopt;
   }
-  const auto import = absolute_use(use, visibility_module());
-  if (import == nullptr) {
-    error_with_help(
-        use.span,
-        std::format("`super` has no parent module in `{}`",
-                    visibility_module()),
-        "`super` names the module around this one",
-        "Write the path from its root module, like `use std.mem.size_of`.");
+  const auto errors_before = diag_.error_count();
+  validate_use(
+      use_decl_record{.decl = &use,
+                      .importer_module_name = scope_path(),
+                      .location = {.file_id = file_.file_id_, .span = use.span},
+                      .file_id = file_.file_id_},
+      graph(), diag_, file_has_errors_);
+  if (diag_.error_count() != errors_before) {
     return std::nullopt;
   }
-  if (!session_owns_path_root(import->path)) {
-    const auto child =
-        append_module_name(visibility_module(), import->path.front());
-    error_with_help(
-        use.span,
-        std::format("there is no module named `{}`", import->path.front()),
-        "the path starts here",
-        index_.find_module(child) != nullptr
-            ? std::format("The path of a `use` starts at a root module. To "
-                          "import from the submodule, write `use {}...`.",
-                          child)
-            : "The path of a `use` starts at a root module, like `std` or the "
-              "first part of this file's own module name.");
-    return std::nullopt;
-  }
-  if (session_.session_index_ != nullptr &&
-      session_.semantic_index_ != nullptr) {
-    const auto errors_before = diag_.error_count();
-    validate_session_import(
-        use_decl_record{
-            .decl = import.get(),
-            .importer_module_name = visibility_module(),
-            .location = {.file_id = file_.file_id_, .span = use.span},
-            .file_id = file_.file_id_},
-        *session_.session_index_, *session_.semantic_index_, diag_,
-        file_has_errors_);
-    if (diag_.error_count() != errors_before) {
-      return std::nullopt;
-    }
-  }
-  auto bindings = bindings_of_use(*import);
-  for (auto &binding : bindings) {
-    index_.settle_module_import(binding);
+  auto bindings = std::vector<import_binding>{};
+  for (auto &binding : bindings_of_use(use, scope_path())) {
+    bindings.append_range(
+        index_.settle_import(std::move(binding), file_.file_id_));
   }
   return bindings;
 }
 
 auto checker::check_local_use_name(const import_binding &binding) -> bool {
-  if (binding.is_wildcard) {
+  if (binding.is_wildcard || binding.from_wildcard) {
     return true;
   }
   const auto &name = binding.local_name;
-  const auto full_path = [](const import_binding &from) -> std::string {
-    return append_module_name(join_strings(from.path, "."), from.leaf_name);
-  };
-  const auto target = binding.leaf_name.empty()
-                          ? join_strings(binding.path, ".")
-                          : full_path(binding);
+  const auto target = join_strings(import_target(binding), ".");
   auto meaning = std::string{};
   auto declared = std::optional<source_location>{};
   if (const auto *value = find_value_in_scopes(name).binding) {
@@ -613,10 +479,8 @@ auto checker::check_local_use_name(const import_binding &binding) -> bool {
     meaning = std::format("a {} of the module `{}`", symbol->kind_name,
                           visibility_module());
     declared = symbol->location;
-  } else if (const auto *other = find_import(name)) {
-    const auto imported = other->leaf_name.empty()
-                              ? join_strings(other->path, ".")
-                              : full_path(*other);
+  } else if (const auto *other = find_named_import(name)) {
+    const auto imported = join_strings(import_target(*other), ".");
     if (imported == target) {
       return true;
     }
@@ -655,91 +519,35 @@ auto checker::find_renamed_import(std::string_view name) const
     if (binding->is_wildcard || binding->local_name == name) {
       continue;
     }
-    const auto &original = binding->leaf_name.empty() && !binding->path.empty()
-                               ? binding->path.back()
-                               : binding->leaf_name;
-    if (original == name) {
+    if (const auto original = import_target(*binding);
+        !original.empty() && original.back() == name) {
       return binding;
     }
   }
   return nullptr;
 }
 
-/// Finds the non-wildcard import binding that introduces `name` where the
-/// checker stands, the nearest one first.
 auto checker::find_import(std::string_view name) const
     -> const import_binding * {
-  const auto introduces = [&](const import_binding &binding) -> bool {
-    return !binding.is_wildcard && binding.local_name == name;
-  };
-  for (const auto *use = file_.file_id_.uses(); use != nullptr;
-       use = use->outer) {
-    if (introduces(use->binding)) {
-      return &use->binding;
-    }
-  }
-  const auto named = [&](const std::vector<import_binding> &imports)
-      -> const import_binding * {
-    const auto found = std::ranges::find_if(imports, introduces);
-    return found != imports.end() ? &*found : nullptr;
-  };
-  if (file_.module_ != nullptr) {
-    if (const auto *binding = named(file_.module_->functor_imports)) {
-      return binding;
-    }
-  }
-  const auto *imports = imports_for_current_file();
-  return imports != nullptr ? named(*imports) : nullptr;
+  const auto &imports = imports_in_scope();
+  const auto found =
+      std::ranges::find_if(imports, [&](const auto *binding) -> bool {
+        return !binding->is_wildcard && binding->local_name == name;
+      });
+  return found != imports.end() ? *found : nullptr;
 }
 
-/// The session-owned modules whose members a wildcard import
-/// (`use a.b.*`) in scope makes available for unqualified
-/// lookup. Recomputed per call because `file_.file_id_` swaps temporarily while
-/// checking a callee declared in another file. External-rooted wildcards
-/// never resolve here — they only suppress undefined-name errors
-/// (`file_.file_has_external_wildcard_`).
-auto checker::wildcard_import_sources() const
-    -> std::vector<const module_members *> {
-  auto sources = std::vector<const module_members *>{};
-  for (const auto *binding : imports_in_scope()) {
-    if (!binding->is_wildcard) {
-      continue;
-    }
-    if (const auto *source =
-            index_.find_module(join_strings(binding->path, "."))) {
-      sources.push_back(source);
-    }
-  }
-  return sources;
+auto checker::find_named_import(std::string_view name) const
+    -> const import_binding * {
+  const auto *binding = find_import(name);
+  return binding != nullptr && !binding->from_wildcard ? binding : nullptr;
 }
 
-/// The module that an import binding pulls its member from, when the
-/// import stays within this compilation session.
 auto checker::import_source_module(const import_binding &binding) const
     -> const module_members * {
-  if (!session_owns_path_root(binding.path)) {
-    return nullptr;
-  }
-  if (!binding.leaf_name.empty()) {
-    return index_.find_module(join_strings(binding.path, "."));
-  }
-  // `use a.b.c` — `c` may itself be a module or a member of `a.b`.
-  if (index_.find_module(join_strings(binding.path, ".")) != nullptr) {
-    return nullptr; // imports a module; members are accessed via paths
-  }
-  if (binding.path.size() < 2) {
-    return nullptr;
-  }
-  auto parent = binding.path;
-  parent.pop_back();
-  return index_.find_module(join_strings(parent, "."));
-}
-
-/// Returns the local member name an import binds — the selector's item
-/// name if present, otherwise the trailing path segment.
-auto checker::imported_member_name(const import_binding &binding) const
-    -> std::string {
-  return binding.leaf_name.empty() ? binding.path.back() : binding.leaf_name;
+  return binding.leaf_name.empty()
+             ? nullptr
+             : index_.find_module(join_strings(binding.path, "."));
 }
 
 // ==========================================================================
@@ -866,31 +674,20 @@ auto checker::find_module_scope_value(std::string_view name) const
     }
     return std::nullopt;
   };
-  const auto key = std::string(name);
-  if (file_.module_ != nullptr) {
-    if (auto found = in(*file_.module_, key)) {
-      return found;
-    }
+  // An import of something else by this name is what the name means.
+  if (const auto *binding = find_named_import(name);
+      binding != nullptr &&
+      (file_.module_ == nullptr || !in(*file_.module_, std::string(name)))) {
+    const auto *source = import_source_module(*binding);
+    return source != nullptr ? in(*source, binding->leaf_name) : std::nullopt;
   }
-  if (const auto *binding = find_import(name)) {
-    if (const auto *source = import_source_module(*binding)) {
-      return in(*source, imported_member_name(*binding));
-    }
-    return std::nullopt;
-  }
-  for (const auto *source : wildcard_import_sources()) {
-    if (auto found = in(*source, key)) {
-      return found;
-    }
-  }
-  return std::nullopt;
+  return look_up_name(name, file_.module_, in);
 }
 
 /// Resolves a value-position identifier through, in order: a variant
 /// constructor (if `@`-prefixed); a local binding or `self`; the current
 /// module's functions/statics; an imported name; a prelude/type-like name;
-/// a bare (un-`@`-prefixed) variant spelling; or reports undefined-name,
-/// unless suppressed by an external wildcard import.
+/// a bare (un-`@`-prefixed) variant spelling; or reports undefined-name.
 auto checker::resolve_ident(const ast::ident_expr &ident, type_id expected)
     -> type_id {
   const auto &name = ident.name;
@@ -988,10 +785,6 @@ auto checker::resolve_ident(const ast::ident_expr &ident, type_id expected)
           resolve_variant_value(name, nullptr, ident.span, expected)) {
     emit_bare_variant(ident.span, name, /*is_call=*/false);
     return *variant;
-  }
-
-  if (file_.file_has_external_wildcard_) {
-    return k_unknown_type;
   }
 
   emit_undefined_name(ident.span, name);

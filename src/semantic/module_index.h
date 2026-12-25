@@ -36,6 +36,13 @@ auto module_root_name(std::string_view module_name) -> std::string_view;
 auto append_module_name(std::string_view parent, std::string_view child)
     -> std::string;
 
+/// `path`, written in `module_name`, with each leading `super` replaced by the
+/// module it names. Nothing when there is no such module: `super` in a root
+/// module.
+auto absolute_module_path(const std::vector<std::string> &path,
+                          std::string_view module_name)
+    -> std::optional<std::vector<std::string>>;
+
 /// Whether `module_name` is `ancestor` itself or a dotted descendant of it.
 auto is_same_or_descendant_module(std::string_view module_name,
                                   std::string_view ancestor) -> bool;
@@ -142,9 +149,16 @@ auto module_resolution_blocked_by_errors(
     const module_session_index &index, std::string_view module_name,
     const std::vector<bool> &file_has_errors) -> bool;
 
+/// Whether what `declaring_module` declares with `visibility` in
+/// `declaring_file` is visible in `module` and `file`, following Cinder's
+/// `pub`/`module`/`file` visibility rules.
+auto is_visible_from(ast::visibility visibility,
+                     std::string_view declaring_module,
+                     file_id_type declaring_file, std::string_view module,
+                     file_id_type file) -> bool;
+
 /// Whether a submodule declared with `declaration`'s visibility is visible to
-/// an importer in `importer_module_name`/`importer_file_id`, following
-/// Cinder's `pub`/`module`/`file` visibility rules.
+/// an importer in `importer_module_name`/`importer_file_id`.
 auto is_import_visible(const submodule_declaration_record &declaration,
                        std::string_view importer_module_name,
                        file_id_type importer_file_id) -> bool;

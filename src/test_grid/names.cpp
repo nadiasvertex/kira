@@ -79,6 +79,8 @@ struct import_form {
   std::string_view name;
   std::string_view line; ///< With the hole `{name}`.
   std::string_view path; ///< How the name is written after it.
+  /// What the module `front`, between `lib` and the user, declares.
+  std::string_view front = "pub def nothing() -> int32: 1";
 };
 
 const auto k_imports = std::vector<import_form>{
@@ -94,7 +96,23 @@ const auto k_imports = std::vector<import_form>{
     {"super_renamed", "use super.lib.{name} as other", "other"},
     {"super_wildcard", "use super.lib.*", "{name}"},
     {"super_path", "", "super.lib.{name}"},
-    {"reexported", "use {here}.front.{name}", "{name}"},
+    {"reexported", "use {here}.front.{name}", "{name}",
+     "pub use {here}.lib.{name}"},
+    {"reexported_by_super", "use super.front.{name}", "{name}",
+     "pub use super.lib.{name}"},
+    {"reexported_renamed", "use {here}.front.other", "other",
+     "pub use {here}.lib.{name} as other"},
+    {"reexported_renamed_path", "use {here}.front", "front.other",
+     "pub use {here}.lib.{name} as other"},
+    {"reexported_wildcard", "use {here}.front.{name}", "{name}",
+     "pub use {here}.lib.*"},
+    {"wildcard_of_reexported", "use {here}.front.*", "{name}",
+     "pub use {here}.lib.{name}"},
+    {"wildcard_of_wildcard", "use {here}.front.*", "{name}",
+     "pub use {here}.lib.*"},
+    {"reexported_module", "use {here}.front.lib.{name}", "{name}",
+     "pub use {here}.lib"},
+    {"reexported_path", "", "{here}.front.{name}", "pub use {here}.lib.{name}"},
 };
 
 auto import_cells() -> std::vector<cell> {
@@ -111,10 +129,7 @@ pub def answer() -> int32:
   for (const auto &from : k_imports) {
     for (const auto &what : k_exported) {
       const auto path = fill(from.path, {{"name", what.identifier}});
-      const auto front =
-          from.name == "reexported"
-              ? std::format("pub use {{here}}.lib.{}", what.identifier)
-              : std::string{"pub def nothing() -> int32: 1"};
+      const auto front = fill(from.front, {{"name", what.identifier}});
       cells.push_back(
           {.name = std::format("import/{}/{}", what.name, from.name),
            .program =
@@ -126,12 +141,13 @@ pub def answer() -> int32:
            .result = 3});
     }
     // A name that `lib` does not declare.
-    if (from.line.contains("{name}")) {
+    if (from.line.contains("{name}") &&
+        (from.front.contains("nothing") || from.front.contains('*'))) {
       cells.push_back(
           {.name = std::format("import/undeclared/{}", from.name),
            .program = std::string(k_library.substr(1)) +
                       fill(program.substr(1),
-                           {{"front", "pub def nothing() -> int32: 1"},
+                           {{"front", "pub use {here}.lib.*"},
                             {"line", fill(from.line, {{"name", "missing"}}) +
                                          " # mistake"},
                             {"use", "pub def run() -> int32: 3"}}),
@@ -176,6 +192,12 @@ const auto k_repeated = std::vector<repeated>{
     {"fields", "type r = { a: int32, a: str } # mistake\n"},
     {"variants", "type r = @a(int32) | @a(str) # mistake\n"},
     {"type_parameters", "def f[T, T](x: T) -> int32: 1 # mistake\n"},
+    {"type_parameters_of_impl",
+     "trait t:\n    def f(self) -> int32\ntype r[T] = { a: T }\n"
+     "impl[T, T] t for r[T]: # mistake\n    def f(self) -> int32: 1\n"},
+    {"type_parameters_of_method",
+     "type r = { a: int32 }\nextend r:\n"
+     "    def f[T, T](self, x: T) -> int32: 1 # mistake\n"},
     {"type_parameters_of_type", "type r[T, T] = { v: T } # mistake\n"},
     {"methods_of_extend",
      "type r = { a: int32 }\nextend r:\n    def f(self) -> int32: 1\n"
@@ -183,6 +205,9 @@ const auto k_repeated = std::vector<repeated>{
     {"methods_of_two_extends",
      "type r = { a: int32 }\nextend r:\n    def f(self) -> int32: 1\n"
      "extend r:\n    def f(self) -> int32: 2 # mistake\n"},
+    {"methods_of_two_generic_extends",
+     "type r[T] = { a: T }\nextend[T] r[T]:\n    def f(self) -> int32: 1\n"
+     "extend[U] r[U]:\n    static def f() -> int32: 2 # mistake\n"},
     {"methods_of_impl",
      "trait t:\n    def f(self) -> int32\ntype r = { a: int32 }\n"
      "impl t for r:\n    def f(self) -> int32: 1\n"
@@ -192,6 +217,8 @@ const auto k_repeated = std::vector<repeated>{
     {"associated_types",
      "trait t:\n    type item\ntype r = { a: int32 }\n"
      "impl t for r:\n    type item = int32\n    type item = str # mistake\n"},
+    {"associated_types_of_trait",
+     "trait t:\n    type item\n    type item # mistake\n"},
     {"impls", "trait t:\n    def f(self) -> int32\ntype r = { a: int32 }\n"
               "impl t for r:\n    def f(self) -> int32: 1\n"
               "impl t for r: # mistake\n    def f(self) -> int32: 2\n"},

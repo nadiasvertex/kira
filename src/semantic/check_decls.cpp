@@ -1049,9 +1049,11 @@ auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
       }
     }
     if (!trait_name.empty()) {
-      if (const auto found = find_trait_anywhere(trait_name)) {
-        trait_decl = found->first;
-        trait_owner = found->second;
+      if (const auto found = find_trait_decl(
+              ast::cast<const ast::named_type>(*decl.trait_type).path)) {
+        trait_decl = found->ref.decl;
+        trait_owner = found->owner;
+        trait_name = trait_decl->name;
       } else if (file_.module_ != nullptr &&
                  file_.module_->types.contains(trait_name)) {
         error_with_help(
@@ -1667,7 +1669,11 @@ auto checker::check_impl_members(const ast::impl_decl &impl,
       if (named.path.empty()) {
         continue;
       }
-      const auto &required = named.path.back();
+      const auto [home, file] = trait_home(trait);
+      const auto declared =
+          in_scope_of(home, file, [&] { return find_trait_decl(named.path); });
+      const auto &required =
+          declared.has_value() ? declared->ref.decl->name : named.path.back();
       if (type_has_trait(target, required)) {
         continue;
       }
@@ -1969,22 +1975,8 @@ auto checker::resolve_bound_signature(const ast::type_expr &bound_expr) const
   if (named == nullptr || named->path.empty()) {
     return nullptr;
   }
-  const auto &name = named->path.back();
-  // A signature named in a bound is looked up in the current module first,
-  // then anywhere in the session (imports make it visible unqualified).
-  if (file_.module_ != nullptr) {
-    if (const auto it = file_.module_->signatures.find(name);
-        it != file_.module_->signatures.end()) {
-      return it->second.decl;
-    }
-  }
-  for (const auto &[mod_name, members] : index_.modules) {
-    if (const auto it = members.signatures.find(name);
-        it != members.signatures.end()) {
-      return it->second.decl;
-    }
-  }
-  return nullptr;
+  const auto found = find_declaration(&module_members::signatures, named->path);
+  return found.has_value() ? found->ref.decl : nullptr;
 }
 
 /// Resolves the functor a `use m[args]` path names, or `nullopt` if no
@@ -1994,57 +1986,44 @@ auto checker::resolve_functor(const std::vector<std::string> &path) const
   if (path.empty()) {
     return std::nullopt;
   }
-  const auto &name = path.back();
-  if (path.size() >= 2) {
-    const auto owner_path =
-        std::vector<std::string>(path.begin(), path.end() - 1);
-    if (const auto *owner = find_session_module_of_path(owner_path)) {
-      if (const auto it = owner->functors.find(name);
-          it != owner->functors.end()) {
-        return resolved_functor{.ref = &it->second,
-                                .owner_module = owner->module_name};
-      }
-    }
+  const auto found = find_declaration(&module_members::functors, path);
+  if (!found.has_value()) {
+    return std::nullopt;
   }
-  if (file_.module_ != nullptr) {
-    if (const auto it = file_.module_->functors.find(name);
-        it != file_.module_->functors.end()) {
-      return resolved_functor{.ref = &it->second,
-                              .owner_module = file_.module_->module_name};
-    }
-  }
-  for (const auto &[mod_name, members] : index_.modules) {
-    if (const auto it = members.functors.find(name);
-        it != members.functors.end()) {
-      return resolved_functor{.ref = &it->second,
-                              .owner_module = members.module_name};
-    }
-  }
-  return std::nullopt;
+  return resolved_functor{.ref =
+                              &found->owner->functors.at(found->ref.decl->name),
+                          .owner = found->owner};
 }
 
 /// Resolves a module named by a functor argument (a `named_type` path),
-/// trying the path as written, then relative to the current module.
+/// trying the path as written, relative to the current module, then through
+/// an import.
 auto checker::resolve_arg_module(const ast::named_type &nt) const
     -> const module_members * {
   if (nt.path.empty()) {
     return nullptr;
   }
-  const auto joined = join_strings(nt.path, ".");
-  if (const auto *m = index_.find_module(joined)) {
-    return m;
+  const auto named_by =
+      [&](const std::vector<std::string> &path) -> const module_members * {
+    return index_.find_module(join_strings(index_.resolve_path(path), "."));
+  };
+  if (nt.path.front() == "super") {
+    const auto absolute = absolute_module_path(nt.path, scope_path());
+    return absolute.has_value() ? named_by(*absolute) : nullptr;
   }
-  if (!file_.module_name_.empty()) {
-    if (const auto *m = index_.find_module(
-            append_module_name(file_.module_name_, joined))) {
-      return m;
-    }
+  if (const auto *module = named_by(nt.path)) {
+    return module;
+  }
+  auto relative = split_module_name(scope_path());
+  relative.insert(relative.end(), nt.path.begin(), nt.path.end());
+  if (const auto *module = named_by(relative)) {
+    return module;
   }
   // An imported module: `use pkg.postgres` binds `postgres` to that module.
-  if (const auto *binding = find_import(joined)) {
-    if (const auto *m = index_.find_module(join_strings(binding->path, "."))) {
-      return m;
-    }
+  if (const auto *binding = find_import(nt.path.front())) {
+    auto imported = import_target(*binding);
+    imported.insert(imported.end(), nt.path.begin() + 1, nt.path.end());
+    return named_by(imported);
   }
   return nullptr;
 }
@@ -2259,7 +2238,9 @@ auto checker::check_functor_instantiation(const ast::use_decl &decl) -> void {
   for (size_t i = 0; i < fdecl.type_params.size(); ++i) {
     const auto &param = fdecl.type_params[i];
     const auto &arg = decl.instantiation_args[i];
-    const auto *sig = resolve_bound_signature(*param.bound_or_type);
+    const auto *sig = in_scope_of(functor->owner, functor->ref->file_id, [&] {
+      return resolve_bound_signature(*param.bound_or_type);
+    });
     const auto *arg_named =
         arg.value != nullptr ? ast::as<const ast::named_type>(arg.value.get())
                              : nullptr;
@@ -2314,7 +2295,7 @@ auto checker::check_functor_instantiation(const ast::use_decl &decl) -> void {
   // argument's canonical module name. Memoized session-wide so two imports
   // of `audited[postgres]` share one module identity (applicative functor).
   const auto instantiation_key = std::format(
-      "{}[{}]", append_module_name(functor->owner_module, fdecl.name),
+      "{}[{}]", append_module_name(functor->owner->module_name, fdecl.name),
       join_strings(arg_key_parts, ","));
 
   const auto alias_name = functor_alias_name(decl, fdecl.name);
@@ -2343,7 +2324,9 @@ auto checker::check_functor_instantiation(const ast::use_decl &decl) -> void {
       .leaf_name = {},
       .is_wildcard = false,
       .span = decl.span,
+      .scope = file_.module_name_,
   });
+  cache_.imports_in_scope_.clear();
 }
 
 /// The local name a functor instantiation is bound to: the `as` alias if
@@ -2428,6 +2411,7 @@ auto checker::materialize_functor(
     emit_diag(diag);
   };
 
+  std::vector<const ast::use_decl *> uses;
   std::vector<const ast::func_decl *> cloned_funcs;
   std::vector<const ast::type_decl *> cloned_types;
   std::vector<const ast::static_decl *> cloned_statics;
@@ -2439,7 +2423,16 @@ auto checker::materialize_functor(
       continue;
     }
     switch (item->kind) {
-    case ast::node_kind::use_decl:
+    case ast::node_kind::use_decl: {
+      const auto &use = ast::cast<const ast::use_decl>(*item);
+      if (!use.instantiation_args.empty()) {
+        reject_member(use.span,
+                      "its body instantiates another parameterized module");
+        return std::nullopt;
+      }
+      uses.push_back(&use);
+      break;
+    }
     case ast::node_kind::module_decl:
       continue;
     case ast::node_kind::func_decl: {
@@ -2542,22 +2535,55 @@ auto checker::materialize_functor(
   // (a sibling `trait`, `type`, ...) resolves, and each module parameter is
   // its argument module, so `DB.conn` and `DB.query(...)` do, wherever a
   // member or its signature is read from.
-  synth.functor_owner = functor.owner_module;
-  if (!functor.owner_module.empty()) {
-    synth.functor_imports.push_back(
-        import_binding{.local_name = {},
-                       .path = split_module_name(functor.owner_module),
-                       .leaf_name = {},
-                       .is_wildcard = true,
-                       .span = source_span::dummy()});
-  }
+  const auto file = functor.ref->file_id;
+  synth.functor_owner = functor.owner->module_name;
+  synth.functor_path = append_module_name(synth.functor_owner, fdecl.name);
+  const auto import = [&](import_binding binding) -> void {
+    binding.span = source_span::dummy();
+    synth.functor_imports.append_range(
+        index_.settle_import(std::move(binding), file));
+  };
+  import({.local_name = {},
+          .path = split_module_name(synth.functor_owner),
+          .leaf_name = {},
+          .is_wildcard = true,
+          .span = {},
+          .scope = synth.functor_path});
   for (const auto &binding : module_bindings) {
-    synth.functor_imports.push_back(
-        import_binding{.local_name = binding.param_name,
-                       .path = split_module_name(binding.arg_module_name),
-                       .leaf_name = {},
-                       .is_wildcard = false,
-                       .span = source_span::dummy()});
+    import({.local_name = binding.param_name,
+            .path = split_module_name(binding.arg_module_name),
+            .leaf_name = {},
+            .is_wildcard = false,
+            .span = {},
+            .scope = synth.functor_path});
+  }
+  for (const auto *use : uses) {
+    for (auto &binding : bindings_of_use(*use, synth.functor_path)) {
+      // `use DB.{conn}` starts at a module parameter: the argument module.
+      const auto param =
+          std::ranges::find(module_bindings, binding.path.front(),
+                            &functor_arg_binding::param_name);
+      if (param != module_bindings.end()) {
+        auto path = split_module_name(param->arg_module_name);
+        path.insert(path.end(), binding.path.begin() + 1, binding.path.end());
+        binding.path = std::move(path);
+        const auto record =
+            use_decl_record{.decl = use,
+                            .importer_module_name = synth.functor_path,
+                            .location = {.file_id = file, .span = use->span},
+                            .file_id = file};
+        if (session_contains_module(*session_.session_index_,
+                                    param->arg_module_name) &&
+            !validate_import(binding, record, graph(), diag_,
+                             file_has_errors_)) {
+          continue;
+        }
+      }
+      if (use->visibility == ast::visibility::pub) {
+        synth.reexports.push_back(binding);
+      }
+      import(std::move(binding));
+    }
   }
   for (const auto *tr : cloned_traits) {
     synth.traits.insert_or_assign(
@@ -2635,7 +2661,7 @@ auto checker::materialize_functor(
   // a method call inside the body must resolve against a complete table.
   functor_.pending_functor_bodies_.push_back(
       pending_functor_body{.synth_name = synth_name,
-                           .owner_module = functor.owner_module,
+                           .owner_module = functor.owner->module_name,
                            .functor_file = functor.ref->file_id,
                            .module_bindings = module_bindings,
                            .types = std::move(cloned_types),
@@ -2803,13 +2829,67 @@ auto checker::validate_impl_coherence() -> void {
   }
 }
 
+auto checker::validate_extend_methods() -> void {
+  struct method_record {
+    type_id target;
+    const ast::func_decl *decl;
+    const extend_ref *block;
+  };
+  for (const auto &[module_name, members] : index_.modules) {
+    auto methods = std::map<std::pair<std::string, std::string>,
+                            std::vector<method_record>>{};
+    for (const auto &ext : members.extends) {
+      const auto target = strip_refs(resolve_extend_target(ext));
+      if (ext.decl->has_error || session_.types_.is_unknown(target)) {
+        continue;
+      }
+      const auto type_key = type_key_of(session_.types_.entry(target));
+      for (const auto &item : ext.decl->items) {
+        const auto *method = ast::as<const ast::func_decl>(item.get());
+        if (method == nullptr || method->has_error) {
+          continue;
+        }
+        auto &seen = methods[{type_key, method->name}];
+        const auto previous =
+            std::ranges::find_if(seen, [&](const method_record &one) -> bool {
+              return one.block != &ext &&
+                     impl_targets_overlap(one.target, target);
+            });
+        if (previous != seen.end()) {
+          const auto type = session_.types_.display(target);
+          auto repeated =
+              diagnostic(diagnostic_level::error,
+                         std::format("`{}` has two functions named `{}`", type,
+                                     method->name),
+                         ext.file_id);
+          repeated.with_label(method->span, "repeats the name");
+          repeated.children.push_back(
+              diagnostic(
+                  diagnostic_level::note,
+                  std::format("`{}` is first declared here", method->name),
+                  previous->block->file_id)
+                  .with_label(previous->decl->span,
+                              "in another `extend` block"));
+          repeated.with_help("A call says only the name, so it could not tell "
+                             "the two apart. Rename or remove one of them.");
+          emit_diag(repeated);
+          if (static_cast<size_t>(ext.file_id) < file_has_errors_.size()) {
+            file_has_errors_[ext.file_id] = true;
+          }
+        }
+        seen.push_back({.target = target, .decl = method, .block = &ext});
+      }
+    }
+  }
+}
+
 /// Records one `impl` for `validate_impl_coherence`, reporting it if it
 /// conflicts with one already recorded.
 auto checker::record_impl_coherence(const impl_ref &impl) -> void {
   if (impl.decl->has_error) {
     return;
   }
-  const auto trait_name = trait_name_of_impl(*impl.decl);
+  const auto trait_name = trait_name_of_impl(impl);
   if (trait_name.empty()) {
     return; // inherent impls never conflict by construction
   }
@@ -2847,9 +2927,7 @@ auto checker::record_impl_coherence(const impl_ref &impl) -> void {
   }
 
   const auto trait_arg = resolve_impl_trait_argument(impl);
-  const auto *trait_decl =
-      resolve_trait_decl_from(trait_name, index_.find_module(impl.module_name),
-                              impl.file_id);
+  const auto *trait_decl = trait_of_impl(impl);
   auto &recorded = impl_coherence_records_[bare_key];
   const auto found =
       std::ranges::find_if(recorded, [&](const coherence_record &seen) -> bool {

@@ -1,6 +1,6 @@
 module sample.tools
 no_prelude
-use std.io
+use sample.lines
 dep sqlite:
   version = "3.45"
 #: Runs the tool.

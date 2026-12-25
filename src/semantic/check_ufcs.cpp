@@ -53,18 +53,24 @@ auto checker::collect_ufcs_candidates(const std::string &name)
       add(it->second, file_.module_, ufcs_origin::this_module);
     }
   }
-  if (const auto *import = find_import(name)) {
-    if (const auto *source = import_source_module(*import)) {
-      if (const auto it = source->functions.find(imported_member_name(*import));
-          it != source->functions.end()) {
-        add(it->second, source, ufcs_origin::explicit_import);
-      }
+  for (const auto *binding : imports_in_scope()) {
+    if (!binding->is_wildcard && binding->local_name != name) {
+      continue;
     }
-  }
-  for (const auto *source : wildcard_import_sources()) {
-    if (const auto it = source->functions.find(name);
+    const auto *source =
+        binding->is_wildcard
+            ? index_.find_module(join_strings(binding->path, "."))
+            : import_source_module(*binding);
+    if (source == nullptr) {
+      continue;
+    }
+    if (const auto it = source->functions.find(
+            binding->is_wildcard ? name : binding->leaf_name);
         it != source->functions.end()) {
-      add(it->second, source, ufcs_origin::wildcard_import);
+      add(it->second, source,
+          binding->is_wildcard || binding->from_wildcard
+              ? ufcs_origin::wildcard_import
+              : ufcs_origin::explicit_import);
     }
   }
   if (const auto prelude = find_prelude_function(name)) {
@@ -768,9 +774,8 @@ auto checker::find_method_callee(const ast::call_expr &call,
     // underlying type once the name is confirmed to belong to the bound.
     const auto in_bound = std::ranges::any_of(
         entry.existential_bound, [&](const bound_trait_ref &required) -> bool {
-          const auto trait = find_trait_anywhere(required.trait_name);
-          return trait.has_value() &&
-                 trait_declares_method(*trait->first, field.field_name);
+          return required.trait != nullptr &&
+                 trait_declares_method(*required.trait, field.field_name);
         });
     if (!in_bound) {
       error_with_help(field.span,
@@ -1056,8 +1061,35 @@ auto checker::find_static_callee(const ast::call_expr &call,
   }
 
   const auto root_path = qualified_call_root(object);
-  if (!root_path.has_value() || root_path->size() != 1) {
+  if (!root_path.has_value()) {
     return std::monostate{};
+  }
+  // A type name (`io_error.from(...)`, `box.make(40)`, `lib.box.make(40)`).
+  const auto static_of_named_type = [&] -> static_callee {
+    const auto found_type = root_path->size() == 1
+                                ? find_type_decl_by_name(root_path->front())
+                                : find_type_decl_by_path(*root_path);
+    if (!found_type.has_value()) {
+      return std::monostate{};
+    }
+    const auto type =
+        make_user_type(*found_type->first, found_type->second, {});
+    if (const auto *method = find_method(session_.types_.entry(type), fn_name);
+        method != nullptr && !takes_self(*method)) {
+      // The bare name of a generic type says nothing about its arguments.
+      const auto generic = !found_type->first->type_params.empty();
+      return callee_for(*method, generic ? k_unknown_type : type,
+                        found_type->first->name);
+    }
+    // A type with no static function by this name. Answering nothing here
+    // let the call through with no type, and lowering then called the
+    // program valid but unbuildable.
+    report_missing_type_static(field, type, join_strings(*root_path, "."));
+    infer_call_args_loosely(call);
+    return k_error_type;
+  };
+  if (root_path->size() != 1) {
+    return static_of_named_type();
   }
   const auto &root = root_path->front();
 
@@ -1113,25 +1145,7 @@ auto checker::find_static_callee(const ast::call_expr &call,
     return k_error_type;
   }
 
-  // A type name (`io_error.from(...)`, `box.make(40)`).
-  if (const auto found_type = find_type_decl_by_name(root)) {
-    const auto type =
-        make_user_type(*found_type->first, found_type->second, {});
-    if (const auto *method = find_method(session_.types_.entry(type), fn_name);
-        method != nullptr && !takes_self(*method)) {
-      // The bare name of a generic type says nothing about its arguments.
-      const auto generic = !found_type->first->type_params.empty();
-      return callee_for(*method, generic ? k_unknown_type : type,
-                        found_type->first->name);
-    }
-    // A type with no static function by this name. Answering nothing here
-    // let the call through with no type, and lowering then called the
-    // program valid but unbuildable.
-    report_missing_type_static(field, type, root);
-    infer_call_args_loosely(call);
-    return k_error_type;
-  }
-  return std::monostate{};
+  return static_of_named_type();
 }
 
 /// Explains a `C.member(...)` whose solved type has no such static member.
@@ -1228,35 +1242,17 @@ auto checker::report_missing_type_static(const ast::field_expr &field,
 
 auto checker::find_callable_decl(std::string_view name)
     -> std::optional<callable_lookup> {
-  if (file_.module_ != nullptr) {
-    if (const auto it = file_.module_->functions.find(std::string(name));
-        it != file_.module_->functions.end()) {
-      return callable_lookup{.decl = it->second.decl,
-                             .owner = file_.module_,
-                             .file_id = it->second.file_id};
-    }
+  // An import that binds a *module* (`use std.iter`) has no source member;
+  // a module is not callable, so the search goes on to the prelude.
+  const auto *binding = find_named_import(name);
+  const auto stops = binding != nullptr && !binding->leaf_name.empty();
+  if (const auto found = find_by_name(&module_members::functions, name)) {
+    return callable_lookup{.decl = found->ref.decl,
+                           .owner = found->owner,
+                           .file_id = found->ref.file_id};
   }
-  if (const auto *import = find_import(name)) {
-    // An import that binds a *module* (`use std.iter`) has no source member;
-    // a module is not callable, so the search goes on to the prelude.
-    if (const auto *source = import_source_module(*import)) {
-      const auto member = imported_member_name(*import);
-      if (const auto it = source->functions.find(member);
-          it != source->functions.end()) {
-        return callable_lookup{.decl = it->second.decl,
-                               .owner = source,
-                               .file_id = it->second.file_id};
-      }
-      return std::nullopt;
-    }
-  }
-  for (const auto *source : wildcard_import_sources()) {
-    if (const auto it = source->functions.find(std::string(name));
-        it != source->functions.end()) {
-      return callable_lookup{.decl = it->second.decl,
-                             .owner = source,
-                             .file_id = it->second.file_id};
-    }
+  if (stops) {
+    return std::nullopt;
   }
   if (const auto found = find_prelude_function(name)) {
     const auto &[fn, owner] = *found;
@@ -1285,50 +1281,16 @@ auto checker::qualified_call_root(const ast::expr &object)
   return std::nullopt;
 }
 
-auto checker::modules_of_path(const std::vector<std::string> &root,
-                              const std::string &member)
-    -> std::vector<const module_members *> {
-  auto found = std::vector<const module_members *>{};
-  const auto add = [&](const module_members *owner) -> void {
-    if (owner != nullptr && !std::ranges::contains(found, owner)) {
-      found.push_back(owner);
-    }
-  };
-  // Fully module-qualified: `std.io.open(...)`.
-  add(find_visible_module_of_path(root));
-
-  // Relative to the module being checked: `inner.val()` inside `module
-  // main` is `main.inner`'s `val`. An import and a declared child can't
-  // share a name (`validate_module_name_conflicts`), so skipping an
-  // imported root here only keeps the two lookups from overlapping. This
-  // needs the whole path plus `member` as the module member, which is
-  // what appending the name to `root` asks for.
-  if (find_import(root.front()) == nullptr) {
-    auto member_path = root;
-    member_path.push_back(member);
-    add(find_submodule_of_current_module(member_path));
-  }
-
-  // A single-segment root naming an imported module (`use std.console`,
-  // then `console.println(...)`).
-  if (root.size() == 1) {
-    if (const auto *binding = find_import(root.front());
-        binding != nullptr && binding->leaf_name.empty() &&
-        session_owns_path_root(binding->path)) {
-      add(index_.find_module(join_strings(binding->path, ".")));
-    }
-  }
-  return found;
-}
-
 auto checker::report_missing_member(const std::vector<std::string> &root,
                                     const std::string &member, source_span span)
     -> bool {
   const auto spelling = join_strings(root, ".");
-  const auto modules = modules_of_path(root, member);
-  if (modules.empty()) {
+  auto path = root;
+  path.push_back(member);
+  const auto readings = readings_of_path(path);
+  if (readings.empty()) {
     if (root.size() != 1 || find_type_decl_by_name(root.front()).has_value() ||
-        !find_session_trait(root.front()).has_value()) {
+        !find_trait_decl(root).has_value()) {
       return false;
     }
     error_with_help(
@@ -1340,11 +1302,8 @@ auto checker::report_missing_member(const std::vector<std::string> &root,
     return true;
   }
   auto names = std::vector<std::string>{};
-  for (const auto *owner : modules) {
-    if (owner->functions.contains(member) || owner->statics.contains(member) ||
-        owner->types.contains(member) || owner->traits.contains(member) ||
-        owner->concepts.contains(member) ||
-        index_.find_module(owner->module_name + "." + member) != nullptr) {
+  for (const auto &[owner, found] : readings) {
+    if (owner->declares(found) || owner->submodules.contains(found)) {
       return false;
     }
     for (const auto &[name, fn] : owner->functions) {
@@ -1369,15 +1328,14 @@ auto checker::report_missing_member(const std::vector<std::string> &root,
 auto checker::find_path_function(const std::vector<std::string> &root,
                                  const std::string &fn_name)
     -> std::optional<callable_lookup> {
-  for (const auto *owner : modules_of_path(root, fn_name)) {
-    if (const auto it = owner->functions.find(fn_name);
-        it != owner->functions.end()) {
-      return callable_lookup{.decl = it->second.decl,
-                             .owner = owner,
-                             .file_id = it->second.file_id};
-    }
-  }
-  return std::nullopt;
+  auto path = root;
+  path.push_back(fn_name);
+  const auto found = find_by_path(&module_members::functions, path);
+  return found.has_value()
+             ? std::optional{callable_lookup{.decl = found->ref.decl,
+                                             .owner = found->owner,
+                                             .file_id = found->ref.file_id}}
+             : std::nullopt;
 }
 
 auto checker::find_function_callee(const ast::expr &callee)
@@ -2108,7 +2066,7 @@ auto checker::infer_call_unguarded(const ast::call_expr &call, type_id expected)
   }
   // An import of a module member that is not a function (a type, say): the
   // call is not this checker's to type.
-  if (const auto *import = find_import(name);
+  if (const auto *import = find_named_import(name);
       import != nullptr && import_source_module(*import) != nullptr) {
     infer_call_args_loosely(call);
     return k_unknown_type;
@@ -2180,11 +2138,6 @@ auto checker::infer_call_unguarded(const ast::call_expr &call, type_id expected)
 
   if (is_prelude_value_name(name) || is_type_like_name(name) ||
       builtin_generic_arity(name).has_value()) {
-    infer_call_args_loosely(call);
-    return k_unknown_type;
-  }
-
-  if (file_.file_has_external_wildcard_) {
     infer_call_args_loosely(call);
     return k_unknown_type;
   }

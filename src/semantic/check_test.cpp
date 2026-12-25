@@ -6592,6 +6592,153 @@ extend b:
                "expected one name in different modules and types accepted");
 }
 
+/// Two declarations that one name could mean are an error (todo 255), also
+/// when they are not functions: two values or two types of a module over all
+/// its files, a method of two `extend` blocks of one module, and the names of
+/// one list of type parameters or associated types.
+auto test_reports_repeated_names() -> void {
+  expect_one_error("static let k: int32 = 1\nstatic let k: int32 = 2\n", 3,
+                   {"duplicate declaration name `k` in module `inside`",
+                    "`k` was first declared here as a static binding"});
+  expect_one_error("def k() -> int32: 1\nstatic let k: int32 = 2\n", 3,
+                   {"duplicate declaration name `k` in module `inside`",
+                    "`k` was first declared here as a function"});
+  expect_one_error("def f[T, T](x: T) -> int32: 1\n", 2,
+                   {"this list has two type parameters named `T`"});
+  expect_one_error("type r = { a: int32 }\nextend r:\n"
+                   "    def f[T, T](self, x: T) -> int32: 1\n",
+                   4, {"this list has two type parameters named `T`"});
+  expect_one_error("concept c[T, T]:\n    T: eq\n", 2,
+                   {"this list has two type parameters named `T`"});
+  expect_one_error("trait t:\n    type item\n    type item\n", 4,
+                   {"this trait has two associated types named `item`",
+                    "`item` was first declared here as an associated type"});
+  expect_one_error(
+      "type r = { a: int32 }\n"
+      "extend r:\n    def f(self) -> int32: 1\n"
+      "extend r:\n    def f(self) -> int32: 2\n",
+      6, {"`r` has two functions named `f`", "`f` is first declared here"});
+  const auto split = analyze_sources(
+      {{.path = "a.cn", .text = "module split\ntype r = { a: int32 }\n"},
+       {.path = "b.cn",
+        .text = "module split\ntrait r:\n    def f(self) -> int32\n"}});
+  expect(split.error_count == 1, split.diagnostics);
+  expect_diagnostic(split, "duplicate declaration name `r` in module `split`",
+                    "expected a repeat in another file of the module found");
+  // Blocks for two instances of a type, and a value beside a type.
+  expect_clean(analyze_sources({{.path = "inside.cn", .text = R"(module inside
+type r[T] = { a: T }
+extend r[int32]:
+    def f(self) -> int32: 1
+extend r[str]:
+    def f(self) -> int32: 2
+type k = { a: int32 }
+def k() -> k: k { a: 1 }
+)"}}),
+               "expected these names not to repeat");
+}
+
+/// Every form of a `use` that names nothing is reported once, at the `use`
+/// (todo 234), wherever it is written and whatever its path starts with.
+auto test_reports_use_of_nothing() -> void {
+  expect_one_error("use bogus.thing\n", 2,
+                   {"there is no module named `bogus`"});
+  expect_one_error("use bogus.*\n", 2, {"there is no module named `bogus`"});
+  expect_one_error("use super.thing\n", 2,
+                   {"`super` has no parent module in `inside`"});
+  expect_one_error("module near:\n    use super.missing\n", 3,
+                   {"module `inside` has no member named `missing`"});
+  expect_one_error("module near:\n    use super.super.missing\n", 3,
+                   {"`super` has no parent module in `inside.near`"});
+  // A module's own name does not start the path of its submodule.
+  expect_one_error(
+      "module near:\n    pub def f() -> int32: 1\n"
+      "use near.f\n",
+      4, {"there is no module named `near`", "write `use inside.near...`"});
+  // Two re-exports that lead to each other, beside a use of each module. Every
+  // `use` that names nothing is reported.
+  const auto cycle =
+      analyze_sources({{.path = "inside.cn", .text = R"(module inside
+module a:
+    pub use inside.b.x
+module b:
+    pub def f() -> int32: 1
+    pub use inside.a.x
+use inside.a.x
+use inside.b.f
+use inside.b.gone
+)"}});
+  expect(cycle.error_count == 4, cycle.diagnostics);
+  for (const auto *line : {"--> inside.cn:3:", "--> inside.cn:6:",
+                           "--> inside.cn:7:", "--> inside.cn:9:"}) {
+    expect_diagnostic(cycle, line, "expected each of these uses reported");
+  }
+  // In a parameterized module, also through its parameter.
+  constexpr auto wrap = std::string_view{
+      "signature s:\n    def m() -> int32\n"
+      "module given:\n    pub def m() -> int32: 1\n"
+      "module wrap[S: s]:\n    use {}.missing\n"
+      "    pub def f() -> int32: S.m()\nuse inside.wrap[inside.given] as w\n"};
+  const auto with = [&](std::string_view root) -> std::string {
+    auto text = std::string(wrap);
+    return text.replace(text.find("{}"), 2, root);
+  };
+  expect_one_error(with("super"), 7,
+                   {"module `inside` has no member named `missing`"});
+  expect_one_error(with("S"), 7,
+                   {"module `inside.given` has no member named `missing`"});
+}
+
+/// An `impl` names a trait. A function of that name is not one, also when it is
+/// imported and the name has type arguments (todo 254).
+auto test_reports_impl_of_a_function() -> void {
+  expect_one_error("module near:\n    pub def iter() -> int32: 1\n"
+                   "use inside.near.iter\ntype bag = { n: int32 }\n"
+                   "impl iter[int32] for bag:\n"
+                   "    def next(mut self) -> int32: 1\n",
+                   6, {"undefined type `iter`"});
+}
+
+/// A module may import a module declared in it: both names mean that module.
+/// What a wildcard brings in never hides a submodule of the module's own.
+auto test_import_beside_own_submodule() -> void {
+  expect_clean(analyze_sources({{.path = "inside.cn", .text = R"(module inside
+module lib:
+    pub type t = { pub a: int32 }
+    pub module near:
+        pub type wrong = { a: int32 }
+module near:
+    pub type right = { a: int32 }
+use inside.lib
+use inside.lib.*
+def f(x: lib.t, y: near.right) -> int32: x.a
+)"}}),
+               "expected the submodules to be found");
+  expect_clean(analyze_sources({{.path = "inside.cn", .text = R"(module inside
+module a:
+    pub module near:
+        pub def f() -> int32: 1
+module b:
+    pub module near:
+        pub def g() -> int32: 2
+    def f() -> int32: near.g()
+module c:
+    static let near: int32 = 5
+    def f() -> int32: near
+use inside.a.*
+def f() -> int32: near.f()
+)"}}),
+               "expected the names of `b` and `c` to come first in them");
+  expect_one_error("module a:\n    pub module near:\n"
+                   "        pub def f() -> int32: 1\n"
+                   "module b:\n    pub module near:\n"
+                   "        pub def f() -> int32: 2\n"
+                   "use inside.a.*\nuse inside.b.*\n",
+                   9,
+                   {"`near` names both the module `inside.b.near` and the "
+                    "module `inside.a.near`"});
+}
+
 /// A parameter of a parameterized module is a module (todo 233): one with no
 /// bound, or a bound that is not a signature, is reported at the declaration,
 /// and an instantiation of the module is not reported again.
@@ -8273,6 +8420,10 @@ auto main() -> int {
          test_reports_bad_use_inside_a_function},
         {"test_accepts_use_inside_a_function",
          test_accepts_use_inside_a_function},
+        {"test_reports_repeated_names", test_reports_repeated_names},
+        {"test_reports_use_of_nothing", test_reports_use_of_nothing},
+        {"test_reports_impl_of_a_function", test_reports_impl_of_a_function},
+        {"test_import_beside_own_submodule", test_import_beside_own_submodule},
         {"test_reports_repeated_function_name",
          test_reports_repeated_function_name},
         {"test_reports_module_parameter_that_is_not_a_module",

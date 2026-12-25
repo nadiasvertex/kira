@@ -92,11 +92,11 @@ enum class type_kind : uint8_t {
 
 /// One trait requirement in an existential type's bound list
 /// (`some Trait[Args] + Other`), resolved from source: the trait's bare name
-/// (looked up session-wide via `find_trait_anywhere`, not stored as a
-/// `type_id` since traits aren't themselves interned into `type_table`) plus
-/// its resolved generic arguments.
+/// (not a `type_id`, since traits aren't themselves interned into
+/// `type_table`) plus its resolved generic arguments.
 struct bound_trait_ref {
   std::string trait_name;
+  const ast::trait_decl *trait = nullptr;
   std::vector<type_id> trait_args;
 };
 

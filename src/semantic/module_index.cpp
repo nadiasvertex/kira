@@ -116,12 +116,24 @@ auto collect_use_declarations(const std::vector<ast::ptr<ast::node>> &items,
     }
 
     const auto &decl = ast::cast<const ast::sub_module_decl>(*item);
-    if (decl.is_functor()) {
-      continue; // functor bodies are elaborated per instantiation
-    }
     auto child_path = module_path;
     child_path.push_back(decl.name);
+    const auto before = out.size();
     collect_use_declarations(decl.items, child_path, file_id, out);
+    if (decl.is_functor()) {
+      // A path that starts with a module parameter means something else in
+      // each instance.
+      out.erase(std::remove_if(
+                    out.begin() + static_cast<std::ptrdiff_t>(before),
+                    out.end(),
+                    [&](const use_decl_record &record) -> bool {
+                      return !record.decl->path.empty() &&
+                             std::ranges::contains(decl.type_params,
+                                                   record.decl->path.front(),
+                                                   &ast::type_param::name);
+                    }),
+                out.end());
+    }
   }
 }
 
@@ -167,6 +179,24 @@ auto append_module_name(std::string_view parent, std::string_view child)
     return std::string(child);
   }
   return std::format("{}.{}", parent, child);
+}
+
+auto absolute_module_path(const std::vector<std::string> &path,
+                          std::string_view module_name)
+    -> std::optional<std::vector<std::string>> {
+  auto base = std::string(module_name);
+  auto rest = path.begin();
+  while (rest != path.end() && *rest == "super") {
+    base = parent_module_name(base);
+    if (base.empty()) {
+      return std::nullopt;
+    }
+    ++rest;
+  }
+  auto absolute = rest == path.begin() ? std::vector<std::string>{}
+                                       : split_module_name(base);
+  absolute.insert(absolute.end(), rest, path.end());
+  return absolute;
 }
 
 /// A descendant must have `ancestor` as a full dotted prefix (not merely a
@@ -478,23 +508,31 @@ auto module_resolution_blocked_by_errors(
   return false;
 }
 
-/// Implements Cinder's visibility rules: `pub` is visible everywhere, the
-/// default/`module` visibility is visible to the declaring module and its
-/// descendants, and `file` only to the exact declaring file.
-auto is_import_visible(const submodule_declaration_record &declaration,
-                       std::string_view importer_module_name,
-                       file_id_type importer_file_id) -> bool {
-  switch (declaration.visibility) {
+/// `pub` is visible everywhere, the default/`module` visibility is visible to
+/// the declaring module and its descendants, and `file` only to the exact
+/// declaring file.
+auto is_visible_from(ast::visibility visibility,
+                     std::string_view declaring_module,
+                     file_id_type declaring_file, std::string_view module,
+                     file_id_type file) -> bool {
+  switch (visibility) {
   case ast::visibility::pub:
     return true;
   case ast::visibility::def:
   case ast::visibility::module:
-    return is_same_or_descendant_module(importer_module_name,
-                                        declaration.parent_module_name);
+    return is_same_or_descendant_module(module, declaring_module);
   case ast::visibility::file:
-    return importer_file_id == declaration.parent_file_id;
+    return file == declaring_file;
   }
   return false;
+}
+
+auto is_import_visible(const submodule_declaration_record &declaration,
+                       std::string_view importer_module_name,
+                       file_id_type importer_file_id) -> bool {
+  return is_visible_from(declaration.visibility, declaration.parent_module_name,
+                         declaration.parent_file_id, importer_module_name,
+                         importer_file_id);
 }
 
 /// Skips files with no valid module declaration or an already-recorded

@@ -298,9 +298,10 @@ auto checker::name_in_value_arg(const std::vector<std::string> &path,
                     "`n` of `def f[n: usize]`.");
     return value_arg_problem::reported;
   }
-  const auto is_constant = path.size() == 1
-                               ? find_module_scope_value(name).has_value()
-                               : find_static_owner_of_path(path) != nullptr;
+  const auto is_constant =
+      path.size() == 1
+          ? find_module_scope_value(name).has_value()
+          : find_by_path(&module_members::statics, path).has_value();
   if (is_constant) {
     return value_arg_problem::computed;
   }

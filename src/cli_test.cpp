@@ -322,10 +322,12 @@ auto test_compile_sources_writes_module_metadata() -> void {
 
   write_file(source_path,
              read_program("compile_sources_writes_module_metadata.cn"));
+  const auto imported_path = temp.path / "sample_lines.cn";
+  write_file(imported_path, "module sample.lines\n");
 
   cinder::driver::cli_config cfg{
       .program_name = "cinder",
-      .sources = {source_path.string()},
+      .sources = {source_path.string(), imported_path.string()},
       .metadata_dir = metadata_dir.string(),
       .show_help = false,
   };
@@ -333,7 +335,7 @@ auto test_compile_sources_writes_module_metadata() -> void {
   auto report = cinder::driver::compile_sources(cfg, false);
   expect(report.has_value(), "expected compile driver to return a report");
   expect(report->error_count == 0, "expected valid source to compile cleanly");
-  expect(report->modules.size() == 1, "expected one metadata artifact");
+  expect(report->modules.size() == 2, "expected two metadata artifacts");
   expect(report->diagnostics.empty(),
          "expected no diagnostics for valid source");
 
@@ -2632,8 +2634,8 @@ auto test_compile_sources_reports_unresolved_module_qualified_reference()
          "expected unresolved module-qualified reference diagnostic");
 }
 
-/// Verify that unresolved imports fail only when the root module belongs to the
-/// session.
+/// Verify that every import that names nothing fails, whether or not its root
+/// module belongs to the session. This one has no standard library.
 auto test_compile_sources_reports_unresolved_session_import() -> void {
   auto temp = make_temp_dir();
   auto package_source = temp.path / "package.cn";
@@ -2662,16 +2664,17 @@ auto test_compile_sources_reports_unresolved_session_import() -> void {
   auto report = cinder::driver::compile_sources(cfg, false);
   expect(report.has_value(),
          "expected unresolved in-session import to return a report");
-  expect(report->error_count == 1,
-         "expected only the in-session unresolved import to fail");
+  expect(report->error_count == 2,
+         "expected both imports that name nothing to fail");
   expect(report->modules.size() == 2,
          "expected unaffected session modules to still emit metadata");
   expect(report->diagnostics.find(
              "module `package.tools` has no member named `missing`") !=
              std::string::npos,
          "expected missing-import-member diagnostic");
-  expect(report->diagnostics.find("use std.io") == std::string::npos,
-         "expected external import to remain deferred without diagnostics");
+  expect(report->diagnostics.find("there is no module named `std`") !=
+             std::string::npos,
+         "expected the import of an unknown root module to be reported");
 }
 
 /// Verify that in-session imports honor child-module visibility across files.
