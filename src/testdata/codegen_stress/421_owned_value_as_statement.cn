@@ -1,0 +1,92 @@
+module codegen_stress.owned_value_as_statement
+
+# A statement that is only a value. The value is a temporary, which drops at the
+# end of the statement, and a name is moved into it. Each drop writes a digit to
+# a log, so a case checks which values drop and in what order.
+# expect: 100
+# max-live-blocks: 0
+
+type counter = { log: *mut int64, id: int64 }
+
+impl drop for counter:
+    machine def drop(mut self):
+        self.log[0] = self.log[0] * 10 + self.id
+
+machine def make(log: *mut int64, id: int64) -> counter:
+    return counter { log: log, id: id }
+
+machine def maybe(log: *mut int64, id: int64, there: bool) -> option[counter]:
+    if there:
+        return @some(make(log, id))
+    return @none
+
+def number(there: bool) -> option[int64]:
+    if there:
+        return @some(5)
+    return @none
+
+# Reads the log and clears it for the next case.
+machine def taken(log: *mut int64) -> int64:
+    let seen = log[0]
+    log[0] = 0
+    return seen
+
+def pair(x: counter, y: counter) -> (counter, counter): (x, y)
+
+# The name drops before `y` is made.
+machine def a_name(log: *mut int64) -> int64:
+    let x = make(log, 1)
+    x
+    let y = make(log, 2)
+    return y.id
+
+# The part drops first, then what is left of the pair.
+machine def a_part(log: *mut int64) -> int64:
+    pair(make(log, 1), make(log, 2)).0
+    return 7
+
+# Only one branch runs, and what the other names stays with its name.
+machine def a_branch(log: *mut int64) -> int64:
+    let x = make(log, 1)
+    let y = make(log, 2)
+    (if x.id == 1: x else: y)
+    let z = make(log, 3)
+    return z.id
+
+machine def a_match(log: *mut int64) -> int64:
+    for i in 0..2:
+        match maybe(log, 1, i == 0):
+            @some(v) => v
+            @none => make(log, 2)
+    return 7
+
+# `continue` leaves before the value is there.
+machine def an_alternative(log: *mut int64) -> int64:
+    for i in 0..3:
+        maybe(log, 1, i != 1) or else continue
+        make(log, 2)
+    return 7
+
+async machine def in_a_task(log: *mut int64) -> int64:
+    let x = make(log, 1)
+    x
+    let y = make(log, 2)
+    return y.id
+
+# The number of the first case that is wrong, or 100.
+async machine def main() -> int64:
+    var store: list[int64] = [0]
+    let log = store.as_mut_ptr()
+    if a_name(log) != 2 or taken(log) != 12:
+        return 1
+    if a_part(log) != 7 or taken(log) != 12:
+        return 2
+    if a_branch(log) != 3 or taken(log) != 132:
+        return 3
+    if a_match(log) != 7 or taken(log) != 12:
+        return 4
+    if an_alternative(log) != 7 or taken(log) != 1212:
+        return 5
+    if (await in_a_task(log)) != 2 or taken(log) != 12:
+        return 6
+    return 100

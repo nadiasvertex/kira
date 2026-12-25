@@ -13,6 +13,10 @@ namespace cinder::core {
 /// `?`, or a jump the source wrote. A lambda is a body of its own.
 [[nodiscard]] auto may_suspend(const node &at) -> bool;
 
+/// Whether evaluating `at` may leave it with a jump: a `return`, a `?`, or a
+/// `break` or `continue` of a loop around it.
+[[nodiscard]] auto may_leave(const node &at) -> bool;
+
 /// The valid uses, in the core of a checked program, of features the later
 /// stages do not build yet, as gaps with a `feature`. These need the whole
 /// body, the drop plans or an instance's types, so the checker could not

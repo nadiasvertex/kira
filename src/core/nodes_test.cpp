@@ -1,7 +1,10 @@
 #include "src/core/nodes.h"
 
+#include <cstdint>
+#include <memory>
 #include <utility>
 
+#include "src/core/keys.h"
 #include "src/testing/test_assert.h"
 
 namespace {
@@ -46,10 +49,41 @@ auto arm_holds_one_binding_list_per_alternative() -> void {
          "each alternative binds the name");
 }
 
+// A value and the borrow written around it are given one key by the emitter.
+// Each is a node the ownership graph names, so each ends with a key of its own;
+// the inner one keeps the key, and a missing key is filled.
+auto complete_keys_leaves_no_two_expressions_one_key() -> void {
+  const auto span = cinder::source_span::dummy();
+  const auto shared_key = static_cast<core::node_key>(3);
+  auto made = std::make_unique<core::call>(span, 7);
+  made->key = shared_key;
+  const auto *inner = made.get();
+  auto lent = std::make_unique<core::borrow>(span, 7);
+  lent->key = shared_key;
+  lent->of.root.kind = core::place_root::origin::temporary;
+  lent->of.root.value = std::move(made);
+  const auto *outer = lent.get();
+  auto statement = std::make_unique<core::expr_stmt>(span);
+  const auto *stmt = statement.get();
+  statement->value = std::move(lent);
+  auto body = core::function{};
+  body.body = std::make_unique<core::block>(span, 7);
+  body.body->statements.push_back(std::move(statement));
+  auto next = std::uint32_t{4};
+  core::complete_keys(body, next);
+  expect(inner->key == shared_key, "the value keeps its key");
+  expect(outer->key != shared_key && outer->key != core::node_key::none,
+         "the borrow of the value gets a key of its own");
+  expect(stmt->key != core::node_key::none && stmt->key != outer->key,
+         "a statement with no key gets one");
+  expect(next == 6, "the keys given are not given again");
+}
+
 } // namespace
 
 auto main() -> int {
   place_type_follows_the_path();
   arm_holds_one_binding_list_per_alternative();
+  complete_keys_leaves_no_two_expressions_one_key();
   return 0;
 }

@@ -183,12 +183,9 @@ const auto k_built_forms = std::vector<form>{
     {"changed_in_guard",
      "let k: option[list[int32]] = @some([x])\nlet r = match k:\n"
      "    @some(mut v) if v.pop() == @none => 1 # mistake\n    _ => 2"},
-    {"captured_part", "let k = @some([x])\nlet f = () => match k: # unbuilt\n"
+    {"captured_part", "let k = @some([x])\nlet f = () => match k: # mistake\n"
                       "    @some(v) => v[0]\n    @none => 2"},
     {"function_without_type", "let r = @some(println) # mistake"},
-    {"exit_from_value", "let o: option[int32] = @some(1)\nwhile true:\n"
-                        "    let k = ([1], o or else break) # unbuilt"},
-    {"unnamed_get", "let r = one().get() # unbuilt"},
 };
 
 /// Where a form stands. `{body}` is the form and a `return`.

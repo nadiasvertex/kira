@@ -70,6 +70,8 @@ The checker also records the concrete fields of every struct instance and the co
 - `receivers_test` tries methods that take `self` by value: what they do with it, who declares them, and where the receiver comes from.
 - `mistakes_test` crosses wrong uses of `p` with the type states.
 
+Every grid but `temporaries_test`, which has its own cells for it, also runs each valid cell with a second value that needs a drop alive in each of its functions (`beside_owned` in `states.cpp`). Such a cell has `+owned` after its name.
+
 A valid program must give the expected value on the VM and on the LLVM JIT, pass the core and storage verifiers, and free every heap block. An invalid one must get an error from the checker, on the line of the mistake or on the line that settles the type it conflicts with. A refusal by a later stage is a failure.
 
 `src/testdata/test_grid/known_failures.txt` lists the cells that fail, with the todo item and the kind of failure. The list may only shrink: a listed cell that passes fails the test, as does a failing cell that is not listed. To add a case, add an entry to a table: `states.cpp`, `constructs.cpp`, `patterns.cpp`, `copies.cpp`, `literals.cpp`, `projections.cpp`, `temporaries.cpp`, `names.cpp` or `mistakes.cpp`. Cells that should pass are compiled in batches, each cell in its own submodule, and a batch that fails is split to find the cell. `CINDER_GRID_FILTER=<text>` runs only the cells whose name contains the text and prints their programs.

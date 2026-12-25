@@ -74,8 +74,6 @@ auto assign_branch_values(hir_block &block, symbol_id slot, type_id type)
       stmt.span, ast::assign_op::assign,
       hir::make<hir_local_ref>(stmt.span, type, slot, "<branch value>"),
       std::move(stmt.expr));
-  assigned->key = stmt.key;
-  assigned->continues_statement = stmt.continues_statement;
   last = std::move(assigned);
 }
 
@@ -133,8 +131,7 @@ auto core_lowerer::cancel_check(node_key key, source_span span,
       return std::unexpected(ended.error());
     }
   }
-  if (auto dropped = drops_.emit_jump_drops(key, jump_exit::function, span,
-                                            exit);
+  if (auto dropped = drops_.emit_scope_exit_drops(key, exit);
       !dropped.has_value()) {
     return refuse_drop(dropped.error());
   }
@@ -248,11 +245,9 @@ auto core_lowerer::hold_result(ptr_vec<hir_node> &stmts, ptr<hir_expr> value,
     -> ptr<hir_expr> {
   const auto symbol = mint();
   names_.insert_or_assign(symbol, "<await result>");
-  auto held =
-      hir::make<hir_let>(span, symbol, "<await result>", std::move(value));
-  held->holds_temporary = in_task_body_;
   held_results_.insert(symbol);
-  stmts.push_back(std::move(held));
+  stmts.push_back(
+      hir::make<hir_let>(span, symbol, "<await result>", std::move(value)));
   return hir::make<hir_local_ref>(span, type, symbol, "<await result>");
 }
 
@@ -306,18 +301,33 @@ auto core_lowerer::task_read(node_key key, source_span span,
     return refuse("await where it cannot go ahead of its statement", span);
   }
   // `await e` waits for `e` in statements ahead of the one that uses its
-  // result. `t.get()` on a local waits on `t` where it stands.
+  // result. `t.get()` waits on `t` where it stands: a local, or the temporary
+  // that holds a task with no name.
+  if (!consumes) {
+    hold_in_place(task);
+  }
   const auto *named = !consumes && task->kind == hir_node_kind::hir_local_ref
                           ? &static_cast<const hir_local_ref &>(*task)
                           : nullptr;
   const auto task_symbol = named != nullptr ? named->symbol : mint();
   const auto task_name =
       named != nullptr ? named->name : std::string("<await task>");
+  // A task kept in a part of something else is reached through a reference.
+  const auto lent = !consumes && named == nullptr;
+  const auto lent_type = interning_types().ref_to(task_type, false);
   const auto task_ref = [&, task_symbol]() -> ptr<hir_expr> {
-    return hir::make<hir_local_ref>(task_span, task_type, task_symbol,
-                                    task_name);
+    auto name = hir::make<hir_local_ref>(
+        task_span, lent ? lent_type : task_type, task_symbol, task_name);
+    return lent ? ptr<hir_expr>(hir::make<hir_unary>(task_span, task_type,
+                                                     ast::unary_op::deref,
+                                                     std::move(name)))
+                : ptr<hir_expr>(std::move(name));
   };
   if (named == nullptr) {
+    if (lent) {
+      task = hir::make<hir_unary>(task_span, lent_type, ast::unary_op::addr_of,
+                                  std::move(task));
+    }
     names_.insert_or_assign(task_symbol, task_name);
     hoist_->push_back(
         hir::make<hir_let>(task_span, task_symbol, task_name, std::move(task)));
@@ -501,6 +511,9 @@ auto core_lowerer::await_group(const core::call &source)
     symbols.push_back(symbol);
     task_types.push_back(hir_type(branch->type));
     spans.push_back(branch->span);
+    if (is_temporary(branch->key)) {
+      own(branch->key, symbol); // A later branch may leave.
+    }
     setup.push_back(
         hir::make<hir_let>(branch->span, symbol, "<group task>", std::move(*task)));
   }
@@ -631,23 +644,8 @@ auto core_lowerer::await_group(const core::call &source)
 
 auto core_lowerer::explicit_references(hir_function &made)
     -> core_result<void> {
-  auto temporary_drop = std::optional<unsupported>{};
-  make_references_explicit(
-      made, facts_, [this]() -> symbol_id { return mint(); },
-      [&](const temporary &temp, ptr_vec<hir_node> &out) -> void {
-        if (temporary_drop.has_value()) {
-          return;
-        }
-        if (auto dropped = drops_.drop_temporary(temp, out); !dropped) {
-          temporary_drop = refuse_drop(dropped.error()).error();
-        }
-      },
-      [this](node_key origin) -> std::optional<node_key> {
-        return drops_.temporary_end(origin);
-      });
-  if (temporary_drop.has_value()) {
-    return std::unexpected(*temporary_drop);
-  }
+  make_references_explicit(made, facts_,
+                           [this]() -> symbol_id { return mint(); });
   return {};
 }
 

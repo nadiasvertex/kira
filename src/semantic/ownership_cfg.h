@@ -4,6 +4,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -100,8 +101,9 @@ struct local_info {
   /// set its drop flag (`hir::compute_drop_schedule`) and find the local
   /// again (`hir::lowerer` declares the same key). A pattern binding is
   /// declared by `pattern_binding::key`, a `<for iterator>` by its `let`'s
-  /// `binding_key`, a `<subject>` by its arm's key. `none` for a temporary
-  /// or a `field_path` local.
+  /// `binding_key`, a `<subject>` by its arm's key, a temporary that needs a
+  /// drop by the expression whose value it holds. `none` for any other
+  /// temporary and for a `field_path` local.
   node_key node = node_key::none;
   /// Bound with `let`, so nothing may change it in place: no `&mut` of it
   /// and no `mut self` call on it, unless the change lands behind a
@@ -273,10 +275,15 @@ struct use_event {
 /// (or function) whose scope closes normally, or of the
 /// `return`/`break`/`continue` that leaves early. `groups` holds, per scope
 /// ended (innermost first), its `whole` locals that own storage, in reverse
-/// declaration order. The checker ignores it.
+/// declaration order. An early exit has one group more, ahead of all of them:
+/// the temporaries of the statements it leaves. The checker ignores it.
 struct scope_exit_event {
   node_key key = node_key::none;
   std::vector<std::vector<local_id>> groups;
+  /// The end of a statement or a full expression, which `key` names: `groups`
+  /// holds its temporaries, the last made first. A full expression that is a
+  /// block has the key of that block's scope too.
+  bool temporaries = false;
 };
 
 /// An assignment `x = v` or `x.f = v` about to overwrite its target, after
@@ -478,16 +485,22 @@ struct function_cfg {
   /// Where an owning pattern leaves a droppable part unbound: its `_`
   /// patterns, and its struct patterns whose `..` skips a droppable field.
   std::set<node_key> leftover_drops;
-  /// Where each temporary ends: the expression whose value was stored in
-  /// one (borrowed while not a place, read a field from, or computed and
-  /// discarded), mapped to the key of the statement or full expression it
-  /// ends with; `none` when it ends with no statement of this body.
-  /// `hir::make_references_explicit` drops it there, finding both through
-  /// `hir_node::key`.
-  std::map<node_key, node_key> temporary_ends;
+  /// The values that need a drop and are held in a temporary, by the key of
+  /// the expression that makes each: one borrowed or read a part of while it
+  /// is not a place, one computed and discarded, and an operand that is
+  /// finished before a later operand that may leave. Each is a `whole` local
+  /// (`local_info::node`), so the exits say where it drops, and lowering gives
+  /// each a name.
+  std::set<node_key> temporaries;
+  /// A temporary that needs a drop, or the end of one, that has no key: a
+  /// compiler bug, which lowering reports.
+  std::optional<source_span> unnamed_temporary;
   /// The top-level owning patterns whose subject is still owned by the path
   /// where the pattern misses (`let else`, `if let`, `while let`).
   std::set<node_key> unmatched_drops;
+  /// The top-level patterns that read a part of a temporary the arm does not
+  /// take: the temporary's type has a `drop` of its own, so it stays whole.
+  std::set<node_key> lent_subjects;
   /// The droppable values each lambda moves into its environment, in
   /// capture order, keyed by `core::lambda::closure_key`.
   std::map<node_key, std::vector<owned_capture>> owned_captures;

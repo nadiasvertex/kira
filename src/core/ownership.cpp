@@ -22,6 +22,7 @@
 #include <optional>
 #include <ranges>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -30,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+#include "src/core/buildable.h"
 #include "src/parser/op_kinds.h"
 #include "src/semantic/ownership_check.h"
 
@@ -382,6 +384,7 @@ private:
     bool is_loop = false;
     block_id continue_target = 0;
     block_id break_target = 0;
+    /// How many `temporaries_` frames were open when the scope was.
     std::size_t temporary_depth = 0;
   };
 
@@ -473,7 +476,7 @@ private:
     for (auto i = scopes_.size(); i > 0; --i) {
       mark_scope_exit(scopes_[i - 1]);
     }
-    end_scopes(0);
+    leave_scopes(0);
     scopes_.clear();
     goto_block(exit_);
     current_ = exit_;
@@ -851,15 +854,43 @@ private:
   // ------------------------------------------------------------------
 
   auto push_scope(node_key key) -> void {
-    scopes_.push_back(scope{.key = key});
+    scopes_.push_back(
+        scope{.key = key, .temporary_depth = temporaries_.size()});
   }
 
-  auto end_scopes(std::size_t depth) -> void {
+  /// Ends the storage of the temporaries made inside the scope at `depth`,
+  /// then of each scope from there in, innermost first (ch. 17, Early exits).
+  /// The scopes and the frames stay open: this is one path that leaves them.
+  auto leave_scopes(std::size_t depth) -> void {
+    for (const auto temp : temporaries_inside(depth)) {
+      access(temp, access_kind::storage_dead, cfg_.locals[temp].span);
+    }
     for (auto i = scopes_.size(); i > depth; --i) {
       for (const auto local : std::views::reverse(scopes_[i - 1].owned)) {
         access(local, access_kind::storage_dead, cfg_.locals[local].span);
       }
     }
+  }
+
+  /// The temporaries of the statements inside the scope at `depth`, the last
+  /// made first.
+  [[nodiscard]] auto temporaries_inside(std::size_t depth) const
+      -> std::vector<local_id> {
+    const auto outer =
+        depth < scopes_.size() ? scopes_[depth].temporary_depth : std::size_t{0};
+    auto out = std::vector<local_id>{};
+    for (auto i = temporaries_.size(); i > outer; --i) {
+      const auto &temps = temporaries_[i - 1].temps;
+      out.insert(out.end(), temps.rbegin(), temps.rend());
+    }
+    return out;
+  }
+
+  [[nodiscard]] auto whole_only(std::vector<local_id> locals) const
+      -> std::vector<local_id> {
+    std::erase_if(locals,
+                  [&](local_id local) { return !cfg_.locals[local].whole; });
+    return locals;
   }
 
   [[nodiscard]] auto exit_group(const scope &s) const -> std::vector<local_id> {
@@ -880,6 +911,7 @@ private:
 
   auto mark_jump(node_key jump, std::size_t depth) -> void {
     auto event = scope_exit_event{.key = jump, .groups = {}};
+    event.groups.push_back(whole_only(temporaries_inside(depth)));
     for (auto i = scopes_.size(); i > depth; --i) {
       event.groups.push_back(exit_group(scopes_[i - 1]));
     }
@@ -888,7 +920,7 @@ private:
 
   auto pop_scope() -> void {
     mark_scope_exit(scopes_.back());
-    end_scopes(scopes_.size() - 1);
+    leave_scopes(scopes_.size() - 1);
     scopes_.pop_back();
   }
 
@@ -1220,7 +1252,9 @@ private:
   /// Evaluates a temporary root and holds it in a local. A borrowed value
   /// that is not a place, or one a field is read from, is a temporary of
   /// the innermost statement (`hold_temporary`); a user `index`/`deref`
-  /// result is a reference the place reads through.
+  /// result is a reference the place reads through. A match's subject has the
+  /// match as its owner instead (`hold` is false), unless only a part of a
+  /// value that needs a drop is matched (`whole` is false).
   auto hold_root(const expr &root_value, bool whole, bool hold) -> local_id {
     const auto v = eval(root_value);
     if (const auto *called = projection_call(root_value)) {
@@ -1246,14 +1280,13 @@ private:
       }
       return temp;
     }
-    if (!hold) {
+    if (!hold && (whole || !droppable(root_value.type))) {
       const auto temp = new_temp(local_role::subject_temp);
       cfg_.locals[temp].type = root_value.type;
       cfg_.locals[temp].span = root_value.span;
       flow(temp, v, /*replace=*/true);
       return temp;
     }
-    static_cast<void>(whole);
     return hold_temporary(root_value, v);
   }
 
@@ -1417,30 +1450,78 @@ private:
     return !calls_trait(c, bounds.deref) && !calls_trait(c, bounds.deref_mut);
   }
 
+  /// Holds the value of `held_expr` in a temporary of the innermost statement
+  /// or full expression. One that needs a drop is `whole`, as a binding is, so
+  /// each way out of the statement says whether it drops there.
   auto hold_temporary(const expr &held_expr, const value &held) -> local_id {
-    const auto temp = new_local("temporary", local_role::temporary,
-                                held_expr.type, held_expr.span, false);
+    const auto owned = droppable(held_expr.type);
+    const auto temp =
+        new_local("temporary", local_role::temporary, held_expr.type,
+                  held_expr.span, owned && movable(held_expr.type));
     flow(temp, held, /*replace=*/true);
     if (temporaries_.empty()) {
       temporaries_.emplace_back();
     }
     temporaries_.back().temps.push_back(temp);
-    if (held_expr.key != node_key::none) {
-      cfg_.temporary_ends[held_expr.key] = temporaries_.back().key;
+    if (owned) {
+      cfg_.locals[temp].whole = true;
+      cfg_.locals[temp].node = held_expr.key;
+      cfg_.temporaries.insert(held_expr.key);
+      if (held_expr.key == node_key::none ||
+          temporaries_.back().key == node_key::none) {
+        cfg_.unnamed_temporary = held_expr.span;
+      }
     }
     return temp;
   }
 
-  auto open_temporaries(node_key key) -> void {
-    temporaries_.push_back(temporary_frame{.key = key, .temps = {}});
+  /// Whether evaluating `later` may leave the expression it is an operand
+  /// of, or suspend the task it runs in: what is finished before it then
+  /// needs an owner of its own.
+  [[nodiscard]] auto leaves(const expr &later) const -> bool {
+    return in_task_ ? may_suspend(later) : may_leave(later);
   }
 
-  auto end_temporaries(std::size_t depth) -> void {
-    for (auto i = temporaries_.size(); i > depth; --i) {
-      for (const auto temp : std::views::reverse(temporaries_[i - 1].temps)) {
-        access(temp, access_kind::storage_dead, cfg_.locals[temp].span);
-      }
+  /// The operands of one call or construction, evaluated in order.
+  struct operand_list {
+    std::span<const ptr<expr>> all;
+    std::vector<local_id> held{};
+    std::vector<source_span> spans{};
+    /// How many operands there are up to the last that `leaves`, once asked.
+    std::optional<std::size_t> until_last_leaves{};
+  };
+
+  /// Notes that operand `index` of `list` was evaluated to `v`. One that
+  /// needs a drop waits in a temporary when a later one may leave.
+  auto operand_done(operand_list &list, std::size_t index, const value &v)
+      -> void {
+    const auto &done = *list.all[index];
+    if (!droppable(done.type)) {
+      return;
     }
+    if (!list.until_last_leaves.has_value()) {
+      auto until = list.all.size();
+      while (until > index + 1 && !leaves(*list.all[until - 1])) {
+        --until;
+      }
+      list.until_last_leaves = until;
+    }
+    if (index + 1 >= *list.until_last_leaves) {
+      return;
+    }
+    list.held.push_back(hold_temporary(done, v));
+    list.spans.push_back(done.span);
+  }
+
+  /// The call or construction takes the operands that waited for it.
+  auto take_operands(const operand_list &list) -> void {
+    for (std::size_t i = 0; i < list.held.size(); ++i) {
+      access(list.held[i], access_kind::move, list.spans[i]);
+    }
+  }
+
+  auto open_temporaries(node_key key) -> void {
+    temporaries_.push_back(temporary_frame{.key = key, .temps = {}});
   }
 
   auto close_temporaries(const value &produced = {}) -> value {
@@ -1449,6 +1530,12 @@ private:
       const auto hold = new_temp(local_role::join_temp);
       flow(hold, produced, /*replace=*/true);
       result = value::from_holder(hold);
+    }
+    const auto &made = temporaries_.back().temps;
+    if (auto owned = whole_only({made.rbegin(), made.rend()}); !owned.empty()) {
+      emit(scope_exit_event{.key = temporaries_.back().key,
+                            .groups = {std::move(owned)},
+                            .temporaries = true});
     }
     for (const auto temp : std::views::reverse(temporaries_.back().temps)) {
       access(temp, access_kind::storage_dead, cfg_.locals[temp].span);
@@ -2022,6 +2109,10 @@ private:
       return {};
     case node_kind::use: {
       const auto &u = static_cast<const use &>(e);
+      if (u.from.root.kind == place_root::origin::temporary &&
+          u.from.path.empty() && u.from.root.value != nullptr) {
+        return eval(*u.from.root.value); // The value itself, held nowhere.
+      }
       return use_place(u.from, u.how == use::mode::move, e.span, e.key);
     }
     case node_kind::borrow:
@@ -2050,7 +2141,9 @@ private:
     case node_kind::struct_init: {
       const auto &agg = static_cast<const aggregate_init &>(e);
       const auto temp = new_temp(local_role::call_temp);
-      for (const auto &element : agg.elements) {
+      auto operands = operand_list{.all = agg.elements};
+      for (std::size_t i = 0; i < agg.elements.size(); ++i) {
+        const auto &element = agg.elements[i];
         if (((agg.repeat.has_value() && *agg.repeat != 1) ||
              agg.count != nullptr) &&
             movable(element->type)) {
@@ -2060,16 +2153,23 @@ private:
               .place = {},
               .owner = facts_.types().display(element->type)});
         }
-        stash(temp, eval(*element));
+        const auto part = eval(*element);
+        operand_done(operands, i, part);
+        stash(temp, part);
       }
+      take_operands(operands);
       return compound_result(e, temp);
     }
     case node_kind::variant_init: {
       const auto &v = static_cast<const variant_init &>(e);
       const auto temp = new_temp(local_role::call_temp);
-      for (const auto &part : v.payload) {
-        stash(temp, eval(*part));
+      auto operands = operand_list{.all = v.payload};
+      for (std::size_t i = 0; i < v.payload.size(); ++i) {
+        const auto part = eval(*v.payload[i]);
+        operand_done(operands, i, part);
+        stash(temp, part);
       }
+      take_operands(operands);
       return compound_result(e, temp);
     }
     case node_kind::lambda:
@@ -2588,8 +2688,15 @@ private:
       }
     };
     if (c.target.value != nullptr) {
-      hold(0, eval(*c.target.value));
+      const auto called = eval(*c.target.value);
+      hold(0, called);
+      if (droppable(c.target.value->type)) {
+        // A call does not consume the closure, so one with no name is a
+        // temporary.
+        static_cast<void>(hold_temporary(*c.target.value, called));
+      }
     }
+    auto waiting = operand_list{.all = c.args};
     const auto crew = intrinsic_named(c, "crew_spawn") ? crew_symbol(c)
                                                        : std::nullopt;
     struct activation {
@@ -2650,8 +2757,10 @@ private:
         }
         spawned = passed;
       }
+      operand_done(waiting, i, passed);
       hold(index, passed);
     }
+    take_operands(waiting);
     if (pending.has_value()) {
       // The reservation becomes the `&mut` the call takes.
       auto r = resolve(pending->receiver->of, /*hold_root_temporary=*/false);
@@ -3036,8 +3145,7 @@ private:
     if (jump != node_key::none) {
       mark_jump(jump, 0);
     }
-    end_temporaries(0);
-    end_scopes(0);
+    leave_scopes(0);
     goto_block(exit_);
   }
 
@@ -3204,6 +3312,18 @@ private:
     }
     auto subject = resolve(m.subject, /*hold_root_temporary=*/false);
     auto subject_value = value{};
+    // A part of a temporary that no arm takes still goes to the match, which
+    // drops it, unless the temporary's type has a `drop` of its own.
+    const auto of_temporary =
+        subject.kind == resolved_place::root::local &&
+        cfg_.locals[subject.local].role != local_role::binding &&
+        !subject.steps.empty() && movable(subject.type());
+    const auto stays =
+        of_temporary && !moves && move_blocker(subject, m.span).has_value();
+    if (stays && !m.arms.empty()) {
+      cfg_.lent_subjects.insert(m.arms.front().key);
+    }
+    const auto owns = !stays && match_owns_subject(m, subject, moves);
     if (subject.kind == resolved_place::root::local) {
       const auto movable_subject = moves && movable(subject.type());
       if (movable_subject && !subject.steps.empty()) {
@@ -3212,7 +3332,8 @@ private:
         }
       }
       access_place(subject,
-                   movable_subject && field_prefix(subject) == subject.steps.size()
+                   (movable_subject || (of_temporary && owns)) &&
+                           field_prefix(subject) == subject.steps.size()
                        ? access_kind::move
                        : access_kind::read,
                    m.span, m.subject_key);
@@ -3241,7 +3362,6 @@ private:
     const auto held = new_temp(local_role::subject_temp);
     flow(held, subject_value, /*replace=*/true);
 
-    const auto owns = match_owns_subject(m, subject, moves);
     const auto join = new_temp(local_role::join_temp);
     const auto end = new_block();
     auto let_owned = std::vector<local_id>{};
@@ -3553,9 +3673,10 @@ private:
     case node_kind::expr_stmt: {
       const auto &e = *static_cast<const expr_stmt &>(s).value;
       auto v = eval(e);
-      if (e.kind != node_kind::use && e.kind != node_kind::block &&
-          e.kind != node_kind::if_expr && e.kind != node_kind::match_expr &&
-          e.kind != node_kind::lambda) {
+      if (droppable(e.type) ||
+          (e.kind != node_kind::use && e.kind != node_kind::block &&
+           e.kind != node_kind::if_expr && e.kind != node_kind::match_expr &&
+           e.kind != node_kind::lambda)) {
         // A value computed and discarded is a temporary of its statement.
         static_cast<void>(hold_temporary(e, v));
       }
@@ -3579,8 +3700,7 @@ private:
           if (s.key != node_key::none) {
             mark_jump(s.key, i - 1);
           }
-          end_temporaries(scopes_[i - 1].temporary_depth);
-          end_scopes(i - 1);
+          leave_scopes(i - 1);
           goto_block(is_break ? scopes_[i - 1].break_target
                               : scopes_[i - 1].continue_target);
           break;
@@ -3653,7 +3773,18 @@ private:
 
   auto eval_assign(const assign &a) -> void {
     auto v = eval_opt(a.value.get());
+    // The value waits for the target's subscripts, which run after it.
+    const auto waits =
+        a.value != nullptr && droppable(a.value->type) &&
+        std::ranges::any_of(a.target.path, [&](const projection &step) {
+          return step.subscript != nullptr && leaves(*step.subscript);
+        });
+    const auto waiting =
+        waits ? hold_temporary(*a.value, v) : k_no_local;
     auto r = resolve(a.target);
+    if (waits) {
+      access(waiting, access_kind::move, a.value->span);
+    }
     // A target reached through an element or a raw pointer is the
     // collection's or the `machine` code's to drop.
     const auto drops_old =

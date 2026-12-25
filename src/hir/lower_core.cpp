@@ -88,10 +88,13 @@ auto core_lowerer::function(const core::function &source)
   hoist_ = nullptr;
   compile_time_ = source.compile_time;
   function_name_ = source.declared_name;
-  // The drop schedule is keyed by AST node, and computed from the
-  // function's ownership graphs.
+  // The drop schedule is computed from the function's ownership graphs, which
+  // name each node by its key.
   drops_.start(compute_drop_schedule(core::ownership_graphs(source, facts_),
                                      facts_));
+  if (const auto unnamed = drops_.schedule().unnamed_temporary) {
+    return refuse("a temporary with no key", *unnamed);
+  }
   // The parameters' scope is the function's own (keyed by the declaration);
   // their drop flags are declared before anything else runs.
   push_scope();
@@ -112,7 +115,6 @@ auto core_lowerer::function(const core::function &source)
   const auto body_type =
       is_generator ? k_unknown_type : hir_type(source.body_type);
   function_body_ = source.body.get();
-  tail_exit_ = nullptr;
   tail_posts_.clear();
   // The body shares the parameters' scope: a destructuring parameter's
   // bindings, which the body's first pattern `let` makes, belong to the
@@ -126,7 +128,7 @@ auto core_lowerer::function(const core::function &source)
   auto &stmts = (*body)->stmts;
   // A coroutine dropped before its body first runs returns at once: the
   // check follows the parameters' flags and the preconditions.
-  if ((is_generator || is_task) && source.body->key != node_key::none) {
+  if (is_generator || is_task) {
     if (source.start == node_key::none) {
       pop_scope();
       return refuse("coroutine with no start key", source.span);
@@ -156,7 +158,7 @@ auto core_lowerer::function(const core::function &source)
     stmts = std::move(prelude);
   }
   // The tail returns through the postconditions after the body's drops.
-  if (auto finished = finish_contracts(stmts, source.span); !finished) {
+  if (auto finished = finish_contracts(stmts); !finished) {
     pop_scope();
     return std::unexpected(finished.error());
   }
@@ -220,6 +222,9 @@ auto core_lowerer::expression_function(const core::function &source)
     -> core_result<ptr<hir_function>> {
   drops_.start(
       compute_drop_schedule(core::ownership_graphs(source, facts_), facts_));
+  if (const auto unnamed = drops_.schedule().unnamed_temporary) {
+    return refuse("a temporary with no key", *unnamed);
+  }
   compile_time_ = true;
   function_name_ = source.name;
   if (source.body == nullptr || source.body->result == nullptr ||
@@ -236,7 +241,7 @@ auto core_lowerer::expression_function(const core::function &source)
     own(param.key, symbol);
     drops_.declare_flags(param.key, param.span, stmts);
   }
-  auto value = expr(*source.body->result);
+  auto value = full_expr(*source.body->result);
   if (!value.has_value()) {
     pop_scope();
     return std::unexpected(value.error());

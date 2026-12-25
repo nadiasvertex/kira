@@ -661,8 +661,7 @@ private:
       // `*&x` is `x` itself. A field read off a computed value (`mk().left`)
       // is `*{ let <borrowed> = mk(); &<borrowed> }.left`: the temporary is
       // borrowed only to reach the field, and a move out of it is a move out
-      // of the temporary, which owns it. A temporary that a jump can leave
-      // alive also sets its live flag there (`live = true`).
+      // of the temporary, which owns it.
       const auto *operand = unary.operand.get();
       if (operand->kind == hir_node_kind::hir_block) {
         const auto &stmts = as<hir_block>(*operand).stmts;
@@ -670,8 +669,7 @@ private:
             !stmts.empty() &&
             stmts.back()->kind == hir_node_kind::hir_expr_stmt &&
             std::all_of(stmts.begin(), stmts.end() - 1, [](const auto &stmt) {
-              return stmt->kind == hir_node_kind::hir_let ||
-                     stmt->kind == hir_node_kind::hir_assign;
+              return stmt->kind == hir_node_kind::hir_let;
             });
         const auto *value = stores_then_value
                                 ? as<hir_expr_stmt>(*stmts.back()).expr.get()
@@ -1783,8 +1781,9 @@ private:
     return {};
   }
 
-  /// A finished part of a value still under construction: if the construction
-  /// is left early, the part is dropped, since nothing else owns it yet.
+  /// A finished part of a value still under construction, which nothing owns
+  /// yet. Leaving the construction would leak it, so that is refused: lowering
+  /// gives a part that a jump may leave an owner (`core_lowerer::expr`).
   auto note_built(const place &part) -> void {
     if (env_.needs_drop(part.type)) {
       partials_.push_back(part);
@@ -1794,17 +1793,6 @@ private:
   auto forget_built(size_t mark) -> void {
     partials_.erase(partials_.begin() + static_cast<std::ptrdiff_t>(mark),
                     partials_.end());
-  }
-
-  /// Drops the finished parts of every value under construction, newest
-  /// first, before the function is left.
-  [[nodiscard]] auto drop_partials(const source_span &span) -> result {
-    for (auto it = partials_.rbegin(); it != partials_.rend(); ++it) {
-      if (auto ok = lower_value_drop(*it, span); !ok.has_value()) {
-        return ok;
-      }
-    }
-    return {};
   }
 
   [[nodiscard]] auto lower_tuple(const hir_tuple &tuple, const place &dest)
@@ -2951,8 +2939,6 @@ private:
     // A candidate only: `confirm_tail_calls` keeps it where it is safe.
     op.tail_call = call.is_tail_call;
     auto outgoing = std::vector<storage_id>{};
-    // A later argument can leave the function (`f(xs, o?)`), which drops the
-    // ones the callee has not taken yet.
     const auto mark = partials_.size();
     for (size_t i = 0; i < call.args.size(); ++i) {
       const auto &arg = *call.args[i];
@@ -3547,19 +3533,12 @@ private:
     frames_.pop_back();
     if (left) {
       // Every path out of the loop leaves the head's storage (a `while let`
-      // subject and its temporaries) live. The statements after the loop may
-      // still drop those temporaries under their live flags, so the storage
-      // ends with the enclosing scope, which keeps an enclosing loop body
-      // ending as it began.
-      auto head = std::vector<storage_id>(
-          scopes_.back().begin(),
-          scopes_.back().begin() + static_cast<std::ptrdiff_t>(head_storage));
-      scopes_.pop_back();
-      // Outside every loop, storage lasts until the function returns.
-      if (!scopes_.empty()) {
-        scopes_.back().insert(scopes_.back().end(), head.begin(), head.end());
-      }
+      // subject and its temporaries) live.
       terminated_ = false;
+      for (auto at = head_storage; at > 0; --at) {
+        kill(scopes_.back()[at - 1], span);
+      }
+      scopes_.pop_back();
       return {};
     }
     scopes_.pop_back();
@@ -4749,12 +4728,9 @@ private:
   }
 
   [[nodiscard]] auto lower_return(const hir_return &ret) -> result {
-    // A return inside a value under construction (the failure arm of `?`)
-    // drops what that value has built so far.
     if (!partials_.empty()) {
-      if (auto ok = drop_partials(ret.span); !ok.has_value()) {
-        return ok;
-      }
+      return refuse(ret.span, "`return` inside a value under construction that "
+                              "holds values needing a drop");
     }
     if (ret.value == nullptr) {
       if (auto ended = flush_pending(ret.span); !ended.has_value()) {

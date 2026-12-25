@@ -181,21 +181,7 @@ auto drop_emitter::clear_moved(node_key key, ptr<hir_expr> lowered)
     return std::unexpected(cleared.error());
   }
   stmts.push_back(ptr<hir_node>(make<hir_expr_stmt>(span, std::move(lowered))));
-  auto block = make<hir_block>(span, type, std::move(stmts));
-  block->key = key;
-  return ptr<hir_expr>(std::move(block));
-}
-
-auto drop_emitter::emit_jump_drops(node_key key, jump_exit kind,
-                                   source_span span, ptr_vec<hir_node> &stmts)
-    -> outcome<void> {
-  // The temporaries the jump leaves alive drop first, innermost; the rewriter
-  // that makes them (`make_references_explicit`) fills this in.
-  auto placeholder = make<hir_block>(span, k_unknown_type, ptr_vec<hir_node>{});
-  placeholder->exit = kind;
-  stmts.push_back(ptr<hir_node>(
-      make<hir_expr_stmt>(span, ptr<hir_expr>(std::move(placeholder)))));
-  return emit_scope_exit_drops(key, stmts);
+  return ptr<hir_expr>(make<hir_block>(span, type, std::move(stmts)));
 }
 
 auto drop_emitter::assignment(node_key key, ast::assign_op op,
@@ -245,30 +231,6 @@ auto drop_emitter::assignment(node_key key, ast::assign_op op,
     return set_flags(scheduled->second.sets, true, span, stmts);
   }
   return {};
-}
-
-auto drop_emitter::drop_temporary(const temporary &temp,
-                                  ptr_vec<hir_node> &out) -> outcome<void> {
-  const auto symbol = temp.symbol;
-  const auto type = temp.type;
-  const place_fn place = [symbol, type]() -> ptr<hir_expr> {
-    return {make<hir_local_ref>(source_span::dummy(), type, symbol,
-                                std::string("<temporary>"))};
-  };
-  auto moved = field_paths{};
-  for (const auto &path : temp.moved_paths) {
-    moved.push_back(moved_path{.path = path, .flag = std::nullopt});
-  }
-  return build_drop_calls(place, type, source_span::dummy(), out, moved);
-}
-
-auto drop_emitter::temporary_end(node_key value) const
-    -> std::optional<node_key> {
-  const auto found = schedule_.temporary_ends.find(value);
-  if (found == schedule_.temporary_ends.end()) {
-    return std::nullopt;
-  }
-  return found->second;
 }
 
 auto drop_emitter::build_array_drop(const place_fn &make_receiver,
@@ -534,18 +496,32 @@ auto drop_emitter::emit_one_drop(const pending_drop &drop, ptr_vec<hir_node> &st
   return {};
 }
 
-auto drop_emitter::emit_scope_exit_drops(node_key key, ptr_vec<hir_node> &stmts)
-    -> outcome<void> {
-  const auto found = schedule_.exits.find(key);
-  if (found == schedule_.exits.end() || ends_in_never(stmts, facts_.types())) {
+auto drop_emitter::emit_drops(const std::vector<pending_drop> &drops,
+                              ptr_vec<hir_node> &stmts) -> outcome<void> {
+  if (ends_in_never(stmts, facts_.types())) {
     return {};
   }
-  for (const auto &drop : found->second) {
+  for (const auto &drop : drops) {
     if (auto result = emit_one_drop(drop, stmts); !result.has_value()) {
       return result;
     }
   }
   return {};
+}
+
+auto drop_emitter::emit_scope_exit_drops(node_key key, ptr_vec<hir_node> &stmts)
+    -> outcome<void> {
+  const auto found = schedule_.exits.find(key);
+  return found != schedule_.exits.end() ? emit_drops(found->second, stmts)
+                                        : outcome<void>{};
+}
+
+auto drop_emitter::emit_temporary_drops(node_key key, ptr_vec<hir_node> &stmts)
+    -> outcome<void> {
+  const auto found = schedule_.temporary_exits.find(key);
+  return found != schedule_.temporary_exits.end()
+             ? emit_drops(found->second, stmts)
+             : outcome<void>{};
 }
 
 auto drop_emitter::emit_tail_scope_exit_drops(node_key key,

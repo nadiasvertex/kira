@@ -17,12 +17,10 @@ enum class unbuilt : std::uint8_t {
   async_without_return_type,
   bare_yield,
   borrowed_loop,
-  captured_part,
   compound_index_set,
   computed_value_in_type,
   conditional_wait,
   destructuring_in_spliced_code,
-  exit_from_value,
   field_write_with_invariant,
   float128,
   generic_default,
@@ -41,7 +39,6 @@ enum class unbuilt : std::uint8_t {
   static_reference_read,
   too_many_alternatives,
   trait_object,
-  unnamed_coroutine,
   yield_in_expression,
 };
 

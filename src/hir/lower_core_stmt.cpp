@@ -83,6 +83,95 @@ auto core_lowerer::whole_local(node_key key) const
   return std::nullopt;
 }
 
+auto core_lowerer::keep_temporary(node_key key, ptr<hir_expr> value,
+                                  std::string name, ptr_vec<hir_node> &out)
+    -> ptr<hir_expr> {
+  const auto type = value->type;
+  const auto span = value->span;
+  const auto symbol = mint();
+  names_.insert_or_assign(symbol, name);
+  held_results_.insert(symbol);
+  out.push_back(hir::make<hir_let>(span, symbol, name, std::move(value)));
+  own(key, symbol);
+  return hir::make<hir_local_ref>(span, type, symbol, std::move(name));
+}
+
+auto core_lowerer::temporary_place(node_key key, ptr<hir_expr> value)
+    -> ptr<hir_expr> {
+  const auto type = value->type;
+  const auto span = value->span;
+  const auto ref = interning_types().ref_to(type, false);
+  auto stmts = ptr_vec<hir_node>{};
+  auto held = keep_temporary(key, std::move(value), "<borrowed>", stmts);
+  stmts.push_back(hir::make<hir_expr_stmt>(
+      span, hir::make<hir_unary>(span, ref, ast::unary_op::addr_of,
+                                 std::move(held))));
+  return hir::make<hir_unary>(
+      span, type, ast::unary_op::deref,
+      hir::make<hir_block>(span, ref, std::move(stmts)));
+}
+
+auto core_lowerer::ends_temporaries(node_key key) const -> bool {
+  const auto found = drops_.schedule().temporary_exits.find(key);
+  return found != drops_.schedule().temporary_exits.end() &&
+         !found->second.empty();
+}
+
+auto core_lowerer::end_statement(node_key key, ptr_vec<hir_node> &out)
+    -> core_result<void> {
+  if (auto dropped = drops_.emit_temporary_drops(key, out); !dropped) {
+    return refuse_drop(dropped.error());
+  }
+  return {};
+}
+
+auto core_lowerer::end_group(const ptr_vec<core::stmt> &all, std::size_t at,
+                             node_key &first, ptr_vec<hir_node> &out)
+    -> core_result<void> {
+  if (at == 0 || !all[at]->continues_statement) {
+    first = all[at]->key;
+  }
+  if (at + 1 < all.size() && all[at + 1]->continues_statement) {
+    return {};
+  }
+  return end_statement(first, out);
+}
+
+auto core_lowerer::full_expression(node_key key, ptr<hir_expr> value)
+    -> core_result<ptr<hir_expr>> {
+  const auto type = value->type;
+  const auto &types = facts_.types();
+  if (!ends_temporaries(key) ||
+      (type != k_unknown_type && types.entry(type).name == "never")) {
+    return value;
+  }
+  const auto span = value->span;
+  auto stmts = ptr_vec<hir_node>{};
+  if (type == k_unknown_type || types.is_unit(type)) {
+    stmts.push_back(hir::make<hir_expr_stmt>(span, std::move(value)));
+    if (auto ended = end_statement(key, stmts); !ended) {
+      return std::unexpected(ended.error());
+    }
+  } else {
+    const auto symbol = mint();
+    const auto name = std::string("<full expression>");
+    stmts.push_back(hir::make<hir_let>(span, symbol, name, std::move(value)));
+    if (auto ended = end_statement(key, stmts); !ended) {
+      return std::unexpected(ended.error());
+    }
+    stmts.push_back(hir::make<hir_expr_stmt>(
+        span, hir::make<hir_local_ref>(span, type, symbol, name)));
+  }
+  return hir::make<hir_block>(span, type, std::move(stmts));
+}
+
+auto core_lowerer::full_expr(const core::expr &source)
+    -> core_result<ptr<hir_expr>> {
+  auto made = expr(source);
+  return made.has_value() ? full_expression(source.key, std::move(*made))
+                          : std::move(made);
+}
+
 auto core_lowerer::declare(symbol_id symbol, const std::string &name)
     -> symbol_id {
   const auto made = mint();
@@ -130,78 +219,53 @@ auto core_lowerer::statements_into(const core::block &source, type_id type,
                             const core::node &statement) -> core_result<void> {
     const auto first = stmts.size();
     auto hoisted = ptr_vec<hir_node>{};
-    auto rest = hoisting(hoisted, [&] { return let_pattern_into(let, stmts); });
+    auto rest = hoisting(hoisted, [&] {
+      return let_pattern_into(let, statement.key, stmts);
+    });
     if (!rest.has_value()) {
       return std::unexpected(rest.error());
     }
     place_hoisted(hoisted, stmts, first);
-    for (auto i = first; i < stmts.size(); ++i) {
-      stmts[i]->continues_statement = i > first;
-    }
-    if (first < stmts.size() && stmts[first]->key == node_key::none) {
-      stmts[first]->key = statement.key;
-    }
     // The rest of the function's body is still the function's body.
     if (&source == function_body_) {
       function_body_ = &**rest;
     }
     return statements_into(**rest, type, stmts);
   };
-  // The HIR statements of one source statement: they end its temporaries
-  // together (`make_references_explicit`), and the first names it.
-  auto group = stmts.size();
-  // The function body's trailing exit or postcondition checks wait for its
-  // drops (`finish_contracts`); the exit's value stands as the tail.
+  // The first of the statements that came from one source statement.
+  auto group = node_key::none;
+  // The function body's trailing postcondition checks wait for its drops
+  // (`finish_contracts`).
   const auto count = tail_contracts(source);
   for (std::size_t i = 0; i < count; ++i) {
     const auto &statement = *source.statements[i];
     if (const auto *let = pattern_let(&statement)) {
       return carry_on(*let, statement);
     }
-    const auto last = i + 1 == count && !source.result && !tail_exit_;
-    const auto first = stmts.size();
+    const auto last = i + 1 == count && !source.result;
     auto done = stmt_into(statement, stmts,
                           last ? std::optional{type} : std::nullopt);
     if (!done.has_value()) {
       return std::unexpected(done.error());
     }
-    if (first == stmts.size()) {
-      continue;
-    }
-    if (!statement.continues_statement || i == 0) {
-      group = first;
-    } else {
-      stmts[first]->continues_statement = true;
-    }
-    if (stmts[group]->key == node_key::none && statement.key != node_key::none) {
-      stmts[group]->key = statement.key;
+    if (auto ended = end_group(source.statements, i, group, stmts); !ended) {
+      return ended;
     }
   }
   // A value as the block's last statement, after what it waits for.
   const auto tail_value = [&](const core::expr &result) -> core_result<void> {
     auto hoisted = ptr_vec<hir_node>{};
-    auto value = hoisting(hoisted, [&] { return expr(result); });
+    auto value = hoisting(hoisted, [&] { return full_expr(result); });
     if (!value.has_value()) {
       return std::unexpected(value.error());
     }
-    const auto first = stmts.size();
     for (auto &node : hoisted) {
       stmts.push_back(std::move(node));
     }
     const auto span = (*value)->span;
     stmts.push_back(hir::make<hir_expr_stmt>(span, std::move(*value)));
-    for (auto i = first + 1; i < stmts.size(); ++i) {
-      stmts[i]->continues_statement = true;
-    }
     return {};
   };
-  if (count < source.statements.size() && tail_exit_ != nullptr) {
-    const auto &bound = static_cast<const core::let &>(
-        *tail_exit_->statements.front());
-    if (auto done = tail_value(*bound.value); !done) {
-      return done;
-    }
-  }
   if (source.result != nullptr) {
     if (const auto *let = pattern_let(source.result.get())) {
       return carry_on(*let, *source.result);
@@ -216,9 +280,14 @@ auto core_lowerer::for_block_into(const core::block &source,
     -> core_result<void> {
   push_scope();
   auto done = [&]() -> core_result<void> {
-    for (const auto &statement : source.statements) {
-      if (auto made = stmt_into(*statement, out, std::nullopt); !made) {
+    auto group = node_key::none;
+    for (std::size_t i = 0; i < source.statements.size(); ++i) {
+      if (auto made = stmt_into(*source.statements[i], out, std::nullopt);
+          !made) {
         return made;
+      }
+      if (auto ended = end_group(source.statements, i, group, out); !ended) {
+        return ended;
       }
     }
     // The iterator the loop holds drops after it.
@@ -245,7 +314,7 @@ auto core_lowerer::if_expr(const core::if_expr &source, type_id type)
     // A later condition runs only when the earlier ones fail.
     const auto later = current != &source;
     conditional_depth_ += later ? 1 : 0;
-    auto condition = expr(*current->condition);
+    auto condition = full_expr(*current->condition);
     conditional_depth_ -= later ? 1 : 0;
     if (!condition.has_value()) {
       return std::unexpected(condition.error());
@@ -342,9 +411,16 @@ auto core_lowerer::stmt_into(const core::stmt &source, ptr_vec<hir_node> &out,
       // flat after the write.
       if (statement.value != nullptr) {
         if (const auto *checked = invariant_block(*statement.value)) {
-          for (const auto &inner : checked->statements) {
-            if (auto made = stmt_into(*inner, out, std::nullopt); !made) {
+          auto group = node_key::none;
+          for (std::size_t i = 0; i < checked->statements.size(); ++i) {
+            if (auto made =
+                    stmt_into(*checked->statements[i], out, std::nullopt);
+                !made) {
               return made;
+            }
+            if (auto ended = end_group(checked->statements, i, group, out);
+                !ended) {
+              return ended;
             }
           }
           return {};
@@ -370,25 +446,6 @@ auto core_lowerer::stmt_into(const core::stmt &source, ptr_vec<hir_node> &out,
     return done;
   }
   place_hoisted(hoisted, out, first);
-  // A `for` loop's element binding and the body spliced after it are
-  // statements of their own.
-  const auto spliced_body =
-      source.kind == core::node_kind::expr_stmt &&
-      static_cast<const core::expr_stmt &>(source).value != nullptr &&
-      static_cast<const core::expr_stmt &>(source).value->kind ==
-          core::node_kind::match_expr &&
-      static_cast<const core::match_expr &>(
-          *static_cast<const core::expr_stmt &>(source).value)
-              .form == core::match_form::for_element;
-  if (spliced_body) {
-    if (first < out.size()) {
-      out[first]->continues_statement = false;
-    }
-    return {};
-  }
-  for (auto i = first; i < out.size(); ++i) {
-    out[i]->continues_statement = i > first;
-  }
   return {};
 }
 
@@ -414,11 +471,24 @@ auto core_lowerer::let_into(const core::let &source, ptr_vec<hir_node> &out)
 
 auto core_lowerer::assign_into(const core::assign &source,
                                ptr_vec<hir_node> &out) -> core_result<void> {
+  // A value that waits for the target's subscripts is evaluated first.
+  const auto waits = is_temporary(source.value->key);
+  auto value = core_result<ptr<hir_expr>>{};
+  if (waits) {
+    value = expr(*source.value);
+    if (!value.has_value()) {
+      return std::unexpected(value.error());
+    }
+    *value = keep_temporary(source.value->key, std::move(*value), "<assigned>",
+                            hoist_ != nullptr ? *hoist_ : out);
+  }
   auto target = place(source.target, source.span);
   if (!target.has_value()) {
     return std::unexpected(target.error());
   }
-  auto value = expr(*source.value);
+  if (!waits) {
+    value = expr(*source.value);
+  }
   if (!value.has_value()) {
     return std::unexpected(value.error());
   }
@@ -445,6 +515,16 @@ auto core_lowerer::expr_stmt_into(const core::expr_stmt &source,
                                   std::optional<type_id> tail_type)
     -> core_result<void> {
   const auto &value = *source.value;
+  // A value computed and discarded drops at the end of the statement.
+  if (is_temporary(value.key)) {
+    auto unused = expr(value);
+    if (!unused.has_value()) {
+      return std::unexpected(unused.error());
+    }
+    static_cast<void>(
+        keep_temporary(value.key, std::move(*unused), "<discarded>", out));
+    return {};
+  }
   // A crew ends before a jump that leaves it.
   if (value.kind == core::node_kind::call &&
       static_cast<const core::call &>(value).target.kind ==
@@ -472,7 +552,6 @@ auto core_lowerer::expr_stmt_into(const core::expr_stmt &source,
     if (!made.has_value()) {
       return std::unexpected(made.error());
     }
-    (*made)->key = value.key;
     if (tail_type.has_value()) {
       out.push_back(hir::make<hir_expr_stmt>(source.span, std::move(*made)));
     } else {
@@ -493,9 +572,6 @@ auto core_lowerer::expr_stmt_into(const core::expr_stmt &source,
       auto made = match(matched, tail_type.value_or(k_unknown_type));
       if (!made.has_value()) {
         return std::unexpected(made.error());
-      }
-      if ((*made)->key == node_key::none) {
-        (*made)->key = value.key;
       }
       // A `match` or `if let` statement stands alone, as an `if` does,
       // unless it is the block's tail.
@@ -549,7 +625,7 @@ auto core_lowerer::expr_stmt_into(const core::expr_stmt &source,
 auto core_lowerer::while_into(const core::while_loop &source,
                               ptr_vec<hir_node> &out) -> core_result<void> {
   if (const auto *matched = loop_match(source)) {
-    return while_let_into(*matched, out);
+    return while_let_into(*matched, source.body->statements[0]->key, out);
   }
   auto condition = ptr<hir_expr>{};
   // In a task, what the condition waits for runs at the top of every
@@ -559,12 +635,12 @@ auto core_lowerer::while_into(const core::while_loop &source,
     auto lowered = [&] {
       if (in_task_body_ && hoist_ != nullptr) {
         auto *const enclosing = std::exchange(hoist_, &hoisted);
-        auto made = expr(*source.condition);
+        auto made = full_expr(*source.condition);
         hoist_ = enclosing;
         return made;
       }
       ++conditional_depth_;
-      auto made = expr(*source.condition);
+      auto made = full_expr(*source.condition);
       --conditional_depth_;
       return made;
     }();
@@ -637,9 +713,6 @@ auto core_lowerer::while_into(const core::while_loop &source,
     hoisted.push_back(hir::make<hir_expr_stmt>(
         source.span, hir::make<hir_if>(source.span, k_unknown_type,
                                        std::move(branches), nullptr)));
-    for (std::size_t i = 1; i < hoisted.size(); ++i) {
-      hoisted[i]->continues_statement = true;
-    }
     for (auto &stmt : (*body)->stmts) {
       hoisted.push_back(std::move(stmt));
     }
@@ -654,19 +727,9 @@ auto core_lowerer::while_into(const core::while_loop &source,
 
 auto core_lowerer::jump_into(const core::jump &source, ptr_vec<hir_node> &out)
     -> core_result<void> {
-  // Before a jump: the placeholder `make_references_explicit` fills with the
-  // drops of the temporaries the jump leaves alive, then the drops of the
-  // scopes it leaves. A `return` of a value with nothing scheduled drops its
-  // temporaries as part of its own full expression.
-  const auto exit_drops = [&](jump_exit exit) -> core_result<void> {
-    if (source.key == node_key::none) {
-      auto made = hir::make<hir_block>(source.span, k_unknown_type,
-                                       ptr_vec<hir_node>{});
-      made->exit = exit;
-      out.push_back(hir::make<hir_expr_stmt>(source.span, std::move(made)));
-      return {};
-    }
-    auto dropped = drops_.emit_jump_drops(source.key, exit, source.span, out);
+  // Before a jump: the drops of what it leaves, temporaries included.
+  const auto exit_drops = [&]() -> core_result<void> {
+    auto dropped = drops_.emit_scope_exit_drops(source.key, out);
     if (!dropped.has_value()) {
       return refuse_drop(dropped.error());
     }
@@ -675,34 +738,27 @@ auto core_lowerer::jump_into(const core::jump &source, ptr_vec<hir_node> &out)
   switch (source.kind) {
   case core::node_kind::return_stmt: {
     if (source.value == nullptr) {
-      if (auto dropped = exit_drops(jump_exit::function); !dropped) {
+      if (auto dropped = exit_drops(); !dropped) {
         return dropped;
       }
       out.push_back(hir::make<hir_return>(source.span, nullptr));
       return {};
     }
-    auto value = expr(*source.value);
+    auto value = full_expr(*source.value);
     if (!value.has_value()) {
       return std::unexpected(value.error());
     }
     // With drops scheduled, the value is read into a temporary first: the
     // drops run after the read, and the return yields the temporary.
     const auto scheduled = drops_.schedule().exits.find(source.key);
-    // A task's result is handed over by a `yield` ahead of its `return`, so
-    // the temporaries of an expression around this one (`f(xs, o or else
-    // return 1)`) have to drop before that.
-    const auto drops_first =
-        (scheduled != drops_.schedule().exits.end() &&
-         !scheduled->second.empty()) ||
-        (in_task_body_ && (*value)->kind != hir_node_kind::hir_literal);
-    if (source.key != node_key::none && drops_first &&
-        (*value)->type != k_unknown_type) {
+    if (scheduled != drops_.schedule().exits.end() &&
+        !scheduled->second.empty() && (*value)->type != k_unknown_type) {
       const auto value_type = (*value)->type;
       const auto temp = mint();
       const auto temp_name = std::format("<return value {}>", temp);
       out.push_back(hir::make<hir_let>(source.span, temp, temp_name,
                                        std::move(*value)));
-      if (auto dropped = exit_drops(jump_exit::function); !dropped) {
+      if (auto dropped = exit_drops(); !dropped) {
         return dropped;
       }
       value = ptr<hir_expr>(hir::make<hir_local_ref>(
@@ -710,12 +766,6 @@ auto core_lowerer::jump_into(const core::jump &source, ptr_vec<hir_node> &out)
     }
     // A task hands its result over with a `yield`, then finishes.
     if (in_task_body_) {
-      if ((*value)->kind == hir_node_kind::hir_literal) {
-        auto exit = hir::make<hir_block>(source.span, k_unknown_type,
-                                         ptr_vec<hir_node>{});
-        exit->exit = jump_exit::function;
-        out.push_back(hir::make<hir_expr_stmt>(source.span, std::move(exit)));
-      }
       out.push_back(hir::make<hir_yield>(source.span, std::move(*value)));
       out.push_back(hir::make<hir_return>(source.span, nullptr));
       return {};
@@ -727,7 +777,7 @@ auto core_lowerer::jump_into(const core::jump &source, ptr_vec<hir_node> &out)
     if (source.value == nullptr) {
       return refuse("yield with no value", source.span);
     }
-    auto value = expr(*source.value);
+    auto value = full_expr(*source.value);
     if (!value.has_value()) {
       return std::unexpected(value.error());
     }
@@ -741,13 +791,13 @@ auto core_lowerer::jump_into(const core::jump &source, ptr_vec<hir_node> &out)
     return {};
   }
   case core::node_kind::break_stmt:
-    if (auto dropped = exit_drops(jump_exit::loop); !dropped) {
+    if (auto dropped = exit_drops(); !dropped) {
       return dropped;
     }
     out.push_back(hir::make<hir_break>(source.span));
     return {};
   case core::node_kind::continue_stmt:
-    if (auto dropped = exit_drops(jump_exit::loop); !dropped) {
+    if (auto dropped = exit_drops(); !dropped) {
       return dropped;
     }
     out.push_back(hir::make<hir_continue>(source.span));

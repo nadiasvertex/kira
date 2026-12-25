@@ -1,0 +1,22 @@
+module codegen_stress.endless_loop_left_after_a_move
+
+# A `while true` that every pass leaves, by `break` or by `return`, after the
+# parameter was moved into the body. The parameter's drop flag is false at both
+# exits, so nothing is left to drop.
+# expect: 73
+# max-live-blocks: 0
+
+def number(there: bool) -> option[int32]:
+    if there:
+        return @some(3)
+    return @none
+
+def run(xs: list[int32], there: bool) -> int32:
+    while true:
+        let a = xs
+        let b = number(there) or else break
+        return b
+    return 7
+
+def main() -> int32:
+    return run([3, 4], false) * 10 + run([5], true)

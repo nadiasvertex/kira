@@ -119,19 +119,6 @@ struct hir_node {
   hir_node_kind kind;
   source_span span;
   type_id type = k_unknown_type;
-  /// Set on every statement after the first that lowering produced from one
-  /// source statement (a `for` loop's iterator `let` and its loop, a
-  /// destructuring `let` and its bindings): the temporaries that statement
-  /// makes are dropped after the last of them
-  /// (`make_references_explicit`).
-  bool continues_statement = false;
-  /// The key of the core node lowering produced this node from
-  /// (`core::node::key`): the outermost expression for an expression, a
-  /// statement's for its first node. `none` for a node lowering synthesized.
-  /// The ownership checker's records are keyed by it, and this is how passes
-  /// over HIR find them (`make_references_explicit`).
-  semantic::node_key key = semantic::node_key::none;
-
   explicit hir_node(hir_node_kind k, source_span s, type_id t = k_unknown_type)
       : kind(k), span(s), type(t) {}
   virtual ~hir_node() = default;
@@ -686,20 +673,8 @@ struct hir_coroutine_cancelled : hir_expr {
 /// type of the trailing expression (or `unit` if the block ends in a
 /// non-expression statement); statement-only blocks (a function body, an
 /// `if` arm) reuse the same node with `type` left at the unused default.
-/// Which scopes a jump leaves, for the placeholder lowering leaves before
-/// it (`hir_block::exit`).
-enum class jump_exit : std::uint8_t {
-  none,     ///< Not a placeholder.
-  function, ///< A `return`, or the failure path of a `?`.
-  loop,     ///< A `break` or `continue`.
-};
-
 struct hir_block : hir_expr {
   ptr_vec<hir_node> stmts;
-  /// Set on the empty block lowering leaves before a jump's own drops:
-  /// `make_references_explicit` fills it with the drops of the temporaries
-  /// the jump leaves alive, and removes it when there are none.
-  jump_exit exit = jump_exit::none;
 
   hir_block(source_span s, type_id t, ptr_vec<hir_node> body)
       : hir_expr(hir_node_kind::hir_block, s, t), stmts(std::move(body)) {}
@@ -944,11 +919,6 @@ struct hir_let : hir_stmt {
   /// even where the part is behind a reference (a `&` pattern).
   enum class form : std::uint8_t { value, alias, copy };
   form how = form::value;
-
-  /// The name holds a value of the statement it is part of, which a task
-  /// computed ahead of the rest to wait for it. Unless the statement moves it,
-  /// it is a temporary and is dropped with the others.
-  bool holds_temporary = false;
 
   /// The local's type, whichever way it was given.
   [[nodiscard]] auto type() const -> type_id {

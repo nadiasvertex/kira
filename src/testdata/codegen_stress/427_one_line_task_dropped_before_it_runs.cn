@@ -1,0 +1,74 @@
+module codegen_stress.one_line_task_dropped_before_it_runs
+
+# A task that is dropped before it first runs does nothing but drop its
+# parameters. That holds for a body written on one line too: it does not run, and
+# the value it would have given is never made.
+# expect: 100
+# max-live-blocks: 0
+
+type counter = { log: *mut int64, id: int64 }
+
+impl drop for counter:
+    machine def drop(mut self):
+        self.log[0] = self.log[0] * 10 + self.id
+
+machine def make(log: *mut int64, id: int64) -> counter:
+    return counter { log: log, id: id }
+
+machine def maybe(log: *mut int64, id: int64, there: bool) -> option[counter]:
+    if there:
+        return @some(make(log, id))
+    return @none
+
+def number(there: bool) -> option[int64]:
+    if there:
+        return @some(5)
+    return @none
+
+# Reads the log and clears it for the next case.
+machine def taken(log: *mut int64) -> int64:
+    let seen = log[0]
+    log[0] = 0
+    return seen
+
+async def later(x: counter) -> counter: x
+machine def mark(log: *mut int64) -> int64:
+    log[0] = 5
+    return 5
+async machine def marks(x: counter, log: *mut int64) -> int64: mark(log) + x.id
+machine generator def twice(x: counter) -> some iterator[int64]:
+    yield x.id
+    yield x.id
+
+async machine def never_awaited(log: *mut int64) -> int64:
+    let t = later(make(log, 1))
+    let y = make(log, 2)
+    return y.id
+
+async machine def body_does_not_run(log: *mut int64) -> int64:
+    let t = marks(make(log, 1), log)
+    return 7
+
+machine def in_a_function(log: *mut int64) -> int64:
+    let t = later(make(log, 1))
+    let g = twice(make(log, 2))
+    return 7
+
+async machine def beside_one_that_runs(log: *mut int64) -> int64:
+    let t = later(make(log, 1))
+    let u = await later(make(log, 2))
+    return u.id
+
+# The number of the first case that is wrong, or 100.
+async machine def main() -> int64:
+    var store: list[int64] = [0]
+    let log = store.as_mut_ptr()
+    if (await never_awaited(log)) != 2 or taken(log) != 21:
+        return 1
+    if (await body_does_not_run(log)) != 7 or taken(log) != 1:
+        return 2
+    if in_a_function(log) != 7 or taken(log) != 21:
+        return 3
+    if (await beside_one_that_runs(log)) != 2 or taken(log) != 21:
+        return 4
+    return 100

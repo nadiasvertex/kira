@@ -232,8 +232,13 @@ auto compute_drop_schedule(
                                    cfg.leftover_drops.end());
     schedule.unmatched_drops.insert(cfg.unmatched_drops.begin(),
                                     cfg.unmatched_drops.end());
-    schedule.temporary_ends.insert(cfg.temporary_ends.begin(),
-                                   cfg.temporary_ends.end());
+    schedule.lent_subjects.insert(cfg.lent_subjects.begin(),
+                                  cfg.lent_subjects.end());
+    schedule.temporaries.insert(cfg.temporaries.begin(),
+                                cfg.temporaries.end());
+    if (cfg.unnamed_temporary.has_value()) {
+      schedule.unnamed_temporary = cfg.unnamed_temporary;
+    }
     schedule.owned_captures.insert(cfg.owned_captures.begin(),
                                    cfg.owned_captures.end());
     schedule.task_captures.insert(cfg.task_captures.begin(),
@@ -263,7 +268,8 @@ auto compute_drop_schedule(
     }
 
     for (const auto &exit : facts.exits) {
-      auto &drops = schedule.exits[exit.key];
+      auto &drops = exit.temporaries ? schedule.temporary_exits[exit.key]
+                                     : schedule.exits[exit.key];
       for (const auto &group : exit.groups) {
         for (const auto &owned : group) {
           const auto &info = cfg.locals[owned.local];

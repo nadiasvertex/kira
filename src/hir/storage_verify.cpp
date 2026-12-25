@@ -1480,13 +1480,11 @@ private:
     maybe_ = std::move(from.maybe);
   }
 
-  /// Whether slot `id` is a drop flag HIR declared (`<drop flag>` for a
-  /// binding, `<live>` for a temporary a jump can leave), in the frame or, in
-  /// a generator or task step, in the coroutine's state block.
+  /// Whether slot `id` is a drop flag HIR declared, in the frame or, in a
+  /// generator or task step, in the coroutine's state block.
   [[nodiscard]] auto is_drop_flag(size_t id) const -> bool {
     return id < fn_.slots.size() &&
-           (fn_.slots[id].name == "<drop flag>" ||
-            fn_.slots[id].name == "<live>") &&
+           fn_.slots[id].name == "<drop flag>" &&
            (fn_.slots[id].cls == storage_class::frame_local ||
             fn_.slots[id].cls == storage_class::coroutine_frame);
   }
@@ -2029,9 +2027,6 @@ private:
       auto &reg = regions_.back();
       reg.tested_flag = flag;
       reg.known_side = known_[flag];
-      if (reg.known_side == std::optional<bool>{false}) {
-        reachable_ = false;
-      }
       for (size_t i = 0; i < maybe_.size(); ++i) {
         if (maybe_[i].has_value() && maybe_[i]->flags.contains(flag)) {
           reg.flagged.push_back(static_cast<storage_id>(i));
@@ -2047,6 +2042,10 @@ private:
         }
       }
       known_[flag] = true;
+      if (reg.known_side == std::optional<bool>{false}) {
+        rule_out(); // The flag was cleared on every path here.
+        return {};
+      }
     }
     // `test_variant` on a sum, read at once by this `if`, tells each side
     // which variant the sum holds. The sum may be a payload or member of a
@@ -2150,7 +2149,7 @@ private:
     reg.then_ruled_out = ruled_out_;
     resume(reg.entry);
     if (reg.known_side == std::optional<bool>{true}) {
-      reachable_ = false;
+      rule_out();
       return {};
     }
     if (reg.tested_flag.has_value()) {

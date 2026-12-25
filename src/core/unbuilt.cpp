@@ -27,9 +27,6 @@ auto describe(unbuilt feature) -> unbuilt_feature {
                     "a generator",
             .help = "Loop over the value itself. To keep a generator for "
                     "later, loop over `&mut` of it."};
-  case unbuilt::captured_part:
-    return {.what = "taking a part out of a value the lambda captured",
-            .help = "Match a reference to it, like `match &x`."};
   case unbuilt::compound_index_set:
     return {.what = "`v[i] op= x` through an `index_set` impl",
             .help = "Write `v[i] = v[i] op x`, or add an `index_mut` impl."};
@@ -49,11 +46,6 @@ auto describe(unbuilt feature) -> unbuilt_feature {
                     "`static if` or a splice",
             .help = "Bind the value to one name, and read its parts "
                     "from that."};
-  case unbuilt::exit_from_value:
-    return {.what = "leaving a loop from inside a value or a call "
-                    "that already holds something to drop",
-            .help = "Work out the part that may leave the loop in a "
-                    "`let` before the statement."};
   case unbuilt::field_write_with_invariant:
     return {.what = "writing this field of a type with an "
                     "`invariant`",
@@ -130,11 +122,6 @@ auto describe(unbuilt feature) -> unbuilt_feature {
                     "trait,",
             .help = "Use a type parameter with a bound, or a sum type that "
                     "lists the types."};
-  case unbuilt::unnamed_coroutine:
-    return {.what = "`get()` or `next()` on a task or a generator that has "
-                    "no name",
-            .help = "Bind it to a name first, like `let t = work()`, and "
-                    "call the method on the name."};
   case unbuilt::yield_in_expression:
     return {.what = "a `yield` inside another expression",
             .help = "Write the `yield` as a statement of its own."};

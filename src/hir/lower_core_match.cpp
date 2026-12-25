@@ -103,9 +103,6 @@ auto core_lowerer::subject_value(const core::match_expr &source)
       root.value != nullptr && root.value->key == source.subject_key) {
     return made;
   }
-  if ((*made)->key == node_key::none) {
-    (*made)->key = source.subject_key;
-  }
   auto cleared = drops_.clear_moved(source.subject_key, std::move(*made));
   if (!cleared.has_value()) {
     return refuse_drop(cleared.error());
@@ -532,7 +529,7 @@ auto core_lowerer::arm_into(const core::match_arm &arm, const place_fn &subject,
         symbols_.insert_or_assign(name.core, name.guard);
       }
       ++conditional_depth_;
-      auto lowered = expr(*arm.guard);
+      auto lowered = full_expr(*arm.guard);
       --conditional_depth_;
       for (const auto &name : lets.guard_names) {
         symbols_.insert_or_assign(name.core, name.body);
@@ -679,8 +676,7 @@ auto core_lowerer::match(const core::match_expr &source, type_id type)
         }
         auto stmts = ptr_vec<hir_node>{};
         if (leave.key != node_key::none) {
-          auto dropped = drops_.emit_jump_drops(
-              leave.key, jump_exit::function, leave.span, stmts);
+          auto dropped = drops_.emit_scope_exit_drops(leave.key, stmts);
           if (!dropped.has_value()) {
             return refuse_drop(dropped.error());
           }
@@ -768,7 +764,7 @@ auto core_lowerer::match(const core::match_expr &source, type_id type)
 }
 
 auto core_lowerer::let_pattern_into(const core::match_expr &source,
-                                    ptr_vec<hir_node> &out)
+                                    node_key statement, ptr_vec<hir_node> &out)
     -> core_result<const core::block *> {
   const auto &arm = source.arms.front();
   if (arm.alternatives.empty() || arm.guard != nullptr) {
@@ -789,10 +785,22 @@ auto core_lowerer::let_pattern_into(const core::match_expr &source,
     *value = hir::make<hir_unary>(at, referent, ast::unary_op::deref,
                                   std::move(*value));
   }
+  const auto span = source.span;
+  // A part that stays in its temporary is matched there.
+  if (drops_.schedule().lent_subjects.contains(arm.key)) {
+    const auto at = mint();
+    const auto type = interning_types().ref_to(stype, false);
+    out.push_back(hir::make<hir_let>(
+        span, at, "<let subject place>",
+        hir::make<hir_unary>(span, type, ast::unary_op::addr_of,
+                             std::move(*value))));
+    value = hir::make<hir_unary>(
+        span, stype, ast::unary_op::deref,
+        hir::make<hir_local_ref>(span, type, at, "<let subject place>"));
+  }
   const auto symbol = mint();
   const auto name = std::string("<let subject>");
   names_.insert_or_assign(symbol, name);
-  const auto span = source.span;
   const place_fn subject = [symbol, stype, span, name]() -> ptr<hir_expr> {
     return hir::make<hir_local_ref>(span, stype, symbol, name);
   };
@@ -815,18 +823,19 @@ auto core_lowerer::let_pattern_into(const core::match_expr &source,
     if (!otherwise.has_value()) {
       return std::unexpected(otherwise.error());
     }
+    auto drops = ptr_vec<hir_node>{};
     if (arm.key != node_key::none &&
         drops_.schedule().unmatched_drops.contains(arm.key)) {
-      auto drops = ptr_vec<hir_node>{};
       auto dropped = drops_.build_drop_calls(subject, stype, span, drops);
       if (!dropped.has_value()) {
         return refuse_drop(dropped.error());
       }
-      for (auto &stmt : (*otherwise)->stmts) {
-        drops.push_back(std::move(stmt));
-      }
-      (*otherwise)->stmts = std::move(drops);
     }
+    if (auto ended = end_statement(statement, drops); !ended) {
+      return std::unexpected(ended.error());
+    }
+    splice((*otherwise)->stmts, drops);
+    (*otherwise)->stmts = std::move(drops);
     out.push_back(hir::make<hir_let_else>(span, symbol, std::move(*value),
                                           std::move(*made),
                                           std::move(*otherwise)));
@@ -834,6 +843,10 @@ auto core_lowerer::let_pattern_into(const core::match_expr &source,
   splice(lets.names, out);
   splice(lets.taken, out);
   splice(lets.flags, out);
+  // The temporaries of the `let` end once the pattern has taken its parts.
+  if (auto ended = end_statement(statement, out); !ended) {
+    return std::unexpected(ended.error());
+  }
   return arm.body.get();
 }
 
@@ -896,9 +909,14 @@ auto core_lowerer::loop_body_into(const core::match_arm &arm,
     }
     return {};
   }
-  for (const auto &stmt : arm.body->statements) {
-    if (auto done = stmt_into(*stmt, out, std::nullopt); !done) {
+  auto group = node_key::none;
+  for (std::size_t i = 0; i < arm.body->statements.size(); ++i) {
+    if (auto done = stmt_into(*arm.body->statements[i], out, std::nullopt);
+        !done) {
       return done;
+    }
+    if (auto ended = end_group(arm.body->statements, i, group, out); !ended) {
+      return ended;
     }
   }
   return {};
@@ -922,7 +940,7 @@ auto core_lowerer::for_element_into(const core::match_expr &source,
 }
 
 auto core_lowerer::while_let_into(const core::match_expr &source,
-                                  ptr_vec<hir_node> &out)
+                                  node_key statement, ptr_vec<hir_node> &out)
     -> core_result<void> {
   using f = core::match_form;
   if (source.arms.size() != 2 || !is_fallback(source.arms[1])) {
@@ -952,6 +970,18 @@ auto core_lowerer::while_let_into(const core::match_expr &source,
     return hir::make<hir_local_ref>(span, stype, symbol, name);
   };
   const auto &arm = source.arms.front();
+  const auto &miss = *source.arms[1].body;
+  if (miss.statements.size() != 1 ||
+      miss.statements.front()->kind != core::node_kind::break_stmt) {
+    return refuse("while let whose miss does not leave", source.span);
+  }
+  const auto left = drops_.schedule().exits.find(miss.statements.front()->key);
+  const auto leaves_temporaries =
+      ends_temporaries(statement) ||
+      (left != drops_.schedule().exits.end() && !left->second.empty());
+  if (source.form == f::for_next && leaves_temporaries) {
+    return refuse("for loop whose `next` holds a temporary", source.span);
+  }
   if (source.form == f::for_next) {
     const auto &test = arm.alternatives.front().test;
     if (test.parts.size() != 1) {
@@ -1008,15 +1038,16 @@ auto core_lowerer::while_let_into(const core::match_expr &source,
   }
   const auto drops_unmatched =
       drops_.schedule().unmatched_drops.contains(arm.key);
-  if (!drops_unmatched && hoisted.empty()) {
+  if (!drops_unmatched && !leaves_temporaries && hoisted.empty()) {
     out.push_back(hir::make<hir_while_let>(span, std::move(*value), symbol,
                                            std::move(arms[0].pattern),
                                            std::move(arms[0].body)));
     return {};
   }
-  // A miss still owns the subject: `while true: match subject: pattern =>
-  // body, _ => drop it and break`. A subject that waits for a task takes
-  // the same form, with the wait at the top of the loop.
+  // A miss still owns the subject, or the subject's temporaries: `while true:
+  // match subject: pattern => body, _ => drop them and break`. A subject that
+  // waits for a task takes the same form, with the wait at the top of the
+  // loop.
   auto exit = ptr_vec<hir_node>{};
   if (drops_unmatched) {
     auto dropped = drops_.build_drop_calls(subject, stype, span, exit);
@@ -1024,7 +1055,10 @@ auto core_lowerer::while_let_into(const core::match_expr &source,
       return refuse_drop(dropped.error());
     }
   }
-  exit.push_back(hir::make<hir_break>(span));
+  if (auto left_loop = stmt_into(*miss.statements.front(), exit, std::nullopt);
+      !left_loop) {
+    return left_loop;
+  }
   arms.push_back(hir_match_arm{
       .pattern = hir::make<hir_wildcard_pattern>(span),
       .guard = nullptr,
@@ -1033,8 +1067,8 @@ auto core_lowerer::while_let_into(const core::match_expr &source,
   body.push_back(hir::make<hir_expr_stmt>(
       span, hir::make<hir_match>(span, k_unknown_type, std::move(*value),
                                  symbol, std::move(arms))));
-  for (std::size_t i = 1; i < body.size(); ++i) {
-    body[i]->continues_statement = true;
+  if (auto ended = end_statement(statement, body); !ended) {
+    return ended;
   }
   out.push_back(hir::make<hir_while>(
       span,

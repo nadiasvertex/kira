@@ -1,6 +1,8 @@
 #include "src/test_grid/grid.h"
 
+#include <algorithm>
 #include <format>
+#include <ranges>
 #include <regex>
 
 #include "src/testing/test_assert.h"
@@ -152,6 +154,37 @@ auto find_state(std::string_view name) -> const type_state & {
     }
   }
   testing::fail(std::format("no type state is named `{}`", name));
+}
+
+auto beside_owned(std::string_view program) -> std::string {
+  auto lines = std::vector<std::string_view>{};
+  for (const auto line : std::views::split(program, '\n')) {
+    lines.emplace_back(line);
+  }
+  const auto indent = [](std::string_view line) -> std::size_t {
+    return std::min(line.find_first_not_of(' '), line.size());
+  };
+  const auto opens_body = [&](std::size_t at) -> bool {
+    auto line = lines[at].substr(indent(lines[at]));
+    for (const auto word : {"pub ", "machine ", "async ", "generator "}) {
+      if (line.starts_with(word)) {
+        line.remove_prefix(std::string_view(word).size());
+      }
+    }
+    return line.starts_with("def ") && line.ends_with(':') &&
+           at + 1 < lines.size() && indent(lines[at + 1]) > indent(lines[at]);
+  };
+  auto out = std::string{};
+  for (std::size_t at = 0; at < lines.size(); ++at) {
+    out += lines[at];
+    if (at + 1 < lines.size()) {
+      out += '\n';
+    }
+    if (opens_body(at)) {
+      out += std::string(indent(lines[at + 1]), ' ') + "let also_owned = [9]\n";
+    }
+  }
+  return out;
 }
 
 auto applies(const type_state &state, const subject &of) -> bool {

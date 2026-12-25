@@ -851,37 +851,37 @@ auto test_try_rebuilds_the_failure_when_the_success_types_differ() -> void {
 
 auto test_failure_inside_a_construction_drops_the_built_parts() -> void {
   auto f = build(read_program("rvo.cn"));
-  // `x` is built when `y`'s `?` fails: it is dropped before the failure is
-  // returned, and the success path leaves it to the value being built.
+  // `x` is finished when `y`'s `?` fails. It waits in a temporary, which the
+  // failure drops, and the success path moves it into the value being built.
   expect_ops(*f, "duo_try",
-             {"call s2.x = make_noisy(s1)",
-              "compute s4 = binary - s1, #1",
-              "call s3 = may_noisy(s4)",
-              "dead s4",
-              "test s5 = s3 is @ok",
-              "if s5",
-              "dead s5",
-              "move s2.y <- s3.@ok.0",
-              "else",
-              "dead s5",
-              "call.drop s6 = noisy::drop(&s2.x)",
+             {"call s3 = make_noisy(s1)",
+              "compute s6 = binary - s1, #1",
+              "call s5 = may_noisy(s6)",
               "dead s6",
-              "compute s0.@err.0 = copy s3.@err.0",
+              "test s7 = s5 is @ok",
+              "if s7",
+              "dead s7",
+              "move s4 <- s5.@ok.0",
+              "else",
+              "dead s7",
+              "call.drop s8 = noisy::drop(&s3)",
+              "dead s8",
+              "compute s0.@err.0 = copy s5.@err.0",
               "publish s0 @err",
               "return",
               "end_if",
-              "dead s3",
+              "dead s5",
+              "move s2.x <- s3",
+              "move s2.y <- s4",
               "move s0.@ok.0 <- s2",
               "publish s0 @ok",
               "return"});
-  // The same inside a tuple built in the result's own payload: the member
-  // that was built is dropped, and then `err` is published over the `ok`
-  // payload it left.
+  // The same for a tuple that is the result's own payload.
   const auto tuple = f->function("tuple_try");
   expect_verifies(*f, tuple, "tuple_try");
   auto drops = size_t{0};
   for (const auto &line : op_lines(*f, tuple)) {
-    drops += line == "call.drop s5 = noisy::drop(&s0.@ok.0.0)";
+    drops += line.starts_with("call.drop");
   }
   expect(drops == 1, "expected the built tuple member to be dropped once");
   // A value that is finished is not a part of anything under construction: a
@@ -896,14 +896,15 @@ auto test_failure_inside_a_construction_drops_the_built_parts() -> void {
 
 auto test_verifier_checks_the_payload_a_failed_construction_leaves() -> void {
   auto f = build(read_program("rvo.cn"));
-  const auto tuple = f->function("tuple_try");
-  // Without the drop, the member built before the failure leaks when the
-  // other variant is published over it.
-  auto leaked = tuple;
-  const auto at = find_op(leaked, hir::op_kind::call_into, 2);
-  expect(leaked.ops[at].is_drop, "expected the third call to be the drop");
-  leaked.ops.erase(leaked.ops.begin() + static_cast<std::ptrdiff_t>(at) + 1);
-  leaked.ops.erase(leaked.ops.begin() + static_cast<std::ptrdiff_t>(at));
+  // The payload of `ok` is built, and then `err` is published instead: the
+  // payload leaks.
+  auto leaked = f->function("may_noisy");
+  const auto built = find_op(leaked, hir::op_kind::publish_variant, 0);
+  const auto failed = find_op(leaked, hir::op_kind::publish_variant, 1);
+  const auto payload = leaked.ops[failed - 1];
+  leaked.ops[built] = leaked.ops[failed];
+  leaked.ops.insert(leaked.ops.begin() + static_cast<std::ptrdiff_t>(built),
+                    payload);
   expect_rejects(*f, leaked, hir::verify_error_kind::leaked_value,
                  "failure published over a built member", {},
                  "still owes its drop when `err` is published");
@@ -3229,7 +3230,7 @@ auto test_while_let_and_let_else_lower() -> void {
               "end_block",
               "dead s6",
               "dead s3",
-              "end_loop",
+              "end_loop", "dead s3",
               "return s2"});
   // The else block leaves, so the code after the statement runs only when the
   // pattern held and reads the payload unconditionally.
@@ -3457,7 +3458,7 @@ auto test_next_resumes_then_takes_or_publishes_none() -> void {
               "end_block",
               "dead s7",
               "dead s3",
-              "end_loop",
+              "end_loop", "dead s3",
               "compute s8 = copy s2",
               "drop s1",
               "return s8"});

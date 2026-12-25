@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "src/semantic/emit_builder.h"
+#include "src/core/keys.h"
 #include "src/parser/ast_traversal.h"
 #include "src/parser/text_escape.h"
 #include "src/util/integer_literal.h"
@@ -1068,6 +1069,9 @@ auto build_function(const emit_source &source,
     // what only an instance has. One checked against its bounds builds like
     // any template.
     auto built = builder.function_of(decl, std::move(name), std::move(module));
+    if (built.has_value()) {
+      complete_keys(**built, builder.next_key_);
+    }
     if (!built.has_value() && !builder.generic_params_.empty() &&
         found->per_instance) {
       built.error().construct = std::format(
@@ -1076,7 +1080,11 @@ auto build_function(const emit_source &source,
     }
     return built;
   }
-  return builder.function_of(decl, std::move(name), std::move(module));
+  auto built = builder.function_of(decl, std::move(name), std::move(module));
+  if (built.has_value()) {
+    complete_keys(**built, builder.next_key_);
+  }
+  return built;
 }
 
 auto build_expression_function(const emit_source &source,
@@ -1120,6 +1128,7 @@ auto build_expression_function(const emit_source &source,
   auto body = make_node<block>(expr.span, type);
   body->result = std::move(*value);
   made->body = std::move(body);
+  complete_keys(*made, builder.next_key_);
   return made;
 }
 

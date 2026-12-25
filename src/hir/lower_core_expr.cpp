@@ -1,8 +1,10 @@
+#include <algorithm>
 #include <format>
 #include <string>
 #include <utility>
 
 #include "src/core/intrinsics.h"
+#include "src/core/buildable.h"
 #include "src/hir/lower_core_lowerer.h"
 #include "src/runtime/value_layout.h"
 
@@ -20,8 +22,47 @@ auto core_lowerer::hir_type_in_statement(type_id type) const -> type_id {
   return facts_.types().is_unit(type) ? k_unknown_type : hir_type(type);
 }
 
+auto core_lowerer::holds_operands(const core::expr &source) const -> bool {
+  const auto any = [&](const ptr_vec<core::expr> &operands) -> bool {
+    return std::ranges::any_of(operands, [&](const auto &operand) {
+      return is_temporary(operand->key);
+    });
+  };
+  switch (source.kind) {
+  case core::node_kind::call:
+    return any(static_cast<const core::call &>(source).args);
+  case core::node_kind::tuple_init:
+  case core::node_kind::array_init:
+  case core::node_kind::struct_init:
+    return any(static_cast<const core::aggregate_init &>(source).elements);
+  case core::node_kind::variant_init:
+    return any(static_cast<const core::variant_init &>(source).payload);
+  default:
+    return false;
+  }
+}
+
 auto core_lowerer::expr(const core::expr &source)
     -> core_result<ptr<hir_expr>> {
+  // Operands that wait for one that may leave are evaluated by statements
+  // ahead of the call: `{ let a = ..; let b = ..; f(a, b) }`. In a task those
+  // go ahead of the enclosing statement, as what it waits for does.
+  if (operands_held_ != &source && holds_operands(source) &&
+      (!in_task_body_ || cannot_hoist())) {
+    auto stmts = ptr_vec<hir_node>{};
+    auto *const enclosing = std::exchange(operand_statements_, &stmts);
+    const auto *const outer = std::exchange(operands_held_, &source);
+    auto made = expr(source);
+    operand_statements_ = enclosing;
+    operands_held_ = outer;
+    if (!made.has_value() || stmts.empty()) {
+      return made;
+    }
+    const auto type = (*made)->type;
+    stmts.push_back(hir::make<hir_expr_stmt>(source.span, std::move(*made)));
+    return ptr<hir_expr>(
+        hir::make<hir_block>(source.span, type, std::move(stmts)));
+  }
   auto lowered = [&]() -> core_result<ptr<hir_expr>> {
     using k = core::node_kind;
     switch (source.kind) {
@@ -156,9 +197,6 @@ auto core_lowerer::expr(const core::expr &source)
   if (!lowered.has_value() || source.key == node_key::none) {
     return lowered;
   }
-  if ((*lowered)->key == node_key::none) {
-    (*lowered)->key = source.key;
-  }
   // What evaluating it moves no longer owns its value: clear its drop flag.
   auto cleared = drops_.clear_moved(source.key, std::move(*lowered));
   if (!cleared.has_value()) {
@@ -221,13 +259,16 @@ auto core_lowerer::place(const core::place &source, source_span span)
     if (source.root.value == nullptr) {
       return refuse("temporary with no value", span);
     }
-    // The value itself: `make_references_explicit` stores it in a local
-    // where it is borrowed or projected, as it does for the old lowerer.
+    // One that needs a drop has a name, which its drop is made on; any other
+    // is the value itself, which `make_references_explicit` stores where it
+    // is borrowed.
     auto value = expr(*source.root.value);
     if (!value.has_value()) {
       return std::unexpected(value.error());
     }
-    made = std::move(*value);
+    made = is_temporary(source.root.value->key)
+               ? temporary_place(source.root.value->key, std::move(*value))
+               : std::move(*value);
     break;
   }
   }
@@ -298,6 +339,31 @@ auto core_lowerer::hold_ahead_of(std::size_t first,
   }
 }
 
+auto core_lowerer::hold_waiting(const core::expr &source,
+                                ptr<hir_expr> &operand,
+                                std::span<ptr<hir_expr> *const> earlier,
+                                ptr<hir_expr> *in_place) -> void {
+  const auto ahead = in_task_body_ && !cannot_hoist();
+  auto *const out = ahead ? hoist_ : operand_statements_;
+  auto *const enclosing = std::exchange(hoist_, out);
+  if (in_place != nullptr) {
+    hold_in_place(*in_place);
+  }
+  for (auto *one : earlier) {
+    hold_operand(*one);
+  }
+  if (!is_temporary(source.key)) {
+    hold_operand(operand);
+  } else if (const auto *held =
+                 dynamic_cast<const hir_local_ref *>(operand.get());
+             held != nullptr && held_results_.contains(held->symbol)) {
+    own(source.key, held->symbol);
+  } else {
+    operand = keep_temporary(source.key, std::move(operand), "<operand>", *out);
+  }
+  hoist_ = enclosing;
+}
+
 auto core_lowerer::hold_operand(ptr<hir_expr> &operand) -> void {
   if (operand->kind == hir_node_kind::hir_literal ||
       facts_.types().is_unknown(operand->type)) {
@@ -347,6 +413,19 @@ auto core_lowerer::hold_in_place(ptr<hir_expr> &operand) -> void {
   case hir_node_kind::hir_unary:
     if (auto &unary = dynamic_cast<hir_unary &>(*operand);
         unary.op == ast::unary_op::deref) {
+      // A temporary's own name goes ahead (`temporary_place`).
+      if (auto *made = dynamic_cast<hir_block *>(unary.operand.get());
+          made != nullptr && made->stmts.size() == 2) {
+        const auto *bound = dynamic_cast<const hir_let *>(made->stmts[0].get());
+        if (bound != nullptr && held_results_.contains(bound->symbol)) {
+          const auto symbol = bound->symbol;
+          const auto name = bound->name;
+          const auto type = bound->type();
+          hoist_->push_back(std::move(made->stmts[0]));
+          operand = hir::make<hir_local_ref>(unary.span, type, symbol, name);
+          return;
+        }
+      }
       hold_in_place(unary.operand);
       return;
     }
@@ -360,6 +439,7 @@ auto core_lowerer::hold_in_place(ptr<hir_expr> &operand) -> void {
 auto core_lowerer::operands_into(const ptr_vec<core::expr> &sources,
                                  ptr_vec<hir_expr> &out, ptr<hir_expr> *callee)
     -> core_result<void> {
+  auto waiting = false;
   for (const auto &source : sources) {
     const auto first = hoist_ != nullptr ? hoist_->size() : std::size_t{0};
     auto made = expr(*source);
@@ -367,12 +447,21 @@ auto core_lowerer::operands_into(const ptr_vec<core::expr> &sources,
       return std::unexpected(made.error());
     }
     // Only then, so a long list costs no more than its elements.
-    if (went_ahead(first)) {
+    const auto waits = is_temporary(source->key);
+    // One that may leave does so before the ones that wait are taken.
+    const auto leaves = waiting && !waits && core::may_leave(*source);
+    waiting = waiting || waits;
+    if (waits || leaves || went_ahead(first)) {
       auto earlier = std::vector<ptr<hir_expr> *>{};
       for (auto &one : out) {
         earlier.push_back(&one);
       }
-      hold_ahead_of(first, earlier, callee);
+      if (went_ahead(first)) {
+        hold_ahead_of(first, earlier, callee);
+      }
+      if (waits || leaves) {
+        hold_waiting(*source, *made, earlier, callee);
+      }
     }
     out.push_back(std::move(*made));
   }
@@ -459,6 +548,9 @@ auto core_lowerer::call(const core::call &source)
     auto callee = receiver_operand(*target.value);
     if (!callee.has_value()) {
       return callee;
+    }
+    if (is_temporary(target.value->key)) {
+      *callee = temporary_place(target.value->key, std::move(*callee));
     }
     auto args = ptr_vec<hir_expr>{};
     if (auto done = operands_into(source.args, args, &*callee); !done) {
@@ -735,6 +827,9 @@ auto core_lowerer::primitive(const core::primitive &source)
     conditional_depth_ += short_circuit ? 1 : 0;
     auto rhs = later_operand(*source.operands[1], {&*lhs});
     conditional_depth_ -= short_circuit ? 1 : 0;
+    if (rhs.has_value() && short_circuit) {
+      rhs = full_expression(source.operands[1]->key, std::move(*rhs));
+    }
     if (!rhs.has_value()) {
       return std::unexpected(rhs.error());
     }

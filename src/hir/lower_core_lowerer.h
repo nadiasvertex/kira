@@ -198,12 +198,14 @@ public:
   /// A destructuring `let` or `let ... else`: the statements it lowers to,
   /// then the rest of the block (the first arm's body) in the same scope.
   /// Returns that block, whose statements the caller lowers next.
-  auto let_pattern_into(const core::match_expr &source,
+  /// `statement` is the key of the statement the `let` is.
+  auto let_pattern_into(const core::match_expr &source, node_key statement,
                         ptr_vec<hir_node> &out)
       -> core_result<const core::block *>;
   /// A `while let`, or a `for` loop's test of `next`: the `while_loop`
-  /// holding only `source`.
-  auto while_let_into(const core::match_expr &source, ptr_vec<hir_node> &out)
+  /// holding only `source`, which is the statement `statement`.
+  auto while_let_into(const core::match_expr &source, node_key statement,
+                      ptr_vec<hir_node> &out)
       -> core_result<void>;
   /// A `for` loop's element binding (`match_form::for_element`) and the
   /// loop body, appended to `out`.
@@ -250,6 +252,39 @@ public:
   auto jump_into(const core::jump &source, ptr_vec<hir_node> &out)
       -> core_result<void>;
 
+  // ---- temporaries (lower_core_stmt.cpp) ---------------------------------
+  // Which values wait in a temporary, and where each drops, is the ownership
+  // graph's to say (`drop_schedule::temporaries`). Lowering names each one, so
+  // that the scheduled drops find it.
+
+  [[nodiscard]] auto is_temporary(node_key key) const -> bool {
+    return key != node_key::none && drops_.schedule().temporaries.contains(key);
+  }
+  /// `let name = value` in `out`, the temporary `key`, and a reference to it.
+  auto keep_temporary(node_key key, ptr<hir_expr> value, std::string name,
+                      ptr_vec<hir_node> &out) -> ptr<hir_expr>;
+  /// `value`, the temporary `key`, as a place: `*{ let t = value; &t }`.
+  [[nodiscard]] auto temporary_place(node_key key, ptr<hir_expr> value)
+      -> ptr<hir_expr>;
+  /// `value` as the full expression `key`: its temporaries drop once it is
+  /// evaluated, `{ let r = value; drops; r }`.
+  [[nodiscard]] auto full_expression(node_key key, ptr<hir_expr> value)
+      -> core_result<ptr<hir_expr>>;
+  /// `expr` of a full expression.
+  [[nodiscard]] auto full_expr(const core::expr &source)
+      -> core_result<ptr<hir_expr>>;
+  /// Whether the full expression or statement `key` drops temporaries.
+  [[nodiscard]] auto ends_temporaries(node_key key) const -> bool;
+  /// Appends the drops of the temporaries of the statement `key`.
+  auto end_statement(node_key key, ptr_vec<hir_node> &out)
+      -> core_result<void>;
+  /// The end of the source statement that `all[at]` is the last part of, if it
+  /// is: `first` is the key of its first part.
+  auto end_group(const ptr_vec<core::stmt> &all, std::size_t at,
+                 node_key &first, ptr_vec<hir_node> &out) -> core_result<void>;
+  /// Whether an operand of `source` waits in a temporary for a later one.
+  [[nodiscard]] auto holds_operands(const core::expr &source) const -> bool;
+
   // ---- drops (lower_core_stmt.cpp) ---------------------------------------
   auto push_scope() -> void { scopes_.emplace_back(); }
   auto pop_scope() -> void { scopes_.pop_back(); }
@@ -277,12 +312,11 @@ public:
   /// ends>; return return`), if `node` (a statement or a block) is one.
   [[nodiscard]] static auto exit_block(const core::node *node)
       -> const core::block *;
-  /// Lowers `exit` as the old lowerer lowers the `return` it stands for:
-  /// the value, held in a temporary across the crew ends and the drops,
-  /// then bound to `return` for the checks. `tail` is the value already
-  /// lowered, for a function body's tail.
-  auto exit_into(const core::block &exit, ptr_vec<hir_node> &out,
-                 ptr<hir_expr> tail = nullptr) -> core_result<void>;
+  /// Lowers `exit` as the `return` it stands for: the value, held in a local
+  /// across the crew ends and the drops, then bound to `return` for the
+  /// checks.
+  auto exit_into(const core::block &exit, ptr_vec<hir_node> &out)
+      -> core_result<void>;
   /// `return value`, through the postconditions `posts` when there are
   /// any: `let return = value` (the core's `bound`, or a fresh symbol),
   /// the checks, `return return`. A task yields the value instead.
@@ -292,15 +326,12 @@ public:
       const std::vector<const core::contract_check *> &posts,
       ptr_vec<hir_node> &out) -> core_result<void>;
   /// The statements of `source` to lower in order: for the function's
-  /// body, a trailing exit with a value or trailing postcondition checks
-  /// are left for `finish_contracts` (recorded in `tail_exit_` and
-  /// `tail_posts_`).
+  /// body, trailing postcondition checks are left for `finish_contracts`
+  /// (recorded in `tail_posts_`).
   auto tail_contracts(const core::block &source) -> std::size_t;
-  /// After the body scope's drops, as the old lowerer does: the tail value
-  /// returns through the postconditions, or a body that runs off its end
-  /// checks them last.
-  auto finish_contracts(ptr_vec<hir_node> &stmts, source_span span)
-      -> core_result<void>;
+  /// After the body scope's drops: a body that runs off its end checks the
+  /// postconditions last.
+  auto finish_contracts(ptr_vec<hir_node> &stmts) -> core_result<void>;
   /// The block checking a type's invariant after a field write (`let self
   /// = &object; <invariant check>`), if `value` is one.
   [[nodiscard]] static auto invariant_block(const core::expr &value)
@@ -382,6 +413,12 @@ public:
   /// Holds `earlier` and `in_place` ahead of what was placed since then.
   auto hold_ahead_of(std::size_t first, std::span<ptr<hir_expr> *const> earlier,
                      ptr<hir_expr> *in_place) -> void;
+  /// Evaluates `operand`, the value of `source`, by a statement ahead of the
+  /// call, after `in_place` and `earlier`. One that waits for a later operand
+  /// (`drop_schedule::temporaries`) is owned by the name it gets.
+  auto hold_waiting(const core::expr &source, ptr<hir_expr> &operand,
+                    std::span<ptr<hir_expr> *const> earlier,
+                    ptr<hir_expr> *in_place) -> void;
   /// Lowers each of `sources` after the ones before it and those in `out`.
   [[nodiscard]] auto operands_into(const ptr_vec<core::expr> &sources,
                                    ptr_vec<hir_expr> &out,
@@ -392,8 +429,7 @@ public:
   auto hold_operand(ptr<hir_expr> &operand) -> void;
   /// Holds the parts of the place `operand` that a later read could change.
   auto hold_in_place(ptr<hir_expr> &operand) -> void;
-  /// `let <await result> = value` in `stmts`, and a reference to it. In a task
-  /// the name is a temporary of the statement `stmts` goes ahead of.
+  /// `let <await result> = value` in `stmts`, and a reference to it.
   [[nodiscard]] auto hold_result(ptr_vec<hir_node> &stmts, ptr<hir_expr> value,
                                  type_id type, source_span span)
       -> ptr<hir_expr>;
@@ -431,8 +467,7 @@ public:
       type_id declared, type_id task_type, source_span span,
       const std::vector<hir_param> &outer, ptr_vec<hir_expr> carried = {})
       -> core_result<ptr<hir_expr>>;
-  /// Makes every borrow and deref of `made` explicit, dropping the
-  /// temporaries that leaves.
+  /// Makes every borrow and deref of `made` explicit.
   [[nodiscard]] auto explicit_references(hir_function &made)
       -> core_result<void>;
   [[nodiscard]] auto task_block(const core::call &source)
@@ -509,13 +544,9 @@ private:
   /// The core locals that stand for a part of a match subject (a binding
   /// the elaboration made up): a place rooted at one reads the part.
   std::unordered_map<symbol_id, place_fn> aliases_;
-  /// The function's body, whose tail `return` and trailing postcondition
-  /// checks follow its scope's drops, as in the old lowerer.
-  const core::block *function_body_ = nullptr;
-  /// Set while lowering `function_body_` when it ends in an exit block with
-  /// a value (`exit_block`) or postcondition checks: lowered after the
+  /// The function's body, whose trailing postcondition checks follow its
   /// scope's drops.
-  const core::block *tail_exit_ = nullptr;
+  const core::block *function_body_ = nullptr;
   std::vector<const core::contract_check *> tail_posts_;
   /// The exit block of the `?` being lowered: its value is made after the
   /// crew ends and the drops, as the old lowerer makes it.
@@ -529,7 +560,11 @@ private:
   /// Where a suspension inside the statement being lowered goes
   /// (`hoisting`); null outside a task body.
   ptr_vec<hir_node> *hoist_ = nullptr;
-  /// The names `hold_result` made.
+  /// The statements that evaluate the operands of `operands_held_`, the call
+  /// or construction being lowered whose operands wait for a later one.
+  ptr_vec<hir_node> *operand_statements_ = nullptr;
+  const core::expr *operands_held_ = nullptr;
+  /// The names `hold_result` and `keep_temporary` made.
   std::unordered_set<symbol_id> held_results_;
   /// How many value-producing `if`/`match` expressions enclose the point
   /// being lowered (`branch_value_suspends`).

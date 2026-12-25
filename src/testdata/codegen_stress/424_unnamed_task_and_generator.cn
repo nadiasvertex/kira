@@ -1,0 +1,87 @@
+module codegen_stress.unnamed_task_and_generator
+
+# `get()` borrows the result a task keeps, and `next()` resumes a generator. Both
+# work on one with no name: it is a temporary, which drops at the end of the
+# statement.
+# expect: 100
+# max-live-blocks: 0
+
+type counter = { log: *mut int64, id: int64 }
+
+impl drop for counter:
+    machine def drop(mut self):
+        self.log[0] = self.log[0] * 10 + self.id
+
+machine def make(log: *mut int64, id: int64) -> counter:
+    return counter { log: log, id: id }
+
+machine def maybe(log: *mut int64, id: int64, there: bool) -> option[counter]:
+    if there:
+        return @some(make(log, id))
+    return @none
+
+def number(there: bool) -> option[int64]:
+    if there:
+        return @some(5)
+    return @none
+
+# Reads the log and clears it for the next case.
+machine def taken(log: *mut int64) -> int64:
+    let seen = log[0]
+    log[0] = 0
+    return seen
+
+def eat(x: counter, y: counter) -> int64: x.id * 10 + y.id
+async def later(x: counter) -> counter: x
+machine generator def two(log: *mut int64) -> some iterator[counter]:
+    yield make(log, 1)
+    yield make(log, 2)
+
+async machine def get_from_a_call(log: *mut int64) -> int64:
+    let z = make(log, 2)
+    let r = later(make(log, 1)).get().id + z.id
+    let y = make(log, 3)
+    return r
+
+async machine def get_twice_in_one_statement(log: *mut int64) -> int64:
+    let r = later(make(log, 1)).get().id * 10 + later(make(log, 2)).get().id
+    return r
+
+# The task, made last, drops first when the call is left.
+async machine def get_beside_a_waiting_operand(log: *mut int64) -> int64:
+    let r = eat(make(log, 1), (maybe(log, 4, later(make(log, 2)).get().id == 1) or else return 7))
+    return r
+
+# The task is a part of a pair that has a name.
+async machine def get_from_a_part(log: *mut int64) -> int64:
+    let held = (later(make(log, 1)), make(log, 2))
+    return held.0.get().id
+
+# The generator never gets to its second value.
+machine def next_of_a_call(log: *mut int64) -> int64:
+    let v = two(log).next() or else return 0
+    let z = make(log, 3)
+    return v.id
+
+async machine def next_in_a_task(log: *mut int64) -> int64:
+    let v = two(log).next() or else return 0
+    let z = await later(make(log, 3))
+    return v.id
+
+# The number of the first case that is wrong, or 100.
+async machine def main() -> int64:
+    var store: list[int64] = [0]
+    let log = store.as_mut_ptr()
+    if (await get_from_a_call(log)) != 3 or taken(log) != 132:
+        return 1
+    if (await get_twice_in_one_statement(log)) != 12 or taken(log) != 21:
+        return 2
+    if (await get_beside_a_waiting_operand(log)) != 7 or taken(log) != 21:
+        return 3
+    if (await get_from_a_part(log)) != 1 or taken(log) != 12:
+        return 4
+    if next_of_a_call(log) != 1 or taken(log) != 31:
+        return 5
+    if (await next_in_a_task(log)) != 1 or taken(log) != 31:
+        return 6
+    return 100

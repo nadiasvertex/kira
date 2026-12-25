@@ -105,7 +105,8 @@ auto core_lowerer::lambda(const core::lambda &source)
            static_cast<const core::match_expr &>(*rest->result).form ==
                core::match_form::let_pattern) {
       auto next = let_pattern_into(
-          static_cast<const core::match_expr &>(*rest->result), prelude);
+          static_cast<const core::match_expr &>(*rest->result),
+          rest->result->key, prelude);
       if (!next.has_value()) {
         return std::unexpected(next.error());
       }
@@ -115,7 +116,7 @@ auto core_lowerer::lambda(const core::lambda &source)
     // `=> value`: the body returns the value.
     if (written.key == node_key::none && written.statements.empty() &&
         written.result != nullptr) {
-      auto value = expr(*written.result);
+      auto value = full_expr(*written.result);
       if (!value.has_value()) {
         return std::unexpected(value.error());
       }

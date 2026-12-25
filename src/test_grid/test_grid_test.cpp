@@ -53,6 +53,9 @@
 //   accepted   an invalid program compiles
 //   misplaced  the errors in an invalid program are not at the mistake
 //
+// Each valid cell also runs with a second value alive that needs a drop: its
+// name then ends in `+owned`.
+//
 // `CINDER_GRID_FILTER=<text>` runs only the cells whose name contains the
 // text, and prints each program and what happened to it:
 //
@@ -86,10 +89,13 @@ struct outcome {
 };
 
 constexpr auto k_grids =
-    std::array{"borrows",  "constructs",  "copies",    "mistakes",   "names",
-               "patterns", "projections", "receivers", "temporaries"};
+    std::array{"borrows",  "constructs",  "copies",    "literals",   "mistakes",
+               "names",    "patterns",    "projections", "receivers",
+               "temporaries"};
+/// Ends the name of a valid cell's second program (`grid::beside_owned`).
+constexpr auto k_beside_owned = std::string_view{"+owned"};
 
-auto cells_of(std::string_view name) -> std::vector<grid::cell> {
+auto written_cells_of(std::string_view name) -> std::vector<grid::cell> {
   if (name == "constructs") {
     return grid::construct_cells();
   }
@@ -121,6 +127,29 @@ auto cells_of(std::string_view name) -> std::vector<grid::cell> {
     return grid::mistake_cells();
   }
   fail(std::format("no grid is named `{}`", name));
+}
+
+/// The cells of the grid `name`, and each valid one once more beside a second
+/// value that needs a drop. The grid of temporaries writes those out itself.
+auto cells_of(std::string_view name) -> std::vector<grid::cell> {
+  auto cells = written_cells_of(name);
+  if (name == "temporaries") {
+    return cells;
+  }
+  const auto written = cells.size();
+  for (auto at = size_t{0}; at < written; ++at) {
+    if (!cells[at].result.has_value()) {
+      continue;
+    }
+    auto program = grid::beside_owned(cells[at].program);
+    if (program != cells[at].program) {
+      cells.push_back({.name = cells[at].name + std::string(k_beside_owned),
+                       .program = std::move(program),
+                       .result = cells[at].result,
+                       .alone = cells[at].alone});
+    }
+  }
+  return cells;
 }
 
 auto read_file(const fs::path &path) -> std::string {
@@ -635,6 +664,15 @@ auto run_grid(const std::string &self, const std::string &grid_name) -> void {
   }
 
   auto cells = cells_of(grid_name);
+  // A cell that fails already says nothing beside another value.
+  std::erase_if(cells, [&](const grid::cell &cell) -> bool {
+    auto name = std::string_view{cell.name};
+    if (!name.ends_with(k_beside_owned)) {
+      return false;
+    }
+    name.remove_suffix(k_beside_owned.size());
+    return known.contains(std::string(name));
+  });
   const auto *filter = std::getenv("CINDER_GRID_FILTER");
   const auto filtered = filter != nullptr && *filter != '\0';
   if (filtered) {

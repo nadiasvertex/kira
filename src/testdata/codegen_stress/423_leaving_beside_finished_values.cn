@@ -1,0 +1,185 @@
+module codegen_stress.leaving_beside_finished_values
+
+# A call or a value under construction is left by `break`, `continue`, `return`
+# or `?` in a later operand. The operands before it are finished and wait in
+# temporaries: they drop on the way out, the last made first, and are taken by the
+# call when nothing leaves.
+# expect: 100
+# max-live-blocks: 0
+
+type counter = { log: *mut int64, id: int64 }
+
+impl drop for counter:
+    machine def drop(mut self):
+        self.log[0] = self.log[0] * 10 + self.id
+
+machine def make(log: *mut int64, id: int64) -> counter:
+    return counter { log: log, id: id }
+
+machine def maybe(log: *mut int64, id: int64, there: bool) -> option[counter]:
+    if there:
+        return @some(make(log, id))
+    return @none
+
+def number(there: bool) -> option[int64]:
+    if there:
+        return @some(5)
+    return @none
+
+# Reads the log and clears it for the next case.
+machine def taken(log: *mut int64) -> int64:
+    let seen = log[0]
+    log[0] = 0
+    return seen
+
+def pair(x: counter, y: counter) -> (counter, counter): (x, y)
+def both(x: &counter, y: &counter) -> int64: x.id * 10 + y.id
+def eat(x: counter, y: counter) -> int64: x.id * 10 + y.id
+def first_two(x: counter, y: option[counter]) -> option[int64]:
+    return @some(eat(x, y?))
+
+def pass_on[T](x: T, y: option[T]) -> option[T]:
+    let k = (x, y?)
+    return @some(k.1)
+
+def call(f: fn() -> int64, n: int64) -> int64: f() * 10 + n
+
+type bag = { a: counter, b: counter }
+
+extend bag:
+    def sum(self: self, n: int64) -> int64: self.a.id + self.b.id + n
+    def look(self, n: int64) -> int64: self.a.id + self.b.id + n
+async def later(x: counter) -> counter: x
+
+# `eat` drops its parameters in reverse order.
+machine def call_left_by_break(log: *mut int64) -> int64:
+    var t: int64 = 0
+    var i: int64 = 0
+    while true:
+        t = t + eat(make(log, 1), maybe(log, 2, i < 2) or else break)
+        i = i + 1
+    return t
+
+machine def call_left_by_continue(log: *mut int64) -> int64:
+    var t: int64 = 0
+    for i in 0..3:
+        t = t + eat(make(log, 1), maybe(log, 2, i != 1) or else continue)
+    return t
+
+# The middle part needs no drop and is evaluated in its turn.
+machine def tuple_left(log: *mut int64) -> int64:
+    var n: int64 = 0
+    while true:
+        let k = (make(log, 1), n, make(log, 3), number(n == 0) or else break)
+        n = k.1 + k.3
+    return n
+
+machine def list_left(log: *mut int64) -> int64:
+    while true:
+        let k = [make(log, 1), make(log, 2), maybe(log, 3, false) or else break]
+    return 7
+
+machine def payload_left(log: *mut int64) -> int64:
+    while true:
+        let k: option[(counter, counter)] = @some((make(log, 1), maybe(log, 2, false) or else break))
+    return 7
+
+# A name that the return value reads drops after the temporaries.
+machine def left_by_return(log: *mut int64) -> int64:
+    let y = make(log, 5)
+    let k = (make(log, 1), make(log, 2), maybe(log, 3, false) or else return y.id)
+    return k.0.id
+
+# The name was moved into the call before the `return`, so it drops there once.
+machine def name_moved(log: *mut int64) -> int64:
+    let y = make(log, 5)
+    return eat(y, maybe(log, 3, false) or else return 4)
+
+machine def name_moved_and_taken(log: *mut int64) -> int64:
+    let y = make(log, 5)
+    return eat(y, maybe(log, 3, true) or else return 4)
+
+machine def left_by_try(log: *mut int64) -> int64:
+    let a = first_two(make(log, 1), maybe(log, 2, true)) or else 0
+    let b = first_two(make(log, 3), maybe(log, 4, false)) or else 7
+    return a * 10 + b
+
+machine def in_a_generic(log: *mut int64) -> int64:
+    let k = pass_on([make(log, 1)], @some([make(log, 2)])) or else return 0
+    let z = pass_on(make(log, 3), maybe(log, 4, false))
+    return k[0].id
+
+# The inner call holds its own operand beside the outer one.
+machine def nested(log: *mut int64) -> int64:
+    var t: int64 = 0
+    while true:
+        let outer = make(log, 4)
+        t = t + eat(make(log, 1), pair(make(log, 2), maybe(log, 3, t == 0) or else break).1)
+    return t
+
+# An operand that is only borrowed is a temporary of the statement already.
+machine def borrowed(log: *mut int64) -> int64:
+    var t: int64 = 0
+    for i in 0..3:
+        t = t + both(&make(log, 1), &(maybe(log, 2, i < 1) or else break))
+    return t
+
+# The closure owns `x`, and drops it when the call is left.
+machine def closure(log: *mut int64) -> int64:
+    let x = make(log, 1)
+    return call(move () => x.id, number(false) or else return 4)
+
+machine def receiver(log: *mut int64) -> int64:
+    let a = bag { a: make(log, 1), b: make(log, 2) }.sum(number(true) or else return 0)
+    let b = bag { a: make(log, 3), b: make(log, 4) }.sum(number(false) or else return a)
+    return b
+
+# The first operand waits while the task waits for the second.
+async machine def task_left(log: *mut int64) -> int64:
+    var t: int64 = 0
+    while true:
+        t = t + eat(await later(make(log, 1)), pair(await later(make(log, 2)), maybe(log, 3, t == 0) or else break).1)
+    return t
+
+# A task that never ran holds the value it was given.
+async machine def task_handle_left(log: *mut int64) -> int64:
+    let k = (later(make(log, 1)), number(false) or else return 6)
+    return k.1
+
+# The number of the first case that is wrong, or 100.
+async machine def main() -> int64:
+    var store: list[int64] = [0]
+    let log = store.as_mut_ptr()
+    if call_left_by_break(log) != 24 or taken(log) != 21211:
+        return 1
+    if call_left_by_continue(log) != 24 or taken(log) != 21121:
+        return 2
+    if tuple_left(log) != 5 or taken(log) != 1331:
+        return 3
+    if list_left(log) != 7 or taken(log) != 21:
+        return 4
+    if payload_left(log) != 7 or taken(log) != 1:
+        return 5
+    if left_by_return(log) != 5 or taken(log) != 215:
+        return 6
+    if name_moved(log) != 4 or taken(log) != 5:
+        return 7
+    if name_moved_and_taken(log) != 53 or taken(log) != 35:
+        return 8
+    if left_by_try(log) != 127 or taken(log) != 213:
+        return 9
+    if in_a_generic(log) != 2 or taken(log) != 132:
+        return 10
+    if nested(log) != 13 or taken(log) != 3124214:
+        return 11
+    if borrowed(log) != 12 or taken(log) != 211:
+        return 12
+    if closure(log) != 4 or taken(log) != 1:
+        return 13
+    if receiver(log) != 8 or taken(log) != 1234:
+        return 14
+    if (await task_left(log)) != 13 or taken(log) != 31221:
+        return 15
+    if (await task_handle_left(log)) != 6 or taken(log) != 1:
+        return 16
+    return 100

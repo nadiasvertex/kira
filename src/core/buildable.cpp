@@ -2,32 +2,35 @@
 
 #include <algorithm>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 
 namespace cinder::core {
 namespace {
 
-using semantic::symbol_id;
 using semantic::type_kind;
 
 template <typename T> [[nodiscard]] auto as(const node &from) -> const T & {
   return static_cast<const T &>(from);
 }
 
-/// The walk behind `may_suspend`.
+/// The walk behind `may_suspend` and `may_leave`. `waits_` says whether a
+/// suspension counts, `in_loop_` whether the node is in a loop of the
+/// expression itself, whose `break` and `continue` do not leave it.
 class suspension_scan {
 public:
+  explicit suspension_scan(bool waits, bool in_loop = false)
+      : waits_(waits), in_loop_(in_loop) {}
+
   [[nodiscard]] auto operator()(const node &at) const -> bool {
     using k = node_kind;
     switch (at.kind) {
     case k::await_expr:
-      return true;
+      return waits_ || one(as<await_expr>(at).task);
     case k::return_stmt:
+      return true;
     case k::break_stmt:
     case k::continue_stmt:
-      // A jump the elaboration made up (a loop's exit) is no source jump.
-      return at.key != node_key::none;
+      return !in_loop_;
     case k::lambda:
     case k::literal:
     case k::value_param:
@@ -72,9 +75,12 @@ public:
       return in_place(as<assign>(at).target) || one(as<assign>(at).value);
     case k::expr_stmt:
       return one(as<expr_stmt>(at).value);
-    case k::while_loop:
-      return one(as<while_loop>(at).condition) ||
-             one(as<while_loop>(at).body) || one(as<while_loop>(at).step);
+    case k::while_loop: {
+      const auto &loop = as<while_loop>(at);
+      const auto inside = suspension_scan(waits_, /*in_loop=*/true);
+      return one(loop.condition) || (loop.body != nullptr && inside(*loop.body)) ||
+             (loop.step != nullptr && inside(*loop.step));
+    }
     case k::contract_check:
       return one(as<contract_check>(at).condition);
     }
@@ -82,6 +88,9 @@ public:
   }
 
 private:
+  bool waits_;
+  bool in_loop_;
+
   template <typename T> [[nodiscard]] auto one(const ptr<T> &at) const -> bool {
     return at != nullptr && (*this)(*at);
   }
@@ -102,9 +111,10 @@ private:
   [[nodiscard]] auto in_call(const call &made) const -> bool {
     if (made.target.kind == callee::form::intrinsic) {
       const auto &name = made.target.name;
-      if (name == "await_par" || name == "await_race" || name == "crew_new" ||
-          name == "crew_errors" || name == "task_get" ||
-          name == "task_yield") {
+      if (waits_ &&
+          (name == "await_par" || name == "await_race" || name == "crew_new" ||
+           name == "crew_errors" || name == "task_get" ||
+           name == "task_yield")) {
         return true;
       }
       // `on(...)` not awaited makes a task of its own.
@@ -116,8 +126,8 @@ private:
   }
 };
 
-/// Reads one function's body, tracking what a wait or a jump at each node
-/// would have to leave.
+/// Reads one function's body, tracking what a wait at each node would have
+/// to leave.
 class body_scan {
 public:
   body_scan(const program_facts &facts, const module &owner,
@@ -142,13 +152,6 @@ private:
     int conditional = 0;
     /// Branches of an `if` or a `match` that make a value.
     int value_branches = 0;
-    /// Values that need a drop and are finished before the node, but belong
-    /// to a value or a call that is not.
-    int held = 0;
-    /// `held` where the innermost loop starts.
-    int held_at_loop = 0;
-    /// What this lambda captured.
-    std::unordered_set<symbol_id> captures{};
   };
 
   const program_facts &facts_;
@@ -156,8 +159,6 @@ private:
   const function &function_;
   std::vector<emission_gap> &found_;
   context context_{};
-  /// Names that stand for a part of a value behind a reference.
-  std::unordered_set<symbol_id> borrowed_;
   std::unordered_map<type_id, bool> droppable_;
   std::unordered_map<type_id, bool> owns_array_;
 
@@ -217,23 +218,6 @@ private:
       });
     }
     return false;
-  }
-
-  [[nodiscard]] auto is_ref(type_id type) const -> bool {
-    return facts_.types().entry(type).kind == type_kind::ref_kind;
-  }
-
-  [[nodiscard]] auto is_sum(type_id type) const -> bool {
-    const auto shape =
-        facts_.shapes().find(facts_.types().strip_refinement(type));
-    return shape != facts_.shapes().end() && !shape->second.variants.empty();
-  }
-
-  [[nodiscard]] auto behind_reference(const place &at) const -> bool {
-    return is_ref(at.root.type) || borrowed_.contains(at.root.symbol) ||
-           std::ranges::any_of(at.path, [&](const auto &step) -> bool {
-             return step.kind == projection::step::deref || is_ref(step.type);
-           });
   }
 
   /// Whether a value of `type` holds an array whose elements need a drop.
@@ -322,13 +306,7 @@ private:
     if (task) {
       check_task_result(source.return_type, source.span);
     }
-    auto inner = context{.in_task = task};
-    if (!task) {
-      for (const auto &one : source.captures) {
-        inner.captures.insert(one.symbol);
-      }
-    }
-    auto outer = std::exchange(context_, std::move(inner));
+        auto outer = std::exchange(context_, context{.in_task = task});
     visit(source.body.get());
     context_ = std::move(outer);
   }
@@ -337,27 +315,9 @@ private:
 
   /// Reads the parts of a value or the arguments of a call, in order.
   auto parts(const ptr_vec<expr> &all) -> void {
-    const auto before = context_.held;
     for (const auto &one : all) {
       visit(one.get());
-      if (one != nullptr && holds_droppable(*one)) {
-        ++context_.held;
-      }
     }
-    context_.held = before;
-  }
-
-  /// Whether `value` leaves something to drop if what it is part of is never
-  /// finished: its own value, or the temporary it borrows.
-  [[nodiscard]] auto holds_droppable(const expr &value) -> bool {
-    if (needs_drop(value.type)) {
-      return true;
-    }
-    if (value.kind != node_kind::borrow) {
-      return false;
-    }
-    const auto &root = as<borrow>(value).of.root;
-    return root.kind == place_root::origin::temporary && needs_drop(root.type);
   }
 
   auto place_of(const place &at) -> void {
@@ -389,14 +349,6 @@ private:
           (context_.conditional > 0 || context_.value_branches > 0)) {
         report(unbuilt::conditional_wait, made.span);
       }
-    }
-    if (made.target.kind == callee::form::intrinsic &&
-        (made.target.name == "task_get" ||
-         made.target.name == "generator_next") &&
-        !made.args.empty() &&
-        made.args.front()->kind == node_kind::borrow &&
-        holds_droppable(*made.args.front())) {
-      report(unbuilt::unnamed_coroutine, made.span);
     }
     visit(made.target.value.get());
     parts(made.args);
@@ -457,49 +409,11 @@ private:
 
   auto visit_match(const match_expr &source) -> void {
     place_of(source.subject);
-    check_patterns(source);
-    const auto borrowed = behind_reference(source.subject);
     for (const auto &arm : source.arms) {
-      for (const auto &alternative : arm.alternatives) {
-        for (const auto &binding : alternative.bindings) {
-          if (borrowed && binding.how == pattern_binding::mode::alias) {
-            borrowed_.insert(binding.symbol);
-          }
-        }
-      }
       if (arm.guard != nullptr) {
         conditionally([&] { visit(arm.guard.get()); });
       }
       visit(arm.body.get());
-    }
-  }
-
-  // --- Patterns ----------------------------------------------------------
-
-  /// Whether `alternative` binds a part that needs a drop.
-  [[nodiscard]] auto binds_droppable(const pattern_alternative &alternative)
-      -> bool {
-    return std::ranges::any_of(alternative.bindings, [&](const auto &binding) {
-      return needs_drop(binding.type);
-    });
-  }
-
-  /// A capture cannot be matched by a pattern that takes parts of it.
-  auto check_patterns(const match_expr &source) -> void {
-    if (!needs_drop(source.subject.type()) ||
-        behind_reference(source.subject) ||
-        !context_.captures.contains(source.subject.root.symbol)) {
-      return;
-    }
-    const auto taken =
-        source.subject.root.kind == place_root::origin::temporary ||
-        std::ranges::any_of(source.arms, [&](const auto &arm) {
-          return std::ranges::any_of(arm.alternatives, [&](const auto &one) {
-            return binds_droppable(one);
-          });
-        });
-    if (taken) {
-      report(unbuilt::captured_part, source.span);
     }
   }
 
@@ -542,12 +456,6 @@ private:
     case node_kind::return_stmt:
     case node_kind::yield_stmt:
       visit(as<jump>(source).value.get());
-      break;
-    case node_kind::break_stmt:
-    case node_kind::continue_stmt:
-      if (context_.held > context_.held_at_loop) {
-        report(unbuilt::exit_from_value, source.span);
-      }
       break;
     default:
       break;
@@ -595,11 +503,9 @@ private:
   }
 
   auto visit_loop(const while_loop &source) -> void {
-    const auto outer = std::exchange(context_.held_at_loop, context_.held);
     visit(source.condition.get());
     visit(source.body.get());
     visit(source.step.get());
-    context_.held_at_loop = outer;
   }
 
   auto visit(const expr *source) -> void {
@@ -680,7 +586,13 @@ private:
 
 } // namespace
 
-auto may_suspend(const node &at) -> bool { return suspension_scan{}(at); }
+auto may_suspend(const node &at) -> bool {
+  return suspension_scan(/*waits=*/true)(at);
+}
+
+auto may_leave(const node &at) -> bool {
+  return suspension_scan(/*waits=*/false)(at);
+}
 
 auto find_unbuilt(const emitted_program &program, const program_facts &facts)
     -> std::vector<emission_gap> {

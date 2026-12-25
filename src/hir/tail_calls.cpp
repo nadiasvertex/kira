@@ -445,7 +445,7 @@ auto mark_tail_block(hir_block &block,
 
 /// Whether the body borrows storage in its own frame (`&x`, `&x.f`, a
 /// borrowed temporary such as `&xs[0..n]`, or a receiver lent implicitly,
-/// which `make_references_explicit` spells the same way). Same hazard as
+/// which lowering spells the same way). Same hazard as
 /// `owns_stack_buffer`: a callee may hold that address, and a tail call
 /// would reuse the frame it points into.
 [[nodiscard]] auto borrows_a_local(hir_node &node) -> bool {

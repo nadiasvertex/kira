@@ -1923,7 +1923,8 @@ auto ownership::drop_facts_of(const function_cfg &cfg) -> drop_facts {
     auto must = must_as_moved_set(must_in[b]);
     for (const auto &e : cfg.blocks[b].events) {
       if (const auto *x = std::get_if<scope_exit_event>(&e)) {
-        auto owned = scope_exit_owned{.key = x->key, .groups = {}};
+        auto owned = scope_exit_owned{
+            .key = x->key, .groups = {}, .temporaries = x->temporaries};
         for (const auto &group : x->groups) {
           auto &kept = owned.groups.emplace_back();
           for (const auto local : group) {

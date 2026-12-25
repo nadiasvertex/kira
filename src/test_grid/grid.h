@@ -83,6 +83,11 @@ struct subject {
 /// The program made of the declarations every program starts with and `text`.
 [[nodiscard]] auto program_of(std::string_view text) -> std::string;
 
+/// `program` with a second value that needs a drop, `also_owned`, in every
+/// function whose body is a block. What each function does with its own values
+/// must not depend on what else is alive.
+[[nodiscard]] auto beside_owned(std::string_view program) -> std::string;
+
 /// Whether `state` can hold `of`: a generic state needs an integer to vary.
 [[nodiscard]] auto applies(const type_state &state, const subject &of) -> bool;
 

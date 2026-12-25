@@ -88,11 +88,17 @@ struct drop_schedule {
   /// The `match` arm, `let` and `if let`/`while let` patterns whose bindings
   /// overlap, so the arm owns the whole subject as a `<subject>` local.
   std::unordered_set<node_key> owning_subjects;
-  /// `function_cfg::leftover_drops` and `unmatched_drops`.
+  /// `function_cfg::leftover_drops`, `unmatched_drops` and `lent_subjects`.
   std::unordered_set<node_key> leftover_drops;
   std::unordered_set<node_key> unmatched_drops;
-  /// `function_cfg::temporary_ends`.
-  std::unordered_map<node_key, node_key> temporary_ends;
+  std::unordered_set<node_key> lent_subjects;
+  /// The temporaries each statement or full expression still owns at its end,
+  /// by its key, in the order they drop. The ones an early exit leaves alive
+  /// are in `exits` with the bindings.
+  std::unordered_map<node_key, std::vector<pending_drop>> temporary_exits;
+  /// `function_cfg::temporaries` and `unnamed_temporary`.
+  std::unordered_set<node_key> temporaries;
+  std::optional<source_span> unnamed_temporary;
   /// `function_cfg::owned_captures`: what each lambda's drop glue drops.
   std::unordered_map<node_key,
                      std::vector<semantic::ownership::owned_capture>>

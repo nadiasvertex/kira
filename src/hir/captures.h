@@ -85,7 +85,7 @@ struct borrowed_local {
 /// suspension, after which the step function's frame is gone, so both
 /// backends keep these in the coroutine's state block: one entry per local,
 /// reused each time its `let` runs. A borrowed temporary is one of these too,
-/// since `make_references_explicit` stores it in a local first.
+/// since lowering stores it in a local first.
 [[nodiscard]] auto coroutine_borrowed_locals(const hir_function &fn)
     -> std::vector<borrowed_local>;
 

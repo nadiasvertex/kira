@@ -206,7 +206,7 @@ When the whole point is to unwrap one `option` or `result` and give a fallback, 
 Every pattern above works in every position that takes one: `match`, `if let`, `while let`, `let`, `let ... else`, `for` heads, comprehensions and parameters. The test grid crosses the patterns with the positions on both tiers (`src/test_grid/patterns.cpp`), and names for parts behind a reference with writes to the matched value (`src/test_grid/borrows.cpp`).
 
 - An arm whose `|` binds names may have at most 64 combinations of alternatives. A `|` that binds nothing has no limit. The checker reports an arm over the limit as not supported yet.
-- A part of a value that a lambda captured cannot be taken out by a pattern yet (todo 210).
+- A pattern cannot take a part out of a value that a lambda captured, unless the part is `copy`. The lambda may run again and would find the part gone, so this is a move out of the closure, which the ownership checker rejects ([Closures and Capture](../02-intermediate/16-closures-and-capture.md)). The pattern can match a borrow (`match &k:`) and lend the part.
 
 ## See also
 

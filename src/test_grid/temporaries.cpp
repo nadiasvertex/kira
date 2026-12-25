@@ -54,6 +54,11 @@ const auto k_sinks = std::vector<sink>{
     {"for_left_early",
      "var t = 0\nfor e in {value}:\n    t = t + e\n    if t == 7:\n"
      "        return @some(t)\nreturn @none"},
+    {"left_by_break",
+     "while true:\n    let k = ({value}, nothing() or else break)\n"
+     "    return @some(k.1)\nreturn @some(7)"},
+    {"before_a_return",
+     "return @some(sum_and({value}, perhaps(0) or else return @none))"},
     {"unused", "let r = 7\n{value}\nreturn @some(r)"},
     {"skipped", "let _ = {value}\nreturn @some(7)"},
 };
@@ -81,6 +86,10 @@ def perhaps[X](x: X) -> option[X]:
     return @some(x)
 async def later[X](x: X) -> X:
     return x
+def nothing() -> option[int32]:
+    return @none
+def sum_and(xs: list[int32], n: int32) -> int32:
+    return xs[0] + xs[1] + n
 def sum_in(xs: &list[int32]) -> int32:
     return xs[0] + xs[1]
 {async}def run(xs: list[int32]) -> option[int32]:

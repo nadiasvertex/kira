@@ -8,12 +8,14 @@ cc_library(
     name = "core",
     srcs = [
         "buildable.cpp",
+        "keys.cpp",
         "unbuilt.cpp",
     ],
     hdrs = [
         "bounds.h",
         "buildable.h",
         "facts.h",
+        "keys.h",
         "nodes.h",
         "program.h",
         "unbuilt.h",

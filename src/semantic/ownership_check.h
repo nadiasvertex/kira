@@ -94,6 +94,7 @@ struct owned_local {
 struct scope_exit_owned {
   node_key key = node_key::none;
   std::vector<std::vector<owned_local>> groups;
+  bool temporaries = false; ///< `scope_exit_event::temporaries`.
 };
 
 /// One `assign_event` some path reaches: whether its target still holds a

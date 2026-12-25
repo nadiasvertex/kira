@@ -99,8 +99,9 @@ public:
   /// Appends the drop of one scheduled binding, under its flag.
   [[nodiscard]] auto emit_one_drop(const pending_drop &drop,
                                    ptr_vec<hir_node> &stmts) -> outcome<void>;
-  /// Appends the drops `schedule().exits[key]` lists, unless the last
-  /// statement never comes back.
+  /// Appends the drops `schedule().exits[key]` lists, those of a scope's end
+  /// or of a jump that leaves scopes, unless the last statement never comes
+  /// back.
   [[nodiscard]] auto emit_scope_exit_drops(node_key key,
                                            ptr_vec<hir_node> &stmts)
       -> outcome<void>;
@@ -110,11 +111,10 @@ public:
   [[nodiscard]] auto emit_tail_scope_exit_drops(node_key key,
                                                 ptr_vec<hir_node> &stmts)
       -> outcome<void>;
-  /// Before a jump keyed by `key` that leaves the function or loop
-  /// (`kind`): the placeholder `make_references_explicit` fills with the
-  /// temporaries the jump leaves, then the scheduled drops.
-  [[nodiscard]] auto emit_jump_drops(node_key key, jump_exit kind,
-                                     source_span span, ptr_vec<hir_node> &stmts)
+  /// Appends the drops of the temporaries that the statement or full
+  /// expression `key` still owns at its end.
+  [[nodiscard]] auto emit_temporary_drops(node_key key,
+                                          ptr_vec<hir_node> &stmts)
       -> outcome<void>;
   /// Appends `target op= value` for the assignment `key`: when the schedule
   /// says to, the new value goes to a temporary and the old one drops
@@ -123,15 +123,10 @@ public:
                                 ptr<hir_expr> target, ptr<hir_expr> value,
                                 source_span span, ptr_vec<hir_node> &stmts)
       -> outcome<void>;
-  /// The drops of a temporary `make_references_explicit` made.
-  [[nodiscard]] auto drop_temporary(const temporary &temp,
-                                    ptr_vec<hir_node> &out) -> outcome<void>;
-  /// Where the temporary holding the value of the expression keyed `value`
-  /// ends.
-  [[nodiscard]] auto temporary_end(node_key value) const
-      -> std::optional<node_key>;
 
 private:
+  [[nodiscard]] auto emit_drops(const std::vector<pending_drop> &drops,
+                                ptr_vec<hir_node> &stmts) -> outcome<void>;
   [[nodiscard]] auto build_array_drop(const place_fn &make_receiver,
                                       const semantic::drop_plan &plan,
                                       source_span span, ptr_vec<hir_node> &out,
