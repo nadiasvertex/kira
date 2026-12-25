@@ -14,6 +14,7 @@
 #pragma clang diagnostic ignored "-Wunused-parameter"
 #pragma clang diagnostic ignored "-Wshorten-64-to-32"
 #pragma clang diagnostic ignored "-Wshadow"
+#include <llvm/ExecutionEngine/Orc/JITTargetMachineBuilder.h>
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
 #pragma clang diagnostic pop
 
@@ -37,6 +38,11 @@ enum class host_sanitizer : std::uint8_t { none, address, thread };
 /// unsanitized build. `jit_module::create` calls it after optimization.
 auto instrument_for_host_sanitizer(llvm::Module &module) -> void;
 
+/// This machine as a JIT target whose code generator works at `level`: at
+/// `o0` it is LLVM's fast one, which favours compile time as `-O0` does.
+[[nodiscard]] auto jit_target(optimization_level level)
+    -> std::expected<llvm::orc::JITTargetMachineBuilder, std::string>;
+
 /// JIT helper: enough `llvm::orc::LLJIT` plumbing to run a compiled module's
 /// functions in-process. The tests use it to run the LLVM tier
 /// (`run_storage` for code compiled from the storage form). It does not tier
@@ -51,7 +57,8 @@ class jit_module {
 public:
   /// Takes ownership of `module` (its `llvm::LLVMContext`/`llvm::Module`
   /// pair), runs `optimize_module(*module.module, level)` over it (a no-op
-  /// at the default `o0`), and adds it to a fresh `LLJIT` instance, with
+  /// at the default `o0`), and adds it to a fresh `LLJIT` instance that
+  /// generates code for `jit_target(level)`, with
   /// process symbols (this executable's own linked-in `cinder_codegen_panic`,
   /// see runtime.h) visible to it.
   [[nodiscard]] static auto

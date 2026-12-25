@@ -1208,6 +1208,30 @@ auto test_checked_add_still_panics_on_overflow_at_o2() -> void {
          "expected -O2's panic reason to still be integer_overflow");
 }
 
+/// The level reaches the code generator, not only the optimizer passes.
+auto test_jit_target_generates_code_at_the_requested_level() -> void {
+  using generator = llvm::CodeGenOptLevel;
+  using requested = lc::optimization_level;
+  for (const auto &[level, want] :
+       {std::pair{requested::o0, generator::None},
+        std::pair{requested::o1, generator::Less},
+        std::pair{requested::o2, generator::Default},
+        std::pair{requested::o3, generator::Aggressive}}) {
+    auto target = lc::jit_target(level);
+    expect(target.has_value(), "expected this machine to be a JIT target");
+    auto machine = target->createTargetMachine();
+    if (!machine) {
+      cinder::testing::fail("expected a target machine: " +
+                            llvm::toString(machine.takeError()));
+    }
+    expect((*machine)->getOptLevel() == want,
+           std::format("expected -O{} to generate code at LLVM's level {}, "
+                       "got {}",
+                       static_cast<int>(level), static_cast<int>(want),
+                       static_cast<int>((*machine)->getOptLevel())));
+  }
+}
+
 auto test_parse_optimization_level_accepts_0_through_3_only() -> void {
   expect(lc::parse_optimization_level("0") == lc::optimization_level::o0,
          "expected \"0\" to parse as o0");
@@ -1311,6 +1335,7 @@ auto main() -> int {
     test_for_loop_over_generator_sums_values();
     test_recursive_call_computes_factorial_at_o2();
     test_checked_add_still_panics_on_overflow_at_o2();
+    test_jit_target_generates_code_at_the_requested_level();
     test_parse_optimization_level_accepts_0_through_3_only();
   } catch (const std::exception &ex) {
     std::cerr << "codegen_test failed: unhandled exception: " << ex.what()

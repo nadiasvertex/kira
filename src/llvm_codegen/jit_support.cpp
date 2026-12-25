@@ -15,6 +15,7 @@
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
 #include <llvm/IR/PassManager.h>
 #include <llvm/Passes/PassBuilder.h>
+#include <llvm/Support/CodeGen.h>
 #include <llvm/Support/Error.h>
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/TargetParser/Host.h>
@@ -144,14 +145,42 @@ auto instrument_for_host_sanitizer(llvm::Module &module) -> void {
   passes.run(module, modules);
 }
 
+auto jit_target(optimization_level level)
+    -> std::expected<llvm::orc::JITTargetMachineBuilder, std::string> {
+  ensure_native_target_initialized();
+  auto target = llvm::orc::JITTargetMachineBuilder::detectHost();
+  if (!target) {
+    return std::unexpected(llvm::toString(target.takeError()));
+  }
+  switch (level) {
+  case optimization_level::o0:
+    target->setCodeGenOptLevel(llvm::CodeGenOptLevel::None);
+    break;
+  case optimization_level::o1:
+    target->setCodeGenOptLevel(llvm::CodeGenOptLevel::Less);
+    break;
+  case optimization_level::o2:
+    target->setCodeGenOptLevel(llvm::CodeGenOptLevel::Default);
+    break;
+  case optimization_level::o3:
+    target->setCodeGenOptLevel(llvm::CodeGenOptLevel::Aggressive);
+    break;
+  }
+  return std::move(*target);
+}
+
 auto jit_module::create(compiled_module module, optimization_level level)
     -> std::expected<jit_module, std::string> {
-  ensure_native_target_initialized();
+  auto target = jit_target(level);
+  if (!target.has_value()) {
+    return std::unexpected(target.error());
+  }
   optimize_module(*module.module, level);
   // After optimization, where `-fsanitize=` places it for C++.
   instrument_for_host_sanitizer(*module.module);
 
   auto builder = llvm::orc::LLJITBuilder();
+  builder.setJITTargetMachineBuilder(std::move(*target));
   auto jit = builder.create();
   if (!jit) {
     return std::unexpected(llvm::toString(jit.takeError()));
