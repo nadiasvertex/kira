@@ -206,6 +206,7 @@
 265 rejected impl/methods_of_two_modules/two_reversed_second
 
 # Other repeated names.
+255 accepted repeated/methods_of_two_extends
 255 accepted repeated/statics
 255 accepted repeated/function_and_static
 255 accepted repeated/type_parameters
