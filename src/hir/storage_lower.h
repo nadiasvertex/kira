@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -37,6 +38,8 @@ struct storage_lower_error {
 struct refused_function {
   std::string name;
   storage_lower_error error;
+  /// `frame_too_large`: the frame that was refused.
+  std::optional<frame_plan> frame = std::nullopt;
 };
 
 /// The outcome of lowering a whole module: the functions that lowered, and

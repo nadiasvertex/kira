@@ -151,6 +151,29 @@ auto comptime_lowering::from_environment() -> comptime_lowering {
 
 namespace {
 
+/// A call that cannot run because a function it reaches needs too large a
+/// frame: the program's error, reported at the largest value in that frame.
+[[nodiscard]] auto too_large(semantic::comptime_program &program,
+                             const compiled_program &compiled,
+                             const hir::frame_overflow &frame)
+    -> std::unexpected<semantic::comptime_failure> {
+  auto at = semantic::comptime_failure::frame{
+      .function = frame.function.substr(0, frame.function.find('$')),
+      .file = std::nullopt,
+      .span = frame.largest.empty() ? frame.function_span
+                                    : frame.largest.front().span};
+  const auto declared =
+      frame.function.substr(0, frame.function.find("$closure"));
+  if (const auto decl = compiled.functions.find(key_of(frame.module, declared));
+      decl != compiled.functions.end()) {
+    at.file = program.file_of(*decl->second);
+  }
+  return std::unexpected(semantic::comptime_failure{
+      .reason = semantic::comptime_failure::kind::failed,
+      .message = frame.message(),
+      .frames = {std::move(at)}});
+}
+
 /// Lowers every function `entry` reaches, transitively, and compiles them
 /// with it into one module. `entry` is already lowered, named `entry_name`
 /// in `entry_module`; `entry_decl` is its declaration, if it has one.
@@ -292,8 +315,11 @@ assemble(semantic::comptime_program &program, const std::string &entry_module,
   // are inline bytes, and the compiler runs the bytecode built from it.
   auto storage =
       hir::prepare_storage_program(module_pointers, program.facts());
+  if (!storage.has_value() && !storage.error().frames.empty()) {
+    return too_large(program, result, storage.error().frames.front());
+  }
   if (!storage.has_value()) {
-    auto message = storage.error();
+    auto message = storage.error().message;
     for (const auto &[name, why] : skipped) {
       message += std::format("; `{}` could not be prepared: {}", name, why);
     }

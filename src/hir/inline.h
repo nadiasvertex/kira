@@ -1,11 +1,18 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 
+#include "src/core/facts.h"
 #include "src/hir/nodes.h"
-#include "src/semantic/type_table.h"
 
 namespace cinder::hir {
+
+/// The largest value, in bytes, a function that is copied into its callers may
+/// hold. A copy's locals count toward the caller's frame, so a larger one
+/// could put the caller over `k_max_frame_stack_bytes`: two calls of a
+/// function with a 600 KiB array fit, and two copies of it do not.
+inline constexpr uint64_t k_max_inlined_value_bytes = uint64_t{4} << 10;
 
 /// What `inline_small_calls` did, for tests and `--show-compile-details`.
 struct inline_stats {
@@ -36,6 +43,7 @@ struct inline_stats {
 ///     the collection methods this exists for;
 ///   - it contains no lambda, `yield`, contract check or `uninit` buffer,
 ///     and never assigns to one of its own parameters;
+///   - it holds no value over `k_max_inlined_value_bytes`;
 ///   - each argument's type matches its parameter's representation.
 ///
 /// Anything else stays a call — declining is always correct. Every symbol
@@ -49,6 +57,6 @@ struct inline_stats {
 /// function already being expanded. Lambda bodies in the caller are left
 /// alone. Tail-call marks are recomputed for every function that changed.
 auto inline_small_calls(ptr_vec<hir_module> &modules,
-                        const semantic::type_table &types) -> inline_stats;
+                        const core::program_facts &facts) -> inline_stats;
 
 } // namespace cinder::hir

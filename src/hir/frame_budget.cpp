@@ -56,6 +56,18 @@ auto check_frame(const std::string &name, source_span span, hir_node &body,
 
 } // namespace
 
+auto format_bytes(uint64_t bytes) -> std::string {
+  constexpr auto kib = uint64_t{1} << 10;
+  constexpr auto mib = uint64_t{1} << 20;
+  if (bytes != 0 && bytes % mib == 0) {
+    return std::format("{} MiB", bytes / mib);
+  }
+  if (bytes != 0 && bytes % kib == 0) {
+    return std::format("{} KiB", bytes / kib);
+  }
+  return std::format("{} bytes", bytes);
+}
+
 auto find_frame_budget_violations(hir_module &module,
                                   runtime::value_layouts &layouts)
     -> std::vector<frame_budget_violation> {

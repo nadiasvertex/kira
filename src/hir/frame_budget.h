@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "src/hir/nodes.h"
@@ -17,6 +18,10 @@ namespace cinder::hir {
 /// with an entry-block `alloca` behind stack probes). 1 MiB keeps a frame
 /// well inside the 8 MiB default main-thread stack.
 inline constexpr uint64_t k_max_frame_stack_bytes = uint64_t{1} << 20;
+
+/// A byte count as a person would say it: `1 MiB`, `96 KiB`, or plain bytes
+/// when it is not a whole number of either.
+[[nodiscard]] auto format_bytes(uint64_t bytes) -> std::string;
 
 /// One `uninit` buffer counted against a frame.
 struct frame_buffer {

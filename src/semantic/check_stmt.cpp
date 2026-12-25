@@ -212,35 +212,23 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
       }
       if (!root_name.empty()) {
         const auto *binding = lookup_value(root_name);
-        // A `&mut`/`*mut` binding is *itself* immutable here — what is
-        // being written is the pointee, and the right to write it comes
-        // from the type, not from how the pointer was bound. `let p =
-        // xs.as_mut_ptr()` followed by `p[0] = 1` changes `xs`, never
-        // `p`; requiring `var p` would be asking the user to declare the
-        // wrong thing mutable.
-        const auto &binding_entry = binding != nullptr
-                                        ? session_.types_.entry(binding->type)
-                                        : session_.types_.entry(k_unknown_type);
+        // A reference or raw pointer binding is *itself* immutable here —
+        // what is being written is the pointee, and the right to write it
+        // comes from the type, not from how the pointer was bound. `let p =
+        // xs.as_mut_ptr()` followed by `p[0] = 1` changes `xs`, never `p`;
+        // requiring `var p` would be asking the user to declare the wrong
+        // thing mutable. A write through a `&T` or `*T` is refused by the
+        // ownership check, which sees every kind of write
+        // (`graph_builder::reject_place_write`).
+        const auto binding_kind =
+            binding != nullptr ? session_.types_.entry(binding->type).kind
+                               : type_kind::unknown_kind;
         const auto writes_through_indirection =
-            binding_entry.kind == type_kind::ref_kind ||
-            (binding_entry.kind == type_kind::ptr_kind && binding_entry.is_mut);
-        // Writing *through* a read-only `*T` is refused on the type, not
-        // on the binding: `var p` would not make it legal, and reporting
-        // "declare `p` with `var`" here would hand the user advice that
-        // both fails to help and, taken, would let the write through.
-        if (binding != nullptr && binding_entry.kind == type_kind::ptr_kind &&
-            !binding_entry.is_mut &&
-            stmt.target->kind != ast::node_kind::ident_expr) {
-          error_with_help(
-              stmt.target->span,
-              std::format("cannot write through `{}` — it is a `{}`", root_name,
-                          session_.types_.display(binding->type)),
-              "this pointer is read-only",
-              "A `*T` only permits reads. Obtain a `*mut T` instead — for "
-              "example with `.as_mut_ptr()` rather than `.as_ptr()`.");
-        } else if (binding != nullptr &&
-                   binding->origin == binding_origin::let_binding &&
-                   !writes_through_indirection) {
+            binding_kind == type_kind::ref_kind ||
+            binding_kind == type_kind::ptr_kind;
+        if (binding != nullptr &&
+            binding->origin == binding_origin::let_binding &&
+            !writes_through_indirection) {
           error_with_help(
               stmt.target->span,
               std::format("cannot mutate `{}` — it is bound with `let`",

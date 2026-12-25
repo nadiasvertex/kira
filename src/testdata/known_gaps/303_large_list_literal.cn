@@ -1,0 +1,10 @@
+# todo: 303
+# tier: both
+# currently-error: `forget$array_int32__300000_` needs 1200000 bytes
+# want: the list is built without the frame storage, and main returns 1, or the
+#   error points at the literal.
+module known_gaps.large_list_literal
+
+def main() -> int32:
+    let xs = [1; 300000]
+    return xs[5]

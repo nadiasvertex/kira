@@ -2303,6 +2303,18 @@ auto checker::field_access_type(type_id object, std::string_view name,
                     name, name));
     return k_error_type;
   }
+  case type_kind::ptr_kind:
+    // `.` does not read through a raw pointer, so that every raw read and
+    // write is spelled `*p` or `p[i]`.
+    error_with_help(
+        span,
+        std::format("no field `{}` on the raw pointer `{}`", name,
+                    session_.types_.display(stripped)),
+        "a raw pointer has no fields or methods",
+        std::format("To reach `{0}` of the value it points at, dereference it "
+                    "first: `(*p).{0}`.",
+                    name));
+    return k_error_type;
   case type_kind::type_param_kind:
     // A body may use only what the bounds promise, and a bound promises
     // methods, not fields.

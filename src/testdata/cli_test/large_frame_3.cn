@@ -1,0 +1,10 @@
+module main
+
+static def total() -> int64:
+    let a: array[int64, 200000] = [1; 200000]
+    return a[5]
+
+static let t: int64 = total()
+
+def main() -> int32:
+    return t as int32

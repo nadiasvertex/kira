@@ -1,0 +1,21 @@
+module codegen_stress.large_frames_are_not_inlined
+
+# `part` is small enough to be copied into its callers, but its array takes
+# 640000 bytes of its frame. Two copies in `main` would be over the 1 MiB
+# frame limit, so it stays a call. The same holds for `half`, whose parameter
+# is the large value.
+#
+# expect: 12
+
+def part(k: int64) -> int64:
+    let a: array[int64, 80000] = [k; 80000]
+    return a[5]
+
+type block = { cells: array[int64, 1000] }
+
+def half(b: &block) -> int64:
+    return b.cells[7]
+
+def main() -> int64:
+    let b = block { cells: [3; 1000] }
+    return part(1) + part(2) + part(3) + half(&b) + half(&b)

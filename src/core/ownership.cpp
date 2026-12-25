@@ -2212,10 +2212,9 @@ private:
   }
 
   /// The read-only indirection a change of `r` would write through, if
-  /// any: a `&T`, a `*T` (`include_pointers`), or a shared view.
+  /// any: a `&T`, a `*T`, or a shared view.
   [[nodiscard]] auto shared_indirection(const resolved_place &r,
-                                        bool through_place,
-                                        bool include_pointers) const
+                                        bool through_place) const
       -> std::optional<type_id> {
     auto shared = std::optional<type_id>{};
     const auto cross = [&](type_id type) -> void {
@@ -2224,9 +2223,9 @@ private:
       }
       const auto &entry = facts_.types().entry(type);
       if (entry.kind == type_kind::ptr_kind) {
-        shared = include_pointers && !entry.is_mut
-                     ? std::optional<type_id>{type}
-                     : std::nullopt;
+        // What a raw pointer points at is storage of its own, so its type
+        // alone says whether it may be written.
+        shared = entry.is_mut ? std::nullopt : std::optional<type_id>{type};
       } else if (entry.kind == type_kind::ref_kind) {
         if (!entry.is_mut && !shared.has_value()) {
           shared = type;
@@ -2266,6 +2265,34 @@ private:
     return out;
   }
 
+  /// Whether the source has no name for what `r` starts at, such as an
+  /// `if` or a call's result: `*(if c: p else: q)`, `get(p)[0] += 1`.
+  [[nodiscard]] auto is_unnamed(const resolved_place &r) const -> bool {
+    return r.kind == resolved_place::root::local &&
+           (r.name == "<compound place>" ||
+            (cfg_.locals[r.local].role == local_role::temporary &&
+             r.name == cfg_.locals[r.local].name));
+  }
+
+  /// Rejects `kind` on `r` when it changes something behind a read-only
+  /// reference, raw pointer or view. Whether it did.
+  auto reject_shared_write(const resolved_place &r, static_write kind,
+                           source_span span, std::string_view method) -> bool {
+    const auto shared =
+        shared_indirection(r, /*through_place=*/kind == static_write::receiver);
+    if (!shared.has_value()) {
+      return false;
+    }
+    emit(shared_write_event{
+        .span = span,
+        .kind = kind,
+        .place = is_unnamed(r) ? std::string{} : written_spelling(r, kind),
+        .method = std::string(method),
+        .through = facts_.types().display(*shared),
+        .raw_pointer = kind_of(*shared) == type_kind::ptr_kind});
+    return true;
+  }
+
   /// Rejects `kind` on `r`, rooted at `info`, when it changes something
   /// behind a read-only reference, or `info` itself when it is a `let`.
   auto reject_place_write(const local_info &info, const resolved_place &r,
@@ -2274,13 +2301,7 @@ private:
     if (!report_captures_) {
       return;
     }
-    if (const auto shared = shared_indirection(
-            r, kind == static_write::receiver, kind != static_write::assign)) {
-      emit(shared_write_event{.span = span,
-                              .kind = kind,
-                              .place = written_spelling(r, kind),
-                              .method = std::string(method),
-                              .through = facts_.types().display(*shared)});
+    if (reject_shared_write(r, kind, span, method)) {
       return;
     }
     // The checker rejects an assignment to a binding that cannot change,
@@ -2306,13 +2327,7 @@ private:
     if (!report_captures_) {
       return;
     }
-    if (const auto shared = shared_indirection(
-            r, kind == static_write::receiver, true)) {
-      emit(shared_write_event{.span = span,
-                              .kind = kind,
-                              .place = written_spelling(r, kind),
-                              .method = std::string(method),
-                              .through = facts_.types().display(*shared)});
+    if (reject_shared_write(r, kind, span, method)) {
       return;
     }
     emit(let_write_event{.span = span,
@@ -2355,6 +2370,8 @@ private:
       if (entry.outer.has_value() && (!projected_only || !r.steps.empty() ||
                                       entry.outer->copied_part)) {
         reject_place_write(*entry.outer, r, kind, span, method);
+      } else if (!entry.outer.has_value() && report_captures_) {
+        static_cast<void>(reject_shared_write(r, kind, span, method));
       }
       return false;
     }

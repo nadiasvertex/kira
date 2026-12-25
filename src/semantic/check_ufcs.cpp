@@ -868,7 +868,8 @@ auto checker::find_method_callee(const ast::call_expr &call,
         return *reported;
       }
       if (entry.kind == type_kind::tuple_kind ||
-          entry.kind == type_kind::fn_kind) {
+          entry.kind == type_kind::fn_kind ||
+          entry.kind == type_kind::ptr_kind) {
         infer_call_args_loosely(call);
         return field_access_type(object, field.field_name, field.span);
       }

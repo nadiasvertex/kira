@@ -13,6 +13,7 @@
 #include "src/hir/tail_calls.h"
 #include "src/hir/traversal.h"
 #include "src/intrinsics.h"
+#include "src/runtime/value_layout.h"
 
 namespace cinder::hir {
 
@@ -751,9 +752,9 @@ struct inline_template {
   }
 }
 
-[[nodiscard]] auto build_template(hir_function &fn,
-                                  const std::string &module_name,
-                                  const type_table &types)
+[[nodiscard]] auto
+build_template(hir_function &fn, const std::string &module_name,
+               const type_table &types, runtime::value_layouts &layouts)
     -> std::optional<inline_template> {
   if (fn.is_coroutine() || fn.body == nullptr ||
       count_nodes(*fn.body) > k_max_callee_nodes) {
@@ -763,9 +764,17 @@ struct inline_template {
   for (const auto &param : fn.params) {
     params.insert(param.symbol);
   }
-  auto eligible = true;
+  // A type with no layout is never lowered as a value.
+  const auto too_large = [&](type_id type) -> bool {
+    return type != k_unknown_type &&
+           layouts.size_of(type).value_or(0) > k_max_inlined_value_bytes;
+  };
+  auto eligible =
+      std::ranges::none_of(fn.params, [&](const hir_param &param) -> bool {
+        return too_large(param.type);
+      });
   walk(*fn.body, [&](hir_node &n) -> void {
-    if (disqualifying_node(n)) {
+    if (disqualifying_node(n) || too_large(n.type)) {
       eligible = false;
     } else if (n.kind == hir_node_kind::hir_assign) {
       // A parameter the callee reassigns may be passed by reference
@@ -954,14 +963,16 @@ private:
 
 } // namespace
 
-auto inline_small_calls(ptr_vec<hir_module> &modules, const type_table &types)
-    -> inline_stats {
+auto inline_small_calls(ptr_vec<hir_module> &modules,
+                        const core::program_facts &facts) -> inline_stats {
+  const auto &types = facts.types();
+  auto layouts = runtime::value_layouts(facts.types(), facts.shapes());
   // Every template is built before any caller changes, so what gets copied
   // is always a function as lowered, whatever order callers are visited in.
   auto templates = template_table{};
   for (auto &module : modules) {
     for (auto &fn : module->functions) {
-      if (auto built = build_template(*fn, module->module_name, types);
+      if (auto built = build_template(*fn, module->module_name, types, layouts);
           built.has_value()) {
         templates.emplace(std::pair{module->module_name, fn->name},
                           std::move(*built));

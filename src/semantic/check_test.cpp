@@ -3883,15 +3883,17 @@ auto test_accepts_machine_pointer_ops() -> void {
       "`machine` function");
 }
 
-auto test_reports_write_through_const_pointer() -> void {
-  const auto analyzed =
-      analyze_test_data_file("reject_write_through_const_pointer.cn");
-  expect(analyzed.error_count > 0,
-         "expected a write through a read-only `*T` to be rejected");
-  expect_diagnostic(
-      analyzed, "cannot write through `p`",
-      "expected the diagnostic to name the pointer's read-only type rather "
-      "than blame the binding's `let`/`var`");
+auto test_reports_field_of_raw_pointer() -> void {
+  const auto analyzed = analyze_test_data_file("reject_raw_pointer_field.cn");
+  expect(analyzed.error_count == 3,
+         "expected a field read, a field write and a method call on a raw "
+         "pointer to be rejected once each");
+  expect_diagnostic(analyzed, "no field `x` on the raw pointer `*point`",
+                    "expected a field read through a raw pointer to be named");
+  expect_diagnostic(analyzed, "no field `y` on the raw pointer `*mut point`",
+                    "expected a field write through a raw pointer to be named");
+  expect_diagnostic(analyzed, "`(*p).area`",
+                    "expected the help to show the dereference");
 }
 
 auto test_reports_index_without_impl() -> void {
@@ -8465,8 +8467,8 @@ auto main() -> int {
         {"test_reports_raw_pointer_outside_machine",
          test_reports_raw_pointer_outside_machine},
         {"test_accepts_machine_pointer_ops", test_accepts_machine_pointer_ops},
-        {"test_reports_write_through_const_pointer",
-         test_reports_write_through_const_pointer},
+        {"test_reports_field_of_raw_pointer",
+         test_reports_field_of_raw_pointer},
         {"test_reports_index_without_impl", test_reports_index_without_impl},
         {"test_reports_index_wrong_key_type",
          test_reports_index_wrong_key_type},

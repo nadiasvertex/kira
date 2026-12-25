@@ -1,0 +1,19 @@
+module sample
+
+# `.` does not read through a raw pointer: the read or write is spelled
+# `(*p).x`.
+
+type point = { x: int32, y: int32 }
+
+extend point:
+    def area(self) -> int32:
+        return self.x + self.y
+
+machine def read(p: *point) -> int32:
+    return p.x
+
+machine def write(p: *mut point) -> unit:
+    p.y = 5
+
+machine def call(p: *point) -> int32:
+    return p.area()

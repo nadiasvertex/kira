@@ -1,0 +1,10 @@
+module main
+
+def fits() -> int64:
+    let a: array[int64, 100000] = [1; 100000]
+    return a[5]
+
+def main() -> int32:
+    let small: array[int64, 10] = [1; 10]
+    let a: array[int64, 200000] = [1; 200000]
+    return (a[5] + small[1] + fits()) as int32

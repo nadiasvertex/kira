@@ -2,6 +2,7 @@
 
 #include <expected>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -33,12 +34,50 @@ struct storage_program {
 [[nodiscard]] auto internal_compiler_error(std::string_view what,
                                            std::string_view why) -> std::string;
 
+/// A variable or temporary value that takes much of a frame.
+struct large_value {
+  /// The source name, empty for a temporary.
+  std::string name;
+  source_span span{};
+  uint64_t bytes = 0;
+};
+
+/// A function whose frame is over `k_max_frame_stack_bytes`.
+struct frame_overflow {
+  /// What needs the frame, ready to print: "`name`", or "a lambda in `name`".
+  std::string frame_name;
+  /// The function as lowered, and its module.
+  std::string function;
+  std::string module;
+  /// The file `function_span` and the spans in `largest` are in, when known.
+  std::optional<file_id_type> file_id;
+  source_span function_span{};
+  /// `UINT64_MAX` when the size cannot be counted.
+  uint64_t bytes = 0;
+  /// The largest values the function itself holds, largest first. Empty when
+  /// no single value is large.
+  std::vector<large_value> largest;
+
+  /// "`main` needs 1600104 bytes of stack storage, more than the 1 MiB one
+  /// function frame may use".
+  [[nodiscard]] auto message() const -> std::string;
+};
+
+/// Why a program has no storage form.
+struct prepare_error {
+  /// The whole story in one line. An internal compiler error unless `frames`
+  /// says otherwise.
+  std::string message;
+  /// Every function whose frame is too large, which is the program's error.
+  std::vector<frame_overflow> frames;
+};
+
 /// Lowers `modules` (the entry module first, then every module it reaches)
-/// to the storage form and verifies each one. A failure is an internal
-/// compiler error, which names the function.
+/// to the storage form and verifies each one. A failure is either frames over
+/// the limit or an internal compiler error, which names the function.
 [[nodiscard]] auto
 prepare_storage_program(std::span<const hir::hir_module *const> modules,
                         const core::program_facts &facts)
-    -> std::expected<std::unique_ptr<storage_program>, std::string>;
+    -> std::expected<std::unique_ptr<storage_program>, prepare_error>;
 
 } // namespace cinder::hir

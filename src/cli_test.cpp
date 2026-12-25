@@ -5569,6 +5569,65 @@ auto test_compile_sources_enforces_frame_stack_budget() -> void {
                      aggregate.diagnostics));
 }
 
+/// A frame over the limit with no `uninit` buffer in it is the program's
+/// error too, reported at the largest values the function holds.
+auto test_compile_sources_reports_large_frames() -> void {
+  const auto compile = [](const std::string &program, bool build) -> auto {
+    auto temp = make_temp_dir();
+    auto source_path = temp.path / "main.cn";
+    write_file(source_path, program);
+    cinder::driver::cli_config cfg{
+        .program_name = "cinder",
+        .sources = {source_path.string()},
+        .metadata_dir = (temp.path / "meta").string(),
+        .show_help = false,
+        .run = !build,
+        .build = build,
+        .build_output = (temp.path / "out").string(),
+    };
+    auto report = cinder::driver::compile_sources(cfg, false);
+    expect(report.has_value(), "expected compile driver to return a report");
+    expect(!report->run.has_value() && !report->build.has_value(),
+           "expected nothing to run or be built");
+    expect(!report->diagnostics.contains("internal compiler error"),
+           std::format("expected a large frame to be the program's error, "
+                       "got:\n{}",
+                       report->diagnostics));
+    return std::move(*report);
+  };
+  const auto expect_text = [](const cinder::driver::compile_report &report,
+                              std::string_view text) -> void {
+    expect(report.diagnostics.contains(text),
+           std::format("expected `{}` in:\n{}", text, report.diagnostics));
+  };
+
+  for (const auto build : {false, true}) {
+    const auto one = compile(read_program("large_frame_1.cn"), build);
+    expect(one.error_count == 1, "expected one error, for `main` alone");
+    expect_text(one, "error: `main` needs ");
+    expect_text(one, "of stack storage, more than the 1 MiB one function "
+                     "frame may use");
+    expect_text(one, "main.cn:9:5");
+    expect_text(one, "`a` takes 1600000 bytes");
+    expect(!one.diagnostics.contains("`small` takes"),
+           "expected a small variable to be left out");
+  }
+
+  const auto several = compile(read_program("large_frame_2.cn"), false);
+  expect(several.error_count == 2,
+         "expected one error for the method and one for the lambda");
+  expect_text(several, "`grid.sum` needs ");
+  expect_text(several, "`first` takes 625 KiB");
+  expect_text(several, "`second` takes 720000 bytes");
+  expect_text(several, "a lambda in `main` needs ");
+  expect_text(several, "`b` takes 1600000 bytes");
+
+  const auto comptime = compile(read_program("large_frame_3.cn"), false);
+  expect(comptime.error_count == 1, "expected one error at compile time");
+  expect_text(comptime, "compile-time call to `total` failed: `total` needs ");
+  expect_text(comptime, "main.cn:4:5");
+}
+
 /// A case `main` runs, alone or in its shard.
 struct test_case {
   std::string_view name;
@@ -5619,6 +5678,8 @@ auto main() -> int {
        test_compile_sources_skips_lowering_when_parse_only},
       {"test_compile_sources_enforces_frame_stack_budget",
        test_compile_sources_enforces_frame_stack_budget},
+      {"test_compile_sources_reports_large_frames",
+       test_compile_sources_reports_large_frames},
       {"test_compile_sources_reports_parser_errors",
        test_compile_sources_reports_parser_errors},
       {"test_local_binding_shadows_same_named_module",

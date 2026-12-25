@@ -3,10 +3,12 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "src/bytecode/value.h"
 #include "src/core/facts.h"
 #include "src/hir/nodes.h"
+#include "src/hir/storage_program.h"
 
 namespace cinder::driver {
 
@@ -31,6 +33,9 @@ struct run_outcome {
                           ///< `succeeded` is false.
   std::string message;    ///< Rendered return value on success; the reason
                           ///< execution didn't happen or panicked otherwise.
+  /// Functions whose frame is too large, when that is why the program did not
+  /// run. The caller reports them against the source.
+  std::vector<hir::frame_overflow> too_large_frames{};
 };
 
 } // namespace cinder::driver

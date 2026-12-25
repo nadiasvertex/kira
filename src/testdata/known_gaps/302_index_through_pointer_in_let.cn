@@ -1,0 +1,13 @@
+# todo: 302
+# tier: both
+# currently-error: cannot mutate `h` — it is bound with `let`
+# want: the write changes what the pointer points at, and main returns 5.
+module known_gaps.index_through_pointer_in_let
+
+type holder = { p: *mut int32 }
+
+machine def main() -> int32:
+    var xs = [1, 2]
+    let h = holder { p: xs.as_mut_ptr() }
+    h.p[0] = 5
+    return xs[0]

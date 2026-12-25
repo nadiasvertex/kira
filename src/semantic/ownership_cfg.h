@@ -350,14 +350,17 @@ struct let_write_event {
 
 /// A write, `&mut`, or `mut self` call that would change something behind a
 /// read-only reference: a `&T`, a `*T`, or a shared view (ch. 14). `place`
-/// is the place as written; `through` is the read-only type it is reached
-/// through; `method` is the called method for `receiver`.
+/// is the place as written, empty when it has no name; `through` is the
+/// read-only type it is reached through; `method` is the called method for
+/// `receiver`.
 struct shared_write_event {
   source_span span = source_span::dummy();
   static_write kind = static_write::assign;
   std::string place;
   std::string method;
   std::string through;
+  /// `through` is a raw pointer.
+  bool raw_pointer = false;
 };
 
 /// A write, `&mut`, or `mut self` call on `name` inside an `async:` or

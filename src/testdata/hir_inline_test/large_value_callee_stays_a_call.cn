@@ -1,0 +1,16 @@
+module sample
+
+def large(k: int64) -> int64:
+    let a: array[int64, 513] = [k; 513]
+    return a[1]
+
+def small(k: int64) -> int64:
+    let a: array[int64, 512] = [k; 512]
+    return a[1]
+
+def takes_large(a: array[int64, 513]) -> int64:
+    return 1
+
+def main() -> int64:
+    let a: array[int64, 513] = [1; 513]
+    return large(1) + small(2) + takes_large(a)

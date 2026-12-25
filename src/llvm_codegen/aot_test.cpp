@@ -112,7 +112,7 @@ auto compile_to_object(const std::string &text, const fs::path &object_path)
          program.has_value()
              ? std::string{}
              : "expected fixture to lower to the storage form: " +
-                   program.error());
+                   program.error().message);
   auto compiled = lc::compile_storage_module(
       std::span<const hir::storage_module *const>((*program)->modules),
       *(*program)->env);

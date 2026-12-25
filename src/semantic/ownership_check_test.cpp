@@ -803,6 +803,32 @@ auto test_shared_reference_writes_are_rejected() -> void {
                     "expected `&mut *v` through a `&` to be rejected");
 }
 
+auto test_raw_pointer_writes_are_rejected() -> void {
+  const auto analyzed = analyze_test_data_file("reject_raw_pointer_write.cn");
+  // One for each function of the program that writes.
+  expect(analyzed.error_count == 47,
+         std::format("expected 47 errors for writes through a `*T`, got "
+                     "{}:\n{}",
+                     analyzed.error_count, analyzed.diagnostics));
+  for (const auto *message :
+       {"cannot assign to `*p` — it is behind a `*int32`",
+        "cannot assign to `p[…]` — it is behind a `*int32`",
+        "cannot assign to `p.x` — it is behind a `*point`",
+        "cannot call `bump` on `p` — it is behind a `*point`",
+        "cannot borrow `*p` mutably — it is behind a `*int32`",
+        "cannot assign to `*h.p` — it is behind a `*int32`",
+        "cannot assign to `**p` — it is behind a `*&mut int32`",
+        "cannot assign to `*p` — it is behind a `*T`",
+        "cannot assign to this place — it is behind a `*int32`",
+        "this writes through a read-only pointer",
+        "use a `*mut` pointer instead"}) {
+    expect_diagnostic(analyzed, message,
+                      "expected the write through a `*T` to be rejected");
+  }
+  expect(analyzed.diagnostics.find("Declare `") == std::string::npos,
+         "expected the pointer's type to be blamed, not its binding");
+}
+
 auto test_parameter_changes_are_accepted() -> void {
   const auto analyzed = analyze_test_data_file("accept_parameter_changes.cn");
   expect(analyzed.error_count == 0,
@@ -1942,6 +1968,7 @@ auto main() -> int {
     test_let_writes_are_rejected();
     test_let_writes_through_references_are_accepted();
     test_shared_reference_writes_are_rejected();
+    test_raw_pointer_writes_are_rejected();
     test_parameter_changes_are_accepted();
     test_pattern_binding_writes_are_rejected();
     test_existential_return_read_through_is_checked();

@@ -76,7 +76,7 @@ auto inline_program(const std::string &text) -> inlined_program {
   program.modules = cinder::testing::lower_test_program(
       parsed_modules, program.checked, *file_id, {{*file_id, "sample"}});
   program.stats =
-      hir::inline_small_calls(program.modules, program.checked.facts().types());
+      hir::inline_small_calls(program.modules, program.checked.facts());
   return program;
 }
 
@@ -310,6 +310,20 @@ auto test_stack_buffer_callee_stays_a_call() -> void {
          "expected no tail call out of a frame that owns an `uninit` buffer");
 }
 
+/// A callee that holds or takes a value over `k_max_inlined_value_bytes`
+/// stays a call, since a copy's locals count toward the caller's frame.
+auto test_large_value_callee_stays_a_call() -> void {
+  const auto program =
+      inline_program(read_program("large_value_callee_stays_a_call.cn"));
+  const auto &main_fn = function_named(program, "main");
+  expect(calls_to(main_fn, "large").size() == 1,
+         "expected a callee with an array over 4 KiB to stay a call");
+  expect(calls_to(main_fn, "takes_large").size() == 1,
+         "expected a callee with a parameter over 4 KiB to stay a call");
+  expect(calls_to(main_fn, "small").empty(),
+         "expected a callee with an array of exactly 4 KiB to be inlined");
+}
+
 auto main() -> int {
   try {
     test_guard_clause_becomes_if_else_value();
@@ -319,6 +333,7 @@ auto main() -> int {
     test_declines_what_it_cannot_rewrite();
     test_copied_function_references_name_their_module();
     test_stack_buffer_callee_stays_a_call();
+    test_large_value_callee_stays_a_call();
   } catch (const std::exception &ex) {
     std::cerr << "inline_test failed: unhandled exception: " << ex.what()
               << "\n";

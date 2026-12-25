@@ -1,0 +1,16 @@
+module main
+
+type grid = { width: int64 }
+
+extend grid:
+    def sum(self) -> int64:
+        let first: array[int64, 80000] = [2; 80000]
+        let second: array[int64, 90000] = [2; 90000]
+        return first[0] + second[1] + self.width
+
+def main() -> int32:
+    let f = (k: int64) =>:
+        let b: array[int64, 200000] = [k; 200000]
+        return b[3]
+    let g = grid { width: 4 }
+    return (g.sum() + f(2)) as int32

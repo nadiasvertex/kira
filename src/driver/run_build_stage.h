@@ -17,10 +17,12 @@ namespace cinder::driver {
 /// session.
 /// @param checked Type-checking result the target function's types resolve
 /// against.
+/// @param renderer Renders the error for a function whose frame is too large.
 /// @param report Aggregate compile report; `run` is populated on request.
 auto run_requested_function(
     const cli_config &cfg, const hir::ptr_vec<hir::hir_module> &lowered_modules,
-    const core::program_facts &facts, compile_report &report) -> void;
+    const core::program_facts &facts, const diagnostic_renderer &renderer,
+    compile_report &report) -> void;
 
 /// Builds `cfg.build_function` into a standalone executable when
 /// `cfg.build` is set, recording the outcome in `report.build`. Mirrors
@@ -34,9 +36,11 @@ auto run_requested_function(
 /// session.
 /// @param checked Type-checking result the target function's types resolve
 /// against.
+/// @param renderer Renders the error for a function whose frame is too large.
 /// @param report Aggregate compile report; `build` is populated on request.
 auto build_requested_function(
     const cli_config &cfg, const hir::ptr_vec<hir::hir_module> &lowered_modules,
-    const core::program_facts &facts, compile_report &report) -> void;
+    const core::program_facts &facts, const diagnostic_renderer &renderer,
+    compile_report &report) -> void;
 
 } // namespace cinder::driver

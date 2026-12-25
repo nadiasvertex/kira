@@ -1659,33 +1659,40 @@ private:
     diag_.emit(d);
   }
 
-  /// A change to something behind a read-only reference.
+  /// A change to something behind a read-only reference, pointer or view.
   auto report_shared_write(const shared_write_event &w) -> void {
+    const auto place = w.place.empty() ? std::string("this place")
+                                       : std::format("`{}`", w.place);
     auto message = std::string{};
     auto label = std::string{};
     switch (w.kind) {
     case static_write::assign:
-      message = std::format("cannot assign to `{}` — it is behind a `{}`",
-                            w.place, w.through);
-      label = "this writes through a read-only reference";
+      message = std::format("cannot assign to {} — it is behind a `{}`", place,
+                            w.through);
+      label = std::format("this writes through a read-only {}",
+                          w.raw_pointer ? "pointer" : "reference");
       break;
     case static_write::receiver:
-      message = std::format("cannot call `{}` on `{}` — it is behind a `{}`",
-                            w.method, w.place, w.through);
+      message = std::format("cannot call `{}` on {} — it is behind a `{}`",
+                            w.method, place, w.through);
       label = std::format("`{}` changes its receiver", w.method);
       break;
     case static_write::borrow_mut:
     case static_write::move:
-      message = std::format("cannot borrow `{}` mutably — it is behind a `{}`",
-                            w.place, w.through);
+      message = std::format("cannot borrow {} mutably — it is behind a `{}`",
+                            place, w.through);
       label = "this would let it be changed";
       break;
     }
     auto d = diagnostic(diagnostic_level::error, message, file_id_);
     d.with_label(w.span, label);
     d.with_note(std::format("a `{}` only permits reads", w.through));
-    d.with_help("To change the value, take it by `&mut` (or `*mut`) instead, "
-                "and pass `&mut` where it comes from.");
+    d.with_help(w.raw_pointer
+                    ? "To change the value, use a `*mut` pointer instead, for "
+                      "example one from `.as_mut_ptr()` rather than "
+                      "`.as_ptr()`."
+                    : "To change the value, take it by `&mut` (or `*mut`) "
+                      "instead, and pass `&mut` where it comes from.");
     diag_.emit(d);
   }
 

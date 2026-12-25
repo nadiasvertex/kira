@@ -90,8 +90,7 @@ storage form (lowered, then verified)
 - A value whose `drop` may read what it borrows keeps the borrow until it drops.
 - A `crew` body holds the borrows of every task spawned into it until the crew ends.
 - The check rejects a write, `&mut`, `mut self` call, or move through a `static`, and a `&mut` or `mut self` call on a `let` binding or on a name a pattern binds to a value it owns.
-- A write, `&mut`, or `mut self` call that reaches its target through a `&T` or a shared view is rejected, and so is a `&mut` or `mut self` call through a `*T`. A `*mut` along the way makes what it points at writable again.
-- An assignment through a `*T` is left to the type checker, which rejects `p[i] = v` and `p.x = v` but not yet `*p = v` (todo 300).
+- A write, `&mut`, or `mut self` call that reaches its target through a `&T`, a `*T` or a shared view is rejected (`graph_builder::reject_shared_write`). A `*mut` along the way makes what it points at writable again. The type checker does not report these; for an assignment it rejects only a change of a binding that cannot change.
 - A raw pointer carries no borrow.
 - Each loan records what carries it, so a conflict names the closure that holds a capture's borrow even when a call result keeps it alive.
 
@@ -118,7 +117,7 @@ The driver runs these once for the whole program, before either backend, so both
 
 1. The frame budget (`frame_budget.cpp`) refuses a function whose `uninit` buffers need more than 1 MiB together.
 2. The reference check (`find_implicit_references`) reports a borrow or dereference that is still implicit as an internal compiler error.
-3. Inlining (`inline.cpp`) replaces calls of small functions by their bodies. `--no-inline` turns it off.
+3. Inlining (`inline.cpp`) replaces calls of small functions by their bodies. A function that holds a value over 4 KiB (`k_max_inlined_value_bytes`) stays a call, so inlining cannot put a caller over the frame limit. `--no-inline` turns it off.
 4. Reachability (`link.cpp`) finds the modules the entry function reaches.
 
 ### 9. Backends
@@ -294,7 +293,7 @@ Sums that owe drops:
 - The frame check (`storage_frame.{h,cpp}`) runs last in `lower_to_storage`, after NRVO. It covers every local, unlike the HIR frame budget, which counts only `uninit` buffers.
 - `plan_frame` adds up the `frame_local` and `outgoing_argument` slots of nonzero size, each at its layout's alignment and in slot order. Parameters, the caller's result, globals, owner fields, closure environments, and coroutine frames belong to other storage and add nothing.
 - No two slots share bytes, so a loop cannot grow its frame.
-- A function over `storage_lower_options::max_frame_bytes` (the 1 MiB `k_max_frame_stack_bytes` by default) is refused with `frame_too_large`; the message gives the total, the limit, and the three largest contributors, and the span is the largest one's. The user sees this as an internal compiler error today (todo 301).
+- A function over `storage_lower_options::max_frame_bytes` (the 1 MiB `k_max_frame_stack_bytes` by default) is refused with `frame_too_large`; the message gives the total, the limit, and the three largest contributors, and the span is the largest one's. `prepare_storage_program` returns such frames apart from internal errors (`prepare_error::frames`), and the driver reports each one at the largest values it holds (`report_large_frames`). A compile-time call reports it as a failure of the call.
 - `storage_lowering::frames` holds the plan of each function that lowered. The bytecode compiler keeps its own 32-bit frame-offset check as a second line of defense.
 
 ### Tail calls

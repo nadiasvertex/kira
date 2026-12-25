@@ -341,8 +341,7 @@ auto load(const fs::path &path, const std::string &text, std::string &why,
   }
   if (inline_calls) {
     inlined_call_sites +=
-        hir::inline_small_calls(out->modules, out->checked.facts().types())
-            .call_sites;
+        hir::inline_small_calls(out->modules, out->checked.facts()).call_sites;
   }
   out->reached =
       hir::find_reachable_modules(*out->modules.front(), out->modules);

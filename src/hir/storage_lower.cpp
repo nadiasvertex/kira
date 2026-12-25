@@ -5093,12 +5093,14 @@ auto lower_to_storage(const hir_module &module, storage_env &env,
                                                     &frame_contributor::bytes);
       out.refused.push_back(refused_function{
           .name = function.name,
-          .error = storage_lower_error{
-              .kind = storage_lower_error_kind::frame_too_large,
-              .span = largest == plan->contributors.end() ? source_span{}
-                                                          : largest->span,
-              .message =
-                  describe_frame_overflow(*plan, options.max_frame_bytes)}});
+          .error =
+              storage_lower_error{
+                  .kind = storage_lower_error_kind::frame_too_large,
+                  .span = largest == plan->contributors.end() ? source_span{}
+                                                              : largest->span,
+                  .message =
+                      describe_frame_overflow(*plan, options.max_frame_bytes)},
+          .frame = std::move(*plan)});
       continue;
     }
     out.frames.push_back(std::move(*plan));

@@ -142,7 +142,7 @@ auto compile_storage(std::span<const hir::hir_module *const> reachable,
          program.has_value()
              ? std::string{}
              : "expected fixture to lower to the storage form: " +
-                   program.error());
+                   program.error().message);
   auto compiled = bcc::compile_storage_module(
       std::span<const hir::storage_module *const>((*program)->modules),
       *(*program)->env);

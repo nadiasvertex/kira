@@ -1,0 +1,50 @@
+module codegen_stress.write_through_mut_pointers
+
+# Every spelling of a write through a `*mut T` changes the value it points at,
+# whatever the pointer is reached through: a `let`, a field of a `let`, a `&`
+# reference, a `*` pointer to the pointer, a closure.
+#
+# expect: 11153
+
+
+type point = { x: int32, y: int32 }
+type holder = { p: *mut int32, q: *mut point }
+
+extend point:
+    def bump(mut self) -> unit:
+        self.x += 1
+
+machine def put[T](p: *mut T, v: T) -> unit:
+    *p = v
+
+machine def through_shared(p: & *mut int32) -> unit:
+    **p += 100
+
+machine def through_ptr(p: *(*mut int32)) -> unit:
+    **p += 1000
+
+machine def main() -> int64:
+    var xs = [1, 2, 3]
+    let p = xs.as_mut_ptr()
+    *p = 3
+    *p += 5
+    p[1] = 7
+    put(p, *p + 1)
+    through_shared(&p)
+    var pt = [point { x: 1, y: 2 }]
+    let q = pt.as_mut_ptr()
+    (*q).x = 5
+    (*q).bump()
+    let h = holder { p: p, q: q }
+    *h.p += 1
+    (*h.q).y = 20
+    let r = &mut *p
+    *r += 1
+    let f = () =>:
+        *p += 1
+    f()
+    let ps: array[*mut int32, 1] = [p]
+    through_ptr(ps.as_ptr())
+    var ro = xs.as_ptr()
+    ro = &ro[1]
+    return (xs[0] * 10 + *ro + pt[0].x + pt[0].y) as int64

@@ -186,7 +186,8 @@ run_hir_module(std::span<const hir::hir_module *const> modules,
   auto program = hir::prepare_storage_program(modules, facts);
   if (!program.has_value()) {
     return run_outcome{.succeeded = false,
-                       .message = std::move(program.error())};
+                       .message = std::move(program.error().message),
+                       .too_large_frames = std::move(program.error().frames)};
   }
   auto compiled = bytecode_compiler::compile_storage_module(
       std::span<const hir::storage_module *const>((*program)->modules),

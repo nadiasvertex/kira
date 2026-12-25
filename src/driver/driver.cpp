@@ -477,14 +477,16 @@ auto compile_sources(const cli_config &cfg, bool use_color)
     }
   }
   if (effective_cfg.inline_calls) {
-    hir::inline_small_calls(lowered_modules, facts.types());
+    hir::inline_small_calls(lowered_modules, facts);
   }
 
   // A program with an error is never executed or linked: running it would
   // show output from code the compiler has already rejected.
   if (report.error_count == 0) {
-    run_requested_function(effective_cfg, lowered_modules, facts, report);
-    build_requested_function(effective_cfg, lowered_modules, facts, report);
+    run_requested_function(effective_cfg, lowered_modules, facts,
+                           lowering_renderer, report);
+    build_requested_function(effective_cfg, lowered_modules, facts,
+                             lowering_renderer, report);
   }
 
   return report;

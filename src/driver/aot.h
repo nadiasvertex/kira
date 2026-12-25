@@ -5,10 +5,12 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "defaults.h"
 #include "src/core/facts.h"
 #include "src/hir/nodes.h"
+#include "src/hir/storage_program.h"
 
 namespace cinder::driver {
 
@@ -20,6 +22,9 @@ struct build_outcome {
   bool succeeded = false; ///< True when a standalone executable was produced.
   std::string message;    ///< The output executable's path on success; the
                           ///< reason the build didn't happen otherwise.
+  /// Functions whose frame is too large, when that is why nothing was built.
+  /// The caller reports them against the source.
+  std::vector<hir::frame_overflow> too_large_frames{};
 };
 
 } // namespace cinder::driver

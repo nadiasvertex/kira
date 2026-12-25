@@ -1,0 +1,194 @@
+module ownership.raw_pointer_write
+
+# A `*T` only permits reads, however the write is spelled and wherever the
+# pointer comes from. Declaring the pointer with `var` changes nothing. Each
+# function makes one write that is refused.
+
+type point = { x: int32, y: int32 }
+type holder = { p: *int32, q: *point }
+type deep = { inner: holder }
+
+extend point:
+    def bump(mut self) -> unit:
+        self.x += 1
+
+machine def b01(p: *int32) -> unit:
+    *p = 3
+
+machine def b02(p: *int32) -> unit:
+    *p += 5
+
+machine def b03(p: *int32) -> unit:
+    p[0] = 3
+
+machine def b04(p: *int32) -> unit:
+    p[1] += 3
+
+machine def b06(p: *point) -> unit:
+    (*p).x = 9
+
+machine def b07(p: *point) -> unit:
+    p[0].x += 9
+
+machine def b08(p: *point) -> unit:
+    (*p).bump()
+
+machine def b10(p: *point) -> unit:
+    p[0].bump()
+
+machine def b11(p: *int32) -> unit:
+    let r = &mut *p
+    *r = 4
+
+machine def b12(p: *int32) -> unit:
+    let r: &mut int32 = &mut p[0]
+    *r = 4
+
+machine def b13(h: holder) -> unit:
+    *h.p = 4
+
+machine def b14(h: holder) -> unit:
+    h.p[0] = 4
+
+machine def b15(h: deep) -> unit:
+    (*h.inner.q).x = 4
+
+machine def b16(h: deep) -> unit:
+    var g = h
+    *g.inner.p = 4
+
+machine def b17(p: *mut *int32) -> unit:
+    **p = 4
+
+machine def b18(p: **mut int32) -> unit:
+    *p = p[1]
+
+machine def b19(p: *array[int32, 3]) -> unit:
+    (*p)[1] = 4
+
+machine def b20(p: *list[int32]) -> unit:
+    (*p)[1] = 4
+
+machine def b21(p: *list[int32]) -> unit:
+    (*p).push(1)
+
+machine def b22(p: *(int32, int32)) -> unit:
+    (*p).0 = 1
+
+machine def b23(ps: list[*int32]) -> unit:
+    *ps[0] = 1
+
+machine def b24(ps: array[*int32, 2]) -> unit:
+    *ps[0] = 1
+
+machine def b25[T](p: *T, v: T) -> unit:
+    *p = v
+
+machine def b26[T](p: *T, v: T) -> unit:
+    p[0] = v
+
+machine def get(p: *int32) -> *int32:
+    return p
+
+machine def b27(p: *int32) -> unit:
+    *get(p) = 1
+
+machine def b28(p: *int32) -> unit:
+    get(p)[0] += 1
+
+machine def b29(p: &*int32) -> unit:
+    **p = 1
+
+machine def b30(p: &mut *int32) -> unit:
+    **p = 1
+
+machine def b31(p: *mut int32) -> unit:
+    let q: *int32 = p
+    *q = 2
+
+machine def b32(p: *&mut int32) -> unit:
+    **p = 2
+
+machine def c03(o: option[*int32]) -> unit:
+    match o:
+        @some(q) =>:
+            *q = 3
+        @none => ()
+
+machine def c04(o: option[*int32]) -> unit:
+    if let @some(q) = o:
+        q[0] += 3
+
+machine def c06(t: (*int32, int32)) -> unit:
+    let (q, n) = t
+    *q = n
+
+machine def c07(ps: list[*int32]) -> unit:
+    for q in ps:
+        *q = 1
+
+machine def c08(ps: list[*int32]) -> unit:
+    for q in &ps:
+        **q = 1
+
+machine def d02(p: *int32) -> unit:
+    let f = () =>:
+        *p += 3
+    f()
+
+machine def d03(p: *point) -> unit:
+    let f = move () =>:
+        (*p).x += 3
+    f()
+
+machine def d04(p: *int32) -> unit:
+    let f = (q: *int32) =>:
+        q[0] = 3
+    f(p)
+
+machine def d05(p: *int32) -> unit:
+    let f = () =>:
+        let g = () =>:
+            *p = 3
+        g()
+    f()
+
+machine def d06(o: option[*int32]) -> unit:
+    match o:
+        @some(q) =>:
+            let f = () =>:
+                *q = 3
+            f()
+        @none => ()
+
+machine def d07(o: option[*int32]) -> unit:
+    let f = () =>:
+        match o:
+            @some(q) =>:
+                let g = () =>:
+                    *q = 3
+                g()
+            @none => ()
+    f()
+
+machine def e02(xs: &list[int32]) -> unit:
+    var p = xs.as_ptr()
+    *p = 1
+
+machine def e03(xs: &array[int32, 2]) -> unit:
+    let q = &(xs.as_ptr())[1]
+    *q = 1
+
+extend holder:
+    machine def e05(mut self) -> unit:
+        *self.p = 1
+
+machine def e10(p: *array[array[int32, 2], 2]) -> unit:
+    (*p)[0][1] = 2
+
+machine def e11(p: *int32) -> unit:
+    *(if true: p else: p) = 2
+
+machine def e12(p: *array[int32, 4]) -> unit:
+    let s = &mut (*p)[0..2]
+    s[0] = 1

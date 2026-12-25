@@ -66,20 +66,6 @@ static auto report_lowering_failure(const cli_config &cfg,
   ++report.error_count;
 }
 
-/// Renders a byte count the way a person would say it: `1 MiB`, `96 KiB`,
-/// or plain bytes when it is not a whole number of either.
-[[nodiscard]] static auto format_bytes(uint64_t bytes) -> std::string {
-  constexpr auto kib = uint64_t{1} << 10;
-  constexpr auto mib = uint64_t{1} << 20;
-  if (bytes != 0 && bytes % mib == 0) {
-    return std::format("{} MiB", bytes / mib);
-  }
-  if (bytes != 0 && bytes % kib == 0) {
-    return std::format("{} KiB", bytes / kib);
-  }
-  return std::format("{} bytes", bytes);
-}
-
 /// Reports every frame in `module` whose `uninit` buffers exceed
 /// `hir::k_max_frame_stack_bytes`. Unlike a lowering failure this is the
 /// program's error, not the compiler's, and it is reported whether or not
@@ -96,18 +82,20 @@ static auto check_frame_budgets(hir::hir_module &module,
         diagnostic_level::error,
         std::format("{} needs {} of `uninit` stack storage, more than the {} "
                     "one function frame may use",
-                    violation.frame_name, format_bytes(violation.total_bytes),
-                    format_bytes(hir::k_max_frame_stack_bytes)),
+                    violation.frame_name,
+                    hir::format_bytes(violation.total_bytes),
+                    hir::format_bytes(hir::k_max_frame_stack_bytes)),
         file_id);
     for (const auto &buffer : violation.buffers) {
-      diag.with_label(buffer.span, std::format("this buffer takes {}",
-                                               format_bytes(buffer.byte_size)));
+      diag.with_label(buffer.span,
+                      std::format("this buffer takes {}",
+                                  hir::format_bytes(buffer.byte_size)));
     }
     diag.with_note(std::format(
         "`uninit[T, N]` lives in the function's stack frame, and a frame this "
         "large can overflow the thread's stack. Every `uninit` buffer in one "
         "function counts toward the same {} limit, on every backend.",
-        format_bytes(hir::k_max_frame_stack_bytes)));
+        hir::format_bytes(hir::k_max_frame_stack_bytes)));
     diag.with_help("store this many elements on the heap instead (`list[T]` "
                    "or `vec[T]`), or use a smaller `N`");
     append_text(report.diagnostics, renderer.render(diag));
