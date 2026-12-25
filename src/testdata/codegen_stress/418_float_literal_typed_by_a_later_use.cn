@@ -1,0 +1,45 @@
+module codegen_stress.float_literal_typed_by_a_later_use
+
+# expect: 42
+
+# A float literal bound to a name takes its type from a later use. 16777217
+# has no float32, so `whole` counts 1 only if `big` is one. Todo 260.
+
+def half(x: float32) -> float32:
+    return x / 2.0
+
+def same[T](x: T) -> T:
+    return x
+
+def pick[T](a: T, b: T) -> T:
+    return b
+
+def scaled(x):
+    return x * 0.5
+
+def main() -> int32:
+    let big = 16777217.0
+    let kept = half(big) * 2.0
+    let whole = if big == 16777216.0: 1 else: 0
+
+    let pair = (5.5, 1)
+    let first: float32 = pair.0
+
+    var late = @none
+    late = @some(-2.5)
+    let given: option[float32] = late
+    let lost = given or else 0.0
+
+    let narrow: float32 = 8.0
+    let chosen = pick(narrow, same(12.5))
+    let mixed = [1.5, 2, narrow]
+    let sum = mixed[0] + mixed[1] + mixed[2]
+
+    # With nothing to say otherwise it is a float64, in which these differ.
+    let exact = if 0.1 + 0.2 == 0.3: 0 else: 1
+
+    # 1 + 5 + 12 + 11 + 1 + 11 + 1, and `lost` is -2.5.
+    return (whole + (first as int32) + (chosen as int32) + (sum as int32)
+        + exact + (scaled(narrow + 15.0) as int32)
+        + (if lost < 0.0: 1 else: 0)
+        + (if kept > 1.0: 0 else: 100))

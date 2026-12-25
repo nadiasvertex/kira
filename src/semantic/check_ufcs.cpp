@@ -188,12 +188,12 @@ auto checker::check_ufcs_call(const ast::call_expr &call,
                         .display_name = candidate.decl->name});
 }
 
-/// `4.id64()` for `def id64(x: int64)`: an integer literal receiver is
+/// `4.id64()` for `def id64(x: int64)`: a number literal receiver is
 /// solved by the one free function the call can reach, as `id64(4)` is by
 /// the parameter it is passed to. Waiting would default the literal to
 /// `int32` first and then report that `id64` cannot be called on it.
 ///
-/// Only an integer literal, because its candidates are the numeric types
+/// Only a number literal, because its candidates are the numeric types
 /// alone, so "no method by this name" can be checked against the type the
 /// call would pin it to — UFCS never shadows a method. Only when exactly
 /// one candidate fits at the most-visible level and its first parameter
@@ -212,7 +212,7 @@ auto checker::pin_literal_receiver_by_ufcs(const ast::field_expr &field,
       continue;
     }
     const auto first = strip_refs(params.front().type);
-    if (session_.types_.is_numeric(first) ||
+    if (open_number_takes(receiver, first) ||
         session_.types_.entry(first).kind == type_kind::type_param_kind) {
       viable.emplace_back(candidate, params.front().type);
     }
@@ -230,7 +230,7 @@ auto checker::pin_literal_receiver_by_ufcs(const ast::field_expr &field,
   }
   const auto param = viable.front().second;
   const auto number = strip_refs(param);
-  if (!session_.types_.is_numeric(number) ||
+  if (!open_number_takes(receiver, number) ||
       resolve_method(number, field.field_name).found()) {
     return false;
   }
@@ -1934,7 +1934,7 @@ auto checker::call_value(const ast::call_expr &call, const ast::expr &node,
     return *result;
   }
   // A number can be some other number, but never a function.
-  if (is_integer_literal_leaf(callee)) {
+  if (is_number_literal_leaf(callee)) {
     callee = demand(callee);
   }
   if (session_.types_.entry(strip_refs(callee)).kind == type_kind::fn_kind) {

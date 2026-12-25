@@ -1,0 +1,10 @@
+# bar: AT BAR. `x` is some number until the last line makes it a float, which `<<=` does not
+# take.
+
+module infer_diag.shifted_number_becomes_float
+
+def main() -> int32:
+    var x = 1
+    x <<= 1
+    x += 1.5
+    return 0

@@ -16,6 +16,9 @@ struct construct {
   bool moves = false;          ///< Whether it moves `p`, or a part of it.
   /// Whether `p` is used where a reference to it would be another type.
   bool by_value = false;
+  /// Whether it needs an array in `p`, which a literal with no type written is
+  /// not.
+  bool needs_array = false;
 };
 
 /// Whether the language allows `row` on the `p` of `state`.
@@ -23,6 +26,7 @@ auto allowed(const construct &row, const type_state &state) -> bool {
   const auto by_value =
       row.by_value || row.of.type == "{N}" || row.of.type == "int32";
   return applies(state, row.of) && !(row.moves && !state.can_move) &&
+         !(row.needs_array && state.untyped) &&
          !(by_value && state.by_reference);
 }
 
@@ -143,7 +147,8 @@ const auto k_constructs = std::vector<construct>{
      "m",
      4},
     // Numbers and arrays whose literal fits more than one type. In a state
-    // where `p` is a literal, the use is what says which one it is.
+    // where `p` is a literal, the use is what says which number it is. An
+    // array literal is a `list` there (`array_from_*` in `mistakes.cpp`).
     {"wide_argument", {"int64", "3"}, "", "from_wide(p)", 3, false, true},
     {"float_argument", {"float32", "3.5"}, "", "from_float(p)", 3, false, true},
     {"float_binary",
@@ -190,6 +195,7 @@ const auto k_constructs = std::vector<construct>{
      "from_array(p)",
      3,
      true,
+     true,
      true},
     {"array_index", {"array[{N}, 2]", "[3, 4]"}, "", "p[1]{as}", 4},
     {"array_for_loop",
@@ -203,18 +209,23 @@ const auto k_constructs = std::vector<construct>{
      "from_array(same(p))",
      3,
      true,
+     true,
      true},
     {"array_in_struct",
      {"box[array[int32, 2]]", "box { v: [3, 4] }"},
      "",
      "from_array(p.v)",
      3,
+     true,
+     false,
      true},
     {"array_in_tuple",
      {"(array[int32, 2], int32)", "([3, 4], 5)"},
      "",
      "from_array(p.0)",
      3,
+     true,
+     false,
      true},
     // An owned part taken from the result of a call.
     {"part_of_call",

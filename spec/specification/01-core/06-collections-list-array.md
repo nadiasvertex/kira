@@ -55,6 +55,32 @@ let rgb: array[uint8, 3] = [255, 0, 0]    # array, because it was asked for
 
 One rule covers both forms deliberately. "A literal with a constant repeat count is an array, otherwise a list" would make `[0; 4]` and `[0, 0, 0, 0]` different types — a distinction nothing else in the language draws, and one a reader would have to memorize rather than derive. An `array` is what you ask for, matching the default this section states.
 
+A literal is asked for as an array by the place it is written in:
+
+- the type written for a binding, a field, a parameter or a result;
+- in a call of a generic function, what the rest of the call says of its type parameter: another argument, a type in brackets, or the type the result has to be.
+
+```cinder
+def pick[T](a: T, b: T) -> T: b
+
+let a: array[int32, 2] = [1, 2]
+let b = pick(a, [3, 4])                   # array[int32, 2], like `a`
+let c: array[int32, 2] = pick([1, 2], [3, 4])
+```
+
+A later use does not count. A name bound to a literal with no type is a `list`, also when the name is then used where an array is needed. The use is an error, and the message asks for the type where the name is bound:
+
+```cinder
+def first(xs: array[int32, 2]) -> int32: xs[0]
+
+let p = [3, 4]                            # list[int32]
+let x = first(p)                          # error: expected `array[int32, 2]`
+let q: array[int32, 2] = [3, 4]
+let y = first(q)
+```
+
+This differs from a number in the literal, whose type a later use does decide: a `list` and an `array` are built in different ways, so which one a name holds is visible where it is bound.
+
 ### Indexing and iteration are traits
 
 `v[i]`, `v[i] = x` and `for x in v` are not reserved for the built-in sequences. A user type provides them by implementing `std.traits.index`, `std.traits.index_set`, and `std.iter.into_iterator`; a literal builds one through `std.traits.from_array`. See [The `machine` Layer](../03-advanced/38-machine-layer.md) — `std.list`'s `list[T]` is a growable sequence written entirely in Cinder over exactly those traits.

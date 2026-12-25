@@ -45,7 +45,8 @@ namespace {
   if (is_number_category(category)) {
     return name == "add" || name == "sub" || name == "mul" || name == "div" ||
            name == "rem" || name == "eq" || name == "ord" ||
-           name == "numeric_convertible";
+           name == "numeric_convertible" ||
+           (name == "numeric" && category != "numeric");
   }
   if (category == "numeric_convertible") {
     return name == "eq";

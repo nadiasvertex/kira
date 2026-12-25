@@ -244,6 +244,37 @@ auto test_a_number_is_only_solved_by_a_number() -> void {
   expect(!ctx.is_open_number(literal), "expected a solved number to be closed");
 }
 
+/// A float literal's type is narrower: a number merged with it is a float from
+/// then on, whichever way the two are merged.
+auto test_a_float_is_only_solved_by_a_float() -> void {
+  for (const auto float_first : {true, false}) {
+    auto table = type_table{};
+    auto ctx = infer_ctxt(table);
+
+    const auto number = ctx.fresh_number("an integer literal", nowhere());
+    const auto real = ctx.fresh_float("a float literal", nowhere());
+    expect(ctx.is_open_float(real) && ctx.is_open_number(real),
+           "expected a float literal to be a float and a number");
+    expect(!ctx.is_open_float(number), "expected `5` alone not to be a float");
+    expect((float_first ? ctx.bind(real, number, k_no_cause)
+                        : ctx.bind(number, real, k_no_cause))
+               .has_value(),
+           "expected a number and a float to merge");
+    expect(ctx.is_open_float(number) && ctx.is_open_float(real),
+           "expected both to be floats once merged");
+
+    const auto to_int = ctx.bind(number, table.builtin("int32"), k_no_cause);
+    expect(!to_int.has_value(), "expected an `int32` not to solve a float");
+    expect(to_int.error().failure == bind_failure::not_a_number,
+           "expected the refusal to say the literal cannot be that type");
+    expect(ctx.bind(number, table.builtin("float32"), k_no_cause).has_value(),
+           "expected a `float32` to solve a float");
+    expect(ctx.zonk(real) == table.builtin("float32"),
+           "expected the float literal to be a `float32`");
+    expect(!ctx.is_open_float(real), "expected a solved float to be closed");
+  }
+}
+
 } // namespace
 
 auto main() -> int {
@@ -256,6 +287,7 @@ auto main() -> int {
   test_cause_chain();
   test_unsolved_is_ordered();
   test_a_number_is_only_solved_by_a_number();
+  test_a_float_is_only_solved_by_a_float();
   std::cout << "infer_ctxt_test passed\n";
   return 0;
 }

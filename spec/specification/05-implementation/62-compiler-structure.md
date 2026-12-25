@@ -57,7 +57,7 @@ The checker also records the concrete fields of every struct instance and the co
 
 ## The test grid
 
-`src/test_grid/` tries each rule of the language in every place it applies. Its tables hold short pieces of Cinder text, and crossing them generates about six thousand small programs. There are eight tests:
+`src/test_grid/` tries each rule of the language in every place it applies. Its tables hold short pieces of Cinder text, and crossing them generates about six thousand small programs. There are ten tests:
 
 - `constructs_test` crosses uses of a value `p` with type states and with positions. A type state is a way for `p` to get its type: an annotation, a literal, a reference parameter, a template, or a statement after the use, among others. A position is a place an expression can stand. Each cell varies two of the three and keeps the third plain. Every use is also tried in every position beside another value that needs a drop.
 - `patterns_test` crosses patterns with the contexts that take one. A pattern that can fail must be rejected where the pattern must always match.
@@ -66,11 +66,13 @@ The checker also records the concrete fields of every struct instance and the co
 - `projections_test` tries associated types of type parameters. It crosses what an impl sets as its associated type with the ways generic code comes by a `T.item`, and adds what a bound allows and mistakes with both.
 - `temporaries_test` crosses the ways to make a value that owns memory with the places that take one, alone and beside another value that needs a drop.
 - `names_test` tries names between modules. It crosses the forms of `use` with the kinds of declaration, and adds repeated names, traits that share a name with another trait, and pairs of impls in both orders. A cell with a `use` is compiled alone, since an import holds for its whole file.
+- `literals_test` tries literals whose type something else in the statement says. It crosses number and array literals with the expressions they can be part of and with the places that state a type, and adds number literals typed by the bound on another argument.
+- `receivers_test` tries methods that take `self` by value: what they do with it, who declares them, and where the receiver comes from.
 - `mistakes_test` crosses wrong uses of `p` with the type states.
 
 A valid program must give the expected value on the VM and on the LLVM JIT, pass the core and storage verifiers, and free every heap block. An invalid one must get an error from the checker, on the line of the mistake or on the line that settles the type it conflicts with. A refusal by a later stage is a failure.
 
-`src/testdata/test_grid/known_failures.txt` lists the cells that fail, with the todo item and the kind of failure. The list may only shrink: a listed cell that passes fails the test, as does a failing cell that is not listed. To add a case, add an entry to a table: `states.cpp`, `constructs.cpp`, `patterns.cpp`, `copies.cpp`, `projections.cpp`, `temporaries.cpp`, `names.cpp` or `mistakes.cpp`. Cells that should pass are compiled in batches, each cell in its own submodule, and a batch that fails is split to find the cell. `CINDER_GRID_FILTER=<text>` runs only the cells whose name contains the text and prints their programs.
+`src/testdata/test_grid/known_failures.txt` lists the cells that fail, with the todo item and the kind of failure. The list may only shrink: a listed cell that passes fails the test, as does a failing cell that is not listed. To add a case, add an entry to a table: `states.cpp`, `constructs.cpp`, `patterns.cpp`, `copies.cpp`, `literals.cpp`, `projections.cpp`, `temporaries.cpp`, `names.cpp` or `mistakes.cpp`. Cells that should pass are compiled in batches, each cell in its own submodule, and a batch that fails is split to find the cell. `CINDER_GRID_FILTER=<text>` runs only the cells whose name contains the text and prints their programs.
 
 ## See also
 

@@ -933,8 +933,13 @@ auto checker::check_args_against_solution(
     // one whose *shape* already failed against the argument, which the
     // argument check reported. The caller's own parameters are answers,
     // not gaps, so they are compared like any other type.
+    // An argument that is all leaf is told its type here.
+    const auto open = session_.types_.entry(found).kind ==
+                      type_kind::type_var_kind;
     if (expected == declared || open_foreign_params(expected) != expected ||
-        session_.types_.is_unknown(found) || found == k_error_type ||
+        (session_.types_.is_unknown(found) && !open) || found == k_error_type ||
+        (open &&
+         mentions_abstract_type(expected, /*leaves_are_answers=*/true)) ||
         !session_.types_.compatible(open_foreign_params(declared), found) ||
         accept(found, expected, argument)) {
       continue;
@@ -942,7 +947,7 @@ auto checker::check_args_against_solution(
     mismatches.push_back(mismatch{.argument = argument,
                                   .declared = declared,
                                   .expected = expected,
-                                  .found = found});
+                                  .found = open ? demand(found) : found});
   }
   // Only a call that is wrong somewhere is matched again: the matcher can
   // intern, and a correct call must leave no trail in the type table.
@@ -1213,6 +1218,31 @@ auto checker::report_split_argument(const ast::expr &argument, type_id declared,
   return true;
 }
 
+auto checker::expected_type_bindings(
+    const ast::call_expr &call, const ast::func_decl &decl,
+    const module_members *owner,
+    const std::vector<ast::type_param> *block_params) -> param_subst {
+  auto bindings = param_subst{};
+  if (decl.return_type == nullptr) {
+    return bindings;
+  }
+  const auto found = session_.call_expected_types_.find(&call);
+  if (found == session_.call_expected_types_.end()) {
+    return bindings;
+  }
+  const auto expected = session_.types_.strip_refinement(found->second);
+  if (session_.types_.is_unknown(expected) || expected == k_error_type) {
+    return bindings;
+  }
+  // Resolved in the *template's* own terms — `signature_return_type` binds
+  // each type parameter to its abstract `type_param`, which is exactly the
+  // form `match_params` knows how to solve, so `-> C` comes back as a
+  // bindable `C` rather than as `unknown`.
+  match_params(signature_return_type(decl, owner, block_params), expected,
+               bindings);
+  return bindings;
+}
+
 /// Solves whatever the arguments left open from the type the call site
 /// *expects* — the last of the four sources, and the only one that can
 /// reach a parameter mentioned nowhere but the return type (`def
@@ -1231,30 +1261,13 @@ auto checker::solve_from_expected_type(
     const ast::call_expr &call, const ast::func_decl &decl,
     const module_members *owner, param_subst &bindings,
     const explicit_generic_args &explicit_args) -> void {
-  if (decl.return_type == nullptr) {
-    return;
-  }
-  const auto found = session_.call_expected_types_.find(&call);
-  if (found == session_.call_expected_types_.end()) {
-    return;
-  }
-  const auto expected = session_.types_.strip_refinement(found->second);
-  if (session_.types_.is_unknown(expected) || expected == k_error_type) {
-    return;
-  }
-  // Resolved in the *template's* own terms — `signature_return_type` binds
-  // each type parameter to its abstract `type_param`, which is exactly the
-  // form `match_params` knows how to solve, so `-> C` comes back as a
-  // bindable `C` rather than as `unknown`.
-  //
   // Solved aside and merged in, rather than unified straight into
   // `bindings`, so a parameter the brackets already answer never picks up
   // a competing answer from context. Without that, `solve_generic_params`
   // would see a hint-derived binding where it expects an argument-derived
   // one and report a conflict the user's arguments never had — the hint is
   // a fallback, and a fallback that can raise an error is not one.
-  auto from_expected = param_subst{};
-  match_params(signature_return_type(decl, owner), expected, from_expected);
+  const auto from_expected = expected_type_bindings(call, decl, owner);
   for (size_t i = 0; i < decl.type_params.size(); ++i) {
     const auto &name = decl.type_params[i].name;
     const auto param = param_id(decl.type_params[i]);

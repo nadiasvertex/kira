@@ -3869,6 +3869,180 @@ auto checker::resolve_new_push_dispatch(const ast::node &site,
                                 .list_type = list_type};
 }
 
+auto checker::note_untyped_literal(std::string_view name,
+                                   const ast::expr *initializer,
+                                   bool annotated) -> void {
+  if (annotated || initializer == nullptr || function_.scopes_.empty() ||
+      !holds_array_literal(*initializer)) {
+    return;
+  }
+  auto &scope = function_.scopes_.back();
+  if (const auto bound = scope.find(std::string(name)); bound != scope.end()) {
+    bound->second.untyped_array_literal = true;
+  }
+}
+
+auto checker::explain_untyped_literal(diagnostic &diag, const ast::node *value,
+                                      type_id expected, type_id found) -> bool {
+  const auto list = find_prelude_type("list");
+  if (value == nullptr || !list.has_value()) {
+    return false;
+  }
+  const auto differs = [&](this const auto &self, type_id want,
+                           type_id have) -> bool {
+    want = strip_refs(want);
+    have = strip_refs(have);
+    // Copies: the lookups may intern.
+    const auto wanted = session_.types_.entry(want);
+    const auto given = session_.types_.entry(have);
+    if (given.decl == list->first) {
+      return is_literal_type(want);
+    }
+    if (wanted.kind != given.kind || wanted.args.size() != given.args.size()) {
+      return false;
+    }
+    for (size_t i = 0; i < wanted.args.size(); ++i) {
+      if (self(wanted.args[i], given.args[i])) {
+        return true;
+      }
+    }
+    return false;
+  };
+  if (!differs(expected, found)) {
+    return false;
+  }
+  auto name = std::string{};
+  const value_binding *binding = nullptr;
+  ast::walk(*value, [&](const ast::node &node) -> bool {
+    if (binding != nullptr) {
+      return false;
+    }
+    const auto *ident = ast::as<const ast::ident_expr>(&node);
+    // `p.v`, a field of the binding `p`.
+    const auto *path = ast::as<const ast::module_path_expr>(&node);
+    if (ident != nullptr) {
+      name = ident->name;
+    } else if (path != nullptr && !path->segments.empty()) {
+      name = path->segments.front();
+    } else {
+      return true;
+    }
+    if (const auto *at = find_value_in_scopes(name).binding;
+        at != nullptr && at->untyped_array_literal) {
+      binding = at;
+    }
+    return binding == nullptr;
+  });
+  if (binding == nullptr) {
+    return false;
+  }
+  diag.with_secondary_label(
+      binding->span,
+      std::format("`{}` is bound to an array literal here, with no type", name));
+  // The name itself is what has to be `expected`, so its type can be shown.
+  const auto written =
+      value->kind == ast::node_kind::ident_expr && !mentions_abstract_type(expected)
+          ? std::format(", as in `{} {}: {} = ...`",
+                        binding->origin == binding_origin::var_binding ? "var"
+                                                                       : "let",
+                        name, session_.types_.display(expected))
+          : std::string{};
+  diag.with_help(
+      std::format("An array literal bound to a name without a type is a "
+                  "`list`, however the name is used later. Write the type "
+                  "where `{}` is bound{}.",
+                  name, written));
+  return true;
+}
+
+auto checker::holds_array_literal(const ast::expr &expr) -> bool {
+  auto found = false;
+  ast::walk(expr, [&](const ast::node &node) -> bool {
+    found = found || node.kind == ast::node_kind::array_expr;
+    return !found && node.kind != ast::node_kind::lambda_expr;
+  });
+  return found;
+}
+
+auto checker::is_literal_type(type_id type) -> bool {
+  const auto entry = session_.types_.entry(type); // copy: the lookup may intern
+  if (entry.kind == type_kind::array_kind) {
+    return true;
+  }
+  if (entry.decl == nullptr) {
+    return false;
+  }
+  const auto list = find_prelude_type("list");
+  return (!list.has_value() || list->first != entry.decl) &&
+         from_array_method(type) != nullptr;
+}
+
+auto checker::names_literal_type(type_id type) -> bool {
+  if (is_literal_type(type)) {
+    return true;
+  }
+  const auto entry = session_.types_.entry(type); // copy: see above
+  return std::ranges::any_of(entry.args,
+                             [&](type_id arg) -> bool {
+                               return names_literal_type(arg);
+                             }) ||
+         (entry.kind == type_kind::ref_kind &&
+          names_literal_type(entry.result));
+}
+
+auto checker::literal_takes_type(const ast::expr &expr, type_id wanted)
+    -> bool {
+  const auto shape = strip_refs(settle(wanted));
+  if (!names_literal_type(shape)) {
+    return false;
+  }
+  const auto entry = session_.types_.entry(shape); // copy: may intern below
+  switch (expr.kind) {
+  case ast::node_kind::group_expr: {
+    const auto &inner = ast::cast<const ast::group_expr>(expr).inner;
+    return inner != nullptr && literal_takes_type(*inner, shape);
+  }
+  case ast::node_kind::array_expr: {
+    if (is_literal_type(shape)) {
+      return true;
+    }
+    // A `list` of them: each element says for itself.
+    const auto &array = ast::cast<const ast::array_expr>(expr);
+    const auto element =
+        entry.args.empty() ? k_unknown_type : entry.args.front();
+    return (array.fill_value != nullptr &&
+            literal_takes_type(*array.fill_value, element)) ||
+           std::ranges::any_of(array.elements, [&](const auto &item) -> bool {
+             return item != nullptr && literal_takes_type(*item, element);
+           });
+  }
+  case ast::node_kind::tuple_expr: {
+    const auto &elements = ast::cast<const ast::tuple_expr>(expr).elements;
+    if (entry.kind != type_kind::tuple_kind ||
+        entry.args.size() != elements.size()) {
+      return false;
+    }
+    for (size_t i = 0; i < elements.size(); ++i) {
+      if (elements[i] != nullptr &&
+          literal_takes_type(*elements[i], entry.args[i])) {
+        return true;
+      }
+    }
+    return false;
+  }
+  // The result of a call or a branch can be a literal of its own, or hold
+  // one, and is typed by what is expected of the whole.
+  case ast::node_kind::call_expr:
+  case ast::node_kind::struct_expr:
+  case ast::node_kind::if_expr:
+  case ast::node_kind::match_expr:
+  case ast::node_kind::or_else_expr:
+    return holds_array_literal(expr);
+  default:
+    return false;
+  }
+}
+
 /// Records the `from_array` conversion for a literal whose elements have
 /// already been inferred (the no-expectation default-`list` path below) —
 /// `resolve_array_literal_conversion` only resolves the constructor, so
@@ -4125,6 +4299,8 @@ auto checker::infer_array(const ast::array_expr &array, type_id expected)
                         session_.types_.display(strip_refs(expected)),
                         *expected_entry.array_size),
             "wrong number of elements");
+      // Reported; as the type its place asks for, it says nothing more.
+      return strip_refs(expected);
     }
     return array_with_length(
         element, session_.types_.const_value(session_.types_.usize_type(),

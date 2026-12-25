@@ -137,7 +137,7 @@ auto checker::impl_pattern_meets(const impl_record &impl, type_id pattern,
   if (have.kind == type_kind::type_var_kind) {
     // The leaf of a number literal is some number; any other can be anything.
     return !leaf_ctxt_.is_open_number(concrete) ||
-           session_.types_.is_numeric(pattern) ||
+           open_number_takes(concrete, pattern) ||
            want.kind == type_kind::type_param_kind;
   }
   if (concrete == k_error_type || session_.types_.is_unknown(concrete) ||
@@ -500,7 +500,7 @@ auto checker::choose_impl_method(const ast::call_expr &call,
       return true;
     }
     if (leaf_ctxt_.is_open_number(strip_refs(have))) {
-      return session_.types_.is_numeric(strip_refs(wanted));
+      return open_number_takes(strip_refs(have), strip_refs(wanted));
     }
     return session_.types_.compatible(wanted, have) ||
            (mentions_type_param(wanted) &&
@@ -543,10 +543,10 @@ auto checker::choose_impl_method(const ast::call_expr &call,
       const auto *param = param_of(one);
       return param == nullptr || !fits(one, param->type, have);
     });
-    // A number literal is an `int32` where nothing says otherwise, and here
-    // the candidates say several things.
+    // A number literal has its default type where nothing says otherwise, and
+    // here the candidates say several things.
     if (readings.size() > 1 && leaf_ctxt_.is_open_number(have)) {
-      const auto standard = session_.types_.builtin("int32");
+      const auto standard = default_number(have);
       const auto exact = [&](const reading &one) -> bool {
         return strip_refs(param_of(one)->type) == standard;
       };

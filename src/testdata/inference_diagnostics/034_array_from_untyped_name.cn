@@ -1,0 +1,15 @@
+# bar: AT BAR. A name bound to an array literal with no type is a `list`, and a later use as
+# an array does not change that. The message points at the binding.
+
+module infer_diag.array_from_untyped_name
+
+type pair = { v: array[int32, 2] }
+
+def first(xs: array[int32, 2]) -> int32:
+    return xs[0]
+
+def main() -> int32:
+    let a = [5, 6]
+    var b = ([1, 2], 3)
+    let p = pair { v: b.0 }
+    return first(a) + p.v[0]

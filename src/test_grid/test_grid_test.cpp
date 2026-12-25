@@ -102,6 +102,9 @@ auto cells_of(std::string_view name) -> std::vector<grid::cell> {
   if (name == "copies") {
     return grid::copy_cells();
   }
+  if (name == "literals") {
+    return grid::literal_cells();
+  }
   if (name == "projections") {
     return grid::projection_cells();
   }

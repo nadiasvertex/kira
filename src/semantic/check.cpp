@@ -33,7 +33,12 @@ checker::checker(program_index &index, diagnostic_bag &diag,
           // loses, which is the only reason it is last.
           return {.outcome = infer::obligation_outcome::discharged};
         }
-        const auto candidate = static_cast<type_id>(goal.payload);
+        // `5` tied to `1.5` is a float whichever of the two is asked first.
+        auto candidate = static_cast<type_id>(goal.payload);
+        if (leaf_ctxt_.is_open_number(leaf) &&
+            !open_number_takes(leaf, candidate)) {
+          candidate = default_number(leaf);
+        }
         // A candidate that will not bind has simply lost — it is a *last
         // resort*, not a requirement, so "this default does not apply
         // here" is a discharge and not a failure. Reporting it as a

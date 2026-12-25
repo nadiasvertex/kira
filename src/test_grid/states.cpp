@@ -87,7 +87,7 @@ pub def answer() -> int32:
     let v: {type} = {value}
     return v.run()
 )"},
-      {.name = "literal", .program = R"(
+      {.name = "literal", .untyped = true, .program = R"(
 pub def answer() -> int32:
     let p = {value}
     {body}
@@ -107,14 +107,14 @@ pub def answer() -> int32:
     return run(v)
 )"},
       // The lambda's parameter is settled by the call after it.
-      {.name = "late_call", .program = R"(
+      {.name = "late_call", .untyped = true, .program = R"(
 pub def answer() -> int32:
     let f = p -> int32 =>:
         {body}
     return f({value}) # settles p
 )"},
       // The body runs on the second iteration, on what the first assigned.
-      {.name = "late_assign", .program = R"(
+      {.name = "late_assign", .untyped = true, .program = R"(
 pub def answer() -> int32:
     var x = @none
     for i in 0..2:
@@ -125,6 +125,7 @@ pub def answer() -> int32:
 )"},
       {.name = "late_push",
        .by_reference = true,
+       .untyped = true,
        .can_move = false,
        .program = R"(
 pub def answer() -> int32:

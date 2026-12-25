@@ -1,0 +1,48 @@
+module codegen_stress.literal_argument_typed_by_a_bound
+
+# expect: 42
+
+# The bound on `C` says what `E` is, so the literal given for `z` has that
+# type, wherever it is written. Todo 237.
+
+type maker[T] = { v: T }
+
+extend[T] maker[T]:
+    def total_of[C, E](self, xs: C, z: E) -> E where C: into_iterator[E], E: add + copy:
+        return total(xs, z)
+
+def total[C, E](xs: C, z: E) -> E where C: into_iterator[E], E: add + copy:
+    var sum = z
+    for v in xs:
+        sum = sum + v
+    return sum
+
+def total_after[E, C](z: E, xs: C) -> E where C: into_iterator[E], E: add + copy:
+    return total(xs, z)
+
+def same[T](x: T) -> T:
+    return x
+
+def pick[T](a: T, b: T) -> T:
+    return b
+
+def in_template[Q: numeric + copy](xs: list[Q]) -> Q:
+    let first = xs[0]
+    let z = same(2)
+    return total(xs, pick(first, z))
+
+def in_template_method[Q: numeric + copy](xs: list[Q]) -> Q:
+    let y = maker { v: true }
+    return y.total_of(xs, same(1))
+
+def wide() -> list[int64]: [3000000000, 1]
+
+def small() -> list[float32]: [1.5, 2.5]
+
+def main() -> int32:
+    let z = 0
+    let past = total(wide(), 0) + total_after(1, wide()) + maker { v: 1 }.total_of(wide(), z)
+    let bytes: list[uint8] = [3, 4]
+
+    # 4 + 7 + 9 + 6 + 5 + 11
+    return ((past - 9000000000) as int32) + (total(small(), 3.0) as int32) + (in_template(bytes) as int32) + (in_template(small()) as int32) + (in_template_method(small()) as int32) + ((in_template_method(wide()) - 2999999991) as int32)

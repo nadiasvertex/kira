@@ -22,34 +22,6 @@
 # A literal pattern too large for `int32`, on an unannotated parameter.
 257 rejected pattern/negative_wide/match_implicit
 
-# A float literal that a later use makes a `float32`.
-260 rejected state/float_argument/literal
-260 rejected state/float_argument/late_call
-260 rejected state/float_compare/literal
-260 rejected state/float_compare/late_call
-260 rejected state/float_in_tuple/literal
-260 rejected state/float_in_tuple/late_call
-260 rejected state/float_in_tuple/late_assign
-260 rejected state/float_in_tuple/late_push
-260 rejected state/float_in_option/literal
-260 rejected state/float_in_option/late_call
-260 rejected state/float_in_option/late_assign
-260 rejected state/float_in_option/late_push
-260 rejected state/float_generic_call/literal
-260 rejected state/float_generic_call/late_call
-
-# An array literal that a later use makes an array.
-261 rejected state/array_argument/literal
-261 rejected state/array_argument/late_call
-261 rejected state/array_generic_call/literal
-261 rejected state/array_generic_call/late_call
-261 rejected state/array_in_struct/literal
-261 rejected state/array_in_struct/late_call
-261 rejected state/array_in_struct/late_assign
-261 rejected state/array_in_tuple/literal
-261 rejected state/array_in_tuple/late_call
-261 rejected state/array_in_tuple/late_assign
-
 # A statement that is an owned value.
 270 internal temporary/name/unused_alone
 270 internal temporary/name/unused_beside_owned

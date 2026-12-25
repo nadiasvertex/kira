@@ -734,6 +734,12 @@ auto checker::match_params(type_id pattern, type_id concrete,
   // matches again and reports through blame (`report_argument_conflicts`).
   for (const auto &[param, solved] : matched.bindings) {
     if (allow_override) {
+      // An answer still open (the leaf of a literal, or a list of them) is
+      // told what it is, since the argument keeps its own type.
+      if (const auto guess = bindings.find(param);
+          guess != bindings.end() && guess->second != solved) {
+        solve_leaves(solved, guess->second);
+      }
       bindings.insert_or_assign(param, solved);
     } else {
       bindings.try_emplace(param, solved);
@@ -2348,7 +2354,7 @@ auto checker::report_unknown_builtin_field(std::string_view name,
   std::ranges::sort(candidates);
   candidates.erase(std::ranges::unique(candidates).begin(), candidates.end());
 
-  const auto display = session_.types_.display(object);
+  const auto display = session_.types_.display(settle(object));
   auto diag = diagnostic(
       diagnostic_level::error,
       std::format("no field `{}` on type `{}`", name, display), file_.file_id_);

@@ -1,0 +1,40 @@
+module codegen_stress.array_literal_argument_of_generic_call
+
+# expect: 42
+
+# An array literal given to a generic call is an array when the annotation, a
+# parameter or another argument needs one. Todo 251.
+
+type cell_of[T] = { v: T }
+
+extend[T] cell_of[T]:
+    def make(x: T) -> cell_of[T]:
+        return cell_of { v: x }
+
+def wrap[T](x: T) -> cell_of[T]:
+    return cell_of { v: x }
+
+def same[T](x: T) -> T:
+    return x
+
+def pick[T](a: T, b: T) -> T:
+    return b
+
+def second(xs: array[int64, 2]) -> int64:
+    return xs[1]
+
+def main() -> int32:
+    let c: cell_of[array[int32, 2]] = wrap([1, 5])
+    let d: cell_of[array[int64, 2]] = cell_of.make([1, 6])
+    let e = second(same([1, 7]))
+    let a: array[int32, 2] = [1, 2]
+    let f = pick(a, [1, 8])
+    let b: array[int32, 2] = [1, 2]
+    let g = pick([1, 1], b)
+    let h: cell_of[option[array[int32, 1]]] = wrap(@some([9]))
+    let i = h.v or else [0]
+    let j: array[int32, 3] = same([4; 3])
+    # With nothing to say otherwise it is a list, which can grow.
+    var k = same([1])
+    k.push(0)
+    return c.v[1] + (d.v[1] as int32) + (e as int32) + f[1] + g[1] + i[0] + j[2] + (k.len() as int32) - 1

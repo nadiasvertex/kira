@@ -1,0 +1,18 @@
+error: type mismatch: expected `array[int32, 2]`, found `list[_]`
+  --> 034_array_from_untyped_name.cn:14:23
+   14 |     let p = pair { v: b.0 }
+      |                       ^^^ expected `array[int32, 2]` for this field
+  --> 034_array_from_untyped_name.cn:13:5
+   13 |     var b = ([1, 2], 3)
+      |     ^^^^^^^^^^^^^^^^^^^ `b` is bound to an array literal here, with no type
+  help: An array literal bound to a name without a type is a `list`, however the name is used later. Write the type where `b` is bound.
+
+error: type mismatch: expected `array[int32, 2]`, found `list[_]`
+  --> 034_array_from_untyped_name.cn:15:18
+   15 |     return first(a) + p.v[0]
+      |                  ^ expected `array[int32, 2]` for this argument
+  --> 034_array_from_untyped_name.cn:12:9
+   12 |     let a = [5, 6]
+      |         ^ `a` is bound to an array literal here, with no type
+  help: An array literal bound to a name without a type is a `list`, however the name is used later. Write the type where `a` is bound, as in `let a: array[int32, 2] = ...`.
+

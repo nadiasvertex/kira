@@ -314,10 +314,36 @@ auto checker::check_call_args_against(
     return takes_type_from_use(*item.value,
                                /*unannotated_only=*/bool(check_body));
   };
+  // An array literal is of the type its place asks for, and otherwise a
+  // `list`. Where the place is a parameter the call solves, the other
+  // arguments and the type expected of the call say what it asks for, so
+  // such an argument is checked after them.
+  const auto holds_literal = [&](const pending_argument &item) -> bool {
+    if (generic == nullptr || generic->decl == nullptr ||
+        item.target == nullptr || !mentions_type_param(item.target->type)) {
+      return false;
+    }
+    return holds_array_literal(*item.value);
+  };
+  auto literals = std::vector<const pending_argument *>{};
   for (const auto &item : pending) {
-    if (!goes_last(item)) {
+    if (goes_last(item)) {
+      continue;
+    }
+    if (holds_literal(item)) {
+      literals.push_back(&item);
+    } else {
       check_argument(item, no_bindings, bracketed);
     }
+  }
+  for (const auto *item : literals) {
+    auto said = preliminary_type_bindings(call, params, *generic);
+    said.merge(expected_type_bindings(call, *generic->decl, generic->owner,
+                                      generic->block_params));
+    const auto wanted = open_foreign_params(substitute_solved(
+        substitute_solved(item->target->type, said), opened));
+    check_argument(*item, no_bindings,
+                   literal_takes_type(*item->value, wanted) ? said : bracketed);
   }
   // A missing argument is the mistake, not the type it leaves open.
   for (size_t i = 0; i < params.size(); ++i) {
@@ -599,7 +625,10 @@ auto checker::check_call_arguments(const ast::call_expr &call,
       .owner = callee.owner,
       .explicit_args = &callee.explicit_args,
       .ufcs_receiver = nullptr,
-      .seed = seed.empty() ? nullptr : &seed};
+      .seed = seed.empty() ? nullptr : &seed,
+      .block_params = callee.method != nullptr
+                          ? callee.method->block_type_params
+                          : nullptr};
   // A callee with an unannotated parameter is solved from its own body
   // (`resolve_open_param_calls`), not from the arguments: the solving a
   // generic context does would owe that parameter's leaf a shape now, and a
@@ -969,35 +998,6 @@ auto checker::name_member_solution(const ast::call_expr &call,
           settled_callee.decl_file = method->file_id;
           settled_callee.target_name =
               std::string(session_.types_.entry(self_type).name);
-          if (mentions_type_param(self_type)) {
-            // Settled to the enclosing template's own parameters
-            // (`list[?a]` becoming `list[T]`): each instance names its own.
-            // The template's record names the template, with its
-            // arguments solved here first: the block's from the settled
-            // receiver, the method's own from the settled solution.
-            auto template_block = param_subst{};
-            if (method->block_type_params != nullptr) {
-              match_params(method->impl_target_pattern, self_type,
-                           template_block);
-              solve_impl_value_params(*method, self_type, template_block);
-            }
-            auto record =
-                resolved_callee{.decl = method->decl,
-                                .owner_module = method->owner->module_name,
-                                .impl_target_type = settled_callee.target_name,
-                                .receiver = callee.receiver_expr,
-                                .trait = method->trait_decl};
-            const auto own = method->decl->type_params.empty()
-                                 ? std::optional<generic_solution>{solution}
-                                 : settled_solution(*method->decl, solution);
-            session_.resolved_callees_[&call] = std::move(record);
-            if (own.has_value()) {
-              record_template_call_args(call, settled_callee, template_block,
-                                        *own);
-            }
-            defer_call(call, settled_callee, std::nullopt);
-            return;
-          }
           if (method->block_type_params != nullptr) {
             match_params(method->impl_target_pattern, self_type,
                          settled_block);
@@ -1012,13 +1012,39 @@ auto checker::name_member_solution(const ast::call_expr &call,
             settled_block.emplace(id, settled);
           }
         }
+        const auto &decl = *settled_callee.decl;
         auto settled = solution;
-        if (!callee.decl->type_params.empty()) {
-          const auto mapped = settled_solution(*callee.decl, solution);
+        if (!decl.type_params.empty()) {
+          const auto mapped = map_solution(
+              decl, solution,
+              [&](type_id type) -> type_id { return leaf_ctxt_.zonk(type); },
+              /*allow_params=*/function_.current_template_ != nullptr);
           if (!mapped.has_value()) {
             return;
           }
           settled = *mapped;
+        }
+        const auto settled_target =
+            member_target(settled_callee, settled_block);
+        if (function_.current_template_ != nullptr &&
+            (mentions_type_param(settled_target) ||
+             solution_mentions_template_param(settled))) {
+          // Settled to the enclosing template's own parameters (`list[?a]`
+          // becoming `list[T]`): each instance names its own. The template's
+          // record names the template, with its arguments solved here first.
+          session_.resolved_callees_[&call] = resolved_callee{
+              .decl = &decl,
+              .owner_module = settled_callee.owner->module_name,
+              .impl_target_type = settled_callee.target_name,
+              .receiver = settled_callee.receiver_expr,
+              .trait = settled_callee.method->trait_decl};
+          record_template_call_args(call, settled_callee, settled_block,
+                                    settled);
+          if (settled_callee.self_type == k_unknown_type) {
+            settled_callee.self_type = settled_target;
+          }
+          defer_call(call, settled_callee, std::nullopt);
+          return;
         }
         name_member_solution(call, settled_callee, settled_block, settled,
                              /*check_bounds=*/true);

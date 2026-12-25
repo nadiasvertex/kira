@@ -1,0 +1,12 @@
+error: the literal `300` cannot be a `T` when `T` is `int8`
+  --> 035_open_literal_becomes_type_parameter.cn:10:16
+   10 |     let step = 300
+      |                ^^^ `T` can be `int8` here
+  help: A literal written as a `T` has to fit every type `T` can be at this point. Narrow `T` first (a `static if` on it), or tighten its bound.
+
+error: the literal `1.5` cannot be a `E` when `E` is `usize`
+  --> 035_open_literal_becomes_type_parameter.cn:14:15
+   14 |     let end = 1.5
+      |               ^^^ `E` can be `usize` here
+  help: A literal written as a `E` has to fit every type `E` can be at this point. Narrow `E` first (a `static if` on it), or tighten its bound.
+

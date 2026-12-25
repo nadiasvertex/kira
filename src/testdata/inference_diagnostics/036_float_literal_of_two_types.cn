@@ -1,0 +1,15 @@
+# bar: AT BAR. The first use makes the literal a `float32`, so the second is the mistake.
+
+module infer_diag.float_literal_of_two_types
+
+def narrow(x: float32) -> float32:
+    return x
+
+def wide(x: float64) -> float64:
+    return x
+
+def main() -> int32:
+    let a = 1.5
+    let b = narrow(a)
+    let c = wide(a)
+    return 0

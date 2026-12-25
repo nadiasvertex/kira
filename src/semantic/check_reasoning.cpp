@@ -1502,7 +1502,7 @@ auto checker::index_method(type_id target, std::string_view trait_name,
                            std::string_view name, type_id key)
     -> std::optional<index_use> {
   const auto *trait = standard_trait(trait_name);
-  const auto wanted = strip_refs(key);
+  const auto wanted = settle_as_integer(strip_refs(key));
   const auto open_number = leaf_ctxt_.is_open_number(wanted);
   auto fitting = std::vector<index_use>{};
   for (const auto &match : impls_for(target, trait)) {
@@ -1542,7 +1542,7 @@ auto checker::index_method(type_id target, std::string_view trait_name,
 auto checker::report_index_key(const ast::index_expr &index, type_id target,
                                std::string_view trait_name, type_id key)
     -> bool {
-  const auto found = strip_refs(key);
+  const auto found = settle_as_integer(strip_refs(key));
   if ((session_.types_.is_unknown(found) &&
        !leaf_ctxt_.is_open_number(found)) ||
       found == k_error_type) {
@@ -2123,8 +2123,8 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
   const auto object = demand_shape(base_shape(object_have));
   const auto &entry = session_.types_.entry(object);
   const auto key = index.index != nullptr
-                       ? strip_refs(infer_expr(
-                             *index.index, expected_index_key(index, object)))
+                       ? settle_as_integer(strip_refs(infer_expr(
+                             *index.index, expected_index_key(index, object))))
                        : k_unknown_type;
   // An index written as a literal is a number whatever its width, which is
   // all the check below asks of it.

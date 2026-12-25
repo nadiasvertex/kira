@@ -34,16 +34,20 @@ namespace cinder::semantic::infer {
 /// represents them all as `type_id`s (`types.h:41`): a type, a *constructor*
 /// of a declared arity (`ctor_ref_kind`, the `option` in `monad[option]`),
 /// and a compile-time *value* (`const_value_kind` and friends, the `n` in
-/// `vec[T, n]`). A number is a type too, and `number_sort` says which types an
-/// integer literal can have. One union-find therefore covers generic
-/// parameters, const generics, and higher-kinded heads with no second mechanism
-/// — which is the single coherent unification mechanism the rewrite exists to
-/// get.
+/// `vec[T, n]`). A number is a type too: `number_sort` says which types an
+/// integer literal can have, and `float_sort` which a float literal can. One
+/// union-find therefore covers generic parameters, const generics, and
+/// higher-kinded heads with no second mechanism — which is the single coherent
+/// unification mechanism the rewrite exists to get.
+///
+/// Every float is a number and every number a type, so variables of two of
+/// these sorts can merge; the class then has the narrower one.
 enum class meta_sort : uint8_t {
   type_sort,   ///< An ordinary type: `T` in `def id[T](x: T) -> T`.
   ctor_sort,   ///< A constructor of `arity` arguments: `F` in `functor[F[_]]`.
   value_sort,  ///< A compile-time value: `n` in `vec[T, n]`.
   number_sort, ///< A type that is a number: the type of an integer literal.
+  float_sort,  ///< A floating-point type: the type of a float literal.
 };
 
 /// The sort's name as it appears in a diagnostic.
@@ -106,7 +110,7 @@ enum class bind_failure : uint8_t {
   sort_mismatch,  ///< A type where a value was wanted, or similar.
   arity_mismatch, ///< A constructor of the wrong kind: `F[_]` got `result`.
   occurs_check,   ///< `?a := list[?a]` — an infinite type.
-  not_a_number,   ///< A literal's type was given a type that is no number.
+  not_a_number,   ///< A literal's type was given a type it cannot have.
 };
 
 /// A refused `bind`, carrying enough to report it without re-deriving it.
@@ -143,6 +147,10 @@ public:
   /// numeric type or a type parameter as its solution, and a plain type
   /// variable merged with it becomes a number as well.
   [[nodiscard]] auto fresh_number(std::string origin, source_location where)
+      -> type_id;
+  /// A type that can only be a floating-point type: a float literal's. A
+  /// number merged with it becomes one too, so `5` tied to `1.5` is a float.
+  [[nodiscard]] auto fresh_float(std::string origin, source_location where)
       -> type_id;
   [[nodiscard]] auto fresh_ctor(size_t arity, std::string origin,
                                 source_location where) -> type_id;
@@ -206,8 +214,12 @@ public:
   [[nodiscard]] auto is_meta(type_id id) const -> bool;
   /// The variable record behind `id`, or `nullptr` when `id` is not one.
   [[nodiscard]] auto meta(type_id id) const -> const meta_var *;
-  /// Whether `id` is an unsolved variable that only a number can solve.
+  /// Whether `id` is an unsolved variable that only a number can solve,
+  /// whichever literal it is the type of.
   [[nodiscard]] auto is_open_number(type_id id) const -> bool;
+  /// Whether `id` is an unsolved variable that only a floating-point type can
+  /// solve.
+  [[nodiscard]] auto is_open_float(type_id id) const -> bool;
 
   /// The representative of `id`'s equivalence class, with path compression.
   /// Returns `id` unchanged when it is not a variable.

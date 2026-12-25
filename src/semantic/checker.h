@@ -180,6 +180,9 @@ struct value_binding {
   /// has no type of its own, and each use checks a copy of this lambda —
   /// see `instantiate_generic_lambda`.
   const ast::lambda_expr *generic_lambda = nullptr;
+  /// Whether an array literal said what this is, with no type written: the
+  /// literal is a `list` then, however the name is used.
+  bool untyped_array_literal = false;
 };
 
 /// A normalized function/method parameter, used by call-argument checking
@@ -2330,6 +2333,9 @@ private:
     /// is exactly the one a bound needs as its subject — `it.map(f)` knows
     /// `I` from `it` and needs `where I: iterator[T]` to get `T`.
     const param_subst *seed = nullptr;
+    /// The parameters of the block a method is declared in, when they are the
+    /// call's to solve as well (`cell.make([1, 2])`).
+    const std::vector<ast::type_param> *block_params = nullptr;
   };
 
   /// A narrowing obligation raised by one call argument, held back until the
@@ -3319,6 +3325,10 @@ private:
     type_id leaf = k_unknown_type;
     bool negated = false;
     source_context file{};
+    /// What the `static if`s around the literal say of a type parameter it
+    /// may turn out to have. Unset in a function with unannotated
+    /// parameters: its bounds come from its literals.
+    std::optional<std::vector<std::pair<type_id, type_domain>>> domains{};
   };
 
   std::vector<pending_leaf_literal_value> pending_leaf_values_;
@@ -3523,7 +3533,7 @@ private:
   auto call_open_value(const ast::call_expr &call, type_id callee)
       -> std::optional<type_id>;
 
-  auto is_integer_literal_leaf(type_id type) -> bool;
+  auto is_number_literal_leaf(type_id type) -> bool;
 
   auto call_value(const ast::call_expr &call, const ast::expr &node,
                   type_id type, std::string_view name) -> type_id;
@@ -4006,6 +4016,15 @@ private:
                              const infer::rigid_match_result &matched,
                              std::string_view callee_name) -> bool;
 
+  /// What the type expected of `call` says about its callee's parameters, by
+  /// matching the declared result type against it. Empty when either is not
+  /// known.
+  auto expected_type_bindings(
+      const ast::call_expr &call, const ast::func_decl &decl,
+      const module_members *owner,
+      const std::vector<ast::type_param> *block_params = nullptr)
+      -> param_subst;
+
   auto solve_from_expected_type(const ast::call_expr &call,
                                 const ast::func_decl &decl,
                                 const module_members *owner,
@@ -4183,9 +4202,19 @@ private:
                         const generic_solution &solution)
       -> std::optional<generic_solution>;
 
+  /// Names the call of a template that waited for `solution` to settle, when
+  /// it settled to the parameters of the template the call stands in: its
+  /// instances make the call. Answers whether it did.
+  auto name_call_in_template(const ast::call_expr &call,
+                             const call_callee &callee,
+                             const generic_solution &solution, type_id result)
+      -> bool;
+
+  /// `allow_params`: an answer may be written in type parameters.
   auto map_solution(const ast::func_decl &decl,
                     const generic_solution &solution,
-                    const std::function<type_id(type_id)> &map)
+                    const std::function<type_id(type_id)> &map,
+                    bool allow_params = false)
       -> std::optional<generic_solution>;
 
   auto instantiate_solved_call(const ast::call_expr &call,
@@ -4377,8 +4406,19 @@ private:
   auto report_negated_unsigned(source_span span, type_id operand,
                                std::string_view literal = {}) -> void;
 
-  auto open_integer_literal(const ast::literal_expr &lit, type_id expected,
-                            bool negated) -> type_id;
+  auto open_number_literal(const ast::literal_expr &lit, type_id expected,
+                           bool negated) -> type_id;
+
+  /// The type the open number `open` has when nothing says: `float64` when a
+  /// float literal is part of it, and otherwise `int32`.
+  auto default_number(type_id open) -> type_id;
+
+  /// Whether the open number `open` may turn out to be the number `type`.
+  auto open_number_takes(type_id open, type_id type) -> bool;
+
+  /// `type` where an integer is required. The open type of a float literal
+  /// can never be one, so it is given its default, for the error to name.
+  auto settle_as_integer(type_id type) -> type_id;
 
   auto infer_literal(const ast::literal_expr &lit, type_id expected,
                      bool negated = false) -> type_id;
@@ -5821,6 +5861,33 @@ private:
 
   auto resolve_new_push_dispatch(const ast::node &site, type_id list_type)
       -> std::optional<comprehension_dispatch>;
+
+  /// Notes that `name`, just bound, was given `initializer` with no type
+  /// written, for the help of `explain_untyped_literal`.
+  auto note_untyped_literal(std::string_view name, const ast::expr *initializer,
+                            bool annotated) -> void;
+
+  /// Adds to `diag`, about `value` being a `found` where an `expected` is
+  /// needed, that an array literal bound to a name is a `list` unless its
+  /// type is written, when that is the difference. Answers whether it is.
+  auto explain_untyped_literal(diagnostic &diag, const ast::node *value,
+                               type_id expected, type_id found) -> bool;
+
+  /// Whether an array literal is written in `expr`, outside any lambda.
+  [[nodiscard]] static auto holds_array_literal(const ast::expr &expr) -> bool;
+
+  /// Whether an array literal that can be the value of `expr`, or a part of
+  /// it, is of another collection than a `list` when `expr` is expected to be
+  /// a `wanted`. False as well when `wanted` does not fit what is written, so
+  /// that the mismatch is reported where the types meet.
+  auto literal_takes_type(const ast::expr &expr, type_id wanted) -> bool;
+
+  /// Whether `type` is, or mentions, a collection other than `list` that an
+  /// array literal can make.
+  auto names_literal_type(type_id type) -> bool;
+
+  /// `names_literal_type` for `type` itself.
+  auto is_literal_type(type_id type) -> bool;
 
   auto wire_default_list(const ast::array_expr &array, type_id element,
                          std::optional<uint64_t> count) -> type_id;

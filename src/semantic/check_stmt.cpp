@@ -275,7 +275,14 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
     check_assignment_to_reference(stmt, settle(target_type));
     return;
   }
-  const auto stripped = strip_refs(target_type);
+  const auto op = ast::compound_assign_op(stmt.op);
+  const auto takes_integers =
+      op == ast::binary_op::shl || op == ast::binary_op::shr ||
+      op == ast::binary_op::bit_and || op == ast::binary_op::bit_or ||
+      op == ast::binary_op::bit_xor || op == ast::binary_op::pipe;
+  const auto stripped = takes_integers
+                            ? settle_as_integer(settle(strip_refs(target_type)))
+                            : strip_refs(target_type);
   if (stmt.op != ast::assign_op::assign && has_open_shape(stripped)) {
     // `x += y` on a number needs `y` to be one too, and on anything else
     // calls the operator's method.
@@ -283,6 +290,12 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
       const auto found = infer_expr(*stmt.value, k_unknown_type);
       type_mismatch(stmt.value->span, stripped, found,
                     "from the assignment target", stmt.value.get());
+      if (takes_integers) {
+        // The number may still turn out to be a float.
+        check_when_known("an assignment", stripped, known_enough::shape,
+                         {stmt.target.get(), stmt.value.get()}, std::nullopt,
+                         [this, &stmt]() -> void { check_assignment(stmt); });
+      }
       return;
     }
     assign_when_known(stmt, open_wait{.subject = stripped},
@@ -301,11 +314,6 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
                           !session_.types_.is_unknown(stripped) &&
                           !numeric_target;
 
-  const auto op = ast::compound_assign_op(stmt.op);
-  const auto takes_integers =
-      op == ast::binary_op::shl || op == ast::binary_op::shr ||
-      op == ast::binary_op::bit_and || op == ast::binary_op::bit_or ||
-      op == ast::binary_op::bit_xor || op == ast::binary_op::pipe;
   if (takes_integers && session_.types_.is_float(stripped)) {
     error(stmt.span,
           std::format("operator `{}=` requires integer operands, found `{}`",
@@ -571,6 +579,8 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
                    binding.is_mut ? binding_origin::mut_binding
                                   : binding_origin::let_binding,
                    binding.span);
+        note_untyped_literal(binding.name, stmt.initializer.get(),
+                             stmt.type_annotation != nullptr);
         // A `fn` or `task` value remembers what it carries, for when it
         // crosses to another task. A `let mut` could be given another.
         if (!binding.is_mut && stmt.initializer != nullptr &&
@@ -669,6 +679,8 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
     // and node_types is keyed generically by `const ast::node *`.
     record_expr_type(stmt, binding_type);
     bind_value(stmt.name, binding_type, binding_origin::var_binding, stmt.span);
+    note_untyped_literal(stmt.name, stmt.initializer.get(),
+                         stmt.type_annotation != nullptr);
     return unit;
   }
 

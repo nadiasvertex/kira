@@ -826,8 +826,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
         for (const auto v : vars) {
           if (leaf_ctxt_.is_open_number(v) &&
               !std::ranges::contains(param_vars, v)) {
-            (void)leaf_ctxt_.bind(v, session_.types_.builtin("int32"),
-                                  infer::k_no_cause);
+            (void)leaf_ctxt_.bind(v, default_number(v), infer::k_no_cause);
           }
         }
         result = settle(result);

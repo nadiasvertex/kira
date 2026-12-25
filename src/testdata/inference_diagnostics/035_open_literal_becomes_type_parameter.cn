@@ -1,0 +1,18 @@
+# bar: AT BAR. The literals are typed by what follows them. A `T` can be `int8`, which does
+# not hold 300, and `E` can be an integer, which does not hold 1.5.
+
+module infer_diag.open_literal_becomes_type_parameter
+
+def pick[T](a: T, b: T) -> T:
+    return b
+
+def plus[T: numeric](x: T) -> T:
+    let step = 300
+    return x + step
+
+def last[E: numeric + copy](x: E) -> E:
+    let end = 1.5
+    return pick(x, end)
+
+def main() -> int32:
+    return plus(1) + last(1)

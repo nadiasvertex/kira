@@ -1236,7 +1236,7 @@ auto checker::check_cast(const ast::cast_expr &cast, type_id operand,
   const auto is_address = [&](type_id type) -> bool {
     return is_pointer(type) || type == types.builtin("usize");
   };
-  if (open_number && is_pointer(to)) {
+  if (open_number && !leaf_ctxt_.is_open_float(operand) && is_pointer(to)) {
     solve_leaves(types.builtin("usize"), operand);
     return true;
   }
@@ -2654,8 +2654,11 @@ auto checker::name_generic_call(const ast::call_expr &call,
     // against what it settles to.
     when_solution_settles(
         decl, *solution,
-        [this, &call, &decl, owner, decl_file, ufcs_receiver,
+        [this, &call, callee, &decl, owner, decl_file, ufcs_receiver,
          result](const generic_solution &settled) -> void {
+          if (name_call_in_template(call, callee, settled, result)) {
+            return;
+          }
           auto concrete = settled;
           concrete.bounds_hold =
               check_call_bounds(call, decl, owner, decl_file, concrete);
@@ -2714,10 +2717,37 @@ auto checker::when_solution_settles(
       std::vector<type_id>{},
       [this, &decl, solution,
        name_instance = std::move(name_instance)](type_id) -> void {
-        if (const auto settled = settled_solution(decl, solution)) {
+        const auto in_template = function_.current_template_ != nullptr &&
+                                 probing_decl_ == nullptr;
+        if (const auto settled =
+                map_solution(decl, solution, [&](type_id type) -> type_id {
+                  return leaf_ctxt_.zonk(type);
+                }, in_template)) {
           name_instance(*settled);
         }
       });
+}
+
+auto checker::name_call_in_template(const ast::call_expr &call,
+                                    const call_callee &callee,
+                                    const generic_solution &solution,
+                                    type_id result) -> bool {
+  if (function_.current_template_ == nullptr ||
+      !solution_mentions_template_param(solution)) {
+    return false;
+  }
+  auto [param_types, returned] = solved_signature(
+      *callee.decl, callee.owner, callee.decl_file, solution);
+  if (returned != k_unknown_type) {
+    (void)leaf_engine_.unify(result, returned, infer::k_no_cause);
+  }
+  defer_call(call, callee, solution);
+  if (const auto found = session_.resolved_callees_.find(&call);
+      found != session_.resolved_callees_.end() &&
+      found->second.decl == callee.decl) {
+    record_template_call_args(call, callee, param_subst{}, solution);
+  }
+  return true;
 }
 
 /// `solution` with every answer substituted, re-bound in declaration order
@@ -2747,7 +2777,8 @@ auto checker::settled_solution(const ast::func_decl &decl,
 /// not concrete.
 auto checker::map_solution(const ast::func_decl &decl,
                            const generic_solution &solution,
-                           const std::function<type_id(type_id)> &map)
+                           const std::function<type_id(type_id)> &map,
+                           bool allow_params)
     -> std::optional<generic_solution> {
   auto out = generic_solution{};
   for (const auto &param : decl.type_params) {
@@ -2767,7 +2798,9 @@ auto checker::map_solution(const ast::func_decl &decl,
     if (const auto found = solution.type_slots.find(param.name);
         found != solution.type_slots.end()) {
       const auto type = map(found->second);
-      if (mentions_type_param(type) || mentions_abstract_type(type)) {
+      if (allow_params ? mentions_type_var(type)
+                       : mentions_type_param(type) ||
+                             mentions_abstract_type(type)) {
         return std::nullopt;
       }
       bind_generic_type(out, param, type);

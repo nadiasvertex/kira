@@ -27,13 +27,19 @@ never                                           # the uninhabited/bottom type
 
 ## Numeric literal defaulting
 
-A numeric literal's type is resolved from context: `let b: int64 = 42` types `42` as `int64`. With no surrounding constraint, an integer literal defaults to `int32` and a decimal literal to `float64`. A literal that cannot fit the type required by context is a compile error, diagnosed at the literal, not deferred to a runtime failure.
+A numeric literal's type is resolved from context: `let b: int64 = 42` types `42` as `int64`. The context may come later: a literal bound to a name with no type takes the type that a later use of the name needs. The first use that needs a particular type decides it. An integer literal can be of any numeric type, and a decimal literal of any floating-point type. With no surrounding constraint, an integer literal defaults to `int32` and a decimal literal to `float64`. A literal that cannot fit the type required by context is a compile error, diagnosed at the literal, not deferred to a runtime failure.
 
 ```cinder
 let a = 42          # int32 by default
 let b: int64 = 42   # int64 from context
 let c: uint8 = 300  # compile error: 300 does not fit in uint8
+
+def half(x: float32) -> float32: x / 2.0
+let d = 6.5         # float32, from the call below
+let e = half(d)
 ```
+
+In a generic function a literal may get a type parameter as its type. It then has to fit every type the parameter can be: with `x: T` and `T: numeric`, `x + 1` is valid and `x + 300` is not, because `T` can be `int8`. This holds for a literal bound to a name as well.
 
 ## Negation
 

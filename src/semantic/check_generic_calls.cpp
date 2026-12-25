@@ -645,7 +645,7 @@ auto checker::call_open_value(const ast::call_expr &call, type_id callee)
       })) {
     return std::nullopt;
   }
-  if (is_probed_param(open) || is_integer_literal_leaf(open)) {
+  if (is_probed_param(open) || is_number_literal_leaf(open)) {
     return std::nullopt;
   }
   auto args = std::vector<type_id>{};
@@ -664,8 +664,8 @@ auto checker::call_open_value(const ast::call_expr &call, type_id callee)
   return result;
 }
 
-/// Whether `type` is the still open type of an integer literal.
-auto checker::is_integer_literal_leaf(type_id type) -> bool {
+/// Whether `type` is the still open type of a number literal.
+auto checker::is_number_literal_leaf(type_id type) -> bool {
   return leaf_ctxt_.is_open_number(strip_refs(leaf_ctxt_.zonk(type)));
 }
 
@@ -1344,10 +1344,15 @@ auto checker::type_open_param_call(pending_open_param_call &item) -> void {
     collect_type_vars(type, vars, seen);
     for (const auto var : vars) {
       if (!fresh.contains(var)) {
-        fresh.emplace(
-            var,
-            leaf_ctxt_.fresh_type(
-                std::format("a type in this call to `{}`", decl.name), where));
+        // The parameter of `def half(x): x * 0.5` is a float, which makes
+        // the `3` of `half(3)` one.
+        const auto *leaf = leaf_ctxt_.meta(leaf_ctxt_.find(var));
+        const auto origin =
+            std::format("a type in this call to `{}`", decl.name);
+        fresh.emplace(var, leaf != nullptr &&
+                                   leaf->sort == infer::meta_sort::float_sort
+                               ? leaf_ctxt_.fresh_float(origin, where)
+                               : leaf_ctxt_.fresh_type(origin, where));
       }
     }
     return substitute_solved(substitute_solved(type, fresh), block);
@@ -1913,8 +1918,9 @@ auto checker::flush_deferred() -> void {
   finish_param_probes();
 }
 
-/// Runs the range check on every integer literal whose type was still open
-/// at the literal itself.
+/// Checks every number literal whose type was still open at the literal
+/// itself against the type it got: that an integer is in range, and that a
+/// type parameter can only be types that hold the literal.
 ///
 /// This is the half of literal checking that had to move with the type. A
 /// range is a fact about a *type*, so `let x = 300` is a mistake only once
@@ -1928,8 +1934,18 @@ auto checker::flush_leaf_values() -> void {
   const auto saved_file = file_.file_id_;
   for (const auto &value : pending) {
     file_.file_id_ = value.file;
-    check_integer_fit(*value.literal, leaf_ctxt_.zonk(value.leaf),
-                      value.negated);
+    const auto type = strip_refs(leaf_ctxt_.zonk(value.leaf));
+    if (session_.types_.entry(type).kind == type_kind::type_param_kind) {
+      if (value.domains.has_value()) {
+        const auto saved = std::exchange(scoped_domains_, *value.domains);
+        (void)check_literal_as_param(*value.literal, type, value.negated);
+        scoped_domains_ = saved;
+      }
+      continue;
+    }
+    if (value.literal->lit_kind == token_kind::int_lit) {
+      check_integer_fit(*value.literal, type, value.negated);
+    }
   }
   file_.file_id_ = saved_file;
 }

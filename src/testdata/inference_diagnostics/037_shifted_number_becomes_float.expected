@@ -1,0 +1,5 @@
+error: operator `<<=` requires integer operands, found `float64`
+  --> 037_shifted_number_becomes_float.cn:8:5
+    8 |     x <<= 1
+      |     ^^^^^^^ not an integer value
+

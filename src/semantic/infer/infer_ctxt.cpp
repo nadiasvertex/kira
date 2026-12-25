@@ -32,6 +32,27 @@ namespace {
   return meta_sort::type_sort;
 }
 
+/// How much a sort of types says: any type, a number, a floating-point
+/// number. Zero for a sort that does not range over types.
+[[nodiscard]] auto type_sort_rank(meta_sort sort) -> int {
+  switch (sort) {
+  case meta_sort::type_sort:
+    return 1;
+  case meta_sort::number_sort:
+    return 2;
+  case meta_sort::float_sort:
+    return 3;
+  case meta_sort::ctor_sort:
+  case meta_sort::value_sort:
+    return 0;
+  }
+  return 0;
+}
+
+[[nodiscard]] auto is_number_sort(meta_sort sort) -> bool {
+  return type_sort_rank(sort) > 1;
+}
+
 } // namespace
 
 auto sort_name(meta_sort sort) -> std::string_view {
@@ -44,6 +65,8 @@ auto sort_name(meta_sort sort) -> std::string_view {
     return "compile-time value";
   case meta_sort::number_sort:
     return "number";
+  case meta_sort::float_sort:
+    return "floating-point number";
   }
   return "type";
 }
@@ -69,6 +92,16 @@ auto infer_ctxt::fresh_number(std::string origin, source_location where)
     -> type_id {
   const auto id = table_->fresh_type_var();
   vars_.emplace(id, meta_var{.sort = meta_sort::number_sort,
+                             .origin = std::move(origin),
+                             .where = where});
+  mint_order_.push_back(id);
+  return id;
+}
+
+auto infer_ctxt::fresh_float(std::string origin, source_location where)
+    -> type_id {
+  const auto id = table_->fresh_type_var();
+  vars_.emplace(id, meta_var{.sort = meta_sort::float_sort,
                              .origin = std::move(origin),
                              .where = where});
   mint_order_.push_back(id);
@@ -152,7 +185,14 @@ auto infer_ctxt::meta(type_id id) const -> const meta_var * {
 auto infer_ctxt::is_open_number(type_id id) const -> bool {
   const auto root = find(id);
   const auto *record = meta(root);
-  return record != nullptr && record->sort == meta_sort::number_sort &&
+  return record != nullptr && is_number_sort(record->sort) &&
+         !solution_.contains(root);
+}
+
+auto infer_ctxt::is_open_float(type_id id) const -> bool {
+  const auto root = find(id);
+  const auto *record = meta(root);
+  return record != nullptr && record->sort == meta_sort::float_sort &&
          !solution_.contains(root);
 }
 
@@ -202,12 +242,9 @@ auto infer_ctxt::check_sort(const meta_var &var, type_id value) const
         .failure = failure, .value = value, .detail = std::move(detail)};
   };
 
-  const auto ranges_over_types = [](meta_sort sort) -> bool {
-    return sort == meta_sort::type_sort || sort == meta_sort::number_sort;
-  };
   if (const auto *other = meta(value); other != nullptr) {
     if (other->sort != var.sort &&
-        !(ranges_over_types(other->sort) && ranges_over_types(var.sort))) {
+        (type_sort_rank(other->sort) == 0 || type_sort_rank(var.sort) == 0)) {
       return refuse(bind_failure::sort_mismatch,
                     std::format("a {} cannot stand for a {}",
                                 sort_name(other->sort), sort_name(var.sort)));
@@ -230,15 +267,18 @@ auto infer_ctxt::check_sort(const meta_var &var, type_id value) const
   }
 
   const auto sort = concrete_sort(entry);
-  if (var.sort == meta_sort::number_sort && sort == meta_sort::type_sort) {
+  if (is_number_sort(var.sort) && sort == meta_sort::type_sort) {
+    const auto wants_float = var.sort == meta_sort::float_sort;
     // A type parameter stands for whatever its bounds allow, and an
     // application of an abstract constructor is not known yet.
-    if (table_->is_numeric(value) || entry.kind == type_kind::type_param_kind ||
+    if ((wants_float ? table_->is_float(value) : table_->is_numeric(value)) ||
+        entry.kind == type_kind::type_param_kind ||
         entry.kind == type_kind::param_app_kind) {
       return std::nullopt;
     }
     return refuse(bind_failure::not_a_number,
-                  std::format("`{}` is not a number", table_->display(value)));
+                  std::format("`{}` is not a {}", table_->display(value),
+                              sort_name(var.sort)));
   }
   if (sort != var.sort) {
     return refuse(bind_failure::sort_mismatch,
@@ -324,9 +364,8 @@ auto infer_ctxt::bind(type_id var, type_id value, cause_id why)
   if (is_meta(target)) {
     // Merge classes rather than recording a solution, so a later solution
     // for either reaches both. The bound variable points at the target,
-    // unless only the bound one is a number: the class has to stay one.
-    if (record->sort == meta_sort::number_sort &&
-        meta(target)->sort == meta_sort::type_sort) {
+    // unless its own sort says more: the class has to keep the narrower one.
+    if (type_sort_rank(record->sort) > type_sort_rank(meta(target)->sort)) {
       parent_[target] = root;
     } else {
       parent_[root] = target;

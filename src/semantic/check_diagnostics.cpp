@@ -503,7 +503,7 @@ auto checker::solve_leaves(type_id expected, type_id found) -> bool {
     return true;
   }
   const auto solved = leaf_engine_.unify(expected, found, infer::k_no_cause);
-  // An integer literal can only be a number. A type that is not one is no
+  // A number literal can only be a number. A type that is not one is no
   // evidence about the literal: it is the mistake about to be reported. The
   // literal takes its default now, so the ordinary mismatch says what is
   // wrong (`let s: str = 10`).
@@ -851,7 +851,10 @@ auto checker::type_mismatch(source_span span, type_id expected, type_id found,
   diag.with_label(span,
                   std::format("expected `{}` {}",
                               session_.types_.display(expected), context));
-  if (auto conflict = value_slot_conflict(expected, found)) {
+  if (explain_untyped_literal(diag, site != nullptr ? site : value, expected,
+                              found)) {
+    // The help it gives is the one that applies.
+  } else if (auto conflict = value_slot_conflict(expected, found)) {
     diag.with_help(*conflict);
   } else if (auto nested = nested_indirection_conflict(session_.types_,
                                                         expected, found);

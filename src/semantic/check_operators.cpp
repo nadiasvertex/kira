@@ -84,7 +84,21 @@ auto checker::report_negated_unsigned(source_span span, type_id operand,
                   signed_name));
 }
 
-/// An integer literal nothing has yet said the type of.
+auto checker::default_number(type_id open) -> type_id {
+  return session_.types_.builtin(leaf_ctxt_.is_open_float(open) ? "float64"
+                                                                : "int32");
+}
+
+auto checker::open_number_takes(type_id open, type_id type) -> bool {
+  return leaf_ctxt_.is_open_float(open) ? session_.types_.is_float(type)
+                                        : session_.types_.is_numeric(type);
+}
+
+auto checker::settle_as_integer(type_id type) -> type_id {
+  return leaf_ctxt_.is_open_float(type) ? demand(type) : type;
+}
+
+/// A number literal nothing has yet said the type of.
 ///
 /// Before it, this returned
 /// `int32` on the spot — a decision made at the leaf, from no evidence,
@@ -98,35 +112,47 @@ auto checker::report_negated_unsigned(source_span span, type_id operand,
 /// of "last resort" and the reason the rule is now visible in a diagnostic
 /// rather than implicit in the order the checker happened to walk.
 ///
+/// A float literal is the same with `float64`, and its leaf takes only a
+/// floating-point type.
+///
 /// Only when `expected` says *nothing*. An expected type that is wrong for
-/// an integer (a struct, say) is still evidence — it is the mistake about
+/// the literal (a struct, say) is still evidence — it is the mistake about
 /// to be reported — so it keeps the old answer and the old message.
-auto checker::open_integer_literal(const ast::literal_expr &lit,
-                                   type_id expected, bool negated) -> type_id {
+auto checker::open_number_literal(const ast::literal_expr &lit,
+                                  type_id expected, bool negated) -> type_id {
+  const auto is_float = lit.lit_kind == token_kind::float_lit;
+  const auto fallback =
+      session_.types_.builtin(is_float ? "float64" : "int32");
   if (!session_.types_.is_unknown(expected)) {
-    const auto fallback = session_.types_.builtin("int32");
-    check_integer_fit(lit, fallback, negated);
+    if (!is_float) {
+      check_integer_fit(lit, fallback, negated);
+    }
     return fallback;
   }
-  const auto leaf = leaf_ctxt_.fresh_number(
-      "the type of this integer literal",
-      source_location{.file_id = file_.file_id_, .span = lit.span});
+  const auto where =
+      source_location{.file_id = file_.file_id_, .span = lit.span};
+  const auto leaf =
+      is_float ? leaf_ctxt_.fresh_float("the type of this float literal", where)
+               : leaf_ctxt_.fresh_number("the type of this integer literal",
+                                         where);
   // Combined with an implicit parameter (`x + 1`), the literal says the
   // parameter is a number.
-  note_probe_use(leaf, standard_concept("numeric"),
-                 std::format("the literal `{}`", lit.value),
-                 lit.span);
-  pending_leaf_values_.push_back(
-      pending_leaf_literal_value{.literal = &lit,
-                                 .leaf = leaf,
-                                 .negated = negated,
-                                 .file = file_.file_id_});
+  note_probe_use(leaf, standard_concept(is_float ? "float" : "numeric"),
+                 std::format("the literal `{}`", lit.value), lit.span);
+  pending_leaf_values_.push_back(pending_leaf_literal_value{
+      .literal = &lit,
+      .leaf = leaf,
+      .negated = negated,
+      .file = file_.file_id_,
+      .domains = probing_decl_ == nullptr && probe_capture_ == nullptr
+                     ? std::optional{scoped_domains_}
+                     : std::nullopt});
   leaf_queue_.add(infer::obligation{
       .kind = infer::obligation_kind::defaulting,
       .watches = {leaf},
-      .goal = std::format("a type for the integer literal `{}`", lit.value),
+      .goal = std::format("a type for the literal `{}`", lit.value),
       .why = infer::k_no_cause,
-      .payload = static_cast<uint64_t>(session_.types_.builtin("int32")),
+      .payload = static_cast<uint64_t>(fallback),
   });
   return leaf;
 }
@@ -160,7 +186,7 @@ auto checker::infer_literal(const ast::literal_expr &lit, type_id expected,
     if (is_rigid_param(stripped)) {
       return check_literal_as_param(lit, stripped, negated);
     }
-    return open_integer_literal(lit, stripped, negated);
+    return open_number_literal(lit, stripped, negated);
   }
   case token_kind::float_lit: {
     const auto stripped = strip_refs(expected);
@@ -170,7 +196,7 @@ auto checker::infer_literal(const ast::literal_expr &lit, type_id expected,
     if (is_rigid_param(stripped)) {
       return check_literal_as_param(lit, stripped, negated);
     }
-    return session_.types_.builtin("float64");
+    return open_number_literal(lit, stripped, negated);
   }
   case token_kind::string_lit:
     return session_.types_.builtin("str");
@@ -1169,6 +1195,8 @@ auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
       lhs = settle(lhs);
       rhs = settle(rhs);
     }
+    lhs = settle_as_integer(lhs);
+    rhs = settle_as_integer(rhs);
     for (const auto operand : {lhs, rhs}) {
       if (is_rigid_param(operand) &&
           domain_all(operand, [&](type_id m) -> bool {
@@ -1250,8 +1278,8 @@ auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
     // `range[?a]` whose `?a` a use of the loop variable (or, failing
     // that, the last resort) settles.
     solve_leaves(lhs, rhs);
-    lhs = settle(lhs);
-    rhs = settle(rhs);
+    lhs = settle_as_integer(settle(lhs));
+    rhs = settle_as_integer(settle(rhs));
     if (!check_range_bounds(binary, lhs, rhs)) {
       return k_error_type;
     }
@@ -1398,14 +1426,15 @@ auto checker::defer_neg_dispatch(const ast::unary_expr &unary, type_id operand)
 
 auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
     -> type_id {
-  // `-<int literal>` is checked as a unit rather than inferring the
-  // literal generically first: the literal's *magnitude* (e.g. `128`) is
-  // one more than its type's positive max when it names that type's
-  // minimum value (e.g. `-128` as `int8`), so the fit check must know a
-  // negation is about to apply before it runs, not after.
+  // `-<number literal>` is checked as a unit rather than inferring the
+  // literal generically first: an integer literal's *magnitude* (e.g.
+  // `128`) is one more than its type's positive max when it names that
+  // type's minimum value (e.g. `-128` as `int8`), so the fit check must know
+  // a negation is about to apply before it runs, not after.
   if (unary.op == ast::unary_op::neg && unary.operand != nullptr) {
     if (const auto *lit = ast::as<const ast::literal_expr>(unary.operand.get());
-        lit != nullptr && lit->lit_kind == token_kind::int_lit) {
+        lit != nullptr && (lit->lit_kind == token_kind::int_lit ||
+                           lit->lit_kind == token_kind::float_lit)) {
       const auto result_type = infer_literal(*lit, expected, /*negated=*/true);
       record_expr_type(*lit, result_type);
       return result_type;
@@ -1538,15 +1567,17 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
             "expected `bool` here");
     }
     return session_.types_.builtin("bool");
-  case ast::unary_op::bit_not:
-    if (!session_.types_.is_unknown(stripped) &&
-        !session_.types_.is_integer(stripped)) {
+  case ast::unary_op::bit_not: {
+    const auto integer = settle_as_integer(stripped);
+    if (!session_.types_.is_unknown(integer) &&
+        !session_.types_.is_integer(integer)) {
       error(unary.span,
             std::format("`~` requires an integer operand, found `{}`",
-                        session_.types_.display(stripped)),
+                        session_.types_.display(integer)),
             "not an integer value");
     }
-    return stripped;
+    return integer;
+  }
   case ast::unary_op::deref: {
     // What a deref reads is chosen by the operand's head — a borrow, a
     // pointer — so a head still open is owed its answer now. A reference's

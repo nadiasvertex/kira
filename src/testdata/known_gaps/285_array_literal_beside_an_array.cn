@@ -1,0 +1,9 @@
+# todo: 285
+# tier: both
+# currently-error: cannot compare `list[_]` with `array[int32, 2]`
+# want: the literal is an array, as in `a == [5, 6]`, and main returns 4.
+module known_gaps.array_literal_beside_an_array
+
+def main() -> int32:
+    let a: array[int32, 2] = [5, 6]
+    return if [5, 6] == a: 4 else: 0

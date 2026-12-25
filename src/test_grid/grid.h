@@ -55,6 +55,9 @@ struct type_state {
   /// Whether `p` is a `self` the method takes by value, so that the body has
   /// `self` where it says `p`.
   bool is_self = false;
+  /// Whether `p` is bound to `{value}` where no type is written, so that an
+  /// array literal in it is a `list`.
+  bool untyped = false;
   /// Whether the body may move `p`.
   bool can_move = true;
   std::string_view program;
@@ -105,6 +108,9 @@ fill(std::string_view text,
 /// body of an unrolled loop for each iteration. Also functions and methods of
 /// each kind of block, with each kind of parameter, from each kind of caller.
 [[nodiscard]] auto copy_cells() -> std::vector<cell>;
+/// Literals whose type something else in the statement says: an annotation, a
+/// parameter, another argument, or the bound on one.
+[[nodiscard]] auto literal_cells() -> std::vector<cell>;
 /// Associated types of type parameters: ways to come by a `T.item`, for items
 /// of several types, and what a bound allows. Also mistakes with them.
 [[nodiscard]] auto projection_cells() -> std::vector<cell>;

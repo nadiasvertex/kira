@@ -1,0 +1,6 @@
+error: type mismatch: expected `float64`, found `float32`
+  --> 036_float_literal_of_two_types.cn:14:18
+   14 |     let c = wide(a)
+      |                  ^ expected `float64` for this argument
+  help:  Cinder never converts numbers implicitly; write `float64(...)` to convert this value explicitly.
+
