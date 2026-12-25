@@ -62,6 +62,20 @@ use lib.parse as lib_parse         # accepted
 
 As above, a value and a type may share the name. A name from a wildcard import gives way to the declaration, and so does one from a `use` around a submodule to a declaration of the submodule. Importing the module's own declaration is allowed.
 
+Two `use`s of one module may not bring in different things under one name, also when one is a type and the other a value. The error is at the later one:
+
+```cinder
+use a.f
+use b.f                            # error: `f` names two imports
+
+use a.f as af                      # accepted
+use b.f as bf
+```
+
+Importing the same thing twice is allowed, by any path that leads to it. A name from a wildcard import gives way to one that a `use` names, and so does one from a `use` around a submodule to a `use` in the submodule.
+
+These rules also hold in the body of a [parameterized module](../03-advanced/36-modules-as-compile-time-values.md). An import there may not have the name of one of the module's parameters either. An instance, `use wrap[one] as w`, is an import of a module named `w`, and two different instances may not have one name.
+
 ## Visibility
 
 The keyword set is `pub` / `module` / `file` (`ast::visibility` in `src/parser/ast.h`; `spec/cinder-grammar.ebnf`'s `visibility` production):
@@ -148,7 +162,7 @@ Because every rule is evaluated against a finite, locally-declared set — the e
 
 - `use`, visibility, and re-exporting are implemented. `bindings_of_use` (`src/semantic/program_index.cpp`) turns every `use` into absolute paths, and `program_index::resolve_path` follows `pub use`. `validate_use` (`src/semantic/resolution.cpp`) reports a `use` that names nothing, at the top of a file, in a parameterized module, and in a function (`checker::check_local_use`).
 - `program_index::imports_seen_from` gives the imports a module sees: its own, then those of each module around it in the file.
-- Repeated names are reported by `validate_declaration_scopes` (`src/semantic/resolution.cpp`), and the methods of two `extend` blocks by `checker::validate_extend_methods`. A declaration beside an import of its name is reported by `check_import_declaration_conflicts`, in the same file. In a parameterized module it is still accepted, and the declaration is used (todo 288).
+- Repeated names are reported by `validate_declaration_scopes` (`src/semantic/resolution.cpp`), and the methods of two `extend` blocks by `checker::validate_extend_methods`. The names of imports are checked by `check_import_conflicts`, in the same file: against each other (`check_repeated_imports`, `check_import_import_conflicts`) and against the declarations of the module (`check_import_declaration_conflicts`). It reads a parameterized module as written, once for all of its instances, and takes the names that `use DB.{conn}` brings in from the signature of `DB`.
 - Function and field visibility are implemented. `checker::check_function_visible` runs in the one call pipeline (`check_call`) for every call that names a declaration. `checker::check_field_visible` covers a field read or write, a struct literal, a struct pattern, and a call through a `fn`-typed field.
 - **Visible Modules** and **Dotted Names** are implemented. The checker alone decides what a dotted name means (`checker::classify_dotted_root`, `src/semantic/check.cpp`) and records value-rooted paths for lowering (the checker's `value_path_types` table); module-rooted ones are validated through `validate_module_reference` (`src/semantic/resolution.cpp`), and both path validation and the checker's own lookups apply the one visibility rule, `root_visible_without_import`. The compile-time evaluator asks the checker through `comptime::evaluator::set_path_resolver`, supplying only whether the root is one of its own frame locals. Rule 2 is `validate_module_name_conflicts`.
 - A read of a module-level `static`, whole or through a field path (rules 3 and 4), is the value of the part it names, at compile time and at run time. A part with a run-time form (a scalar, a `str`, or a struct, sum, tuple, array or `list` of those) is built from its compile-time value at each run-time read. A whole `static` that is not a scalar, a `str` or a struct of those is instead stored once as a global and read from there.

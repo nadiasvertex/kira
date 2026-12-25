@@ -420,6 +420,17 @@ auto bindings_of_use(const ast::use_decl &decl, std::string_view scope)
   return bindings;
 }
 
+auto instance_alias(const ast::use_decl &decl, const std::string &functor_name)
+    -> std::string {
+  if (decl.selector.has_value() &&
+      decl.selector->kind == ast::use_selector_kind::single &&
+      !decl.selector->items.empty() &&
+      decl.selector->items.front().alias.has_value()) {
+    return *decl.selector->items.front().alias;
+  }
+  return functor_name;
+}
+
 /// Skips files without a valid module declaration, then indexes the rest
 /// via `index_items`.
 auto build_program_index(const std::vector<parsed_module> &inputs)

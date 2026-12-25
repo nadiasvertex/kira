@@ -121,6 +121,12 @@ struct import_binding {
                                    std::string_view scope)
     -> std::vector<import_binding>;
 
+/// The name that `decl`, which gives a parameterized module its arguments,
+/// binds to the instance: the one after `as`, or else `functor_name`.
+[[nodiscard]] auto instance_alias(const ast::use_decl &decl,
+                                  const std::string &functor_name)
+    -> std::string;
+
 /// Every declaration directly owned by one module, aggregated across every
 /// file that contributes to it (a module may span several files).
 struct module_members {

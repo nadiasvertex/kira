@@ -1258,6 +1258,9 @@ struct scope_name {
   symbol_namespace name_space = symbol_namespace::module_type_namespace;
   const semantic_symbol *symbol = nullptr; ///< The declaration, if known.
   bool through_wildcard = false; ///< Not named by the `use` itself.
+  /// For an import: what the name is where it comes from, a type, a value or
+  /// both.
+  std::vector<symbol_namespace> meanings{};
 };
 
 /// Every non-module name declared at the top of `module_name`, across every
@@ -1285,6 +1288,182 @@ auto module_scope_names(const semantic_resolution_index &semantic_index,
     }
   }
   return names;
+}
+
+/// Whether the path of `use` starts at a parameter of `functor`.
+auto starts_at_parameter(const ast::use_decl &use,
+                         const ast::sub_module_decl &functor) -> bool {
+  return !use.path.empty() &&
+         std::ranges::contains(functor.type_params, use.path.front(),
+                               &ast::type_param::name);
+}
+
+/// The names a parameterized module declares. It is no module of the session
+/// until it is given its arguments, so they are read from its body.
+auto functor_scope_names(const ast::sub_module_decl &functor,
+                         file_id_type file_id) -> std::vector<scope_name> {
+  auto names = std::vector<scope_name>{};
+  for (const auto &item : functor.items) {
+    if (item == nullptr || item->has_error ||
+        item->kind == ast::node_kind::sub_module_decl) {
+      continue;
+    }
+    if (auto name = declared_name_of(*item, file_id)) {
+      names.push_back(scope_name{.name = std::move(name->name),
+                                 .kind_name = std::move(name->kind_name),
+                                 .location = name->location,
+                                 .imported_path = {},
+                                 .name_space = name->name_space});
+    }
+  }
+  return names;
+}
+
+/// The absolute path of what `path`, written in the module `module_name`,
+/// names: the first reading that `is_wanted` accepts, or none.
+auto absolute_path_of(const std::vector<std::string> &path,
+                      std::string_view module_name, file_id_type file_id,
+                      const program_index &program, const auto &is_wanted)
+    -> std::optional<std::vector<std::string>> {
+  if (path.empty()) {
+    return std::nullopt;
+  }
+  const auto read =
+      [&](std::vector<std::string> base,
+          size_t skipped) -> std::optional<std::vector<std::string>> {
+    base.insert(base.end(), path.begin() + static_cast<std::ptrdiff_t>(skipped),
+                path.end());
+    auto found = program.resolve_path(std::move(base));
+    return is_wanted(found) ? std::optional(std::move(found)) : std::nullopt;
+  };
+  if (path.front() == "super") {
+    auto absolute = absolute_module_path(path, module_name);
+    return absolute.has_value() ? read(std::move(*absolute), path.size())
+                                : std::nullopt;
+  }
+  if (auto own = read(split_module_name(module_name), 0)) {
+    return own;
+  }
+  for (const auto *binding : program.imports_seen_from(file_id, module_name)) {
+    const auto by_name = !binding->is_wildcard;
+    if (by_name && binding->local_name != path.front()) {
+      continue;
+    }
+    if (auto imported = read(import_target(*binding), by_name ? 1 : 0)) {
+      return imported;
+    }
+  }
+  return read({}, 0);
+}
+
+/// The declaration at the absolute path `path` in the table `table` of its
+/// module, or null.
+template <typename Ref>
+auto find_in_table(const program_index &program,
+                   const std::vector<std::string> &path,
+                   std::unordered_map<std::string, Ref> module_members::*table)
+    -> const Ref * {
+  if (path.empty()) {
+    return nullptr;
+  }
+  const auto *module =
+      program.find_module(join_module_path_prefix(path, path.size() - 1));
+  if (module == nullptr) {
+    return nullptr;
+  }
+  const auto found = (module->*table).find(path.back());
+  return found != (module->*table).end() ? &found->second : nullptr;
+}
+
+/// The signature that bounds the parameter `param` of a parameterized module
+/// declared in `module_name`, or null when the bound names none, which the
+/// checker reports.
+auto signature_of_parameter(const ast::type_param &param,
+                            std::string_view module_name, file_id_type file_id,
+                            const program_index &program)
+    -> const ast::signature_decl * {
+  const auto *bound = param.bound_or_type.get();
+  if (const auto *terms = ast::as<const ast::bound_type>(bound);
+      terms != nullptr && terms->value.terms.size() == 1) {
+    bound = terms->value.terms.front().type.get();
+  }
+  const auto *named = ast::as<const ast::named_type>(bound);
+  if (named == nullptr) {
+    return nullptr;
+  }
+  const signature_decl_ref *signature = nullptr;
+  absolute_path_of(named->path, module_name, file_id, program,
+                   [&](const std::vector<std::string> &path) -> bool {
+                     signature = find_in_table(program, path,
+                                               &module_members::signatures);
+                     return signature != nullptr;
+                   });
+  return signature != nullptr ? signature->decl : nullptr;
+}
+
+/// What `use`, which gives a parameterized module its arguments, names, like
+/// `app.audited[app.postgres]`. Two spellings of one module are the same.
+auto instance_name(const ast::use_decl &use, std::string_view module_name,
+                   file_id_type file_id, const program_index &program)
+    -> std::string {
+  const auto absolute = [&](const std::vector<std::string> &path,
+                            const auto &is_wanted) -> std::vector<std::string> {
+    return absolute_path_of(path, module_name, file_id, program, is_wanted)
+        .value_or(path);
+  };
+  auto args = std::vector<std::string>{};
+  for (const auto &arg : use.instantiation_args) {
+    // An argument that is no module is reported by the checker.
+    const auto *named = ast::as<const ast::named_type>(arg.value.get());
+    const auto path = absolute(
+        named != nullptr ? named->path : std::vector<std::string>{"?"},
+        [&](const std::vector<std::string> &found) -> bool {
+          return program.find_module(join_strings(found, ".")) != nullptr;
+        });
+    args.push_back(join_strings(path, "."));
+  }
+  const auto functor =
+      absolute(use.path, [&](const std::vector<std::string> &found) -> bool {
+        return find_in_table(program, found, &module_members::functors) !=
+               nullptr;
+      });
+  return std::format("{}[{}]", join_strings(functor, "."),
+                     join_strings(args, ", "));
+}
+
+/// What `name` is in `module_name`: a type, a value, or both.
+auto meanings_in_module(const semantic_resolution_index &index,
+                        std::string_view module_name, std::string_view name)
+    -> std::vector<symbol_namespace> {
+  auto meanings = std::vector<symbol_namespace>{};
+  if (const auto *scope = find_module_scope(index, module_name)) {
+    for (const auto id : scope->symbols) {
+      const auto *symbol = find_semantic_symbol(index.session, id);
+      if (symbol != nullptr && symbol->name == name) {
+        meanings.push_back(symbol->name_space);
+      }
+    }
+  }
+  return meanings;
+}
+
+/// What `name` is in every module that satisfies `signature`.
+auto meanings_in_signature(const ast::signature_decl *signature,
+                           std::string_view name)
+    -> std::vector<symbol_namespace> {
+  auto meanings = std::vector<symbol_namespace>{};
+  if (signature != nullptr) {
+    for (const auto &item : signature->items) {
+      if (item == nullptr || item->has_error) {
+        continue;
+      }
+      if (const auto member = declared_name_of(*item, file_id_type{});
+          member.has_value() && member->name == name) {
+        meanings.push_back(member->name_space);
+      }
+    }
+  }
+  return meanings;
 }
 
 /// Reports one clash between `name` and a module visible under the same
@@ -1390,55 +1569,148 @@ struct seen_imports {
   std::vector<std::pair<std::string, introduced_module_name>> wildcard_modules;
 };
 
-/// Collects the imports written in `scope` of the file. Only imports rooted
+/// Every name declared in `module_name` that an import may not repeat: the
+/// parameterized modules also, which are no modules of the session.
+auto names_beside_imports(const module_graph &graph,
+                          std::string_view module_name)
+    -> std::vector<scope_name> {
+  auto names = module_scope_names(graph.semantic, module_name);
+  if (const auto *members = graph.program.find_module(module_name)) {
+    for (const auto &[name, functor] : members->functors) {
+      names.push_back(scope_name{
+          .name = name,
+          .kind_name = "parameterized module",
+          .location = {.file_id = functor.file_id, .span = functor.decl->span},
+          .imported_path = {}});
+    }
+  }
+  return names;
+}
+
+/// Adds `binding`, written in `file_id`, to `imports`. Only imports rooted
 /// in this session can be classified; a member import from outside it is left
 /// alone, since nothing here can tell whether it names a module. A wildcard
 /// contributes every name it brings in — the checker reads a
 /// wildcard-imported `def` or `static` as a module-level value
 /// (`find_module_scope_value`), so it must meet the same rule as a named
 /// import.
-auto collect_imports_of(std::string_view scope, file_id_type file_id,
+auto add_import(const import_binding &binding, file_id_type file_id,
+                const module_graph &graph, seen_imports &imports) -> void {
+  const auto location =
+      source_location{.file_id = file_id, .span = binding.span};
+  const auto path = import_target(binding);
+  const auto target = join_strings(path, ".");
+  if (binding.is_wildcard) {
+    for (auto &name : module_scope_names(graph.semantic, target)) {
+      imports.members.push_back(scope_name{
+          .name = name.name,
+          .kind_name = std::format("import of `{}.{}` (through `{}.*`)", target,
+                                   name.name, target),
+          .location = location,
+          .imported = true,
+          .imported_path = append_module_name(target, name.name),
+          .name_space = name.name_space,
+          .through_wildcard = true});
+    }
+  } else if (session_contains_module(graph.session, target)) {
+    auto &modules =
+        binding.from_wildcard ? imports.wildcard_modules : imports.modules;
+    modules.emplace_back(binding.local_name,
+                         introduced_module_name{.module_name = target,
+                                                .location = location,
+                                                .imported = true});
+  } else if (session_owns_root_module(graph.session,
+                                      module_root_name(target))) {
+    imports.members.push_back(scope_name{
+        .name = binding.local_name,
+        .kind_name = std::format("import of `{}`", target),
+        .location = location,
+        .imported = true,
+        .imported_path = target,
+        .through_wildcard = binding.from_wildcard,
+        .meanings = meanings_in_module(
+            graph.semantic, parent_module_name(target), path.back())});
+  }
+}
+
+/// The imports written in the module `scope` of the file, whose items are
+/// `items`. The index has none for a `use` that gives a parameterized module
+/// its arguments: the checker makes the instance.
+auto collect_imports_of(const std::vector<ast::ptr<ast::node>> &items,
+                        std::string_view scope, file_id_type file_id,
                         const module_graph &graph) -> seen_imports {
   auto imports = seen_imports{};
-  const auto written = graph.program.imports.find(file_id);
-  if (written == graph.program.imports.end()) {
-    return imports;
+  if (const auto written = graph.program.imports.find(file_id);
+      written != graph.program.imports.end()) {
+    for (const auto &binding : written->second) {
+      if (binding.scope == scope) {
+        add_import(binding, file_id, graph, imports);
+      }
+    }
   }
-  for (const auto &binding : written->second) {
-    if (binding.scope != scope) {
+  for (const auto &item : items) {
+    const auto *use = ast::as<const ast::use_decl>(item.get());
+    if (use != nullptr && !use->has_error && !use->instantiation_args.empty()) {
+      auto name = instance_name(*use, scope, file_id, graph.program);
+      const auto functor = split_module_name(name.substr(0, name.find('[')));
+      imports.modules.emplace_back(
+          instance_alias(*use, functor.back()),
+          introduced_module_name{
+              .module_name = std::move(name),
+              .location = {.file_id = file_id, .span = use->span},
+              .imported = true});
+    }
+  }
+  return imports;
+}
+
+/// The imports written in the body of `functor`, a parameterized module
+/// declared in `module_name`. The index leaves them out, since each instance
+/// has its own. One that starts at a parameter (`use DB.{conn}`) names what
+/// the parameter's signature says.
+auto collect_functor_imports(const ast::sub_module_decl &functor,
+                             std::string_view module_name, file_id_type file_id,
+                             const module_graph &graph) -> seen_imports {
+  auto imports = seen_imports{};
+  const auto functor_path = append_module_name(module_name, functor.name);
+  for (const auto &item : functor.items) {
+    const auto *use = ast::as<const ast::use_decl>(item.get());
+    if (use == nullptr || use->has_error) {
       continue;
     }
-    const auto location =
-        source_location{.file_id = file_id, .span = binding.span};
-    const auto target = join_strings(import_target(binding), ".");
-    if (binding.is_wildcard) {
-      for (auto &name : module_scope_names(graph.semantic, target)) {
-        imports.members.push_back(scope_name{
-            .name = name.name,
-            .kind_name = std::format("import of `{}.{}` (through `{}.*`)",
-                                     target, name.name, target),
-            .location = location,
-            .imported = true,
-            .imported_path = append_module_name(target, name.name),
-            .name_space = name.name_space,
-            .through_wildcard = true});
+    for (auto &binding : bindings_of_use(*use, functor_path)) {
+      if (!starts_at_parameter(*use, functor)) {
+        for (const auto &settled :
+             graph.program.settle_import(std::move(binding), file_id)) {
+          add_import(settled, file_id, graph, imports);
+        }
+        continue;
       }
-    } else if (session_contains_module(graph.session, target)) {
-      auto &modules =
-          binding.from_wildcard ? imports.wildcard_modules : imports.modules;
-      modules.emplace_back(binding.local_name,
-                           introduced_module_name{.module_name = target,
-                                                  .location = location,
-                                                  .imported = true});
-    } else if (session_owns_root_module(graph.session,
-                                        module_root_name(target))) {
+      if (binding.is_wildcard) {
+        continue; // gives way to every other name
+      }
+      const auto location =
+          source_location{.file_id = file_id, .span = binding.span};
+      const auto target = join_strings(binding.path, ".");
+      if (binding.path.size() == 1) {
+        imports.modules.emplace_back(
+            binding.local_name, introduced_module_name{.module_name = target,
+                                                       .location = location,
+                                                       .imported = true});
+        continue;
+      }
+      const auto param = std::ranges::find(
+          functor.type_params, use->path.front(), &ast::type_param::name);
       imports.members.push_back(
           scope_name{.name = binding.local_name,
                      .kind_name = std::format("import of `{}`", target),
                      .location = location,
                      .imported = true,
                      .imported_path = target,
-                     .through_wildcard = binding.from_wildcard});
+                     .meanings = meanings_in_signature(
+                         signature_of_parameter(*param, module_name, file_id,
+                                                graph.program),
+                         binding.path.back())});
     }
   }
   return imports;
@@ -1490,77 +1762,154 @@ auto check_import_import_conflicts(const seen_imports &own,
   check_members(around, own);
 }
 
+/// Reports that the import `member` has the name of `other`, something else in
+/// the same module. `clash` is the message, and `note` says where `other` is
+/// introduced.
+auto emit_import_name_conflict(const scope_name &member,
+                               const scope_name &other, std::string clash,
+                               std::string note, diagnostic_bag &diag,
+                               std::vector<bool> &file_has_errors) -> void {
+  auto conflict = diagnostic(diagnostic_level::error, std::move(clash),
+                             member.location.file_id);
+  conflict.with_label(
+      member.location.span,
+      std::format("imports `{}` as `{}`", member.imported_path, member.name));
+  conflict.children.push_back(
+      diagnostic(diagnostic_level::note, std::move(note),
+                 other.location.file_id)
+          .with_label(other.location.span, "same name"));
+  conflict.with_help(std::format(
+      "`{0}` could mean either one. Import `{1}` under another name: `use "
+      "{1} as other_{0}`.",
+      member.name, member.imported_path));
+  diag.emit(conflict);
+  mark_file_has_error(file_has_errors, member.location.file_id);
+}
+
+/// Reports a name that two `use` declarations of `module_name` bind to
+/// different things, a type and a value also: only one of them could be found
+/// by it. The later one is reported. Importing one thing twice gives it no
+/// second meaning, and a name that a wildcard brings in gives way.
+auto check_repeated_imports(const seen_imports &own,
+                            std::string_view module_name, diagnostic_bag &diag,
+                            std::vector<bool> &file_has_errors) -> void {
+  for (auto it = own.members.begin(); it != own.members.end(); ++it) {
+    if (it->through_wildcard) {
+      continue;
+    }
+    const auto first = std::ranges::find_if(
+        own.members.begin(), it, [&](const scope_name &other) -> bool {
+          return !other.through_wildcard && other.name == it->name &&
+                 other.imported_path != it->imported_path;
+        });
+    if (first != it) {
+      emit_import_name_conflict(
+          *it, *first,
+          std::format("`{}` names two imports of the module `{}`", it->name,
+                      module_name),
+          std::format("`{}` is imported here", first->imported_path), diag,
+          file_has_errors);
+    }
+  }
+}
+
 /// Reports a name that the `use` declarations of `module_name` bind, and that
-/// the module declares as something else: a use of the name could mean
-/// either. As with two declarations, a value and a type may share a name, and
-/// a name that a wildcard brings in gives way to the declaration.
+/// the module declares as something else, `declared`: a use of the name could
+/// mean either. As with two declarations, a value and a type may share a
+/// name, and a name that a wildcard brings in gives way to the declaration.
 auto check_import_declaration_conflicts(const seen_imports &own,
+                                        const std::vector<scope_name> &declared,
                                         std::string_view module_name,
-                                        const module_graph &graph,
                                         diagnostic_bag &diag,
                                         std::vector<bool> &file_has_errors)
     -> void {
-  if (own.members.empty()) {
-    return;
-  }
-  const auto declared = module_scope_names(graph.semantic, module_name);
   for (const auto &member : own.members) {
     if (member.through_wildcard ||
         member.imported_path == append_module_name(module_name, member.name)) {
       continue;
     }
-    auto path = split_module_name(member.imported_path);
-    const auto leaf = std::move(path.back());
-    path.pop_back();
-    const auto source =
-        module_scope_names(graph.semantic, join_strings(path, "."));
     const auto clash =
         std::ranges::find_if(declared, [&](const scope_name &name) -> bool {
           return name.name == member.name &&
-                 is_symbol_seen_from(*name.symbol, member.location.file_id) &&
-                 std::ranges::any_of(source, [&](const auto &from) -> bool {
-                   return from.name == leaf &&
-                          from.name_space == name.name_space;
-                 });
+                 (name.symbol == nullptr ||
+                  is_symbol_seen_from(*name.symbol, member.location.file_id)) &&
+                 std::ranges::contains(member.meanings, name.name_space);
         });
-    if (clash == declared.end()) {
-      continue;
+    if (clash != declared.end()) {
+      emit_import_name_conflict(
+          member, *clash,
+          std::format("`{}` names both an import and a {} of the module `{}`",
+                      member.name, clash->kind_name, module_name),
+          std::format("the {} `{}` is declared here", clash->kind_name,
+                      clash->name),
+          diag, file_has_errors);
     }
-    auto conflict = diagnostic(
-        diagnostic_level::error,
-        std::format("`{}` names both an import and a {} of the module `{}`",
-                    member.name, clash->kind_name, module_name),
-        member.location.file_id);
-    conflict.with_label(member.location.span,
-                        std::format("imports `{}` as `{}`",
-                                    member.imported_path, member.name));
-    conflict.children.push_back(
-        diagnostic(diagnostic_level::note,
-                   std::format("the {} `{}` is declared here", clash->kind_name,
-                               clash->name),
-                   clash->location.file_id)
-            .with_label(clash->location.span, "same name"));
-    conflict.with_help(std::format(
-        "`{0}` could mean either one. Import `{1}` under another name: `use "
-        "{1} as other_{0}`.",
-        member.name, member.imported_path));
-    diag.emit(conflict);
-    mark_file_has_error(file_has_errors, member.location.file_id);
   }
+}
+
+/// Reports a name that a `use` in the body of a parameterized module binds
+/// and that is one of its parameters. A parameter is a module there, so the
+/// name may have no other meaning.
+auto check_import_parameter_conflicts(
+    const seen_imports &own, const ast::sub_module_decl &functor,
+    std::string_view module_name, file_id_type file_id, diagnostic_bag &diag,
+    std::vector<bool> &file_has_errors) -> void {
+  for (const auto &param : functor.type_params) {
+    const auto as_module = introduced_module_name{
+        .module_name = param.name,
+        .location = {.file_id = file_id, .span = param.span}};
+    for (const auto &[local_name, visible] : own.modules) {
+      if (local_name == param.name && visible.module_name != param.name) {
+        emit_module_module_conflict(local_name, module_name, visible, as_module,
+                                    diag, file_has_errors);
+      }
+    }
+    for (const auto &member : own.members) {
+      if (member.name == param.name && !member.through_wildcard) {
+        emit_module_name_conflict(member, module_name, as_module,
+                                  /*report_at_module=*/false, diag,
+                                  file_has_errors);
+      }
+    }
+  }
+}
+
+/// Whether the module named `module_name` is an instance of the parameterized
+/// module at `path`. An instance made without `as` takes the name of its
+/// parameterized module, which is allowed where that module is declared.
+auto is_instance_of(std::string_view module_name, std::string_view path)
+    -> bool {
+  return module_name.size() > path.size() && module_name.starts_with(path) &&
+         module_name[path.size()] == '[';
 }
 
 /// Checks `module_name` (a file's module, or an inline submodule inside it)
 /// against the imports it sees, its own and those of the modules `around` it
 /// in the file, recursing into inline submodules: an imported module may not
 /// share its local name with a declaration of the module, and an imported
-/// member may not share its local name with a declared child module.
+/// member may not share its local name with a declared child module. A
+/// parameterized module, `functor`, is checked as it is written, once for all
+/// of its instances.
 auto check_import_conflicts(const std::vector<ast::ptr<ast::node>> &items,
+                            const ast::sub_module_decl *functor,
                             std::string_view module_name, file_id_type file_id,
                             const seen_imports &around,
                             const module_graph &graph, diagnostic_bag &diag,
                             std::vector<bool> &file_has_errors) -> void {
-  auto imports = collect_imports_of(module_name, file_id, graph);
-  check_import_declaration_conflicts(imports, module_name, graph, diag,
+  auto imports =
+      functor != nullptr
+          ? collect_functor_imports(*functor, parent_module_name(module_name),
+                                    file_id, graph)
+          : collect_imports_of(items, module_name, file_id, graph);
+  const auto declared = functor != nullptr
+                            ? functor_scope_names(*functor, file_id)
+                            : names_beside_imports(graph, module_name);
+  if (functor != nullptr) {
+    check_import_parameter_conflicts(imports, *functor, module_name, file_id,
+                                     diag, file_has_errors);
+  }
+  check_repeated_imports(imports, module_name, diag, file_has_errors);
+  check_import_declaration_conflicts(imports, declared, module_name, diag,
                                      file_has_errors);
   auto own = imports;
   own.modules.append_range(own.wildcard_modules);
@@ -1569,9 +1918,11 @@ auto check_import_conflicts(const std::vector<ast::ptr<ast::node>> &items,
   imports.modules.append_range(around.modules);
   imports.members.append_range(around.members);
   if (!imports.modules.empty() || !imports.members.empty()) {
-    for (const auto &name : module_scope_names(graph.semantic, module_name)) {
+    for (const auto &name : declared) {
       for (const auto &[local_name, visible] : imports.modules) {
-        if (local_name == name.name) {
+        if (local_name == name.name &&
+            !is_instance_of(visible.module_name,
+                            append_module_name(module_name, name.name))) {
           emit_module_name_conflict(name, module_name, visible,
                                     /*report_at_module=*/true, diag,
                                     file_has_errors);
@@ -1582,7 +1933,7 @@ auto check_import_conflicts(const std::vector<ast::ptr<ast::node>> &items,
       if (child.parent_module_name != module_name) {
         continue;
       }
-      const auto declared =
+      const auto submodule =
           introduced_module_name{.module_name = child.module_name,
                                  .location = child.location,
                                  .imported = false};
@@ -1591,12 +1942,12 @@ auto check_import_conflicts(const std::vector<ast::ptr<ast::node>> &items,
         if (local_name == child.child_name &&
             visible.module_name != child.module_name) {
           emit_module_module_conflict(local_name, module_name, visible,
-                                      declared, diag, file_has_errors);
+                                      submodule, diag, file_has_errors);
         }
       }
       for (const auto &member : imports.members) {
         if (member.name == child.child_name) {
-          emit_module_name_conflict(member, module_name, declared,
+          emit_module_name_conflict(member, module_name, submodule,
                                     /*report_at_module=*/false, diag,
                                     file_has_errors);
         }
@@ -1608,8 +1959,8 @@ auto check_import_conflicts(const std::vector<ast::ptr<ast::node>> &items,
       continue;
     }
     const auto &sub = ast::cast<const ast::sub_module_decl>(*item);
-    if (!sub.is_functor() && !sub.items.empty()) {
-      check_import_conflicts(sub.items,
+    if (!sub.has_error && !sub.items.empty()) {
+      check_import_conflicts(sub.items, sub.is_functor() ? &sub : nullptr,
                              append_module_name(module_name, sub.name), file_id,
                              imports, graph, diag, file_has_errors);
     }
@@ -1653,7 +2004,7 @@ auto validate_module_name_conflicts(const std::vector<parsed_module> &inputs,
         has_file_error(file_has_errors, input.file_id)) {
       continue;
     }
-    check_import_conflicts(input.ast_file->items,
+    check_import_conflicts(input.ast_file->items, /*functor=*/nullptr,
                            join_strings(input.ast_file->module_decl->path, "."),
                            input.file_id, seen_imports{}, graph, diag,
                            file_has_errors);

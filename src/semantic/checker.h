@@ -6313,10 +6313,6 @@ private:
 
   auto check_functor_instantiation(const ast::use_decl &decl) -> void;
 
-  [[nodiscard]] static auto functor_alias_name(const ast::use_decl &decl,
-                                               const std::string &functor_name)
-      -> std::string;
-
   [[nodiscard]] static auto sanitize_module_name(std::string_view key)
       -> std::string;
 

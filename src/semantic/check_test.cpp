@@ -6669,6 +6669,118 @@ def g(s: spot) -> int32: spot(make(double(s.x)))
                "expected these names to have one meaning each");
 }
 
+/// Two imports of one module may not bind one name to different things
+/// (chapter 12). The later one is reported.
+auto test_reports_two_imports_of_one_name() -> void {
+  expect_one_error("module near:\n    pub def twice(x: int32) -> int32: x\n"
+                   "use inside.near.twice\nuse shapes.{ make, twice }\n"
+                   "def f() -> int32: twice(1)\n",
+                   5,
+                   {"`twice` names two imports of the module `inside`",
+                    "`inside.near.twice` is imported here",
+                    "--> inside.cn:4:", "use shapes.twice as other_twice"});
+  // A type and a value also, and in a submodule.
+  expect_one_error("use shapes.spot\nuse shapes.make as spot\n", 3,
+                   {"`spot` names two imports"});
+  expect_one_error("module near:\n    use shapes.twice\n"
+                   "    use shapes.make as twice\n",
+                   4,
+                   {"`twice` names two imports of the module `inside.near`"});
+
+  // One thing may be imported twice, also through a `pub use`. A wildcard
+  // gives way to a name, and a submodule's import to the one around it.
+  expect_clean(analyze_sources({{.path = "inside.cn", .text = R"(module inside
+module near:
+    pub use shapes.twice
+    pub def make(x: str) -> str: x
+use inside.near.*
+use shapes.twice
+use shapes.{ twice, make }
+use inside.near.twice
+module far:
+    use inside.near.make
+    pub def f() -> str: make("a")
+def g() -> int32: twice(make(1).x)
+)"},
+                                {.path = "shapes.cn",
+                                 .text = std::string(k_shapes_module)}}),
+               "expected these names to have one meaning each");
+}
+
+/// The rules for imports hold in the body of a parameterized module, whether
+/// it is given arguments or not, and are reported once for all its instances.
+/// An instance is an import too.
+auto test_reports_import_conflicts_of_parameterized_modules() -> void {
+  const auto with = [](std::string_view body, std::string_view rest = "") {
+    return std::format("signature s:\n    type item\n    def m() -> int32\n"
+                       "module one:\n    pub type item = int32\n"
+                       "    pub def m() -> int32: 1\n"
+                       "module two:\n    pub type item = str\n"
+                       "    pub def m() -> int32: 2\n"
+                       "module wrap[S: s]:\n{}"
+                       "    pub def g() -> int32: S.m()\n{}",
+                       body, rest);
+  };
+  constexpr auto instances = std::string_view{
+      "use inside.wrap[inside.one] as v\nuse inside.wrap[inside.two] as w\n"};
+  constexpr auto twice = std::string_view{
+      "    use shapes.twice\n    def twice(x: int32) -> int32: x\n"};
+  for (const auto uses : {std::string_view{}, instances}) {
+    expect_one_error(with(twice, uses), 12,
+                     {"`twice` names both an import and a function of the "
+                      "module `inside.wrap`",
+                      "--> inside.cn:13:", "use shapes.twice as other_twice"});
+  }
+  expect_one_error(with("    use S.m\n    def m() -> int32: 3\n", instances),
+                   12, {"both an import and a function", "imports `S.m`"});
+  expect_one_error(with("    use S.item\n    type item = int32\n"), 12,
+                   {"`item` names both an import and a type"});
+  expect_one_error(with("    use S.m\n    use super.one.m\n"), 13,
+                   {"`m` names two imports of the module `inside.wrap`",
+                    "`S.m` is imported here"});
+  expect_one_error(with("    use shapes.twice as S\n"), 12,
+                   {"`S` names both an import of `shapes.twice` and the module "
+                    "`S`"});
+  expect_one_error(with("    use shapes.deep as S\n"), 12,
+                   {"`S` names both the module `shapes.deep` and the module "
+                    "`S`"});
+  expect_one_error(with("    use shapes.deep\n    def deep() -> int32: 3\n"),
+                   12, {"both a function and the module `shapes.deep`"});
+  // The declaration may be the parameterized module.
+  expect_one_error(with("", "use shapes.spot as wrap\n"), 13,
+                   {"`wrap` names both an import and a parameterized module"});
+
+  expect_one_error(with("", "use inside.wrap[inside.one] as w\n"
+                            "use inside.wrap[inside.two] as w\n"),
+                   14,
+                   {"`w` names both the module `inside.wrap[inside.two]` and "
+                    "the module `inside.wrap[inside.one]`"});
+  expect_one_error(with("", "use inside.wrap[inside.one] as w\n"
+                            "use shapes.twice as w\n"),
+                   14, {"import of `shapes.twice`"});
+  expect_one_error(with("", "use inside.wrap[inside.one] as w\n"
+                            "def w() -> int32: 1\n"),
+                   13, {"both a function and the module"});
+
+  // A value and a type may share a name, one thing may be imported twice,
+  // and two spellings may name one instance, which may go by the name of its
+  // parameterized module.
+  expect_clean(
+      analyze_sources(
+          {{.path = "inside.cn",
+            .text = std::format(
+                "module inside\n{}",
+                with("    use S.{ item, m }\n    use S.m\n    use shapes.*\n"
+                     "    def item() -> int32: 6\n"
+                     "    def make() -> int32: 6\n"
+                     "    pub def h(x: item) -> int32: m() + item() + make()\n",
+                     "use inside.wrap[inside.one] as w\nuse wrap[one] as w\n"
+                     "use inside.wrap[inside.two]\n"
+                     "def f() -> int32: w.h(1) + wrap.h(\"a\") + w.g()\n"))},
+           {.path = "shapes.cn", .text = std::string(k_shapes_module)}}),
+      "expected these names to have one meaning each");
+}
+
 /// Files of one module may each have a `file def` of one name (chapter 12).
 /// Any other pair of functions of one name is still repeated.
 auto test_file_functions_of_one_name() -> void {
@@ -8652,6 +8764,10 @@ auto main() -> int {
          test_import_stays_in_its_submodule},
         {"test_reports_import_beside_a_declaration",
          test_reports_import_beside_a_declaration},
+        {"test_reports_two_imports_of_one_name",
+         test_reports_two_imports_of_one_name},
+        {"test_reports_import_conflicts_of_parameterized_modules",
+         test_reports_import_conflicts_of_parameterized_modules},
         {"test_file_functions_of_one_name", test_file_functions_of_one_name},
         {"test_reports_method_of_two_traits",
          test_reports_method_of_two_traits},

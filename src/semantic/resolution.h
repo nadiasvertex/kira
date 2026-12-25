@@ -86,7 +86,9 @@ auto validate_declaration_scopes(const std::vector<parsed_module> &inputs,
 /// things (spec "Dotted Names", rule 2). A module that is merely *present*
 /// in the program — declared somewhere, but neither declared here nor
 /// imported — is no conflict, so the check never depends on names outside
-/// the files involved.
+/// the files involved. Also rejects a named import that has the name of a
+/// declaration of its module or of another import of something else, in a
+/// parameterized module too.
 auto validate_module_name_conflicts(const std::vector<parsed_module> &inputs,
                                     const module_graph &graph,
                                     diagnostic_bag &diag,

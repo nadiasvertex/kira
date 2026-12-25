@@ -2231,7 +2231,7 @@ auto checker::check_module_params(const ast::sub_module_decl &decl) -> void {
 /// then a satisfied instantiation reports that its elaboration is pending.
 auto checker::check_functor_instantiation(const ast::use_decl &decl) -> void {
   auto &reported = functor_.reported_aliases_[file_.file_id_];
-  reported.insert(functor_alias_name(decl, decl.path.back()));
+  reported.insert(instance_alias(decl, decl.path.back()));
   const auto functor = resolve_functor(decl.path);
   if (!functor.has_value()) {
     auto diag =
@@ -2340,7 +2340,7 @@ auto checker::check_functor_instantiation(const ast::use_decl &decl) -> void {
       "{}[{}]", append_module_name(functor->owner->module_name, fdecl.name),
       join_strings(arg_key_parts, ","));
 
-  const auto alias_name = functor_alias_name(decl, fdecl.name);
+  const auto alias_name = instance_alias(decl, fdecl.name);
 
   auto synth_it = functor_.functor_instances_.find(instantiation_key);
   if (synth_it == functor_.functor_instances_.end()) {
@@ -2369,20 +2369,6 @@ auto checker::check_functor_instantiation(const ast::use_decl &decl) -> void {
       .scope = file_.module_name_,
   });
   cache_.imports_in_scope_.clear();
-}
-
-/// The local name a functor instantiation is bound to: the `as` alias if
-/// present, else the functor's own name.
-auto checker::functor_alias_name(const ast::use_decl &decl,
-                                 const std::string &functor_name)
-    -> std::string {
-  if (decl.selector.has_value() &&
-      decl.selector->kind == ast::use_selector_kind::single &&
-      !decl.selector->items.empty() &&
-      decl.selector->items.front().alias.has_value()) {
-    return *decl.selector->items.front().alias;
-  }
-  return functor_name;
 }
 
 /// Turns an instantiation key into a dotted-path-free module name usable as
