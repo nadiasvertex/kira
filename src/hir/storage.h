@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -403,7 +404,8 @@ struct storage_function {
   /// environment, then the resume index and the coroutine, and returns the
   /// status word. Its locals are `coroutine_frame` slots.
   bool coroutine_step = false;
-  /// The function builds its module's statics: their `global` slots start
+  /// The function builds the statics of its module that are not constant
+  /// data: their `global` slots start
   /// unwritten and it writes each one once. Every other function reads them.
   bool static_init = false;
   std::vector<storage_op> ops;
@@ -413,15 +415,36 @@ struct storage_function {
   }
 };
 
+/// One part of a constant static's bytes, `offset` bytes from its start.
+struct static_piece {
+  enum class kind : uint8_t {
+    scalar, ///< The literal `text` of kind `literal`, as a `type`.
+    text,   ///< A `str`: its length, and the address of the bytes `text`.
+    repeat, ///< Copies of the `size` bytes at `offset`, which the pieces
+            ///< before it wrote: `count` elements in all.
+  };
+  kind what = kind::scalar;
+  size_t offset = 0;
+  size_t size = 0;
+  semantic::type_id type = semantic::k_unknown_type;
+  token_kind literal = token_kind::eof;
+  std::string text{};
+  size_t count = 1;
+};
+
 /// A `static` the module declares, held in program-wide storage. `name` is
 /// unique across the program, and a `global` slot names it the same way.
 struct storage_global {
   std::string name;
   semantic::type_id type = semantic::k_unknown_type;
   source_span span{};
+  /// The whole value, when it is constant: the backends store it as data.
+  /// Bytes no piece writes are zero. Absent when the static init builds it.
+  std::optional<std::vector<static_piece>> data{};
 };
 
-/// The name of the function that builds a module's statics. It contains a
+/// The name of the function that builds a module's statics that are not
+/// constant data. It contains a
 /// space, so no source function can have it.
 inline constexpr std::string_view k_static_init_name = "static init";
 
@@ -429,10 +452,17 @@ inline constexpr std::string_view k_static_init_name = "static init";
 struct storage_module {
   std::string name;
   std::vector<storage_function> functions;
-  /// The statics the module declares, in declaration order. When there are
-  /// any, the function `k_static_init_name` builds them; a program runs each
-  /// module's once, in module order, before anything else.
+  /// The statics the module declares, in declaration order.
   std::vector<storage_global> globals;
+
+  /// Whether some static is not constant data. The function
+  /// `k_static_init_name` then builds each such static; a program runs each
+  /// module's once, in module order, before anything else.
+  [[nodiscard]] auto needs_static_init() const -> bool {
+    return std::ranges::any_of(globals, [](const storage_global &global) {
+      return !global.data.has_value();
+    });
+  }
 
   [[nodiscard]] auto find(std::string_view function_name) const
       -> const storage_function *;

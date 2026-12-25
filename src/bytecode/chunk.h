@@ -134,13 +134,24 @@ struct bytecode_function {
 /// project's functions aren't first-class values yet, so there's no need
 /// for anything more dynamic than a fixed table).
 struct bytecode_module {
+  /// A `str` inside a constant static: `offset` is where the address of
+  /// `text`'s bytes goes in the statics' bytes.
+  struct static_text {
+    uint32_t offset = 0;
+    std::string text;
+  };
+
   std::string module_name{};
   std::vector<bytecode_function> functions{};
   /// The bytes of every module's statics, laid out
   /// at offsets the compiler chose (`op_global_addr`), each at its type's
-  /// alignment. The `vm` allocates them zeroed and 16-byte aligned.
-  size_t global_byte_size = 0;
-  /// The function that builds each module's statics
+  /// alignment. Constant statics are data here; the others' bytes are zero
+  /// until a static initializer builds them. Each `vm` works on a copy of its
+  /// own, 16-byte aligned, with the addresses of `static_texts` filled in, so
+  /// the module must outlive the `vm` and stay where it is.
+  std::vector<std::byte> static_data{};
+  std::vector<static_text> static_texts{};
+  /// The function that builds each module's statics that are not constant
   /// (`hir::k_static_init_name`), in module order. A host runs each once,
   /// on the `vm` it will use, before anything else.
   std::vector<uint16_t> static_initializers{};

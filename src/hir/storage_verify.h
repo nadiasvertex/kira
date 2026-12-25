@@ -41,6 +41,7 @@ enum class verify_error_kind : uint8_t {
   code_after_return, ///< An operation follows `return_value`.
   layout_failed,     ///< A type in the form has no layout.
   duplicate_name,    ///< Two functions of a module share a name.
+  bad_static_data,   ///< A constant static's data does not fit its layout.
 };
 
 [[nodiscard]] auto verify_error_kind_name(verify_error_kind kind) -> const

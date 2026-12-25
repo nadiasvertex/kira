@@ -1251,16 +1251,21 @@ auto test_static_array_global_backs_two_independent_reads() -> void {
   // LLVM-tier counterpart of
   // src/bytecode_compiler/compile_test.cpp's identically-named test: proves
   // `hir_static_global`/`hir_global_ref` round-trip through real Cinder source
-  // on this backend too — the `llvm.global_ctors`-registered
-  // `__cinder_static_init` must actually run (via `jit_module::create`'s
-  // `LLJIT::initialize` call) before either call site reads `TABLE`.
+  // on this backend too. `TABLE` is constant, so it is a global's initializer
+  // and nothing has to run before a call site reads it.
+  auto &fixture = kept_fixture(
+      read_program("static_array_global_backs_two_independent_reads.cn"));
+  const auto compiled = compile_checked(fixture);
+  expect(compiled.module->getNamedGlobal("llvm.global_ctors") == nullptr,
+         "expected no load-time constructor for a constant array");
+
   auto jf = jit_fixture_for(
       read_program("static_array_global_backs_two_independent_reads.cn"));
   auto result = run_jit(jf.jit, "main", bc::numeric_kind::i32);
   expect(result.has_value(), "expected main() to succeed");
   expect(result->value.i == 70,
          "expected main()'s TABLE[3] + third(2) == 40 + 30 == 70 — both call "
-         "sites must see the same backing data the global ctor built");
+         "sites must see the same backing data");
 }
 
 } // namespace

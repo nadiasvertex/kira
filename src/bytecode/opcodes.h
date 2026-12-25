@@ -271,7 +271,7 @@ enum class opcode : uint8_t {
                      ///< descriptor from it in the frame, allocating nothing.
   op_global_addr,    ///< u16 dst, u32 offset — reg[dst].u = the address of
                      ///< byte `offset` of the program's static storage
-                     ///< (`bytecode_module::global_byte_size`), which lives
+                     ///< (`bytecode_module::static_data`), which lives
                      ///< as long as the `vm` and never moves.
 
   // ------------------------------------------------------------------

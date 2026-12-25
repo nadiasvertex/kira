@@ -1,7 +1,7 @@
 module bytecode_storage_test.statics
 
-# Statics in the storage form: each is built once, in its module's static
-# init, and every function reads the same bytes.
+# Constant statics in the storage form: each is stored once, as data, and every
+# function reads the same bytes.
 
 type point = { x: int32, y: int32 }
 type segment = { a: point, b: point }

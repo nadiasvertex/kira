@@ -1,0 +1,14 @@
+module sample
+
+# A static that owns memory: the static init builds it when the program
+# starts.
+
+type counted = { items: list[int32], total: int64 }
+
+static let kept: counted = { items: [4, 5], total: 9 }
+
+def total_of(c: &counted) -> int64:
+    return c.total
+
+def total() -> int64:
+    return total_of(&kept)

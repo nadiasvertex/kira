@@ -1,0 +1,86 @@
+module codegen_stress.constant_statics_as_data
+
+# A static made only of literals is stored as data. One that owns memory is
+# built when the program starts, and so is a `str` in a packed struct, whose
+# address would be unaligned data. The kinds of value a static can hold are
+# side by side here, in one module: scalars of each width with padding between
+# them, negative numbers, repeated elements, text at several depths, sums with
+# narrow and wide payloads, and lists.
+#
+# Both tiers place the bytes from one layout, so the total is worked out by
+# hand below.
+
+type shape =
+    | @circle(uint8)
+    | @named(str, int16)
+    | @empty
+
+type row = { small: uint8, wide: int64, half: int16, flag: bool, letter: char, ratio: float32, label: str }
+
+packed type tight = { tag: uint8, text: str, count: uint32 }
+
+static let rows: array[row, 2] = [
+    { small: 200, wide: -5, half: -300, flag: true, letter: 'z', ratio: 0.5, label: "first" },
+    { small: 7, wide: 4000000000, half: 12, flag: false, letter: 'é', ratio: -2.25, label: "" },
+]
+static let shapes: array[shape, 4] = [@circle(9), @named("abc", -2), @empty, @named("de", 40)]
+static let same: array[str, 5] = ["pq", "pq", "pq", "pq", "pq"]
+static let zeros: array[uint16, 6] = [0, 0, 0, 0, 0, 0]
+static let sevens: array[int16, 6] = [-7, -7, -7, -7, -7, -7]
+static let grid: array[array[(uint8, int32), 2], 2] = [[(1, 10), (2, -20)], [(3, 30), (4, 40)]]
+static let reals: array[float64, 3] = [1.5, -0.25, 8.0]
+static let owned: list[str] = ["one", "three"]
+static let after: array[int64, 3] = [11, 22, 33]
+static let packed_row: tight = { tag: 3, text: "tight", count: 70000 }
+static let nested: array[option[int32], 3] = [@some(5), @none, @some(-6)]
+
+def area(s: &shape) -> int64:
+    return match s:
+        @circle(r) => r as int64
+        @named(name, n) => name.len() as int64 * 100 + n as int64
+        @empty => 1000
+
+def row_sum(r: &row) -> int64:
+    var total = r.small as int64 + r.wide + r.half as int64
+    if r.flag:
+        total += 1
+    total += r.letter as int64
+    total += (r.ratio * 4.0) as int64
+    return total + r.label.len() as int64
+
+def or_zero(o: option[int32]) -> int64:
+    return match o:
+        @some(v) => v as int64
+        @none => 0
+
+def main() -> int64:
+    # 200 - 5 - 300 + 1 + 122 + 2 + 5 = 25
+    var total = row_sum(&rows[0])
+    # 7 + 4000000000 + 12 + 0 + 233 - 9 + 0 = 4000000243
+    total += row_sum(&rows[1])
+    # 9 + 298 + 1000 + 240 = 1547
+    for s in &shapes:
+        total += area(s)
+    # 5 * 2 + 'q' (113) = 123
+    for t in &same:
+        total += t.len() as int64
+    total += same[4][1] as int64
+    # 0 - 42 = -42
+    for i in 0..6:
+        total += zeros[i] as int64 + sevens[i] as int64
+    # 4 * 1000 + 40 - 20 + 2 = 4022
+    total += grid[1][1].0 as int64 * 1000 + grid[1][1].1 as int64
+    total += grid[0][1].1 as int64 + grid[0][1].0 as int64
+    # (1.5 - 0.25 + 8.0) * 4 = 37
+    total += ((reals[0] + reals[1] + reals[2]) * 4.0) as int64
+    # 3 + 5 + 11 + 33 = 52
+    total += owned[0].len() as int64 + owned[1].len() as int64 + after[0] + after[2]
+    # 3 + 5 + 70000 = 70008
+    total += packed_row.tag as int64 + packed_row.text.len() as int64 + packed_row.count as int64
+    # 5 + 0 - 6 = -1
+    for i in 0..3:
+        total += or_zero(nested[i])
+    return total
+
+# 25 + 4000000243 + 1547 + 123 - 42 + 4022 + 37 + 52 + 70008 - 1
+# expect: 4000076014

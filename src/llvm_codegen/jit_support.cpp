@@ -200,8 +200,8 @@ auto jit_module::create(compiled_module module, optimization_level level)
     return std::unexpected(llvm::toString(std::move(add_error)));
   }
 
-  // Runs `llvm.global_ctors` (codegen.cpp's `__cinder_static_init`, if any
-  // reified `static let` exists) — a real AOT-linked executable gets this
+  // Runs `llvm.global_ctors` (`emit_static_ctor`, if some `static` is not
+  // constant data) — a real AOT-linked executable gets this
   // for free from its C runtime's normal startup sequence (`.init_array`),
   // but the JIT has no such implicit hook, so it has to be asked for
   // explicitly before any looked-up symbol can safely read a static global.

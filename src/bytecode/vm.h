@@ -72,10 +72,7 @@ struct vm_failure {
 /// dispatch loop as one flat `while` over whichever frame is current.
 class vm {
 public:
-  explicit vm(const bytecode_module &module)
-      : module_(module),
-        global_bytes_((module.global_byte_size + sizeof(global_block) - 1) /
-                      sizeof(global_block)) {}
+  explicit vm(const bytecode_module &module);
 
   /// Runs `module.functions[function_index]` to completion, with `args`
   /// copied into its entry frame's registers `[0, args.size())` — mirroring

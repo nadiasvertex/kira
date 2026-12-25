@@ -649,21 +649,18 @@ auto test_only_scalar_tail_calls_replace_the_frame() -> void {
                  "tail call followed by more work", {}, "tail call");
 }
 
-/// A literal of one repeated constant is built once and replicated; a literal
-/// of thousands of distinct elements is built one element at a time and still
-/// verifies as complete.
+/// A static of one repeated constant is one piece of data and a repeat; a
+/// literal of thousands of distinct elements is built one element at a time
+/// and still verifies as complete.
 auto test_large_array_literals() -> void {
   auto f = build(
       cinder::testing::read_program("bytecode_storage_test", "far_offsets.cn"));
-  const auto &init = f->function(hir::k_static_init_name);
-  const auto replicates = std::ranges::count_if(init.ops, [](const auto &op) {
-    return op.kind == hir::op_kind::replicate;
-  });
-  expect(replicates == 1 && init.ops.size() < 8,
-         "expected the reified `[5; 9000]` static to be one store and a "
-         "replicate, got " +
-             std::to_string(init.ops.size()) + " ops");
-  expect_verifies(*f, init, "static init");
+  const auto &spread = f->lowering.module.globals.front().data;
+  expect(spread.has_value() && spread->size() == 2 &&
+             spread->back().what == hir::static_piece::kind::repeat &&
+             spread->back().count == 9000,
+         "expected the reified `[5; 9000]` static to be one constant and a "
+         "repeat");
   const auto &counted = f->function("counted");
   const auto element_writes =
       std::ranges::count_if(counted.ops, [](const auto &op) {
@@ -2078,16 +2075,26 @@ auto test_fills_and_computed_fields() -> void {
 
 auto test_statics() -> void {
   auto f = build(read_program("statics.cn"));
-  const auto &init = f->function(hir::k_static_init_name);
-  expect(init.static_init, "expected the static init to be marked");
   const auto &globals = f->lowering.module.globals;
   expect(globals.size() == 2 && globals[0].name.contains("table") &&
              globals[1].name.contains("pair"),
          "expected the module to list its statics in order");
-  expect_ops(*f, hir::k_static_init_name,
-             {"compute s0[0] = const 10", "compute s0[1] = const 20",
-              "compute s0[2] = const 30", "compute s1.0 = const 7",
-              "compute s1.1 = const 9", "return"});
+  // Both are constant, so they are data and no function builds them.
+  const auto pieces_are =
+      [](const hir::storage_global &global,
+         const std::vector<std::pair<size_t, std::string>> &want) -> bool {
+    return global.data.has_value() &&
+           std::ranges::equal(
+               *global.data, want, {},
+               [](const hir::static_piece &piece) {
+                 return std::pair{piece.offset, piece.text};
+               });
+  };
+  expect(pieces_are(globals[0], {{0, "10"}, {4, "20"}, {8, "30"}}) &&
+             pieces_are(globals[1], {{0, "7"}, {8, "9"}}),
+         "expected each literal of a constant static at its offset");
+  expect(f->lowering.module.find(hir::k_static_init_name) == nullptr,
+         "expected no static init for constant statics");
   expect_ops(*f, "pair_first", {"return s0.0"});
   expect_ops(*f, "table_at",
              {"compute s2 = index s0 < #3", "compute s3 = offset &s1, s2 * 4",
@@ -2095,14 +2102,46 @@ auto test_statics() -> void {
   for (const auto *name : {"pair_first", "table_at"}) {
     expect_verifies(*f, f->function(name), name);
   }
-  expect_verifies(*f, init, "static init");
+
+  const auto rejects_data = [&](const hir::storage_module &module,
+                                std::string_view message) -> void {
+    const auto verdict = hir::verify(module, *f->env);
+    expect(!verdict.has_value() &&
+               verdict.error().kind ==
+                   hir::verify_error_kind::bad_static_data &&
+               verdict.error().message.contains(message),
+           "expected the verifier to reject a static's data: " +
+               std::string(message));
+  };
+  expect(hir::verify(f->lowering.module, *f->env).has_value(),
+         "expected the constant statics to verify");
+  auto outside = f->lowering.module;
+  outside.globals[0].data->back().offset = 12;
+  rejects_data(outside, "does not fit");
+  auto overlapping = f->lowering.module;
+  overlapping.globals[1].data->back().offset = 4;
+  rejects_data(overlapping, "written twice");
+  auto missing = f->lowering.module;
+  missing.globals[1].data.reset();
+  rejects_data(missing, "no function builds it");
+
+  // The static init builds a static that owns memory.
+  auto g = build(read_program("built_statics.cn"));
+  const auto &init = g->function(hir::k_static_init_name);
+  expect(init.static_init, "expected the static init to be marked");
+  expect(!g->lowering.module.globals.front().data.has_value(),
+         "expected a static with a list not to be data");
+  expect_verifies(*g, init, "static init");
+  const auto last = init.ops.size() - 2; // compute s0.total = const 9
+  expect(init.ops[last].kind == hir::op_kind::compute,
+         "expected the static init to end by writing `total`");
 
   // Only the static init writes a static.
-  auto written = f->function("pair_first");
-  auto write = init.ops[3]; // compute s1.0 = const 7
-  write.dest.base = 0;
+  auto written = g->function("total");
+  auto write = init.ops[last];
+  write.dest.base = 1;
   written.ops.insert(written.ops.begin(), write);
-  expect_rejects(*f, written, hir::verify_error_kind::already_initialized,
+  expect_rejects(*g, written, hir::verify_error_kind::already_initialized,
                  "a write to a static outside its static init", {},
                  "is a static");
 
@@ -2120,8 +2159,8 @@ auto test_statics() -> void {
 
   // The static init builds every static completely.
   auto unbuilt = init;
-  unbuilt.ops.erase(unbuilt.ops.begin() + 4); // compute s1.1 = const 9
-  expect_rejects(*f, unbuilt, hir::verify_error_kind::bad_result,
+  unbuilt.ops.erase(unbuilt.ops.begin() + static_cast<std::ptrdiff_t>(last));
+  expect_rejects(*g, unbuilt, hir::verify_error_kind::bad_result,
                  "a static init that leaves part of a static unwritten", {},
                  "not completely built");
 
@@ -2133,7 +2172,7 @@ auto test_statics() -> void {
                  "starts unwritten");
   auto prewritten = init;
   prewritten.slots[0].initially_initialized = true;
-  expect_rejects(*f, prewritten, hir::verify_error_kind::bad_slot,
+  expect_rejects(*g, prewritten, hir::verify_error_kind::bad_slot,
                  "a static init whose static starts written", {},
                  "starts written");
 }

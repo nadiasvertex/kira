@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <format>
 #include <optional>
 #include <span>
@@ -19,6 +20,7 @@
 #include "src/bytecode_compiler/scalar_encoding.h"
 #include "src/hir/abi.h"
 #include "src/hir/intrinsic_abi.h"
+#include "src/hir/static_data.h"
 #include "src/intrinsics.h"
 #include "src/runtime/aligned_buffer.h"
 #include "src/runtime/coroutine.h"
@@ -2371,6 +2373,34 @@ private:
   std::vector<open_region> regions_;
 };
 
+/// The bytes of a constant static, with its literals encoded as they are in
+/// code.
+[[nodiscard]] auto image_of(const hir::storage_global &global, size_t size,
+                            hir::storage_env &env)
+    -> checked<hir::static_image> {
+  const auto &types = env.facts.types();
+  return hir::build_static_image<compile_error>(
+      *global.data, size,
+      [&](const hir::static_piece &piece,
+          std::span<std::byte> at) -> checked<void> {
+        const auto kind = bytecode::numeric_kind_of(
+            types, types.strip_refinement(piece.type));
+        if (!kind.has_value()) {
+          return fail(compile_error_kind::unsupported_type, global.span,
+                      std::format("type `{}` has no numeric bytecode "
+                                  "representation",
+                                  types.display(piece.type)));
+        }
+        const auto value =
+            encode_literal(piece.literal, piece.text, global.span, *kind);
+        if (!value.has_value()) {
+          return std::unexpected(value.error());
+        }
+        std::memcpy(at.data(), &*value, at.size());
+        return {};
+      });
+}
+
 } // namespace
 
 auto compile_storage_module(std::span<const hir::storage_module *const> modules,
@@ -2427,14 +2457,28 @@ auto compile_storage_module(std::span<const hir::storage_module *const> modules,
                        "operand can address"});
       }
       statics.emplace(global.name, static_cast<uint32_t>(static_bytes));
+      out.static_data.resize(static_bytes + (*layout)->size);
+      if (global.data.has_value()) {
+        auto image = image_of(global, (*layout)->size, env);
+        if (!image.has_value()) {
+          return std::unexpected(std::move(image.error()));
+        }
+        std::ranges::copy(image->bytes,
+                          std::span(out.static_data).subspan(static_bytes)
+                              .begin());
+        for (auto &[offset, text] : image->addresses) {
+          out.static_texts.push_back(
+              {.offset = static_cast<uint32_t>(static_bytes + offset),
+               .text = std::move(text)});
+        }
+      }
       static_bytes += (*layout)->size;
     }
-    if (!module->globals.empty()) {
+    if (module->needs_static_init()) {
       out.static_initializers.push_back(index.at(hir::program_function_name(
           entry, module->name, hir::k_static_init_name)));
     }
   }
-  out.global_byte_size = static_bytes;
   out.functions.reserve(total);
   for (const auto *module : modules) {
     for (const auto &function : module->functions) {

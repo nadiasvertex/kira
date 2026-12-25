@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <format>
 #include <optional>
 #include <span>
@@ -32,6 +33,7 @@
 #include "src/bytecode/value.h"
 #include "src/hir/abi.h"
 #include "src/hir/intrinsic_abi.h"
+#include "src/hir/static_data.h"
 #include "src/intrinsics.h"
 #include "src/llvm_codegen/scalar_ops.h"
 #include "src/runtime/aligned_buffer.h"
@@ -2186,6 +2188,75 @@ private:
   return {};
 }
 
+/// The bytes of a constant static, with its literals decoded as they are in
+/// code.
+[[nodiscard]] auto image_of(module_context &mc,
+                            const hir::storage_global &global, size_t size)
+    -> checked<hir::static_image> {
+  auto builder = llvm::IRBuilder<>(mc.ctx);
+  auto scalars = scalar_builder(builder, mc.panic_fn);
+  return hir::build_static_image<codegen_error>(
+      *global.data, size,
+      [&](const hir::static_piece &piece,
+          std::span<std::byte> at) -> checked<void> {
+        const auto kind = kind_of(mc, piece.type, global.span);
+        if (!kind.has_value()) {
+          return std::unexpected(kind.error());
+        }
+        const auto value =
+            scalars.literal(piece.literal, piece.text, global.span, *kind);
+        if (!value.has_value()) {
+          return std::unexpected(value.error());
+        }
+        const auto *real = llvm::dyn_cast<llvm::ConstantFP>(*value);
+        const auto bits = real != nullptr
+                              ? real->getValueAPF().bitcastToAPInt()
+                              : llvm::cast<llvm::ConstantInt>(*value)
+                                    ->getValue();
+        std::memcpy(at.data(), bits.getRawData(), at.size());
+        return {};
+      });
+}
+
+/// `image` as an initializer: its bytes, or, when it holds addresses, a packed
+/// struct of the bytes between them and the addresses.
+[[nodiscard]] auto initializer_of(module_context &mc,
+                                  const hir::static_image &image)
+    -> llvm::Constant * {
+  const auto bytes = [&](size_t from, size_t to) -> llvm::Constant * {
+    return llvm::ConstantDataArray::getString(
+        mc.ctx,
+        llvm::StringRef(reinterpret_cast<const char *>(image.bytes.data()) +
+                            from,
+                        to - from),
+        /*AddNull=*/false);
+  };
+  if (image.addresses.empty()) {
+    return bytes(0, image.bytes.size());
+  }
+  auto addresses = image.addresses;
+  std::ranges::sort(addresses, {}, &hir::static_image::address::offset);
+  auto builder = llvm::IRBuilder<>(mc.ctx);
+  auto parts = std::vector<llvm::Constant *>{};
+  auto texts = std::unordered_map<std::string, llvm::Constant *>{};
+  auto done = size_t{0};
+  for (const auto &[offset, text] : addresses) {
+    if (offset > done) {
+      parts.push_back(bytes(done, offset));
+    }
+    auto &literal = texts[text];
+    if (literal == nullptr) {
+      literal = builder.CreateGlobalString(text, "str.lit", 0, &mc.module);
+    }
+    parts.push_back(literal);
+    done = offset + runtime::k_word_size;
+  }
+  if (done < image.bytes.size()) {
+    parts.push_back(bytes(done, image.bytes.size()));
+  }
+  return llvm::ConstantStruct::getAnon(mc.ctx, parts, /*Packed=*/true);
+}
+
 /// Registers one load-time constructor that runs each module's static init,
 /// in module order, through `llvm.global_ctors`: the C runtime runs it
 /// before `main`, and `jit_module::create` runs it in the JIT.
@@ -2195,7 +2266,7 @@ emit_static_ctor(module_context &mc,
     -> checked<void> {
   auto inits = std::vector<llvm::Function *>{};
   for (const auto *module : modules) {
-    if (module->globals.empty()) {
+    if (!module->needs_static_init()) {
       continue;
     }
     const auto found = mc.functions.find(hir::program_function_name(
@@ -2276,7 +2347,8 @@ auto compile_storage_module(std::span<const hir::storage_module *const> modules,
     return hir::program_function_name(entry, module.name, function.name);
   };
 
-  // Each static is zeroed bytes at its type's alignment, built at load time.
+  // Each static is its bytes at its type's alignment: data when it is
+  // constant, and otherwise zeroes that the static init fills at load time.
   for (const auto *module : modules) {
     for (const auto &global : module->globals) {
       const auto layout = layout_of(mc, global.type, global.span);
@@ -2284,13 +2356,22 @@ auto compile_storage_module(std::span<const hir::storage_module *const> modules,
         return std::unexpected(layout.error());
       }
       const auto align = std::max<size_t>((*layout)->align, 1);
-      auto *bytes_type = llvm::ArrayType::get(
-          llvm::Type::getInt8Ty(ctx), std::max<uint64_t>((*layout)->size, 1));
+      auto *value = static_cast<llvm::Constant *>(
+          llvm::ConstantAggregateZero::get(llvm::ArrayType::get(
+              llvm::Type::getInt8Ty(ctx),
+              std::max<uint64_t>((*layout)->size, 1))));
+      if (global.data.has_value() && (*layout)->size > 0) {
+        const auto image = image_of(mc, global, (*layout)->size);
+        if (!image.has_value()) {
+          return std::unexpected(image.error());
+        }
+        value = initializer_of(mc, *image);
+      }
+      // Not `isConstant`: a static may hold an atomic, which a borrow of it
+      // can change.
       auto *bytes = new llvm::GlobalVariable(
-          llvm_module, bytes_type, /*isConstant=*/false,
-          llvm::GlobalValue::InternalLinkage,
-          llvm::ConstantAggregateZero::get(bytes_type),
-          "static." + global.name);
+          llvm_module, value->getType(), /*isConstant=*/false,
+          llvm::GlobalValue::InternalLinkage, value, "static." + global.name);
       bytes->setAlignment(llvm::Align(align));
       mc.statics.emplace(global.name, module_context::static_storage{
                                           .bytes = bytes, .align = align});

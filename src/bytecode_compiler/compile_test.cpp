@@ -1449,17 +1449,16 @@ auto test_for_loop_over_generator_evaluates_iterable_once() -> void {
 auto test_static_array_global_backs_two_independent_reads() -> void {
   auto module = compile_fixture(
       read_program("static_array_global_backs_two_independent_reads.cn"));
-  expect(!module.static_initializers.empty(),
-         "expected a static initializer to be synthesized for a reified "
-         "array global");
-  expect(module.global_byte_size >= 4 * sizeof(int32_t),
-         "expected the global's bytes to be reserved inline");
+  expect(module.static_initializers.empty(),
+         "expected no static initializer for a constant array");
+  auto table = std::array<int32_t, 4>{};
+  expect(module.static_data.size() == sizeof(table),
+         "expected the constant array's bytes and nothing else");
+  std::memcpy(table.data(), module.static_data.data(), sizeof(table));
+  expect(table == std::array{10, 20, 30, 40},
+         "expected the constant array to be stored as data");
 
   const auto vm = bc::vm{module};
-  for (const auto init : module.static_initializers) {
-    auto init_result = vm.run(init, std::span<const bc::slot_value>{});
-    expect(init_result.has_value(), "expected static init to succeed");
-  }
 
   auto third_result = vm.run(function_index(module, "third"),
                              std::array{bc::slot_value{uint64_t{2}}});
@@ -1470,7 +1469,7 @@ auto test_static_array_global_backs_two_independent_reads() -> void {
   expect(main_result.has_value(), "expected main() to succeed");
   expect(main_result->value.i == 70,
          "expected main()'s TABLE[3] + third(2) == 40 + 30 == 70 — both call "
-         "sites must see the same backing data the single init run built");
+         "sites must see the same backing data");
 }
 
 } // namespace

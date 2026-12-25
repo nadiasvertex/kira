@@ -464,8 +464,8 @@ inline auto computed_values_and_droppable_loops(case_backend &backend) -> void {
   expect_equal(p->scalar("for_break", args{3}), 3203, "for_break(3)");
 }
 
-/// Statics: built once before anything runs, then read in place by every
-/// function. Values pin layout, since both tiers share it.
+/// Statics: stored once, then read in place by every function. Values pin
+/// layout, since both tiers share it.
 inline auto statics_are_built_once_and_shared(case_backend &backend) -> void {
   auto p = backend.open("bytecode_storage_test", "statics.cn");
   using args = std::vector<int64_t>;

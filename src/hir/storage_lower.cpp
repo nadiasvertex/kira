@@ -1,6 +1,7 @@
 #include "src/hir/storage_lower.h"
 
 #include "src/hir/captures.h"
+#include "src/hir/static_data.h"
 #include "src/hir/traversal.h"
 #include "src/parser/text_escape.h"
 #include "src/runtime/coroutine.h"
@@ -130,8 +131,9 @@ struct body_shape {
   const environment_plan *environment = nullptr;
   /// A closure's drop glue: releases the environment block when it ends.
   bool releases_environment = false;
-  /// The module's statics, which this function builds in their own storage.
-  const std::vector<hir_static_global> *statics = nullptr;
+  /// The statics this function builds in their own storage: those of the
+  /// module that are not constant data.
+  const std::vector<const hir_static_global *> *statics = nullptr;
 };
 
 /// The closure bodies and drop glue that lowering one function produced.
@@ -258,8 +260,10 @@ private:
   /// Builds each static in its `global` slot, which starts unwritten here.
   /// A static's value is a compile-time constant, so it reads no other.
   [[nodiscard]] auto
-  lower_statics(const std::vector<hir_static_global> &statics) -> result {
-    for (const auto &global : statics) {
+  lower_statics(const std::vector<const hir_static_global *> &statics)
+      -> result {
+    for (const auto *each : statics) {
+      const auto &global = *each;
       const auto id = new_slot(storage_class::global, global.type, global.name,
                                k_invalid_symbol_id, global.value->span, false);
       globals_.emplace(global.name, id);
@@ -1886,8 +1890,8 @@ private:
     }
     if (init.elements.size() > 1 && env_.is_copy(found.element) &&
         all_same_literal(init.elements)) {
-      // Every element is one constant (a reified `[x; N]` static is spelled
-      // out this way): build it once and copy it over the rest.
+      // Every element is one constant: build it once and copy it over the
+      // rest.
       const auto first = project(
           dest, projection{.kind = projection_kind::element, .index = 0},
           found.element);
@@ -1912,26 +1916,6 @@ private:
     }
     forget_built(mark);
     return {};
-  }
-
-  /// Whether every element is the same literal (same kind, spelling, and
-  /// type), so building the first and replicating it builds them all.
-  [[nodiscard]] static auto all_same_literal(const ptr_vec<hir_expr> &elements)
-      -> bool {
-    const auto *first = elements.front().get();
-    if (first->kind != hir_node_kind::hir_literal ||
-        as<hir_literal>(*first).question.has_value()) {
-      return false;
-    }
-    const auto &want = as<hir_literal>(*first);
-    return std::ranges::all_of(elements, [&](const auto &element) {
-      if (element->kind != hir_node_kind::hir_literal) {
-        return false;
-      }
-      const auto &have = as<hir_literal>(*element);
-      return !have.question.has_value() && have.lit_kind == want.lit_kind &&
-             have.value == want.value && have.type == want.type;
-    });
   }
 
   /// `[value; count]`: the value is built once, into element 0, and copied
@@ -5017,18 +5001,24 @@ auto lower_to_storage(const hir_module &module, storage_env &env,
     -> storage_lowering {
   auto out = storage_lowering{};
   out.module.name = module.module_name;
-  if (!module.statics.empty()) {
+  auto built = std::vector<const hir_static_global *>{};
+  for (const auto &global : module.statics) {
+    auto pieces = static_pieces(global, env);
+    if (!pieces.has_value()) {
+      built.push_back(&global);
+    }
+    out.module.globals.push_back(storage_global{.name = global.name,
+                                                .type = global.type,
+                                                .span = global.value->span,
+                                                .data = std::move(pieces)});
+  }
+  if (!built.empty()) {
     static const auto no_params = std::vector<hir_param>{};
     auto shape = body_shape{.name = std::string{k_static_init_name},
                             .params = &no_params,
                             .return_type = env.facts.types().builtin("unit"),
                             .span = module.span,
-                            .statics = &module.statics};
-    for (const auto &global : module.statics) {
-      out.module.globals.push_back(storage_global{.name = global.name,
-                                                  .type = global.type,
-                                                  .span = global.value->span});
-    }
+                            .statics = &built};
     auto closures = closure_sink{};
     auto lowered = function_lowerer(std::move(shape), env, closures).run();
     if (lowered.has_value()) {

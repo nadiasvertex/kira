@@ -1844,6 +1844,18 @@ auto vm::run_hosted_into(uint16_t function_index, std::span<std::byte> result,
   return execute(function_index, *entry, limits);
 }
 
+vm::vm(const bytecode_module &module)
+    : module_(module),
+      global_bytes_((module.static_data.size() + sizeof(global_block) - 1) /
+                    sizeof(global_block)) {
+  auto *bytes = reinterpret_cast<std::byte *>(global_bytes_.data());
+  std::ranges::copy(module.static_data, bytes);
+  for (const auto &[offset, text] : module.static_texts) {
+    const auto address = reinterpret_cast<uintptr_t>(text.data());
+    std::memcpy(bytes + offset, &address, sizeof(address));
+  }
+}
+
 auto vm::execute(uint16_t function_index, std::span<const slot_value> args,
                  const run_limits &limits) const
     -> std::expected<vm_result, vm_failure> {

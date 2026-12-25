@@ -3681,6 +3681,8 @@ auto verify_error_kind_name(verify_error_kind kind) -> const char * {
     return "layout_failed";
   case verify_error_kind::duplicate_name:
     return "duplicate_name";
+  case verify_error_kind::bad_static_data:
+    return "bad_static_data";
   }
   return "?";
 }
@@ -3691,9 +3693,69 @@ auto verify(const storage_function &function, storage_env &env,
   return replay(function, env, callees, options).run();
 }
 
+namespace {
+
+/// A constant static's pieces stay inside its bytes, and no two write the
+/// same ones.
+[[nodiscard]] auto check_static_data(const storage_global &global,
+                                     storage_env &env)
+    -> std::expected<void, verify_error> {
+  if (!global.data.has_value()) {
+    return {};
+  }
+  const auto fail = [&](verify_error_kind kind, std::string message) {
+    return std::unexpected(verify_error{.kind = kind,
+                                        .function = global.name,
+                                        .span = global.span,
+                                        .message = std::move(message)});
+  };
+  const auto size = env.layouts.size_of(global.type);
+  if (!size.has_value()) {
+    return fail(verify_error_kind::layout_failed, size.error().message);
+  }
+  auto written = std::vector<bool>(*size);
+  for (const auto &piece : *global.data) {
+    // A repeat copies its first element, which other pieces wrote.
+    const auto repeats = piece.what == static_piece::kind::repeat;
+    const auto from = piece.offset + (repeats ? piece.size : 0);
+    const auto end = piece.offset + piece.size * piece.count;
+    if (piece.size == 0 || end > *size) {
+      return fail(verify_error_kind::bad_static_data,
+                  "the data at byte " + std::to_string(piece.offset) +
+                      " of a static of " + std::to_string(*size) +
+                      " bytes does not fit it");
+    }
+    for (auto at = from; at < end; ++at) {
+      if (written[at]) {
+        return fail(verify_error_kind::bad_static_data,
+                    "byte " + std::to_string(at) +
+                        " of a static is written twice");
+      }
+      written[at] = true;
+    }
+  }
+  return {};
+}
+
+} // namespace
+
 auto verify(const storage_module &module, storage_env &env,
             const verify_options &options)
     -> std::expected<void, verify_error> {
+  for (const auto &global : module.globals) {
+    if (auto ok = check_static_data(global, env); !ok.has_value()) {
+      return ok;
+    }
+  }
+  if (module.needs_static_init() &&
+      module.find(k_static_init_name) == nullptr) {
+    return std::unexpected(verify_error{
+        .kind = verify_error_kind::bad_static_data,
+        .function = std::string{k_static_init_name},
+        .span = {},
+        .message = "a static is not constant data, and no function builds "
+                   "it"});
+  }
   // A call names the function it reaches, so a second one with its name would
   // be reached as the first, or replace it.
   auto names = std::unordered_set<std::string_view>{};

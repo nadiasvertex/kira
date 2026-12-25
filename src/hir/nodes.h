@@ -1179,9 +1179,8 @@ struct hir_function : hir_item {
 /// eligibility and how `name` is assigned. `value` builds the global from
 /// its compile-time value (`semantic::reified_value`): literals, array,
 /// tuple, struct and variant constructions, and a `from_array` call for each
-/// collection. A backend
-/// evaluates it exactly once (VM: a slot filled by a synthesized init
-/// routine; LLVM: a global filled by an `llvm.global_ctors` routine), keyed
+/// collection. The storage form keeps a constant one as data and builds any
+/// other once, in the module's static init (`static_data.h`). It is keyed
 /// by `name` in one flat, program-wide table so `hir_global_ref` can resolve
 /// a reference from any module.
 struct hir_static_global {
