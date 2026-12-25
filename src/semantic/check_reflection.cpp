@@ -1,3 +1,5 @@
+#include <ranges>
+
 #include "checker.h"
 
 // Compile-time reflection on a concrete type or module: `T.fields()`,
@@ -196,7 +198,7 @@ auto checker::reflect_module_call(const ast::call_expr &call,
     value = comptime::value::make_string(std::string(module));
   } else if (method == "function_count") {
     value = comptime::value::make_int(
-        static_cast<int64_t>(members->functions.size()));
+        static_cast<int64_t>(members->all_functions().size()));
   } else if (method == "type_count") {
     value =
         comptime::value::make_int(static_cast<int64_t>(members->types.size()));
@@ -204,17 +206,14 @@ auto checker::reflect_module_call(const ast::call_expr &call,
     // By name, so the list does not depend on how the module's tables
     // happen to be ordered.
     auto described = std::vector<std::pair<std::string, bool>>{};
-    const auto add = [&](const auto &table) -> void {
-      for (const auto &[name, ref] : table) {
-        described.emplace_back(name,
-                               ref.decl != nullptr && ref.decl->visibility ==
-                                                          ast::visibility::pub);
-      }
+    const auto add = [&](const auto &ref) -> void {
+      described.emplace_back(ref.decl->name,
+                             ref.decl->visibility == ast::visibility::pub);
     };
     if (method == "functions") {
-      add(members->functions);
+      std::ranges::for_each(members->all_functions(), add);
     } else {
-      add(members->types);
+      std::ranges::for_each(members->types | std::views::values, add);
     }
     std::ranges::sort(described);
     auto elements = std::vector<comptime::value>{};

@@ -375,6 +375,26 @@ template std::vector<ast::ptr<ast::node>>
 parser::parse_block<ast::node>(std::string_view,
                                const std::function<ast::ptr<ast::node>()> &);
 
+auto parser::parse_body_statements(std::string_view construct_name)
+    -> std::vector<ast::ptr<ast::node>> {
+  std::vector<ast::ptr<ast::node>> stmts;
+  for (auto progress = block_item{}; more_items(progress);) {
+    skip_newlines();
+    if (at_any(token_kind::dedent, token_kind::eof)) {
+      break;
+    }
+
+    auto stmt = parse_stmt();
+    if (stmt) {
+      stmts.push_back(std::move(stmt));
+    } else {
+      synchronize();
+    }
+  }
+  expect_block_end(construct_name);
+  return stmts;
+}
+
 auto parser::parse_body(std::string_view construct_name)
     -> parser::body_result {
   body_result result;
@@ -402,22 +422,7 @@ auto parser::parse_body(std::string_view construct_name)
     if (at(token_kind::indent)) {
       advance(); // consume INDENT
       result.is_block = true;
-
-      for (auto progress = block_item{}; more_items(progress);) {
-        skip_newlines();
-        if (at_any(token_kind::dedent, token_kind::eof)) {
-          break;
-        }
-
-        auto stmt = parse_stmt();
-        if (stmt) {
-          result.stmts.push_back(std::move(stmt));
-        } else {
-          synchronize();
-        }
-      }
-
-      expect_block_end(construct_name);
+      result.stmts = parse_body_statements(construct_name);
       return result;
     }
 
@@ -2683,9 +2688,10 @@ auto parser::parse_func_decl(ast::visibility vis, ast::func_modifiers mods,
     decl->where_constraints = parse_where_clause();
   }
 
-  // Optional contract clauses. They appear on following indented lines, so
-  // only consume line breaks when a `pre`/`post` clause actually follows —
-  // otherwise the newline stays put and terminates a bodyless declaration.
+  // Optional contract clauses, on the lines after the head: indented under
+  // the `def`, or at its column. Line breaks are only consumed when a clause
+  // follows; otherwise the newline stays put and ends a bodyless declaration.
+  auto in_contract_block = false;
   {
     auto lookahead = uint32_t{0};
     while (peek_at(lookahead).kind == token_kind::newline ||
@@ -2695,7 +2701,13 @@ auto parser::parse_func_decl(ast::visibility vis, ast::func_modifiers mods,
     if (peek_at(lookahead).kind == token_kind::kw_pre ||
         peek_at(lookahead).kind == token_kind::kw_post) {
       skip_newlines();
+      in_contract_block = match(token_kind::indent);
       decl->contracts = parse_contract_clauses();
+      if (in_contract_block && match(token_kind::dedent)) {
+        // The clauses are all the block holds: the declaration has no body,
+        // or its `:` is back at the column of the `def`.
+        in_contract_block = false;
+      }
     }
   }
 
@@ -2703,9 +2715,15 @@ auto parser::parse_func_decl(ast::visibility vis, ast::func_modifiers mods,
   // context's default — it names a native implementation, not a body.
   bool bodyless_ok = allow_bodyless || decl->modifiers.is_intrinsic;
 
+  // The line break after the last clause is already consumed.
+  const auto ends_at_clauses =
+      !decl->contracts.empty() && !in_contract_block && !at(token_kind::colon);
   if (bodyless_ok &&
-      at_any(token_kind::newline, token_kind::dedent, token_kind::eof)) {
-    expect_newline();
+      (ends_at_clauses ||
+       at_any(token_kind::newline, token_kind::dedent, token_kind::eof))) {
+    if (!ends_at_clauses) {
+      expect_newline();
+    }
     decl->span = start.merge(previous_span());
     return decl;
   }
@@ -2723,12 +2741,47 @@ auto parser::parse_func_decl(ast::visibility vis, ast::func_modifiers mods,
   }
 
   // Function body.
-  auto body = parse_body("function");
+  auto body = in_contract_block ? parse_body_after_clauses()
+                                : parse_body("function");
   decl->body_expr = std::move(body.inline_expr);
   decl->body_stmts = std::move(body.stmts);
 
   decl->span = start.merge(previous_span());
   return decl;
+}
+
+/// The body of a function whose contract clauses are indented under its `def`.
+/// The last clause ends with `:`, and the statements stand at the column of
+/// the clauses, so they share the block that the first clause opened. An
+/// inline expression and a block of its own, indented further, work as after
+/// any other head.
+auto parser::parse_body_after_clauses() -> parser::body_result {
+  const auto has_colon = at(token_kind::colon);
+  auto lookahead = uint32_t{1};
+  while (peek_at(lookahead).is(token_kind::newline)) {
+    ++lookahead;
+  }
+  const auto next = peek_at(lookahead).kind;
+  if (has_colon && lookahead > 1 && next != token_kind::indent &&
+      next != token_kind::dedent && next != token_kind::eof) {
+    advance(); // consume `:`
+    auto result = body_result{};
+    result.is_block = true;
+    result.stmts = parse_body_statements("function");
+    return result;
+  }
+
+  auto result = parse_body("function");
+  if (has_colon) {
+    skip_newlines();
+    expect_block_end("function");
+    return result;
+  }
+  // The missing `:` is reported. Leave the clauses' block with it.
+  for (auto depth = 1; depth > 0 && !at_eof(); advance()) {
+    depth += at(token_kind::indent) ? 1 : at(token_kind::dedent) ? -1 : 0;
+  }
+  return result;
 }
 
 auto parser::parse_param_list() -> std::vector<ast::param> {
@@ -2803,7 +2856,10 @@ auto parser::parse_contract_clause() -> ast::contract_clause {
     clause.message = std::string(msg_tok.text);
   }
 
-  expect_newline();
+  // A `:` after the last clause starts the function's body.
+  if (!at(token_kind::colon)) {
+    expect_newline();
+  }
 
   clause.span.extend_to(previous_span());
   return clause;

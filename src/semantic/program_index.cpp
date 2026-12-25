@@ -65,8 +65,12 @@ auto record_module_item(const ast::node &item, file_id_type file_id,
   case ast::node_kind::func_decl: {
     const auto &decl = ast::cast<const ast::func_decl>(item);
     if (!decl.name.empty()) {
-      members.functions.emplace(
-          decl.name, func_decl_ref{.decl = &decl, .file_id = file_id});
+      const auto ref = func_decl_ref{.decl = &decl, .file_id = file_id};
+      const auto [listed, added] = members.functions.emplace(decl.name, ref);
+      if (!added && listed->second.file_id != file_id &&
+          decl.visibility == ast::visibility::file) {
+        members.file_functions.push_back(ref);
+      }
     }
     return;
   }
@@ -236,6 +240,43 @@ auto import_target(const import_binding &binding) -> std::vector<std::string> {
   return target;
 }
 
+auto module_members::find_function(const std::string &name,
+                                   file_id_type file) const
+    -> const func_decl_ref * {
+  const auto listed = functions.find(name);
+  if (listed == functions.end()) {
+    return nullptr;
+  }
+  if (listed->second.file_id != file) {
+    const auto own =
+        std::ranges::find_if(file_functions, [&](const auto &ref) -> bool {
+          return ref.file_id == file && ref.decl->name == name;
+        });
+    if (own != file_functions.end()) {
+      return &*own;
+    }
+  }
+  return &listed->second;
+}
+
+auto module_members::function_of(const ast::func_decl &decl) const
+    -> const func_decl_ref * {
+  if (const auto listed = functions.find(decl.name);
+      listed != functions.end() && listed->second.decl == &decl) {
+    return &listed->second;
+  }
+  const auto own = std::ranges::find(file_functions, &decl, &func_decl_ref::decl);
+  return own != file_functions.end() ? &*own : nullptr;
+}
+
+auto module_members::all_functions() const -> std::vector<func_decl_ref> {
+  auto all = file_functions;
+  for (const auto &[name, ref] : functions) {
+    all.push_back(ref);
+  }
+  return all;
+}
+
 auto module_members::declares(const std::string &name) const -> bool {
   return types.contains(name) || traits.contains(name) ||
          concepts.contains(name) || signatures.contains(name) ||
@@ -326,16 +367,16 @@ auto program_index::imports_seen_from(file_id_type file,
   seen.reserve(found->second.size());
   const auto *members = find_module(module);
   for (const auto &binding : found->second) {
-    if (!hides_wildcard_name(members, binding)) {
+    if (is_same_or_descendant_module(module, binding.scope) &&
+        !hides_wildcard_name(members, binding)) {
       seen.push_back(&binding);
     }
   }
   // The longer the path of a module around the code, the nearer it is.
   const auto rank =
       [&](const import_binding *binding) -> std::pair<bool, size_t> {
-    const auto around = is_same_or_descendant_module(module, binding->scope);
     return {binding->is_wildcard || binding->from_wildcard,
-            around ? module.size() - binding->scope.size() : module.size() + 1};
+            module.size() - binding->scope.size()};
   };
   std::ranges::stable_sort(seen, {}, rank);
   return seen;

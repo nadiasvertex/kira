@@ -1445,6 +1445,13 @@ private:
 
     /// `index_.modules.size()` when `cache_.function_owners_` last scanned it.
     size_t function_owners_modules_ = 0;
+    /// `traits_with_method`'s table: each trait that declares a method, by
+    /// the method's name, with whether the method takes `self`. Rebuilt when
+    /// `index_` has gained a module.
+    std::unordered_map<std::string,
+                       std::vector<std::pair<const ast::trait_decl *, bool>>>
+        traits_by_method_;
+    size_t traits_by_method_modules_ = 0;
 
     std::unordered_set<const ast::type_decl *> aliases_in_progress_;
     /// Aliases met again while they were being expanded, reported by
@@ -1760,6 +1767,11 @@ private:
   /// function may not hide what the name already means. Reports one that
   /// would.
   auto check_local_use_name(const import_binding &binding) -> bool;
+
+  /// Adds to `diag`, which says that `name` means nothing here, a note at an
+  /// import of it in a submodule of this file, which only the submodule sees.
+  auto note_submodule_import(diagnostic &diag, std::string_view name) const
+      -> void;
 
   [[nodiscard]] auto find_renamed_import(std::string_view name) const
       -> const import_binding *;
@@ -4632,7 +4644,29 @@ private:
   auto impl_discriminator(const method_entry &method, type_id target)
       -> std::string;
 
-  /// Which of the impls of one trait a call by name means: `v.put(1)` with
+  /// The traits that declare a method `name`, with a receiver or without one,
+  /// in an order of no meaning but the same on every run.
+  auto traits_with_method(std::string_view name, bool takes_self)
+      -> std::vector<const ast::trait_decl *>;
+
+  /// What the default body being checked knows about `target`, of what its
+  /// trait says: the trait and its requirements for the type it was copied
+  /// for, and the bounds of the associated types and parameters that `target`
+  /// is there.
+  auto facts_in_default(const impl_record &of, type_id target)
+      -> std::vector<type_fact>;
+
+  /// The method a call by name means when more than one trait gives
+  /// `target` one of that name: `found` where only its trait does, and in the
+  /// copy of a trait's default, the method of that trait or of one it
+  /// requires. Any other such call is reported and gives nothing.
+  auto choose_trait_method(const ast::field_expr &field, type_id target,
+                           const method_entry &found, type_id instance,
+                           bool static_call)
+      -> std::optional<const method_entry *>;
+
+  /// Which method a call by name means: which trait's (`choose_trait_method`),
+  /// and then which of the impls of that trait: `v.put(1)` with
   /// `impl sink[int32] for w` and `impl sink[str] for w`. The arguments
   /// decide, then the type wanted of the result; a call neither decides is
   /// reported and gives nothing. `found` is what the name alone reaches.
@@ -6610,14 +6644,28 @@ auto checker::look_up_name(std::string_view name, const module_members *home,
   return {};
 }
 
+/// What `module` declares as `name` in `table`, as code in `file` sees it, or
+/// null.
+template <typename Ref>
+[[nodiscard]] auto declared_in(const module_members &module,
+                               member_table<Ref> table, const std::string &name,
+                               file_id_type file) -> const Ref * {
+  if constexpr (std::is_same_v<Ref, func_decl_ref>) {
+    return module.find_function(name, file);
+  } else {
+    const auto &members = module.*table;
+    const auto found = members.find(name);
+    return found != members.end() ? &found->second : nullptr;
+  }
+}
+
 template <typename Ref>
 auto checker::find_by_path(member_table<Ref> table,
                            const std::vector<std::string> &path) const
     -> std::optional<scope_match<Ref>> {
   for (const auto &[owner, member] : readings_of_path(path)) {
-    const auto &members = owner->*table;
-    if (const auto found = members.find(member); found != members.end()) {
-      return scope_match<Ref>{.ref = found->second, .owner = owner};
+    if (const auto *found = declared_in(*owner, table, member, file_.file_id_)) {
+      return scope_match<Ref>{.ref = *found, .owner = owner};
     }
   }
   return std::nullopt;
@@ -6630,11 +6678,10 @@ auto checker::find_by_name(member_table<Ref> table, std::string_view name) const
       name, file_.module_,
       [&](const module_members &module,
           const std::string &member) -> std::optional<scope_match<Ref>> {
-        const auto &members = module.*table;
-        const auto found = members.find(member);
-        return found == members.end()
+        const auto *found = declared_in(module, table, member, file_.file_id_);
+        return found == nullptr
                    ? std::optional<scope_match<Ref>>{}
-                   : scope_match<Ref>{.ref = found->second, .owner = &module};
+                   : scope_match<Ref>{.ref = *found, .owner = &module};
       });
 }
 

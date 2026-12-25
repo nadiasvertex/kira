@@ -470,7 +470,8 @@ auto checker::check_local_use_name(const import_binding &binding) -> bool {
   } else if (const auto *symbol =
                  session_.semantic_index_ != nullptr
                      ? find_module_scope_symbol(*session_.semantic_index_,
-                                                visibility_module(), name)
+                                                visibility_module(), name,
+                                                file_.file_id_)
                      : nullptr) {
     // The module's own declaration may be what the `use` imports.
     if (append_module_name(visibility_module(), name) == target) {
@@ -508,6 +509,29 @@ auto checker::check_local_use_name(const import_binding &binding) -> bool {
   emit_diag(diag);
   mark_error();
   return false;
+}
+
+auto checker::note_submodule_import(diagnostic &diag,
+                                    std::string_view name) const -> void {
+  const auto written = index_.imports.find(file_.file_id_);
+  if (written == index_.imports.end()) {
+    return;
+  }
+  const auto found = std::ranges::find_if(
+      written->second, [&](const import_binding &binding) -> bool {
+        return !binding.is_wildcard && !binding.from_wildcard &&
+               binding.local_name == name &&
+               !is_same_or_descendant_module(scope_path(), binding.scope);
+      });
+  if (found != written->second.end()) {
+    diag.children.push_back(
+        diagnostic(diagnostic_level::note,
+                   std::format("`{}` is imported here, for the module `{}` "
+                               "only",
+                               name, found->scope),
+                   file_.file_id_)
+            .with_label(found->span, "not visible outside that module"));
+  }
 }
 
 /// The import that brings in something originally named `name` under a
@@ -621,6 +645,7 @@ auto checker::emit_undefined_name(source_span span, std::string_view name)
       diagnostic(diagnostic_level::error,
                  std::format("undefined name `{}`", name), file_.file_id_);
   diag.with_label(span, "not found in this scope");
+  note_submodule_import(diag, name);
   if (const auto *renamed = find_renamed_import(name)) {
     diag.with_help(std::format(
         "This file imports `{}` under the name `{}`, and a renamed import "
@@ -660,9 +685,8 @@ auto checker::find_module_scope_value(std::string_view name) const
   const auto in =
       [&](const module_members &members,
           const std::string &member) -> std::optional<module_value_ref> {
-    if (const auto it = members.functions.find(member);
-        it != members.functions.end()) {
-      return module_value_ref{.function = it->second.decl,
+    if (const auto *function = members.find_function(member, file_.file_id_)) {
+      return module_value_ref{.function = function->decl,
                               .static_binding = nullptr,
                               .owner = &members};
     }
@@ -1057,12 +1081,12 @@ auto checker::fn_value_type(const ast::func_decl &decl,
   if (owner == nullptr) {
     return fn_type_of(decl, owner);
   }
-  const auto it = owner->functions.find(decl.name);
-  if (it == owner->functions.end() || it->second.decl != &decl) {
+  const auto *listed = owner->function_of(decl);
+  if (listed == nullptr) {
     return fn_type_of(decl, owner);
   }
   const auto saved_file = file_.file_id_;
-  file_.file_id_ = it->second.file_id;
+  file_.file_id_ = listed->file_id;
   const auto type = fn_type_of(decl, owner);
   file_.file_id_ = saved_file;
   return type;

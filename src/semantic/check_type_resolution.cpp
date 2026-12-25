@@ -1739,8 +1739,8 @@ auto checker::inferred_return_of(const ast::func_decl &decl,
     }
     return slot->second;
   }
-  const auto listed = owner->functions.find(decl.name);
-  if (listed == owner->functions.end() || listed->second.decl != &decl) {
+  const auto *listed = owner->function_of(decl);
+  if (listed == nullptr) {
     // A method is checked in its block, for what `self` and the block's
     // parameters are.
     const auto home = home_of(decl);
@@ -1765,7 +1765,7 @@ auto checker::inferred_return_of(const ast::func_decl &decl,
   auto *const saved_probe = std::exchange(probe_capture_, nullptr);
   const auto *const saved_probing = std::exchange(probing_decl_, nullptr);
   file_.module_ = owner;
-  file_.file_id_ = listed->second.file_id;
+  file_.file_id_ = listed->file_id;
   function_.self_type_ = k_unknown_type;
   check_function(decl, /*at_module_scope=*/true);
   file_.module_ = saved_module;

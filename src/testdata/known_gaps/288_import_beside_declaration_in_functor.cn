@@ -1,0 +1,23 @@
+# todo: 288
+# tier: both
+# currently-result: 15
+# want: an error at the `use`, since the parameterized module declares its own `f`.
+module known_gaps.import_beside_declaration_in_functor
+
+signature source:
+    def m() -> int32
+
+module lib:
+    pub def f() -> int32: 1
+
+module wrap[S: source]:
+    use known_gaps.import_beside_declaration_in_functor.lib.f
+    def f() -> int32: 5
+    pub def g() -> int32: f() + S.m()
+
+module one:
+    pub def m() -> int32: 10
+
+use wrap[one] as w
+
+def main() -> int32: w.g()

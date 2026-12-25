@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generates src/std/traits.structural.cn: `eq` for the structural types --
-tuples, `array[T, n]`, `option[T]` and `result[T, E]`.
+tuples, `array[T, n]`, `option[T]`, `result[T, E]` and raw pointers.
 
 Two values of one of these types are equal when their elements are, compared
 in order with each element type's own `==`. That is all an impl here says, and
@@ -8,6 +8,9 @@ the impl's bounds (`A: eq`, ...) are what make the element types part of the
 rule: `(int32, str)` is `eq`, and `(int32, fn() -> int32)` is not, which the
 checker reports at the `==` rather than inside these bodies
 (`checker::require_structural_operator`).
+
+A raw pointer is `eq` whatever it points to: `==` compares the addresses and
+reads no memory.
 
 There is no `ord`: the specification defines no order on these types.
 
@@ -68,6 +71,12 @@ def main() -> None:
         emit(f"impl[{params}] eq for {shape}:")
         emit(f"    def eq(self, other: &{shape}) -> bool:")
         emit(f"        return {compare}")
+    # Two addresses, compared as they are: no bound on what they point to.
+    for pointer in ("*T", "*mut T"):
+        emit("")
+        emit(f"impl[T] eq for {pointer}:")
+        emit(f"    def eq(self, other: &{pointer}) -> bool:")
+        emit("        return self == *other")
     print("\n".join(out))
 
 

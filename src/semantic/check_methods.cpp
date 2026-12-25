@@ -379,13 +379,14 @@ auto checker::register_impl_methods(
   const auto is_builtin_scalar_target =
       target_entry.kind == type_kind::builtin_kind &&
       target_entry.decl == nullptr && !target_entry.name.empty();
-  // An impl for a tuple or an array (`impl[A, B] eq for (A, B)`): a
-  // structural type, with no declaration either. Its methods share the
-  // table of every tuple, or every array; lookup keeps the ones whose
+  // An impl for a tuple, an array or a raw pointer (`impl[A, B] eq for
+  // (A, B)`): a structural type, with no declaration either. Its methods
+  // share the table of every tuple, array or pointer; lookup keeps the ones whose
   // target has the receiver's shape (`resolve_builtin_impl`).
   const auto is_structural_target =
       target_entry.kind == type_kind::tuple_kind ||
-      target_entry.kind == type_kind::array_kind;
+      target_entry.kind == type_kind::array_kind ||
+      target_entry.kind == type_kind::ptr_kind;
   if (target_entry.decl == nullptr && !is_builtin_ctor_target &&
       !is_builtin_applied_target && !is_builtin_scalar_target &&
       !is_structural_target) {
@@ -2614,7 +2615,7 @@ auto checker::function_owner(const ast::func_decl &fn)
   if (cache_.function_owners_modules_ != index_.modules.size()) {
     cache_.function_owners_modules_ = index_.modules.size();
     for (const auto &[module_name, members] : index_.modules) {
-      for (const auto &[fn_name, ref] : members.functions) {
+      for (const auto &ref : members.all_functions()) {
         cache_.function_owners_.emplace(ref.decl,
                                         std::pair{&members, ref.file_id});
       }

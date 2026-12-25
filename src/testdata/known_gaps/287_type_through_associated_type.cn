@@ -1,0 +1,22 @@
+# todo: 287
+# tier: both
+# currently-error: `g` needs endlessly many types
+# want: the chain of `T.item` ends (`a` leads to `b`, and `b` to itself), so two types are enough, and main returns 42.
+module known_gaps.type_through_associated_type
+
+trait chain:
+    type item: chain
+
+type a = { n: int32 }
+type b = { n: int32 }
+impl chain for a:
+    type item = b
+impl chain for b:
+    type item = b
+
+type g[T: chain] = { n: int32, next: list[g[T.item]] }
+
+def main() -> int32:
+    let last: g[b] = g { n: 2, next: list[g[b]].new() }
+    let first: g[a] = g { n: 40, next: [last] }
+    return first.n + first.next[0].n

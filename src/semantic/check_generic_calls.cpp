@@ -42,11 +42,7 @@ auto checker::is_generic_template(const ast::func_decl &decl) -> bool {
 /// prefixes its impl target into the instance name (`vec::at$3`).
 auto checker::is_free_function(const ast::func_decl &decl,
                                const module_members *owner) const -> bool {
-  if (owner == nullptr) {
-    return false;
-  }
-  const auto it = owner->functions.find(decl.name);
-  return it != owner->functions.end() && it->second.decl == &decl;
+  return owner != nullptr && owner->function_of(decl) != nullptr;
 }
 
 /// One parameter's answer, appended to `solution` in declaration order.

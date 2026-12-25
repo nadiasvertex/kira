@@ -1,0 +1,13 @@
+module app
+
+file def helper(x: int32) -> int32: x + 1
+file def twice[T: copy](x: T) -> (T, T): (x, x)
+file def loose(x): x
+file static def width() -> int32: 3
+
+static let wide: int32 = width()
+
+pub def from_a(x: int32) -> int32:
+    let f = helper
+    let (p, q) = twice(x)
+    return helper(x) + f(x) + x.helper() + p + q + loose(x) + app.helper(x) + wide

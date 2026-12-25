@@ -43,6 +43,10 @@ auto method_resolver::target_pattern_matches(type_id pattern,
   if (pattern_entry.args.size() != concrete_entry.args.size()) {
     return false;
   }
+  if (pattern_entry.kind == type_kind::ptr_kind) {
+    return pattern_entry.is_mut == concrete_entry.is_mut &&
+           target_pattern_matches(pattern_entry.result, concrete_entry.result);
+  }
   for (size_t i = 0; i < pattern_entry.args.size(); ++i) {
     if (!target_pattern_matches(pattern_entry.args[i],
                                 concrete_entry.args[i])) {

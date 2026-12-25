@@ -283,6 +283,7 @@ auto checker::emit_undefined_type(const ast::named_type &named,
       diagnostic(diagnostic_level::error,
                  std::format("undefined type `{}`", name), file_.file_id_);
   diag.with_label(named.span, "not found in this scope");
+  note_submodule_import(diag, name);
   if (const auto suggestion = best_suggestion(name, type_name_candidates())) {
     diag.with_help(std::format("did you mean `{}`?", *suggestion));
   } else {

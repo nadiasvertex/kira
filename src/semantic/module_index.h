@@ -90,11 +90,18 @@ auto find_module_scope(const semantic_resolution_index &index,
                        std::string_view module_name)
     -> const module_scope_record *;
 
+/// Whether code in `file` sees `symbol`'s declaration by its bare name: a
+/// `file def` is a name of its own file only.
+auto is_symbol_seen_from(const semantic_symbol &symbol, file_id_type file)
+    -> bool;
+
 /// Finds the direct module-scope symbol named `symbol_name` within
 /// `module_name`, or `nullptr` if the module or the symbol does not exist.
-auto find_module_scope_symbol(const semantic_resolution_index &index,
-                              std::string_view module_name,
-                              std::string_view symbol_name)
+/// With `seen_from`, only one that code in that file sees.
+auto find_module_scope_symbol(
+    const semantic_resolution_index &index, std::string_view module_name,
+    std::string_view symbol_name,
+    std::optional<file_id_type> seen_from = std::nullopt)
     -> const semantic_symbol *;
 
 /// Builds a `module_session_index`: every file's `module` declaration plus

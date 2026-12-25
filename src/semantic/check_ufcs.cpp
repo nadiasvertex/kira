@@ -48,9 +48,8 @@ auto checker::collect_ufcs_candidates(const std::string &name)
   };
 
   if (file_.module_ != nullptr) {
-    if (const auto it = file_.module_->functions.find(name);
-        it != file_.module_->functions.end()) {
-      add(it->second, file_.module_, ufcs_origin::this_module);
+    if (const auto *fn = file_.module_->find_function(name, file_.file_id_)) {
+      add(*fn, file_.module_, ufcs_origin::this_module);
     }
   }
   for (const auto *binding : imports_in_scope()) {
@@ -64,10 +63,9 @@ auto checker::collect_ufcs_candidates(const std::string &name)
     if (source == nullptr) {
       continue;
     }
-    if (const auto it = source->functions.find(
-            binding->is_wildcard ? name : binding->leaf_name);
-        it != source->functions.end()) {
-      add(it->second, source,
+    if (const auto *fn = source->find_function(
+            binding->is_wildcard ? name : binding->leaf_name, file_.file_id_)) {
+      add(*fn, source,
           binding->is_wildcard || binding->from_wildcard
               ? ufcs_origin::wildcard_import
               : ufcs_origin::explicit_import);

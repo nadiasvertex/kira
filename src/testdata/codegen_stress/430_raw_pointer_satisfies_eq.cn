@@ -1,0 +1,51 @@
+module codegen_stress.raw_pointer_satisfies_eq
+
+# expect: 191
+
+# A raw pointer has `eq`, so it may be passed where `T: eq` is asked for, and
+# a tuple, an option, or a struct with `deriving eq` that holds one has `==`.
+# None of the functions that compare is `machine`.
+
+def same[T: eq](a: T, b: T) -> bool:
+    return a == b
+
+def differ[T: eq](a: &T, b: &T) -> bool:
+    return a.eq(b) == false
+
+def count[T: eq](xs: &list[T], v: &T) -> int32:
+    var n: int32 = 0
+    for x in iter(xs):
+        if x == v:
+            n = n + 1
+    return n
+
+type held = { p: *int32, n: int32 }
+    deriving eq
+
+def compare(p: *int32, q: *int32, m: *mut int32) -> int32:
+    var r: int32 = 0
+    if same(p, p) and same(p, q) == false:
+        r = r + 1
+    let ps = [p, q, p]
+    r = r + 2 * count(&ps, &p)
+    if (p, 1) == (p, 1) and (p, 1) != (q, 1):
+        r = r + 8
+    let h = held { p: p, n: 1 }
+    let g = held { p: q, n: 1 }
+    if h == h and h != g:
+        r = r + 16
+    if @some(p) == @some(p) and @some(p) != @some(q):
+        r = r + 32
+    if same(m, m) and differ(&p, &q):
+        r = r + 64
+    if p.eq(&q):
+        r = r + 1000
+    return r + 66
+
+machine def main() -> int32:
+    let xs = [7, 7]
+    let ys = [7, 7]
+    var zs = [7, 7]
+    let p = xs.as_ptr()
+    let q = ys.as_ptr()
+    return compare(p, q, zs.as_mut_ptr())

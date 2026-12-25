@@ -377,7 +377,7 @@ auto expect_endless(std::string_view file, std::size_t errors,
   expect(analyzed.error_count == errors,
          std::format("expected {} error(s) in {}, got {}:\n{}", errors, file,
                      analyzed.error_count, analyzed.diagnostics));
-  for (const auto part : parts) {
+  for (const auto &part : parts) {
     expect(analyzed.diagnostics.contains(part),
            std::format("expected `{}` in the diagnostics of {}:\n{}", part,
                        file, analyzed.diagnostics));
@@ -6422,7 +6422,7 @@ pub module deep:
 /// Expects exactly one error for `body` in a module `inside`, at `line` of
 /// the program, with every one of `parts` in what is printed.
 auto expect_one_error(std::string_view body, int line,
-                      const std::vector<std::string_view> &parts) -> void {
+                      const std::vector<std::string> &parts) -> void {
   const auto text = std::format("module inside\n{}", body);
   const auto analyzed = analyze_sources(
       {{.path = "inside.cn", .text = text},
@@ -6433,7 +6433,7 @@ auto expect_one_error(std::string_view body, int line,
   }
   expect_diagnostic(analyzed, std::format("--> inside.cn:{}:", line),
                     "expected the error on its line");
-  for (const auto part : parts) {
+  for (const auto &part : parts) {
     expect_diagnostic(analyzed, part, "expected the error to say this");
   }
 }
@@ -6485,7 +6485,7 @@ auto test_reports_declaration_inside_a_function() -> void {
                                  "def main() -> int32:\n    {}\n"
                                  "    return 1\n",
                                  statement),
-                     4, {what, help});
+                     4, {std::string(what), std::string(help)});
   }
 }
 
@@ -6496,7 +6496,7 @@ auto test_reports_bad_use_inside_a_function() -> void {
   struct row {
     std::string_view body;
     int line;
-    std::vector<std::string_view> parts;
+    std::vector<std::string> parts;
   };
   for (const auto &[body, line, parts] : std::vector<row>{
            {"def f() -> int32:\n    use shapes.nope\n    return nope()\n",
@@ -6594,6 +6594,180 @@ module near:
                                 {.path = "shapes.cn",
                                  .text = std::string(k_shapes_module)}}),
                "expected these uses to be accepted");
+}
+
+/// A `use` in a submodule is for that submodule and the ones in it (chapter
+/// 12). The rest of the file does not see its names, and is told where the
+/// import is.
+auto test_import_stays_in_its_submodule() -> void {
+  expect_clean(analyze_sources({{.path = "inside.cn", .text = R"(module inside
+module near:
+    use shapes.{ spot, twice }
+    use shapes.deep
+    pub def f(s: spot) -> int32: twice(s.x) + deep.seven()
+    module far:
+        pub def g(s: spot) -> int32: twice(s.x) + deep.seven()
+use shapes.make
+def h() -> int32: near.f(make(1)) + near.far.g(make(2))
+)"},
+                                {.path = "shapes.cn",
+                                 .text = std::string(k_shapes_module)}}),
+               "expected a submodule's imports to serve it and its children");
+  const auto import = std::string{"module near:\n    use shapes.{ spot, twice }"
+                                  "\n    use shapes as sh\n"};
+  for (const auto &[use, parts] :
+       std::vector<std::pair<std::string, std::vector<std::string>>>{
+           {"def f() -> int32: twice(1)\n",
+            {"undefined name `twice`", "--> inside.cn:3:",
+             "imported here, for the module `inside.near` only"}},
+           {"def f(s: spot) -> int32: 1\n",
+            {"undefined type `spot`",
+             "imported here, for the module `inside.near` only"}},
+           {"def f() -> int32: sh.twice(1)\n", {"undefined name `sh`"}},
+           {"def f(s: sh.spot) -> int32: 1\n",
+            {"`sh.spot` does not resolve"}},
+           {"module other:\n    def f() -> int32: twice(1)\n",
+            {"undefined name `twice`"}},
+       }) {
+    expect_one_error(import + use, use.starts_with("module") ? 6 : 5, parts);
+  }
+}
+
+/// A `use` that names something may not stand beside a declaration of the
+/// module with that name (chapter 12). It is reported at the `use`.
+auto test_reports_import_beside_a_declaration() -> void {
+  expect_one_error("use shapes.twice\ndef twice(x: int32) -> int32: x\n", 2,
+                   {"`twice` names both an import and a function of the module "
+                    "`inside`",
+                    "--> inside.cn:3:", "use shapes.twice as other_twice"});
+  expect_one_error("type spot = { n: int32 }\nuse shapes.{ make, spot }\n", 3,
+                   {"`spot` names both an import and a type",
+                    "use shapes.spot as other_spot"});
+  expect_one_error("use shapes.make as one\nstatic let one: int32 = 1\n", 2,
+                   {"`one` names both an import and a static binding"});
+  expect_one_error("module near:\n    use shapes.twice\n"
+                   "    def twice(x: int32) -> int32: x\n",
+                   3, {"a function of the module `inside.near`"});
+
+  // A value and a type may share a name, a wildcard gives way to a
+  // declaration, a submodule's own names come before the imports around it,
+  // and importing the module's own declaration gives no second meaning.
+  expect_clean(analyze_sources({{.path = "inside.cn", .text = R"(module inside
+use shapes.spot
+use shapes.*
+use shapes.twice as double
+use inside.make
+def spot(x: int32) -> int32: x
+def make(x: int32) -> int32: x
+module near:
+    pub def double(x: str) -> str: x
+    pub def f() -> str: double("a")
+def g(s: spot) -> int32: spot(make(double(s.x)))
+)"},
+                                {.path = "shapes.cn",
+                                 .text = std::string(k_shapes_module)}}),
+               "expected these names to have one meaning each");
+}
+
+/// Files of one module may each have a `file def` of one name (chapter 12).
+/// Any other pair of functions of one name is still repeated.
+auto test_file_functions_of_one_name() -> void {
+  const auto in_two_files = [](std::string_view first, std::string_view second)
+      -> analyzed_session {
+    return analyze_sources(
+        {{.path = "one.cn", .text = std::format("module parts\n{}", first)},
+         {.path = "two.cn", .text = std::format("module parts\n{}", second)}});
+  };
+  expect_clean(in_two_files("file def help(x: int32) -> int32: x\n"
+                            "def f() -> int32: help(1) + parts.help(2)\n",
+                            "file def help(x: str) -> str: x\n"
+                            "def g() -> str: help(\"a\")\n"),
+               "expected each file to call its own `help`");
+  const auto third = analyze_sources(
+      {{.path = "one.cn", .text = "module parts\nfile def help(): ()\n"},
+       {.path = "two.cn", .text = "module parts\nfile def help(): ()\n"},
+       {.path = "three.cn", .text = "module parts\ndef f(): help()\n"}});
+  expect(third.error_count == 1, "expected one error in the third file:\n" +
+                                     third.diagnostics);
+  expect_diagnostic(third, "`help` is private to the file that declares it",
+                    "expected the other files' `help` to be out of reach");
+  const auto mixed = in_two_files("file def help() -> int32: 1\n",
+                                  "def help() -> int32: 2\n");
+  expect(mixed.error_count == 1, "expected one error:\n" + mixed.diagnostics);
+  expect_diagnostic(mixed, "duplicate declaration name `help`",
+                    "expected a `file def` beside a visible one to repeat it");
+  expect_diagnostic(mixed, "the code of its file sees both",
+                    "expected the help to say why");
+  const auto same = in_two_files("file def help() -> int32: 1\n",
+                                 "file def help() -> int32: 2\n"
+                                 "file def help() -> int32: 3\n");
+  expect(same.error_count == 1, "expected one error:\n" + same.diagnostics);
+  expect_diagnostic(same, "--> two.cn:3:",
+                    "expected the second `file def` of one file at fault");
+}
+
+/// Two traits that give a type a method of one name leave a call by that name
+/// without a meaning (chapter 18), whether the method is written, a default,
+/// or static, and whatever type it is on.
+auto test_reports_method_of_two_traits() -> void {
+  constexpr auto traits = std::string_view{
+      "trait first:\n    def id(self) -> int32\n    def make() -> int32\n"
+      "trait second:\n    def id(self) -> int32: 2\n    def make() -> int32\n"
+      "type g[T] = { n: T }\n"
+      "impl[T] first for g[T]:\n    def id(self) -> int32: 1\n"
+      "    def make() -> int32: 1\n"
+      "impl[T] second for g[T]:\n    def make() -> int32: 2\n"
+      "impl first for int32:\n    def id(self) -> int32: 1\n"
+      "    def make() -> int32: 1\n"
+      "impl second for int32:\n    def make() -> int32: 2\n"};
+  for (const auto &[use, name, on] :
+       std::vector<std::array<std::string_view, 3>>{
+           {"def f(x: &g[int32]) -> int32: x.id()\n", "id", "g[int32]"},
+           {"def f[T](x: &g[T]) -> int32: x.id()\n", "id", "g[T]"},
+           {"def f(x: int32) -> int32: x.id()\n", "id", "int32"},
+           {"def f() -> int32: g[str].make()\n", "make", "g[str]"},
+           {"def f() -> int32: g.make()\n", "make", "g"},
+       }) {
+    expect_one_error(
+        std::format("{}{}", traits, use), 19,
+        {std::format("`{}` is ambiguous on `{}`", name, on),
+         std::format("`first` declares `{}` here", name),
+         std::format("`second` declares `{}` here", name),
+         std::format("`{}` implements `first` and `second`", on),
+         "[T: first]"});
+  }
+  // The trait of a `deriving` clause counts, and two traits of one name are
+  // told apart by their modules.
+  expect_one_error("trait show:\n    def show(self) -> int32\n"
+                   "type p[T] = { x: T }\n    deriving show\n"
+                   "impl[T] show for p[T]:\n    def show(self) -> int32: 5\n"
+                   "def f(x: &p[int32]) -> int32: x.show()\n",
+                   8, {"implements `inside.show` and `std.traits.show`"});
+}
+
+/// `mut self: &t` promises a change that its type rules out (chapter 14).
+auto test_reports_mut_on_a_shared_receiver() -> void {
+  expect_one_error("type p = { x: int32 }\nextend p:\n"
+                   "    def get(mut self: &p) -> int32: self.x\n",
+                   4,
+                   {"`self` of `get` is `mut`, but its type only lets the "
+                    "method read it",
+                    "def get(mut self: &mut p)", "or `mut self` for short"});
+  expect_one_error("trait t:\n    def get(mut self: &self) -> int32\n", 3,
+                   {"`self` of `get` is `mut`"});
+  expect_clean(analyze_sources({{.path = "inside.cn", .text = R"(module inside
+type p = { x: int32 }
+extend p:
+    def a(self: &p) -> int32: self.x
+    def b(mut self: &mut p) -> unit:
+        self.x = 1
+    def c(self: &mut p) -> unit:
+        self.x = 1
+    def d(mut self: p) -> int32:
+        self.x = 1
+        return self.x
+)"}}),
+               "expected the other receivers to be accepted");
 }
 
 /// Two functions of a module, or of one block, with the same name are an
@@ -6833,8 +7007,13 @@ auto test_reports_operator_on_raw_pointers() -> void {
                    {"raw pointers have no order"});
   expect_one_error("def f(p: *int32, q: *int64) -> bool: p == q\n", 2,
                    {"`*int64`"});
-  expect_one_error("def f(p: *int32, q: *int32) -> bool: (p, 1) == (q, 1)\n", 2,
-                   {"`eq`"});
+  // A raw pointer has `eq` (corpus `430_raw_pointer_satisfies_eq`), and no
+  // `ord` or `hash`.
+  expect_one_error("def g[T: ord](x: T) -> bool: x < x\n"
+                   "def f(p: *int32) -> bool: g(p)\n",
+                   3, {"`ord`"});
+  expect_one_error("def f(p: *int32, q: *int64) -> bool: p.eq(&q)\n", 2,
+                   {"expected `&*int32`, found `&*int64`"});
 }
 
 /// The end of a range pattern is a number, and a negative one is checked
@@ -8469,6 +8648,15 @@ auto main() -> int {
          test_reports_bad_use_inside_a_function},
         {"test_accepts_use_inside_a_function",
          test_accepts_use_inside_a_function},
+        {"test_import_stays_in_its_submodule",
+         test_import_stays_in_its_submodule},
+        {"test_reports_import_beside_a_declaration",
+         test_reports_import_beside_a_declaration},
+        {"test_file_functions_of_one_name", test_file_functions_of_one_name},
+        {"test_reports_method_of_two_traits",
+         test_reports_method_of_two_traits},
+        {"test_reports_mut_on_a_shared_receiver",
+         test_reports_mut_on_a_shared_receiver},
         {"test_reports_repeated_names", test_reports_repeated_names},
         {"test_reports_use_of_nothing", test_reports_use_of_nothing},
         {"test_reports_impl_of_a_function", test_reports_impl_of_a_function},

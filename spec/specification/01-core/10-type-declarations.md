@@ -82,7 +82,7 @@ A generic type may name itself with its own parameters as the arguments, in any 
 type wrong[T] = { inner: list[wrong[(T, T)]] }       # error: needs endlessly many types
 ```
 
-An associated type of a parameter counts as made from it. Both rules hold for a declaration whether or not the program uses it. When only certain arguments lead a type back to itself, as when a `trait`'s associated type names it, the error is reported once the type is used with them.
+An associated type of a parameter counts as made from it. This also rejects a type like `type g[T: chain] = { next: list[g[T.item]] }` where the chain of `T.item` ends for every argument in use; accepting those is planned (todo 287). Both rules hold for a declaration whether or not the program uses it. When only certain arguments lead a type back to itself, as when a `trait`'s associated type names it, the error is reported once the type is used with them.
 
 ## See also
 

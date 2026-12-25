@@ -348,13 +348,21 @@ auto find_module_scope(const semantic_resolution_index &index,
   return nullptr;
 }
 
+auto is_symbol_seen_from(const semantic_symbol &symbol, file_id_type file)
+    -> bool {
+  return symbol.kind != semantic_symbol_kind::function_symbol ||
+         symbol.visibility != ast::visibility::file ||
+         symbol.location.file_id == file;
+}
+
 /// Searches a module's symbols in reverse-declaration order so the most
 /// recently added definition of a shadowed name wins.
 auto find_module_scope_symbol(
     const semantic_resolution_index &index,
     std::string_view
         module_name, // NOLINT(bugprone-easily-swappable-parameters)
-    std::string_view symbol_name) -> const semantic_symbol * {
+    std::string_view symbol_name, std::optional<file_id_type> seen_from)
+    -> const semantic_symbol * {
   const auto *module_scope = find_module_scope(index, module_name);
   if (module_scope == nullptr) {
     return nullptr;
@@ -362,7 +370,8 @@ auto find_module_scope_symbol(
 
   for (unsigned int it : std::views::reverse(module_scope->symbols)) {
     const auto *symbol = find_semantic_symbol(index.session, it);
-    if (symbol != nullptr && symbol->name == symbol_name) {
+    if (symbol != nullptr && symbol->name == symbol_name &&
+        (!seen_from.has_value() || is_symbol_seen_from(*symbol, *seen_from))) {
       return symbol;
     }
   }

@@ -491,6 +491,12 @@ private:
   ///
   /// @param construct_name User-facing construct name for diagnostics.
   auto parse_body(std::string_view construct_name) -> body_result;
+  /// Parses the body of a function whose contract clauses are indented under
+  /// its `def`, up to the end of the block that holds the clauses.
+  auto parse_body_after_clauses() -> body_result;
+  /// Parses the statements of a block that is already open, and its end.
+  auto parse_body_statements(std::string_view construct_name)
+      -> std::vector<ast::ptr<ast::node>>;
   /// @brief Converts a `BodyResult` into a statement list for AST storage.
   ///
   /// Inline expression bodies are wrapped in `expr_stmt` nodes so later phases

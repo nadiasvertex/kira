@@ -428,11 +428,188 @@ auto checker::impl_discriminator(const method_entry &method, type_id target)
 //  A call by name that several impls of one trait answer
 // ==========================================================================
 
+auto checker::traits_with_method(std::string_view name, bool takes_self)
+    -> std::vector<const ast::trait_decl *> {
+  auto &table = cache_.traits_by_method_;
+  if (cache_.traits_by_method_modules_ != index_.modules.size()) {
+    cache_.traits_by_method_modules_ = index_.modules.size();
+    table.clear();
+    for (const auto &[module_name, members] : index_.modules) {
+      for (const auto &[trait_name, ref] : members.traits) {
+        for (const auto &item : ref.decl->items) {
+          if (const auto *method =
+                  ast::as<const ast::func_decl>(item.get())) {
+            table[method->name].emplace_back(
+                ref.decl, !method->params.empty() &&
+                              param_name_of(method->params.front()) == "self");
+          }
+        }
+      }
+    }
+  }
+  auto traits = std::vector<const ast::trait_decl *>{};
+  if (const auto listed = table.find(std::string(name));
+      listed != table.end()) {
+    for (const auto &[trait, with_self] : listed->second) {
+      if (with_self == takes_self) {
+        traits.push_back(trait);
+      }
+    }
+  }
+  std::ranges::sort(traits, {}, [this](const ast::trait_decl *trait) {
+    return std::pair{trait->name, trait_home(*trait).first->module_name};
+  });
+  return traits;
+}
+
+auto checker::facts_in_default(const impl_record &of, type_id target)
+    -> std::vector<type_fact> {
+  const auto self = strip_refs(function_.self_type_);
+  auto of_self = std::vector<type_fact>{};
+  add_fact_closure(*of.trait, of.args, of_self);
+  auto known = std::vector<type_fact>{};
+  if (target == self) {
+    known = of_self;
+  }
+  const auto add_bound = [&](const type_fact &fact,
+                             const ast::type_expr &bound) -> void {
+    const auto terms = in_trait_bounds(
+        *fact.trait, self, fact.args, [&](const resolve_ctx &ctx) {
+          return core_bound_terms(target, bound, ctx);
+        });
+    for (const auto &term : terms) {
+      if (term.trait != nullptr) {
+        add_fact_closure(*term.trait, term.args, known);
+      }
+    }
+  };
+  for (const auto &fact : of_self) {
+    const auto &params = fact.trait->type_params;
+    for (size_t i = 0; i < params.size() && i < fact.args.size(); ++i) {
+      if (params[i].bound_or_type != nullptr &&
+          strip_refs(fact.args[i]) == target) {
+        add_bound(fact, *params[i].bound_or_type);
+      }
+    }
+    const auto items = impl_assoc_types(self, *fact.trait, fact.args);
+    for (const auto &[name, type] :
+         items.value_or(std::vector<std::pair<std::string, type_id>>{})) {
+      const auto *item = assoc_decl_of(*fact.trait, name);
+      if (item != nullptr && item->bound != nullptr &&
+          strip_refs(type) == target) {
+        add_bound(fact, *item->bound);
+      }
+    }
+  }
+  return known;
+}
+
+auto checker::choose_trait_method(const ast::field_expr &field, type_id target,
+                                  const method_entry &found, type_id instance,
+                                  bool static_call)
+    -> std::optional<const method_entry *> {
+  if (found.impl == nullptr) {
+    return &found; // the type's own method, or an `extend` block's
+  }
+  auto traits = traits_with_method(field.field_name, !static_call);
+  if (traits.size() < 2) {
+    return &found;
+  }
+  // The bare name of a generic type (`box.make()`) says no instance to ask
+  // for, so there the methods of all its instances are looked at.
+  const auto named = method_lookup().trait_methods(
+      session_.types_.entry(target), instance, field.field_name);
+  std::erase_if(traits, [&](const ast::trait_decl *trait) -> bool {
+    return std::ranges::none_of(named,
+                                [&](const method_entry *method) -> bool {
+                                  return method->impl->trait == trait;
+                                }) &&
+           (session_.types_.is_unknown(instance) ||
+            !has_impl(strip_refs(target), trait));
+  });
+  if (traits.size() < 2) {
+    return &found;
+  }
+
+  if (const auto *own = function_.default_of_;
+      own != nullptr && own->trait != nullptr) {
+    // The default was written knowing only what its trait says, so another
+    // trait of the type does not make its call ambiguous.
+    auto known = facts_in_default(*own, strip_refs(target));
+    std::erase_if(known, [&](const type_fact &fact) -> bool {
+      return !std::ranges::contains(traits, fact.trait);
+    });
+    const auto itself =
+        std::ranges::find(known, own->trait, &type_fact::trait);
+    const auto *chosen = itself != known.end() ? &*itself
+                         : known.size() == 1   ? &known.front()
+                                               : nullptr;
+    if (chosen != nullptr) {
+      if (chosen->trait == found.impl->trait) {
+        return &found;
+      }
+      if (const auto *method = trait_method(target, chosen->trait,
+                                            chosen->args, field.field_name)) {
+        return method;
+      }
+    }
+  }
+
+  const auto shown = session_.types_.display(target);
+  const auto spelled = [&](const ast::trait_decl *trait) -> std::string {
+    const auto shared = std::ranges::count(traits, trait->name,
+                                           &ast::trait_decl::name) > 1;
+    return shared ? append_module_name(trait_home(*trait).first->module_name,
+                                       trait->name)
+                  : trait->name;
+  };
+  auto listed = std::string{};
+  for (size_t i = 0; i < traits.size(); ++i) {
+    listed += i == 0 ? "" : i + 1 == traits.size() ? " and " : ", ";
+    listed += std::format("`{}`", spelled(traits[i]));
+  }
+  auto diag = diagnostic(
+      diagnostic_level::error,
+      std::format("`{}` is ambiguous on `{}`", field.field_name, shown),
+      file_.file_id_);
+  diag.with_label(field.span, "more than one trait provides this method");
+  for (const auto *trait : traits) {
+    for (const auto &item : trait->items) {
+      const auto *method = ast::as<const ast::func_decl>(item.get());
+      if (method != nullptr && method->name == field.field_name) {
+        diag.children.push_back(
+            diagnostic(diagnostic_level::note,
+                       std::format("`{}` declares `{}` here", spelled(trait),
+                                   field.field_name),
+                       trait_home(*trait).second)
+                .with_label(method->span, "one of the methods"));
+      }
+    }
+  }
+  const auto &first = *traits.front();
+  diag.with_help(std::format(
+      "`{0}` implements {1}, and each has a `{2}`. To say which one, call it "
+      "in a function that knows the type only by that trait: in `def "
+      "use_{3}[T: {4}]({5})`, `{6}.{2}()` is the `{2}` of `{4}`. Or rename "
+      "one of the methods.",
+      shown, listed, field.field_name, first.name, spelled(&first),
+      static_call ? "" : "x: &T", static_call ? "T" : "x"));
+  emit_diag(diag);
+  mark_error();
+  return std::nullopt;
+}
+
 auto checker::choose_impl_method(const ast::call_expr &call,
                                  const ast::field_expr &field, type_id target,
-                                 const method_entry &found, type_id instance,
+                                 const method_entry &named, type_id instance,
                                  bool static_call)
     -> std::optional<const method_entry *> {
+  const auto of_trait =
+      choose_trait_method(field, target, named, instance, static_call);
+  if (!of_trait.has_value()) {
+    return std::nullopt;
+  }
+  const auto &found = **of_trait;
   if (found.impl == nullptr || found.impl->trait->type_params.empty()) {
     return &found;
   }

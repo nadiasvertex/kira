@@ -3198,6 +3198,71 @@ auto test_run_index_ref_dispatches_to_at_ref() -> void {
 #endif
 }
 
+/// Two files of one module may each have a `file def` of one name (chapter
+/// 12). Each file reaches its own by a bare call, a qualified one, a method
+/// call and as a value, whether the function is generic, unannotated or
+/// compile-time, and both backends keep the two apart.
+auto test_file_functions_of_one_name() -> void {
+  auto temp = make_temp_dir();
+  auto other_path = temp.path / "other.cn";
+  auto main_path = temp.path / "main.cn";
+  auto metadata_dir = temp.path / "meta";
+  auto output_path = temp.path / "file_functions_bin";
+
+  write_file(other_path,
+             read_program("file_functions_of_one_name_1.cn"));
+  write_file(main_path,
+             read_program("file_functions_of_one_name_2.cn"));
+
+  cinder::driver::cli_config run_cfg{
+      .program_name = "cinder",
+      .sources = {main_path.string(), other_path.string()},
+      .metadata_dir = metadata_dir.string(),
+      .show_help = false,
+      .run = true,
+      .run_function = "main",
+  };
+
+  auto run_report = cinder::driver::compile_sources(run_cfg, false);
+  expect(run_report.has_value(), "expected compile driver to return a report");
+  expect(run_report->error_count == 0,
+         "expected each file to have its own `helper`: " +
+             run_report->diagnostics);
+  expect(run_report->run.has_value(), "expected a run outcome to be recorded");
+  expect(run_report->run->succeeded,
+         "expected `main` to run without panicking");
+  expect(run_report->run->exit_code == 163,
+         std::format("expected the VM to call each file's own functions and "
+                     "give 14 + 149, got {}",
+                     run_report->run->exit_code));
+
+  cinder::driver::cli_config build_cfg{
+      .program_name = "cinder",
+      .sources = {main_path.string(), other_path.string()},
+      .metadata_dir = metadata_dir.string(),
+      .show_help = false,
+      .build = true,
+      .build_function = "main",
+      .build_output = output_path.string(),
+  };
+
+  auto build_report = cinder::driver::compile_sources(build_cfg, false);
+  expect(build_report.has_value(),
+         "expected compile driver to return a build report");
+  expect(build_report->build.has_value(),
+         "expected a build outcome to be recorded");
+  expect(build_report->build->succeeded,
+         std::format("expected `--build` to link successfully: {}",
+                     build_report->build->message));
+
+  const auto exit_status = std::system(output_path.string().c_str());
+  expect(exit_status != -1, "expected the linked executable to launch");
+#ifdef WEXITSTATUS
+  expect(WEXITSTATUS(exit_status) == 163,
+         "expected the native program to give 14 + 149 as well");
+#endif
+}
+
 /// A function imported from another module and used as a *plain value* —
 /// bound to a `let` of `fn` type, and passed as a call argument — rather
 /// than called directly. Both uses used to type-check and then fail in
@@ -5649,6 +5714,7 @@ auto main() -> int {
        test_run_index_mut_dispatches_to_at_mut},
       {"test_run_index_ref_dispatches_to_at_ref",
        test_run_index_ref_dispatches_to_at_ref},
+      {"test_file_functions_of_one_name", test_file_functions_of_one_name},
       {"test_cross_module_function_used_as_a_value",
        test_cross_module_function_used_as_a_value},
       {"test_module_qualified_function_used_as_a_value",

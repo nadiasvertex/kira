@@ -130,7 +130,11 @@ struct module_members {
   std::unordered_map<std::string, concept_decl_ref> concepts;
   std::unordered_map<std::string, signature_decl_ref> signatures;
   std::unordered_map<std::string, functor_decl_ref> functors;
+  /// One function of each name. Another file of the module may have a `file
+  /// def` of its own with the same name; those are in `file_functions`, and
+  /// `find_function` picks the one a file means.
   std::unordered_map<std::string, func_decl_ref> functions;
+  std::vector<func_decl_ref> file_functions;
   std::unordered_map<std::string, static_decl_ref> statics;
   std::unordered_map<std::string, variant_ref> variants;
   std::vector<impl_ref> impls;
@@ -146,6 +150,20 @@ struct module_members {
   /// The functor's own path. Its `super` is the declaring module.
   std::string functor_path;
   std::vector<import_binding> functor_imports;
+
+  /// The function that `name` means in the code of `file`: a `file def` of
+  /// that file, or else the module's function of that name, or null.
+  [[nodiscard]] auto find_function(const std::string &name,
+                                   file_id_type file) const
+      -> const func_decl_ref *;
+
+  /// The record of `decl`, or null when it is no function of the module: a
+  /// method, a nested function, or an instance.
+  [[nodiscard]] auto function_of(const ast::func_decl &decl) const
+      -> const func_decl_ref *;
+
+  /// Every function of the module, in no useful order.
+  [[nodiscard]] auto all_functions() const -> std::vector<func_decl_ref>;
 
   /// Whether the module itself declares `name`, other than as a submodule.
   [[nodiscard]] auto declares(const std::string &name) const -> bool;
@@ -176,9 +194,9 @@ struct program_index {
                                    file_id_type file) const
       -> std::vector<import_binding>;
 
-  /// Every import of `file` as code in `module` sees them: those of the module
-  /// itself, then of each module around it, then the file's other ones. One
-  /// that names what it brings in comes before every wildcard.
+  /// Every import of `file` that code in `module` sees: those of the module
+  /// itself, then of each module around it. One that names what it brings in
+  /// comes before every wildcard.
   [[nodiscard]] auto imports_seen_from(file_id_type file,
                                        std::string_view module) const
       -> std::vector<const import_binding *>;

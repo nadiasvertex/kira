@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "src/parser/ast_traversal.h"
+#include "src/semantic/receiver.h"
 
 namespace cinder::semantic {
 /// Whether a path rooted at `root` may be read as absolute from
@@ -192,7 +193,15 @@ struct declared_name {
   std::string kind_name; ///< "function", "type parameter", ...
   source_location location;
   symbol_namespace name_space = symbol_namespace::module_type_namespace;
+  /// A `file def`: no other file sees the name.
+  bool file_function = false;
 };
+
+/// Whether `item` is a `file def`.
+auto is_file_function(const ast::node &item) -> bool {
+  const auto *function = ast::as<const ast::func_decl>(&item);
+  return function != nullptr && function->visibility == ast::visibility::file;
+}
 
 /// The one report of a repeated name: at `current`, with a note at the
 /// declaration that had the name first.
@@ -317,7 +326,8 @@ auto declared_name_of(const ast::node &item, file_id_type file_id)
     return declared_name{.name = symbol->name,
                          .kind_name = symbol->kind_name,
                          .location = symbol->location,
-                         .name_space = symbol->name_space};
+                         .name_space = symbol->name_space,
+                         .file_function = is_file_function(item)};
   }
   return std::nullopt;
 }
@@ -325,8 +335,50 @@ auto declared_name_of(const ast::node &item, file_id_type file_id)
 /// The declarations of each module, over every file of the session: the files
 /// of one module share its names. Values and types are apart, since the place
 /// a name is written in tells a value from a type.
-using module_names = std::map<std::pair<std::string, symbol_namespace>,
-                              std::unordered_map<std::string, declared_name>>;
+using module_names =
+    std::map<std::pair<std::string, symbol_namespace>,
+             std::unordered_map<std::string, std::vector<declared_name>>>;
+
+/// Whether no use could mean either of two declarations of one name: each is
+/// a `file def`, in a file of its own.
+auto are_seen_apart(const declared_name &one, const declared_name &other)
+    -> bool {
+  return one.file_function && other.file_function &&
+         one.location.file_id != other.location.file_id;
+}
+
+/// Reports a receiver written `mut self: &t`. The type says that the method
+/// only reads the value, so the `mut` would promise a change it cannot make.
+auto report_mut_on_shared_self(const ast::node &item, file_id_type file_id,
+                               diagnostic_bag &diag,
+                               std::vector<bool> &file_has_errors) -> void {
+  const auto *method = ast::as<const ast::func_decl>(&item);
+  if (method == nullptr ||
+      declared_receiver(*method) != receiver_mode::shared) {
+    return;
+  }
+  const auto &self = method->params.front();
+  if (self.type_annotation == nullptr ||
+      !ast::cast<const ast::binding_pattern>(*self.pattern).is_mut) {
+    return;
+  }
+  const auto borrow = self.type_annotation->span;
+  auto refused = diagnostic(
+      diagnostic_level::error,
+      std::format("`self` of `{}` is `mut`, but its type only lets the method "
+                  "read it",
+                  method->name),
+      file_id);
+  refused.with_label(borrow, "`&` borrows the value for reading");
+  refused.with_help("To change the value, borrow it with `&mut`: "
+                    "`self: &mut ...`, or `mut self` for short. To only read "
+                    "it, remove the `mut`.");
+  refused.with_fix("borrow with `&mut`",
+                   source_span{.start = borrow.start, .end = borrow.start + 1},
+                   "&mut ");
+  diag.emit(refused);
+  mark_file_has_error(file_has_errors, file_id);
+}
 
 /// Reports the names repeated in a module, in its blocks, and in the type
 /// parameter lists of its declarations. Descends into inline submodules and
@@ -356,10 +408,14 @@ auto validate_repeated_names(const std::vector<ast::ptr<ast::node>> &items,
 
     if (const auto current = declared_name_of(*item, file_id);
         current.has_value() && !current->name.empty()) {
-      const auto [entry, first] =
-          names[{module_name, current->name_space}].emplace(current->name,
-                                                            *current);
-      const auto &previous = entry->second;
+      auto &seen = names[{module_name, current->name_space}][current->name];
+      const auto clash = std::ranges::find_if(
+          seen, [&](const declared_name &other) -> bool {
+            return !are_seen_apart(*current, other);
+          });
+      const auto first = clash == seen.end();
+      const auto previous = first ? *current : *clash;
+      seen.push_back(*current);
       // `module c` may stand in more than one file of its parent, and a value
       // named like a submodule is reported with what makes the pair ambiguous
       // (`validate_module_name_conflicts`).
@@ -374,7 +430,12 @@ auto validate_repeated_names(const std::vector<ast::ptr<ast::node>> &items,
             *current, previous,
             std::format("duplicate declaration name `{}` in module `{}`",
                         current->name, module_name),
-            current->kind_name == "function" && previous.kind_name == "function"
+            current->file_function != previous.file_function &&
+                    current->kind_name == previous.kind_name
+                ? "Only one of them is a `file def`, so the code of its file "
+                  "sees both. Rename one of them."
+            : current->kind_name == "function" &&
+                    previous.kind_name == "function"
                 ? "A module has one function of each name. Rename one of "
                   "them. To have one function take several types, give it a "
                   "type parameter, or declare a trait and an `impl` for each "
@@ -392,6 +453,7 @@ auto validate_repeated_names(const std::vector<ast::ptr<ast::node>> &items,
           continue;
         }
         check_type_params(*member);
+        report_mut_on_shared_self(*member, file_id, diag, file_has_errors);
         if (auto name = declared_name_of(*member, file_id)) {
           listed.push_back(std::move(*name));
         }
@@ -1193,6 +1255,9 @@ struct scope_name {
   source_location location;  ///< The declaration, or the `use` item.
   bool imported = false;     ///< Brought in by `use` rather than declared.
   std::string imported_path; ///< What an import names (`p.f`); else empty.
+  symbol_namespace name_space = symbol_namespace::module_type_namespace;
+  const semantic_symbol *symbol = nullptr; ///< The declaration, if known.
+  bool through_wildcard = false; ///< Not named by the `use` itself.
 };
 
 /// Every non-module name declared at the top of `module_name`, across every
@@ -1214,7 +1279,9 @@ auto module_scope_names(const semantic_resolution_index &semantic_index,
                                  .kind_name = symbol->kind_name,
                                  .location = symbol->location,
                                  .imported = false,
-                                 .imported_path = {}});
+                                 .imported_path = {},
+                                 .name_space = symbol->name_space,
+                                 .symbol = symbol});
     }
   }
   return names;
@@ -1352,7 +1419,9 @@ auto collect_imports_of(std::string_view scope, file_id_type file_id,
                                      target, name.name, target),
             .location = location,
             .imported = true,
-            .imported_path = append_module_name(target, name.name)});
+            .imported_path = append_module_name(target, name.name),
+            .name_space = name.name_space,
+            .through_wildcard = true});
       }
     } else if (session_contains_module(graph.session, target)) {
       auto &modules =
@@ -1368,7 +1437,8 @@ auto collect_imports_of(std::string_view scope, file_id_type file_id,
                      .kind_name = std::format("import of `{}`", target),
                      .location = location,
                      .imported = true,
-                     .imported_path = target});
+                     .imported_path = target,
+                     .through_wildcard = binding.from_wildcard});
     }
   }
   return imports;
@@ -1420,6 +1490,65 @@ auto check_import_import_conflicts(const seen_imports &own,
   check_members(around, own);
 }
 
+/// Reports a name that the `use` declarations of `module_name` bind, and that
+/// the module declares as something else: a use of the name could mean
+/// either. As with two declarations, a value and a type may share a name, and
+/// a name that a wildcard brings in gives way to the declaration.
+auto check_import_declaration_conflicts(const seen_imports &own,
+                                        std::string_view module_name,
+                                        const module_graph &graph,
+                                        diagnostic_bag &diag,
+                                        std::vector<bool> &file_has_errors)
+    -> void {
+  if (own.members.empty()) {
+    return;
+  }
+  const auto declared = module_scope_names(graph.semantic, module_name);
+  for (const auto &member : own.members) {
+    if (member.through_wildcard ||
+        member.imported_path == append_module_name(module_name, member.name)) {
+      continue;
+    }
+    auto path = split_module_name(member.imported_path);
+    const auto leaf = std::move(path.back());
+    path.pop_back();
+    const auto source =
+        module_scope_names(graph.semantic, join_strings(path, "."));
+    const auto clash =
+        std::ranges::find_if(declared, [&](const scope_name &name) -> bool {
+          return name.name == member.name &&
+                 is_symbol_seen_from(*name.symbol, member.location.file_id) &&
+                 std::ranges::any_of(source, [&](const auto &from) -> bool {
+                   return from.name == leaf &&
+                          from.name_space == name.name_space;
+                 });
+        });
+    if (clash == declared.end()) {
+      continue;
+    }
+    auto conflict = diagnostic(
+        diagnostic_level::error,
+        std::format("`{}` names both an import and a {} of the module `{}`",
+                    member.name, clash->kind_name, module_name),
+        member.location.file_id);
+    conflict.with_label(member.location.span,
+                        std::format("imports `{}` as `{}`",
+                                    member.imported_path, member.name));
+    conflict.children.push_back(
+        diagnostic(diagnostic_level::note,
+                   std::format("the {} `{}` is declared here", clash->kind_name,
+                               clash->name),
+                   clash->location.file_id)
+            .with_label(clash->location.span, "same name"));
+    conflict.with_help(std::format(
+        "`{0}` could mean either one. Import `{1}` under another name: `use "
+        "{1} as other_{0}`.",
+        member.name, member.imported_path));
+    diag.emit(conflict);
+    mark_file_has_error(file_has_errors, member.location.file_id);
+  }
+}
+
 /// Checks `module_name` (a file's module, or an inline submodule inside it)
 /// against the imports it sees, its own and those of the modules `around` it
 /// in the file, recursing into inline submodules: an imported module may not
@@ -1431,6 +1560,8 @@ auto check_import_conflicts(const std::vector<ast::ptr<ast::node>> &items,
                             const module_graph &graph, diagnostic_bag &diag,
                             std::vector<bool> &file_has_errors) -> void {
   auto imports = collect_imports_of(module_name, file_id, graph);
+  check_import_declaration_conflicts(imports, module_name, graph, diag,
+                                     file_has_errors);
   auto own = imports;
   own.modules.append_range(own.wildcard_modules);
   check_import_import_conflicts(own, around, module_name, diag,

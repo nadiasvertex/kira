@@ -1,0 +1,58 @@
+module codegen_stress.indented_contract_clauses
+
+# expect: 111124
+
+# `pre` and `post` may be indented under the `def`. The body then starts after
+# the `:` that ends the last clause: at the column of the clauses, indented
+# further, or on the same line. They may also stand at the column of the `def`.
+
+def opaque(x: int32) -> int32:
+    return x
+
+def a(x: int32) -> int32
+    pre  x >= 0, "neg"
+    post return >= 0:
+    let y = x + 1
+    return y
+
+def b(x: int32) -> int32
+    pre x >= 0:
+        return x + 10
+
+def c(x: int32) -> int32
+    pre x >= 0: x + 100
+
+def d(x: int32) -> int32
+    pre x >= 0
+    :
+    x + 1000
+
+def e(x: int32) -> int32
+    pre x >= 0
+: x + 10000
+
+def f(x: int32) -> int32
+pre x >= 0:
+    x + 100000
+
+trait t:
+    def g(self, n: int32) -> int32
+        pre n > 0
+        post return > 0
+    def h(self) -> int32
+    pre true
+    def k(self) -> int32
+
+type w = { v: int32 }
+impl t for w:
+    def g(self, n: int32) -> int32
+        pre n > 0
+        post return > 0:
+        self.v + n
+    def h(self) -> int32: 1
+    def k(self) -> int32: 2
+
+def main() -> int32:
+    let z = opaque(1)
+    let q = w { v: 3 }
+    return a(z) + b(z) + c(z) + d(z) + e(z) + f(z) + q.g(z) + q.h() + q.k()

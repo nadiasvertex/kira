@@ -76,3 +76,11 @@ impl[T0: eq, T1: eq, T2: eq, T3: eq, T4: eq, T5: eq, T6: eq, T7: eq, T8: eq, T9:
 impl[T0: eq, T1: eq, T2: eq, T3: eq, T4: eq, T5: eq, T6: eq, T7: eq, T8: eq, T9: eq, T10: eq, T11: eq] eq for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11):
     def eq(self, other: &(T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11)) -> bool:
         return self.0 == other.0 and self.1 == other.1 and self.2 == other.2 and self.3 == other.3 and self.4 == other.4 and self.5 == other.5 and self.6 == other.6 and self.7 == other.7 and self.8 == other.8 and self.9 == other.9 and self.10 == other.10 and self.11 == other.11
+
+impl[T] eq for *T:
+    def eq(self, other: &*T) -> bool:
+        return self == *other
+
+impl[T] eq for *mut T:
+    def eq(self, other: &*mut T) -> bool:
+        return self == *other

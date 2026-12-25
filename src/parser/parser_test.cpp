@@ -79,6 +79,67 @@ auto parse_source(std::string_view source) -> parsed_source {
   return parsed;
 }
 
+/// `pre` and `post` stand under the `def`, indented or at its column (chapter
+/// 34). Each form gives the function both clauses and the whole body, and
+/// leaves the next declaration to be read.
+auto test_contract_clauses_may_be_indented() -> void {
+  const auto after = std::string{"\n\ndef next() -> int32: 1\n"};
+  const auto head = std::string{"module m\n\ndef f(x: int32) -> int32\n"};
+  struct form {
+    std::string text;
+    std::size_t statements; ///< 0 for an inline expression.
+  };
+  for (const auto &[text, statements] : std::vector<form>{
+           {"    pre x > 0, \"m\"\n    post return > 0:\n    let y = x\n"
+            "    return y",
+            2},
+           {"    pre x > 0\n\n    # note\n    post return > 0:\n"
+            "        let y = x\n        return y",
+            2},
+           {"    pre x > 0\n    post return > 0: x", 0},
+           {"    pre x > 0\n    post return > 0\n    :\n    return x", 1},
+           {"    pre x > 0\n    post return > 0\n: x", 0},
+           {"pre x > 0\npost return > 0:\n    return x", 1},
+           {"pre x > 0\npost return > 0\n:\n    return x", 1},
+           {"pre x > 0\npost return > 0\n: x", 0},
+       }) {
+    const auto parsed = parse_source(head + text + after);
+    expect(parsed.error_count == 0,
+           "expected this form to parse:\n" + text + "\n" + parsed.diagnostics);
+    expect(parsed.file->items.size() == 2,
+           "expected `next` to be read after:\n" + text);
+    const auto &f = static_cast<const cinder::ast::func_decl &>(
+        *parsed.file->items.front());
+    expect(f.contracts.size() == 2 && f.contracts.front().is_pre &&
+               !f.contracts.back().is_pre,
+           "expected both clauses of:\n" + text);
+    expect(f.body_stmts.size() == statements &&
+               (f.body_expr != nullptr) == (statements == 0),
+           "expected the body of:\n" + text);
+  }
+
+  // A method without a body ends at its last clause, in either place.
+  const auto trait = parse_source(
+      "module m\n\ntrait t:\n    def a(self) -> int32\n        pre true\n"
+      "        post return > 0\n    def b(self) -> int32\n    pre true\n"
+      "    def c(self) -> int32\n");
+  expect(trait.error_count == 0,
+         "expected clauses on methods without a body: " + trait.diagnostics);
+  const auto &items = static_cast<const cinder::ast::trait_decl &>(
+                          *trait.file->items.front())
+                          .items;
+  expect(items.size() == 3, "expected the three methods of the trait");
+
+  // A missing `:` is reported once, and the next declaration is read.
+  const auto missing =
+      parse_source(head + "    pre x > 0\n    return x" + after);
+  expect(missing.error_count == 1 && missing.file->items.size() == 2,
+         "expected one error for a missing `:`: " + missing.diagnostics);
+  expect(missing.diagnostics.find("expected `:` to start the body") !=
+             std::string::npos,
+         "expected the error to ask for the `:`: " + missing.diagnostics);
+}
+
 /// A keyword in the `module` line (`module deriving`) left an empty path
 /// segment behind with the declaration unmarked, and every later pass keyed
 /// the file on a module named "" — the compiler crashed with no message
@@ -2548,7 +2609,7 @@ auto test_parser_reports_bad_interpolation() -> void {
 }
 
 auto main(int argc, char *argv[]) -> int {
-  const std::array<named_test, 58> tests = {{
+  const std::array<named_test, 59> tests = {{
       {.name = "block_with_syntax_errors_ends",
        .fn = test_block_with_syntax_errors_ends},
       {.name = "bad_interpolation",
@@ -2656,6 +2717,8 @@ auto main(int argc, char *argv[]) -> int {
        .fn = test_parser_still_reads_static_bindings_as_bindings},
       {.name = "static_if_branches_accept_statements",
        .fn = test_parser_accepts_statements_in_static_if_branches},
+      {.name = "contract_clauses_may_be_indented",
+       .fn = test_contract_clauses_may_be_indented},
       {.name = "root_module_alias",
        .fn = test_parser_accepts_root_module_alias},
   }};

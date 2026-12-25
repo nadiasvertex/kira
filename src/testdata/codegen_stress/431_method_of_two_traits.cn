@@ -1,0 +1,35 @@
+module codegen_stress.method_of_two_traits
+
+# expect: 178
+
+# `gauge` has a `describe` from each of two traits. A call through a bound is
+# the bound's trait's, and a call on `self` in a trait's default body is the
+# one of that trait or of a trait it requires, whichever is declared first.
+
+trait first:
+    def describe(self) -> int32
+    def twice(self) -> int32: self.describe() * 2
+
+trait second:
+    def describe(self) -> int32: 7
+    def tag(self) -> int32
+
+trait third requires second:
+    def thrice(self) -> int32: self.describe() * 3
+    def mark(self) -> int32
+
+type gauge = { n: int32 }
+
+impl first for gauge:
+    def describe(self) -> int32: self.n
+impl second for gauge:
+    def tag(self) -> int32: 1
+impl third for gauge:
+    def mark(self) -> int32: 1
+
+def by_first[T: first](x: &T) -> int32: x.describe()
+def by_second[T: second](x: &T) -> int32: x.describe()
+
+def main() -> int32:
+    let g = gauge { n: 1 }
+    return by_first(&g) + 10 * by_second(&g) + g.twice() + 5 * g.thrice()

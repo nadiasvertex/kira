@@ -1,0 +1,38 @@
+module codegen_stress.default_calls_method_of_its_bound
+
+# expect: 145
+
+# A trait's default body calls a method on a value whose type the trait only
+# bounds: `second` by its associated type, and by its parameter. The impl's
+# type has a `describe` from `first` too, and the call is still `second`'s.
+
+trait first:
+    def describe(self) -> int32
+trait second:
+    def describe(self) -> int32
+
+trait holds:
+    type item: second
+    def part(self) -> &self.item
+    def of_part(self) -> int32: self.part().describe()
+
+trait takes[T: second]:
+    def seed(self) -> int32
+    def of_given(self, x: &T) -> int32: x.describe() + self.seed()
+
+type gauge = { n: int32 }
+impl first for gauge:
+    def describe(self) -> int32: self.n
+impl second for gauge:
+    def describe(self) -> int32: self.n + 40
+
+type case = { g: gauge }
+impl holds for case:
+    type item = gauge
+    def part(self) -> &gauge: &self.g
+impl takes[gauge] for case:
+    def seed(self) -> int32: 60
+
+def main() -> int32:
+    let c = case { g: gauge { n: 2 } }
+    return c.of_part() + c.of_given(&gauge { n: 3 })

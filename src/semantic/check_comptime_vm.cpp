@@ -1036,10 +1036,9 @@ auto checker::home_of(const ast::func_decl &decl) const -> item_home {
             .item = ref.decl, .owner = &members, .file = ref.file_id};
       }
     }
-    if (const auto found = members.functions.find(decl.name);
-        found != members.functions.end() && found->second.decl == &decl) {
+    if (const auto *found = members.function_of(decl)) {
       return item_home{
-          .item = &decl, .owner = &members, .file = found->second.file_id};
+          .item = &decl, .owner = &members, .file = found->file_id};
     }
     for (const auto &ref : members.impls) {
       if (ref.decl != nullptr && holds(ref.decl->items)) {
@@ -1247,10 +1246,9 @@ auto checker::refresh_function_index() -> void {
   };
   for (const auto &[module_name, members] : index_.modules) {
     auto &into = index[module_name];
-    for (const auto &[name, ref] : members.functions) {
-      if (ref.decl != nullptr) {
-        into.emplace(function_name(*ref.decl, module_name, name), ref.decl);
-      }
+    for (const auto &ref : members.all_functions()) {
+      into.emplace(function_name(*ref.decl, module_name, ref.decl->name),
+                   ref.decl);
     }
     for (const auto &ref : members.impls) {
       if (ref.decl == nullptr || !ref.decl->type_params.empty()) {

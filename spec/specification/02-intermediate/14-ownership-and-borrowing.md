@@ -135,7 +135,7 @@ How a method takes its receiver is stated by how it writes `self`, and by nothin
 | `mut self` | `self: &mut t` | borrows the receiver with `&mut`, and may change it |
 | `self: t` | `self: self` | takes ownership of the receiver |
 
-`t` is the type the method is on. Any other type is an error. A name for a reference type is an error too, so that the method's first line shows whether it takes ownership.
+`t` is the type the method is on. Any other type is an error. So is `mut self: &t`: the type says that the method only reads the receiver, and a method that changes it writes `self: &mut t` or `mut self`. A name for a reference type is an error too, so that the method's first line shows whether it takes ownership.
 
 A `self` taken by value is an ordinary parameter. The method owns it: it may move it, or a field of it, to somewhere else, change it in place, or let it drop when the method returns. The caller gives the value up, so using the receiver after the call is an error unless its type is `copy`:
 

@@ -131,6 +131,30 @@ let b = g.convert()           # error: `convert` is ambiguous on `gauge`
 
 An argument that is a number literal means an `int32` when one of the impls takes one. The order of the impls in the source has no effect. `?` finds the `from` impl of its error type, and `v[i]` the `index` impl of its key, by the same rule. In a default method, a method of the same trait called on `self` is the one of the impl the default was copied for.
 
+## Methods of the Same Name in Two Traits
+
+A type may implement two traits that each have a method of one name. A call of the method on a value of the type, or on the type itself for a method without `self`, could then mean either, and is an error that names both traits. It makes no difference which trait is declared first, or whether an impl writes its method or takes the default.
+
+```cinder
+trait shape:
+    def describe(self) -> str
+trait product:
+    def describe(self) -> str
+
+impl shape for crate: ...
+impl product for crate: ...
+
+c.describe()                  # error: `describe` is ambiguous on `crate`
+
+def describe_shape[T: shape](x: &T) -> str: x.describe()
+
+describe_shape(&c)            # `shape`'s
+```
+
+Code that knows the value only by a bound is not ambiguous: the call is the bound's trait's. That is the way to say which method is meant, since a call has no form that names the trait. A trait's default body also knows only what its trait says. A call on `self` there is the trait's own method, or that of a trait it `requires`, and a call on an associated type is a method of the item's bound.
+
+A method that an `extend` block adds is not in question here: a trait's method comes before it ([Extension Methods](22-extension-methods.md)).
+
 ## Which Trait a Name Means
 
 A trait's method also states how it takes its receiver: `self`, `mut self`, or `self: self` to take ownership ([Receivers](14-ownership-and-borrowing.md#receivers)). An impl's method must take it the same way; an impl writes `self: self` or names its own type, `self: point`. A default body of a method that takes `self: self` owns the value, and may pass it to the trait's other consuming methods.

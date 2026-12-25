@@ -397,9 +397,14 @@ param
     | IDENT ":" type_expr "=" expr              (* named with default    *)
     ;
 
+(* The clauses stand on the lines after the head, either indented under the
+   "def" or at its column. The ":" of the body may end the last clause, in
+   place of its NEWLINE. The statements after an indented last clause's ":"
+   stand at the column of the clauses, in the INDENT that the first clause
+   opened, or in an INDENT of their own. *)
 contract_clause
-    = "pre"  expr [ "," STRING_LIT ] NEWLINE
-    | "post" expr [ "," STRING_LIT ] NEWLINE
+    = "pre"  expr [ "," STRING_LIT ] [ NEWLINE ]
+    | "post" expr [ "," STRING_LIT ] [ NEWLINE ]
     ;
 
 func_body

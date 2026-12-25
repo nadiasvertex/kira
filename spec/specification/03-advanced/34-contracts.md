@@ -15,6 +15,8 @@ def sqrt(x: float64) -> float64
     ...
 ```
 
+- The clauses stand on the lines after the function's head, indented under the `def`. The `:` that ends the last clause starts the body, whose statements stand at the column of the clauses. The body may also be indented further, or be one expression on the line of the `:`. A trait's method without a body ends at its last clause.
+- The clauses may also stand at the column of the `def`, with the body indented under it.
 - `pre` introduces a precondition; `post` a postcondition; `invariant` (on a `type`) a struct invariant.
 - In a `post` condition, `return` names the value the function returns. It is deliberately not called `result`, which would collide with the `result` type.
 - Multiple conditions are written one per line, each with an optional message:
@@ -57,8 +59,8 @@ def needs_positive(x: positive) -> int32:
     x
 
 def precondition_is_a_fact(x: int32) -> int32
-pre x > 0
-: needs_positive(x)
+    pre x > 0:
+    needs_positive(x)
 ```
 
 The `pre x > 0` on `precondition_is_a_fact` is a fact inside its own body, which is what lets the unconditional call to `needs_positive` (which demands `positive`) discharge statically with no runtime check.
