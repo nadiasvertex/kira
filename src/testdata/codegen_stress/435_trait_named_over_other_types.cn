@@ -1,0 +1,59 @@
+module codegen_stress.trait_named_over_other_types
+
+# expect: 1111118
+
+# The trait of a call by its name, for a type constructor, through a handle's
+# `deref`, for a derived method, a builtin type and an iterator.
+
+use std.shared.shared
+
+trait chain[M[_]]:
+    def pure[A](a: A) -> M[A]
+    def bind[A, B](ma: M[A], f: fn(A) -> M[B]) -> M[B]
+
+impl chain for option:
+    def pure[A](a: A) -> option[A]: @some(a)
+    def bind[A, B](ma: option[A], f: fn(A) -> option[B]) -> option[B]:
+        match ma:
+            @some(x) => f(x)
+            @none => @none
+
+trait reads:
+    def read(self) -> int32
+
+type box = { v: int32 }
+impl reads for box:
+    def read(self) -> int32: self.v
+
+type point = { x: int32 }
+    deriving eq, show
+
+type count = { n: int32 }
+impl iterator[int32] for count:
+    def next(mut self) -> option[int32]:
+        self.n = self.n + 1
+        return if self.n < 4: @some(self.n) else: @none
+
+def total[I: iterator[int32]](it: I) -> int32:
+    var from = it
+    var t = 0
+    while let @some(x) = iterator.next(from):
+        t = t + x
+    return t
+
+def one_if(yes: bool, n: int32) -> int32:
+    return if yes: n else: 0
+
+def main() -> int32:
+    var t = total(count { n: 0 }) + 2
+    let up = chain.bind(@some(4), x => @some(x + 1))
+    t += one_if((up or else 0) == 5, 10)
+    let kept: option[int32] = chain.pure(3)
+    t += one_if((kept or else 0) == 3, 100)
+    let handle = shared.new(box { v: 5 })
+    t += one_if(reads.read(handle) == 5, 1000)
+    t += one_if(eq.eq(point { x: 1 }, point { x: 1 }), 10000)
+    t += one_if(eq.eq(show.show(5), show.show(5)), 100000)
+    let at = [1, 2, 3].len()
+    t += one_if(eq.eq("a", "a") and at == 3, 1000000)
+    return t

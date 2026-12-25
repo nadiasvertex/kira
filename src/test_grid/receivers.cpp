@@ -349,6 +349,17 @@ pub def answer() -> int32:
     let x = mk()
     return x.grab_both(x) # mistake
 )"},
+    {"named_trait_used_after", R"(
+pub def answer() -> int32:
+    let x = mk()
+    let r = takes.eat(x)
+    return r + x.n # mistake
+)"},
+    {"named_trait_through_reference", R"(
+def go(x: &w) -> int32: takes.eat(x) # mistake
+pub def answer() -> int32:
+    return go(&mk())
+)"},
     {"part_used_after", R"(
 pub def answer() -> int32:
     let x = (mk(), 1)
@@ -529,6 +540,34 @@ const auto k_receivers = std::vector<receiver>{
     {"owned", "self: self", 2},
 };
 
+/// The program with each `x.grab()` written as `takes.grab(x)`.
+auto with_trait_prefix(std::string_view program) -> std::string {
+  constexpr auto call = std::string_view{".grab()"};
+  auto out = std::string{};
+  for (auto at = program.find(call); at != std::string_view::npos;
+       at = program.find(call)) {
+    // Back over the receiver, to a space or `(` that is outside its brackets.
+    auto from = at;
+    for (auto depth = 0; from > 0; --from) {
+      const auto before = program[from - 1];
+      depth += before == ')' ? 1 : 0;
+      if (depth == 0 && std::string_view{" =(\n"}.contains(before)) {
+        break;
+      }
+      depth -= before == '(' ? 1 : 0;
+    }
+    if (program.substr(from).starts_with("{await}")) {
+      from += std::string_view{"{await}"}.size();
+    }
+    out += program.substr(0, from);
+    out += "takes.grab(";
+    out += program.substr(from, at - from);
+    out += ")";
+    program.remove_prefix(at + call.size());
+  }
+  return out + std::string(program);
+}
+
 } // namespace
 
 auto receiver_cells() -> std::vector<cell> {
@@ -553,6 +592,19 @@ auto receiver_cells() -> std::vector<cell> {
                                   {"made", made},
                                   {"await", by.in_task ? "await " : ""}})),
              .result = 7});
+        // One way of taking `self` is enough for the other form of the call.
+        if (by.in_trait && does.name == "whole" &&
+            from.program.contains(".grab()")) {
+          auto named = cells.back();
+          named.name += "/trait_named";
+          named.program = program_of(
+              declared + fill(with_trait_prefix(from.program.substr(1)),
+                              {{"type", by.type},
+                               {"template_type", by.template_type},
+                               {"made", made},
+                               {"await", ""}}));
+          cells.push_back(std::move(named));
+        }
       }
     }
   }
@@ -622,6 +674,37 @@ pub def answer() -> int32:
                                        {"written", written.text},
                                        {"mark", agree ? "" : " # mistake"}})),
            .result = agree ? std::optional{7} : std::nullopt});
+    }
+  }
+  // The same call with the trait named, `goes.go(x)`: `x` is lent, changed or
+  // taken as `x.go()` would.
+  for (const auto &by : k_receivers) {
+    for (const auto *binding : {"var", "let"}) {
+      const auto fine = by.mode != 1 || std::string_view{binding} == "var";
+      cells.push_back(
+          {.name = std::format("receiver/trait_named/{}_{}", by.name, binding),
+           .program = program_of(fill(R"(type w = { a: list[int32] }
+trait goes:
+    def go({by}) -> int32
+impl goes for w:
+    def go({by}) -> int32:
+        {body}
+pub def answer() -> int32:
+    {binding} x = w { a: [3] }
+    let r = goes.go(x){mark}
+    return {after}
+)",
+                                      {{"by", by.text},
+                                       {"body", by.mode == 1
+                                                    ? "self.a[0] = 7\nreturn 0"
+                                                    : "return self.a[0] + 4"},
+                                       {"binding", binding},
+                                       {"mark", fine ? "" : " # mistake"},
+                                       {"after", by.mode == 1 ? "r + x.a[0]"
+                                                 : by.mode == 0
+                                                     ? "r + x.a[0] - 3"
+                                                     : "r"}})),
+           .result = fine ? std::optional{7} : std::nullopt});
     }
   }
   return cells;

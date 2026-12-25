@@ -1,0 +1,23 @@
+# todo: 295
+# tier: both
+# currently-result: 2
+# want: `x.drop()` is an error, as it is on a value of a known type.
+module known_gaps.drop_called_through_a_bound
+
+type counter = { drops: *mut int32 }
+
+impl drop for counter:
+    machine def drop(mut self):
+        self.drops[0] = self.drops[0] + 1
+
+def early[T: drop](x: &mut T) -> unit:
+    x.drop()
+
+def run(p: *mut int32) -> unit:
+    var v = counter { drops: p }
+    early(&mut v)
+
+machine def main() -> int32:
+    var drops = [0]
+    run(drops.as_mut_ptr())
+    return drops[0]

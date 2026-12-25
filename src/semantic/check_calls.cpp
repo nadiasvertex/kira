@@ -84,7 +84,8 @@ auto checker::check_call_args_against(
   auto deferred = std::vector<deferred_narrowing>{};
   auto pending = std::vector<pending_argument>{};
 
-  for (const auto &arg : call.args) {
+  const auto written = written_args(call);
+  for (const auto &arg : written) {
     const fn_param_info *target = nullptr;
     if (arg.name.has_value()) {
       const auto &arg_name = *arg.name;
@@ -136,7 +137,7 @@ auto checker::check_call_args_against(
       } else {
         error(arg.span,
               std::format("too many arguments to `{}`: expected {}, found {}",
-                          callee_name, params.size(), call.args.size()),
+                          callee_name, params.size(), written.size()),
               "unexpected extra argument");
         if (arg.value != nullptr) {
           infer_expr(*arg.value, k_unknown_type);
@@ -432,35 +433,6 @@ auto checker::member_target(const call_callee &callee, const param_subst &block)
     return k_unknown_type;
   }
   return settle(substitute_solved(callee.method->impl_target_pattern, block));
-}
-
-template <typename Body>
-auto checker::in_bound_scope(const call_callee &callee, bool trait_file,
-                             Body body) -> decltype(body()) {
-  struct restore {
-    checker *self;
-    const module_members *module;
-    source_context file;
-    type_id self_type;
-    decltype(function_.self_assoc_types_) self_assoc_types;
-    ~restore() {
-      self->file_.module_ = module;
-      self->file_.file_id_ = file;
-      self->function_.self_type_ = self_type;
-      self->function_.self_assoc_types_ = std::move(self_assoc_types);
-    }
-  } const guard{this, file_.module_, file_.file_id_, function_.self_type_,
-                std::exchange(function_.self_assoc_types_, {})};
-  if (trait_file) {
-    file_.module_ = callee.owner;
-    file_.file_id_ = callee.decl_file;
-  }
-  function_.self_type_ = callee.self_type;
-  if (callee.trait != nullptr) {
-    function_.self_assoc_types_ =
-        assoc_types_for(callee.self_type, *callee.trait, callee.trait_args);
-  }
-  return body();
 }
 
 auto checker::bound_callee_signature(const call_callee &callee)
@@ -1343,12 +1315,12 @@ auto checker::instance_callee(const call_callee &tmpl, instance_subst &subst)
                        .display_name = std::format("{}.{}", target_name,
                                                    method->decl->name)};
   }
-  auto found = method_call_callee(*method, field, target,
+  auto found = method_call_callee(*method, field, callee.receiver_expr, target,
                                   std::string(entry.name),
                                   std::move(callee.explicit_args));
   if (receiver_fills_first_param(*method, entry)) {
     found.receiver = receiver_use::first_param;
-    found.receiver_expr = field.object.get();
+    found.receiver_expr = callee.receiver_expr;
   }
   return found;
 }
@@ -1461,7 +1433,8 @@ auto checker::replay_call(const ast::call_expr &clone, const call_callee &tmpl,
 
 auto checker::method_call_callee(const method_entry &method,
                                  const ast::field_expr &field,
-                                 type_id self_type, std::string target_name,
+                                 const ast::expr *receiver, type_id self_type,
+                                 std::string target_name,
                                  explicit_generic_args explicit_args)
     -> call_callee {
   const auto takes_self =
@@ -1474,7 +1447,7 @@ auto checker::method_call_callee(const method_entry &method,
       .decl_file = method.file_id,
       .method = &method,
       .receiver = takes_self ? receiver_use::self_param : receiver_use::none,
-      .receiver_expr = takes_self ? field.object.get() : nullptr,
+      .receiver_expr = takes_self ? receiver : nullptr,
       .self_type = self_type,
       .target_name = std::move(target_name),
       .explicit_args = std::move(explicit_args),

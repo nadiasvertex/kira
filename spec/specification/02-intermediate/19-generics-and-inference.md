@@ -81,7 +81,7 @@ A type argument may itself be a generic type — `list[str]` above is a single a
 Brackets carry three meanings: indexing, a const-generic value argument, and a type argument. The rule, in order:
 
 1. If the base resolves in the value namespace to a local binding, parameter, or static, the brackets are **indexing**. A value shadowing a generic name means the user meant the value.
-2. Otherwise, if the base resolves in the type namespace or names a generic callable, the brackets are a **compile-time argument list**.
+2. Otherwise, if the base resolves in the type namespace or names a generic callable, the brackets are a **compile-time argument list**. A trait in front of a call is such a base: `convert[str].convert(g)`.
 3. Within a compile-time argument list, each argument's meaning is fixed by the *declaration's* parameter at that position, never by the argument's own syntax: a `[n: usize]` parameter takes a value argument, a bare `[T]` parameter takes a type argument. `f[list[int32]]` and `f[3]` are not distinguished by inspecting the brackets — the declaration of `f` says which is expected, and a mismatch is a diagnosable error, not an ambiguity.
 4. Anything else is an error, not a fallback to indexing.
 
@@ -116,6 +116,8 @@ pub def collect[I, C](self: I) -> C:
 `C` is solved first (by the ordinary inference order above), and `C.from_iter` then resolves to the static member of the `impl` for the type `C` was solved to. Resolution substitutes the active binding for the type parameter and resolves the member against the resulting concrete type; inside an uninstantiated generic template, no binding exists yet, so the path resolves to `k_unknown_type` and is checked only once instantiated. `from_iter` needs no object safety — dispatch through a type parameter is always static and monomorphic, never boxed.
 
 A bound like `C: from_iter` is checked where `C` is solved, like every other bound (see *Bounded Generics* below): an unsuitable `C` is reported at the caller's call, naming the bound and where it was declared.
+
+The trait may be named in place of the parameter. `from_iter.from_iter(it)` is the call of `C` when a `C` is wanted of it, and `shape.describe(x)` calls the method that `T: shape` promises for an `x: &T` ([Naming the Trait in a Call](18-traits.md#naming-the-trait-in-a-call)). With two bounds that each have the method, this says which one is meant.
 
 ## Bounded Generics
 

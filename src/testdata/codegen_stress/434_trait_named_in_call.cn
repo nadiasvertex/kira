@@ -1,0 +1,100 @@
+module codegen_stress.trait_named_in_call
+
+# expect: 5
+
+# A call may name the trait of the method, `shape.describe(s)`, with the
+# receiver first (chapter 18). Each `check` adds its own number on a wrong
+# value.
+
+trait shape:
+    def describe(self) -> int32
+    def scale(self, by: int32) -> int32: shape.describe(self) * by
+    def bump(mut self) -> unit
+    def take(self: self) -> int32
+    def make() -> self
+    def join(a: &self, b: &self) -> self
+
+trait product:
+    def describe(self) -> int32
+
+type square = { n: int32, xs: list[int32] }
+type circle = { r: int32 }
+type wrap[T] = { v: T }
+
+impl shape for square:
+    def describe(self) -> int32: self.n
+    def bump(mut self) -> unit:
+        self.n = self.n + 1
+    def take(self: self) -> int32:
+        let xs = self.xs
+        return xs[0] + self.n
+    def make() -> square: square { n: 7, xs: [5] }
+    def join(a: &square, b: &square) -> square:
+        return square { n: a.n + b.n, xs: [1] }
+impl product for square:
+    def describe(self) -> int32: 100
+
+impl shape for circle:
+    def describe(self) -> int32: self.r * 10
+    def bump(mut self) -> unit:
+        self.r = 0
+    def take(self: self) -> int32: self.r
+    def make() -> circle: circle { r: 2 }
+    def join(a: &circle, b: &circle) -> circle: circle { r: a.r - b.r }
+
+impl[T: product] product for wrap[T]:
+    def describe(self) -> int32: product.describe(self.v) + 1
+
+trait conv[T]:
+    def convert(self) -> T
+    def put(self, x: T) -> int32
+
+type gauge = { n: int32 }
+
+impl conv[int32] for gauge:
+    def convert(self) -> int32: self.n
+    def put(self, x: int32) -> int32: 1
+impl conv[int64] for gauge:
+    def convert(self) -> int64: 64
+    def put(self, x: int64) -> int32: 2
+
+trait sized[n: usize]:
+    def get(self) -> int32
+impl sized[4] for gauge:
+    def get(self) -> int32: 40
+impl sized[5] for gauge:
+    def get(self) -> int32: 50
+
+def both[T: shape + product](x: &T) -> int32:
+    return shape.describe(x) * 1000 + product.describe(x)
+def each_conv[T: conv[int32] + conv[int64]](x: &T) -> int32:
+    return conv[int32].convert(x) + int32(conv[int64].convert(x))
+def fresh[T: shape]() -> T: shape.make()
+def joined[T: shape](x: &T) -> int32: shape.describe(shape.join(x, x))
+def unannotated(x): product.describe(x) + 1
+
+def check(at: int32, found: int32, wanted: int32) -> int32:
+    return if found == wanted: 0 else: at
+
+def main() -> int32:
+    var bad = 0
+    var s: square = shape.make()
+    bad += check(1, shape.describe(s), 7)
+    bad += check(2, product.describe(&s), 100)
+    bad += check(4, shape.scale(s, by: 3), 21)
+    shape.bump(s)
+    bad += check(8, both(&s), 8100)
+    bad += check(16, unannotated(&s), 101)
+    bad += check(32, shape.describe(shape.join(s, s)) + joined(&s), 32)
+    bad += check(64, shape.take(s), 13)
+    let c: circle = fresh()
+    bad += check(128, shape.describe(c), 20)
+    let g = gauge { n: 3 }
+    bad += check(256, int32(conv[int64].convert(g)) + conv[int32].convert(g), 67)
+    let k: int64 = conv.convert(g)
+    bad += check(512, int32(k) + each_conv(&g), 131)
+    bad += check(1024, conv[int64].put(g, 1) * 10 + conv.put(g, 1), 21)
+    bad += check(2048, sized[4].get(g) + sized[5].get(g), 90)
+    let w = wrap { v: wrap { v: shape.join(square.make(), square.make()) } }
+    bad += check(4096, product.describe(w), 102)
+    return bad + 5

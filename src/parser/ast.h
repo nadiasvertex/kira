@@ -808,6 +808,9 @@ struct call_arg {
 struct call_expr : expr {
   ptr<expr> callee;           ///< Expression producing the callable target.
   std::vector<call_arg> args; ///< Arguments in evaluation order.
+  /// Whether the arguments are in brackets: `map[str, int32]`, which in an
+  /// expression can only be read as an application.
+  bool bracketed = false;
 
   call_expr() : expr(node_kind::call_expr) {}
 };

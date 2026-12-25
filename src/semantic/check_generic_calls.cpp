@@ -857,7 +857,9 @@ auto checker::clone_generic_lambdas_for(pending_instance &item) -> void {
 /// check runs when that lambda ends and would miss the uses the re-run
 /// makes later.
 auto checker::defer_open_receiver_call(const ast::call_expr &call,
-                                       const ast::field_expr &field)
+                                       const ast::field_expr &field,
+                                       const ast::expr &receiver_node,
+                                       const trait_prefix *prefix)
     -> std::optional<type_id> {
   const auto is_lambda = [](const ast::call_arg &arg) -> bool {
     return arg.value != nullptr &&
@@ -870,19 +872,19 @@ auto checker::defer_open_receiver_call(const ast::call_expr &call,
                           })) {
     return std::nullopt;
   }
-  for (const auto &arg : call.args) {
+  for (const auto &arg : written_args(call)) {
     if (arg.value != nullptr && !is_lambda(arg)) {
       infer_expr(*arg.value, k_unknown_type);
     }
   }
-  auto parts = std::vector<const ast::expr *>{field.object.get()};
-  for (const auto &arg : call.args) {
+  auto parts = std::vector<const ast::expr *>{&receiver_node};
+  for (const auto &arg : written_args(call)) {
     if (arg.value != nullptr && !is_lambda(arg)) {
       parts.push_back(arg.value.get());
     }
   }
   const auto receiver =
-      strip_refs(settle(session_.node_types_.at(field.object.get())));
+      strip_refs(settle(session_.node_types_.at(&receiver_node)));
   const auto result = leaf_ctxt_.fresh_type(
       std::format("the result of this call to `{}`", field.field_name),
       source_location{.file_id = file_.file_id_, .span = call.span});
@@ -906,12 +908,15 @@ auto checker::defer_open_receiver_call(const ast::call_expr &call,
   // arguments, and no inherent method has the name (a type may answer the
   // call with its own `extend` method, as a user iterator answers `next`).
   // Otherwise it implies nothing (`accounted` stays unset), and the body is
-  // checked per instance.
+  // checked per instance. A call that names the trait implies that one.
   if (probing_decl_ != nullptr &&
       session_.types_.entry(leaf_ctxt_.zonk(receiver)).kind ==
           type_kind::type_var_kind &&
-      !has_inherent_method_named(field.field_name)) {
-    const auto traits = traits_declaring_method(field.field_name);
+      (prefix != nullptr || !has_inherent_method_named(field.field_name))) {
+    const auto traits =
+        prefix != nullptr
+            ? std::vector<const ast::trait_decl *>{prefix->trait}
+            : traits_declaring_method(field.field_name);
     if (traits.size() == 1 && traits.front()->type_params.empty()) {
       note_probe_use(receiver, traits.front(),
                      std::format("the method `{}`", field.field_name),

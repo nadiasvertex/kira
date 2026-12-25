@@ -3009,8 +3009,10 @@ auto checker::report_non_numeric_value_param(const ast::call_expr &call,
 /// without `self` qualifies, and every argument is written.
 auto checker::find_bound_callee(const ast::call_expr &call,
                                 const ast::field_expr &field, type_id receiver,
-                                bool static_call)
+                                const ast::expr *receiver_node,
+                                const trait_prefix *prefix)
     -> std::optional<call_callee> {
+  const auto static_call = receiver_node == nullptr;
   struct provider {
     type_fact fact;
     const ast::trait_decl *trait = nullptr;
@@ -3020,6 +3022,9 @@ auto checker::find_bound_callee(const ast::call_expr &call,
   auto providers = std::vector<provider>{};
   for (const auto &fact : facts) {
     const auto *trait = fact.trait;
+    if (prefix != nullptr && !prefix_admits(*prefix, trait, fact.args)) {
+      continue;
+    }
     for (const auto &item : trait->items) {
       if (item == nullptr || item->kind != ast::node_kind::func_decl) {
         continue;
@@ -3038,7 +3043,11 @@ auto checker::find_bound_callee(const ast::call_expr &call,
 
   const auto receiver_name = session_.types_.display(receiver);
   if (providers.empty()) {
-    report_unbound_method(field, receiver_name, facts, static_call);
+    if (prefix != nullptr) {
+      report_missing_prefix_bound(field, receiver_name, *prefix);
+    } else {
+      report_unbound_method(field, receiver_name, facts, static_call);
+    }
     infer_call_args_loosely(call);
     return std::nullopt;
   }
@@ -3056,10 +3065,18 @@ auto checker::find_bound_callee(const ast::call_expr &call,
                     receiver_name),
         "more than one bound provides this method",
         std::format("Both {} declare a method `{}`, and `{}` is bound by "
-                    "each, so this call could mean either. Rename one of "
-                    "the methods, or drop the bound this call does not "
-                    "need.",
-                    listed, field.field_name, receiver_name));
+                    "each, so this call could mean either. {}",
+                    listed, field.field_name, receiver_name,
+                    static_call
+                        ? std::string("Rename one of the methods, or drop the "
+                                      "bound this call does not need.")
+                        : std::format(
+                              "Name the trait to say which one: `{}`.",
+                              prefixed_spelling(
+                                  *providers.front().trait,
+                                  providers.front().fact.args,
+                                  field.field_name, receiver_node,
+                                  written_args(call)))));
     infer_call_args_loosely(call);
     return std::nullopt;
   }
@@ -3087,7 +3104,7 @@ auto checker::find_bound_callee(const ast::call_expr &call,
       .trait = chosen.trait,
       .trait_args = chosen.fact.args,
       .receiver = static_call ? receiver_use::none : receiver_use::self_param,
-      .receiver_expr = static_call ? nullptr : field.object.get(),
+      .receiver_expr = receiver_node,
       .self_type = receiver,
       .target_name = receiver_name,
       .explicit_args = std::move(explicit_args),

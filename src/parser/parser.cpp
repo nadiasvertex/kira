@@ -4122,6 +4122,7 @@ auto parser::parse_postfix_suffix(ast::ptr<ast::expr> base)
       call->span = start_span;
       call->callee = std::move(base);
       call->args = std::move(args);
+      call->bracketed = true;
       call->span.extend_to(previous_span());
       return call;
     }

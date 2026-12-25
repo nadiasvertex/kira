@@ -127,6 +127,7 @@ A bound names one of them, so `X: convert[str]` is met by the second impl. In a 
 ```cinder
 let a: int32 = g.convert()    # the first
 let b = g.convert()           # error: `convert` is ambiguous on `gauge`
+let c = convert[str].convert(g)  # the second, by naming the trait
 ```
 
 An argument that is a number literal means an `int32` when one of the impls takes one. The order of the impls in the source has no effect. `?` finds the `from` impl of its error type, and `v[i]` the `index` impl of its key, by the same rule. In a default method, a method of the same trait called on `self` is the one of the impl the default was copied for.
@@ -151,9 +152,43 @@ def describe_shape[T: shape](x: &T) -> str: x.describe()
 describe_shape(&c)            # `shape`'s
 ```
 
-Code that knows the value only by a bound is not ambiguous: the call is the bound's trait's. That is the way to say which method is meant, since a call has no form that names the trait. A trait's default body also knows only what its trait says. A call on `self` there is the trait's own method, or that of a trait it `requires`, and a call on an associated type is a method of the item's bound.
+Naming the trait says which is meant: `shape.describe(c)` ([Naming the Trait in a Call](#naming-the-trait-in-a-call)). Code that knows the value only by a bound is not ambiguous either: the call is the bound's trait's. A trait's default body also knows only what its trait says. A call on `self` there is the trait's own method, or that of a trait it `requires`, and a call on an associated type is a method of the item's bound.
 
 A method that an `extend` block adds is not in question here: a trait's method comes before it ([Extension Methods](22-extension-methods.md)).
+
+## Naming the Trait in a Call
+
+A call may name the trait of the method, with the receiver as the first argument:
+
+```cinder
+shape.describe(c)             # `c.describe()`, by `shape`
+product.describe(c)           # `c.describe()`, by `product`
+shape.scale(c, 3)             # `c.scale(3)`
+convert[str].convert(g)       # the impl of `convert[str]`
+```
+
+- The call is the one `c.describe()` makes, with only the methods of that trait looked at. The receiver is lent, changed or taken as the method declares, so it is written without `&` or `&mut`; a reference works too. `deref` and conversions apply as in the other form.
+- The arguments of the trait go on the trait. They may be left out when the call says which impl is meant.
+- The trait is any trait the file can name: by its own name, by a path (`lib.shape.describe(c)`), or by the name an import gives it.
+- The method is one the trait itself declares. A method of a trait it `requires` is called by that trait's name.
+- In generic code the type parameter needs a bound that promises the trait.
+- `drop.drop(x)` is an error, as `x.drop()` is.
+
+A method without `self` has no receiver to say whose it is. Its arguments say it, or else the type wanted of the result:
+
+```cinder
+trait shape:
+    def make() -> self
+    def join(a: &self, b: &self) -> self
+
+let s: square = shape.make()
+let t = shape.join(s, s)
+let u = shape.make()          # error: cannot tell which `shape` is meant
+```
+
+When neither the arguments nor the result mention the type, the method is called on the type: `square.make()`.
+
+If the trait's name has a second meaning in the file, such as a function or a `static`, the call is an error ([Dotted Names](../01-core/12-modules-and-imports.md#dotted-names)).
 
 ## Which Trait a Name Means
 
@@ -219,6 +254,8 @@ trait clone:
 ## Implementation status
 
 `deref` and `clone` are implemented. Both are declared in `src/std/traits.cn`. The checker retries field access, dotted paths, and method calls through `deref` when the receiver's own type lacks the member, records the steps it took (in the checker's place record for the receiver), and lowering inserts the `deref()` calls. The `*` operator on a handle records the same single step for its operand. `deref_mut` is declared there too, and `mutex_guard` and `write_guard` implement it. A place written through a handle that implements it, and the receiver of a `mut self` method called through it, records a `deref_mut` step instead (in the same place record, per segment for a dotted path), and lowering calls `deref_mut()`. In a generic body each instance resolves its own `deref_mut` step. Writing through a handle without it (assignment, `&mut`), and a `mut self` method called through `deref`, is rejected with a dedicated diagnostic, and the ownership checker treats a member reached through `deref` as borrowed from the handle, so it cannot be moved out or outlive the handle. Only struct, sum, and opaque handle types are looked through, and a receiver whose type is still being inferred is never looked through. `shared[T]` implements `deref` (see [Shared Ownership and Drop](17-shared-ownership-and-drop.md)).
+
+Calls that name the trait are implemented in `checker::infer_trait_call` (`src/semantic/check_trait_calls.cpp`). Corpus programs `434_trait_named_in_call` and `435_trait_named_over_other_types` cover them, with cells in the grids `receivers_test` and `names_test`. A reference or tuple type cannot be written as an argument of the trait there (todo 268).
 
 Associated types of type parameters are implemented (`checker::resolve_projection`, `checker::project`). Test grid `projections_test` and corpus `390_associated_type_of_a_parameter` cover them.
 

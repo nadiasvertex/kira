@@ -504,7 +504,8 @@ auto checker::facts_in_default(const impl_record &of, type_id target)
   return known;
 }
 
-auto checker::choose_trait_method(const ast::field_expr &field, type_id target,
+auto checker::choose_trait_method(const ast::call_expr &call,
+                                  const ast::field_expr &field, type_id target,
                                   const method_entry &found, type_id instance,
                                   bool static_call)
     -> std::optional<const method_entry *> {
@@ -587,13 +588,25 @@ auto checker::choose_trait_method(const ast::field_expr &field, type_id target,
     }
   }
   const auto &first = *traits.front();
-  diag.with_help(std::format(
-      "`{0}` implements {1}, and each has a `{2}`. To say which one, call it "
-      "in a function that knows the type only by that trait: in `def "
-      "use_{3}[T: {4}]({5})`, `{6}.{2}()` is the `{2}` of `{4}`. Or rename "
-      "one of the methods.",
-      shown, listed, field.field_name, first.name, spelled(&first),
-      static_call ? "" : "x: &T", static_call ? "T" : "x"));
+  const auto has_both = std::format("`{}` implements {}, and each has a `{}`.",
+                                    shown, listed, field.field_name);
+  if (!static_call || signature_names_self(first, field.field_name)) {
+    diag.with_help(std::format(
+        "{} Name the trait to say which one: `{}`{}.", has_both,
+        prefixed_spelling(first, {}, field.field_name,
+                          static_call ? nullptr : field.object.get(),
+                          call.args),
+        static_call ? std::format(", where an argument or the type wanted of "
+                                  "the result is a `{}`",
+                                  shown)
+                    : std::string{}));
+  } else {
+    diag.with_help(std::format(
+        "{0} To say which one, call it in a function that knows the type only "
+        "by that trait: in `def use_{1}[T: {2}]()`, `T.{3}()` is the `{3}` of "
+        "`{2}`. Or rename one of the methods.",
+        has_both, first.name, spelled(&first), field.field_name));
+  }
   emit_diag(diag);
   mark_error();
   return std::nullopt;
@@ -602,10 +615,13 @@ auto checker::choose_trait_method(const ast::field_expr &field, type_id target,
 auto checker::choose_impl_method(const ast::call_expr &call,
                                  const ast::field_expr &field, type_id target,
                                  const method_entry &named, type_id instance,
-                                 bool static_call)
+                                 bool static_call, const trait_prefix *prefix)
     -> std::optional<const method_entry *> {
   const auto of_trait =
-      choose_trait_method(field, target, named, instance, static_call);
+      prefix != nullptr
+          ? std::optional{&named}
+          : choose_trait_method(call, field, target, named, instance,
+                                static_call);
   if (!of_trait.has_value()) {
     return std::nullopt;
   }
@@ -617,11 +633,16 @@ auto checker::choose_impl_method(const ast::call_expr &call,
     return !method.decl->params.empty() &&
            param_name_of(method.decl->params.front()) == "self";
   };
+  const auto *receiver = static_call ? nullptr : receiver_of(call, field);
   auto candidates = std::vector<const method_entry *>{};
   for (const auto *method : method_lookup().trait_methods(
            session_.types_.entry(target), instance, field.field_name)) {
     if (method->impl->trait == found.impl->trait &&
-        takes_self(*method) != static_call) {
+        takes_self(*method) != static_call &&
+        (prefix == nullptr || prefix->args.empty() ||
+         std::ranges::contains(
+             impls_for(target, prefix->trait, prefix->args), method->impl,
+             &impl_match::impl))) {
       candidates.push_back(method);
     }
   }
@@ -688,8 +709,9 @@ auto checker::choose_impl_method(const ast::call_expr &call,
   // The arguments first: only the ones the candidates disagree about, and
   // each is checked once, here.
   auto said = std::vector<type_id>{};
-  for (size_t i = 0; i < call.args.size() && readings.size() > 1; ++i) {
-    const auto &arg = call.args[i];
+  const auto written = written_args(call);
+  for (size_t i = 0; i < written.size() && readings.size() > 1; ++i) {
+    const auto &arg = written[i];
     if (arg.value == nullptr ||
         arg.value->kind == ast::node_kind::lambda_expr) {
       continue;
@@ -789,8 +811,17 @@ auto checker::choose_impl_method(const ast::call_expr &call,
         std::format("`{}` implements {}, and neither the arguments nor the "
                     "type wanted here says which one this call means. Give "
                     "the result a type, like `let x: ... = ...`, or give an "
-                    "argument one.",
-                    shown, impls));
+                    "argument one.{}",
+                    shown, impls,
+                    receiver == nullptr
+                        ? std::string{}
+                        : std::format(
+                              " Or name the trait with its arguments, like "
+                              "`{}`.",
+                              prefixed_spelling(
+                                  *found.impl->trait,
+                                  candidates.front()->impl->args,
+                                  field.field_name, receiver, written))));
   }
   return std::nullopt;
 }

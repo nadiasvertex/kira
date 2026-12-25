@@ -77,6 +77,7 @@ cc_library(
         "check_reasoning.cpp",
         "check_scopes.cpp",
         "check_stmt.cpp",
+        "check_trait_calls.cpp",
         "check_type_resolution.cpp",
         "check_type_size.cpp",
         "check_ufcs.cpp",

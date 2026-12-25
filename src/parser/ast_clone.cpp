@@ -655,6 +655,7 @@ clone_format_count(const std::variant<std::monostate, size_t, ptr<expr>> &slot)
     cloned->span = call.span;
     cloned->callee = std::move(*callee);
     cloned->args = std::move(*args);
+    cloned->bracketed = call.bracketed;
     return ptr<expr>(std::move(cloned));
   }
   case node_kind::try_expr: {

@@ -1,0 +1,21 @@
+# todo: 297
+# tier: both
+# currently-error: cannot tell what `B` is in this call to `bind`
+# want: `B` is `int32`, and main returns 2.
+module known_gaps.result_through_a_constructor_parameter
+
+trait chain[M[_]]:
+    def pure[A](a: A) -> M[A]
+    def bind[A, B](ma: M[A], f: fn(A) -> M[B]) -> M[B]
+
+impl chain for option:
+    def pure[A](a: A) -> option[A]: @some(a)
+    def bind[A, B](ma: option[A], f: fn(A) -> option[B]) -> option[B]:
+        match ma:
+            @some(x) => f(x)
+            @none => @none
+
+def next[M[_]: chain](m: M[int32]) -> M[int32]:
+    return M.bind(m, (x: int32) => M.pure(x + 1))
+
+def main() -> int32: next(@some(1)) or else 0

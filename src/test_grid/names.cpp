@@ -66,6 +66,12 @@ impl {p} for mine:
     def read(self) -> int32: self.n
 pub def run() -> int32: mine { n: 3 }.read()
 )"},
+    {"trait_as_prefix", "reads", R"(
+def get[T: {p}](x: &T) -> int32: {p}.read(x)
+pub def run() -> int32:
+    let n: int32 = 3
+    return {p}.read(n) * 2 - get(&n)
+)"},
     {"static", "limit", R"(
 pub def run() -> int32: {p}
 )"},

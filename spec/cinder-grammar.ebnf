@@ -1019,7 +1019,8 @@ DOC_COMMENT = "#:" { (* any character except newline *) } NEWLINE ;
       module_path precedes the bracket.
 
       In expression position "base [ ... ]" is either indexing or a
-      compile-time argument list. The reading is decided by what "base"
+      compile-time argument list ("f[int32](x)", or a trait in front of a
+      call, "conv[int64].convert(g)"). The reading is decided by what "base"
       names, in this order:
 
         a.  If "base" resolves in the value namespace — a local binding,

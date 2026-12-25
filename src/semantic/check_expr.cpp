@@ -1956,8 +1956,14 @@ auto checker::carried_by(const ast::expr &expr) -> carried_values {
       return nullptr;
     }
     auto out = std::vector<carried_value>{};
-    if (method != nullptr &&
-        session_.node_types_.contains(method->object.get())) {
+    const auto called = session_.resolved_callees_.find(&call);
+    const auto *receiver =
+        method == nullptr ? nullptr
+        : called != session_.resolved_callees_.end() &&
+                called->second.receiver != nullptr
+            ? called->second.receiver
+            : method->object.get();
+    if (receiver != nullptr && session_.node_types_.contains(receiver)) {
       // The receiver. Only a `&` borrow (`self`, or a `&T` first parameter)
       // lets several tasks read it, which needs `share`; one moved into a
       // by-value first parameter, or lent through `mut self` or `&mut T`
@@ -1968,7 +1974,7 @@ auto checker::carried_by(const ast::expr &expr) -> carried_values {
         return nullptr;
       }
       const auto before = out.size();
-      if (!append_carried(*method->object, out)) {
+      if (!append_carried(*receiver, out)) {
         return nullptr;
       }
       for (auto i = before; i < out.size(); ++i) {
@@ -1979,7 +1985,9 @@ auto checker::carried_by(const ast::expr &expr) -> carried_values {
       }
     }
     for (const auto &arg : call.args) {
-      if (arg.value != nullptr && !append_carried(*arg.value, out)) {
+      // The receiver of `shape.area(x)` is written among the arguments.
+      if (arg.value != nullptr && arg.value.get() != receiver &&
+          !append_carried(*arg.value, out)) {
         return nullptr;
       }
     }

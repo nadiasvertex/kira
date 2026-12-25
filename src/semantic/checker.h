@@ -2323,6 +2323,15 @@ private:
   /// the arguments instead.
   using explicit_generic_args = std::vector<explicit_generic_arg>;
 
+  /// A trait written in front of a call: `shape.describe(s)`,
+  /// `conv[int64].convert(g)`.
+  struct trait_prefix {
+    const ast::trait_decl *trait = nullptr;
+    const ast::func_decl *method = nullptr; ///< As the trait declares it.
+    std::vector<type_id> args{}; ///< Empty when the call has no brackets.
+    std::string spelled{};       ///< The trait as the call writes it.
+  };
+
   /// One call argument matched to the parameter it fills, held until
   /// `check_call_args_against` decides the order to infer them in.
   struct pending_argument {
@@ -3046,9 +3055,10 @@ private:
   /// The `call_callee` for `method` called with method syntax on a receiver
   /// of type `self_type`: a self method takes the receiver as `self`; any
   /// other member found this way is called with the written arguments
-  /// alone.
+  /// alone. `receiver` is the receiver's expression.
   auto method_call_callee(const method_entry &method,
-                          const ast::field_expr &field, type_id self_type,
+                          const ast::field_expr &field,
+                          const ast::expr *receiver, type_id self_type,
                           std::string target_name,
                           explicit_generic_args explicit_args) -> call_callee;
 
@@ -3566,7 +3576,9 @@ private:
   auto clone_generic_lambdas_for(pending_instance &item) -> void;
 
   auto defer_open_receiver_call(const ast::call_expr &call,
-                                const ast::field_expr &field)
+                                const ast::field_expr &field,
+                                const ast::expr &receiver_node,
+                                const trait_prefix *prefix)
       -> std::optional<type_id>;
 
   /// What a deferred call's receiver and arguments answer with while it is
@@ -4660,7 +4672,8 @@ private:
   /// `target` one of that name: `found` where only its trait does, and in the
   /// copy of a trait's default, the method of that trait or of one it
   /// requires. Any other such call is reported and gives nothing.
-  auto choose_trait_method(const ast::field_expr &field, type_id target,
+  auto choose_trait_method(const ast::call_expr &call,
+                           const ast::field_expr &field, type_id target,
                            const method_entry &found, type_id instance,
                            bool static_call)
       -> std::optional<const method_entry *>;
@@ -4669,12 +4682,111 @@ private:
   /// and then which of the impls of that trait: `v.put(1)` with
   /// `impl sink[int32] for w` and `impl sink[str] for w`. The arguments
   /// decide, then the type wanted of the result; a call neither decides is
-  /// reported and gives nothing. `found` is what the name alone reaches.
+  /// reported and gives nothing. `found` is what the name alone reaches, or
+  /// with `prefix`, the name in that trait, which leaves only the impls to
+  /// choose from.
   auto choose_impl_method(const ast::call_expr &call,
                           const ast::field_expr &field, type_id target,
                           const method_entry &found, type_id instance,
-                          bool static_call)
+                          bool static_call, const trait_prefix *prefix = nullptr)
       -> std::optional<const method_entry *>;
+
+  // ==========================================================================
+  //  check_trait_calls.cpp
+  // ==========================================================================
+
+  /// The type of a call that names a trait in front, or nothing when `call`
+  /// is not one.
+  auto infer_trait_call(const ast::call_expr &call,
+                        const ast::field_expr &field) -> std::optional<type_id>;
+
+  /// Whether the name in front of a trait-prefixed call could also mean
+  /// something else that is declared as near as the trait. Reports it.
+  auto report_trait_name_clash(const ast::field_expr &field,
+                               const std::vector<std::string> &path) -> bool;
+
+  /// The arguments in the brackets after `trait`'s name. Nothing when they
+  /// are wrong, which is reported.
+  auto trait_prefix_args(const ast::trait_decl &trait,
+                         const explicit_generic_args &written,
+                         std::string_view spelled, source_span span)
+      -> std::optional<std::vector<type_id>>;
+
+  /// A trait method's signature in the trait's own terms.
+  struct trait_method_terms {
+    std::vector<fn_param_info> params;
+    type_id result = k_unknown_type;
+    /// What an impl gives an answer for: `self`, or the constructor
+    /// parameter of a trait over constructors (`monad[M[_]]`'s `M`).
+    type_id subject = k_unknown_type;
+  };
+  auto trait_terms_of(const ast::trait_decl &trait, const ast::func_decl &method,
+                      const std::vector<type_id> &args) -> trait_method_terms;
+
+  /// Whether `pattern` has `param` where matching it against a type says what
+  /// `param` is. `T.item` does not say what `T` is.
+  auto tells_param(type_id pattern, type_id param) -> bool;
+
+  /// Whether the signature of `trait`'s method `name` says which type's it is.
+  auto signature_names_self(const ast::trait_decl &trait, std::string_view name)
+      -> bool;
+
+  /// A trait-prefixed call of a method without `self`. The arguments say
+  /// which impl it means, then the type wanted of the result.
+  auto infer_trait_static_call(const ast::call_expr &call,
+                               const ast::field_expr &field,
+                               const trait_prefix &prefix) -> type_id;
+
+  /// The type of the only impl of `prefix`'s trait at the trait arguments
+  /// that `bindings` knows, when it knows any.
+  auto impl_target_at_args(const trait_prefix &prefix,
+                           const param_subst &bindings)
+      -> std::optional<type_id>;
+
+  /// Whether a bound on `trait` at `args` is one `prefix` names.
+  auto prefix_admits(const trait_prefix &prefix, const ast::trait_decl *trait,
+                     const std::vector<type_id> &args) -> bool;
+
+  /// `type`'s method `name` from an impl of `prefix`'s trait. The first one
+  /// when several impls fit, for `choose_impl_method` to choose from.
+  auto prefixed_method(type_id type, const trait_prefix &prefix,
+                       std::string_view name) -> const method_entry *;
+
+  /// `type_has_member` for the method a trait-prefixed call names.
+  auto has_prefixed_method(type_id type, const trait_prefix &prefix) -> bool;
+
+  /// The arguments of `call` that fill parameters: all but the receiver of a
+  /// trait-prefixed call.
+  [[nodiscard]] auto written_args(const ast::call_expr &call) const
+      -> std::span<const ast::call_arg>;
+
+  /// The expression a method call's receiver is written as.
+  [[nodiscard]] auto receiver_of(const ast::call_expr &call,
+                                 const ast::field_expr &field) const
+      -> const ast::expr *;
+
+  /// The name `trait` has here: its own, one a `use` gave it, or its path.
+  auto trait_spelling(const ast::trait_decl &trait) -> std::string;
+
+  /// The call of `trait`'s method `name` that names the trait, as it can be
+  /// written here: `lib.shape.describe(s)`.
+  auto prefixed_spelling(const ast::trait_decl &trait,
+                         const std::vector<type_id> &args,
+                         std::string_view name, const ast::expr *receiver,
+                         std::span<const ast::call_arg> rest) -> std::string;
+
+  auto report_missing_prefix_impl(source_span span, type_id type,
+                                  const trait_prefix &prefix) -> void;
+  auto report_missing_prefix_bound(const ast::field_expr &field,
+                                   const std::string &receiver_name,
+                                   const trait_prefix &prefix) -> void;
+  auto report_not_a_trait_method(const ast::trait_decl &trait,
+                                 std::string_view spelled,
+                                 std::string_view member, source_span span)
+      -> void;
+
+  /// The calls whose first argument is the receiver.
+  std::unordered_set<const ast::call_expr *> receiver_first_calls_;
 
   // ==========================================================================
   //  check_methods.cpp
@@ -4975,6 +5087,11 @@ private:
   auto infer_method_call(const ast::call_expr &call,
                          const ast::field_expr &field) -> type_id;
 
+  auto infer_receiver_call(const ast::call_expr &call,
+                           const ast::field_expr &field,
+                           const ast::expr &receiver,
+                           const trait_prefix *prefix) -> type_id;
+
   [[nodiscard]] auto is_literal_tree(const ast::expr &expr, type_id target)
       -> bool;
 
@@ -5001,8 +5118,10 @@ private:
   /// `object` is the receiver's type after `deref` steps; `handle` the type
   /// before them.
   auto find_method_callee(const ast::call_expr &call,
-                          const ast::field_expr &field, type_id object,
-                          type_id handle, bool via_deref) -> method_callee;
+                          const ast::field_expr &field,
+                          const ast::expr &receiver, type_id object,
+                          type_id handle, bool via_deref,
+                          const trait_prefix *prefix) -> method_callee;
 
   /// The static member a `Type.f(...)` call names: on an applied type
   /// (`wrap[int32].make`), a prelude constructor (`option.pure`), a type
@@ -5010,6 +5129,12 @@ private:
   /// name, generic or not (`box.make(40)`, `point.make`).
   auto find_static_callee(const ast::call_expr &call,
                           const ast::field_expr &field) -> static_callee;
+
+  auto static_member_callee(const ast::call_expr &call,
+                            const ast::field_expr &field,
+                            const method_entry &named, type_id target,
+                            type_id self_type, std::string target_name,
+                            const trait_prefix *prefix) -> static_callee;
 
   auto report_missing_type_param_static(const ast::field_expr &field,
                                         const std::string &param_name,
@@ -5144,8 +5269,11 @@ private:
   auto resolve_deref_step(const ast::expr &receiver, type_id handle,
                           source_span span) -> std::optional<deref_step>;
 
+  /// With `prefix`, looks for a type that has the method of that trait
+  /// instead of any member of the name.
   auto deref_chain(const ast::expr &receiver, type_id object,
-                   std::string_view name, source_span span)
+                   std::string_view name, source_span span,
+                   const trait_prefix *prefix = nullptr)
       -> std::optional<std::pair<std::vector<deref_step>, type_id>>;
 
   [[nodiscard]] auto deref_steps_of(const ast::node *node) const
@@ -5164,11 +5292,13 @@ private:
       -> const ast::expr &;
 
   auto lookup_through_deref(const deref_site &site, type_id object,
-                            std::string_view name, source_span span)
+                            std::string_view name, source_span span,
+                            const trait_prefix *prefix = nullptr)
       -> std::optional<type_id>;
 
   auto defer_deref_steps(const deref_site &site, type_id object,
-                         std::string name, source_span span) -> void;
+                         std::string name, source_span span,
+                         const trait_prefix *prefix) -> void;
 
   auto deref_operator_target(const ast::expr &operand, type_id handle,
                              source_span span) -> std::optional<type_id>;
@@ -5206,6 +5336,7 @@ private:
 
   auto method_callable_through_deref(const ast::call_expr &call,
                                      const ast::field_expr &field,
+                                     const ast::expr &receiver,
                                      const method_entry &method, type_id target,
                                      type_id handle) -> bool;
 
@@ -6178,12 +6309,15 @@ private:
   // ==========================================================================
 
   /// The trait method a call through a bound on the type parameter
-  /// `receiver` names: `x.cmp(y)` with `x: T`, or `T.zero()` when
-  /// `static_call`. Empty when no bound or more than one provides it, which
-  /// is reported here, with the arguments typed loosely.
+  /// `receiver` names: `x.cmp(y)` with `x: T`, or `T.zero()` when there is
+  /// no `receiver_node`. With `prefix`, only that trait's bounds count. Empty
+  /// when no bound or more than one provides it, which is reported here, with
+  /// the arguments typed loosely.
   auto find_bound_callee(const ast::call_expr &call,
                          const ast::field_expr &field, type_id receiver,
-                         bool static_call) -> std::optional<call_callee>;
+                         const ast::expr *receiver_node,
+                         const trait_prefix *prefix = nullptr)
+      -> std::optional<call_callee>;
 
   auto
   solve_values_from_argument_types(const ast::call_expr &call,
@@ -6609,6 +6743,35 @@ template <typename Body>
 auto checker::in_scope_of(const module_members *module, file_id_type file,
                           Body body) -> decltype(body()) {
   const auto scope = declaring_scope(*this, module, file);
+  return body();
+}
+
+template <typename Body>
+auto checker::in_bound_scope(const call_callee &callee, bool trait_file,
+                             Body body) -> decltype(body()) {
+  struct restore {
+    checker *self;
+    const module_members *module;
+    source_context file;
+    type_id self_type;
+    decltype(function_.self_assoc_types_) self_assoc_types;
+    ~restore() {
+      self->file_.module_ = module;
+      self->file_.file_id_ = file;
+      self->function_.self_type_ = self_type;
+      self->function_.self_assoc_types_ = std::move(self_assoc_types);
+    }
+  } const guard{this, file_.module_, file_.file_id_, function_.self_type_,
+                std::exchange(function_.self_assoc_types_, {})};
+  if (trait_file) {
+    file_.module_ = callee.owner;
+    file_.file_id_ = callee.decl_file;
+  }
+  function_.self_type_ = callee.self_type;
+  if (callee.trait != nullptr) {
+    function_.self_assoc_types_ =
+        assoc_types_for(callee.self_type, *callee.trait, callee.trait_args);
+  }
   return body();
 }
 

@@ -437,6 +437,11 @@ auto checker::infer_method_call(const ast::call_expr &call,
     return session_.types_.builtin("expr");
   }
 
+  // `shape.describe(s)`: the trait named in front of the call.
+  if (const auto named = infer_trait_call(call, field)) {
+    return *named;
+  }
+
   // `T.fields()`/`T.field_count()`/`T.name()` — compile-time reflection
   // over a struct type's own declaration (design plan section 4). Only
   // intercepted when both the method name matches one of the three
@@ -534,6 +539,20 @@ auto checker::infer_method_call(const ast::call_expr &call,
     return *type_constant;
   }
 
+  return infer_receiver_call(call, field, *field.object, nullptr);
+}
+
+/// A call on a value: `receiver.m(...)`, or `shape.m(receiver, ...)` with
+/// `prefix` the trait it names. The two differ only in where the receiver is
+/// written and in which methods are looked at.
+auto checker::infer_receiver_call(const ast::call_expr &call,
+                                  const ast::field_expr &field,
+                                  const ast::expr &receiver,
+                                  const trait_prefix *prefix) -> type_id {
+  const auto provides = [&](type_id type) -> bool {
+    return prefix != nullptr ? has_prefixed_method(type, *prefix)
+                             : resolve_method(type, field.field_name).found();
+  };
   // Deliberately *not* a point of demand. A receiver still open here is
   // waited on rather than defaulted: the dispatch registers a `method_call`
   // obligation over the receiver's leaves and runs once a later statement
@@ -541,9 +560,9 @@ auto checker::infer_method_call(const ast::call_expr &call,
   // Settled, so a receiver whose leaf an earlier statement solved (the
   // result of a call that waited, read back through its binding) is looked
   // up as what it now is.
-  const auto receiver_type = infer_expr(*field.object, k_unknown_type);
+  const auto receiver_type = infer_expr(receiver, k_unknown_type);
   auto object = strip_refs(settle(receiver_type));
-  if (pin_literal_receiver_by_ufcs(field, object)) {
+  if (prefix == nullptr && pin_literal_receiver_by_ufcs(field, object)) {
     object = strip_refs(settle(object));
   }
   // The exception is a call whose method cannot be found on the receiver
@@ -559,14 +578,14 @@ auto checker::infer_method_call(const ast::call_expr &call,
   // call may be what settles the rest.
   const auto &open_entry = session_.types_.entry(settle(object));
   const auto names_field =
-      open_entry.kind == type_kind::struct_kind &&
+      prefix == nullptr && open_entry.kind == type_kind::struct_kind &&
       struct_field_type(open_entry, field.field_name).has_value();
   if (leaf_ctxt_.meta_count() != 0 && mentions_type_var(settle(object)) &&
-      !names_field && !resolve_method(object, field.field_name).found() &&
+      !names_field && !provides(object) &&
       (session_.types_.entry(settle(object)).kind == type_kind::type_var_kind ||
-       field.object->kind != ast::node_kind::ident_expr ||
+       prefix != nullptr || field.object->kind != ast::node_kind::ident_expr ||
        collect_ufcs_candidates(field.field_name).empty())) {
-    if (const auto waiting = defer_open_receiver_call(call, field)) {
+    if (const auto waiting = defer_open_receiver_call(call, field, receiver, prefix)) {
       return *waiting;
     }
     if (probing_decl_ != nullptr) {
@@ -587,25 +606,24 @@ auto checker::infer_method_call(const ast::call_expr &call,
   }
   // A builtin method's receiver is read through its references, or
   // through the `deref` steps found below, which record their own.
-  record_through(*field.object, through);
+  record_through(receiver, through);
   const auto via_deref =
-      lookup_through_deref(deref_site{.receiver = field.object.get()}, through,
-                           field.field_name, field.span);
+      lookup_through_deref(deref_site{.receiver = &receiver}, through,
+                           field.field_name, field.span, prefix);
   if (via_deref.has_value()) {
     object = *via_deref;
   }
   // A `string` has the methods of the `str` it lends, below its own.
-  if (session_.types_.is_owned_string(object) &&
-      !resolve_method(object, field.field_name).found()) {
+  if (session_.types_.is_owned_string(object) && !provides(object)) {
     object = session_.types_.builtin("str");
   }
   const auto &entry = session_.types_.entry(object);
   if (entry.kind == type_kind::type_param_kind) {
-    const auto bound = find_bound_callee(call, field, object,
-                                         /*static_call=*/false);
+    const auto bound =
+        find_bound_callee(call, field, object, &receiver, prefix);
     return bound.has_value() ? check_call(call, *bound) : k_error_type;
   }
-  if (entry.kind == type_kind::builtin_generic_kind &&
+  if (prefix == nullptr && entry.kind == type_kind::builtin_generic_kind &&
       builtin_method_result(entry, field.field_name) != k_unknown_type) {
     if (entry.name == "crew" && field.field_name == "spawn" &&
         call.args.size() == 1) {
@@ -633,8 +651,8 @@ auto checker::infer_method_call(const ast::call_expr &call,
       return session_.types_.ref_to(awaited, false);
     }
   }
-  auto found = find_method_callee(call, field, object, handle,
-                                  via_deref.has_value());
+  auto found = find_method_callee(call, field, receiver, object, handle,
+                                  via_deref.has_value(), prefix);
   if (const auto *callee = std::get_if<call_callee>(&found)) {
     const auto result = check_call(call, *callee);
     // A method that hands back the receiver's own concrete type (e.g. a
@@ -655,22 +673,41 @@ auto checker::infer_method_call(const ast::call_expr &call,
 }
 
 auto checker::find_method_callee(const ast::call_expr &call,
-                                 const ast::field_expr &field, type_id object,
-                                 type_id handle, bool via_deref)
+                                 const ast::field_expr &field,
+                                 const ast::expr &receiver, type_id object,
+                                 type_id handle, bool via_deref,
+                                 const trait_prefix *prefix)
     -> method_callee {
   const auto &entry = session_.types_.entry(object);
   const auto explicit_args = method_explicit_generic_args(field);
   // A receiver-style method (`ma.bind(f)`) takes its receiver as its first
   // parameter rather than as `self`.
   const auto callee_of = [&](const method_entry &method) -> call_callee {
-    auto callee = method_call_callee(method, field, object,
+    auto callee = method_call_callee(method, field, &receiver, object,
                                      std::string(entry.name), explicit_args);
     if (receiver_fills_first_param(method, entry)) {
       callee.receiver = receiver_use::first_param;
-      callee.receiver_expr = field.object.get();
+      callee.receiver_expr = &receiver;
     }
     return callee;
   };
+  if (prefix != nullptr && entry.kind != type_kind::existential_kind) {
+    const auto *named = prefixed_method(object, *prefix, field.field_name);
+    if (named == nullptr) {
+      report_missing_prefix_impl(receiver.span, object, *prefix);
+      infer_call_args_loosely(call);
+      return k_error_type;
+    }
+    const auto chosen = choose_impl_method(call, field, object, *named, object,
+                                           /*static_call=*/false, prefix);
+    if (!chosen.has_value() ||
+        (via_deref && !method_callable_through_deref(
+                          call, field, receiver, **chosen, object, handle))) {
+      infer_call_args_loosely(call);
+      return k_error_type;
+    }
+    return callee_of(**chosen);
+  }
 
   switch (entry.kind) {
   case type_kind::struct_kind:
@@ -705,7 +742,7 @@ auto checker::find_method_callee(const ast::call_expr &call,
         return k_error_type;
       }
       if (via_deref &&
-          !method_callable_through_deref(call, field, *method, object,
+          !method_callable_through_deref(call, field, receiver, *method, object,
                                          handle)) {
         infer_call_args_loosely(call);
         return k_error_type;
@@ -774,11 +811,14 @@ auto checker::find_method_callee(const ast::call_expr &call,
     // checker-internal detail, not something the caller may otherwise
     // touch. Dispatch itself is ordinary static `find_method` against the
     // underlying type once the name is confirmed to belong to the bound.
-    const auto in_bound = std::ranges::any_of(
-        entry.existential_bound, [&](const bound_trait_ref &required) -> bool {
-          return required.trait != nullptr &&
-                 trait_declares_method(*required.trait, field.field_name);
-        });
+    const auto promises = [&](const bound_trait_ref &required) -> bool {
+      return required.trait != nullptr &&
+             (prefix == nullptr ||
+              prefix_admits(*prefix, required.trait, required.trait_args)) &&
+             trait_declares_method(*required.trait, field.field_name);
+    };
+    const auto in_bound =
+        std::ranges::any_of(entry.existential_bound, promises);
     if (!in_bound) {
       error_with_help(field.span,
                       std::format("no method `{}` on the existential type `{}`",
@@ -792,15 +832,12 @@ auto checker::find_method_callee(const ast::call_expr &call,
     // The impl of the bound's own trait and arguments: the type behind it
     // may have others the bound does not promise.
     const auto &underlying = session_.types_.entry(entry.result);
-    const auto promised = std::ranges::find_if(
-        entry.existential_bound, [&](const bound_trait_ref &required) -> bool {
-          return required.trait != nullptr &&
-                 trait_declares_method(*required.trait, field.field_name);
-        });
+    const auto promised =
+        std::ranges::find_if(entry.existential_bound, promises);
     if (const auto *method =
             trait_method(entry.result, promised->trait, promised->trait_args,
                          field.field_name)) {
-      auto callee = method_call_callee(*method, field, entry.result,
+      auto callee = method_call_callee(*method, field, &receiver, entry.result,
                                        std::string(underlying.name),
                                        explicit_args);
       callee.opaque_result = true;
@@ -1019,6 +1056,36 @@ auto checker::resolve_applied_type_receiver(const ast::expr &object)
              : std::optional{resolved};
 }
 
+/// The callee of a call to the static member `named`. `target` is the type the
+/// member was looked up on; `self_type` is unknown when the call says only its
+/// generic name.
+auto checker::static_member_callee(const ast::call_expr &call,
+                                   const ast::field_expr &field,
+                                   const method_entry &named, type_id target,
+                                   type_id self_type, std::string target_name,
+                                   const trait_prefix *prefix)
+    -> static_callee {
+  const auto chosen =
+      choose_impl_method(call, field, target, named, self_type,
+                         /*static_call=*/true, prefix);
+  if (!chosen.has_value()) {
+    infer_call_args_loosely(call);
+    return k_error_type;
+  }
+  const auto &method = **chosen;
+  auto display_name = std::format("{}.{}", target_name, field.field_name);
+  return call_callee{.form = callee_form::member,
+                     .decl = method.decl,
+                     .owner = method.owner,
+                     .decl_file = method.file_id,
+                     .method = &method,
+                     .self_type = self_type,
+                     .target_name = std::move(target_name),
+                     .explicit_args = method_explicit_generic_args(field),
+                     .callee_node = &field,
+                     .display_name = std::move(display_name)};
+}
+
 /// The finder for every static-member spelling. Each one resolves to a
 /// `method_entry` and the type the static is called on, and `check_call`
 /// does the rest the same way for all of them, so `list[int32].from_iter`
@@ -1034,29 +1101,11 @@ auto checker::find_static_callee(const ast::call_expr &call,
     return !method.decl->params.empty() &&
            param_name_of(method.decl->params.front()) == "self";
   };
-  // `target` is the type the member is looked up on; `self_type` is unknown
-  // when the call says only its generic name.
   const auto callee_for = [&](const method_entry &named, type_id target,
                               type_id self_type,
                               std::string target_name) -> static_callee {
-    const auto chosen = choose_impl_method(call, field, target, named,
-                                           self_type, /*static_call=*/true);
-    if (!chosen.has_value()) {
-      infer_call_args_loosely(call);
-      return k_error_type;
-    }
-    const auto &method = **chosen;
-    auto display_name = std::format("{}.{}", target_name, fn_name);
-    return call_callee{.form = callee_form::member,
-                       .decl = method.decl,
-                       .owner = method.owner,
-                       .decl_file = method.file_id,
-                       .method = &method,
-                       .self_type = self_type,
-                       .target_name = std::move(target_name),
-                       .explicit_args = method_explicit_generic_args(field),
-                       .callee_node = &field,
-                       .display_name = std::move(display_name)};
+    return static_member_callee(call, field, named, target, self_type,
+                                std::move(target_name), nullptr);
   };
   // A static member of `target`, found the way a method call finds one:
   // a builtin target (`list[int32]`) has no `type_decl` to key on, and its
@@ -1140,7 +1189,7 @@ auto checker::find_static_callee(const ast::call_expr &call,
     // members are what its bounds promise (phase 9, rule 2).
     if (is_rigid_param(*bound)) {
       auto callee = find_bound_callee(call, field, *bound,
-                                      /*static_call=*/true);
+                                      /*receiver_node=*/nullptr);
       if (!callee.has_value()) {
         return k_error_type;
       }
@@ -1318,16 +1367,16 @@ auto checker::report_missing_member(const std::vector<std::string> &root,
   path.push_back(member);
   const auto readings = readings_of_path(path);
   if (readings.empty()) {
-    if (root.size() != 1 || find_type_decl_by_name(root.front()).has_value() ||
-        !find_trait_decl(root).has_value()) {
+    const auto type = root.size() == 1 ? find_type_decl_by_name(root.front())
+                                       : find_type_decl_by_path(root);
+    if (type.has_value()) {
       return false;
     }
-    error_with_help(
-        span,
-        std::format("`{}` is a trait, so it has no `{}`", spelling, member),
-        "a trait has no functions of its own",
-        std::format("Call `{}` on a value or on a type that implements `{}`.",
-                    member, spelling));
+    const auto trait = find_trait_decl(root);
+    if (!trait.has_value()) {
+      return false;
+    }
+    report_not_a_trait_method(*trait->ref.decl, spelling, member, span);
     return true;
   }
   auto names = std::vector<std::string>{};
@@ -1980,9 +2029,10 @@ auto checker::infer_call_unguarded(const ast::call_expr &call, type_id expected)
     -> type_id {
   // Before anything else, including argument checking: every
   // instantiation path below reaches back for this by call node.
-  if (!session_.types_.is_unknown(expected) && expected != k_error_type) {
+  if (const auto wanted = settle(expected);
+      !session_.types_.is_unknown(wanted) && wanted != k_error_type) {
     session_.call_expected_types_[&call] =
-        session_.types_.strip_refinement(expected);
+        session_.types_.strip_refinement(wanted);
   }
   if (call.callee == nullptr) {
     infer_call_args_loosely(call);

@@ -1627,7 +1627,7 @@ auto checker::check_call_preconditions(const ast::call_expr &call,
 /// callee could not be resolved — keeps names inside the arguments from
 /// going unchecked even though the call itself can't be validated.
 auto checker::infer_call_args_loosely(const ast::call_expr &call) -> void {
-  for (const auto &arg : call.args) {
+  for (const auto &arg : written_args(call)) {
     if (arg.value != nullptr) {
       infer_expr(*arg.value, k_unknown_type);
     }

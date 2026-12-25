@@ -1353,8 +1353,13 @@ auto checker::resolve_handle_step(const ast::expr &receiver, type_id handle,
 /// looked through (spec ch. 18), so a call waiting on its receiver is not
 /// resolved against a target the receiver may turn out not to have.
 auto checker::deref_chain(const ast::expr &receiver, type_id object,
-                          std::string_view name, source_span span)
+                          std::string_view name, source_span span,
+                          const trait_prefix *prefix)
     -> std::optional<std::pair<std::vector<deref_step>, type_id>> {
+  const auto has_member = [&](type_id type) -> bool {
+    return prefix != nullptr ? has_prefixed_method(type, *prefix)
+                             : type_has_member(type, name);
+  };
   // Deep enough for a handle to a handle; a cycle of `deref` impls stops
   // here rather than looping.
   static constexpr size_t k_max_deref_depth = 8;
@@ -1364,7 +1369,7 @@ auto checker::deref_chain(const ast::expr &receiver, type_id object,
   // one is the referent of the reference the step before returned.
   auto receiver_derefs = reference_depth(session_.types_, settle(object));
   while (steps.size() < k_max_deref_depth) {
-    if (mentions_type_var(current) || type_has_member(current, name)) {
+    if (mentions_type_var(current) || has_member(current)) {
       break;
     }
     auto step = resolve_deref_step(receiver, current, span);
@@ -1377,8 +1382,7 @@ auto checker::deref_chain(const ast::expr &receiver, type_id object,
     current = strip_refs(settle(step->result));
     steps.push_back(std::move(*step));
   }
-  if (steps.empty() || mentions_type_var(current) ||
-      !type_has_member(current, name)) {
+  if (steps.empty() || mentions_type_var(current) || !has_member(current)) {
     return std::nullopt;
   }
   return std::pair{std::move(steps), current};
@@ -1541,14 +1545,15 @@ auto checker::deref_site_receiver(const deref_site &site) -> const ast::expr & {
 /// these (a step names a concrete `deref` instance), so the decision is
 /// replayed against the instance's own receiver type.
 auto checker::lookup_through_deref(const deref_site &site, type_id object,
-                                   std::string_view name, source_span span)
+                                   std::string_view name, source_span span,
+                                   const trait_prefix *prefix)
     -> std::optional<type_id> {
   if (!site.active()) {
     return std::nullopt;
   }
-  auto chain = deref_chain(deref_site_receiver(site), object, name, span);
+  auto chain = deref_chain(deref_site_receiver(site), object, name, span, prefix);
   if (function_.current_template_ != nullptr) {
-    defer_deref_steps(site, object, std::string(name), span);
+    defer_deref_steps(site, object, std::string(name), span, prefix);
   }
   if (!chain.has_value()) {
     return std::nullopt;
@@ -1572,20 +1577,29 @@ auto checker::lookup_through_deref(const deref_site &site, type_id object,
 /// `lookup_through_deref`'s template half: each instance resolves the
 /// steps against its own clone of the site.
 auto checker::defer_deref_steps(const deref_site &site, type_id object,
-                                std::string name, source_span span) -> void {
+                                std::string name, source_span span,
+                                const trait_prefix *prefix) -> void {
   const auto *anchor = site.path != nullptr
                            ? static_cast<const ast::node *>(site.path)
                            : static_cast<const ast::node *>(site.receiver);
   defer_to_instances(
       *anchor,
-      [this, site, object, name = std::move(name),
-       span](instance_subst &subst) -> void {
+      [this, site, object, name = std::move(name), span,
+       of_trait = prefix != nullptr
+                      ? std::optional<trait_prefix>{*prefix}
+                      : std::nullopt](instance_subst &subst) -> void {
         auto clone = deref_site{.receiver = clone_of(subst, site.receiver),
                                 .path = clone_of(subst, site.path),
                                 .segment = site.segment};
         const auto concrete = substitute_type(object, subst);
-        auto chain =
-            deref_chain(deref_site_receiver(clone), concrete, name, span);
+        auto named = of_trait;
+        if (named.has_value()) {
+          for (auto &arg : named->args) {
+            arg = substitute_type(arg, subst);
+          }
+        }
+        auto chain = deref_chain(deref_site_receiver(clone), concrete, name,
+                                 span, named.has_value() ? &*named : nullptr);
         if (chain.has_value()) {
           record_deref_steps(clone, std::move(chain->first));
         } else {
@@ -2034,6 +2048,7 @@ auto checker::report_write_through_deref(source_span span, type_id handle,
 /// `self` by value would move `target` out of it; both are reported here.
 auto checker::method_callable_through_deref(const ast::call_expr &call,
                                             const ast::field_expr &field,
+                                            const ast::expr &receiver,
                                             const method_entry &method,
                                             type_id target,
                                             type_id handle) -> bool {
@@ -2045,9 +2060,9 @@ auto checker::method_callable_through_deref(const ast::call_expr &call,
     return true;
   }
   // A handle with `deref_mut` lends the receiver mutably.
-  if (mutates && field.object != nullptr &&
+  if (mutates &&
       record_handle_deref_mut(
-          *field.object, call.span,
+          receiver, call.span,
           std::format("call `{}` on", field.field_name))) {
     return true;
   }

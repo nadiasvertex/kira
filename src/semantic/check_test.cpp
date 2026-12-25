@@ -2782,7 +2782,7 @@ auto test_reports_open_type_mistakes() -> void {
           {"no field `zz` on `T`", "55:13"},
           {"cannot index a value of type `T`", "59:13"},
           {"cannot dereference a value of type `T`", "65:16"},
-          {"`index` is a trait, so it has no `try_from`", "69:13"},
+          {"trait `index` has no method `try_from`", "69:13"},
           {"module `inner` has no `nope`", "76:12"},
           {"module `inner` has no `yess`", "79:13"},
           {"operator `&` requires integer operands, found `str`", "84:17"},
@@ -6832,13 +6832,18 @@ auto test_reports_method_of_two_traits() -> void {
       "impl first for int32:\n    def id(self) -> int32: 1\n"
       "    def make() -> int32: 1\n"
       "impl second for int32:\n    def make() -> int32: 2\n"};
-  for (const auto &[use, name, on] :
-       std::vector<std::array<std::string_view, 3>>{
-           {"def f(x: &g[int32]) -> int32: x.id()\n", "id", "g[int32]"},
-           {"def f[T](x: &g[T]) -> int32: x.id()\n", "id", "g[T]"},
-           {"def f(x: int32) -> int32: x.id()\n", "id", "int32"},
-           {"def f() -> int32: g[str].make()\n", "make", "g[str]"},
-           {"def f() -> int32: g.make()\n", "make", "g"},
+  for (const auto &[use, name, on, help] :
+       std::vector<std::array<std::string_view, 4>>{
+           {"def f(x: &g[int32]) -> int32: x.id()\n", "id", "g[int32]",
+            "`first.id(x)`"},
+           {"def f[T](x: &g[T]) -> int32: x.id()\n", "id", "g[T]",
+            "`first.id(x)`"},
+           {"def f(x: int32) -> int32: x.id()\n", "id", "int32",
+            "`first.id(x)`"},
+           // Nothing in `make() -> int32` could say whose it is.
+           {"def f() -> int32: g[str].make()\n", "make", "g[str]",
+            "[T: first]"},
+           {"def f() -> int32: g.make()\n", "make", "g", "[T: first]"},
        }) {
     expect_one_error(
         std::format("{}{}", traits, use), 19,
@@ -6846,7 +6851,7 @@ auto test_reports_method_of_two_traits() -> void {
          std::format("`first` declares `{}` here", name),
          std::format("`second` declares `{}` here", name),
          std::format("`{}` implements `first` and `second`", on),
-         "[T: first]"});
+         std::string(help)});
   }
   // The trait of a `deriving` clause counts, and two traits of one name are
   // told apart by their modules.
@@ -6855,6 +6860,100 @@ auto test_reports_method_of_two_traits() -> void {
                    "impl[T] show for p[T]:\n    def show(self) -> int32: 5\n"
                    "def f(x: &p[int32]) -> int32: x.show()\n",
                    8, {"implements `inside.show` and `std.traits.show`"});
+}
+
+/// A call that names the trait, `shape.id(x)`, is refused when the trait, its
+/// arguments or the value do not say one method (chapter 18).
+auto test_reports_wrong_trait_prefix() -> void {
+  constexpr auto declared = std::string_view{
+      "trait shape:\n    def id(self) -> int32\n    def make() -> self\n"
+      "    def size() -> int32\n"
+      "trait solid requires shape:\n    def mass(self) -> int32\n"
+      "trait conv[T]:\n    def to(self) -> T\n"
+      "type g = { n: int32 }\n"
+      "impl shape for g:\n    def id(self) -> int32: 1\n"
+      "    def make() -> g: g { n: 1 }\n    def size() -> int32: 4\n"
+      "impl conv[int32] for g:\n    def to(self) -> int32: 1\n"
+      "impl conv[str] for g:\n    def to(self) -> str: \"a\"\n"};
+  struct row {
+    std::string_view use;
+    std::vector<std::string> parts;
+  };
+  for (const auto &[use, parts] : std::vector<row>{
+           {"def f(x: &g) -> int32: shape.id()\n",
+            {"`shape.id` needs a value to call `id` on", "`shape.id(x)`"}},
+           {"def f(x: &g) -> int32: shape.id(self: x)\n",
+            {"`shape.id` needs a value", "without a name"}},
+           {"def f(x: &g) -> int32: shape.idd(x)\n",
+            {"trait `shape` has no method `idd`", "did you mean `id`?"}},
+           {"def f(x: &g) -> int32: solid.id(x)\n",
+            {"trait `solid` has no method `id`",
+             "is a method of `shape`, which `solid` requires",
+             "`shape.id(...)`"}},
+           {"def f(x: &g) -> int32: solid.mass(x)\n",
+            {"`g` does not implement `solid`"}},
+           {"def f(x: &g) -> int32: shape.id(x, 1)\n",
+            {"too many arguments to `id`"}},
+           {"def f(x: &g) -> int64: conv[int64].to(x)\n",
+            {"`g` does not implement `conv[int64]`",
+             "`g` implements `conv[int32]`, `conv[str]`"}},
+           {"def f(x: &g) -> int32: conv[int32, str].to(x)\n",
+            {"trait `conv` takes 1 argument, found 2"}},
+           {"def f(x: &g) -> int32: shape[int32].id(x)\n",
+            {"trait `shape` takes no arguments", "Drop the brackets"}},
+           {"def f(x: &g) -> unit:\n    let y = conv.to(x)\n",
+            {"`to` is ambiguous on `g`", "`conv[int32].to(x)`"}},
+           {"def f() -> unit:\n    let y = shape.make()\n",
+            {"cannot tell which `shape` this call to `make` means",
+             "`some_type.make()`"}},
+           {"def f() -> int32: shape.size()\n",
+            {"cannot tell which `shape` this call to `size` means",
+             "`some_type.size()`"}},
+           {"def f() -> str: shape.make()\n",
+            {"`str` does not implement `shape`"}},
+           {"def f[T](x: &T) -> int32: shape.id(x)\n",
+            {"`T` is not known to implement `shape`", "`T: shape`"}},
+           {"def f[T: conv[int32] + conv[str]](x: &T) -> int32: x.to()\n",
+            {"`to` is ambiguous on `T`", "`conv[int32].to(x)`"}},
+           {"def f[T: drop](x: T) -> unit: drop.drop(x)\n",
+            {"`drop` may not be called directly"}},
+           {"def f() -> unit:\n    let x = g { n: 1 }\n    drop.drop(x)\n",
+            {"`drop` may not be called directly"}},
+       }) {
+    const auto lines = std::ranges::count(use, '\n');
+    expect_one_error(std::format("{}{}", declared, use),
+                     18 + static_cast<int>(lines), parts);
+  }
+}
+
+/// A trait's name in front of a call is not guessed at when the name has
+/// another meaning (chapter 12). A local name is nearer, and a declaration of
+/// the file is nearer than a trait of the prelude.
+auto test_reports_trait_prefix_with_two_meanings() -> void {
+  constexpr auto declared = std::string_view{
+      "trait shape:\n    def id(self) -> int32\n"
+      "type g = { n: int32 }\n"
+      "impl shape for g:\n    def id(self) -> int32: self.n\n"};
+  expect_one_error(std::format("{}static let shape: g = g {{ n: 4 }}\n"
+                               "def f(x: &g) -> int32: shape.id(x)\n",
+                               declared),
+                   8,
+                   {"`shape` means more than one thing here",
+                    "a trait that has `id`, and also a `static`"});
+  expect_one_error(std::format("{}def shape() -> int32: 4\n"
+                               "def f(x: &g) -> int32: shape.id(x)\n",
+                               declared),
+                   8, {"a trait that has `id`, and also a function"});
+  expect_clean(
+      analyze_sources(
+          {{.path = "inside.cn",
+            .text = std::format("module inside\n{}static let show: g = g {{ n: "
+                                "4 }}\nextend g:\n    def show(self, k: int32) "
+                                "-> int32: k\n"
+                                "def f(shape: &g) -> int32: shape.id()\n"
+                                "def h() -> int32: show.show(3)\n",
+                                declared)}}),
+      "expected the nearer meaning to be used");
 }
 
 /// `mut self: &t` promises a change that its type rules out (chapter 14).
@@ -8771,6 +8870,9 @@ auto main() -> int {
         {"test_file_functions_of_one_name", test_file_functions_of_one_name},
         {"test_reports_method_of_two_traits",
          test_reports_method_of_two_traits},
+        {"test_reports_wrong_trait_prefix", test_reports_wrong_trait_prefix},
+        {"test_reports_trait_prefix_with_two_meanings",
+         test_reports_trait_prefix_with_two_meanings},
         {"test_reports_mut_on_a_shared_receiver",
          test_reports_mut_on_a_shared_receiver},
         {"test_reports_repeated_names", test_reports_repeated_names},
