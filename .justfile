@@ -10,7 +10,7 @@ build:
 
 # Run the project test suite
 test:
-    bazelisk test --config=debug //...
+    bazelisk test //...
 
 # Regenerate the inference snapshot goldens, then show what changed. Read the
 # diff before committing: an unread regeneration hides real drift.

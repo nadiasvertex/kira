@@ -33,10 +33,17 @@ build --host_cxxopt=-Wall
 # Suppress nullability-extension warnings in external dependencies (abseil-cpp, etc.)
 build --per_file_copt=external@-Wno-nullability-extension,-Wno-gcc-compat
 
-# Optimize for local development (faster builds)
+# Optimize lightly by default: the compiler's own code runs about ten times
+# faster than at -O0, which the test suite's length depends on, and builds take
+# little longer. Assertions stay on; only the release configuration turns them
+# off. Command-line options come after the toolchain's, so this also overrides
+# the level `--compilation_mode` picks: each configuration below names its own.
+build --copt=-O1
+
+# Unoptimized, with debug information, for stepping through the compiler.
 build:debug --compilation_mode=dbg
-build:debug --cxxopt=-O0
-build:debug --cxxopt=-g
+build:debug --copt=-O0
+build:debug --copt=-g
 
 # ThreadSanitizer, for the task scheduler and the code that runs on its
 # workers: `bazelisk test --config=tsan //src/runtime:scheduler_test
@@ -83,8 +90,8 @@ build:asan_aot --per_file_copt=src/runtime/.*,src/.*aot_runtime.*,src/.*utf8.*,s
 
 # Release configuration
 build:release --compilation_mode=opt
-build:release --cxxopt=-O3
-build:release --cxxopt=-DNDEBUG
+build:release --copt=-O3
+build:release --copt=-DNDEBUG
 
 # The LLVM JIT resolves runtime functions in the test and compiler
 # processes by name, and nothing in C++ calls some of them. An optimized
