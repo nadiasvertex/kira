@@ -1,0 +1,10 @@
+module check.type_stores_itself
+
+type cell[T] = { v: T }
+
+type first = { n: int32, next: option[first], pair: (int32, cell[first]) }
+
+type second = { v: third }
+type third = @end | @more(second)
+
+def use_them(a: first, b: list[second]) -> int32: a.n

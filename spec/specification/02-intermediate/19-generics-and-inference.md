@@ -87,6 +87,20 @@ Brackets carry three meanings: indexing, a const-generic value argument, and a t
 
 Types and values are kept in separate namespaces, so rule 1 is a single lookup. This is why type arguments use `[]` rather than `<>`: the `[]`/indexing collision is decidable by name lookup in one step, while `<>` collides with the comparison operators (`a < b, c > (d)` is simultaneously a valid expression and a valid instantiation) in a way no namespace lookup resolves, requiring unbounded lookahead or a disambiguating token (`::<>` in one language, the `template` keyword in another).
 
+## Recursion at Other Arguments
+
+A generic function may call itself with other type or constant arguments. The compiler makes a copy for each set of arguments, so these must come to an end, usually by a `static if`:
+
+```cinder
+def nest[T, n: usize](x: T) -> int32:
+    static if n == 0:
+        return 0
+    else:
+        return nest[list[T], n - 1]([x]) + 1
+```
+
+A chain of more than 32 copies, each asked for by the one before, is reported as endless. An ordinary `if` does not end a chain, because both of its branches are compiled in every copy.
+
 ## Static Dispatch Through a Type Parameter
 
 A trait's `static` member can be called through a type parameter once that parameter is solved:

@@ -1,0 +1,23 @@
+module check.types_that_name_themselves
+
+# Each inner value is kept elsewhere, and each generic type comes back to
+# itself with arguments it already had.
+
+type tree = { value: int32, children: list[tree], other: option[list[tree]] }
+
+type even = { next: list[odd] }
+type odd = { next: list[even], read: fn(odd) -> odd }
+
+type node[T] = { value: T, all: list[node[T]], fixed: list[node[int32]] }
+
+type swapped[A, B] = { a: A, inner: list[swapped[B, A]] }
+
+type sized[n: usize] = { values: array[int32, n], inner: list[sized[n]] }
+
+# `held` gives `node` a larger argument, but nothing leads back to `held`.
+type held[T] = { inner: node[list[T]] }
+
+def count(t: &tree) -> usize: t.children.len()
+
+def read(h: &held[int32], s: &swapped[str, int32], z: &sized[2]) -> usize:
+    return h.inner.value.len() + s.inner.len() + z.inner.len()

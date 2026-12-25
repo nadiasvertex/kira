@@ -368,6 +368,59 @@ auto test_reports_structural_equality_refusals() -> void {
       "expected `T: eq` to refuse a tuple holding a function");
 }
 
+/// Expects `file` to give exactly `errors` errors, since a type that never ends
+/// must not lead to others, and each of `parts` in what they say.
+auto expect_endless(std::string_view file, std::size_t errors,
+                    std::initializer_list<std::string_view> parts) -> void {
+  const auto analyzed = analyze_test_data_file(file);
+  expect(analyzed.error_count == errors,
+         std::format("expected {} error(s) in {}, got {}:\n{}", errors, file,
+                     analyzed.error_count, analyzed.diagnostics));
+  for (const auto part : parts) {
+    expect(analyzed.diagnostics.contains(part),
+           std::format("expected `{}` in the diagnostics of {}:\n{}", part,
+                       file, analyzed.diagnostics));
+  }
+}
+
+auto test_accepts_types_that_name_themselves() -> void {
+  expect_clean(
+      analyze_test_data_file("accept_types_that_name_themselves.cn"),
+      "expected types that name themselves behind a list to be accepted");
+}
+
+auto test_reports_types_without_end() -> void {
+  expect_endless("report_type_stores_itself.cn", 2,
+                 {"`first` contains itself, so it has no finite size",
+                  "this stores another `first`",
+                  "this stores another `first`, inside `cell[first]`",
+                  "`second` contains itself, so it has no finite size",
+                  "this stores another `second`, inside `third`",
+                  "in a `list[second]` or a `shared[second]`"});
+  expect_endless("report_type_argument_grows.cn", 2,
+                 {"`grows` needs endlessly many types",
+                  "this needs `grows[grows[T]]`",
+                  "`longer` needs endlessly many types",
+                  "this needs `longer[n + 1]`"});
+  expect_endless("report_alias_of_itself.cn", 1,
+                 {"`pair` is another name for a type that contains `pair`"});
+  expect_endless("report_type_contains_itself_at_arguments.cn", 1,
+                 {"`node[numbers]` contains itself, so it has no finite size"});
+  expect_endless("report_member_type_nests_too_deep.cn", 1,
+                 {"`node` needs endlessly many types",
+                  "the types this needs nest more than 64 deep"});
+}
+
+auto test_reports_function_without_end() -> void {
+  // The type doubles in each copy, and its name must not fill the report.
+  expect_endless("report_function_type_doubles.cn", 1,
+                 {"`twice` instantiates itself endlessly",
+                  "more calls like these lead here from the first one"});
+  expect(analyze_test_data_file("report_function_type_doubles.cn")
+                 .diagnostics.size() < 10000,
+         "expected long instance names to be cut short");
+}
+
 auto test_accepts_try_from_conversion() -> void {
   const auto analyzed = analyze_test_data_file("accept_try_from_conversion.cn");
   expect_clean(
@@ -7541,6 +7594,11 @@ auto main() -> int {
     // above is never run.
     const std::vector<test_case> cases = {
         {"test_accepts_typed_core_program", test_accepts_typed_core_program},
+        {"test_accepts_types_that_name_themselves",
+         test_accepts_types_that_name_themselves},
+        {"test_reports_types_without_end", test_reports_types_without_end},
+        {"test_reports_function_without_end",
+         test_reports_function_without_end},
         {"test_reports_structural_equality_refusals",
          test_reports_structural_equality_refusals},
         {"test_accepts_async_task_types", test_accepts_async_task_types},

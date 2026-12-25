@@ -21,3 +21,265 @@
 
 # A literal pattern too large for `int32`, on an unannotated parameter.
 257 rejected pattern/negative_wide/match_implicit
+
+# A trait default's own parameters, for a type that is not generic.
+77 rejected method/trait_default_type_parameter/function
+77 rejected method/trait_default_type_parameter/template
+77 rejected method/trait_default_type_parameter/bound
+77 rejected method/trait_default_type_parameter/static
+77 rejected method/trait_default_type_parameter/task
+77 rejected method/trait_default_unannotated/function
+77 rejected method/trait_default_unannotated/template
+77 rejected method/trait_default_unannotated/bound
+77 rejected method/trait_default_unannotated/static
+77 rejected method/trait_default_unannotated/task
+77 internal method/trait_default_value_parameter/function
+77 internal method/trait_default_value_parameter/template
+77 internal method/trait_default_value_parameter/bound
+77 internal method/trait_default_value_parameter/static
+77 internal method/trait_default_value_parameter/task
+77 rejected method/trait_default_lambda/function
+77 rejected method/trait_default_lambda/template
+77 rejected method/trait_default_lambda/bound
+77 rejected method/trait_default_lambda/static
+77 rejected method/trait_default_lambda/task
+
+# `deriving eq` beside a trait `eq` of the module's own.
+112 rejected own_trait/deriving_eq/same_method
+
+# A function with an unannotated parameter, called where its result type
+# is not worked out.
+190 rejected method/function_unannotated/static
+190 rejected method/extend_unannotated/static
+190 rejected method/generic_extend_unannotated/template
+190 rejected method/generic_extend_unannotated/static
+190 rejected method/generic_trait_default_unannotated/template
+190 rejected method/generic_trait_default_unannotated/bound
+190 rejected method/generic_trait_default_unannotated/static
+190 rejected method/extend_without_self_unannotated/function
+190 rejected method/extend_without_self_unannotated/template
+190 rejected method/extend_without_self_unannotated/static
+190 rejected method/extend_without_self_unannotated/task
+190 rejected method/generic_extend_without_self_unannotated/function
+190 crash method/generic_extend_without_self_unannotated/template
+190 rejected method/generic_extend_without_self_unannotated/static
+190 rejected method/generic_extend_without_self_unannotated/task
+
+# Two impls of one generic trait for one type.
+232 rejected impl/result_by_bound/two_second
+232 rejected impl/result_by_bound/two_reversed_first
+232 rejected impl/result_by_annotation/two_second
+232 rejected impl/result_by_annotation/two_reversed_first
+232 rejected impl/argument_of_method/two_second
+232 rejected impl/argument_of_method/two_reversed_first
+232 rejected impl/argument_by_bound/two_second
+232 rejected impl/argument_by_bound/two_reversed_first
+232 rejected impl/error_of_try/two_first
+232 rejected impl/error_of_try/two_second
+232 rejected impl/error_of_try/two_reversed_first
+232 rejected impl/error_of_try/two_reversed_second
+232 rejected impl/associated_type/two_second
+232 rejected impl/associated_type/two_reversed_first
+
+# Imports through `super`, and of modules that do not exist.
+234 rejected import/struct/super
+234 rejected import/generic_struct/super
+234 rejected import/sum/super
+234 rejected import/function/super
+234 rejected import/generic_function/super
+234 rejected import/trait_as_bound/super
+234 rejected import/static/super
+234 rejected import/module/super
+234 accepted import/undeclared/super
+234 rejected import/struct/super_module
+234 rejected import/generic_struct/super_module
+234 rejected import/sum/super_module
+234 rejected import/function/super_module
+234 rejected import/generic_function/super_module
+234 rejected import/trait_as_bound/super_module
+234 rejected import/trait_to_implement/super_module
+234 rejected import/static/super_module
+234 rejected import/module/super_module
+234 rejected import/struct/super_braces
+234 rejected import/generic_struct/super_braces
+234 rejected import/sum/super_braces
+234 rejected import/function/super_braces
+234 rejected import/generic_function/super_braces
+234 rejected import/trait_as_bound/super_braces
+234 rejected import/static/super_braces
+234 rejected import/module/super_braces
+234 accepted import/undeclared/super_braces
+234 rejected import/struct/super_renamed
+234 rejected import/generic_struct/super_renamed
+234 rejected import/sum/super_renamed
+234 rejected import/function/super_renamed
+234 rejected import/generic_function/super_renamed
+234 rejected import/trait_as_bound/super_renamed
+234 rejected import/static/super_renamed
+234 rejected import/module/super_renamed
+234 accepted import/undeclared/super_renamed
+234 rejected import/struct/super_wildcard
+234 rejected import/generic_struct/super_wildcard
+234 rejected import/sum/super_wildcard
+234 rejected import/function/super_wildcard
+234 rejected import/generic_function/super_wildcard
+234 rejected import/trait_as_bound/super_wildcard
+234 rejected import/static/super_wildcard
+234 rejected import/module/super_wildcard
+234 accepted import/unknown_module/root
+234 accepted import/unknown_module/wildcard
+234 accepted import/unknown_module/super
+
+# A float literal that a later use makes a `float32`.
+260 rejected state/float_argument/literal
+260 rejected state/float_argument/late_call
+260 rejected state/float_compare/literal
+260 rejected state/float_compare/late_call
+260 rejected state/float_in_tuple/literal
+260 rejected state/float_in_tuple/late_call
+260 rejected state/float_in_tuple/late_assign
+260 rejected state/float_in_tuple/late_push
+260 rejected state/float_in_option/literal
+260 rejected state/float_in_option/late_call
+260 rejected state/float_in_option/late_assign
+260 rejected state/float_in_option/late_push
+260 rejected state/float_generic_call/literal
+260 rejected state/float_generic_call/late_call
+
+# An array literal that a later use makes an array.
+261 rejected state/array_argument/literal
+261 rejected state/array_argument/late_call
+261 rejected state/array_generic_call/literal
+261 rejected state/array_generic_call/late_call
+261 rejected state/array_in_struct/literal
+261 rejected state/array_in_struct/late_call
+261 rejected state/array_in_struct/late_assign
+261 rejected state/array_in_tuple/literal
+261 rejected state/array_in_tuple/late_call
+261 rejected state/array_in_tuple/late_assign
+
+# Names reached through a module that a submodule imports.
+262 rejected import/struct/root_module
+262 rejected import/generic_struct/root_module
+262 rejected import/sum/root_module
+262 rejected import/trait_as_bound/root_module
+262 rejected import/trait_to_implement/root_module
+262 rejected import/module/root_module
+262 rejected import/struct/root_module_renamed
+262 rejected import/generic_struct/root_module_renamed
+262 rejected import/sum/root_module_renamed
+262 rejected import/trait_as_bound/root_module_renamed
+262 rejected import/trait_to_implement/root_module_renamed
+262 rejected import/module/root_module_renamed
+262 rejected import/module/root_wildcard
+
+# `pub use` in a submodule.
+263 rejected import/struct/reexported
+263 rejected import/generic_struct/reexported
+263 rejected import/sum/reexported
+263 rejected import/function/reexported
+263 rejected import/generic_function/reexported
+263 rejected import/trait_as_bound/reexported
+263 rejected import/trait_to_implement/reexported
+263 rejected import/static/reexported
+263 rejected import/module/reexported
+
+# A trait named by a path or by a new name.
+264 rejected import/trait_as_bound/super_path
+264 rejected impl/traits_of_two_modules/one_first
+264 rejected impl/standard_and_own/one_first
+264 rejected impl/standard_and_own/two_first
+264 rejected impl/standard_and_own/two_reversed_first
+264 misplaced impl_missing/own_for_standard
+
+# Traits that share a name.
+265 rejected own_trait/drop/same_method
+265 rejected own_trait/into_iterator/same_method
+265 rejected own_trait/deriving_hash/same_method
+265 rejected impl/traits_of_two_modules/two_first
+265 rejected impl/traits_of_two_modules/two_second
+265 rejected impl/traits_of_two_modules/two_reversed_first
+265 rejected impl/traits_of_two_modules/two_reversed_second
+265 rejected impl/methods_of_two_modules/two_first
+265 rejected impl/methods_of_two_modules/two_second
+265 rejected impl/methods_of_two_modules/two_reversed_first
+265 rejected impl/methods_of_two_modules/two_reversed_second
+
+# Other repeated names.
+255 accepted repeated/statics
+255 accepted repeated/function_and_static
+255 accepted repeated/type_parameters
+255 accepted repeated/type_parameters_of_type
+255 accepted repeated/associated_types
+
+# A loop over an owned part of a temporary.
+269 internal temporary/part_of_call/loop_alone
+269 internal temporary/part_of_call/for_left_early_alone
+269 internal temporary/part_of_call/loop_beside_owned
+269 internal temporary/part_of_call/for_left_early_beside_owned
+269 internal temporary/field_of_call/loop_alone
+269 internal temporary/field_of_call/for_left_early_alone
+269 internal temporary/field_of_call/loop_beside_owned
+269 internal temporary/field_of_call/for_left_early_beside_owned
+269 internal temporary/part_of_function_value/loop_alone
+269 internal temporary/part_of_function_value/for_left_early_alone
+269 internal temporary/part_of_function_value/loop_beside_owned
+269 internal temporary/part_of_function_value/for_left_early_beside_owned
+269 internal temporary/part_of_method/loop_alone
+269 internal temporary/part_of_method/for_left_early_alone
+269 internal temporary/part_of_method/loop_beside_owned
+269 internal temporary/part_of_method/for_left_early_beside_owned
+269 internal temporary/part_of_literal/loop_alone
+269 internal temporary/part_of_literal/for_left_early_alone
+269 internal temporary/part_of_literal/loop_beside_owned
+269 internal temporary/part_of_literal/for_left_early_beside_owned
+269 internal temporary/part_of_part/loop_alone
+269 internal temporary/part_of_part/for_left_early_alone
+269 internal temporary/part_of_part/loop_beside_owned
+269 internal temporary/part_of_part/for_left_early_beside_owned
+269 internal temporary/part_beside_owned/loop_alone
+269 internal temporary/part_beside_owned/for_left_early_alone
+269 internal temporary/part_beside_owned/loop_beside_owned
+269 internal temporary/part_beside_owned/for_left_early_beside_owned
+269 internal temporary/part_of_try/loop_alone
+269 internal temporary/part_of_try/for_left_early_alone
+269 internal temporary/part_of_try/loop_beside_owned
+269 internal temporary/part_of_try/for_left_early_beside_owned
+269 internal temporary/part_of_conditional/loop_alone
+269 internal temporary/part_of_conditional/for_left_early_alone
+269 internal temporary/part_of_conditional/loop_beside_owned
+269 internal temporary/part_of_conditional/for_left_early_beside_owned
+269 internal temporary/part_of_awaited/loop_alone
+269 internal temporary/part_of_awaited/for_left_early_alone
+269 internal temporary/part_of_awaited/loop_beside_owned
+269 internal temporary/part_of_awaited/for_left_early_beside_owned
+
+# A statement that is an owned value.
+270 internal temporary/name/unused_alone
+270 internal temporary/name/unused_beside_owned
+270 internal temporary/part_of_call/unused_alone
+270 internal temporary/part_of_call/unused_beside_owned
+270 internal temporary/field_of_call/unused_alone
+270 internal temporary/field_of_call/unused_beside_owned
+270 internal temporary/part_of_function_value/unused_alone
+270 internal temporary/part_of_function_value/unused_beside_owned
+270 internal temporary/part_of_method/unused_alone
+270 internal temporary/part_of_method/unused_beside_owned
+270 internal temporary/part_of_literal/unused_alone
+270 internal temporary/part_of_literal/unused_beside_owned
+270 internal temporary/part_of_part/unused_alone
+270 internal temporary/part_of_part/unused_beside_owned
+270 internal temporary/part_beside_owned/unused_alone
+270 internal temporary/part_beside_owned/unused_beside_owned
+270 internal temporary/part_of_try/unused_alone
+270 internal temporary/part_of_try/unused_beside_owned
+270 internal temporary/part_of_conditional/unused_alone
+270 internal temporary/part_of_conditional/unused_beside_owned
+270 internal temporary/part_of_awaited/unused_alone
+270 internal temporary/part_of_awaited/unused_beside_owned
+
+# An awaited value that owns memory at the end of a task.
+271 internal temporary/awaited/tail_alone
+271 internal temporary/awaited/tail_beside_owned
+271 internal temporary/part_of_awaited/tail_alone
+271 internal temporary/part_of_awaited/tail_beside_owned

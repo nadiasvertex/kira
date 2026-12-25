@@ -1,6 +1,7 @@
 #include "src/semantic/infer/rigid_match.h"
 
 #include <algorithm>
+#include <format>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -116,10 +117,46 @@ auto match_pattern(type_table &table, type_id pattern, type_id concrete,
   auto unknown_name = [&](const std::string &var) -> std::string {
     return must_rename ? k_renamed_mark + var : var;
   };
+  // Type parameters likewise: in `f[T]`, the argument of `f((x, 1))` is a
+  // `(T, int32)` of the caller's `T`, which the pattern's `T` is solved to and
+  // is not. An associated type is no unknown of its own.
+  auto renamed_params = std::unordered_map<type_id, type_id>{};
+  if (left != right) {
+    for (const auto param : params) {
+      const auto entry = table.entry(param); // copy: interning below can push
+      if (entry.trait == nullptr &&
+          std::ranges::contains(concrete_params, param)) {
+        // With its id, since two declarations may both spell theirs `T`.
+        renamed_params.emplace(
+            param, table.type_param(std::format("{}{}{}", k_renamed_mark,
+                                                entry.name, param),
+                                    entry.ctor_arity));
+      }
+    }
+  }
+  const auto unknown_param = [&](type_id param) -> type_id {
+    const auto renamed = renamed_params.find(param);
+    return renamed == renamed_params.end() ? param : renamed->second;
+  };
+  const auto sort_of = [](const type_entry &entry) -> meta_sort {
+    // Arity decides constructor-ness (kinds are arities, ch. 37). Every
+    // arity-0 parameter here is a type: a value parameter reaches a pattern
+    // only as a variable inside a polynomial, collected into `values`.
+    return entry.ctor_arity > 0 ? meta_sort::ctor_sort : meta_sort::type_sort;
+  };
   auto matched = left;
-  if (must_rename) {
+  if (must_rename || !renamed_params.empty()) {
     auto renamer = infer_ctxt{table};
+    for (const auto &[param, renamed] : renamed_params) {
+      const auto &entry = table.entry(param);
+      renamer.adopt(param, sort_of(entry), entry.ctor_arity, entry.name,
+                    source_location{});
+      static_cast<void>(renamer.bind(param, renamed, k_no_cause));
+    }
     for (const auto &[var, underlying] : values) {
+      if (!must_rename) {
+        break;
+      }
       const auto known_value = known.find(var);
       const auto replacement = table.symbolic_value(
           underlying, known_value != known.end()
@@ -141,13 +178,8 @@ auto match_pattern(type_table &table, type_id pattern, type_id concrete,
 
   for (const auto param : params) {
     const auto &entry = table.entry(param);
-    // Arity decides constructor-ness (kinds are arities, ch. 37). Every
-    // arity-0 parameter here is a type: a value parameter reaches a pattern
-    // only as a variable inside a polynomial, collected into `values`.
-    ctx.adopt(param,
-              entry.ctor_arity > 0 ? meta_sort::ctor_sort
-                                   : meta_sort::type_sort,
-              entry.ctor_arity, entry.name, source_location{});
+    ctx.adopt(unknown_param(param), sort_of(entry), entry.ctor_arity,
+              entry.name, source_location{});
   }
 
   // The pattern's value parameters are unknowns too; the concrete side's
@@ -165,9 +197,9 @@ auto match_pattern(type_table &table, type_id pattern, type_id concrete,
   }
 
   for (const auto param : params) {
-    const auto solved = ctx.zonk(param);
+    const auto solved = ctx.zonk(unknown_param(param));
     // `T.item` matches anything, and its answer comes from `T`'s impl.
-    if (solved == param || table.entry(param).trait != nullptr) {
+    if (solved == unknown_param(param) || table.entry(param).trait != nullptr) {
       continue;
     }
     result.bindings.emplace(param, solved);

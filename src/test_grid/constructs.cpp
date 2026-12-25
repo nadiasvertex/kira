@@ -14,13 +14,16 @@ struct construct {
   std::string_view expression; ///< Has type `int32`.
   int result;                  ///< What `expression` must give.
   bool moves = false;          ///< Whether it moves `p`, or a part of it.
+  /// Whether `p` is used where a reference to it would be another type.
+  bool by_value = false;
 };
 
 /// Whether the language allows `row` on the `p` of `state`.
 auto allowed(const construct &row, const type_state &state) -> bool {
-  const auto is_integer = row.of.type == "{N}" || row.of.type == "int32";
+  const auto by_value =
+      row.by_value || row.of.type == "{N}" || row.of.type == "int32";
   return applies(state, row.of) && !(row.moves && !state.can_move) &&
-         !(is_integer && state.by_reference);
+         !(by_value && state.by_reference);
 }
 
 const auto k_constructs = std::vector<construct>{
@@ -139,7 +142,106 @@ const auto k_constructs = std::vector<construct>{
      "let m = match p:\n    (3, n) => n{as}\n    _ => 9",
      "m",
      4},
+    // Numbers and arrays whose literal fits more than one type. In a state
+    // where `p` is a literal, the use is what says which one it is.
+    {"wide_argument", {"int64", "3"}, "", "from_wide(p)", 3, false, true},
+    {"float_argument", {"float32", "3.5"}, "", "from_float(p)", 3, false, true},
+    {"float_binary",
+     {"float64", "3.5"},
+     "",
+     "((p + 0.5) as int32)",
+     4,
+     false,
+     true},
+    {"float_negate",
+     {"float64", "3.0"},
+     "",
+     "(-p as int32 + 8)",
+     5,
+     false,
+     true},
+    {"float_compare",
+     {"float32", "3.5"},
+     "let limit: float32 = 3.5",
+     "(if p == limit: 5 else: 6)",
+     5,
+     false,
+     true},
+    {"float_in_tuple",
+     {"(float32, int32)", "(3.5, 4)"},
+     "let (a, b) = p",
+     "(from_float(a) + b)",
+     7},
+    {"float_in_option",
+     {"option[float32]", "@some(3.5)"},
+     "let m = match p:\n    @some(n) => from_float(n)\n    @none => 9",
+     "m",
+     3},
+    {"float_generic_call",
+     {"float32", "3.5"},
+     "",
+     "from_float(same(p))",
+     3,
+     false,
+     true},
+    {"array_argument",
+     {"array[int32, 2]", "[3, 4]"},
+     "",
+     "from_array(p)",
+     3,
+     true,
+     true},
+    {"array_index", {"array[{N}, 2]", "[3, 4]"}, "", "p[1]{as}", 4},
+    {"array_for_loop",
+     {"array[{N}, 2]", "[3, 4]"},
+     "var total = 0\nfor e in p:\n    total = total + e{as}",
+     "total",
+     7},
+    {"array_generic_call",
+     {"array[int32, 2]", "[3, 4]"},
+     "",
+     "from_array(same(p))",
+     3,
+     true,
+     true},
+    {"array_in_struct",
+     {"box[array[int32, 2]]", "box { v: [3, 4] }"},
+     "",
+     "from_array(p.v)",
+     3,
+     true},
+    {"array_in_tuple",
+     {"(array[int32, 2], int32)", "([3, 4], 5)"},
+     "",
+     "from_array(p.0)",
+     3,
+     true},
+    // An owned part taken from the result of a call.
+    {"part_of_call",
+     {"list[int32]", "[3, 4]"},
+     "",
+     "sum_of(beside_one(p).0)",
+     7,
+     true},
+    {"part_of_function_value",
+     {"list[int32]", "[3, 4]"},
+     "let f = (y: list[int32]) => (y, 1)",
+     "sum_of(f(p).0)",
+     7,
+     true},
 };
+
+/// Declarations the rows above use, after the ones every program has.
+constexpr auto k_uses = std::string_view{R"(
+def from_wide(x: int64) -> int32:
+    return x as int32
+def from_float(x: float32) -> int32:
+    return x as int32
+def from_array(x: array[int32, 2]) -> int32:
+    return x[0]
+def beside_one(x: list[int32]) -> (list[int32], int32):
+    return (x, 1)
+)"};
 
 /// A place an expression can stand. `body` uses the construct's `{setup}` and
 /// `{expression}` and returns the expression's value.
@@ -251,7 +353,8 @@ auto make_cell(std::string_view plane, std::string_view column,
   const auto body =
       fill(at.body, {{"setup", row.setup}, {"expression", row.expression}});
   return {.name = std::format("{}/{}/{}", plane, row.name, column),
-          .program = program_in_state(state, row.of, body),
+          .program =
+              program_in_state(state, row.of, body) + std::string(k_uses),
           .result = row.result};
 }
 
@@ -396,6 +499,26 @@ auto construct_cells() -> std::vector<cell> {
       const auto at =
           position{.name = function.name, .body = "{setup}\n{expression}"};
       cells.push_back(make_cell("position", at.name, row, at, function));
+    }
+  }
+  // Again with another value alive that needs a drop, so that leaving the
+  // body has work to do after the expression.
+  for (const auto &row : k_constructs) {
+    const auto setup = std::format("let kept = [9]{}{}",
+                                   row.setup.empty() ? "" : "\n", row.setup);
+    auto beside = row;
+    beside.setup = setup;
+    for (const auto &at : k_positions) {
+      if (!(row.moves && at.repeats)) {
+        cells.push_back(make_cell("beside", at.name, beside, at, plain_state));
+      }
+    }
+    for (const auto &function : k_function_positions) {
+      if (function.name != "one_line") {
+        const auto at =
+            position{.name = function.name, .body = "{setup}\n{expression}"};
+        cells.push_back(make_cell("beside", at.name, beside, at, function));
+      }
     }
   }
   for (const auto &at : k_positions) {

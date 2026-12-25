@@ -1,0 +1,11 @@
+# todo: 271
+# tier: both
+# currently-error: internal compiler error
+# want: the task returns the list it awaited, and main returns 3.
+module known_gaps.awaited_owned_result_as_tail
+
+async def later(x: list[int32]) -> list[int32]: x
+
+async def run(x: list[int32]) -> list[int32]: await later(x)
+
+async def main() -> int32: (await run([3]))[0]

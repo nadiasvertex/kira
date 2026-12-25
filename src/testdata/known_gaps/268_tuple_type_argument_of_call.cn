@@ -1,0 +1,9 @@
+# todo: 268
+# tier: both
+# currently-error: is not a type this call can name
+# want: `T` is `(int32, int32)`, and main returns 2.
+module known_gaps.tuple_type_argument_of_call
+
+def second[T](x: T, n: int32) -> int32: n
+
+def main() -> int32: second[(int32, int32)]((1, 2), 2)

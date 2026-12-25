@@ -1,0 +1,33 @@
+# expect: 3456
+# max-live-blocks: 0
+module codegen_stress.part_of_function_value_result
+
+# Taking a part out of the result of a function value moves the part and drops
+# the rest, also when another value is dropped on the way out of the function.
+
+def by_return(x: list[int32]) -> list[int32]:
+    let f = (y: list[int32]) => (y, 1)
+    return f(x).0
+
+def beside(x: list[int32]) -> list[int32]:
+    let kept = [9]
+    let f = (y: list[int32]) => (y, [1])
+    return f(x).0
+
+def early(x: list[int32], b: bool) -> list[int32]:
+    let f = (y: list[int32]) => ([1], (y, 1))
+    if b:
+        let kept = [9]
+        return f(x).1.0
+    return [0]
+
+async def in_task(f: fn(list[int32]) -> (list[int32], int32)) -> list[int32]:
+    let kept = [9]
+    return f([6]).0
+
+async def main() -> int32:
+    let a = by_return([3])[0] * 1000
+    let b = beside([4])[0] * 100
+    let c = early([5], true)[0] * 10
+    let d = await in_task(y => (y, 1))
+    return a + b + c + d[0]

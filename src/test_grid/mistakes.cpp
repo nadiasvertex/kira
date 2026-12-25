@@ -356,6 +356,71 @@ const auto k_declarations = std::vector<form>{
      "        let (a, b) = (5, 1) # unbuilt\n    return 1\n"},
     {"asm_block",
      "machine def f() -> int32:\n    asm { nop } # unbuilt\n    return 1\n"},
+    {"type_stores_itself", "type r = { v: r } # mistake\n"},
+    {"type_stores_itself_in_option",
+     "type r = { v: int32, next: option[r] } # mistake\n"},
+    {"type_stores_itself_in_payload",
+     "type r = @end | @more(int32, r) # mistake\n"},
+    {"type_stores_itself_in_array", "type r = { v: array[r, 2] } # mistake\n"},
+    {"type_stores_itself_through_another",
+     "type r = { v: s } # mistake\ntype s = { v: (int32, r) } # mistake\n"},
+    {"type_stores_itself_through_generic",
+     "type r = { v: box[option[r]] } # mistake\n"},
+    {"type_stores_itself_and_is_used",
+     "type r = { v: r } # mistake\ndef f(x: r) -> r: x\n"
+     "def g(xs: list[r]) -> usize: xs.len()\n"},
+    {"alias_of_itself", "type r = (r, int32) # mistake\n"},
+    {"type_argument_grows", "type r[T] = { v: list[r[r[T]]] } # mistake\n"},
+    {"type_argument_grows_through_another",
+     "type r[T] = { v: list[s[T]] }\n"
+     "type s[T] = { v: list[r[(T, T)]] } # mistake\n"},
+    {"length_argument_grows",
+     "type r[n: usize] = { v: list[r[n + 1]] } # mistake\n"},
+    {"type_argument_grows_and_is_used",
+     "type r[T] = { v: list[r[r[T]]], n: int32 } # mistake\n"
+     "def f(x: r[int32]) -> int32: x.v[0].n\n"},
+    {"associated_type_leads_back",
+     "trait source:\n    type item\n"
+     "type r[S: source] = { v: option[S.item] } # mistake\n"
+     "type s = { n: int32 }\nimpl source for s:\n    type item = r[s]\n"
+     "def f(x: r[s]) -> int32: 1\n"},
+    {"associated_type_grows",
+     "trait source:\n    type item\n"
+     "type r[S: source] = { v: list[S.item] } # mistake\n"
+     "type s[S] = { s: S }\nimpl[S] source for s[S]:\n"
+     "    type item = r[s[s[S]]]\ndef f(x: r[s[int32]]) -> int32: 1\n"},
+    {"function_type_grows",
+     "def f[T](x: T, n: int32) -> int32:\n    if n == 0:\n"
+     "        return 1\n    return f((x, 1), n - 1) # mistake\n"
+     "def g() -> int32: f(1, 3)\n"},
+    {"function_type_doubles",
+     "def both[T](x: T) -> (list[T], option[T]):\n    return ([x], @none)\n"
+     "def f[T](x: T, n: int32) -> int32:\n    if n == 0:\n"
+     "        return 1\n    return f(both(x), n - 1) # mistake\n"
+     "def g() -> int32: f(1, 3)\n"},
+    {"function_constant_grows",
+     "def f[n: usize]() -> int32:\n    return f[n + 1]() # mistake\n"
+     "def g() -> int32: f[0]()\n"},
+    {"function_type_grows_through_another",
+     "def f[T](x: T, n: int32) -> int32:\n    return h([x], n) # mistake\n"
+     "def h[T](x: T, n: int32) -> int32:\n    return f(x, n) # mistake\n"
+     "def g() -> int32: f(1, 3)\n"},
+    {"method_type_grows",
+     "type r[T] = { v: T }\nextend[T] r[T]:\n"
+     "    def f(self, n: int32) -> int32:\n"
+     "        return r { v: (1, n) }.g(n) + r { v: self }.f(n) # mistake\n"
+     "    def g(self, n: int32) -> int32: n\n"
+     "def g() -> int32: r { v: 1 }.f(3)\n"},
+    {"static_function_type_grows",
+     "static def f[T](x: T, n: int32) -> int32:\n    if n == 0:\n"
+     "        return 1\n    return f((x, 1), n - 1) # mistake\n"
+     "static let k: int32 = f(1, 3)\n"},
+    {"drop_type_grows",
+     "use std.traits.drop\ntype r[T] = { v: T } # mistake\n"
+     "def make[T](x: &T) -> int32:\n    let z: option[r[list[T]]] = @none\n"
+     "    return 1\nimpl[T] drop for r[T]:\n    def drop(mut self) -> unit:\n"
+     "        let n = make(&self.v)\n"
+     "def f() -> int32:\n    let x = r { v: 1 }\n    return 1\n"},
     {"float128_parameter",
      "def f(a: float128) -> int32: # unbuilt\n    return 1\n"},
 };

@@ -159,15 +159,11 @@ auto checker::finish(const std::vector<parsed_module> &inputs,
   auto out = checker_output{};
   out.fmt_types = resolve_fmt_runtime_types();
   settle_interned_types();
-  resolve_drop_plans();
-  // Drop resolution runs after `run_impl` has finished, so it is the one
-  // requester with no walk left to flush behind it. Without this, every
-  // `list[T]::drop` and the `mem::free[T]` each one calls was cloned and
-  // named and then never checked — a function the backends are told to
-  // compile and nothing ever compiled, which is the exact defect the phase
-  // 0 snapshot was built to catch. It caught it.
-  flush_deferred();
-  // That flush replays template calls too (`list[T]::drop` calling
+  if (diag_.error_count() == 0) {
+    report_infinite_values();
+  }
+  resolve_every_drop_plan();
+  // That replays template calls too (`list[T]::drop` calling
   // `mem::free[T]`), after `run_impl`'s own check ran.
   check_replayed_template_args();
   // The impl table for the core verifier's bound rules, once every impl is
@@ -948,6 +944,7 @@ auto checker::run_impl(const std::vector<parsed_module> &inputs) -> void {
 
   build_method_table();
   validate_impl_coherence();
+  check_type_declarations_end();
   // From here on the method table and coherence records hold every written
   // declaration, so compile-time code may check functions out of turn to run
   // them on the VM.

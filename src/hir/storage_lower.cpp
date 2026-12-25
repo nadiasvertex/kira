@@ -676,31 +676,33 @@ private:
       // `*&x` is `x` itself. A field read off a computed value (`mk().left`)
       // is `*{ let <borrowed> = mk(); &<borrowed> }.left`: the temporary is
       // borrowed only to reach the field, and a move out of it is a move out
-      // of the temporary, which owns it.
+      // of the temporary, which owns it. A temporary that a jump can leave
+      // alive also sets its live flag there (`live = true`).
       const auto *operand = unary.operand.get();
       if (operand->kind == hir_node_kind::hir_block) {
         const auto &stmts = as<hir_block>(*operand).stmts;
-        const auto lets_then_value =
+        const auto stores_then_value =
             !stmts.empty() &&
             stmts.back()->kind == hir_node_kind::hir_expr_stmt &&
             std::all_of(stmts.begin(), stmts.end() - 1, [](const auto &stmt) {
-              return stmt->kind == hir_node_kind::hir_let;
+              return stmt->kind == hir_node_kind::hir_let ||
+                     stmt->kind == hir_node_kind::hir_assign;
             });
-        const auto *value = lets_then_value
+        const auto *value = stores_then_value
                                 ? as<hir_expr_stmt>(*stmts.back()).expr.get()
                                 : nullptr;
         if (value != nullptr && is_address_of(*value) &&
             as<hir_unary>(*value).operand->kind ==
                 hir_node_kind::hir_local_ref) {
-          // The lets end their own temporaries; those of the enclosing
+          // The stores end their own temporaries; those of the enclosing
           // expression outlive them, as for any value block.
           if (auto ok = in_region(
                   operand->span,
                   [&]() -> result {
                     for (size_t i = 0; i + 1 < stmts.size(); ++i) {
-                      if (auto let = lower_let(as<hir_let>(*stmts[i]));
-                          !let.has_value()) {
-                        return let;
+                      if (auto stored = lower_stmt(*stmts[i]);
+                          !stored.has_value()) {
+                        return stored;
                       }
                     }
                     return {};

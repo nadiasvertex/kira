@@ -114,8 +114,9 @@ struct rigid_match_result {
 /// `known` holds value parameters already answered — by the brackets, or by
 /// an earlier argument. They are substituted rather than solved again, which
 /// is what lets `split[3](a)` turn `m + n` into `3 + n` and solve `n`. A
-/// value parameter the concrete side mentions too (a recursive call's own
-/// `n`) is still the pattern's unknown, not the caller's fixed value.
+/// parameter the concrete side mentions too, value or type (a recursive call's
+/// own `n` or `T`), is still the pattern's unknown, not the caller's fixed one:
+/// `T` against `(T, int32)` solves to `(T, int32)`.
 [[nodiscard]] auto
 match_pattern(type_table &table, type_id pattern, type_id concrete,
               const std::unordered_map<std::string, linear_poly> &known = {})

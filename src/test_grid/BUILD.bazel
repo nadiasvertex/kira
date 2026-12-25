@@ -8,9 +8,11 @@ cc_library(
         "constructs.cpp",
         "copies.cpp",
         "mistakes.cpp",
+        "names.cpp",
         "patterns.cpp",
         "projections.cpp",
         "states.cpp",
+        "temporaries.cpp",
     ],
     hdrs = ["grid.h"],
     deps = ["//src/testing"],
@@ -47,7 +49,9 @@ cc_library(
         "constructs",
         "copies",
         "mistakes",
+        "names",
         "patterns",
         "projections",
+        "temporaries",
     ]
 ]

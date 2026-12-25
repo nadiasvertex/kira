@@ -1,12 +1,13 @@
 #include "src/test_grid/grid.h"
 
 #include <format>
+#include <utility>
 
 namespace cinder::test_grid {
 namespace {
 
-/// Two types a copy of a generic function is made for: with names spelled alike,
-/// or of one shape. The copies must stay two.
+/// Two types a copy of a generic function is made for: with names spelled
+/// alike, or of one shape. The copies must stay two.
 struct twins {
   std::string_view name;
   std::string_view declarations;
@@ -239,18 +240,223 @@ pub def answer() -> int32:
 )"},
 };
 
+/// Who declares the function `pick`: free, in an `extend` or `impl` block of a
+/// plain or a generic type, or as the default of a trait. `{generics}`,
+/// `{params}`, `{result}` and `{body}` are the function's own parts.
+struct owner {
+  std::string_view name;
+  std::string_view declarations;
+  std::string_view call;       ///< With `{args}`, on the value `x`.
+  std::string_view value_type; ///< The type of `x`, which holds a 1 in `n`.
+  /// The type of `x` in a generic caller with the parameter `Q`.
+  std::string_view template_type;
+  bool in_trait = false;
+};
+
+const auto k_owners = std::vector<owner>{
+    {"function", R"(
+type w = { n: int32 }
+def pick{generics}({params}) -> {result}:
+    {body}
+)",
+     "pick({args})", "w", "w"},
+    {"extend", R"(
+type w = { n: int32 }
+extend w:
+    def pick{generics}(self, {params}) -> {result}:
+        {body}
+)",
+     "x.pick({args})", "w", "w"},
+    {"generic_extend", R"(
+type w[T] = { n: T }
+extend[T] w[T]:
+    def pick{generics}(self, {params}) -> {result}:
+        {body}
+)",
+     "x.pick({args})", "w[int32]", "w[Q]"},
+    {"impl", R"(
+type w = { n: int32 }
+trait picks:
+    def pick{generics}(self, {params}) -> {result}
+impl picks for w:
+    def pick{generics}(self, {params}) -> {result}:
+        {body}
+)",
+     "x.pick({args})", "w", "w", true},
+    {"generic_impl", R"(
+type w[T] = { n: T }
+trait picks:
+    def pick{generics}(self, {params}) -> {result}
+impl[T] picks for w[T]:
+    def pick{generics}(self, {params}) -> {result}:
+        {body}
+)",
+     "x.pick({args})", "w[int32]", "w[Q]", true},
+    {"trait_default", R"(
+type w = { n: int32 }
+trait picks:
+    def other(self) -> int32
+    def pick{generics}(self, {params}) -> {result}:
+        {body}
+impl picks for w:
+    def other(self) -> int32: 1
+)",
+     "x.pick({args})", "w", "w", true},
+    {"generic_trait_default", R"(
+type w[T] = { n: T }
+trait picks:
+    def other(self) -> int32
+    def pick{generics}(self, {params}) -> {result}:
+        {body}
+impl[T] picks for w[T]:
+    def other(self) -> int32: 1
+)",
+     "x.pick({args})", "w[int32]", "w[Q]", true},
+    {"extend_without_self", R"(
+type w = { n: int32 }
+extend w:
+    def pick{generics}({params}) -> {result}:
+        {body}
+)",
+     "w.pick({args})", "w", "w"},
+    {"generic_extend_without_self", R"(
+type w[T] = { n: T }
+extend[T] w[T]:
+    def pick{generics}(z: &w[T], {params}) -> {result}:
+        {body}
+)",
+     "w.pick(x, {args})", "w[int32]", "w[Q]"},
+};
+
+/// The parameters `pick` takes. It gives back `seven`, the `int64` 7.
+struct signature {
+  std::string_view name;
+  std::string_view generics;
+  std::string_view params;
+  std::string_view result; ///< Empty when it is left to be inferred.
+  std::string_view body;
+  std::string_view args;
+};
+
+const auto k_signatures = std::vector<signature>{
+    {"plain", "", "u: int64", "int64", "return u", "seven"},
+    {"type_parameter", "[U]", "u: U", "U", "return u", "seven"},
+    {"unannotated", "", "u", "", "return u", "seven"},
+    {"value_parameter", "[k: usize]", "u: &array[int64, k]", "int64",
+     "return u[0]", "&sevens"},
+    {"lambda", "[A, R]", "f: fn(A) -> R, u: A", "R", "return f(u)",
+     "v => v + 0, seven"},
+};
+
+/// Where the call of `pick` stands.
+struct caller {
+  std::string_view name;
+  std::string_view program;
+  bool through_bound = false;
+};
+
+const auto k_callers = std::vector<caller>{
+    {"function", R"(
+def go(x: &{value_type}) -> int64:
+    let seven: int64 = 7
+    let sevens: array[int64, 1] = [7]
+    return {call}
+pub def answer() -> int32:
+    let v: {value_type} = w { n: 1 }
+    return go(&v) as int32
+)"},
+    {"template", R"(
+def go[Q](x: &{template_type}, q: Q) -> int64:
+    let seven: int64 = 7
+    let sevens: array[int64, 1] = [7]
+    return {call}
+pub def answer() -> int32:
+    let v: {value_type} = w { n: 1 }
+    return go(&v, 1) as int32
+)"},
+    {"bound", R"(
+def go[Q: picks](x: &Q) -> int64:
+    let seven: int64 = 7
+    let sevens: array[int64, 1] = [7]
+    return {call}
+pub def answer() -> int32:
+    let v: {value_type} = w { n: 1 }
+    return go(&v) as int32
+)",
+     true},
+    {"static", R"(
+static def go() -> int64:
+    let made: {value_type} = w { n: 1 }
+    let x = &made
+    let seven: int64 = 7
+    let sevens: array[int64, 1] = [7]
+    return {call}
+static let r: int64 = go()
+pub def answer() -> int32:
+    return r as int32
+)"},
+    {"task", R"(
+async def go(x: {value_type}) -> int64:
+    let seven: int64 = 7
+    let sevens: array[int64, 1] = [7]
+    let z = await one()
+    return {call}
+pub async def answer() -> int32:
+    let v: {value_type} = w { n: 1 }
+    return (await go(v)) as int32
+)"},
+};
+
+/// Every kind of method, from every kind of caller.
+auto method_cells() -> std::vector<cell> {
+  auto cells = std::vector<cell>{};
+  for (const auto &in : k_owners) {
+    for (const auto &takes : k_signatures) {
+      // A trait's method states its types.
+      if (takes.result.empty() && in.name.ends_with("impl")) {
+        continue;
+      }
+      for (const auto &from : k_callers) {
+        if (from.through_bound && !in.in_trait) {
+          continue;
+        }
+        const auto call = fill(in.call, {{"args", takes.args}});
+        auto declared =
+            fill(in.declarations.substr(1), {{"generics", takes.generics},
+                                             {"params", takes.params},
+                                             {"result", takes.result},
+                                             {"body", takes.body}});
+        if (takes.result.empty()) {
+          for (auto at = declared.find(" -> :"); at != std::string::npos;
+               at = declared.find(" -> :")) {
+            declared.erase(at, std::string_view{" -> "}.size());
+          }
+        }
+        cells.push_back(
+            {.name =
+                 std::format("method/{}_{}/{}", in.name, takes.name, from.name),
+             .program = program_of(declared +
+                                   fill(from.program.substr(1),
+                                        {{"value_type", in.value_type},
+                                         {"template_type", in.template_type},
+                                         {"call", call}})),
+             .result = 7});
+      }
+    }
+  }
+  return cells;
+}
+
 } // namespace
 
 auto copy_cells() -> std::vector<cell> {
   auto cells = std::vector<cell>{};
   for (const auto &pair : k_twins) {
     for (const auto &by : k_copiers) {
-      const auto program =
-          fill(by.program,
-               {{"left", pair.left},
-                {"right", pair.right},
-                {"read_left", pair.read_left},
-                {"read_right", pair.read_right}});
+      const auto program = fill(by.program, {{"left", pair.left},
+                                             {"right", pair.right},
+                                             {"read_left", pair.read_left},
+                                             {"read_right", pair.read_right}});
       cells.push_back(
           {.name = std::format("copy/{}/{}", pair.name, by.name),
            .program = program_of(std::string(pair.declarations) + program),
@@ -267,6 +473,9 @@ auto copy_cells() -> std::vector<cell> {
            .program = program_of(fill(in.program, {{"body", row.body}})),
            .result = row.result});
     }
+  }
+  for (auto &made : method_cells()) {
+    cells.push_back(std::move(made));
   }
   return cells;
 }

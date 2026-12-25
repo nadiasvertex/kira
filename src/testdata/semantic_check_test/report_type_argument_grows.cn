@@ -1,0 +1,7 @@
+module check.type_argument_grows
+
+type grows[T] = { v: list[grows[grows[T]]], n: int32 } deriving eq
+
+type longer[n: usize] = { v: list[longer[n + 1]] }
+
+def use_them(a: &grows[int32], b: &longer[2]) -> int32: a.v[0].v[0].n

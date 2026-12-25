@@ -22,12 +22,16 @@ namespace cinder::test_grid {
 struct cell {
   std::string name; ///< `grid/row/column`, as the known failures list it.
   /// The declarations of one module, without its `module` line. A function
-  /// `answer`, `pub` and with no parameters, runs the cell.
+  /// `answer`, `pub` and with no parameters, runs the cell. `{here}` is the
+  /// path of the module the declarations are in.
   std::string program;
   /// What `answer` returns. Unset for an invalid program: the checker must then
   /// report an error on a line that ends in one of the markers below, or a
   /// feature that is not built on one that ends in `k_unbuilt_marker`.
   std::optional<int> result;
+  /// Whether the cell must be a program of its own. The names a `use` brings
+  /// in hold for the whole file, so in a batch they would reach other cells.
+  bool alone = false;
 };
 
 constexpr auto k_mistake_marker = std::string_view{"# mistake"};
@@ -91,12 +95,19 @@ fill(std::string_view text,
 /// Names a pattern gives to parts behind a reference while the place is
 /// written, and elements taken out of a list by name.
 [[nodiscard]] auto borrow_cells() -> std::vector<cell>;
+/// Values that own something, from each way to make one, in each place that
+/// takes one, alone and beside another value that needs a drop.
+[[nodiscard]] auto temporary_cells() -> std::vector<cell>;
 /// What the compiler makes copies of: a generic function for each type, and the
-/// body of an unrolled loop for each iteration.
+/// body of an unrolled loop for each iteration. Also functions and methods of
+/// each kind of block, with each kind of parameter, from each kind of caller.
 [[nodiscard]] auto copy_cells() -> std::vector<cell>;
 /// Associated types of type parameters: ways to come by a `T.item`, for items
 /// of several types, and what a bound allows. Also mistakes with them.
 [[nodiscard]] auto projection_cells() -> std::vector<cell>;
+/// Names between modules: ways to import, repeated declarations, and which
+/// trait and impl a use means when several share a name.
+[[nodiscard]] auto name_cells() -> std::vector<cell>;
 /// Mistakes in each type state, and mistakes and features the compiler does
 /// not build yet in each kind of body. The checker must report every program.
 [[nodiscard]] auto mistake_cells() -> std::vector<cell>;

@@ -1,0 +1,13 @@
+module check.member_type_nests_too_deep
+
+trait source:
+    type item
+
+type node[S: source] = { next: list[S.item] }
+
+type wrap[S] = { s: S }
+
+impl[S] source for wrap[S]:
+    type item = node[wrap[wrap[S]]]
+
+def use_it(n: &node[wrap[int32]]) -> int32: 1

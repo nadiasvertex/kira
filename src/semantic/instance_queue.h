@@ -86,9 +86,6 @@ struct pending_instance {
   /// here" note walks it, and a deferred body has no enclosing stack left to
   /// read it off.
   std::vector<instantiation_frame> sites;
-  /// This instance's own depth in that chain, so `f[n]` requesting `f[n+1]`
-  /// still bottoms out once the recursion is a worklist.
-  size_t depth = 0;
   std::vector<type_scope> enclosing_type_params;
   std::shared_ptr<const ast::clone_map> clone_pairs;
   /// An instance of a function with unannotated parameters, checked against

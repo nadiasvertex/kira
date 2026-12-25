@@ -1,0 +1,32 @@
+# expect: 1224
+# max-live-blocks: 0
+module codegen_stress.recursion_at_other_types
+
+# A generic function that calls itself with a type made from its own parameter
+# gets a copy for each one, as long as they come to an end. `T` of the call is
+# not the `T` of the caller, although both are written alike.
+
+type wrap[T] = { v: T, depth: int32 }
+
+def nest[T, n: usize](x: T) -> int32:
+    static if n == 0:
+        return 1
+    else:
+        return nest[list[T], n - 1]([x]) + 1
+
+def swap[A, B](a: A, b: B, n: int32) -> int32:
+    if n == 0:
+        return 0
+    return swap(b, a, n - 1) + 1
+
+def deep[T](x: T, n: int32) -> int32:
+    static if size_of[T]() > 32:
+        return n
+    else:
+        return deep(wrap { v: x, depth: 1 }, n + 1)
+
+def main() -> int32:
+    let nested = nest[int32, 3](5)                  # 4 copies
+    let swapped = swap(1, "a", 3)                    # 2 copies
+    let grown = deep(int64(1), 0)                    # 8, 16, 24, 32, 40 bytes
+    return 1000 + swapped * 60 + grown * 10 + nested

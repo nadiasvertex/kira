@@ -333,6 +333,8 @@ auto test_refinement_lays_out_as_its_base() -> void {
   expect_size_align(layouts, w.types.strip_refinement(i16), 2, 2, "int16");
 }
 
+/// The checker reports a program with such a type (`check_type_size.cpp`), so
+/// these shapes are made by hand.
 auto test_inline_cycles_are_rejected_with_a_path() -> void {
   auto w = world{};
   auto layouts = runtime::value_layouts{w.types, w.shapes};
@@ -394,6 +396,21 @@ auto test_inline_cycles_are_rejected_with_a_path() -> void {
       layouts, tree, runtime::layout_error_kind::infinite_size, "tree");
   expect(contains(tree_error.message, "`tree.kids`"),
          "expected the array field in the message: " + tree_error.message);
+
+  // An option's payload is stored in place too.
+  auto &chain_decl = w.decls.emplace_back();
+  chain_decl.name = "chain";
+  chain_decl.definition = std::make_unique<ast::struct_type_def>();
+  const auto chain = w.types.user_type(chain_decl, "test", {});
+  const auto rest = w.make_option(chain);
+  w.shapes.emplace(
+      chain, semantic::aggregate_shape{.fields = {{.name = "rest",
+                                                   .type = rest}}});
+  const auto chain_error = expect_failure(
+      layouts, chain, runtime::layout_error_kind::infinite_size, "chain");
+  expect(contains(chain_error.message, "`chain.rest`") &&
+             contains(chain_error.message, "some.0"),
+         "expected the option payload on the path: " + chain_error.message);
 
   // Asking again gives the same answer from the cache.
   expect(layouts.layout(direct).error().message == direct_error.message,
@@ -644,29 +661,6 @@ auto test_checked_pointer_cycle_is_finite() -> void {
   expect_size_align(layouts, find_type(fixture, "slot"), 24, 8, "slot");
 }
 
-auto test_checked_inline_cycles() -> void {
-  auto fixture = check_fixture(read_program("inline_cycle.cn"));
-  auto layouts =
-      runtime::value_layouts{fixture.checked.facts().types(), fixture.checked.facts().shapes()};
-  const auto ping =
-      expect_failure(layouts, find_type(fixture, "ping"),
-                     runtime::layout_error_kind::infinite_size, "ping");
-  expect(contains(ping.message, "`ping.next` is `pong`") &&
-             contains(ping.message, "`pong.back` is `ping`"),
-         "expected both fields: " + ping.message);
-  const auto direct =
-      expect_failure(layouts, find_type(fixture, "direct"),
-                     runtime::layout_error_kind::infinite_size, "direct");
-  expect(contains(direct.message, "`direct.inner` is `direct`"),
-         "expected the field: " + direct.message);
-  const auto through = expect_failure(
-      layouts, find_type(fixture, "through_option"),
-      runtime::layout_error_kind::infinite_size, "through_option");
-  expect(contains(through.message, "`through_option.rest`") &&
-             contains(through.message, "some.0"),
-         "expected the option payload on the path: " + through.message);
-}
-
 } // namespace
 
 auto main() -> int {
@@ -687,6 +681,5 @@ auto main() -> int {
   test_runtime_result_shapes_match_the_compiler();
   test_checked_packed_and_zero_sized();
   test_checked_pointer_cycle_is_finite();
-  test_checked_inline_cycles();
   return 0;
 }

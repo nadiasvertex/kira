@@ -1,0 +1,31 @@
+# expect: 21
+# max-live-blocks: 0
+module codegen_stress.type_first_used_in_drop
+
+use std.traits.drop
+
+# `note` is only called while a `cell` is dropped, so the types it makes
+# (`pair[&int32]`, `held[(&int32, &int32)]`) are first met there. They need to
+# be dropped as any others are.
+
+type held[T] = { v: T, own: list[int32] }
+
+type pair[T] = { a: held[T], b: held[(T, T)] }
+
+type cell[T] = { v: T }
+
+def note[T](x: &T) -> int32:
+    let z: option[pair[&T]] = @some(pair { a: held { v: x, own: [1] }, b: held { v: (x, x), own: [2, 3] } })
+    match &z:
+        @some(p) => p.a.own[0] + p.b.own[1]
+        @none => 0
+
+impl[T] drop for cell[T]:
+    def drop(mut self) -> unit:
+        if note(&self.v) != 4:
+            panic("the parts are wrong")
+
+def main() -> int32:
+    let c = cell { v: 1 }
+    let d = cell { v: "a" }
+    return 21

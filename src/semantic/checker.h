@@ -753,11 +753,6 @@ private:
 
     std::unordered_map<std::string, int64_t> const_param_values_;
 
-    /// Nesting depth of `name_generic_call`, bounding a template
-    /// that instantiates itself at an ever-changing constant (`f[n]` calling
-    /// `f[n + 1]`) — which would otherwise never stop.
-    size_t instantiation_depth_ = 0;
-
     /// Owns every `named_type` synthesized by `reinterpret_as_named_type`
     /// (see its doc comment) for the whole session — stable-address (a
     /// `vector<unique_ptr<T>>` only moves the pointer, never the pointee),
@@ -1425,6 +1420,9 @@ private:
     size_t function_owners_modules_ = 0;
 
     std::unordered_set<const ast::type_decl *> aliases_in_progress_;
+    /// Aliases met again while they were being expanded, reported by
+    /// `report_endless_aliases`.
+    std::unordered_set<const ast::type_decl *> endless_aliases_;
 
     /// Cache of `param_types_for`'s result, so `check_function`'s own body
     /// check and `signature_params`'s call-site view agree on the same
@@ -2431,6 +2429,61 @@ private:
   auto struct_field_type(const type_entry &instance, std::string_view name)
       -> std::optional<type_id>;
 
+  // Types that never end (`check_type_size.cpp`).
+
+  /// A struct or sum declaration, and the type it is with its own parameters
+  /// for arguments.
+  struct declared_type {
+    const ast::type_decl *decl = nullptr;
+    std::string module;
+    file_id_type file = 0;
+    type_id type = k_unknown_type;
+  };
+  struct written_member;
+  struct argument_flow;
+
+  /// Reports each declaration that stores a value of itself, or that names
+  /// itself with an argument that grows. Run before any body is checked.
+  auto check_type_declarations_end() -> void;
+  auto declared_types() -> std::vector<declared_type>;
+  auto report_endless_aliases() -> void;
+  auto report_growing_types(const std::vector<declared_type> &types) -> void;
+  auto report_self_containing_types(const std::vector<declared_type> &types)
+      -> void;
+  /// Reports a type in use that contains itself only at its arguments
+  /// (`node[nums]`, where `S.item` of `nums` is a `node[nums]`).
+  auto report_infinite_values() -> void;
+  /// Reports that dropping values keeps leading to new types, the last of them
+  /// interned from `first` on.
+  auto report_endless_drops(std::size_t first) -> void;
+  auto report_endless_type(file_id_type file, source_span span,
+                           std::string_view name, std::string label,
+                           std::string help) -> void;
+  auto mark_file_error(file_id_type file) -> void;
+
+  auto members_as_written(type_id id) -> std::vector<written_member>;
+  /// The types whose values a value of `id` holds in place.
+  auto stored_in(type_id id) -> std::vector<type_id>;
+  /// Appends what `id`, the type of `member`, gives to the parameters of the
+  /// types it names.
+  auto collect_flows(type_id id, const argument_flow &member,
+                     std::vector<argument_flow> &out) -> void;
+  auto file_of_type(const type_entry &instance) -> std::optional<file_id_type>;
+  /// How deep `id` nests: 1 for `int32`, 3 for `list[list[int32]]`.
+  auto nesting_of(type_id id) -> std::size_t;
+  /// The type of a member of `instance` written `written`: an error type for a
+  /// member reported by the checks above, or one that nests too deep, which is
+  /// reported here.
+  auto member_type(const type_entry &instance, const ast::type_expr &written,
+                   const resolve_ctx &ctx) -> type_id;
+
+  std::unordered_set<const ast::type_expr *> endless_members_;
+  std::unordered_map<type_id, std::size_t> type_nesting_;
+  /// How deep the type of a member may nest. No written type comes near it, so
+  /// one that does is part of a chain without end.
+  std::size_t deepest_member_ = 64;
+  bool nesting_reported_ = false;
+
   /// The declared field `name` of a struct instance, or null.
   auto struct_field_decl(const type_entry &instance, std::string_view name)
       -> const ast::struct_field *;
@@ -2498,7 +2551,7 @@ private:
 
   auto settle_interned_types() -> void;
 
-  auto resolve_drop_plans() -> void;
+  auto resolve_every_drop_plan() -> void;
 
   auto resolve_drop_plans_from(std::size_t first) -> void;
 
@@ -3197,6 +3250,12 @@ private:
 
   std::vector<pending_leaf_literal_value> pending_leaf_values_;
 
+  /// How many copies of generic functions, each asked for by the one before,
+  /// lead to the code being checked. It bounds a template that asks for a new
+  /// copy of itself every time (`f[n]` calling `f[n + 1]`). Read from
+  /// `instantiation_sites_`, so a call that waited for a type to settle counts
+  /// from where it stands.
+  [[nodiscard]] auto instantiation_depth() const -> size_t;
   auto find_or_check_generic_instance(
       const ast::node &call, const ast::func_decl &decl,
       const module_members *owner, std::optional<file_id_type> decl_file,

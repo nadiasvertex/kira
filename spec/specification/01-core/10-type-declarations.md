@@ -59,6 +59,31 @@ type meters   = float64
 type name_map = list[(str, str)]
 ```
 
+An alias is another name for a type written out in full, so it cannot name itself.
+
+## Types that name themselves
+
+A type may name itself in its own members when the inner value is kept elsewhere, as the elements of a `list` or the value of a `shared` are:
+
+```cinder
+type tree = { value: int32, children: list[tree] }
+```
+
+A struct or variant holds its members in place, so a type that stores a value of itself has no finite size and is rejected. A tuple, an array, an `option`, a `result` or another struct between the two does not change this.
+
+```cinder
+type wrong = { value: int32, next: option[wrong] }   # error: contains itself
+type chain = { value: int32, next: option[shared[chain]] }
+```
+
+A generic type may name itself with its own parameters as the arguments, in any order. It may not name itself with an argument made from a parameter, directly or through other types, because each instance would then need another one:
+
+```cinder
+type wrong[T] = { inner: list[wrong[(T, T)]] }       # error: needs endlessly many types
+```
+
+An associated type of a parameter counts as made from it. Both rules hold for a declaration whether or not the program uses it. When only certain arguments lead a type back to itself, as when a `trait`'s associated type names it, the error is reported once the type is used with them.
+
 ## See also
 
 - [Pattern Matching](09-pattern-matching.md) — `match` over sum types, destructuring struct patterns.

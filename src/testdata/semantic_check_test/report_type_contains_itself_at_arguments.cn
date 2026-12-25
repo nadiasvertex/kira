@@ -1,0 +1,13 @@
+module check.type_contains_itself_at_arguments
+
+trait source:
+    type item
+
+type node[S: source] = { next: option[S.item] }
+
+type numbers = { n: int32 }
+
+impl source for numbers:
+    type item = node[numbers]
+
+def use_it(n: &node[numbers]) -> int32: 1

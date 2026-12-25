@@ -457,7 +457,8 @@ auto checker::make_user_type(const ast::type_decl &decl,
   // its base — that is the whole of Phase 2.
   if (decl.definition->kind == ast::node_kind::refinement_type) {
     if (!cache_.aliases_in_progress_.insert(&decl).second) {
-      return k_unknown_type; // cycle; reported by declaration checking
+      cache_.endless_aliases_.insert(&decl);
+      return k_unknown_type; // Reported by `report_endless_aliases`.
     }
     const auto result = make_refinement_type(decl, owner_module, args);
     cache_.aliases_in_progress_.erase(&decl);
@@ -466,7 +467,8 @@ auto checker::make_user_type(const ast::type_decl &decl,
 
   // Alias (`type meters = float64`) — expand to the target.
   if (!cache_.aliases_in_progress_.insert(&decl).second) {
-    return k_unknown_type; // alias cycle; reported by declaration checking
+    cache_.endless_aliases_.insert(&decl);
+    return k_unknown_type; // Reported by `report_endless_aliases`.
   }
   auto param_bindings = bindings_for_decl(decl, args);
   const auto *owner = index_.find_module(owner_module);

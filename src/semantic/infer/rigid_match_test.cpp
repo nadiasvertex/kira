@@ -108,6 +108,30 @@ auto test_solves_a_constructor_head() -> void {
          "expected the head to solve to the `option` constructor");
 }
 
+/// A recursive call `f((x, 1))` inside `f[T]`: the caller's `T` in the argument
+/// is the same declaration as the pattern's `T`, and is not its unknown.
+auto test_a_parameter_solves_to_a_type_that_mentions_it() -> void {
+  auto f = fixture{};
+  const auto int32 = f.table.builtin("int32");
+  const auto grown = f.table.tuple_of({f.param("T"), int32});
+  const auto plain = match_pattern(f.table, f.param("T"), grown);
+  expect(!plain.failure.has_value(), "expected `T` to match `(T, int32)`");
+  expect(bound(f, plain, "T") == grown, "expected `T` to be `(T, int32)`");
+
+  // `swap(b, a)` inside `swap[A, B]` crosses the two.
+  const auto pattern = f.table.tuple_of({f.param("A"), f.param("B")});
+  const auto crossed = f.table.tuple_of({f.param("B"), f.param("A")});
+  const auto swapped = match_pattern(f.table, pattern, crossed);
+  expect(bound(f, swapped, "A") == f.param("B") &&
+             bound(f, swapped, "B") == f.param("A"),
+         "expected the two parameters to trade places");
+
+  const auto wrong = f.table.tuple_of({f.param("T"), f.param("T")});
+  const auto uneven = f.table.tuple_of({grown, int32});
+  expect(match_pattern(f.table, wrong, uneven).failure.has_value(),
+         "expected one parameter not to be two types");
+}
+
 /// Defect 1, fixed. `unify_rigid` descended into an array's element and never
 /// its length, so `n` was left for a later site to guess at — todo 20 in the
 /// dependent fragment. Turning this on changed no recorded decision, so the
@@ -373,6 +397,7 @@ auto main() -> int {
   test_solves_a_nominal_argument();
   test_solves_through_structure();
   test_solves_a_constructor_head();
+  test_a_parameter_solves_to_a_type_that_mentions_it();
   test_array_length_now_solves();
   test_mutability_now_matters();
   test_the_call_site_borrows();

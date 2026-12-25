@@ -75,6 +75,7 @@ cc_library(
         "check_scopes.cpp",
         "check_stmt.cpp",
         "check_type_resolution.cpp",
+        "check_type_size.cpp",
         "check_ufcs.cpp",
         "check_waiting.cpp",
         "emit_builder.h",

@@ -1,0 +1,5 @@
+module check.alias_of_itself
+
+type pair = (pair, int32)
+
+def use_it(p: &pair) -> int32: 1

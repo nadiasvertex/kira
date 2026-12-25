@@ -1,0 +1,10 @@
+# todo: 270
+# tier: both
+# currently-error: internal compiler error
+# want: the value is dropped, or the checker reports a statement with no effect; main returns 7.
+module known_gaps.unused_owned_value
+
+def main() -> int32:
+    let xs = [1]
+    xs
+    return 7

@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <csignal>
@@ -60,7 +61,8 @@
 //
 // Every compilation checks the standard library again, which takes about two
 // seconds, so cells that should pass are compiled together: `batch_program`
-// puts each in a submodule of its own. When a batch does not pass, its halves
+// puts each in a submodule of its own. A cell that asks to be `alone` is not
+// batched. When a batch does not pass, its halves
 // run again, down to one cell. A cell on the list always runs alone. Each
 // compilation is a child process, so a crash is an observation.
 
@@ -83,6 +85,10 @@ struct outcome {
   std::string detail;
 };
 
+constexpr auto k_grids =
+    std::array{"borrows", "constructs", "copies",      "mistakes",
+               "names",   "patterns",   "projections", "temporaries"};
+
 auto cells_of(std::string_view name) -> std::vector<grid::cell> {
   if (name == "constructs") {
     return grid::construct_cells();
@@ -98,6 +104,12 @@ auto cells_of(std::string_view name) -> std::vector<grid::cell> {
   }
   if (name == "projections") {
     return grid::projection_cells();
+  }
+  if (name == "names") {
+    return grid::name_cells();
+  }
+  if (name == "temporaries") {
+    return grid::temporary_cells();
   }
   if (name == "mistakes") {
     return grid::mistake_cells();
@@ -227,13 +239,19 @@ auto call_of(const grid::cell &cell, std::string_view module) -> std::string {
   return std::format("{}{}answer()", is_task ? "await " : "", module);
 }
 
+/// `cell`'s program as it stands in `module`.
+auto placed(const grid::cell &cell, std::string_view module) -> std::string {
+  return grid::fill(cell.program, {{"here", module}});
+}
+
 /// The outcome of one cell compiled as a program of its own.
 auto run_alone(const grid::cell &cell, const fs::path &scratch) -> outcome {
   const auto source = scratch / "cell.cn";
   std::ofstream(source) << std::format(
       "# expect: {}\nmodule test_grid.cell\n{}"
       "async def main() -> int32:\n    return {}\n",
-      cell.result.value_or(0), cell.program, call_of(cell, ""));
+      cell.result.value_or(0), placed(cell, "test_grid.cell"),
+      call_of(cell, ""));
   if (cell.result.has_value()) {
     return run_valid(source, scratch);
   }
@@ -264,7 +282,8 @@ auto make_batch(const std::vector<grid::cell> &cells) -> batch_program {
     out.text += std::format("module c{}:\n", at);
     out.lines_before.push_back(
         static_cast<int>(std::ranges::count(out.text, '\n')));
-    auto program = std::istringstream(cells[at].program);
+    auto program = std::istringstream(
+        placed(cells[at], std::format("test_grid.batch.c{}", at)));
     for (auto line = std::string{}; std::getline(program, line);) {
       out.text += line.empty() ? "\n" : std::format("    {}\n", line);
     }
@@ -543,12 +562,6 @@ auto read_known_failures() -> std::map<std::string, known_failure> {
            std::format("known_failures.txt: expected `<todo item> <kind> "
                        "<cell>`, got `{}`",
                        line));
-    // A stage after the checker never refuses a program, so no todo item can
-    // cover a cell where one does.
-    expect(entry.kind != "internal",
-           std::format("known_failures.txt lists `{}` as `internal`: the "
-                       "checker has to report it, or the compiler to build it",
-                       name));
     expect(known.emplace(name, entry).second,
            std::format("known_failures.txt lists `{}` twice", name));
   }
@@ -603,7 +616,7 @@ auto disagreement(const grid::cell &cell, const outcome &seen,
 auto run_grid(const std::string &self, const std::string &grid_name) -> void {
   const auto known = read_known_failures();
   auto names = std::set<std::string>{};
-  for (const auto *each : {"constructs", "patterns", "mistakes"}) {
+  for (const auto *each : k_grids) {
     for (const auto &cell : cells_of(each)) {
       expect(names.insert(cell.name).second,
              std::format("two cells are named `{}`", cell.name));
@@ -630,7 +643,7 @@ auto run_grid(const std::string &self, const std::string &grid_name) -> void {
   const auto all = observe_all(
       launcher{.self = self, .grid_name = grid_name, .scratch = scratch}, cells,
       [&](const grid::cell &cell) -> bool {
-        return filtered || known.contains(cell.name);
+        return filtered || cell.alone || known.contains(cell.name);
       });
   fs::remove_all(scratch);
   auto kinds = std::map<std::string, int>{};

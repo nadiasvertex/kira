@@ -685,7 +685,8 @@ auto checker::struct_field_type(const type_entry &instance,
       const auto bindings = param_bindings_for_instance(instance);
       const auto scope =
       declaring_scope_of(instance.decl, instance.module_name);
-      return resolve_type(*field.type, member_resolve_ctx(instance, bindings));
+      return member_type(instance, *field.type,
+                         member_resolve_ctx(instance, bindings));
     }
   }
   return std::nullopt;
@@ -842,7 +843,7 @@ auto checker::variant_payload_types(const type_entry &instance,
   const auto scope =
       declaring_scope_of(instance.decl, instance.module_name);
   for (const auto &type : variant.payload_types) {
-    payload.push_back(type != nullptr ? resolve_type(*type, ctx)
+    payload.push_back(type != nullptr ? member_type(instance, *type, ctx)
                                       : k_unknown_type);
   }
   return payload;
@@ -1346,7 +1347,7 @@ auto checker::collect_type_vars(type_id id, std::vector<type_id> &out,
 /// `bag[list[int32]]` only once the literal's leaf defaults) would then
 /// first appear during emission, after the drop plans were computed, and
 /// a value of it would never be dropped. Settling them here, before
-/// `resolve_drop_plans`, gives each one its plan.
+/// `resolve_every_drop_plan`, gives each one its plan.
 auto checker::settle_interned_types() -> void {
   const auto snapshot = session_.types_.count();
   for (std::size_t raw = 0; raw < snapshot; ++raw) {
@@ -1357,7 +1358,33 @@ auto checker::settle_interned_types() -> void {
   }
 }
 
-auto checker::resolve_drop_plans() -> void { resolve_drop_plans_from(0); }
+/// Resolves the drop plan of every type, and checks the functions the plans
+/// call. The body of a `drop` may use types nothing named before
+/// (`mk[T](x: &T)` making an `h[&T]`), which need plans of their own, so this
+/// repeats until a round adds no type.
+auto checker::resolve_every_drop_plan() -> void {
+  // Each round is one more `drop` that led to a new type. The chain ends in
+  // a few, unless each one makes a larger type than the last.
+  constexpr auto k_max_rounds = 32;
+  auto first = std::size_t{0};
+  for (auto round = 0; first != session_.types_.count(); ++round) {
+    const auto start = first;
+    first = session_.types_.count();
+    if (round == k_max_rounds) {
+      report_endless_drops(start);
+      return;
+    }
+    resolve_drop_plans_from(start);
+    if (nesting_reported_) {
+      return; // The functions would be checked at types that are errors.
+    }
+    // Nothing else flushes what these requests queue: `run_impl` has
+    // finished, and a function named here and never checked would reach the
+    // backends without a body.
+    flush_deferred();
+    settle_interned_types();
+  }
+}
 
 /// Resolves the drop plan of every type interned from `first` on — the
 /// part of the table compile-time lowering has not seen yet, when it calls

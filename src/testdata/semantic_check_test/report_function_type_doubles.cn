@@ -1,0 +1,11 @@
+module check.function_type_doubles
+
+def both[T](x: T) -> (list[T], option[T]):
+    return ([x], @none)
+
+def twice[T](x: T, n: int32) -> int32:
+    if n == 0:
+        return 1
+    return twice(both(x), n - 1)
+
+def use_it() -> int32: twice(1, 3)

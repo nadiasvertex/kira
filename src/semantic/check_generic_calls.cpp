@@ -110,6 +110,11 @@ auto checker::instance_cardinality(const ast::func_decl &decl)
   return has_value ? "one per constant" : "one per concrete type";
 }
 
+auto checker::instantiation_depth() const -> size_t {
+  return static_cast<size_t>(std::ranges::count(
+      session_.instantiation_sites_, false, &instantiation_frame::lambda_use));
+}
+
 /// Clones and names a generic instance, and queues its body to be checked.
 ///
 /// The elaboration split cuts this function in half. The
@@ -154,19 +159,23 @@ auto checker::find_or_check_generic_instance(
     return found->second;
   }
 
+  // A copy asks for the next one, so an endless chain shows as a deep one. The
+  // name is limited too: a type that doubles in each copy (`(x, x)`) is out
+  // of hand long before the chain is.
   static constexpr size_t k_max_instantiation_depth = 32;
-  if (session_.instantiation_depth_ >= k_max_instantiation_depth) {
+  static constexpr size_t k_max_instance_name = 32768;
+  if (instantiation_depth() >= k_max_instantiation_depth ||
+      name.size() > k_max_instance_name) {
     error_with_help(
         call.span, std::format("`{}` instantiates itself endlessly", decl.name),
         "generic instantiation is too deep",
-        std::format("Each call with a new compile-time argument compiles a "
-                    "new copy of `{}`, so a body that calls itself at a "
-                    "*different* argument every time (`{}[n]` calling "
-                    "`{}[n + 1]`, say) never bottoms out. Recurse at an "
-                    "argument that eventually repeats, or make the "
-                    "recursion an ordinary runtime one over a parameter you "
-                    "don't change.",
-                    decl.name, decl.name, decl.name));
+        std::format("The compiler makes a copy of `{0}` for each set of types "
+                    "and constants it is called with. Here each copy asks for "
+                    "another one, as when `f[n]` calls `f[n + 1]`, or when a "
+                    "function given `x` calls itself with `(x, 1)`. Call it "
+                    "with the same types and constants again, or end the "
+                    "chain with a `static if`.",
+                    decl.name));
     return nullptr;
   }
 
@@ -238,7 +247,6 @@ auto checker::find_or_check_generic_instance(
       .self_type = self_type,
       .block_type_params = block_type_params,
       .sites = std::move(sites),
-      .depth = session_.instantiation_depth_ + 1,
       .enclosing_type_params = function_.type_params_,
       .clone_pairs = std::move(pairs),
       .open_params = param_types != nullptr};
@@ -2055,7 +2063,6 @@ auto checker::with_instance_context(pending_instance item, Body body) -> void {
   const auto saved_block_type_params = session_.enclosing_block_type_params_;
   auto saved_type_params = std::move(function_.type_params_);
   auto saved_sites = std::move(session_.instantiation_sites_);
-  const auto saved_depth = session_.instantiation_depth_;
   const auto saved_template =
       std::exchange(function_.current_template_, nullptr);
 
@@ -2085,12 +2092,10 @@ auto checker::with_instance_context(pending_instance item, Body body) -> void {
     function_.type_params_.push_back(*item.fixed_type_params);
   }
   session_.instantiation_sites_ = std::move(item.sites);
-  session_.instantiation_depth_ = item.depth;
 
   body();
 
   function_.current_template_ = saved_template;
-  session_.instantiation_depth_ = saved_depth;
   session_.instantiation_sites_ = std::move(saved_sites);
   function_.type_params_ = std::move(saved_type_params);
   function_.self_type_ = saved_self_type;
