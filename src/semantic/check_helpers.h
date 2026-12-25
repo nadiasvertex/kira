@@ -43,6 +43,12 @@
 
 namespace cinder::semantic::detail {
 
+/// What to do instead of calling the standard `drop`'s method.
+inline constexpr auto k_end_value_early_help = std::string_view{
+    "To end a value you own early, pass it to the function `drop`: `drop(x)`. "
+    "A borrowed value is dropped by its owner; assigning a new value to it "
+    "drops the old one."};
+
 auto is_variant_ident(const ast::ident_expr &ident) -> bool;
 
 [[nodiscard]] auto builtin_method_owner(const type_entry &object)

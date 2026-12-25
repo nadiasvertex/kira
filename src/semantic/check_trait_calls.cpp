@@ -151,6 +151,9 @@ auto checker::infer_trait_call(const ast::call_expr &call,
     prefix.args = *std::move(args);
   }
 
+  if (is_standard_drop(&trait)) {
+    return refuse_drop_call(call);
+  }
   if (method->params.empty() ||
       param_name_of(method->params.front()) != "self") {
     return infer_trait_static_call(call, field, prefix);
@@ -166,16 +169,6 @@ auto checker::infer_trait_call(const ast::call_expr &call,
         std::format("The first argument takes the place of `self`: "
                     "`{0}.{1}(x)` calls the `{1}` that `x` has from `{0}`.",
                     spelled, field.field_name));
-    infer_call_args_loosely(call);
-    return k_error_type;
-  }
-  if (field.field_name == "drop" && &trait == standard_trait("drop")) {
-    error_with_help(
-        call.span, "`drop` may not be called directly",
-        "explicit call of the `drop` trait's method",
-        "A value's `drop` runs on its own when its scope ends, and would then "
-        "run twice. To end the value early, pass it to the function `drop`: "
-        "`drop(x)`.");
     infer_call_args_loosely(call);
     return k_error_type;
   }

@@ -6926,6 +6926,122 @@ auto test_reports_wrong_trait_prefix() -> void {
   }
 }
 
+/// The method of the standard `drop` is refused however a call reaches it
+/// (chapter 17): the owner of the value drops it too.
+auto test_reports_every_drop_call() -> void {
+  constexpr auto declared = std::string_view{
+      "type res = { n: int32 }\n"
+      "impl drop for res:\n    def drop(mut self) -> unit: unit\n"};
+  struct row {
+    std::string_view body;
+    int line; ///< Counted from the first line of `body`.
+  };
+  for (const auto &[body, line] : std::vector<row>{
+           {"def f(mut x: res) -> unit:\n    x.drop()\n", 2},
+           {"def f(x: &mut res) -> unit:\n    x.drop()\n", 2},
+           {"def f(x: &mut list[res]) -> unit:\n    x.drop()\n", 2},
+           {"def f(x: &mut (res, int32)) -> unit:\n    x.0.drop()\n", 2},
+           {"extend res:\n    def end(mut self) -> unit: self.drop()\n", 2},
+           // Through a bound, in each form a bound has.
+           {"def f[T: drop](mut x: T) -> unit:\n    x.drop()\n", 2},
+           {"def f[T: drop](x: &mut T) -> unit:\n    x.drop()\n", 2},
+           {"def f[T](x: &mut T) -> unit where T: drop:\n    x.drop()\n", 2},
+           {"use std.traits.drop as gone\n"
+            "def f[T: gone](x: &mut T) -> unit:\n    x.drop()\n",
+            3},
+           {"trait src:\n    type item\n    def id(self) -> int32\n"
+            "def f[S: src](x: &mut S.item) -> unit where S.item: drop:\n"
+            "    x.drop()\n",
+            5},
+           {"def f[T](x: &mut T) -> unit:\n"
+            "    static if implements[T, drop]():\n        x.drop()\n",
+            3},
+           {"def f[T: drop](x: &mut T) -> unit:\n"
+            "    let g = (y: &mut T) => y.drop()\n    g(x)\n",
+            2},
+           {"async def f[T: drop](mut x: T) -> int32:\n    x.drop()\n"
+            "    return 1\n",
+            2},
+           {"static def f[T: drop](mut x: T) -> int32:\n    x.drop()\n"
+            "    return 1\n",
+            2},
+           // Through a trait or a concept that requires `drop`.
+           {"trait ends requires drop:\n    def id(self) -> int32\n"
+            "def f[T: ends](x: &mut T) -> unit:\n    x.drop()\n",
+            4},
+           {"trait ends requires drop:\n"
+            "    def end(mut self) -> unit: self.drop()\n",
+            2},
+           {"concept ends[T]:\n    T: drop\n"
+            "def f[T: ends](x: &mut T) -> unit:\n    x.drop()\n",
+            4},
+           // In the blocks of a generic type.
+           {"type hold[T] = { v: T }\nextend[T: drop] hold[T]:\n"
+            "    def end(mut self) -> unit: self.v.drop()\n",
+            3},
+           {"type hold[T] = { v: T }\ntrait ends:\n"
+            "    def end(mut self) -> unit\n"
+            "impl[T: drop] ends for hold[T]:\n"
+            "    def end(mut self) -> unit: self.v.drop()\n",
+            5},
+           // Behind an existential, and behind a `deref`.
+           {"def make() -> some drop: res { n: 1 }\n"
+            "def f() -> unit:\n    var v = make()\n    v.drop()\n",
+            4},
+           {"type h = { r: res }\nimpl deref for h:\n"
+            "    type target = res\n    def deref(self) -> &res: &self.r\n"
+            "def f(mut x: h) -> unit:\n    x.drop()\n",
+            6},
+           // By the trait's name, whatever the value is.
+           {"def f[T: drop](x: &mut T) -> unit:\n    drop.drop(x)\n", 2},
+           {"def f(x: res) -> unit:\n    drop.drop(x)\n", 2},
+           {"def f(x: option[res]) -> unit:\n    drop.drop(x)\n", 2},
+       }) {
+    expect_one_error(std::format("{}{}", declared, body), 4 + line,
+                     {"`drop` may not be called directly", "run it twice",
+                      "pass it to the function `drop`: `drop(x)`"});
+  }
+
+  // Other errors about the name do not lead to the refused call.
+  expect_one_error("def f[T](x: T) -> unit: x.drop()\n", 2,
+                   {"no method `drop` on `T`",
+                    "pass it to the function `drop`"});
+  for (const auto &[use, parts] :
+       std::vector<std::pair<std::string_view, std::vector<std::string>>>{
+           {"def f(x: res) -> unit: res.drop(x)\n",
+            {"`drop` takes `self`", "pass it to the function `drop`"}},
+           {"def f[T: drop + zap](x: &mut T) -> unit: x.drop()\n",
+            {"`drop` is ambiguous on `T`", "`zap.drop(x)`"}},
+           {"def f(x: &mut both) -> unit: x.drop()\n",
+            {"`drop` is ambiguous on `both`", "`zap.drop(x)`"}},
+       }) {
+    expect_one_error(
+        std::format("{}trait zap:\n    def drop(mut self) -> unit\n"
+                    "type both = {{ n: int32 }}\n"
+                    "impl drop for both:\n    def drop(mut self) -> unit: "
+                    "unit\nimpl zap for both:\n    def drop(mut self) -> "
+                    "unit: unit\n{}",
+                    declared, use),
+        12, parts);
+  }
+
+  expect_clean(
+      analyze_sources(
+          {{.path = "inside.cn",
+            .text = std::format(
+                "module inside\n{}"
+                "trait zap:\n    def drop(mut self) -> int32\n"
+                "extend option[res]:\n    def drop(self, k: int32) -> int32: "
+                "k\n"
+                "def by_bound[T: zap](x: &mut T) -> int32: x.drop()\n"
+                "def by_name[T: zap + drop](x: &mut T) -> int32: "
+                "zap.drop(x)\n"
+                "def by_block(x: &option[res]) -> int32: x.drop(3)\n"
+                "def early[T: drop](x: T) -> unit: drop(x)\n",
+                declared)}}),
+      "expected another `drop` method and the function `drop` to be callable");
+}
+
 /// A trait's name in front of a call is not guessed at when the name has
 /// another meaning (chapter 12). A local name is nearer, and a declaration of
 /// the file is nearer than a trait of the prelude.
@@ -8359,6 +8475,7 @@ auto main() -> int {
         {"test_scope_and_where_bindings_end_with_their_scope",
          test_scope_and_where_bindings_end_with_their_scope},
         {"test_reports_direct_drop_call", test_reports_direct_drop_call},
+        {"test_reports_every_drop_call", test_reports_every_drop_call},
         {"test_accepts_bare_drop_call", test_accepts_bare_drop_call},
         {"test_accepts_needs_drop_query", test_accepts_needs_drop_query},
         {"test_user_needs_drop_shadows_the_query",

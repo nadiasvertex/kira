@@ -2920,6 +2920,16 @@ private:
   auto record_receiver_lending(const call_callee &callee,
                                const call_signature &sig) -> void;
 
+  /// Whether `trait` is the standard `drop`. A program's own trait of that
+  /// name is a trait like any other.
+  auto is_standard_drop(const ast::trait_decl *trait) -> bool;
+
+  /// Reports a call of the standard `drop`'s method. The owner of the value
+  /// drops it as well, so the call would drop it twice (chapter 17).
+  /// `check_call` refuses every such call; `drop.drop(x)` is refused at the
+  /// trait's name, whatever `x` is.
+  auto refuse_drop_call(const ast::call_expr &call) -> type_id;
+
   /// The pipeline, for every callee form: free functions, members (static,
   /// self and receiver-style), members through a bound, and function values.
   auto check_call(const ast::call_expr &call, const call_callee &callee)
@@ -5109,7 +5119,7 @@ private:
   /// What `find_method_callee` found: nothing (a builtin method the
   /// compiler answers itself), a callee for `check_call`, or the call's
   /// type when the finder answered the call (a reported missing method, a
-  /// refused `x.drop()`, a derived method, a `fn` field, UFCS, or a
+  /// derived method, a `fn` field, UFCS, or a
   /// receiver-style method).
   using method_callee = std::variant<std::monostate, call_callee, type_id>;
 

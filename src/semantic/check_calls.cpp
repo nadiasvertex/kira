@@ -1766,6 +1766,21 @@ auto checker::check_open_member_call(const ast::call_expr &call,
   return open_call_result(call, declared);
 }
 
+auto checker::is_standard_drop(const ast::trait_decl *trait) -> bool {
+  return trait != nullptr && trait == standard_trait("drop");
+}
+
+auto checker::refuse_drop_call(const ast::call_expr &call) -> type_id {
+  error_with_help(
+      call.span, "`drop` may not be called directly",
+      "explicit call of the `drop` trait's method",
+      std::format("A value's `drop` runs on its own when its owner is done "
+                  "with it, and this call would run it twice. {}",
+                  k_end_value_early_help));
+  infer_call_args_loosely(call);
+  return k_error_type;
+}
+
 auto checker::check_call(const ast::call_expr &call, const call_callee &found)
     -> type_id {
   auto callee = found;
@@ -1796,6 +1811,14 @@ auto checker::check_call(const ast::call_expr &call, const call_callee &found)
     auto sig = callee_signature(callee);
     (void)check_call_arguments(call, callee, sig);
     return session_.types_.entry(strip_refs(callee.fn_type)).result;
+  }
+  // Every way to a method ends here, so this covers a known type, a bound and
+  // an existential alike.
+  if (is_standard_drop(callee.form == callee_form::bound_member ? callee.trait
+                       : callee.method != nullptr
+                           ? callee.method->trait_decl
+                           : nullptr)) {
+    return refuse_drop_call(call);
   }
   const auto &decl = *callee.decl;
   const auto *owner = callee.owner;

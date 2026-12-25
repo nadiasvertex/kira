@@ -3041,6 +3041,12 @@ auto checker::find_bound_callee(const ast::call_expr &call,
     }
   }
 
+  // A call of the standard `drop` is refused, so it is no way out of an
+  // ambiguity: the suggestion below names another trait.
+  std::ranges::stable_partition(providers, [&](const provider &one) -> bool {
+    return !is_standard_drop(one.trait);
+  });
+
   const auto receiver_name = session_.types_.display(receiver);
   if (providers.empty()) {
     if (prefix != nullptr) {
@@ -3172,10 +3178,15 @@ auto checker::report_unbound_method(const ast::field_expr &field,
     std::string params;
   };
   auto offering = std::vector<offer>{};
+  auto names_drop = false;
   for (const auto &[module_name, members] : index_.modules) {
     for (const auto &[trait_name, trait] : members.traits) {
       if (trait.decl == nullptr ||
           !trait_declares_method(*trait.decl, field.field_name)) {
+        continue;
+      }
+      if (is_standard_drop(trait.decl)) {
+        names_drop = true; // The bound would not make the call legal.
         continue;
       }
       auto candidate = offer{.spelled = trait_name, .params = {}};
@@ -3221,6 +3232,8 @@ auto checker::report_unbound_method(const ast::field_expr &field,
         "means, as in `where {}: {}`.",
         field.field_name, listed, receiver_name, receiver_name,
         offering.front().spelled));
+  } else if (names_drop) {
+    diag.with_help(std::string(k_end_value_early_help));
   } else {
     diag.with_help(std::format(
         "No trait declares a method `{}`. Declare one that does, bound "

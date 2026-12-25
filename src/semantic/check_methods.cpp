@@ -2052,6 +2052,9 @@ auto checker::method_callable_through_deref(const ast::call_expr &call,
                                             const method_entry &method,
                                             type_id target,
                                             type_id handle) -> bool {
+  if (is_standard_drop(method.trait_decl)) {
+    return true; // `check_call` refuses it, on any receiver.
+  }
   const auto mode = declared_receiver(*method.decl);
   const auto mutates = mode == receiver_mode::exclusive;
   const auto consumes =

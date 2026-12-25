@@ -722,25 +722,6 @@ auto checker::find_method_callee(const ast::call_expr &call,
         return k_error_type;
       }
       const auto *method = *chosen;
-      // `x.drop()` is refused outright (spec/specification/02-intermediate/
-      // 17-shared-ownership-and-drop.md, "no direct `x.drop()` call") —
-      // calling it explicitly and then letting scope-exit call it again
-      // would double-drop. Only the standard `drop`: a method of another
-      // trait, or of none, that has the name is called like any other.
-      if (field.field_name == "drop" && method->trait_decl != nullptr &&
-          method->trait_decl == standard_trait("drop")) {
-        error_with_help(
-            call.span,
-            std::format("`{}.drop()` may not be called directly", entry.name),
-            "explicit `drop()` here",
-            "a value's `drop` runs on its own when its scope ends; calling "
-            "it directly and then letting scope exit call it again would "
-            "run it twice. If you need to release it early, end its "
-            "scope early instead (e.g. a `scope:` block once that lands, "
-            "or restructure so this is its last use).");
-        infer_call_args_loosely(call);
-        return k_error_type;
-      }
       if (via_deref &&
           !method_callable_through_deref(call, field, receiver, *method, object,
                                          handle)) {
@@ -1303,8 +1284,10 @@ auto checker::report_missing_type_static(const ast::field_expr &field,
         std::format("`{}` takes `self`, so it is called on a value of `{}`",
                     field.field_name, type_name),
         std::format("called on the type `{}`", type_name),
-        std::format("Call it on a value instead: `value.{}(...)`.",
-                    field.field_name));
+        is_standard_drop(method->trait_decl)
+            ? std::string(k_end_value_early_help)
+            : std::format("Call it on a value instead: `value.{}(...)`.",
+                          field.field_name));
     return;
   }
   error_with_help(

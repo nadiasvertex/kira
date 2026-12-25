@@ -587,7 +587,12 @@ auto checker::choose_trait_method(const ast::call_expr &call,
       }
     }
   }
-  const auto &first = *traits.front();
+  // Never the standard `drop`, whose method no call may name.
+  const auto callable =
+      std::ranges::find_if(traits, [&](const ast::trait_decl *trait) -> bool {
+        return !is_standard_drop(trait);
+      });
+  const auto &first = callable != traits.end() ? **callable : *traits.front();
   const auto has_both = std::format("`{}` implements {}, and each has a `{}`.",
                                     shown, listed, field.field_name);
   if (!static_call || signature_names_self(first, field.field_name)) {
