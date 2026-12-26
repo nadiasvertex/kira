@@ -963,7 +963,7 @@ auto checker::concurrency_offender(type_id id, bool need_share,
       return found;
     }
   }
-  if (entry.module_name.starts_with("std") ||
+  if (in_standard_library(entry.module_name) ||
       has_impl(stripped, standard_trait(need_share ? "share" : "send"))) {
     return std::nullopt;
   }

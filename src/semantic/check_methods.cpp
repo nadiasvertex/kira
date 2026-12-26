@@ -685,16 +685,57 @@ auto checker::check_trait_default(const ast::func_decl &decl) -> void {
 auto checker::method_lookup() -> method_resolver {
   return method_resolver{
       session_.types_, cache_.method_tables_, &has_builtin_inherent_method,
-      [this](const method_entry &method, type_id type, bool by_name) -> bool {
-        // The library's own calls do not see what a program gives every
-        // type: a `next` for all types is not the `next` of its loops.
-        const auto hidden = by_name && file_.module_ != nullptr &&
-                            in_standard_library(file_.module_->module_name) &&
-                            !in_standard_library(method.impl->ref.module_name);
-        return !hidden &&
-               std::ranges::contains(impls_for(type, method.impl->trait),
+      [this](const method_entry &method, type_id type) -> bool {
+        return std::ranges::contains(impls_for(type, method.impl->trait),
                                      method.impl, &impl_match::impl);
       }};
+}
+
+auto checker::note_program_override(const method_entry &method,
+                                    type_id receiver, source_span call)
+    -> void {
+  if (file_.module_ == nullptr ||
+      !in_standard_library(file_.module_->module_name)) {
+    return;
+  }
+  const auto &home = method.impl != nullptr ? method.impl->ref.module_name
+                                            : method.owner->module_name;
+  if (in_standard_library(home) ||
+      (method.trait_decl != nullptr &&
+       in_standard_library(trait_home(*method.trait_decl).first->module_name))) {
+    return;
+  }
+  auto noted = program_override{.library_file = file_.file_id_,
+                                .call = call,
+                                .function = call,
+                                .method = method.decl->name,
+                                .receiver = session_.types_.display(
+                                    strip_refs(settle(receiver)))};
+  if (method.impl != nullptr && method.impl->ref.decl != nullptr) {
+    const auto &impl = *method.impl->ref.decl;
+    noted.program_file = method.impl->ref.file_id;
+    noted.source = display_impl(*method.impl);
+    noted.block = impl.trait_type->span;
+  } else {
+    noted.program_file = method.file_id;
+    noted.source =
+        std::format("{} {}", method.is_extension ? "extend" : "impl",
+                    session_.types_.display(method.impl_target_pattern));
+    noted.block = method.decl->span;
+  }
+  if (const auto file = input_files_.find(file_.file_id_);
+      file != input_files_.end()) {
+    const auto look = [&](const ast::node &node) -> bool {
+      const auto around =
+          node.span.start <= call.start && call.end <= node.span.end;
+      if (around && node.kind == ast::node_kind::func_decl) {
+        noted.function = node.span;
+      }
+      return around || &node == file->second;
+    };
+    ast::walk(*file->second, look);
+  }
+  session_.program_overrides_.push_back(std::move(noted));
 }
 
 /// The receiver is `instance`, whose own `type_id` is `id`; `id` is used to

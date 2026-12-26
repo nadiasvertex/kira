@@ -14,6 +14,7 @@
 #include "src/parser/ast.h"
 #include "src/semantic/aggregate_shape.h"
 #include "src/semantic/checker_facts.h"
+#include "src/semantic/program_override.h"
 #include "src/semantic/conversion.h"
 #include "src/semantic/type_table.h"
 
@@ -590,6 +591,9 @@ struct checker_output {
       static_global_defs{};
   std::unordered_map<std::string, std::string> static_global_owners{};
   fmt_runtime_types fmt_types{};
+  /// Where the library reached a method of the program by name; see
+  /// `program_override`.
+  std::vector<program_override> overrides{};
   /// The impl table and the trait and concept definitions; see
   /// `core::bound_table`.
   core::bound_table bounds{};

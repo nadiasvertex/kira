@@ -1,0 +1,37 @@
+module codegen_stress.iterator_loops_by_its_own_impl
+
+# expect: 3
+
+# A loop over an iterator calls the `next` of its impl of `iterator`, also
+# when an impl for every type gives it an `into_iter` (chapter 21). The other
+# iterator would give 100.
+
+type count = { n: int32 }
+
+impl iterator[int32] for count:
+    def next(mut self) -> option[int32]:
+        if self.n == 0:
+            return @none
+        self.n = self.n - 1
+        return @some(self.n)
+
+type once = { left: int32 }
+
+impl iterator[int32] for once:
+    def next(mut self) -> option[int32]:
+        if self.left == 0:
+            return @none
+        self.left = 0
+        return @some(100)
+
+trait greedy:
+    def into_iter(self) -> once
+
+impl[T] greedy for T:
+    def into_iter(self) -> once: once { left: 1 }
+
+def main() -> int32:
+    var sum = 0
+    for x in count { n: 3 }:
+        sum = sum + x
+    return sum

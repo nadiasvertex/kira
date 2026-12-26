@@ -191,6 +191,31 @@ auto analyze_test_data_file(std::string_view filename) -> analyzed_session {
   return analyze_sources({{.path = std::string(filename), .text = text}});
 }
 
+/// A move error a program's method causes in the library is laid at the
+/// program's impl (chapter 21).
+auto test_program_override_moves_in_the_library() -> void {
+  const auto analyzed = analyze_sources(
+      {{.path = "probe.cn",
+        .text = "module std.probe\n"
+                "pub type bx = { v: list[int32] }\n"
+                "def size(x: &bx) -> int32: 1\n"
+                "pub def run() -> int32:\n"
+                "    let b = bx { v: [1] }\n"
+                "    let n = b.size()\n"
+                "    n + b.size()\n"},
+       {.path = "inside.cn",
+        .text = "module inside\n"
+                "trait greedy:\n    def size(self: self) -> int32\n"
+                "impl greedy for std.probe.bx:\n"
+                "    def size(self: self) -> int32: 5\n"}});
+  expect(analyzed.error_count == 1,
+         "expected one error:\n" + analyzed.diagnostics);
+  expect_diagnostic(analyzed, "--> inside.cn:4:6",
+                    "expected the error at the program's impl");
+  expect_diagnostic(analyzed, "that leads to this error: use of moved value `b`",
+                    "expected the library's error as a note");
+}
+
 // ==========================================================================
 //  Stored borrows: a `&`/`&mut` may be bound, stored, and returned like a
 //  view — tracked for as long as the value holding it lives, and never
@@ -2025,6 +2050,7 @@ auto test_implicit_generic_checked_per_instance() -> void {
 auto main() -> int {
   try {
     test_stored_borrow_is_accepted();
+    test_program_override_moves_in_the_library();
     test_borrow_stored_through_parameter();
     test_callee_stores_are_checked();
     test_call_results_follow_summaries();

@@ -449,6 +449,10 @@ auto checker::only_blanket_provides(type_id param, std::string_view name,
          !blanket_methods(param, name, takes_self, prefix).empty();
 }
 
+auto checker::is_of_no_trait(const method_entry &method) -> bool {
+  return method.trait_decl == nullptr;
+}
+
 auto checker::operator_method(type_id type, const ast::trait_decl *trait,
                               std::string_view name) -> const method_entry * {
   if (const auto *method = trait_method(type, trait, {}, name)) {
@@ -458,8 +462,7 @@ auto checker::operator_method(type_id type, const ast::trait_decl *trait,
   if (session_.types_.entry(type).kind != type_kind::builtin_kind) {
     return nullptr;
   }
-  const auto *method = resolve_method(type, name).method;
-  return method != nullptr && method->trait_decl == nullptr ? method : nullptr;
+  return resolve_method(type, name, is_of_no_trait).method;
 }
 
 auto checker::method_at(type_id type, const ast::func_decl &decl)
@@ -594,6 +597,7 @@ auto checker::choose_trait_method(const ast::call_expr &call,
                                   const method_entry &found, type_id instance,
                                   bool static_call)
     -> std::optional<const method_entry *> {
+  note_program_override(found, target, field.span);
   if (found.impl == nullptr) {
     return &found; // the type's own method, or an `extend` block's
   }
@@ -651,6 +655,9 @@ auto checker::choose_trait_method(const ast::call_expr &call,
     }
   }
 
+  for (const auto *method : named) {
+    note_program_override(*method, target, field.span);
+  }
   const auto shown = session_.types_.display(target);
   const auto spelled = [&](const ast::trait_decl *trait) -> std::string {
     const auto shared = std::ranges::count(traits, trait->name,

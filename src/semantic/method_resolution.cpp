@@ -182,7 +182,7 @@ auto method_resolver::trait_methods(const type_entry &entry, type_id instance,
   auto found = std::vector<const method_entry *>{};
   for (const auto &method : tables_->blanket) {
     if (method.decl->name == name &&
-        blanket_applies(method, instance, /*by_name=*/true)) {
+        blanket_applies(method, instance)) {
       found.push_back(&method);
     }
   }
@@ -220,8 +220,7 @@ auto method_resolver::declared_names(const type_entry &entry) const
 }
 
 auto method_resolver::blanket_applies(const method_entry &method,
-                                      type_id instance, bool by_name) const
-    -> bool {
+                                      type_id instance) const -> bool {
   // A type nothing says yet has no method, so that its call waits; one with
   // only its declaration known has every blanket method.
   if (types_->is_unknown(instance)) {
@@ -229,7 +228,7 @@ auto method_resolver::blanket_applies(const method_entry &method,
   }
   return instance != k_error_type &&
          target_pattern_matches(method.impl_target_pattern, instance) &&
-         (serves_ == nullptr || serves_(method, instance, by_name));
+         (serves_ == nullptr || serves_(method, instance));
 }
 
 auto method_resolver::resolve_blanket(type_id instance, std::string_view name,
@@ -238,7 +237,7 @@ auto method_resolver::resolve_blanket(type_id instance, std::string_view name,
   const method_entry *trait_fallback = nullptr;
   for (const auto &method : tables_->blanket) {
     if (method.decl->name != name || (accepts && !accepts(method)) ||
-        !blanket_applies(method, instance, /*by_name=*/accepts == nullptr)) {
+        !blanket_applies(method, instance)) {
       continue;
     }
     if (method.from_trait == nullptr) {

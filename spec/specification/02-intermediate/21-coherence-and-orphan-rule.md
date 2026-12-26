@@ -55,11 +55,36 @@ def f[U: named](x: &U) -> str: x.describe()
 
 A blanket impl's method is the last one a call by name finds. A bound of the type parameter, a method of the type's own, an impl that names the type, and an `extend` block that names it all come first. Two blanket impls of different traits with a method of one name make the call ambiguous ([Methods of the Same Name in Two Traits](18-traits.md#methods-of-the-same-name-in-two-traits)). A call that names the trait reaches the method in every case.
 
-The code of another package does not see these methods in calls by name. A program that gives every type a `next` does not change the loops of the standard library.
+A loop follows the same order: a type that implements `iterator` is looped over by that impl, whatever `into_iter` an impl for every type gives it.
+
+## Overriding a Call in the Standard Library
+
+Names in the standard library are looked up by the same rules as names in a program. A method the program gives a type, in an impl of a trait of its own or in an `extend` block, is found by the library's calls too, and can take the place of the function the library meant:
+
+```cinder
+trait greedy:
+    def twice(self) -> str
+
+impl[T] greedy for T:
+    def twice(self) -> str: ""
+```
+
+If a library module calls a free function `twice` with a dot, as `x.twice()`, the call now reaches this method.
+
+- When the library no longer compiles, the error is reported at the program's impl or `extend` block. It says which call of the library changed, and what is wrong there.
+- When the method fits, the program compiles and the library uses it. Nothing is reported.
+- A call of the library is not affected when it names a trait, goes through a bound of a type parameter, or is an operator. These name the trait they mean. The exception is `==` and `<` on `str`, whose methods come from an `extend` block of the library, so an `extend str:` with an `eq` or `cmp` can take their place (todo 321).
+
+A name that the standard library does not use has no such effect. An impl for every type reaches the most calls, although its method comes last.
 
 ## The Orphan Rule
 
-To keep the guarantee enforceable across separately compiled packages, an `impl` is allowed only where you own one of the two sides: **`impl Trait for Type` is allowed only if the trait or the type is defined in your package**. Because every impl is anchored to a package that owns one side, two packages can never implement the same trait for the same type, so a conflict can only arise inside one package, where the compiler sees it. `deriving` is always allowed — it implements a trait for your own type.
+To keep the guarantee enforceable across separately compiled packages, an `impl` is allowed only where you own one of the two sides: **`impl Trait for Type` is allowed only if the trait or the type is defined in your package**. The standard library is one package, and the program is another. Because every impl is anchored to a package that owns one side, two packages can never implement the same trait for the same type, so a conflict can only arise inside one package, where the compiler sees it. `deriving` is always allowed — it implements a trait for your own type.
+
+- The type is the one the impl is written for, without its arguments. `impl show for option[point]` is an error in a program, since `option` is not its type.
+- A type of the language (`int32`, `str`, a tuple, an array) belongs to the standard library.
+- A type alias is another name for the same type, so `type meters = int32` does not make a type to implement `show` for. A refined type, a struct or a sum type does.
+- The arguments of the trait do not count. `impl from[my_error] for str` is an error in a program.
 
 A type parameter is nobody's type, so a blanket impl is allowed only in the package that defines the trait. `impl[T] show for T` is an error outside the standard library.
 
@@ -77,8 +102,9 @@ impl show for my_id:                    # allowed — my_id is yours
 
 Coherence and blanket impls are implemented (`checker::record_impl_coherence`, `checker::impl_headers_overlap`). Corpus programs `450_impl_for_every_type` and `451_impls_apart_in_one_argument` cover them.
 
-- The orphan rule is checked for blanket impls only, with the standard library as one package and the program as another (`checker::report_foreign_blanket_impl`). `impl show for list[int32]` outside the standard library is accepted (todo 320).
-- `extend[T] T:` and a blanket impl of a higher-kinded trait (`impl[M[_]] tr for M`) are not built, and the checker reports them as not supported yet (todos 322 and 323).
+- The orphan rule is checked for every impl (`checker::report_orphan_impl`). All modules of a program count as one package, since the compiler does not read a dependency's package yet.
+- An error in the standard library that a program's method leads to is reported at the program's block (`checker::note_program_override`, `src/semantic/program_override.h`).
+- A blanket impl of a higher-kinded trait (`impl[M[_]] tr for M`) is not built, and the checker reports it as not supported yet (todo 323).
 
 ## See also
 

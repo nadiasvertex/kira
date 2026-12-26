@@ -229,7 +229,7 @@ auto test_blanket_methods_come_last() -> void {
   // The probe says which types the bounds admit.
   const auto bounded = method_resolver{
       f.types, f.tables, &is_len,
-      [&](const method_entry &, type_id type, bool) { return type == f.str; }};
+      [&](const method_entry &, type_id type) { return type == f.str; }};
   expect(bounded.resolve(f.str, "get").found() &&
              !bounded.resolve(f.int32, "get").found(),
          "a blanket method is only for the types its bounds admit");

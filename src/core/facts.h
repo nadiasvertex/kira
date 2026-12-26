@@ -8,6 +8,7 @@
 #include "src/semantic/aggregate_shape.h"
 #include "src/semantic/checker_facts.h"
 #include "src/semantic/ids.h"
+#include "src/semantic/program_override.h"
 #include "src/semantic/type_table.h"
 
 namespace cinder::core {
@@ -53,6 +54,9 @@ public:
     /// The impl table and the trait and concept definitions the verifier's
     /// bound rules read. Null reads as an empty table.
     const bound_table *bounds = nullptr;
+    /// Where the library reached a method of the program by name. Null reads
+    /// as none.
+    const std::vector<semantic::program_override> *overrides = nullptr;
   };
 
   program_facts() = default;
@@ -60,6 +64,11 @@ public:
 
   [[nodiscard]] auto types() const -> semantic::type_table & {
     return *tables_.types;
+  }
+  [[nodiscard]] auto overrides() const
+      -> const std::vector<semantic::program_override> & {
+    static const auto none = std::vector<semantic::program_override>{};
+    return tables_.overrides != nullptr ? *tables_.overrides : none;
   }
   [[nodiscard]] auto shapes() const -> const semantic::aggregate_shapes & {
     return *tables_.shapes;

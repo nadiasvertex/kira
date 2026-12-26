@@ -5016,6 +5016,8 @@ auto check_ownership(emitted_program &program,
   }
   std::ranges::sort(program.signature_summaries);
   auto seen = std::set<std::tuple<file_id_type, std::string, std::uint32_t>>{};
+  // The program's blocks an error in the library was laid at already.
+  auto blamed = std::set<std::tuple<file_id_type, std::uint32_t, std::string>>{};
   // The templates with errors, which their instances would repeat.
   auto rejected = std::set<const function *>{};
   for (std::size_t i = 0; i < units.size(); ++i) {
@@ -5036,9 +5038,19 @@ auto check_ownership(emitted_program &program,
       if (!seen.emplace(u.file, d.message, start).second) {
         continue;
       }
-      diag.emit(u.fn->derived_from.has_value()
-                    ? relocate(std::move(d), *u.fn->derived_from)
-                    : d);
+      auto placed = u.fn->derived_from.has_value()
+                        ? relocate(std::move(d), *u.fn->derived_from)
+                        : d;
+      if (const auto *cause = semantic::find_override(
+              placed, facts.overrides(), /*untouched_code=*/false)) {
+        if (!blamed.emplace(cause->program_file, cause->block.start,
+                            cause->method)
+                 .second) {
+          continue;
+        }
+        placed = semantic::explain_override(placed, *cause);
+      }
+      diag.emit(placed);
     }
     if (diag.error_count() > errors_before) {
       rejected.insert(u.fn);

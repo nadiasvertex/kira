@@ -2415,6 +2415,16 @@ auto checker::try_resolve_into_iterator(type_id iterable, const ast::node *site)
       param_name_of(method->decl->params.front()) != "self") {
     return std::nullopt;
   }
+  // The method of an impl for every type comes last, so an iterator is
+  // looped over by its own `next`.
+  if (method->impl != nullptr && is_blanket_target(method->impl->target) &&
+      method->impl->trait != standard_trait("into_iterator") &&
+      has_impl(stripped, standard_trait("iterator"))) {
+    return std::nullopt;
+  }
+  if (site != nullptr) {
+    note_program_override(*method, stripped, site->span);
+  }
 
   // The iterator type, with the impl's parameters solved from the receiver
   // — the same two-step every other generic-impl return type needs.
@@ -2480,6 +2490,9 @@ auto checker::try_resolve_iterator(type_id iterable, const ast::node *site)
   if (method == nullptr || method->decl->params.empty() ||
       param_name_of(method->decl->params.front()) != "self") {
     return std::nullopt;
+  }
+  if (site != nullptr) {
+    note_program_override(*method, stripped, site->span);
   }
 
   // Solved unconditionally, not just when an instance is wanted: an impl

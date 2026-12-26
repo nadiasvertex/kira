@@ -168,11 +168,9 @@ public:
   /// Whether the compiler itself defines `name` on this builtin receiver.
   /// A plain function: the table it reads belongs to the checker.
   using builtin_probe = bool (*)(const type_entry &, std::string_view);
-  /// Whether a blanket impl's own bounds hold for a receiver, and, for a
-  /// lookup by name alone, whether the code that asks can see the impl. The
-  /// checker answers it; without a probe both are taken to hold.
-  using blanket_probe =
-      std::function<bool(const method_entry &, type_id, bool by_name)>;
+  /// Whether a blanket impl's own bounds hold for a receiver. The checker
+  /// answers it; without a probe they are taken to hold.
+  using blanket_probe = std::function<bool(const method_entry &, type_id)>;
 
   method_resolver(const type_table &types, const method_tables &tables,
                   builtin_probe has_inherent, blanket_probe serves = {})
@@ -241,8 +239,7 @@ public:
   /// Whether a blanket impl's method applies to `instance`: its target has
   /// that shape and its bounds hold there.
   [[nodiscard]] auto blanket_applies(const method_entry &method,
-                                     type_id instance, bool by_name) const
-      -> bool;
+                                     type_id instance) const -> bool;
 
   /// Whether `id` mentions a type parameter anywhere inside it — i.e.
   /// whether it is a *pattern* standing for many concrete types

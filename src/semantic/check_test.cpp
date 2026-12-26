@@ -228,6 +228,17 @@ auto test_reports_spawn_raw_pointer() -> void {
   expect_diagnostic(analyzed, "`handle` cannot be sent to another task",
                     "expected a raw-pointer argument to a spawned task to be "
                     "rejected");
+  // The library's own types are taken to be `send`, and a program's module
+  // whose name only starts with `std` is not the library.
+  const auto alike = analyze_sources(
+      {{.path = "stdlike.cn",
+        .text = "module stdlike\n"
+                "type handle = { raw: *mut int32 }\n"
+                "async def use_handle(h: handle) -> int32:\n    return 1\n"
+                "async def start(h: handle) -> int32:\n    crew c:\n"
+                "        let _ = c.spawn(use_handle(h))\n    return 0\n"}});
+  expect_diagnostic(alike, "`handle` cannot be sent to another task",
+                    "expected a module named like `std` to have no exemption");
 }
 
 /// A generic body is checked once, so a type parameter's value crosses to
@@ -7114,7 +7125,8 @@ auto test_reports_blanket_impl_mistakes() -> void {
             {"`show` cannot be implemented for every type here",
              "Declare a trait of your own"}},
            {"extend[T] T:\n    def h(self) -> int32: 1\n",
-            {"`extend T:` for every type is not supported yet"}},
+            {"an `extend` block cannot add methods to every type",
+             "`impl[...] my_methods for T:`"}},
        }) {
     expect_one_error(std::format("{}{}", declared, use), 9, parts);
   }
@@ -7163,21 +7175,153 @@ auto test_reports_blanket_impl_mistakes() -> void {
                    4, {"an impl of `m` for every constructor is not supported"});
 }
 
-/// A library module does not see a method a program gives every type: its own
-/// call goes on to the free function it means (chapter 21).
-auto test_library_ignores_a_programs_blanket_method() -> void {
-  const auto program = std::string("trait greedy:\n    def twice(self) -> str\n"
-                                   "impl[T] greedy for T:\n"
-                                   "    def twice(self) -> str: \"\"\n");
-  const auto calls = std::string("def twice(x: &int32) -> int32: *x * 2\n"
-                                 "pub def run(x: &int32) -> int32: x.twice()\n");
-  const auto library = analyze_sources(
-      {{.path = "probe.cn", .text = "module std.probe\n" + calls},
-       {.path = "inside.cn", .text = "module inside\n" + program}});
-  expect_clean(library, "expected the library's call to mean its own function: " +
-                            library.diagnostics);
-  // The program's own call finds the method.
-  expect_one_error(program + calls, 7, {"expected `int32`, found `str`"});
+/// A method of the program can take the place of what a library call by name
+/// means (chapter 21). A library that then has an error is reported once, at
+/// the program's block, with the call and what is wrong there.
+auto test_reports_a_program_override_in_the_library() -> void {
+  constexpr auto twice = std::string_view{
+      "def twice(x: &int32) -> int32: *x * 2\n"
+      "pub def run(x: &int32) -> int32: x.twice()\n"};
+  constexpr auto greedy = std::string_view{
+      "trait greedy:\n    def twice(self) -> str\n"};
+  const auto analyze = [](std::string_view library, std::string_view program) {
+    return analyze_sources(
+        {{.path = "probe.cn", .text = std::format("module std.probe\n{}", library)},
+         {.path = "inside.cn", .text = std::format("module inside\n{}", program)}});
+  };
+  struct row {
+    std::string_view library;
+    std::string program;
+    int line; ///< Of the program's block, in its file.
+    std::vector<std::string> parts;
+  };
+  for (const auto &[library, program, line, parts] : std::vector<row>{
+           {twice,
+            std::format("{}impl[T] greedy for T:\n"
+                        "    def twice(self) -> str: \"\"\n",
+                        greedy),
+            4,
+            {"`impl greedy for T` changes what `twice` means in the standard "
+             "library",
+             "this gives `int32` a method `twice`",
+             "that leads to this error: type mismatch: expected `int32`, "
+             "found `str`"}},
+           {twice,
+            std::format("{}impl greedy for int32:\n"
+                        "    def twice(self) -> str: \"\"\n",
+                        greedy),
+            4,
+            {"`impl greedy for int32` changes what `twice` means"}},
+           // Two calls in the library: one report.
+           {"def twice(x: &int32) -> int32: *x * 2\n"
+            "pub def one(x: &int32) -> int32: x.twice()\n"
+            "pub def two(x: &int32) -> int32: x.twice()\n",
+            std::format("{}impl[T] greedy for T:\n"
+                        "    def twice(self) -> str: \"\"\n",
+                        greedy),
+            4,
+            {"probe.cn:3:34"}},
+           // The error is in the caller of the function that changed.
+           {"def twice(x: &int32) -> int32: *x * 2\n"
+            "def inner(x: &int32): x.twice()\n"
+            "pub def run(x: &int32) -> int32: inner(x)\n",
+            std::format("{}impl[T] greedy for T:\n"
+                        "    def twice(self) -> str: \"\"\n",
+                        greedy),
+            4,
+            {"probe.cn:3:23", "probe.cn:4:34"}},
+           // The library's own trait has a method of the name.
+           {"pub trait own:\n    def twice(self) -> int32\n"
+            "impl own for int32:\n    def twice(self) -> int32: 1\n"
+            "pub def run(x: &int32) -> int32: x.twice()\n",
+            std::format("{}impl greedy for int32:\n"
+                        "    def twice(self) -> str: \"\"\n",
+                        greedy),
+            4,
+            {"that leads to this error: `twice` is ambiguous on `int32`"}},
+           {twice,
+            "extend int32:\n    pub def twice(self) -> str: \"\"\n",
+            3,
+            {"`extend int32` changes what `twice` means"}},
+       }) {
+    const auto analyzed = analyze(library, program);
+    if (analyzed.error_count != 1) {
+      fail(std::format("expected exactly one error for\n{}\ngot:\n{}", program,
+                       analyzed.diagnostics));
+    }
+    expect_diagnostic(analyzed, std::format("--> inside.cn:{}:", line),
+                      "expected the error at the program's block");
+    for (const auto &part : parts) {
+      expect_diagnostic(analyzed, part, "expected the error to say this");
+    }
+  }
+
+  // A method that fits is used without a word, and one of a name the library
+  // does not call changes nothing.
+  for (const auto &program :
+       {std::string("trait greedy:\n    def twice(self) -> int32\n"
+                    "impl[T] greedy for T:\n"
+                    "    def twice(self) -> int32: 7\n"),
+        std::string("trait greedy:\n    def thrice(self) -> str\n"
+                    "impl[T] greedy for T:\n"
+                    "    def thrice(self) -> str: \"\"\n")}) {
+    const auto accepted = analyze(twice, program);
+    expect_clean(accepted, "expected the program to be accepted: " +
+                               accepted.diagnostics);
+  }
+
+  // An error the program's method has no part in is left where it is.
+  const auto apart = analyze(
+      "def twice(x: &int32) -> int32: *x * 2\n"
+      "pub def run(x: &int32) -> int32: x.twice()\n",
+      "trait greedy:\n    def twice(self) -> int32\n"
+      "impl[T] greedy for T:\n    def twice(self) -> int32: 7\n"
+      "def bad() -> int32: \"\"\n");
+  expect(apart.error_count == 1, "expected one error: " + apart.diagnostics);
+  expect_diagnostic(apart, "--> inside.cn:6:",
+                    "expected the program's own error where it is");
+}
+
+/// An impl needs its trait or its type to be of the package it is in
+/// (chapter 21).
+auto test_reports_orphan_impls() -> void {
+  constexpr auto declared = std::string_view{
+      "type own = { n: int32 }\n"
+      "type meters = int32\n"
+      "trait mine:\n    def id(self) -> int32\n"};
+  constexpr auto show =
+      std::string_view{"    def show(self) -> string: panic(\"\")\n"};
+  struct row {
+    std::string_view header;
+    std::string_view body;
+    std::string_view type; ///< Empty when the impl is accepted.
+  };
+  for (const auto &[header, body, type] : std::vector<row>{
+           {"impl show for list[int32]:", show, "list[int32]"},
+           {"impl show for option[own]:", show, "option[own]"},
+           {"impl show for (own, own):", show, "(own, own)"},
+           {"impl show for meters:", show, "int32"},
+           {"impl from[own] for str:",
+            "    def from(x: own) -> str: \"\"\n", "str"},
+           {"impl show for own:", show, {}},
+           {"impl mine for list[int32]:", "    def id(self) -> int32: 1\n",
+            {}},
+           {"impl from[int32] for own:",
+            "    def from(x: int32) -> own: own { n: x }\n", {}},
+       }) {
+    const auto text = std::format("{}{}\n{}", declared, header, body);
+    if (type.empty()) {
+      const auto accepted = analyze_sources(
+          {{.path = "inside.cn", .text = "module inside\n" + text}});
+      expect_clean(accepted, std::format("expected `{}` to be accepted: {}",
+                                         header, accepted.diagnostics));
+      continue;
+    }
+    expect_one_error(text, 6,
+                     {std::format("cannot be implemented for `{}` here", type),
+                      "a trait of the standard library",
+                      "Wrap the type in one of your own"});
+  }
 }
 
 /// The method of the standard `drop` is refused however a call reaches it
@@ -9247,8 +9391,9 @@ auto main() -> int {
         {"test_reports_overlapping_impls", test_reports_overlapping_impls},
         {"test_reports_wrong_operands_of_in_and_or",
          test_reports_wrong_operands_of_in_and_or},
-        {"test_library_ignores_a_programs_blanket_method",
-         test_library_ignores_a_programs_blanket_method},
+        {"test_reports_a_program_override_in_the_library",
+         test_reports_a_program_override_in_the_library},
+        {"test_reports_orphan_impls", test_reports_orphan_impls},
         {"test_reports_blanket_impl_mistakes",
          test_reports_blanket_impl_mistakes},
         {"test_reports_trait_prefix_with_two_meanings",

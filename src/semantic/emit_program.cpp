@@ -47,7 +47,8 @@ auto facts_of(semantic::checker_output &out) -> program_facts {
       .static_globals = &out.static_global_defs,
       .static_global_owners = &out.static_global_owners,
       .fmt_types = &out.fmt_types,
-      .bounds = &out.bounds});
+      .bounds = &out.bounds,
+      .overrides = &out.overrides});
 }
 
 auto checked_program::facts() const -> program_facts {

@@ -1282,12 +1282,12 @@ auto checker::check_extend_decl(const ast::extend_decl &decl) -> void {
   if (is_blanket_target(target)) {
     error_with_help(
         decl.for_type->span,
-        std::format("`extend {}:` for every type is not supported yet",
-                    session_.types_.display(target)),
-        "a parameter, not a type",
-        "Declare the methods in a trait and implement that for every type: "
-        "`impl[T] name for T:`. A free function with a parameter of type `T` "
-        "can be called as a method too.");
+        "an `extend` block cannot add methods to every type",
+        "a type parameter, not a type",
+        std::format("Declare the methods in a trait and implement that for "
+                    "every type: `trait my_methods:` with the signatures, and "
+                    "`impl[...] my_methods for {}:` with the bodies.",
+                    session_.types_.display(target)));
   }
 
   const auto saved_self = function_.self_type_;
@@ -2942,27 +2942,76 @@ auto checker::validate_extend_methods() -> void {
   }
 }
 
-auto checker::report_foreign_blanket_impl(const impl_record &record) -> bool {
+auto checker::display_impl(const impl_record &record) -> std::string {
+  return std::format(
+      "impl {} for {}",
+      display_fact(type_fact{.trait = record.trait, .args = record.args}),
+      session_.types_.display(record.target));
+}
+
+auto checker::report_orphan_impl(const impl_record &record,
+                                 const impl_record *clash) -> bool {
+  const auto here = in_standard_library(record.ref.module_name);
   const auto *home = trait_home(*record.trait).first;
-  if (home == nullptr || in_standard_library(home->module_name) ==
-                             in_standard_library(record.ref.module_name)) {
+  if (home == nullptr || in_standard_library(home->module_name) == here) {
+    return false;
+  }
+  // A type without a declaration (`int32`, a tuple, `option`) is the
+  // library's, and a type parameter is nobody's.
+  const auto every_type = is_blanket_target(record.target);
+  const auto &target = session_.types_.entry(record.target);
+  const auto of_library =
+      target.decl == nullptr || in_standard_library(target.module_name);
+  if (!every_type && of_library == here) {
     return false;
   }
   const auto &impl = *record.ref.decl;
-  const auto &trait = record.trait->name;
+  const auto trait =
+      display_fact(type_fact{.trait = record.trait, .args = record.args});
+  const auto type = session_.types_.display(record.target);
   auto diag = diagnostic(
       diagnostic_level::error,
-      std::format("`{}` cannot be implemented for every type here", trait),
+      every_type
+          ? std::format("`{}` cannot be implemented for every type here", trait)
+          : std::format("`{}` cannot be implemented for `{}` here", trait,
+                        type),
       record.ref.file_id);
   diag.with_label(impl.trait_type->span, "a trait of the standard library");
-  diag.with_note(
-      "An impl belongs with its trait or its type. A type parameter is "
-      "nobody's type, so an impl for every type belongs with the trait: "
-      "elsewhere it would conflict with the impls other code has.");
-  diag.with_help(std::format(
-      "Declare a trait of your own and implement that for every type, or "
-      "implement `{}` for your own types one by one.",
-      trait));
+  if (every_type) {
+    diag.with_note(
+        "An impl belongs with its trait or its type. A type parameter is "
+        "nobody's type, so an impl for every type belongs with the trait: "
+        "elsewhere it would conflict with the impls other code has.");
+    diag.with_help(std::format(
+        "Declare a trait of your own and implement that for every type, or "
+        "implement `{}` for your own types one by one.",
+        trait));
+  } else {
+    if (impl.for_type != nullptr) {
+      diag.with_label(impl.for_type->span,
+                      target.decl == nullptr
+                          ? "a type of the language"
+                          : "a type of the standard library");
+    }
+    if (clash != nullptr) {
+      diag.children.push_back(
+          diagnostic(diagnostic_level::note,
+                     std::format("`{}` is implemented for `{}` already", trait,
+                                 session_.types_.display(clash->target)),
+                     clash->ref.file_id)
+              .with_label(clash->ref.decl->span, "this one serves the type"));
+    }
+    diag.with_note(
+        "An impl belongs with its trait or its type, so that no two packages "
+        "can give one type the same trait. The program declares neither of "
+        "these.");
+    diag.with_help(std::format(
+        "Wrap the type in one of your own and implement `{0}` for that, as in "
+        "`type my_type = {{ inner: {1} }}` and `impl {0} for my_type:`. To "
+        "add only methods, write `extend {1}:` or declare a trait of your "
+        "own.",
+        trait, type));
+  }
   emit_diag(diag);
   if (static_cast<size_t>(record.ref.file_id) < file_has_errors_.size()) {
     file_has_errors_[record.ref.file_id] = true;
@@ -3005,7 +3054,7 @@ auto checker::record_impl_coherence(const impl_ref &impl) -> void {
                impl_headers_overlap(header_of(*seen), header_of(*record));
       });
   const auto *clash = found == recorded.end() ? nullptr : *found;
-  if (is_blanket_target(target) && report_foreign_blanket_impl(*record)) {
+  if (report_orphan_impl(*record, clash)) {
     return;
   }
   recorded.push_back(record);
@@ -3025,12 +3074,6 @@ auto checker::record_impl_coherence(const impl_ref &impl) -> void {
                              session_.types_.display(clash->target)),
                  clash->ref.file_id)
           .with_label(clash->ref.decl->span, "previous implementation"));
-  const auto shown = [&](const impl_record &one) -> std::string {
-    return std::format(
-        "impl {} for {}",
-        display_fact(type_fact{.trait = one.trait, .args = one.args}),
-        session_.types_.display(one.target));
-  };
   if (is_blanket_target(target) || is_blanket_target(clash->target)) {
     const auto both = is_blanket_target(target) &&
                       is_blanket_target(clash->target);
@@ -3046,8 +3089,8 @@ auto checker::record_impl_coherence(const impl_ref &impl) -> void {
     const auto &other = &blanket == record ? *clash : *record;
     duplicate.with_note(
         both ? std::format("`{}` and `{}` are both for every type",
-                           shown(*record), shown(*clash))
-             : std::format("`{}` covers `{}` too", shown(blanket),
+                           display_impl(*record), display_impl(*clash))
+             : std::format("`{}` covers `{}` too", display_impl(blanket),
                            session_.types_.display(other.target)));
     if (bounded(blanket) || (both && bounded(other))) {
       duplicate.with_note(

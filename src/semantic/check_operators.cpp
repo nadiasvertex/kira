@@ -993,7 +993,7 @@ auto checker::wire_str_equality_dispatch(const ast::binary_expr &binary,
       binary.lhs == nullptr) {
     return;
   }
-  const auto found = resolve_method(entry, strip_refs(lhs), "eq");
+  const auto found = resolve_method(entry, strip_refs(lhs), "eq", is_of_no_trait);
   if (found.origin != method_origin::builtin_extend) {
     return;
   }

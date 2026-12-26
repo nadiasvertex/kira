@@ -49,6 +49,28 @@ auto checker::emit_diag(const diagnostic &diag) -> void {
   if (!session_.emitted_diagnostics_.insert(std::move(key)).second) {
     return;
   }
+  // An error in the library that a method of the program led to is reported
+  // once, at the program's block. The library's own code has no errors, so
+  // outside an instance any error in it is such a one.
+  const auto in_library = [&] -> bool {
+    const auto file = input_files_.find(diag.file_id);
+    return file != input_files_.end() &&
+           file->second->module_decl != nullptr &&
+           in_standard_library(join_strings(file->second->module_decl->path, "."));
+  };
+  if (diag.level == diagnostic_level::error && in_library()) {
+    if (const auto *cause =
+            find_override(diag, session_.program_overrides_,
+                          session_.instantiation_sites_.empty())) {
+      if (session_.blamed_overrides_
+              .emplace(cause->program_file, cause->block.start, cause->method)
+              .second) {
+        ++errors_emitted_;
+        diag_.emit(explain_override(with_instantiation_notes(diag), *cause));
+      }
+      return;
+    }
+  }
   if (diag.level == diagnostic_level::error) {
     ++errors_emitted_;
   }

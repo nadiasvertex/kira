@@ -1,0 +1,25 @@
+module codegen_stress.str_operators_keep_their_methods
+
+# expect: 5
+
+# `==` on `str` is not a call of whatever method is named `eq`: a trait of the
+# program with that name leaves the operator alone (chapter 21). A call by
+# name finds the program's method.
+
+trait mine:
+    def eq(self, other: str) -> bool
+
+impl mine for str:
+    def eq(self, other: str) -> bool: true
+
+def same(a: str, b: str) -> bool: a == b
+
+def main() -> int32:
+    var n = 0
+    if same("a", "a"):
+        n = n + 1
+    if same("a", "b"):
+        n = n + 2
+    if "a".eq("b"):
+        n = n + 4
+    return n

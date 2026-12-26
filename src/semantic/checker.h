@@ -1009,6 +1009,12 @@ private:
     /// operand's expression (`record_lending`). The emitter applies it.
     std::unordered_map<const ast::expr *, lending> lendings_;
 
+    /// Where a call or loop of the library reached a method of the program
+    /// (`note_program_override`), and the blocks an error was laid at.
+    std::vector<program_override> program_overrides_;
+    std::set<std::tuple<file_id_type, byte_offset, std::string>>
+        blamed_overrides_;
+
     /// Numbers the compiler-introduced binding each `try_from` desugaring
     /// needs, so two proofs in one function never collide.
     size_t proof_temporaries_ = 0;
@@ -4773,6 +4779,10 @@ private:
                              bool takes_self, const trait_prefix *prefix)
       -> bool;
 
+  /// The filter for the methods of a `str` that stand in for an impl of an
+  /// operator's trait: one of another trait that shares the name is not it.
+  static auto is_of_no_trait(const method_entry &method) -> bool;
+
   /// The method an operator on `type` calls: `trait`'s, or the one an
   /// `extend` block gives a builtin type.
   auto operator_method(type_id type, const ast::trait_decl *trait,
@@ -5063,6 +5073,13 @@ private:
   /// A view of the method tables for a lookup that needs none of the
   /// checker's own work (no table build, no derivation).
   auto method_lookup() -> method_resolver;
+
+  /// Records that `call`, in the standard library, reached `method` by its
+  /// name on `receiver`, when the program gives the type that method through
+  /// a trait of its own or an `extend` block. An error the library then has
+  /// is laid at the program's block (`program_override`).
+  auto note_program_override(const method_entry &method, type_id receiver,
+                             source_span call) -> void;
 
   /// The one query over the method tables, for a receiver `instance` that
   /// is the type `id` (`k_unknown_type` when the caller has only the entry).
@@ -6755,9 +6772,14 @@ private:
 
   auto record_impl_coherence(const impl_ref &impl) -> void;
 
-  /// The orphan rule for an impl for every type: it belongs with the trait.
-  /// Whether it was reported.
-  auto report_foreign_blanket_impl(const impl_record &record) -> bool;
+  /// Reports an impl whose trait and type are both of another package
+  /// (chapter 21), and returns whether it did. An impl for every type belongs
+  /// with its trait. `clash` is an impl that serves the same type, if any.
+  auto report_orphan_impl(const impl_record &record, const impl_record *clash)
+      -> bool;
+
+  /// `impl show for list[T]`, as the user would write it.
+  auto display_impl(const impl_record &record) -> std::string;
 
   /// The impls of each trait `record_impl_coherence` has seen.
   std::unordered_map<const ast::trait_decl *, std::vector<const impl_record *>>

@@ -252,6 +252,7 @@ auto checker::finish(const std::vector<parsed_module> &inputs,
   session_.types_.set_projector(nullptr);
   out.types = std::move(session_.types_);
   out.drop_plans = std::move(session_.drop_plans_);
+  out.overrides = std::move(session_.program_overrides_);
   out.trait_method_signatures = std::move(trait_method_signatures_);
   out.impl_trait_methods = std::move(impl_trait_methods_);
   out.static_global_defs = std::move(session_.static_global_defs_);

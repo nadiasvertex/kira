@@ -1,0 +1,12 @@
+module known_gaps.impl_without_a_trait
+
+# todo: 400
+# currently-error: no method `foo` on type `int32`
+# want: either the block is an error, or its method can be called
+
+impl int32:
+    def foo(self) -> int32: 41
+
+def main() -> int32:
+    let n = 5
+    return n.foo()
