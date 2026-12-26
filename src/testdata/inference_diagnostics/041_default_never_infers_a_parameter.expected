@@ -1,0 +1,12 @@
+error: the literal `3` cannot be a `T`
+  --> 041_default_never_infers_a_parameter.cn:6:27
+    6 | def three[T](a: T, b: T = 3) -> T: a
+      |                           ^ `T` could be any type here
+  help: A number is only a `T` if `T` is known to be a number. Bound it by a category — `where T: numeric` — or convert explicitly.
+
+error: cannot tell what `T` is in this call to `zero`
+  --> 041_default_never_infers_a_parameter.cn:9:12
+    9 |     return zero(1)
+      |            ^^^^^^^ `T` is a type parameter this call leaves unsolved
+  help: `zero` is compiled once per concrete type, so every type parameter has to be pinned down. Either give it outright in brackets (`zero[int32](...)`), or annotate the value that should determine `T` — an annotated `let`, a declared return type, or any other context with a known type is used to solve a parameter the arguments leave open.
+

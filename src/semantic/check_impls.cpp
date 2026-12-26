@@ -822,8 +822,7 @@ auto checker::choose_impl_method(const ast::call_expr &call,
   const auto written = written_args(call);
   for (size_t i = 0; i < written.size() && readings.size() > 1; ++i) {
     const auto &arg = written[i];
-    if (arg.value == nullptr ||
-        arg.value->kind == ast::node_kind::lambda_expr) {
+    if (arg.value == nullptr || takes_type_from_use(*arg.value)) {
       continue;
     }
     const auto param_of = [&](const reading &one) -> const fn_param_info * {

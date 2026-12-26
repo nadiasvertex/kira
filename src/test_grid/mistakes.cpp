@@ -133,7 +133,8 @@ const auto k_forms = std::vector<form>{
     {"use_of_name_in_scope", "use std.algo.map as x # mistake"},
     {"use_of_module_name", "use std.algo.map as inc # mistake"},
     {"use_after_its_block",
-     "if x == 1:\n    use std.algo.fold\nlet r = fold # mistake"},
+     "if x == 1:\n    use std.unicode.to_lowercase\n"
+     "let r = to_lowercase # mistake"},
     {"negate_unsigned", "let k: usize = 1\nlet r = -k # mistake"},
     {"negate_unsigned_literal", "let k: uint8 = -1 # mistake"},
     {"negative_unsigned_pattern",
@@ -184,7 +185,7 @@ const auto k_built_forms = std::vector<form>{
      "    @some(mut v) if v.pop() == @none => 1 # mistake\n    _ => 2"},
     {"captured_part", "let k = @some([x])\nlet f = () => match k: # mistake\n"
                       "    @some(v) => v[0]\n    @none => 2"},
-    {"function_without_type", "let r = @some(println) # mistake"},
+    {"function_without_type", "let r = @some(fold) # mistake"},
 };
 
 /// Where a form stands. `{body}` is the form and a `return`.
@@ -250,8 +251,14 @@ const auto k_declarations = std::vector<form>{
     {"async_generator",
      "async generator def f() -> some iterator[int32]: # unbuilt\n"
      "    yield 3\n"},
-    {"static_function", "static let f: fn(int32) -> int32 = inc # unbuilt\n"},
-    {"static_function_in_tuple", "static let f = (inc, 1) # unbuilt\n"},
+    {"static_lambda_in_list",
+     "static let f = [(x: int32) => x + 1] # unbuilt\n"},
+    {"static_holds_static_function",
+     "static def g() -> int32: 5\n"
+     "static let f: fn() -> int32 = g # mistake\n"},
+    {"static_function_captures",
+     "static def g(n: int32) -> fn() -> int32: () => n\n"
+     "static let f = (g(1), 1) # mistake\n"},
     {"static_reference", "static let n: int32 = 3\nstatic let r: &int32 = &n\n"
                          "def f() -> int32:\n    return *r # unbuilt\n"},
     {"yield_in_let", "generator def f() -> some iterator[int32]:\n    let x = "
@@ -326,10 +333,15 @@ const auto k_declarations = std::vector<form>{
      "    r = 5 # mistake\n    return *r\n"},
     {"type_in_an_interpolation",
      "def f() -> usize:\n    return \"{str}\".len() # mistake\n"},
-    {"default_names_type",
-     "def f[T](a: T, b: option[T] = @none) -> int32: 1 # unbuilt\n"},
-    {"default_names_length",
-     "def f[n: usize](a: int32, b: usize = n) -> int32: 1 # unbuilt\n"},
+    {"default_does_not_infer",
+     "def g[T](a: int32, b: option[T] = @none) -> int32: a\n"
+     "def f() -> int32: g(1) # mistake\n"},
+    {"default_names_self_through_bound",
+     "trait size:\n    def size(self, b: option[self] = @none) -> int32\n"
+     "def f[T: size](a: T) -> int32: a.size() # unbuilt\n"},
+    {"try_moves_from_reference",
+     "def f(o: &option[string]) -> option[string]:\n"
+     "    return @some(o?) # mistake\n"},
     {"drop_ends_in_value",
      "use std.traits.drop\ntype r = { v: int32 }\nimpl drop for r:\n"
      "    def drop(mut self): # mistake\n        self.v\n"},

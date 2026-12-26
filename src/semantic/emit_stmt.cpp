@@ -492,10 +492,12 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
     if (let_ast.initializer == nullptr || let_ast.pattern == nullptr) {
       return fail("let_stmt", "no pattern or initializer", node.span);
     }
+    const auto function = src_.function_lambdas.find(let_ast.initializer.get());
     if (const auto *written =
-            ast::as<const ast::lambda_expr>(let_ast.initializer.get());
-        written != nullptr &&
-        src_.generic_lambda_instances.contains(written)) {
+            function != src_.function_lambdas.end()
+                ? function->second
+                : ast::as<const ast::lambda_expr>(let_ast.initializer.get());
+        written != nullptr && src_.generic_lambda_instances.contains(written)) {
       return generic_lambda_let(let_ast, *written, out);
     }
     if (is_pattern_let(node)) {
@@ -897,6 +899,19 @@ auto body_builder::reified(const semantic::reified_value &value,
   }
   switch (value.kind) {
   case shape::scalar: {
+    if (value.leaf.kind == comptime::value_kind::function) {
+      if (const auto *lambda =
+              ast::as<const ast::lambda_expr>(value.leaf.function)) {
+        return lambda_of(*lambda);
+      }
+      return function_ref_of(
+          semantic::resolved_callee{
+              .decl = ast::as<const ast::func_decl>(value.leaf.function),
+              .owner_module = value.leaf.type_name,
+              .impl_target_type = "",
+              .receiver = nullptr},
+          span);
+    }
     // A `string` is built from its text, a `str` literal, by the join
     // interpolation uses: each read gets a block of its own.
     if (src_.types.is_owned_string(type)) {

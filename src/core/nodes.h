@@ -414,6 +414,10 @@ struct lambda : expr {
   /// `key`, except for a copy of a generic lambda, which has no `key` of its
   /// own.
   node_key closure_key = node_key::none;
+  /// The lambda as written (an `ast::lambda_expr`), as an opaque handle: a
+  /// `static let` that holds the closure names it by this. Null for a task
+  /// block's body.
+  const void *written = nullptr;
   /// A copy of a generic lambda: the key of the lambda as written, which
   /// every copy made for it in one body shares, and the uses that asked for
   /// this copy and the one before it.

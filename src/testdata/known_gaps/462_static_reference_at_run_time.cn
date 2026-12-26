@@ -1,0 +1,10 @@
+module gap_462_static_reference_at_run_time
+
+# todo: 462
+# currently-error: reading this `static let` while the program runs is not supported yet
+# want: The reference is to a value that lives as long as the program, which returns 7.
+
+static let held: &int32 = &7
+
+def main() -> int32:
+    return *held

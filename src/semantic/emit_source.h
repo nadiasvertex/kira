@@ -173,6 +173,10 @@ struct emit_source {
   const std::unordered_map<const ast::lambda_expr *,
                            semantic::generic_lambda_origin>
       &generic_lambda_uses;
+  /// Each use of a generic function or an intrinsic as a value, and the
+  /// lambda calling it that the use stands for.
+  const std::unordered_map<const ast::expr *, const ast::lambda_expr *>
+      &function_lambdas;
   const std::unordered_map<const ast::func_decl *, semantic::implicit_signature>
       &implicit_signatures;
   const std::unordered_map<const ast::func_decl *, const ast::func_decl *>

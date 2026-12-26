@@ -394,6 +394,12 @@ struct storage_op {
 /// A function in storage form.
 struct storage_function {
   std::string name;
+  /// The body of a lambda: the lambda as written, an opaque handle
+  /// (`core::lambda::written`).
+  const void *written_lambda = nullptr;
+  /// The forwarder of a named function used as a value: the function, as
+  /// `module::name` (the module is empty for this one).
+  std::string forwards_to{};
   abi_signature signature;
   std::vector<storage_slot> slots;
   /// The slot a descriptor or aggregate result is built in; invalid when the

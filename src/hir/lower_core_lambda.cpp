@@ -162,6 +162,7 @@ auto core_lowerer::lambda(const core::lambda &source)
   auto closure = hir::make<hir_lambda>(source.span, source.type,
                                        std::move(params), return_type,
                                        std::move(*body));
+  closure->written = source.written;
   // The environment: the capture list as written; or, when the closure
   // borrows something, every local the body names with the borrowed ones
   // by reference; or else the set `capture_plan` computes from the body.

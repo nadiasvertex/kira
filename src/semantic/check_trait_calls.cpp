@@ -605,8 +605,7 @@ auto checker::infer_trait_static_call(const ast::call_expr &call,
       param = &terms.params[i];
     }
     if (param == nullptr || arg.value == nullptr ||
-        arg.value->kind == ast::node_kind::lambda_expr ||
-        !says_something(param->type)) {
+        takes_type_from_use(*arg.value) || !says_something(param->type)) {
       continue;
     }
     const auto have = infer_expr(*arg.value, k_unknown_type);

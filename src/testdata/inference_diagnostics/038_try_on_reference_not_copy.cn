@@ -1,0 +1,14 @@
+module try_on_reference_not_copy
+
+# `?` on a borrowed `option` or `result` copies what it takes, so a payload or
+# an error that is not `copy` cannot come out. A type parameter needs the bound.
+
+def text(o: &option[string]) -> option[string]:
+    let s = o?
+    return @some(s)
+
+def number(r: &result[int32, string]) -> result[int32, string]:
+    return @ok(r?)
+
+def open[T](o: &option[T]) -> option[T]:
+    return @some(o?)

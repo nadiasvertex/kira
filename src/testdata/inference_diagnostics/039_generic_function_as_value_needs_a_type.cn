@@ -1,0 +1,12 @@
+module generic_function_as_value_needs_a_type
+
+# A generic function named as a value takes its types from the use. Nothing
+# says which here.
+
+def same[T](x: T) -> T: x
+
+static let held = same
+
+def main() -> int32:
+    let fs = [same]
+    return 0

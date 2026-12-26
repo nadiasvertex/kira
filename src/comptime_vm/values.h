@@ -21,13 +21,18 @@ namespace cinder::comptime_vm {
 //
 // Supported: integers, floats, `bool`, `char`, `unit`, `str`, tuples, arrays,
 // `list[T]`, structs, user sum types, `option` and `result`, nested in any
-// way, and quoted syntax, by handle. Anything else (closures, slices, types)
-// has no conversion yet, and the error says which type stopped it.
+// way, quoted syntax, by handle, and, out of the VM only, a function that
+// captures nothing, as its declaration. Anything else (slices, types) has no
+// conversion yet, and the error says which type stopped it.
+
+struct compiled_program;
 
 /// Values that exist only while compiling — quoted syntax — which a VM run
 /// holds by handle: handle `n` is `values[n - 1]`. Zero is never a handle.
 struct handle_table {
   std::vector<comptime::value> values;
+  /// The program running, whose functions a `fn` value names by index.
+  const compiled_program *running = nullptr;
 };
 
 /// Whether values of `type` are held by handle: `expr`, `stmt`,

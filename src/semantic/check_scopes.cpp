@@ -680,6 +680,15 @@ auto checker::is_prelude_value_name(std::string_view name) -> bool {
          name == "slice_mut_from_raw_parts" || name == "str_from_raw_parts";
 }
 
+/// A function the compiler builds each call of, which has no declaration.
+auto checker::is_compiler_function_name(std::string_view name) -> bool {
+  return name == "assert" || name == "size_of" || name == "align_of" ||
+         name == "needs_drop" || name == "ptr_cast" || name == "args" ||
+         name == "env" || name == "min" || name == "max" ||
+         name == "slice_from_raw_parts" || name == "slice_mut_from_raw_parts" ||
+         name == "str_from_raw_parts";
+}
+
 auto checker::find_module_scope_value(std::string_view name) const
     -> std::optional<module_value_ref> {
   const auto in =
@@ -787,9 +796,8 @@ auto checker::resolve_ident(const ast::ident_expr &ident, type_id expected)
 
   if (const auto value = find_module_scope_value(name)) {
     if (value->function != nullptr) {
-      record_fn_value_reference(ident, *value->function,
-                                value->owner->module_name);
-      return fn_value_type(*value->function, value->owner);
+      return infer_function_value(ident, *value->function, value->owner,
+                                  expected);
     }
     const auto type = static_binding_type(*value->static_binding, value->owner);
     record_static_read(ident, *value->static_binding, {}, type, value->owner);
@@ -799,6 +807,12 @@ auto checker::resolve_ident(const ast::ident_expr &ident, type_id expected)
     return k_unknown_type;
   }
 
+  if (const auto found = find_callable_decl(name)) {
+    return infer_function_value(ident, *found->decl, found->owner, expected);
+  }
+  if (is_compiler_function_name(name)) {
+    return infer_function_lambda(ident, name, k_unknown_type, expected);
+  }
   if (is_prelude_value_name(name) || is_type_like_name(name)) {
     return k_unknown_type;
   }
@@ -982,23 +996,6 @@ auto checker::ensure_static_binding_evaluated(const ast::static_decl &decl,
     return nullptr;
   }
   const auto errors_before = diag_.error_count();
-  const auto type = session_.node_types_.find(decl.initializer.get());
-  if (auto seen = std::unordered_set<type_id>{};
-      type != session_.node_types_.end() &&
-      holds_function(settle(type->second), seen)) {
-    const auto listed = owner != nullptr ? owner->statics.find(decl.name)
-                                         : decltype(owner->statics.end()){};
-    const auto elsewhere = owner != nullptr && owner != file_.module_ &&
-                           listed != owner->statics.end();
-    report_unbuilt(core::unbuilt::static_function_value,
-                   elsewhere ? listed->second.file_id : file_.file_id_,
-                   decl.initializer->span);
-    cache_.static_bindings_evaluating_.erase(&decl);
-    cache_.static_binding_values_.emplace(&decl, std::nullopt);
-    cache_.failed_static_bindings_.insert(&decl);
-    mark_error();
-    return nullptr;
-  }
   const auto evaluated = [&] -> comptime::value {
     if (owner == nullptr || owner == file_.module_) {
       return comptime_eval_.evaluate(*decl.initializer);
@@ -1025,47 +1022,90 @@ auto checker::ensure_static_binding_evaluated(const ast::static_decl &decl,
     }
     return nullptr;
   }
+  if (!check_static_functions(decl, evaluated, owner)) {
+    cache_.static_binding_values_.emplace(&decl, std::nullopt);
+    cache_.failed_static_bindings_.insert(&decl);
+    mark_error();
+    return nullptr;
+  }
   return &*cache_.static_binding_values_.emplace(&decl, evaluated)
                .first->second;
 }
 
-auto checker::holds_function(type_id type, std::unordered_set<type_id> &seen)
-    -> bool {
-  if (!seen.insert(type).second) {
-    return false;
+auto checker::each_function(const comptime::value &value,
+                            const std::function<void(const ast::node &)> &visit)
+    -> void {
+  if (value.kind == comptime::value_kind::function) {
+    visit(*value.function);
+    return;
   }
-  const auto entry = session_.types_.entry(type); // copy: resolving may intern
-  const auto any = [&](const std::vector<type_id> &parts) -> bool {
-    return std::ranges::any_of(parts, [&](type_id part) -> bool {
-      return holds_function(part, seen);
+  for (const auto &part : value.elements) {
+    each_function(part, visit);
+  }
+  for (const auto &[name, part] : value.fields) {
+    each_function(part, visit);
+  }
+}
+
+/// The functions a `static let` holds are in the finished program too, so
+/// none may need the compiler to run, and a lambda needs a place that can be
+/// built at each read. Reports one that breaks this and answers `false`.
+auto checker::check_static_functions(const ast::static_decl &decl,
+                                     const comptime::value &value,
+                                     const module_members *owner) -> bool {
+  const ast::node *compile_time = nullptr;
+  auto name = std::string{};
+  auto has_lambda = false;
+  each_function(value, [&](const ast::node &function) -> void {
+    if (const auto *named = ast::as<const ast::func_decl>(&function)) {
+      if (session_.comptime_only_functions_.contains(named)) {
+        compile_time = decl.initializer.get();
+        name = named->name;
+      }
+      return;
+    }
+    has_lambda = true;
+    ast::walk(function, [&](const ast::node &node) -> bool {
+      const auto callee =
+          session_.resolved_callees_.find(ast::as<const ast::call_expr>(&node));
+      if (callee != session_.resolved_callees_.end() &&
+          session_.comptime_only_functions_.contains(callee->second.decl)) {
+        compile_time = &node;
+        name = callee->second.decl->name;
+      }
+      return compile_time == nullptr;
     });
-  };
-  switch (entry.kind) {
-  case type_kind::fn_kind:
-    return true;
-  case type_kind::array_kind:
-    return holds_function(entry.result, seen);
-  case type_kind::struct_kind:
-    if (const auto *fields = struct_fields_of(entry)) {
-      return std::ranges::any_of(*fields, [&](const auto &field) -> bool {
-        const auto of = struct_field_type(entry, field.name);
-        return of.has_value() && holds_function(*of, seen);
-      });
-    }
-    return false;
-  case type_kind::sum_kind:
-    if (const auto *variants = sum_variants_of(entry)) {
-      return std::ranges::any_of(*variants, [&](const auto &variant) -> bool {
-        return any(variant_payload_types(entry, variant));
-      });
-    }
-    return false;
-  case type_kind::tuple_kind:
-  case type_kind::builtin_generic_kind:
-    return any(entry.args);
-  default:
+  });
+  const auto listed = owner != nullptr ? owner->statics.find(decl.name)
+                                       : decltype(owner->statics.end()){};
+  const auto elsewhere = owner != nullptr && owner != file_.module_ &&
+                         listed != owner->statics.end();
+  const auto file = elsewhere ? listed->second.file_id : file_.file_id_;
+  if (compile_time != nullptr) {
+    const auto saved_file = std::exchange(file_.file_id_, file);
+    error_with_help(
+        compile_time->span,
+        std::format("a function in a `static let` cannot need the `static "
+                    "def` `{}`",
+                    name),
+        "runs only while the program is compiled",
+        std::format("The finished program can call a function a `static let` "
+                    "holds, and it does not have `{}`. Write `{}` as a `def`, "
+                    "or keep the result of calling it in a `static let` and "
+                    "use that.",
+                    name, name));
+    file_.file_id_ = saved_file;
     return false;
   }
+  const auto type = session_.node_types_.find(decl.initializer.get());
+  if (has_lambda && type != session_.node_types_.end() &&
+      !reify_value(value, type->second, decl.span, reify_mode::inline_only)
+           .has_value()) {
+    report_unbuilt(core::unbuilt::static_function_value, file,
+                   decl.initializer->span);
+    return false;
+  }
+  return true;
 }
 
 /// Records that `reference` names `decl` — a module-level function used as
@@ -1160,10 +1200,14 @@ auto checker::record_static_read(const ast::expr &reference,
     // A struct or tuple static read as a value is built where it is read; a
     // read that only borrows it (`&p`) reads the global in place, so the
     // borrow can outlive the statement.
-    // Only a struct or tuple of builtin scalars is stored this way: a
-    // `string` part is built by a call, which a global's value cannot hold.
+    // Only a struct or tuple of builtin scalars and named functions is
+    // stored this way: a `string` part is built by a call, which a global's
+    // value cannot hold, and neither can it hold a lambda's body.
     const auto plain = [this](const auto &self,
                               const reified_value &part) -> bool {
+      if (part.leaf.kind == comptime::value_kind::function) {
+        return part.leaf.function->kind == ast::node_kind::func_decl;
+      }
       if (part.kind == reified_value::shape::scalar) {
         return session_.types_
                    .entry(session_.types_.strip_refinement(settle(part.type)))
@@ -1369,10 +1413,20 @@ auto checker::reify_value(const comptime::value &value, type_id type,
   }
   case comptime::value_kind::list:
     break;
+  case comptime::value_kind::function:
+    if (entry.kind != type_kind::fn_kind) {
+      return std::nullopt;
+    }
+    result.leaf = value;
+    return result;
   default:
     return std::nullopt;
   }
-  if (mode == reify_mode::inline_only) {
+  auto holds_function = false;
+  if (entry.kind == type_kind::tuple_kind) {
+    each_function(value, [&](const ast::node &) { holds_function = true; });
+  }
+  if (mode == reify_mode::inline_only && !holds_function) {
     return std::nullopt;
   }
   if (entry.kind == type_kind::tuple_kind) {

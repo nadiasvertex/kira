@@ -106,6 +106,11 @@ auto static_value(const core::expr &value)
     call->self_receiver = made.target.receiver != core::receiver_mode::none;
     return ptr<hir_expr>(std::move(call));
   }
+  case core::node_kind::function_ref: {
+    const auto &named = static_cast<const core::function_ref &>(value).target;
+    return ptr<hir_expr>(hir::make<hir_local_ref>(
+        span, value.type, k_invalid_symbol_id, named.name, named.owner_module));
+  }
   default:
     break;
   }

@@ -1,0 +1,75 @@
+module codegen_stress.default_uses_bracket_parameter
+
+# expect: 1111111
+# max-live-blocks: 0
+
+# A default value may name the parameters in the function's brackets, and
+# those of the block around a method. Each call evaluates it for the call's
+# own arguments.
+
+def scaled[n: usize](a: usize, b: usize = n) -> usize: b * 10 + a
+def grown[n: usize](k: int32, b: usize = n * 2 + 1) -> usize:
+    if k == 0:
+        return b
+    return grown[n](k - 1) + b
+
+def held[T](a: T, b: option[T] = @none) -> option[T]:
+    match b:
+        @some(_) => b
+        @none => @some(a)
+
+# The caller is generic too, and has a local with the name of the callee's
+# parameter.
+def forward[T, m: usize](x: T, xs: array[int32, m]) -> usize:
+    let n: usize = 1000
+    let kept = held(x)
+    let found: usize = match kept:
+        @some(_) => 1
+        @none => 0
+    return scaled[m](found) + scaled[m + 2](1) + scaled[7](1)
+
+def size[T](a: T, b: usize = size_of[T]()) -> usize: b
+def plus[T: numeric](a: T, b: T = 3) -> T: a + b
+def plus_again[T: numeric](a: T) -> T: plus(a)
+
+trait zero:
+    def zero() -> self
+impl zero for int32:
+    def zero() -> int32: 41
+def start[T: zero](a: T, b: T = T.zero()) -> T: b
+def start_again[T: zero](a: T) -> T: start(a)
+
+extend[T] list[T]:
+    def with(self, extra: list[T] = []) -> usize: self.len() + extra.len()
+
+type cup[T] = {v: T}
+extend[T] cup[T]:
+    def pour(self, w: option[T] = @none, f: fn(T) -> T = (x) => x) -> int32:
+        match w:
+            @some(_) => 1
+            @none => 2
+    def make(a: T, b: list[T] = []) -> usize: b.len()
+def pour_out[T](c: cup[T]) -> int32: c.pour()
+
+static assert scaled[3](4) == 34
+
+def digit(right: bool, at: int32) -> int32:
+    if right:
+        return at
+    return 0
+
+def main() -> int32:
+    var total: int32 = 0
+    total += digit(scaled[3](4) == 34 and scaled[3](4, 5) == 54, 1)
+    total += digit(grown[2](2) == 15, 10)
+    total += digit((held(5) or else 0) == 5 and (held(5, @some(6)) or else 0) == 6, 100)
+    total += digit(forward(true, [1, 2, 3]) == 31 + 51 + 71, 1000)
+    total += digit(size(1.0) == 8 and size(true) == 1 and plus(1) == 4 and
+                   plus_again(2.5) == 5.5, 10000)
+    total += digit(start(5) == 41 and start_again(5) == 41, 100000)
+    let xs = [1, 2]
+    let words = ["a{1}"]
+    total += digit(xs.with() == 2 and words.with() == 1 and xs.with([3]) == 3 and
+                   cup{v: 1}.pour() == 2 and pour_out(cup{v: "s"}) == 2 and
+                   cup.make("x") == 0, 1000000)
+    return total

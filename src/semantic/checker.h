@@ -3629,11 +3629,18 @@ private:
 
   ast::ptr_vec<ast::expr> synthesized_lambdas_;
 
+  /// Each use of a function that has no single type (a generic function, an
+  /// intrinsic) as a value, and the lambda that calls it (`x => same(x)`),
+  /// which the use stands for. A `let` bound to such a name binds that
+  /// lambda as a generic one.
+  std::unordered_map<const ast::expr *, const ast::lambda_expr *>
+      function_lambdas_;
+
   /// The literals of literal patterns, as the expressions `infer_literal`
   /// reads. One whose type is still open is read again when it settles.
   std::deque<ast::literal_expr> pattern_literals_;
 
-  [[nodiscard]] static auto generic_lambda_of(const ast::let_stmt &stmt)
+  [[nodiscard]] auto generic_lambda_of(const ast::let_stmt &stmt)
       -> const ast::lambda_expr *;
 
   [[nodiscard]] static auto
@@ -3689,8 +3696,10 @@ private:
   static auto written_lambda(const ast::expr &callee)
       -> const ast::lambda_expr *;
 
-  auto takes_type_from_use(const ast::expr &argument, bool unannotated_only)
-      -> bool;
+  auto takes_type_from_use(const ast::expr &argument,
+                           bool unannotated_only = false) -> bool;
+
+  auto clone_function_lambdas(ast::clone_map &pairs) -> bool;
 
   auto clone_generic_lambdas_for(pending_instance &item) -> void;
 
@@ -4444,6 +4453,16 @@ private:
 
   auto is_prelude_value_name(std::string_view name) -> bool;
 
+  /// The parts of `lib.same`, when it names a member of a module.
+  auto module_member_path(const ast::expr &expr)
+      -> std::optional<std::vector<std::string>>;
+
+  /// Whether `name` is a local here, one a capture list leaves out included.
+  auto is_local_name(std::string_view name) -> bool;
+
+  [[nodiscard]] static auto is_compiler_function_name(std::string_view name)
+      -> bool;
+
   /// A module-level value a bare name reaches with no local binding in the
   /// way: a `def` or `static` of the module being checked, then an imported
   /// one (`use p.{f}`), then one re-exported by a session-owned wildcard
@@ -4473,7 +4492,15 @@ private:
 
   /// Whether a value of `type` owns a function somewhere inside it. `seen`
   /// holds the types already looked at.
-  auto holds_function(type_id type, std::unordered_set<type_id> &seen) -> bool;
+  /// Calls `visit` with each function in `value`: an `ast::func_decl` or an
+  /// `ast::lambda_expr`.
+  static auto each_function(const comptime::value &value,
+                            const std::function<void(const ast::node &)> &visit)
+      -> void;
+
+  auto check_static_functions(const ast::static_decl &decl,
+                              const comptime::value &value,
+                              const module_members *owner) -> bool;
 
   auto ensure_static_binding_evaluated(const ast::static_decl &decl,
                                        const module_members *owner = nullptr)
@@ -5585,7 +5612,43 @@ private:
 
   auto dotted_root_is_value(std::string_view root) -> bool;
 
-  auto infer_module_path(const ast::module_path_expr &path) -> type_id;
+  auto infer_module_path(const ast::module_path_expr &path, type_id expected)
+      -> type_id;
+
+  /// The type of `site`, which names `decl` as a value where an `expected`
+  /// is wanted.
+  auto infer_function_value(const ast::expr &site, const ast::func_decl &decl,
+                            const module_members *owner, type_id expected)
+      -> type_id;
+
+  /// Whether `decl` has no value of its own: each use needs an instance, or
+  /// the compiler builds each call of it.
+  [[nodiscard]] auto needs_lambda(const ast::func_decl &decl) -> bool;
+
+  /// Types `site`, the name of a function with no value of its own, as a
+  /// lambda that calls it, when `expected` is a function type. `own` is the
+  /// function's type as declared, or unknown for one the compiler provides.
+  auto infer_function_lambda(const ast::expr &site, std::string_view name,
+                             type_id own, type_id expected) -> type_id;
+
+  /// The name `site` as the parser writes it in front of a call's `(`: the
+  /// last part of a path is a field of what comes before it, with the
+  /// arguments in brackets.
+  auto called_name(const ast::expr &site) -> ast::ptr<ast::expr>;
+
+  /// `(a, b) => f(a, b)` for the function `site` names, kept in
+  /// `function_lambdas_`.
+  auto make_function_lambda(const ast::expr &site, size_t arity)
+      -> const ast::lambda_expr &;
+
+  /// The function `expr` names as a value, if it `needs_lambda`.
+  auto lambda_function_named(const ast::expr &expr)
+      -> std::optional<callable_lookup>;
+
+  /// The type of `expr` when it is a generic function or an intrinsic with
+  /// arguments in brackets (`same[int32]`), used as a value.
+  auto infer_bracketed_function(const ast::expr &expr, type_id expected)
+      -> std::optional<type_id>;
 
   /// The `static` a module-rooted path names, and where its fields start:
   /// `geo.origin` (first field past the end) or `geo.origin.y` (first field
@@ -6110,6 +6173,7 @@ private:
                                  type_id fn_err, type_id fn_return_type)
       -> void;
 
+  auto require_copied_try(const ast::try_expr &expr, type_id wrapper) -> void;
   auto infer_try(const ast::try_expr &expr) -> type_id;
 
   /// Types `operand or else fallback` (see `ast::or_else_expr`).
@@ -6759,7 +6823,13 @@ private:
       const std::unordered_set<std::string> &compile_time_only,
       static_for_iteration &iteration) -> bool;
 
-  auto default_depends_on_params(const ast::param &param) -> bool;
+  [[nodiscard]] static auto trait_default_is_open(const ast::param &param,
+                                                  const ast::func_decl &method,
+                                                  const ast::trait_decl &trait)
+      -> bool;
+
+  auto reject_open_trait_defaults(const ast::call_expr &call,
+                                  const call_callee &callee) -> void;
 
   auto reads_run_time_value(const ast::expr &condition) -> bool;
 

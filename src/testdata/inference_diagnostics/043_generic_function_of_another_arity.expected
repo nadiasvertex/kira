@@ -1,0 +1,5 @@
+error: type mismatch: expected `fn(int32) -> int32`, found `fn(T, T) -> T`
+  --> 043_generic_function_of_another_arity.cn:11:18
+   11 |     return apply(add, 5)
+      |                  ^^^ `add` takes 2 argument(s), not 1
+

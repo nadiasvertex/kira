@@ -290,6 +290,7 @@ auto clone_node(const hir_node &node, symbol_renamer &rename) -> ptr<hir_node> {
         hir::make<hir_lambda>(span, type, std::move(params), n.return_type,
                               clone_as(*n.body, rename), std::move(captures));
     copy->drop_glue = clone_opt(n.drop_glue, rename);
+    copy->written = n.written;
     return copy;
   }
   case hir_node_kind::hir_tuple_index: {

@@ -197,7 +197,7 @@
 ///   F3  The receiver mode fits the first parameter (C3). A function without
 ///       generic parameters mentions none (T3).
 ///   F4  A static's value has the static's type and is built only from
-///       literals, aggregate and variant construction, and calls.
+///       literals, names of functions, aggregate and variant construction, and calls.
 ///   F5  No two functions of a module have one name: a call names the function
 ///       it reaches, so a second one would be reached as the first.
 ///

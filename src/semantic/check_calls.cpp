@@ -614,6 +614,7 @@ auto checker::check_call_arguments(const ast::call_expr &call,
       call, sig.params, decl.name,
       source_location{.file_id = callee.decl_file, .span = decl.span}, &solved,
       sig.generic && !has_unannotated_params(decl) ? &generic : nullptr);
+  reject_open_trait_defaults(call, callee);
   // A self method's `all_params` leave `self` out, so the receiver is not
   // the first of them.
   check_call_preconditions(call, decl, sig.all_params,

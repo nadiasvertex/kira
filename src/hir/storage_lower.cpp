@@ -1427,6 +1427,7 @@ private:
       if (!lowered.has_value()) {
         return std::unexpected(lowered.error());
       }
+      lowered->forwards_to = key;
       closures_.functions.push_back(std::move(*lowered));
       closures_.forwarder_bodies.push_back(std::move(body));
       closures_.forwarders.emplace(key, entry);
@@ -2185,6 +2186,7 @@ private:
     if (!body.has_value()) {
       return std::unexpected(body.error());
     }
+    body->written_lambda = lambda.written;
     closures_.functions.push_back(std::move(*body));
 
     auto glue_name = std::string{};

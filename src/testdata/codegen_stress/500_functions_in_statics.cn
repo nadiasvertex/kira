@@ -1,0 +1,66 @@
+module codegen_stress.functions_in_statics
+
+# expect: 1111111
+# max-live-blocks: 0
+
+# A `static let` holds functions: alone, in a tuple, in a struct, in an array,
+# a list and an option. Each is called at run time and at compile time.
+
+def inc(x: int32) -> int32: x + 1
+def dec(x: int32) -> int32: x - 1
+def same[T](x: T) -> T: x
+
+type ops = {f: fn(int32) -> int32, n: int32}
+
+module inner:
+    pub def triple(x: int32) -> int32: x * 3
+    pub static let held = triple
+    pub static let pair = (triple, (x: int32) => x * 4)
+
+static let named: fn(int32) -> int32 = inc
+static let lambda = (x: int32) => x * 10
+static let pair = (inc, (x: int32) => x + limit, 7)
+static let limit = 100
+static let both = ops{f: dec, n: 3}
+static let made = ops{f: (x) => x * limit, n: 3}
+static let generic: fn(int32) -> int32 = same
+static let array_of: array[fn(int32) -> int32, 2] = [inc, dec]
+static let list_of = [inc, dec]
+static let maybe: option[fn(int32) -> int32] = @some(inc)
+
+static def choose(up: bool) -> fn(int32) -> int32:
+    if up:
+        return (x) => x + 1000
+    return dec
+
+static let chosen = choose(true)
+static let folded: int32 = named(lambda(4)) + pair.1(1) + both.f(3)
+static assert folded == 144
+static assert chosen(1) == 1001
+static assert inner.pair.1(2) == 8
+
+def app(f: fn(int32) -> int32, x: int32) -> int32: f(x)
+
+def digit(right: bool, at: int32) -> int32:
+    if right:
+        return at
+    return 0
+
+def main() -> int32:
+    var total: int32 = 0
+    total += digit(named(1) == 2 and lambda(1) == 10 and generic(9) == 9, 1)
+    total += digit(pair.0(1) == 2 and pair.1(1) == 101 and pair.2 == 7, 10)
+    let r = &both
+    total += digit(both.f(1) == 0 and (r.f)(8) == 7 and made.f(2) == 200, 100)
+    let at: usize = 1
+    let at_run_time = array_of[at](1) == 0 and list_of[0](1) == 2
+    total += digit(at_run_time, 1000)
+    let taken = pair
+    let passed = app(named, 5) + app(lambda, 5) + app(pair.1, 5) + (taken.1)(5)
+    total += digit(passed == 6 + 50 + 105 + 105, 10000)
+    let held = match maybe:
+        @some(h) => h(8)
+        @none => 0
+    total += digit(held == 9 and chosen(2) == 1002 and folded == 144, 100000)
+    total += digit(inner.held(2) == 6 and inner.pair.1(2) == 8, 1000000)
+    return total

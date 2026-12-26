@@ -72,15 +72,14 @@ namespace {
   return expr;
 }
 
-/// A template's `signature` restated at `args`, one per parameter in
-/// `params`. A value parameter's argument (a constant, `n + 1`, or another
-/// value parameter) is also substituted into the polynomials that mention
-/// it, as an instance's answers are.
-[[nodiscard]] auto template_signature(semantic::type_table &types,
-                                      type_id signature,
-                                      const std::vector<type_id> &params,
-                                      const std::vector<type_id> &args)
-    -> type_id {
+/// The substitution of `args` for a template's `params`, one each. A value
+/// parameter's argument (a constant, `n + 1`, or another value parameter) is
+/// also substituted into the polynomials that mention it, as an instance's
+/// answers are.
+[[nodiscard]] auto arguments_for(const semantic::type_table &types,
+                                 const std::vector<type_id> &params,
+                                 const std::vector<type_id> &args)
+    -> semantic::detail::instance_subst {
   auto subst = semantic::detail::instance_subst{};
   for (size_t i = 0; i < params.size() && i < args.size(); ++i) {
     subst.params.emplace(params[i], args[i]);
@@ -95,6 +94,17 @@ namespace {
                                     arg.name, args[i])));
     }
   }
+  return subst;
+}
+
+/// A template's `signature` restated at `args`, one per parameter in
+/// `params`.
+[[nodiscard]] auto template_signature(semantic::type_table &types,
+                                      type_id signature,
+                                      const std::vector<type_id> &params,
+                                      const std::vector<type_id> &args)
+    -> type_id {
+  auto subst = arguments_for(types, params, args);
   return semantic::detail::substitute_type(
       types, [](type_id id) -> type_id { return id; }, subst, signature);
 }
@@ -878,10 +888,11 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
   }
   case ast::node_kind::ident_expr: {
     const auto &ident = ast::cast<const ast::ident_expr>(source);
-    const auto is_value =
-        is_variant_ident(ident) ||
-        src_.static_values.contains(&source) ||
-        src_.resolved_fn_values.contains(&source);
+    const auto is_value = is_variant_ident(ident) ||
+                          src_.static_values.contains(&source) ||
+                          src_.resolved_fn_values.contains(&source) ||
+                          src_.function_lambdas.contains(&source) ||
+                          default_value_param(ident).has_value();
     if (const auto copy = src_.settled(src_.generic_lambda_refs, &source);
         copy.has_value()) {
       // A use of a generic lambda names the local of the copy it was
@@ -931,7 +942,8 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
   case ast::node_kind::module_path_expr: {
     const auto &path = ast::cast<const ast::module_path_expr>(source);
     if (src_.static_values.contains(&source) ||
-        src_.resolved_fn_values.contains(&source)) {
+        src_.resolved_fn_values.contains(&source) ||
+        src_.function_lambdas.contains(&source)) {
       break;
     }
     if (src_.unreadable_static_refs.contains(&source) ||
@@ -1443,6 +1455,9 @@ auto body_builder::ident_value(const ast::ident_expr &ident)
   if (const auto found = src_.settled(src_.resolved_fn_values, &ident);
       found.has_value()) {
     return function_ref_of((*found), ident.span);
+  }
+  if (auto given = default_value_param(ident)) {
+    return std::move(*given);
   }
   if (lookup(ident.name).has_value()) {
     CORE_TRY(p, place_of(ident));
@@ -2044,6 +2059,10 @@ auto body_builder::value_of_node(const ast::expr &source)
   if (const auto *folded = static_fold(source)) {
     return reified(*folded, source.span);
   }
+  if (const auto function = src_.function_lambdas.find(&source);
+      function != src_.function_lambdas.end()) {
+    return lambda_of(*function->second);
+  }
   switch (source.kind) {
   case ast::node_kind::group_expr: {
     const auto &group = ast::cast<const ast::group_expr>(source);
@@ -2319,6 +2338,129 @@ auto body_builder::callee_of(const semantic::resolved_callee &resolved,
   return target;
 }
 
+auto body_builder::default_argument(
+    const callee &target, std::size_t index, const ast::expr &recorded,
+    type_id param, std::optional<semantic::param_passing> passing)
+    -> result<ptr<expr>> {
+  // An instance has a copy of its template's defaults, checked at its
+  // arguments.
+  if (target.instance_of != nullptr && target.decl != nullptr &&
+      index < target.decl->params.size() &&
+      index < target.instance_of->params.size() &&
+      target.instance_of->params[index].default_value.get() == &recorded) {
+    const auto *own = target.decl->params[index].default_value.get();
+    return argument(own != nullptr ? *own : recorded, param, passing);
+  }
+  if (target.decl == nullptr || templates_ == nullptr) {
+    return argument(recorded, param, passing);
+  }
+  // Inside a template the callee can be a template too. Its default is
+  // written in the callee's parameters, so it is read under the arguments
+  // of this call.
+  const auto found = templates_->find(target.decl);
+  if (found == templates_->end() ||
+      found->second.size() != target.generic_args.size()) {
+    return argument(recorded, param, passing);
+  }
+  auto saved_scope = std::exchange(
+      default_scope_, default_value_scope{.params = found->second,
+                                          .args = target.generic_args,
+                                          .depth = scopes_.size()});
+  auto saved_leaves =
+      std::exchange(implicit_leaves_, arguments_for(src_.types, found->second,
+                                                    target.generic_args));
+  auto built = argument(recorded, param, passing);
+  implicit_leaves_ = std::move(saved_leaves);
+  default_scope_ = std::move(saved_scope);
+  return built;
+}
+
+auto body_builder::default_value_param(const ast::ident_expr &ident)
+    -> std::optional<result<ptr<expr>>> {
+  if (!default_scope_.has_value()) {
+    return std::nullopt;
+  }
+  for (auto depth = scopes_.size(); depth > default_scope_->depth; --depth) {
+    if (scopes_[depth - 1].contains(ident.name)) {
+      return std::nullopt;
+    }
+  }
+  const auto &names = default_scope_->params;
+  const auto at = std::ranges::find_if(names, [&](type_id candidate) -> bool {
+    const auto &entry = src_.types.entry(candidate);
+    return entry.is_value_param && entry.name == ident.name;
+  });
+  if (at == names.end()) {
+    return std::nullopt;
+  }
+  const auto type = type_of(ident);
+  if (!type.has_value()) {
+    return std::unexpected(type.error());
+  }
+  const auto given =
+      default_scope_->args[static_cast<std::size_t>(at - names.begin())];
+  return value_argument(given, *type, ident.span);
+}
+
+auto body_builder::value_argument(type_id given, type_id type, source_span span)
+    -> result<ptr<expr>> {
+  const auto entry = src_.types.entry(given);
+  const auto read = [&](type_id param) -> ptr<expr> {
+    auto made = make_node<value_param>(span, type);
+    made->param = param;
+    made->name = src_.types.entry(param).name;
+    return made;
+  };
+  if (entry.kind == type_kind::type_param_kind) {
+    return read(given);
+  }
+  if (entry.kind != type_kind::const_value_kind &&
+      entry.kind != type_kind::symbolic_value_kind) {
+    return fail("value argument", "an argument that is not a value", span);
+  }
+  if (entry.value.is_constant() && type == src_.types.bool_type()) {
+    return bool_literal(entry.value.constant != 0, span);
+  }
+  const auto number = [&](std::int64_t value) -> ptr<expr> {
+    auto lit = make_node<literal>(span, type);
+    lit->token = token_kind::int_lit;
+    lit->spelling = std::to_string(value);
+    return lit;
+  };
+  const auto joined = [&](ast::binary_op op, ptr<expr> lhs,
+                          ptr<expr> rhs) -> ptr<expr> {
+    auto made = make_node<primitive>(span, type);
+    made->binary = op;
+    made->operands.push_back(std::move(lhs));
+    made->operands.push_back(std::move(rhs));
+    return made;
+  };
+  auto sum = ptr<expr>{};
+  for (const auto &term : entry.value.terms) {
+    const auto identity = semantic::poly_var_identity(term.var);
+    if (!identity.has_value()) {
+      return fail("value argument", "a value that names no parameter", span);
+    }
+    auto part = read(type_id{*identity});
+    if (term.coeff != 1) {
+      part = joined(ast::binary_op::mul, number(term.coeff), std::move(part));
+    }
+    sum = sum == nullptr
+              ? std::move(part)
+              : joined(ast::binary_op::add, std::move(sum), std::move(part));
+  }
+  if (sum == nullptr) {
+    return number(entry.value.constant);
+  }
+  if (entry.value.constant != 0) {
+    const auto negative = entry.value.constant < 0;
+    sum = joined(
+        negative ? ast::binary_op::sub : ast::binary_op::add, std::move(sum),
+        number(negative ? -entry.value.constant : entry.value.constant));
+  }
+  return sum;
+}
+
 auto body_builder::declared_signature_of(const ast::func_decl &decl) const
     -> std::optional<callee::declared_signature> {
   const auto reading = signature_read(src_, decl);
@@ -2367,8 +2509,19 @@ auto body_builder::trait_method_callee(const semantic::resolved_callee &resolved
   // method's own replaced by the bound's subject, its arguments and the
   // call's. A count that does not match is left for the verifier to
   // report (C9).
-  auto args = std::vector<type_id>{bound.self_type};
-  args.insert(args.end(), bound.trait_args.begin(), bound.trait_args.end());
+  auto trait_args = bound.trait_args;
+  auto self_type = bound.self_type;
+  if (default_scope_.has_value()) {
+    // A bound written in the callee's parameters, read in this body's.
+    const auto here = [&](type_id type) -> type_id {
+      return semantic::detail::substitute_type(src_.types, src_.settle_type,
+                                               implicit_leaves_, type);
+    };
+    self_type = here(self_type);
+    std::ranges::transform(trait_args, trait_args.begin(), here);
+  }
+  auto args = std::vector<type_id>{self_type};
+  args.insert(args.end(), trait_args.begin(), trait_args.end());
   const auto own = recorded_args(resolved);
   args.insert(args.end(), own.begin(), own.end());
   auto target = callee{};
@@ -2378,8 +2531,8 @@ auto body_builder::trait_method_callee(const semantic::resolved_callee &resolved
   target.owner_module = declared.owner_module;
   target.trait = declared.trait;
   target.generic_args = own;
-  target.self_type = bound.self_type;
-  target.trait_args = bound.trait_args;
+  target.self_type = self_type;
+  target.trait_args = std::move(trait_args);
   target.signature = template_signature(src_.types, declared.signature,
                                         declared.generic_params, args);
   target.receiver = declared.receiver;
@@ -3016,7 +3169,9 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
     }
     if (const auto *ident = ast::as<const ast::ident_expr>(call.callee.get());
         ident != nullptr && !lookup(ident->name).has_value() &&
-        !src_.generic_lambda_refs.contains(ident)) {
+        !src_.generic_lambda_refs.contains(ident) &&
+        !src_.static_values.contains(ident) &&
+        !src_.static_global_refs.contains(ident)) {
       return fail("missing record: resolved_callees",
                   std::format("bare call of `{}`, which names no local and "
                               "has no callee record",
@@ -3069,19 +3224,24 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
                   call.span);
     }
     for (std::size_t i = 0; i < map.args_by_param.size(); ++i) {
-      const auto *arg = map.args_by_param[i] != nullptr
-                            ? map.args_by_param[i]
-                        : i < map.defaults_by_param.size()
-                            ? map.defaults_by_param[i]
-                            : nullptr;
-      if (arg == nullptr) {
-        return fail("missing record: call_argument_mappings",
-                    "an omitted argument with no default", call.span);
-      }
+      const auto *arg = map.args_by_param[i];
       const auto passing =
           i < map.passing_by_param.size()
               ? std::optional{map.passing_by_param[i]}
               : std::nullopt;
+      if (arg == nullptr) {
+        const auto *recorded = i < map.defaults_by_param.size()
+                                   ? map.defaults_by_param[i]
+                                   : nullptr;
+        if (recorded == nullptr) {
+          return fail("missing record: call_argument_mappings",
+                      "an omitted argument with no default", call.span);
+        }
+        CORE_TRY(value, default_argument(target, offset + i, *recorded,
+                                         params[offset + i], passing));
+        args.push_back(std::move(value));
+        continue;
+      }
       CORE_TRY(value, argument(*arg, params[offset + i], passing));
       args.push_back(std::move(value));
     }

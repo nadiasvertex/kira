@@ -2074,6 +2074,14 @@ auto checker::infer_call_unguarded(const ast::call_expr &call, type_id expected)
   // callee is an ordinary expression.
   if (const auto *field = ast::as<const ast::field_expr>(call.callee.get());
       field != nullptr && !tuple_index_of(field->field_name).has_value()) {
+    // `m.held(x)`: a module's `static let` that holds a function.
+    if (const auto held = infer_module_static_field(*field)) {
+      if (!field->generic_args.empty()) {
+        return report_brackets_on_fn_field(call, *field);
+      }
+      record_expr_type(*field, *held);
+      return call_value(call, *field, *held, field->field_name);
+    }
     return infer_method_call(call, *field);
   }
 

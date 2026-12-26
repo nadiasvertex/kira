@@ -121,6 +121,11 @@ struct bytecode_function {
   std::string source_module{};
   std::string source_function{};
   std::vector<span_entry> spans{};
+  /// The body of a lambda: the lambda as written, an opaque handle.
+  const void *written_lambda = nullptr;
+  /// The function this one stands for when a named function is used as a
+  /// value, as `module::name` (the module is empty for `source_module`).
+  std::string forwards_to{};
 };
 
 /// The span the instruction at `offset` in `fn` was compiled from, or an

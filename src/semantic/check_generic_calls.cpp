@@ -444,15 +444,251 @@ auto checker::swap_body_context(body_context &context) -> void {
 auto checker::generic_lambda_of(const ast::let_stmt &stmt)
     -> const ast::lambda_expr * {
   if (stmt.type_annotation != nullptr || stmt.initializer == nullptr ||
-      stmt.initializer->kind != ast::node_kind::lambda_expr ||
       stmt.pattern == nullptr ||
       stmt.pattern->kind != ast::node_kind::binding_pattern ||
       !stmt.else_body.empty() ||
       ast::cast<const ast::binding_pattern>(*stmt.pattern).is_mut) {
     return nullptr;
   }
-  const auto &lambda = ast::cast<const ast::lambda_expr>(*stmt.initializer);
-  return has_unannotated_param(lambda) ? &lambda : nullptr;
+  if (const auto function = lambda_function_named(*stmt.initializer)) {
+    return &make_function_lambda(*stmt.initializer,
+                                 function->decl->params.size());
+  }
+  const auto *lambda = ast::as<const ast::lambda_expr>(stmt.initializer.get());
+  return lambda != nullptr && has_unannotated_param(*lambda) ? lambda : nullptr;
+}
+
+auto checker::needs_lambda(const ast::func_decl &decl) -> bool {
+  return !decl.type_params.empty() || has_unannotated_params(decl) ||
+         decl.modifiers.is_intrinsic;
+}
+
+auto checker::lambda_function_named(const ast::expr &expr)
+    -> std::optional<callable_lookup> {
+  const auto usable =
+      [this](const ast::func_decl *decl,
+             const module_members *owner) -> std::optional<callable_lookup> {
+    if (decl == nullptr || !needs_lambda(*decl) ||
+        session_.comptime_only_functions_.contains(decl)) {
+      return std::nullopt;
+    }
+    return callable_lookup{.decl = decl, .owner = owner, .file_id = {}};
+  };
+  if (const auto *ident = ast::as<const ast::ident_expr>(&expr)) {
+    if (is_variant_ident(*ident) || is_local_name(ident->name)) {
+      return std::nullopt;
+    }
+    if (const auto value = find_module_scope_value(ident->name)) {
+      return usable(value->function, value->owner);
+    }
+    if (find_import(ident->name) != nullptr) {
+      return std::nullopt;
+    }
+    const auto found = find_callable_decl(ident->name);
+    return found.has_value() ? usable(found->decl, found->owner) : std::nullopt;
+  }
+  if (const auto path = module_member_path(expr)) {
+    const auto found = find_by_path(&module_members::functions, *path);
+    return found.has_value() ? usable(found->ref.decl, found->owner)
+                             : std::nullopt;
+  }
+  return std::nullopt;
+}
+
+auto checker::module_member_path(const ast::expr &expr)
+    -> std::optional<std::vector<std::string>> {
+  if (const auto *path = ast::as<const ast::module_path_expr>(&expr)) {
+    return path->segments.empty() ||
+                   dotted_root_is_value(path->segments.front())
+               ? std::nullopt
+               : std::optional{path->segments};
+  }
+  // Before a bracket the parser writes the last part as a field.
+  const auto *field = ast::as<const ast::field_expr>(&expr);
+  if (field == nullptr || field->object == nullptr ||
+      !field->generic_args.empty()) {
+    return std::nullopt;
+  }
+  auto path = qualified_call_root(*field->object);
+  if (path.has_value()) {
+    path->push_back(field->field_name);
+  }
+  return path;
+}
+
+auto checker::is_local_name(std::string_view name) -> bool {
+  return find_value_in_scopes(name).binding != nullptr ||
+         capture_barrier_blocking(name) != nullptr;
+}
+
+auto checker::infer_bracketed_function(const ast::expr &expr, type_id expected)
+    -> std::optional<type_id> {
+  auto brackets = explicit_generic_args{};
+  const auto *base = explicit_generic_callee(expr, brackets);
+  if (base == nullptr) {
+    return std::nullopt;
+  }
+  const auto function = lambda_function_named(*base);
+  if (!function.has_value()) {
+    const auto *ident = ast::as<const ast::ident_expr>(base);
+    if (ident == nullptr || !is_compiler_function_name(ident->name) ||
+        is_local_name(ident->name) ||
+        find_module_scope_value(ident->name).has_value()) {
+      return std::nullopt;
+    }
+    return infer_function_lambda(expr, ident->name, k_unknown_type, expected);
+  }
+  // Brackets that answer every parameter the signature names say what the
+  // function is by themselves.
+  const auto generic =
+      generic_call_context{.decl = function->decl, .explicit_args = &brackets};
+  auto subst = instance_subst{};
+  subst.params = explicit_type_bindings(generic);
+  subst.values = explicit_value_bindings(&generic);
+  const auto own =
+      substitute_type(fn_value_type(*function->decl, function->owner), subst);
+  const auto params = session_.types_.entry(own).args; // copy: may intern
+  const auto settled =
+      brackets.size() == function->decl->type_params.size() &&
+      std::ranges::none_of(params, [&](type_id param) -> bool {
+        return param == k_unknown_type ||
+               std::ranges::any_of(function->decl->type_params,
+                                   [&](const auto &open) -> bool {
+                                     return mentions(param, param_id(open)) &&
+                                            !is_rigid_param(param_id(open));
+                                   });
+      });
+  return infer_function_lambda(
+      expr, function->decl->name, own,
+      settled ? session_.types_.fn_of(params, k_unknown_type) : expected);
+}
+
+auto checker::called_name(const ast::expr &site) -> ast::ptr<ast::expr> {
+  const auto name = [&](const std::string &spelling) -> ast::ptr<ast::expr> {
+    auto made = ast::make<ast::ident_expr>();
+    made->span = site.span;
+    made->name = spelling;
+    return made;
+  };
+  auto brackets = explicit_generic_args{};
+  const auto *base = explicit_generic_callee(site, brackets);
+  const auto path = module_member_path(base != nullptr ? *base : site);
+  if (!path.has_value()) {
+    // A name, or one with arguments in brackets, copies without fail.
+    return std::move(*ast::clone_expr(site));
+  }
+  auto field = ast::make<ast::field_expr>();
+  field->span = site.span;
+  field->field_name = path->back();
+  if (path->size() == 2) {
+    field->object = name(path->front());
+  } else {
+    auto owner = ast::make<ast::module_path_expr>();
+    owner->span = site.span;
+    owner->segments.assign(path->begin(), path->end() - 1);
+    field->object = std::move(owner);
+  }
+  for (const auto &arg : brackets) {
+    auto type = arg.value != nullptr ? expr_as_named_type(*arg.value) : nullptr;
+    if (type == nullptr) {
+      return std::move(*ast::clone_expr(site));
+    }
+    field->generic_args.push_back(std::move(type));
+  }
+  return field;
+}
+
+auto checker::make_function_lambda(const ast::expr &site, size_t arity)
+    -> const ast::lambda_expr & {
+  if (const auto found = function_lambdas_.find(&site);
+      found != function_lambdas_.end()) {
+    return *found->second;
+  }
+  auto lambda = ast::make<ast::lambda_expr>();
+  lambda->span = site.span;
+  auto call = ast::make<ast::call_expr>();
+  call->span = site.span;
+  call->callee = called_name(site);
+  for (size_t i = 0; i < arity; ++i) {
+    // A name no program can write, so the function's own is never hidden.
+    const auto name = std::format("<argument {}>", i + 1);
+    auto pattern = ast::make<ast::binding_pattern>();
+    pattern->span = site.span;
+    pattern->name = name;
+    auto param = ast::lambda_param{};
+    param.span = site.span;
+    param.pattern = std::move(pattern);
+    lambda->params.push_back(std::move(param));
+    auto read = ast::make<ast::ident_expr>();
+    // A name's span longer than the name is a variant's (`is_variant_ident`).
+    read->span = site.span;
+    read->span.end = std::min(
+        read->span.end,
+        read->span.start + static_cast<decltype(read->span.end)>(name.size()));
+    read->name = name;
+    auto arg = ast::call_arg{};
+    arg.span = site.span;
+    arg.value = std::move(read);
+    call->args.push_back(std::move(arg));
+  }
+  lambda->body_expr = std::move(call);
+  const auto &made = *lambda;
+  synthesized_lambdas_.push_back(std::move(lambda));
+  function_lambdas_.insert_or_assign(&site, &made);
+  return made;
+}
+
+auto checker::infer_function_value(const ast::expr &site,
+                                   const ast::func_decl &decl,
+                                   const module_members *owner,
+                                   type_id expected) -> type_id {
+  if (!needs_lambda(decl) ||
+      session_.comptime_only_functions_.contains(&decl)) {
+    record_fn_value_reference(
+        site, decl, owner != nullptr ? owner->module_name : file_.module_name_);
+    return fn_value_type(decl, owner);
+  }
+  if (decl.type_params.empty() && !has_unannotated_params(decl) &&
+      session_.types_.entry(strip_refs(settle(expected))).kind !=
+          type_kind::fn_kind) {
+    // An intrinsic with one type says what it is itself.
+    expected = fn_value_type(decl, owner);
+  }
+  return infer_function_lambda(site, decl.name, fn_value_type(decl, owner),
+                               expected);
+}
+
+auto checker::infer_function_lambda(const ast::expr &site,
+                                    std::string_view name, type_id own,
+                                    type_id expected) -> type_id {
+  const auto wanted = strip_refs(settle(expected));
+  if (const auto &entry = session_.types_.entry(wanted);
+      entry.kind == type_kind::fn_kind) {
+    const auto arity = entry.args.size();
+    // A default value is a call's, so a function type counts every parameter.
+    if (own != k_unknown_type &&
+        session_.types_.entry(own).args.size() != arity) {
+      error(site.span,
+            std::format("type mismatch: expected `{}`, found `{}`",
+                        session_.types_.display(wanted),
+                        session_.types_.display(own)),
+            std::format("`{}` takes {} argument(s), not {}", name,
+                        session_.types_.entry(own).args.size(), arity));
+      return k_error_type;
+    }
+    return infer_expr(make_function_lambda(site, arity), wanted);
+  }
+  error_with_help(
+      site.span,
+      std::format("cannot tell which type of `{}` is meant here", name),
+      "used as a value, not called",
+      std::format("`{}` is compiled for the types of each call, so as a value "
+                  "it needs one function type, and nothing here says which. "
+                  "Use it where a function type is expected, bind it with "
+                  "`let` and call it by that name, or write a lambda with "
+                  "annotated parameters, such as `(x: int32) => {}(x)`.",
+                  name, name));
+  return k_error_type;
 }
 
 auto checker::has_unannotated_param(const ast::lambda_expr &lambda) -> bool {
@@ -712,6 +948,26 @@ auto checker::generic_lambda_value(const generic_lambda_use &ident,
                      session_.types_.fn_of(entry.args, k_unknown_type))
                : k_error_type;
   }
+  if (const auto function = std::ranges::find_if(
+          function_lambdas_,
+          [&](const auto &item) -> bool { return item.second == &lambda; });
+      function != function_lambdas_.end()) {
+    auto diag = diagnostic(
+        diagnostic_level::error,
+        std::format("cannot tell which type of `{}` is meant here", ident.name),
+        file_.file_id_);
+    diag.with_label(ident.span, "used as a value, not called");
+    diag.with_secondary_label(function->first->span, "a generic function");
+    diag.with_help(std::format(
+        "`{}` names a function that is compiled for the types of each call. "
+        "Used as a value it needs one type, and nothing here says which. Use "
+        "it where a function type is expected, or write a lambda with "
+        "annotated parameters.",
+        ident.name));
+    emit_diag(diag);
+    mark_error();
+    return k_error_type;
+  }
   auto unannotated = std::string{};
   for (const auto &param : lambda.params) {
     if (param.type_annotation == nullptr && param.pattern != nullptr &&
@@ -769,6 +1025,9 @@ auto checker::takes_type_from_use(const ast::expr &argument,
   if (const auto *lambda = ast::as<const ast::lambda_expr>(inner)) {
     return !unannotated_only || has_unannotated_param(*lambda);
   }
+  if (lambda_function_named(*inner).has_value()) {
+    return true;
+  }
   const auto *ident = ast::as<const ast::ident_expr>(inner);
   if (ident == nullptr) {
     return false;
@@ -777,16 +1036,43 @@ auto checker::takes_type_from_use(const ast::expr &argument,
   return binding != nullptr && binding->generic_lambda != nullptr;
 }
 
+/// Copies the lambda of each generic function used as a value in the code
+/// `pairs` maps, and adds the copies to `pairs`. Answers whether there were
+/// any.
+auto checker::clone_function_lambdas(ast::clone_map &pairs) -> bool {
+  auto added =
+      std::vector<std::pair<const ast::expr *, const ast::lambda_expr *>>{};
+  for (const auto &[site, lambda] : function_lambdas_) {
+    const auto found = pairs.find(site);
+    if (found == pairs.end()) {
+      continue;
+    }
+    const auto *target = static_cast<const ast::expr *>(found->second);
+    if (function_lambdas_.contains(target)) {
+      continue;
+    }
+    auto cloned = ast::clone_expr(*lambda, &pairs);
+    if (!cloned.has_value()) {
+      continue;
+    }
+    added.emplace_back(target, ast::as<const ast::lambda_expr>(cloned->get()));
+    synthesized_lambdas_.push_back(std::move(*cloned));
+  }
+  function_lambdas_.insert(added.begin(), added.end());
+  return !added.empty();
+}
+
 /// Gives an explicit generic instance its own copies of every generic
 /// lambda its template's body made copies of, before the template's
 /// records are copied onto the instance: the records of those copies are
 /// the template's too, and are found through the same clone map.
 auto checker::clone_generic_lambdas_for(pending_instance &item) -> void {
-  if (item.clone_pairs == nullptr || generic_lambda_instances_.empty()) {
+  if (item.clone_pairs == nullptr ||
+      (generic_lambda_instances_.empty() && function_lambdas_.empty())) {
     return;
   }
   auto merged = std::make_shared<ast::clone_map>(*item.clone_pairs);
-  auto added_any = false;
+  auto added_any = clone_function_lambdas(*merged);
   // A copy can bind a generic lambda of its own, which this pass then
   // finds in the map it just grew.
   for (auto grew = true; grew;) {
@@ -818,6 +1104,10 @@ auto checker::clone_generic_lambdas_for(pending_instance &item) -> void {
         synthesized_lambdas_.push_back(std::move(*cloned));
       }
       added.emplace_back(target, std::move(copies));
+    }
+    // A copy can use a generic function as a value.
+    if (!added.empty() && clone_function_lambdas(*merged)) {
+      grew = true;
     }
     for (auto &[target, copies] : added) {
       generic_lambda_instances_.emplace(target, std::move(copies));
@@ -867,9 +1157,8 @@ auto checker::defer_open_receiver_call(const ast::call_expr &call,
                                        const ast::expr &receiver_node,
                                        const trait_prefix *prefix)
     -> std::optional<type_id> {
-  const auto is_lambda = [](const ast::call_arg &arg) -> bool {
-    return arg.value != nullptr &&
-           arg.value->kind == ast::node_kind::lambda_expr;
+  const auto is_lambda = [this](const ast::call_arg &arg) -> bool {
+    return arg.value != nullptr && takes_type_from_use(*arg.value);
   };
   if (std::ranges::any_of(call.args, is_lambda) &&
       std::ranges::any_of(function_.capture_barriers_,

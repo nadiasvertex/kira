@@ -1,0 +1,5 @@
+error: this expression cannot run at compile time: the function it gives captures a value, which the finished program does not have. A function kept from compile time may capture nothing
+  --> 042_static_function_captures.cn:8:19
+    8 | static let pair = (1, adder(3))
+      |                   ^^^^^^^^^^^^^ evaluated at compile time here
+

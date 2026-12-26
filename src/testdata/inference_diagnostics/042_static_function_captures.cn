@@ -1,0 +1,11 @@
+module static_function_captures
+
+# The value a closure captured while the program was compiled is not in the
+# finished program, so a `static let` cannot hold that closure.
+
+static def adder(n: int32) -> fn(int32) -> int32: (x) => x + n
+
+static let pair = (1, adder(3))
+
+def main() -> int32:
+    return pair.1(4)

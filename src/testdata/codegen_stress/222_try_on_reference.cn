@@ -1,18 +1,59 @@
 module codegen_stress.try_on_reference
 
-# expect: 3
+# expect: 11111
 
-# `?` on a `&option[int32]` reads through the reference and yields the `copy`
-# payload. The specification does not yet say what `?` does on a reference;
-# todo 52 is open on that question, and this file records what the compiler
-# does now.
+# `?` on a reference to an `option` or `result` copies the payload out, and
+# returns a copy of the error. Both must be `copy`.
 
-def g(o: &option[int32]) -> option[int32]:
+type fault = @bad(int32) | @worse
+type wider = @wrapped(int32)
+
+impl from[fault] for wider:
+    def from(x: fault) -> wider: @wrapped(7)
+
+type holder = {o: option[int32]}
+
+def plain(o: &option[int32]) -> option[int32]:
     let v = o?
-    return @some(v)
+    return @some(v + 1)
+
+def bounded[T: copy](o: &option[T]) -> option[T]: @some(o?)
+
+def open(o):
+    let x = o?
+    return @some(x)
+
+def field(h: &holder) -> option[int32]:
+    let r = &h.o
+    return @some(r? + h.o?)
+
+def failing(r: &result[int32, fault]) -> result[int32, wider]: @ok(r? * 2)
+
+def late() -> option[int64]:
+    let o = @some(5)
+    let r = &o
+    let v = r?
+    let wide: int64 = v
+    return @some(wide)
+
+def digit(right: bool, at: int32) -> int32:
+    if right:
+        return at
+    return 0
 
 def main() -> int32:
+    var total: int32 = 0
     let o: option[int32] = @some(3)
-    match g(&o):
-        @some(v) => return v
-        @none => return 0
+    let none: option[int32] = @none
+    total += digit((plain(&o) or else 0) == 4 and (plain(&none) or else 9) == 9, 1)
+    total += digit((bounded(&o) or else 0) == 3 and (open(&o) or else 0) == 3, 10)
+    total += digit((field(&holder{o: o}) or else 0) == 6, 100)
+    let good = match failing(&@ok(4)):
+        @ok(n) => n
+        @err(_) => 0
+    let bad = match failing(&@err(@bad(4))):
+        @ok(_) => 0
+        @err(@wrapped(n)) => n
+    total += digit(good == 8 and bad == 7, 1000)
+    total += digit((late() or else 0) == 5, 10000)
+    return total

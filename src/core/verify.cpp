@@ -3471,8 +3471,8 @@ private:
     }
   }
 
-  /// F4: the first node of a static's value that is not a literal, an
-  /// aggregate or variant construction, or a call.
+  /// F4: the first node of a static's value that is not a literal, the name
+  /// of a function, an aggregate or variant construction, or a call.
   [[nodiscard]] static auto non_constant_part(const expr &e) -> const expr * {
     const auto first_of = [](const ptr_vec<expr> &parts) -> const expr * {
       for (const auto &part : parts) {
@@ -3487,6 +3487,7 @@ private:
     };
     switch (e.kind) {
     case node_kind::literal:
+    case node_kind::function_ref:
       return nullptr;
     case node_kind::tuple_init:
     case node_kind::array_init:
@@ -3536,7 +3537,7 @@ private:
     if (const auto *bad = non_constant_part(*s.value)) {
       report("F4", bad->span,
              std::format("the value of static `{}` contains a node that is not a literal, "
-                         "construction or call",
+                         "function name, construction or call",
                          s.name));
     }
   }

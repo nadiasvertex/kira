@@ -389,6 +389,7 @@ auto body_builder::lambda_of(const ast::lambda_expr &lambda)
   made->return_type = return_type;
   made->capture_list = lambda.captures.has_value();
   made->closure_key = key_of(&lambda);
+  made->written = &lambda;
   made->copy_of = generic_copy_of(lambda);
 
   // A written list's entries are captured where the lambda is made, in

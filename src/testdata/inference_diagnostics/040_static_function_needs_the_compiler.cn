@@ -1,0 +1,12 @@
+module static_function_needs_the_compiler
+
+# The finished program can call a function a `static let` holds, so it may
+# neither be a `static def` nor call one.
+
+static def square(x: int32) -> int32: x * x
+
+static let named: fn(int32) -> int32 = square
+static let lambda = (x: int32) => square(x)
+
+def main() -> int32:
+    return 0

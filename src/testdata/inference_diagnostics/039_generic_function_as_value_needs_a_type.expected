@@ -1,0 +1,12 @@
+error: cannot tell which type of `same` is meant here
+  --> 039_generic_function_as_value_needs_a_type.cn:8:19
+    8 | static let held = same
+      |                   ^^^^ used as a value, not called
+  help: `same` is compiled for the types of each call, so as a value it needs one function type, and nothing here says which. Use it where a function type is expected, bind it with `let` and call it by that name, or write a lambda with annotated parameters, such as `(x: int32) => same(x)`.
+
+error: cannot tell which type of `same` is meant here
+  --> 039_generic_function_as_value_needs_a_type.cn:11:15
+   11 |     let fs = [same]
+      |               ^^^^ used as a value, not called
+  help: `same` is compiled for the types of each call, so as a value it needs one function type, and nothing here says which. Use it where a function type is expected, bind it with `let` and call it by that name, or write a lambda with annotated parameters, such as `(x: int32) => same(x)`.
+

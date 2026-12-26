@@ -1,0 +1,68 @@
+module codegen_stress.generic_function_as_value
+
+# expect: 111111
+
+# A generic function, one with a parameter without a type, and an intrinsic
+# are values like a generic lambda: each use has an instance of its own.
+
+module lib:
+    pub def same[T](x: T) -> T: x
+
+def same[T](x: T) -> T: x
+def twice(x): x + x
+def two[T, U](x: T, y: U) -> T: x
+def length[n: usize](x: array[int32, n]) -> usize: n
+def first[T](xs: &list[T]) -> &T: &xs[0]
+def bump[T: numeric](a: &mut T) -> unit:
+    *a = *a + 1
+
+def apply[T, U](f: fn(T) -> U, x: T) -> U: f(x)
+def app(f: fn(int32) -> int32, x: int32) -> int32: f(x)
+def on_array(f: fn(array[int32, 2]) -> usize) -> usize: f([1, 2])
+
+def pick[T](b: bool) -> fn(T) -> T:
+    if b:
+        return same
+    return (x) => x
+
+def inside[T](x: T) -> T:
+    let s = same
+    let k: fn(T) -> T = same
+    return k(s(apply(same, x)))
+
+type gops[T] = {f: fn(T, T) -> T}
+def add[T: numeric](a: T, b: T) -> T: a + b
+
+def digit(right: bool, at: int32) -> int32:
+    if right:
+        return at
+    return 0
+
+def main() -> int32:
+    var total: int32 = 0
+    total += digit(app(same, 4) == 4 and app(twice, 4) == 8 and
+                   apply(twice, 2.5) == 5.0 and apply(same, true), 1)
+    let h = same
+    let q = lib.same
+    let passed = app(h, 9)
+    total += digit(h(4) == 4 and h(true) and passed == 9 and
+                   q("x") == "x" and app(lib.same, 3) == 3, 10)
+    let head = first
+    let up = bump
+    var n = 3
+    up(&mut n)
+    total += digit(*head(&[5, 6]) == 5 and n == 4, 100)
+    total += digit(pick[int64](true)(12) == 12 and inside("deep") == "deep" and
+                   inside(8) == 8, 1000)
+    let one = same[int32]
+    var other = two[int32, str]
+    let from_lib = lib.same[int64]
+    let size: fn() -> usize = size_of[int32]
+    total += digit(one(1) == 1 and other(2, "a") == 2 and from_lib(7) == 7 and
+                   size() == 4, 10000)
+    let sums: gops[int32] = gops{f: add}
+    let xs = [5, 6]
+    let doubled: list[int32] = xs.iter().map((x) => *x).map(twice).collect()
+    total += digit((sums.f)(1, 2) == 3 and doubled[1] == 12 and
+                   on_array(length) == 2 and on_array(length[2]) == 2, 100000)
+    return total

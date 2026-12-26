@@ -6,10 +6,6 @@
 # only shrink: delete a line when its cell passes. A new failure is a bug to
 # fix, or needs an open item in `spec/todo.md` before it is added here.
 
-# A `static let` that holds a function.
-175 gap state/call/static
-175 gap state/call_of_tuple_element/static
-
 # A slice or an iterator of a value whose type is settled later, given to a
 # generic function.
 256 rejected state/use_in_function/late_assign

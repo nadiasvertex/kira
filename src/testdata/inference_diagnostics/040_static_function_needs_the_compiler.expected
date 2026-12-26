@@ -1,0 +1,12 @@
+error: a function in a `static let` cannot need the `static def` `square`
+  --> 040_static_function_needs_the_compiler.cn:8:40
+    8 | static let named: fn(int32) -> int32 = square
+      |                                        ^^^^^^ runs only while the program is compiled
+  help: The finished program can call a function a `static let` holds, and it does not have `square`. Write `square` as a `def`, or keep the result of calling it in a `static let` and use that.
+
+error: a function in a `static let` cannot need the `static def` `square`
+  --> 040_static_function_needs_the_compiler.cn:9:35
+    9 | static let lambda = (x: int32) => square(x)
+      |                                   ^^^^^^^^^ runs only while the program is compiled
+  help: The finished program can call a function a `static let` holds, and it does not have `square`. Write `square` as a `def`, or keep the result of calling it in a `static let` and use that.
+

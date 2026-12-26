@@ -115,7 +115,7 @@ auto vm_backend::run(semantic::comptime_program &program,
                                    args.size()));
   }
   // Quoted syntax the run holds, by handle.
-  auto handles = handle_table{};
+  auto handles = handle_table{.values = {}, .running = &compiled};
   auto &layouts = *compiled.storage->layouts;
   const auto &entry = compiled.module.functions.at(compiled.entry_index);
   if (!entry.abi.has_value() || entry.abi->params.size() != args.size()) {

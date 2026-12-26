@@ -275,17 +275,24 @@ auto checker::check_function(const ast::func_decl &decl, bool at_module_scope)
   }
 }
 
-/// Whether a parameter's default or its type names a parameter in brackets
-/// of the function or its block. The caller evaluates a default, and none of
-/// those has a meaning there.
-auto checker::default_depends_on_params(const ast::param &param) -> bool {
+/// Whether the default of `param`, or its type, names `self` or a parameter
+/// in the brackets of the trait method `method` or its `trait`.
+auto checker::trait_default_is_open(const ast::param &param,
+                                    const ast::func_decl &method,
+                                    const ast::trait_decl &trait) -> bool {
+  const auto names = [&](std::string_view name) -> bool {
+    return name == "self" ||
+           std::ranges::contains(method.type_params, name,
+                                 &ast::type_param::name) ||
+           std::ranges::contains(trait.type_params, name,
+                                 &ast::type_param::name);
+  };
   auto found = false;
   const auto look = [&](const ast::node &node) -> bool {
     if (const auto *ident = ast::as<const ast::ident_expr>(&node)) {
-      found = found || lookup_type_param(ident->name).has_value();
+      found = found || names(ident->name);
     } else if (const auto *named = ast::as<const ast::named_type>(&node)) {
-      found = found || (named->path.size() == 1 &&
-                        lookup_type_param(named->path.front()).has_value());
+      found = found || (!named->path.empty() && names(named->path.front()));
     }
     return !found;
   };
@@ -294,6 +301,35 @@ auto checker::default_depends_on_params(const ast::param &param) -> bool {
   }
   ast::walk(*param.default_value, look);
   return found;
+}
+
+/// Reports a call through a bound that leaves out an argument whose default
+/// depends on the trait's parameters: the call does not know the impl, and
+/// the trait's default is written for every one.
+auto checker::reject_open_trait_defaults(const ast::call_expr &call,
+                                         const call_callee &callee) -> void {
+  const auto mapping = session_.call_argument_mappings_.find(&call);
+  if (callee.form != callee_form::bound_member || callee.trait == nullptr ||
+      mapping == session_.call_argument_mappings_.end()) {
+    return;
+  }
+  const auto &map = mapping->second;
+  for (size_t i = 0; i < map.args_by_param.size(); ++i) {
+    const auto *value = map.defaults_by_param[i];
+    if (map.args_by_param[i] != nullptr || value == nullptr) {
+      continue;
+    }
+    const auto param =
+        std::ranges::find_if(callee.decl->params, [&](const auto &item) {
+          return item.default_value.get() == value;
+        });
+    if (param != callee.decl->params.end() &&
+        trait_default_is_open(*param, *callee.decl, *callee.trait)) {
+      report_unbuilt(core::unbuilt::generic_default, call.span);
+      mark_error();
+      return;
+    }
+  }
 }
 
 /// Emits the held diagnostics of every probed function whose parameters
@@ -504,10 +540,6 @@ auto checker::check_function_impl(const ast::func_decl &decl,
       type_mismatch(param.default_value->span, type, found,
                     "for this default value", nullptr,
                     param.default_value.get());
-      if (is_template && default_depends_on_params(param)) {
-        report_unbuilt(core::unbuilt::generic_default,
-                       param.default_value->span);
-      }
     }
   }
 

@@ -2763,7 +2763,8 @@ auto checker::dotted_root_is_value(std::string_view root) -> bool {
   return classify_dotted_root(root, is_local) != dotted_root::module;
 }
 
-auto checker::infer_module_path(const ast::module_path_expr &path) -> type_id {
+auto checker::infer_module_path(const ast::module_path_expr &path,
+                                type_id expected) -> type_id {
   if (path.segments.empty()) {
     return k_unknown_type;
   }
@@ -2802,9 +2803,7 @@ auto checker::infer_module_path(const ast::module_path_expr &path) -> type_id {
   // instead of failing as an unsupported long path.
   if (const auto found =
           find_by_path(&module_members::functions, path.segments)) {
-    record_fn_value_reference(path, *found->ref.decl,
-                              found->owner->module_name);
-    return fn_value_type(*found->ref.decl, found->owner);
+    return infer_function_value(path, *found->ref.decl, found->owner, expected);
   }
   const auto projected = infer_module_static_projection(path);
   if (projected == k_unknown_type) {

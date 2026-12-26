@@ -53,6 +53,22 @@ The checker (`infer_try` in `src/semantic/check.cpp`) requires:
 
 `?` on `option` behaves the same way: `e?` yields the inner value on `@some`, and returns `@none` from the function on `@none`.
 
+### `?` on a reference
+
+`?` also applies to a `&option[T]` or a `&result[T, E]`. The owner keeps its value, so `?` copies out what it takes: the payload, or the error it returns. `T` must be `copy`, and so must `E`.
+
+```cinder
+def next(o: &option[int32]) -> option[int32]:
+    let v = o?          # an int32, copied out of `o`
+    return @some(v + 1)
+```
+
+With anything else in it the checker reports the operand. `match` borrows what the reference leads to, and taking the `option` by value moves it. A generic function needs the bound `T: copy`.
+
+```
+error: `?` cannot take a `string` out of a borrowed `option`
+```
+
 ### Error-type conversion via `from`
 
 When the operand is `result[_, E1]` and the enclosing function returns `result[_, E2]` with `E1 != E2`, `?` requires `impl from[E1] for E2` (`std.traits.from`, `src/std/traits.conversion.cn`) and applies it automatically: the failure arm reconstructs `@err(E2.from(e))` instead of forwarding `e` unchanged.

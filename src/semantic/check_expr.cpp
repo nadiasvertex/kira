@@ -1610,6 +1610,51 @@ auto checker::maybe_wire_try_conversion(const ast::try_expr &expr,
   session_.try_conversion_types_[&expr] = fn_return_type;
 }
 
+/// `o?` on a reference copies the payload out of what `o` refers to, and
+/// copies the error of a failed `result` to return it, so each must be
+/// `copy`. `wrapper` is the `option` or `result` behind the reference.
+auto checker::require_copied_try(const ast::try_expr &expr, type_id wrapper)
+    -> void {
+  const auto entry = session_.types_.entry(wrapper); // copy: may intern below
+  for (size_t i = 0; i < entry.args.size(); ++i) {
+    const auto part = settle(entry.args[i]);
+    if (mentions_type_var(part)) {
+      if (!is_number_literal_leaf(part)) {
+        check_when_known("`?`", wrapper, known_enough::whole, {},
+                         std::vector<type_id>{},
+                         [this, &expr, wrapper] -> void {
+                           if (!mentions_type_var(settle(wrapper))) {
+                             require_copied_try(expr, settle(wrapper));
+                           }
+                         });
+        return;
+      }
+      continue;
+    }
+    if (type_is_copy(part)) {
+      continue;
+    }
+    const auto shown = session_.types_.display(part);
+    error_with_help(
+        expr.span,
+        std::format("`?` cannot take a `{}` out of a borrowed `{}`", shown,
+                    entry.name),
+        std::format("this is a `&{}`, and a `{}` is not `copy`",
+                    session_.types_.display(wrapper), shown),
+        std::format(
+            "{} Use `match` to borrow what it holds, or take the `{}` by "
+            "value.{}",
+            i == 0 ? "The value would leave its owner without one."
+                   : "A failed `?` returns the error, which its owner still "
+                     "holds.",
+            entry.name,
+            session_.types_.entry(part).kind == type_kind::type_param_kind
+                ? std::format(" A bound `{}: copy` also allows it.", shown)
+                : std::string{}));
+    return;
+  }
+}
+
 /// Types `expr?`: the operand must be `result`/`option`, and (when the
 /// enclosing function's return type is known) that return type must also
 /// be `result`/`option` for the early-return side of `?` to make sense.
@@ -1643,6 +1688,10 @@ auto checker::infer_try(const ast::try_expr &expr) -> type_id {
         "`?` unwraps `@ok`/`@some` and returns `@err`/`@none` early; only "
         "`result` and `option` values support it.");
     return k_error_type;
+  }
+
+  if (is_wrapper && operand != demand_shape(operand_have)) {
+    require_copied_try(expr, operand);
   }
 
   if (function_.return_annotated_) {
@@ -2838,8 +2887,16 @@ auto checker::infer_expr_impl(const ast::expr &expr, type_id expected)
   case ast::node_kind::unary_expr:
     return infer_unary(ast::cast<const ast::unary_expr>(expr), expected);
   case ast::node_kind::call_expr:
+    if (ast::cast<const ast::call_expr>(expr).bracketed) {
+      if (const auto type = infer_bracketed_function(expr, expected)) {
+        return *type;
+      }
+    }
     return infer_call(ast::cast<const ast::call_expr>(expr), expected);
   case ast::node_kind::index_expr:
+    if (const auto type = infer_bracketed_function(expr, expected)) {
+      return *type;
+    }
     return infer_index(ast::cast<const ast::index_expr>(expr));
   case ast::node_kind::field_expr:
     return infer_field(ast::cast<const ast::field_expr>(expr));
@@ -3101,7 +3158,8 @@ auto checker::infer_expr_impl(const ast::expr &expr, type_id expected)
                                     : k_unknown_type;
   }
   case ast::node_kind::module_path_expr:
-    return infer_module_path(ast::cast<const ast::module_path_expr>(expr));
+    return infer_module_path(ast::cast<const ast::module_path_expr>(expr),
+                             expected);
   case ast::node_kind::group_expr: {
     const auto &group = ast::cast<const ast::group_expr>(expr);
     return group.inner != nullptr ? infer_expr(*group.inner, expected)

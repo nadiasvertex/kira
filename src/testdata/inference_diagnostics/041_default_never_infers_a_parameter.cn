@@ -1,0 +1,9 @@
+module default_never_infers_a_parameter
+
+# A default value uses the parameters in brackets and never says what they are.
+
+def zero[T](a: int32, b: option[T] = @none) -> int32: a
+def three[T](a: T, b: T = 3) -> T: a
+
+def main() -> int32:
+    return zero(1)

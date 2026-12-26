@@ -1,0 +1,18 @@
+error: `?` cannot take a `string` out of a borrowed `option`
+  --> 038_try_on_reference_not_copy.cn:7:13
+    7 |     let s = o?
+      |             ^^ this is a `&option[string]`, and a `string` is not `copy`
+  help: The value would leave its owner without one. Use `match` to borrow what it holds, or take the `option` by value.
+
+error: `?` cannot take a `string` out of a borrowed `result`
+  --> 038_try_on_reference_not_copy.cn:11:16
+   11 |     return @ok(r?)
+      |                ^^ this is a `&result[int32, string]`, and a `string` is not `copy`
+  help: A failed `?` returns the error, which its owner still holds. Use `match` to borrow what it holds, or take the `result` by value.
+
+error: `?` cannot take a `T` out of a borrowed `option`
+  --> 038_try_on_reference_not_copy.cn:14:18
+   14 |     return @some(o?)
+      |                  ^^ this is a `&option[T]`, and a `T` is not `copy`
+  help: The value would leave its owner without one. Use `match` to borrow what it holds, or take the `option` by value. A bound `T: copy` also allows it.
+

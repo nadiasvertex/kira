@@ -292,6 +292,24 @@ public:
   auto add_deref(place &p) -> void;
 
   // ---- calls (emit_expr.cpp) ---------------------------------------------
+  /// The value of an argument the call leaves out: the default `recorded` of
+  /// parameter `index` of `target`, evaluated by the caller.
+  [[nodiscard]] auto
+  default_argument(const callee &target, std::size_t index,
+                   const ast::expr &recorded, type_id param,
+                   std::optional<semantic::param_passing> passing)
+      -> result<ptr<expr>>;
+
+  /// `ident` as the argument a call gives it, when it names a value
+  /// parameter of the template whose default is being built.
+  [[nodiscard]] auto default_value_param(const ast::ident_expr &ident)
+      -> std::optional<result<ptr<expr>>>;
+
+  /// The value argument `given` (a constant, or a sum over this template's
+  /// own value parameters) as a value of `type`.
+  [[nodiscard]] auto value_argument(type_id given, type_id type,
+                                    source_span span) -> result<ptr<expr>>;
+
   /// The template arguments recorded for a call, in this body's parameters.
   [[nodiscard]] auto recorded_args(const semantic::resolved_callee &resolved)
       -> std::vector<type_id>;
@@ -921,7 +939,19 @@ public:
   /// An implicit generic's leaves, settled, and the type parameter standing
   /// for each (`implicit_signature::open_params`): `settle` reads each leaf
   /// as its parameter.
+  /// While a callee's default is built (`default_argument`), it maps the
+  /// callee's parameters to the call's arguments instead.
   semantic::detail::instance_subst implicit_leaves_;
+  /// A default value of a template being built at a call in another
+  /// template: the callee's parameters, the call's arguments for them, and
+  /// how many scopes of this body are open around it. The default sees none
+  /// of those.
+  struct default_value_scope {
+    std::vector<type_id> params;
+    std::vector<type_id> args;
+    std::size_t depth = 0;
+  };
+  std::optional<default_value_scope> default_scope_;
   /// The facts of the `static_if` arms being built, innermost last: a
   /// narrower domain, and parameters known to be `copy`.
   std::vector<std::pair<type_id, std::vector<type_id>>> arm_domains_;

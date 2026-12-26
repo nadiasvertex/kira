@@ -126,6 +126,18 @@ greet("Bob", loud: true)        # named argument
 
 A default value is evaluated **at the call site**, once per call that omits the argument — `def push(xs: list[int32] = [])` hands each such call its own fresh list, never one shared between them. It follows that a default may only name things the call site can also see (a literal, a `static let`, a function to call); it may not refer to another of the function's parameters, since those are values of a call that has not happened yet.
 
+A default may use the parameters in the function's brackets, and those of the block around a method. They are known at the call:
+
+```cinder
+def pad[n: usize](text: str, width: usize = n) -> usize: width
+def held[T](a: T, b: option[T] = @none) -> T: b or else a
+
+pad[8]("x")      # width is 8
+held(5)          # b is an empty `option[int32]`
+```
+
+A default never helps to find what a parameter is. The arguments, the brackets and the expected type decide that first, and a call that leaves a parameter open is an error. The default is checked once, against the declaration: `def f[T](a: T, b: T = 3)` needs a bound such as `T: numeric`.
+
 ## The pipe
 
 `x |> f` is the call `f(x)`, and `x |> f(a)` is `f(x, a)`. A chain reads in the order the calls run:
@@ -161,6 +173,26 @@ def apply(f: fn(int32) -> int32, x: int32) -> int32:
 let result = apply(double, 5)   # result = 10
 ```
 
+A generic function named as a value works like a generic lambda: each use has the instance for its own types. A function whose parameters have no types is generic too.
+
+```cinder
+def same[T](x: T) -> T: x
+
+apply(same, 5)                  # an instance for int32
+let f = same                    # one instance for each type `f` is used at
+f(4)
+f("x")
+let g = same[int32]             # the brackets choose the instance
+```
+
+One function type must be known where the name is used. In `let fs = [same]` nothing says which instance is meant, and the checker asks for a type or a lambda with annotated parameters.
+
+A default value belongs to a call, so the function type of any function counts all its parameters: a function of two parameters is not a `fn(int32) -> int32`, even if the second has a default.
+
+The functions the compiler provides, such as `println`, `panic` and `size_of[int32]`, are values in the same way: `let show: fn(str) -> unit = println`.
+
+A `static let` can hold a function too ([Compile-Time Execution](../03-advanced/31-compile-time-execution.md#functions-in-a-static-let)).
+
 ## See also
 
 - [Lambdas](05-lambdas.md) — anonymous functions, usable anywhere a `fn(...)->...` value is expected.
@@ -168,7 +200,7 @@ let result = apply(double, 5)   # result = 10
 
 ## Implementation status
 
-A default value that depends on a parameter in the function's brackets, such as `def f[T](a: T, b: option[T] = @none)`, is not built yet, and the checker reports it as not supported yet (todo 203).
+A call through a bound (`x.pick()` with `x: T` and `T: picks`) that leaves out an argument cannot use a default that depends on `self` or on a parameter in brackets yet. The checker reports it as not supported yet (todo 460).
 
 Bounds of implicit generics (the section above) are implemented (stage S10 of `spec/adapter-removal-plan.md`). The differences from the section are these:
 

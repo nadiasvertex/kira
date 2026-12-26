@@ -44,9 +44,10 @@ auto describe(unbuilt feature) -> unbuilt_feature {
   case unbuilt::float128:
     return {.what = "`float128`", .help = "Use `float64`."};
   case unbuilt::generic_default:
-    return {.what = "a default value that depends on a parameter in the "
-                    "function's brackets",
-            .help = "Make this parameter required."};
+    return {.what = "a call through a bound that leaves out an argument "
+                    "whose default value depends on `self` or on a parameter "
+                    "in brackets",
+            .help = "Pass the argument."};
   case unbuilt::infallible_result_task:
     return {.what = "a task that returns a `result` whose error is "
                     "`never`",
@@ -78,9 +79,10 @@ auto describe(unbuilt feature) -> unbuilt_feature {
                     "between two values, write the `static if` in a "
                     "function."};
   case unbuilt::static_function_value:
-    return {.what = "a `static let` that holds a function",
-            .help = "Name the function where it is used, or pass it as an "
-                    "argument."};
+    return {.what = "a lambda inside a list, an array or a variant that a "
+                    "`static let` holds",
+            .help = "Write the lambda as a named function and name it "
+                    "there."};
   case unbuilt::static_reference_read:
     return {.what = "reading this `static let` while the program runs",
             .help = "Run-time code reads a static made of numbers, booleans, "

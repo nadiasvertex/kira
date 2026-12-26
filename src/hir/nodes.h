@@ -763,6 +763,8 @@ struct hir_lambda : hir_expr {
   /// and stored in the closure value. Null when the environment owns
   /// nothing that needs dropping.
   ptr<hir_lambda> drop_glue;
+  /// The lambda as written, an opaque handle (`core::lambda::written`).
+  const void *written = nullptr;
 
   hir_lambda(source_span s, type_id t, std::vector<hir_param> p, type_id ret,
              ptr<hir_block> b,

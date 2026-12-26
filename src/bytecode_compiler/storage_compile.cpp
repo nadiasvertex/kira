@@ -2297,6 +2297,8 @@ private:
     function.stack_byte_size = static_cast<uint32_t>(frame_bytes_);
     function.source_module = module_.name;
     function.source_function = fn_.name;
+    function.written_lambda = fn_.written_lambda;
+    function.forwards_to = fn_.forwards_to;
     function.spans = std::move(spans_);
 
     const auto transport = [](const hir::abi_value &value) {

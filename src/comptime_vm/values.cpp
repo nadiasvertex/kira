@@ -10,9 +10,10 @@
 #include <utility>
 #include <vector>
 
-#include "src/semantic/emit.h"
+#include "src/comptime_vm/program.h"
 #include "src/runtime/allocator.h"
 #include "src/runtime/value_layout.h"
+#include "src/semantic/emit.h"
 
 namespace cinder::comptime_vm {
 
@@ -251,6 +252,8 @@ public:
         return unsupported(type);
       }
       return read_bytes(entry.result, pointer_of(load(at, 8)));
+    case runtime::value_layout_kind::closure:
+      return function_from_bytes(type, at);
     case runtime::value_layout_kind::structure: {
       auto fields = std::unordered_map<std::string, comptime::value>{};
       for (const auto &member : (*layout)->members) {
@@ -378,6 +381,44 @@ private:
     return std::unexpected(std::format(
         "compile-time code cannot take or return a value of type `{}`",
         types_.display(type)));
+  }
+
+  /// A `fn` value is `{entry, env, glue}`: the index of a function of the
+  /// running program, and what it captures.
+  [[nodiscard]] auto function_from_bytes(type_id type, const std::uint8_t *at)
+      -> std::expected<comptime::value, std::string> {
+    if (handles_.running == nullptr) {
+      return unsupported(type);
+    }
+    if (load(at + 8, 8).u != 0 || load(at + 16, 8).u != 0) {
+      return std::unexpected(
+          std::string("the function it gives captures a value, which the "
+                      "finished program does not have. A function kept from "
+                      "compile time may capture nothing"));
+    }
+    const auto &functions = handles_.running->module.functions;
+    const auto index = load(at, 8).u;
+    if (index >= functions.size()) {
+      return unsupported(type);
+    }
+    const auto &entry = functions[static_cast<std::size_t>(index)];
+    if (entry.written_lambda != nullptr) {
+      return comptime::value::make_function(
+          static_cast<const ast::lambda_expr *>(entry.written_lambda), {});
+    }
+    // `module::name`; a method's name holds `::` too (`bag::make`).
+    const auto split = entry.forwards_to.find("::");
+    if (split == std::string::npos) {
+      return unsupported(type);
+    }
+    auto module =
+        split == 0 ? entry.source_module : entry.forwards_to.substr(0, split);
+    const auto found = handles_.running->functions.find(
+        std::format("{}::{}", module, entry.forwards_to.substr(split + 2)));
+    if (found == handles_.running->functions.end()) {
+      return unsupported(type);
+    }
+    return comptime::value::make_function(found->second, std::move(module));
   }
 
   [[nodiscard]] auto mismatch(type_id type) const

@@ -691,6 +691,7 @@ auto checker::live_source(bool compile_time, const emit_tables &tables)
       .generic_lambda_instances = generic_lambda_instances_,
       .generic_lambda_refs = generic_lambda_refs_,
       .generic_lambda_uses = generic_lambda_uses_,
+      .function_lambdas = function_lambdas_,
       .implicit_signatures = implicit_signatures_,
       .instance_templates = instance_templates_,
       .instance_generic_args = instance_generic_args_,

@@ -23,7 +23,25 @@ static TABLE: array[int32, 256] = build_lookup_table()
 - Code cannot change a static. Assigning to it or to any part of it, borrowing it with `&mut`, calling a `mut self` method on it, and moving a non-`copy` part out of it are compile errors. Reading it, borrowing it with `&`, and copying it into a local `var` are allowed. Because of this rule, every function and task can share one copy of a static without locks.
 - A `static` item may also appear inside a `trait`/`impl` body as a required or provided constant (`check.cpp`'s trait-item handling for `static_decl`).
 
-## `static if`
+### Functions in a `static let`
+
+A `static let` may hold a function, alone or inside a tuple, a struct or another value. Run-time and compile-time code can both call it.
+
+```cinder
+type operation = {name: str, run: fn(int32) -> int32}
+
+static let step: fn(int32) -> int32 = double
+static let limits = (clamp, (x: int32) => x * 10)
+static let shown = operation{name: "double", run: double}
+static assert step(4) == 8
+
+def main() -> int32: step(1) + limits.1(2) + shown.run(3)
+```
+
+- The function is a named function or a lambda, written there or returned by the compile-time code that made the value.
+- It may capture nothing. A captured value exists only while the program is compiled.
+- It may not be a `static def` or a lambda that calls one, because the finished program can call what a static holds and does not contain a `static def`.
+- A generic function needs a function type: `static let f: fn(int32) -> int32 = same`.
 
 ```cinder
 static IS_64BIT: bool = size_of[usize]() == 8
@@ -177,6 +195,7 @@ Implemented end to end:
 - Loops in compile-time code: `while`, `while let`, and `for` over a range or list, with `break`, `continue`, and the arithmetic compound assignments (`+=`, `-=`, `*=`, `/=`, `%=`). Each loop may run at most 1,000,000 iterations; a loop that exceeds this is reported as one that never ends. A `static` whose initializer fails is reported once, and no module that refers to it is lowered.
 - Method calls in compile-time code, on `str` values (`f.name.len() > 1`, `s.trim()`, `s.find(x)`, `s.split(",")`, ...) and on struct, sum-type, integer, and generic-instance values (`p.scaled(2).sum()`). The checker finds the method from the receiver expression's checked type, and the evaluator runs its real body; for `str` that is `std.string`'s body, implementing the `rt_str_*` intrinsics with the same `src/runtime/string_ops` code the backends use. `str` also supports `<`, `<=`, `>`, `>=`, `+`, and `s[a .. b]`. A compile-time list has `len()`, `push(x)` on a local `var`, and `xs[a .. b]`. A receiver typed with a type parameter (`x.size()` with `x: T`) is callable: a compile-time call to a generic `static def`, implicit (`measure(b)`) or explicit (`measure[box3](b)`), binds its type parameters to the types the checker solved, and the method is found for that exact type. An unannotated `static` read before its declaration is checked takes its initializer's type, so methods on it work. `std.unicode`'s casing (`to_uppercase`, `to_lowercase`, `fold_case`, `eq_ignore_case`) also runs. Shared references (`&x`) and dereferences (`*r`) read as the value itself, since compile-time values are immutable; `&mut` is rejected. Compile-time code can call prelude functions (`binary_search`, `partition_point`, ...) and write and call lambdas, which capture the enclosing locals by value, as both backends do; an explicit `&`/`&mut` capture is rejected. An error inside another file, such as the standard library, carries a note at the user's own call.
 - Compile-time reflection (`T.fields()`, `T.field_count()`, `T.name()`) — `src/comptime/reflect.cpp` for `static` contexts. `T.name()` called on a generic function's own type parameter from *ordinary* (non-`static`) code also lowers, via `semantic::type_param_reflection`/`hir::lower_call` (`checker::infer_call` records the concrete name once inside a monomorphized instance; `comptime::evaluator` itself has no notion of that binding, being a wholly separate subsystem used only for `static if`/`static for`/`static assert`/`static let`). `T.field_count()`/`T.fields()` on a type parameter remain `static`-only.
+- Functions in a `static let`, except a lambda inside a list, an array or a variant, which the checker reports as not supported yet (todo 461). A named function works there. A `static let` of a reference cannot be read at run time yet (todo 462).
 - `pure` verification for functions and lambdas — enforced in `check.cpp` and required inside contract conditions.
 - Quoting/splicing with all four fragment kinds (`expr`, `stmt`, `def_expr`, `type_expr`), reification at splice sites, and hygienic renaming of internal bindings — `src/comptime/hygiene.{h,cpp}`, `src/comptime/eval.cpp`, and the `quote_expr`/`splice_expr`/`splice_stmt`/`splice_type` node kinds in `check.cpp`.
 - The AST-builder intrinsics, as `expr.lit(value)`, `expr.ident(name)`, `expr.field(object, name)`, `expr.interp_concat(a, b)`, `expr.debug(value)`, `expr.binary(op, lhs, rhs)` (`==`, `!=`, `and`, `or`) and `expr.call(callee, args...)` — `evaluator::try_eval_expr_builder_call` (`src/comptime/eval.cpp`), with the same list mirrored in `checker::infer_method_call` so an unrecognized one is a type-check error rather than an evaluation-time surprise. `expr.call` is what lets a generated body be a *fold* rather than one flat expression, which is how `derive_ord` (`src/std/deriving.cn`) builds a lexicographic comparison. The builders construct only expressions: there is no statement or match-arm builder, so a generated body that needs branching calls a helper function instead.

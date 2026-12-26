@@ -51,6 +51,10 @@ enum class value_kind : uint8_t {
   /// derive_show[T]()` called as `derive_show[point]()`): the type's name,
   /// its declaration when it has one, and its `checked_type`.
   type_value,
+  /// A function: a named one or a lambda that captures nothing. `function`
+  /// is its declaration or the lambda, and `type_name` the module that
+  /// declares a named one.
+  function,
   /// Sentinel meaning "evaluation already failed and a diagnostic was
   /// already reported" — mirrors `k_unknown_type`'s role in the type
   /// checker (`src/semantic/types.h`): once emitted, it propagates through
@@ -102,6 +106,10 @@ struct value {
   /// down), owned by the file's own AST tree, which outlives the whole
   /// checking session; never owning here.
   const ast::node *fragment = nullptr;
+
+  /// For `function`: an `ast::func_decl` or an `ast::lambda_expr`, never
+  /// owning.
+  const ast::node *function = nullptr;
 
   [[nodiscard]] static auto make_unit() -> value {
     return value{.kind = value_kind::unit};
@@ -164,6 +172,12 @@ struct value {
                  .type_name = std::move(name),
                  .type_decl = decl,
                  .checked_type = checked_type};
+  }
+  [[nodiscard]] static auto make_function(const ast::node *function,
+                                          std::string module) -> value {
+    return value{.kind = value_kind::function,
+                 .type_name = std::move(module),
+                 .function = function};
   }
   [[nodiscard]] static auto make_error() -> value {
     return value{.kind = value_kind::diagnostic_marker};
