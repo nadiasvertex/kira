@@ -841,11 +841,16 @@ auto checker::is_sum_like(type_id id) const -> bool {
           (entry.name == "option" || entry.name == "result"));
 }
 
+auto checker::copies_with_parts(type_id id) const -> bool {
+  return is_sum_like(id) ||
+         is_range_entry(
+             session_.types_.entry(session_.types_.strip_refinement(id)));
+}
+
 /// Whether a value of `id` copies (ch. 14, Copy and move), including a sum
-/// whose every payload copies and that has no `drop`: a sum value never
-/// changes after it is built, so sharing its block is a copy. `visiting`
-/// breaks a recursive sum's cycle by assuming it copies, which holds
-/// exactly when every other payload does.
+/// whose every payload copies and that has no `drop`, and a range whose
+/// element copies. `visiting` breaks a recursive sum's cycle by assuming it
+/// copies, which holds exactly when every other payload does.
 auto checker::value_is_copy(type_id id) -> bool {
   auto visiting = std::unordered_set<type_id>{};
   return value_is_copy(id, visiting);
@@ -858,14 +863,14 @@ auto checker::value_is_copy(type_id id, std::unordered_set<type_id> &visiting)
     return true;
   }
   const auto stripped = session_.types_.strip_refinement(id);
-  if (!is_sum_like(stripped)) {
+  if (!copies_with_parts(stripped)) {
     return false;
   }
   if (!visiting.insert(stripped).second) {
     return true;
   }
   const auto &entry = session_.types_.entry(stripped);
-  if (entry.kind == type_kind::builtin_generic_kind) {
+  if (entry.kind == type_kind::builtin_generic_kind || is_range_entry(entry)) {
     return std::ranges::all_of(entry.args, [&](type_id arg) -> bool {
       return !session_.types_.is_unknown(arg) && value_is_copy(arg, visiting);
     });
@@ -2668,7 +2673,8 @@ auto checker::check_call_bounds(const ast::call_expr &call,
   } else if (std::ranges::contains(failed->missing, std::string("copy"))) {
     diag.with_help(std::format(
         "Only the builtin scalars, `str`, `&T`, raw pointers, and the "
-        "read-only views `slice[T]` and `cell[T]` are `copy`, and no `impl` "
+        "read-only views `slice[T]` and `cell[T]` are `copy`, with the "
+        "sums and ranges made of them, and no `impl` "
         "can make `{}` one. Lend it instead (`&x` makes `{}` a `&{}`), or "
         "take the `copy` bound off `{}` so its values move.",
         subject_name, failed->param, subject_name, failed->param));

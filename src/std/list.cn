@@ -225,6 +225,14 @@ impl[T] index[range[usize]] for list[T]:
             panic("range index out of bounds")
         return slice_from_raw_parts(&self.data[i.start], i.end - i.start)
 
+#: Reading `v[a..=b]`: the elements from `a` to `b`, both included.
+impl[T] index[closed_range[usize]] for list[T]:
+    type output = slice[T]
+    machine def index_at(self, i: closed_range[usize]) -> slice[T]:
+        if i.last >= self.len or i.start > i.last + 1:
+            panic("range index out of bounds")
+        return slice_from_raw_parts(&self.data[i.start], i.last + 1 - i.start)
+
 #: Reading `v[a..]`: the elements from `a` to the end. `a == self.len` is an
 #: empty view.
 impl[T] index[range_from[usize]] for list[T]:
@@ -243,6 +251,15 @@ impl[T] index_view_mut[range[usize]] for list[T]:
             panic("range index out of bounds")
         return slice_mut_from_raw_parts(&mut self.data[i.start],
                                         i.end - i.start)
+
+#: Borrowing `&mut v[a..=b]`.
+impl[T] index_view_mut[closed_range[usize]] for list[T]:
+    type view = slice_mut[T]
+    machine def view_mut(mut self, i: closed_range[usize]) -> slice_mut[T]:
+        if i.last >= self.len or i.start > i.last + 1:
+            panic("range index out of bounds")
+        return slice_mut_from_raw_parts(&mut self.data[i.start],
+                                        i.last + 1 - i.start)
 
 #: Borrowing `&mut v[a..]`.
 impl[T] index_view_mut[range_from[usize]] for list[T]:

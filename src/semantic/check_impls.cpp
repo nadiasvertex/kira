@@ -449,8 +449,8 @@ auto checker::only_blanket_provides(type_id param, std::string_view name,
          !blanket_methods(param, name, takes_self, prefix).empty();
 }
 
-auto checker::is_of_no_trait(const method_entry &method) -> bool {
-  return method.trait_decl == nullptr;
+auto checker::is_library_extension(const method_entry &method) -> bool {
+  return method.is_extension && in_standard_library(method.owner->module_name);
 }
 
 auto checker::operator_method(type_id type, const ast::trait_decl *trait,
@@ -462,7 +462,7 @@ auto checker::operator_method(type_id type, const ast::trait_decl *trait,
   if (session_.types_.entry(type).kind != type_kind::builtin_kind) {
     return nullptr;
   }
-  return resolve_method(type, name, is_of_no_trait).method;
+  return resolve_method(type, name, is_library_extension).method;
 }
 
 auto checker::method_at(type_id type, const ast::func_decl &decl)
@@ -597,9 +597,12 @@ auto checker::choose_trait_method(const ast::call_expr &call,
                                   const method_entry &found, type_id instance,
                                   bool static_call)
     -> std::optional<const method_entry *> {
+  if (report_rival_extension(found, target, field.span)) {
+    return std::nullopt;
+  }
   note_program_override(found, target, field.span);
   if (found.impl == nullptr) {
-    return &found; // the type's own method, or an `extend` block's
+    return &found; // an `extend` block's
   }
   auto traits = traits_with_method(field.field_name, !static_call);
   if (traits.size() < 2) {

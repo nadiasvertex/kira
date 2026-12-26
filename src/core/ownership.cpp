@@ -2147,7 +2147,7 @@ private:
       emit(guard_move(r, span));
       moving = false;
     }
-    if (moving && !r.steps.empty()) {
+    if (moving && (!r.steps.empty() || !r.alias_name.empty())) {
       if (auto blocked = move_blocker(r, span)) {
         emit(std::move(*blocked));
         moving = false;
@@ -3442,8 +3442,8 @@ private:
           emit(guard_move(r, span));
           break;
         }
-        if (movable(c.type) && !r.steps.empty()) {
-          // A name for a part that stays where it is.
+        if (movable(c.type) && (!r.steps.empty() || !r.alias_name.empty())) {
+          // A name for a value, or a part of one, that stays where it is.
           if (auto blocked = move_blocker(r, span)) {
             if (report_captures_ && !later_copy) {
               emit(std::move(*blocked));

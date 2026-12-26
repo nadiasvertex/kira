@@ -33,12 +33,26 @@ module std.traits
 #: one of these.
 #:
 #: `start` is included, `end` is not, so `len` is `end - start` and an
-#: empty range is any `start == end`. `a..=b` normalizes to `a..(b + 1)`.
+#: empty range is any `start == end`.
+#:
+#: This type, `closed_range` and `range_from` are `copy` when `T` is.
 pub type range[T] = {
     #: First index in the interval.
     pub start: T,
     #: One past the last index in the interval.
     pub end: T,
+}
+
+#: The values from `start` to `last`, both included: what `a..=b` evaluates to.
+#:
+#: It holds `last` itself, so a range can go up to the largest value of a type,
+#: and can hold floats, which have no next value. One with `start > last` is
+#: empty.
+pub type closed_range[T] = {
+    #: First value in the range.
+    pub start: T,
+    #: Last value in the range.
+    pub last: T,
 }
 
 #: The values from `start` on, with no end: what `a..` evaluates to.

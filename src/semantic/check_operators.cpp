@@ -993,7 +993,8 @@ auto checker::wire_str_equality_dispatch(const ast::binary_expr &binary,
       binary.lhs == nullptr) {
     return;
   }
-  const auto found = resolve_method(entry, strip_refs(lhs), "eq", is_of_no_trait);
+  const auto found = resolve_method(entry, strip_refs(lhs), "eq",
+                                    is_library_extension);
   if (found.origin != method_origin::builtin_extend) {
     return;
   }
@@ -1156,59 +1157,29 @@ auto checker::can_be_float(type_id type) -> bool {
   return leaf_ctxt_.is_open_float(settled) || session_.types_.is_float(settled);
 }
 
-/// Whether a range of `element` can do what is asked of it that steps from a
-/// value to the next: a loop over it, or keeping `a..=b` as a value, which
-/// holds the value after `b`. Reports it when it cannot, now or once the ends
-/// are known.
-auto checker::require_next_value(const ast::expr &range, type_id element,
-                                 bool looped) -> bool {
+/// Whether a loop can go from each value of a range of `element` to the next.
+/// Reports it when it cannot, now or once the ends are known.
+auto checker::require_next_value(const ast::expr &range, type_id element)
+    -> bool {
   if (can_be_float(element)) {
     const auto shown = session_.types_.display(demand(element));
-    if (looped) {
-      error_with_help(
-          range.span, std::format("cannot loop over a range of `{}`", shown),
-          std::format("a `{}` has no next value to go to", shown),
-          is_rigid_param(strip_refs(settle(element)))
-              ? std::format("Add a bound that holds only integers, like `{}: "
-                            "integer`.",
-                            shown)
-              : std::string("Loop over integers and compute each value from "
-                            "them, like `for i in 0..10:` with `let x = (i as "
-                            "float64) * 0.1`."));
-    } else {
-      error_with_help(
-          range.span,
-          std::format("a range of `{}` that includes its end cannot be kept "
-                      "as a value",
-                      shown),
-          std::format("a `range` holds the value after its last one, and a "
-                      "`{}` has no next value",
-                      shown),
-          "Use `..`, which leaves the end out. To test a value against both "
-          "ends, write the range after `in`, like `x in a..=b`.");
-    }
+    error_with_help(
+        range.span, std::format("cannot loop over a range of `{}`", shown),
+        std::format("a `{}` has no next value to go to", shown),
+        is_rigid_param(strip_refs(settle(element)))
+            ? std::format("Add a bound that holds only integers, like `{}: "
+                          "integer`.",
+                          shown)
+            : std::string("Loop over integers and compute each value from "
+                          "them, like `for i in 0..10:` with `let x = (i as "
+                          "float64) * 0.1`."));
     return false;
-  }
-  // The value after a character is not one more: the surrogates are skipped.
-  if (const auto *closed = ast::as<const ast::binary_expr>(&range);
-      closed != nullptr && closed->rhs != nullptr &&
-      session_.types_.entry(strip_refs(settle(element))).name == "char") {
-    const auto character = session_.types_.builtin("char");
-    if (const auto *after =
-            operator_method(character, standard_trait("step"), "step_after")) {
-      session_.operator_dispatches_[&range] =
-          resolved_callee{.decl = after->decl,
-                          .owner_module = after->owner->module_name,
-                          .impl_target_type = "char",
-                          .receiver = closed->rhs.get()};
-      record_operand_lending(*closed->rhs, character);
-    }
   }
   if (has_open_shape(element)) {
     check_when_known("a range", element, known_enough::shape, {},
                      std::vector<type_id>{},
-                     [this, &range, element, looped]() -> void {
-                       (void)require_next_value(range, settle(element), looped);
+                     [this, &range, element]() -> void {
+                       (void)require_next_value(range, settle(element));
                      });
   }
   return true;
@@ -1524,11 +1495,7 @@ auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
                          : has_open_shape(lhs)           ? lhs
                          : has_open_shape(rhs)           ? rhs
                                                          : k_unknown_type;
-    if (binary.op == ast::binary_op::range_inclusive &&
-        &binary != looped_range_) {
-      require_next_value(binary, element, /*looped=*/false);
-    }
-    return resolve_range_type(element, binary.rhs == nullptr);
+    return resolve_range_type(element, binary);
   }
 
   }

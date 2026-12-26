@@ -419,12 +419,10 @@ public:
   /// `&p[i]` / `&mut p[i]` on a raw pointer: the `ptr_offset` intrinsic.
   [[nodiscard]] auto element_address(const ast::unary_expr &un, type_id type)
       -> result<ptr<expr>>;
-  /// A range's start and end. With `exclusive_end`, `a..=b` gives `b + 1`
-  /// as the end; without it, `b` as written.
-  [[nodiscard]] auto range_bounds(const ast::binary_expr &range,
-                                  bool exclusive_end = true)
+  /// The two values written in a range; the second is null for `a..`.
+  [[nodiscard]] auto range_bounds(const ast::binary_expr &range)
       -> result<std::pair<ptr<expr>, ptr<expr>>>;
-  /// `a..b` as a value: a `range[T]` struct built from its two bounds.
+  /// A range as a value: a struct of `std.traits` built from its bounds.
   [[nodiscard]] auto range_value(const ast::binary_expr &range, type_id type)
       -> result<ptr<expr>>;
   /// `xs[a..b]` on an `array`, `slice`, `slice_mut` or `str`: the
@@ -654,10 +652,17 @@ public:
                                const loop_body &body, source_span span,
                                bool copied = false)
       -> result<ptr<stmt>>;
-  /// `while counter < bound (or <=): body`, stepping `counter` by one.
+  /// `while counter < bound: body`, stepping `counter` by one.
   [[nodiscard]] auto counting_loop(const let &counter, ptr<expr> bound,
-                                   bool inclusive, ptr<block> body,
-                                   source_span span) -> ptr<stmt>;
+                                   ptr<block> body, source_span span)
+      -> ptr<while_loop>;
+  /// The loop over `counter..=last`. It ends once `last` has been given,
+  /// without a step past it, since `last` may be the largest value of its
+  /// type: `let mut more = counter <= last; while more: body`, whose step is
+  /// `more = counter < last; if more: counter += 1`.
+  [[nodiscard]] auto closed_counting_loop(const let &counter, const let &last,
+                                          ptr<block> body, source_span span)
+      -> std::pair<ptr<let>, ptr<while_loop>>;
   /// The `len` intrinsic of a builtin container.
   [[nodiscard]] auto container_len(place container, source_span span)
       -> result<ptr<expr>>;

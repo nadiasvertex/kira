@@ -268,12 +268,12 @@ struct type_classes {
   /// `where` clause. Keyed like every type parameter, on the declaration that
   /// introduced it, so the set means the same thing in every body.
   std::unordered_set<type_id> copy_type_params;
-  /// The sum types (user sums, `option`, `result`) whose every variant
-  /// payload is `copy` and that have no `drop`. A sum value never changes
-  /// after it is built, so sharing its heap block is a copy (ch. 14, Copy and
+  /// The types that are `copy` because their parts are: the sum types (user
+  /// sums, `option`, `result`) whose every variant payload is `copy` and that
+  /// have no `drop`, and the ranges whose element is `copy` (ch. 14, Copy and
   /// move). Computed over the whole table once checking finishes, because a
   /// generic sum's payload types need the checker's substitution.
-  std::unordered_set<type_id> copy_sum_types;
+  std::unordered_set<type_id> copy_types;
 };
 
 } // namespace cinder::semantic

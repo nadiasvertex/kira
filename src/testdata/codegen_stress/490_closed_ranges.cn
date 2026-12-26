@@ -1,0 +1,74 @@
+# A closed range, `a..=b`, keeps `b` itself. So it can hold floats, which have
+# no next value, and go up to the largest value of a type, as a value and in a
+# loop. A range is `copy` when its element is.
+# expect: 1000223
+module codegen_stress_closed_ranges
+
+def count[T: step + ord + copy](r: closed_range[T]) -> int32:
+    var n = 0
+    for x in r:
+        n = n + 1
+    return n
+
+def count_ints[T: integer](from: T, last: T) -> int32:
+    var n = 0
+    for x in from..=last:
+        n = n + 1
+    return n
+
+def twice[T: copy](x: T) -> (T, T): (x, x)
+
+def main() -> int32:
+    var s: int32 = 0
+    let unit_range = 0.0..=1.0
+    if 1.0 in unit_range and 1.5 not in unit_range and unit_range.last == 1.0:
+        s = s + 1000000
+    let high = 128 as uint8..=255
+    for x in &high:
+        s = s + 1                                     # 128
+    if 255 in high and 127 not in high and high.last == 255:
+        s = s + 1
+    s = s + count(high) - 128                         # `high` is copied
+    let (a, b) = twice(high)
+    s = s + count(a) + count(b) - 256
+    let last: uint8 = 255
+    for x in 253..=last:
+        s = s + 1                                     # 3
+    for x in 253..=last:
+        if x == 254:
+            continue
+        if x == 255:
+            break
+        s = s + 1                                     # 1
+    for x in 5..=4:
+        s = s + 1000
+    for x in 126 as int8..=127:
+        s = s + 1                                     # 2
+    s = s + count_ints(9223372036854775806 as int64, 9223372036854775807)    # 2
+    for c in '\u{10FFFE}'..='\u{10FFFF}':
+        s = s + 1                                     # 2
+    let ends = '\u{10FFFE}'..='\u{10FFFF}'
+    s = s + count(ends) + count('\u{D7FF}'..='\u{E000}')                     # 4
+    let backwards = 3..=1
+    s = s + count(backwards)
+    let ys = for y in 250 as uint8..=255 => y
+    s = s + (ys.len() as int32)                       # 6
+    let r = 0..4
+    for i in r:
+        s = s + i                                     # 6
+    for i in r:
+        s = s + i                                     # 6
+    let open = 7..
+    let on_again = open
+    if open.start == on_again.start:
+        s = s + 1
+    var xs = [10, 20, 30, 40]
+    let middle = 1 as usize..=2
+    let view = xs[middle]
+    s = s + (view.len() as int32) + (xs[2..=3].len() as int32)               # 4
+    if xs[3..=2].len() == 0:
+        s = s + 1
+    let half = &mut xs[0..=1]
+    half[1] = 50
+    s = s + xs[1] + 6
+    return s

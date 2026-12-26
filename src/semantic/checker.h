@@ -1356,6 +1356,13 @@ private:
         std::vector<const import_binding *>>
         imports_in_scope_;
 
+    /// The modules whose `extend` blocks each context of `imports_in_scope_`
+    /// sees through a `use`. Cleared with it.
+    mutable std::map<
+        std::tuple<const local_use *, const module_members *, file_id_type>,
+        std::unordered_set<std::string>>
+        used_modules_;
+
     /// The trait each `impl` implements (`trait_of_impl`).
     std::unordered_map<const ast::impl_decl *, const ast::trait_decl *>
         trait_of_impl_;
@@ -2032,6 +2039,9 @@ private:
   auto type_is_copy(type_id subject) -> bool;
 
   [[nodiscard]] auto is_sum_like(type_id id) const -> bool;
+
+  /// Whether `id` is `copy` when its parts are: a sum, or a range.
+  [[nodiscard]] auto copies_with_parts(type_id id) const -> bool;
 
   auto value_is_copy(type_id id) -> bool;
   auto require_copied_elements(const ast::expr &iterable_expr,
@@ -4615,8 +4625,7 @@ private:
 
   [[nodiscard]] auto can_be_float(type_id type) -> bool;
 
-  auto require_next_value(const ast::expr &range, type_id element, bool looped)
-      -> bool;
+  auto require_next_value(const ast::expr &range, type_id element) -> bool;
 
   auto check_range_bounds(const ast::binary_expr &binary, type_id lhs,
                           type_id rhs) -> bool;
@@ -4785,8 +4794,9 @@ private:
       -> bool;
 
   /// The filter for the methods of a `str` that stand in for an impl of an
-  /// operator's trait: one of another trait that shares the name is not it.
-  static auto is_of_no_trait(const method_entry &method) -> bool;
+  /// operator's trait: the ones of the library's own `extend` block. One the
+  /// program gives `str`, under the same name, is not it.
+  static auto is_library_extension(const method_entry &method) -> bool;
 
   /// The method an operator on `type` calls: `trait`'s, or the one an
   /// `extend` block gives a builtin type.
@@ -5079,9 +5089,31 @@ private:
   /// checker's own work (no table build, no derivation).
   auto method_lookup() -> method_resolver;
 
+  /// How far the `extend` blocks of `home` are from the code being checked
+  /// (chapter 22): its own module, then the ones around it from the inside
+  /// out, then a module it uses, then one of the prelude's. Nothing when none
+  /// of these holds.
+  [[nodiscard]] auto extension_distance(const module_members &home) const
+      -> std::optional<int>;
+
+  /// The modules that the `use`s in scope name, or name something of.
+  [[nodiscard]] auto used_modules() const
+      -> const std::unordered_set<std::string> &;
+
+  /// The help for a method that is missing only because the module with its
+  /// `extend` block is not imported.
+  auto hidden_extension_help(const type_entry &entry, type_id instance,
+                             std::string_view name)
+      -> std::optional<std::string>;
+
+  /// Reports a call of `chosen`, at `span`, that means a method of another
+  /// `extend` block as much. Whether it did.
+  auto report_rival_extension(const method_entry &chosen, type_id receiver,
+                              source_span span) -> bool;
+
   /// Records that `call`, in the standard library, reached `method` by its
   /// name on `receiver`, when the program gives the type that method through
-  /// a trait of its own or an `extend` block. An error the library then has
+  /// a trait of its own. An error the library then has
   /// is laid at the program's block (`program_override`).
   auto note_program_override(const method_entry &method, type_id receiver,
                              source_span call) -> void;
@@ -6179,7 +6211,12 @@ private:
 
   auto resolve_list_type(type_id element) -> type_id;
 
-  auto resolve_range_type(type_id element, bool open = false) -> type_id;
+  auto resolve_range_type(type_id element, const ast::binary_expr &written)
+      -> type_id;
+
+  /// Whether `entry` is one of the three range types of `std.traits`, and not
+  /// a type of the program that has the name of one.
+  [[nodiscard]] auto is_range_entry(const type_entry &entry) const -> bool;
 
   auto range_element_type(type_id type) -> std::optional<type_id>;
 
@@ -6446,10 +6483,6 @@ private:
   /// The loops whose body, once checked, holds a `break` of their own.
   std::unordered_set<const ast::node *> broken_loops_;
 
-  /// The range written as the head of the loop being checked. It is counted
-  /// through and never made.
-  const ast::expr *looped_range_ = nullptr;
-
   /// Each `async def` reported for calling itself without a return type.
   std::unordered_set<const ast::func_decl *> cyclic_tasks_;
 
@@ -6588,6 +6621,9 @@ private:
   // ==========================================================================
 
   auto check_impl_decl(const ast::impl_decl &decl) -> void;
+
+  auto report_impl_header(const ast::impl_decl &decl,
+                          const ast::trait_decl *trait, type_id named) -> void;
 
   auto check_extend_decl(const ast::extend_decl &decl) -> void;
 

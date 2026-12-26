@@ -34,6 +34,8 @@ module right:
     pub type bag = { pub n: int32 }
     extend bag:
         pub def read(self) -> int32: self.n + 1
+use {here}.left
+use {here}.right
 )",
      "left.bag { n: 3 }", "right.bag { n: 3 }", "p.read()", "q.read()"},
     {"argument_and_plain_name", R"(

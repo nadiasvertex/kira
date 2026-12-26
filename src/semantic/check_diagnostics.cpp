@@ -898,6 +898,12 @@ auto checker::type_mismatch(source_span span, type_id expected, type_id found,
         session_.types_.display(nested->first),
         session_.types_.display(nested->second),
         session_.types_.display(expected), session_.types_.display(found)));
+  } else if (is_range_type(expected) && is_range_type(found) &&
+             session_.types_.entry(strip_refs(expected)).name !=
+                 session_.types_.entry(strip_refs(found)).name) {
+    diag.with_help("Each way to write a range has its own type: `a..b` is a "
+                   "`range`, `a..=b` is a `closed_range`, and `a..` is a "
+                   "`range_from`.");
   } else if (session_.types_.is_numeric(expected) &&
              session_.types_.is_numeric(found)) {
     diag.with_help(std::format(" Cinder never converts numbers implicitly; "

@@ -1037,9 +1037,45 @@ auto checker::check_index_mut_output(const ast::associated_type_def &def,
                   shown_key, target, session_.types_.display(set)));
 }
 
-/// Checks an `impl` block: resolves its target type and (if present) its
-/// trait, validating that a name written before `for` from a type
-/// declaration rather than a trait is flagged; when the trait is known,
+/// Reports an `impl` that is not `impl <trait> for <type>`, so that it would
+/// have no effect: one that names no trait, or no type to implement it for.
+/// `named` is what stands after `impl`.
+auto checker::report_impl_header(const ast::impl_decl &decl,
+                                 const ast::trait_decl *trait, type_id named)
+    -> void {
+  if (trait != nullptr) {
+    error_with_help(
+        decl.trait_type->span,
+        std::format("this `impl` does not say which type gets `{}`",
+                    trait->name),
+        "a trait, with no type after it",
+        std::format("Name the type after `for`, like `impl {} for point:`.",
+                    trait->name));
+    return;
+  }
+  const auto &written = ast::cast<const ast::named_type>(*decl.trait_type);
+  if (find_concept_decl(written.path).has_value()) {
+    error_with_help(
+        written.span,
+        std::format("`{}` is a concept, not a trait", written.path.back()),
+        "an `impl` names a trait here",
+        "A type has a concept by meeting its conditions, with no `impl`.");
+    return;
+  }
+  const auto shown = session_.types_.display(named);
+  error_with_help(
+      written.span, std::format("`{}` is a type, not a trait", shown),
+      "an `impl` names a trait here",
+      decl.for_type != nullptr
+          ? std::string("Name a trait before `for`, like `impl show for "
+                        "point:`.")
+          : std::format("To add methods to `{0}`, write `extend{1} {0}:`. To "
+                        "give it a trait, write `impl{1} <trait> for {0}:`.",
+                        shown, decl.type_params.empty() ? "" : "[...]"));
+}
+
+/// Checks an `impl` block: resolves its trait and its target type, reporting
+/// a header that lacks one of them (`report_impl_header`); when the trait is known,
 /// checks member completeness/extras via `check_impl_members`; then checks
 /// every member declaration (methods, associated types) with
 /// `function_.self_type_` bound to the impl's target.
@@ -1055,31 +1091,21 @@ auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
   const module_members *trait_owner = nullptr;
   auto trait_name = std::string{};
   if (decl.trait_type != nullptr) {
-    resolve_type(*decl.trait_type, bound_resolve_ctx());
-    if (decl.trait_type->kind == ast::node_kind::named_type) {
-      const auto &named = ast::cast<const ast::named_type>(*decl.trait_type);
-      if (!named.path.empty()) {
-        trait_name = named.path.back();
-      }
+    const auto errors_before = diag_.error_count();
+    const auto named = resolve_type(*decl.trait_type, bound_resolve_ctx());
+    if (const auto *found =
+            trait_of_impl(impl_ref{.decl = &decl,
+                                   .module_name = file_.module_name_,
+                                   .file_id = file_.file_id_})) {
+      trait_decl = found;
+      trait_owner = trait_home(*found).first;
+      trait_name = trait_decl->name;
     }
-    if (!trait_name.empty()) {
-      if (const auto *found =
-              trait_of_impl(impl_ref{.decl = &decl,
-                                     .module_name = file_.module_name_,
-                                     .file_id = file_.file_id_})) {
-        trait_decl = found;
-        trait_owner = trait_home(*found).first;
-        trait_name = trait_decl->name;
-      } else if (file_.module_ != nullptr &&
-                 file_.module_->types.contains(trait_name)) {
-        error_with_help(
-            decl.trait_type->span,
-            std::format("`{}` is a type, not a trait", trait_name),
-            "impl requires a trait before `for`",
-            std::format("Write `extend {}:` to add inherent methods to a "
-                        "type instead.",
-                        trait_name));
-      }
+    if (diag_.error_count() == errors_before &&
+        (trait_decl == nullptr || decl.for_type == nullptr)) {
+      report_impl_header(decl, trait_decl, named);
+      pop_type_params();
+      return;
     }
   }
 
@@ -2410,6 +2436,7 @@ auto checker::check_functor_instantiation(const ast::use_decl &decl) -> void {
       .scope = file_.module_name_,
   });
   cache_.imports_in_scope_.clear();
+  cache_.used_modules_.clear();
 }
 
 /// Turns an instantiation key into a dotted-path-free module name usable as

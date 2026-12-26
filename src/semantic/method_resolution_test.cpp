@@ -10,6 +10,7 @@
 
 namespace {
 
+using cinder::semantic::module_members;
 using cinder::semantic::type_entry;
 using cinder::semantic::type_id;
 using cinder::semantic::type_table;
@@ -58,6 +59,16 @@ struct fixture {
 
   auto resolver() const -> method_resolver {
     return method_resolver{types, tables, &is_len};
+  }
+
+  /// A method of an `extend` block of the module `home`.
+  static auto extension_for(const ast::func_decl &decl, type_id pattern,
+                            const module_members *home = nullptr)
+      -> method_entry {
+    auto entry = entry_for(decl, pattern);
+    entry.is_extension = true;
+    entry.owner = home;
+    return entry;
   }
 
   static auto entry_for(const ast::func_decl &decl, type_id pattern)
@@ -154,7 +165,7 @@ auto test_builtin_origins() -> void {
   auto f = fixture{};
   f.tables.impl_by_builtin["str"].push_back(fixture::entry_for(*f.pure, f.str));
   f.tables.extend_by_builtin["str"].push_back(
-      fixture::entry_for(*f.shout, f.str));
+      fixture::extension_for(*f.shout, f.str));
   f.tables.impl_by_builtin["str"].push_back(fixture::entry_for(*f.len, f.str));
   const auto resolver = f.resolver();
 
@@ -185,7 +196,7 @@ auto test_constructor_method_and_names() -> void {
   f.tables.declared[&f.boxed_decl].push_back(
       fixture::entry_for(*f.get_i32, f.boxed_i32));
   f.tables.extend_by_builtin["str"].push_back(
-      fixture::entry_for(*f.shout, f.str));
+      fixture::extension_for(*f.shout, f.str));
   const auto resolver = f.resolver();
 
   expect(resolver.constructor_method("option", "pure") ==
@@ -235,6 +246,53 @@ auto test_blanket_methods_come_last() -> void {
          "a blanket method is only for the types its bounds admit");
 }
 
+auto test_the_nearest_visible_extension_wins() -> void {
+  auto f = fixture{};
+  auto here = module_members{};
+  here.module_name = "here";
+  auto used = module_members{};
+  used.module_name = "used";
+  auto also_used = module_members{};
+  also_used.module_name = "also_used";
+  auto hidden = module_members{};
+  hidden.module_name = "hidden";
+  f.get_i32->visibility = ast::visibility::pub;
+  auto &bucket = f.tables.declared[&f.boxed_decl];
+  bucket.push_back(fixture::extension_for(*f.get_i32, f.boxed_i32, &hidden));
+  bucket.push_back(fixture::extension_for(*f.get_any, f.boxed_t, &used));
+
+  const auto resolver = method_resolver{
+      f.types, f.tables, &is_len, {},
+      [&](const method_entry &method) -> std::optional<int> {
+        return method.owner == &hidden ? std::nullopt
+                                       : std::optional{
+                                             method.owner == &here ? 0 : 1};
+      }};
+  const auto found = [&]() -> const ast::func_decl * {
+    return resolver.resolve(f.boxed_i32, "get").method->decl;
+  };
+  expect(found() == f.get_any.get(), "an unseen block is not used");
+  const auto *unseen =
+      resolver.hidden_extension(f.types.entry(f.boxed_i32), f.boxed_i32, "get");
+  expect(unseen != nullptr && unseen->owner == &hidden,
+         "the unseen block can be asked for");
+  expect(resolver.declared_names(f.types.entry(f.boxed_i32)).size() == 1,
+         "the names are those of the visible blocks");
+
+  bucket.push_back(fixture::extension_for(*f.get_i64, f.boxed_t, &also_used));
+  const auto &first = *resolver.resolve(f.boxed_i32, "get").method;
+  const auto *rival = resolver.rival_extension(f.boxed_i32, first);
+  expect(rival != nullptr && rival->owner != first.owner,
+         "two used modules have the same claim");
+
+  bucket.push_back(fixture::extension_for(*f.get_default, f.boxed_t, &here));
+  expect(found() == f.get_default.get(), "the module's own block comes first");
+  expect(resolver.rival_extension(
+             f.boxed_i32, *resolver.resolve(f.boxed_i32, "get").method) ==
+             nullptr,
+         "and has no rival");
+}
+
 auto test_a_repeated_parameter_stands_for_one_type() -> void {
   auto f = fixture{};
   const auto resolver = f.resolver();
@@ -266,6 +324,7 @@ auto main() -> int {
   test_builtin_origins();
   test_constructor_method_and_names();
   test_blanket_methods_come_last();
+  test_the_nearest_visible_extension_wins();
   test_a_repeated_parameter_stands_for_one_type();
   test_mentions_param();
   return 0;

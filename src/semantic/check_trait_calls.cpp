@@ -107,7 +107,7 @@ auto checker::prefixed_method(type_id type, const trait_prefix &prefix,
   // `str` has its `eq` and `cmp` from an `extend` block, with no impl.
   if (builtin_has_trait(type, *prefix.trait) &&
       (prefix.named == nullptr || !required_args(prefix, type).empty())) {
-    return resolve_method(type, name).method;
+    return resolve_method(type, name, is_library_extension).method;
   }
   return nullptr;
 }

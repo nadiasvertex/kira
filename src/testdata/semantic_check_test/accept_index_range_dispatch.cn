@@ -25,6 +25,11 @@ impl index[range[usize]] for window:
     def index_at(self, i: range[usize]) -> bool:
         return i.end > i.start
 
+impl index[closed_range[usize]] for window:
+    type output = str
+    def index_at(self, i: closed_range[usize]) -> str:
+        return "closed"
+
 impl index_mut[usize] for window:
     def at_mut(mut self, i: usize) -> &mut int32:
         return &mut self.a
@@ -39,9 +44,9 @@ def sub(w: window) -> bool:
     let covers: bool = w[0..2]
     return covers
 
-# `a..=b` reaches the same impl: it is a `range[usize]` too.
-def sub_inclusive(w: window) -> bool:
-    let covers: bool = w[0..=1]
+# `a..=b` is a `closed_range[usize]`, which has an impl of its own.
+def sub_inclusive(w: window) -> str:
+    let covers: str = w[0..=1]
     return covers
 
 # `&mut` of an element: a reference to what `index[usize]` reads.

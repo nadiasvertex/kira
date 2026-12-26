@@ -174,6 +174,12 @@ impl[T] exact_size[&T] for list_iter[T]:
 #: An iterator over the values of a `range`.
 pub type range_iter[T] = { at: T, end: T }
 
+#: An iterator over the values of a `closed_range`.
+#:
+#: `at` is the next value to give, and stays at `last` once that is given, so
+#: that the largest value of a type can be reached and given.
+pub type closed_range_iter[T] = { at: T, last: T, done: bool }
+
 #: An iterator over the values of a `range_from`. It never ends.
 #:
 #: `at` is the last value given, and is stepped when the next is asked for, so
@@ -188,6 +194,17 @@ impl[T] iterator[T] for range_iter[T] where T: step + ord + copy:
         self.at = value.step_after()
         return @some(value)
 
+impl[T] iterator[T] for closed_range_iter[T] where T: step + ord + copy:
+    def next(mut self) -> option[T]:
+        if self.done:
+            return @none
+        let value = self.at
+        if value < self.last:
+            self.at = value.step_after()
+        else:
+            self.done = true
+        return @some(value)
+
 impl[T] iterator[T] for range_from_iter[T] where T: step + copy:
     def next(mut self) -> option[T]:
         if self.started:
@@ -200,6 +217,11 @@ impl[T] into_iterator[T] for range[T] where T: step + ord + copy:
     def into_iter(self: self) -> range_iter[T]:
         return range_iter { at: self.start, end: self.end }
 
+impl[T] into_iterator[T] for closed_range[T] where T: step + ord + copy:
+    type iter = closed_range_iter[T]
+    def into_iter(self: self) -> closed_range_iter[T]:
+        return self.iter()
+
 impl[T] into_iterator[T] for range_from[T] where T: step + copy:
     type iter = range_from_iter[T]
     def into_iter(self: self) -> range_from_iter[T]:
@@ -210,6 +232,12 @@ extend[T: step + ord + copy] range[T]:
     #: over `&r` calls this.
     pub def iter(self) -> range_iter[T]:
         return range_iter { at: self.start, end: self.end }
+
+extend[T: step + ord + copy] closed_range[T]:
+    #: An iterator over the values in the range, which stays usable.
+    pub def iter(self) -> closed_range_iter[T]:
+        return closed_range_iter {
+            at: self.start, last: self.last, done: self.start > self.last }
 
 extend[T: step + copy] range_from[T]:
     #: An iterator over the values of the range, which stays usable. It never

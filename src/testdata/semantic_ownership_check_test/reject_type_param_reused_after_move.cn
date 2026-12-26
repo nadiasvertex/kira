@@ -10,5 +10,9 @@ def keep_if[T](x: T, pred: fn(T) -> bool) -> option[T]:
         return @some(x)
     return @none
 
+# A range of such a `T` moves as well.
+def twice[T](r: range[T]) -> (range[T], range[T]):
+    return (r, r)
+
 def main() -> int32:
     return 0

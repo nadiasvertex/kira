@@ -1,5 +1,7 @@
 module main
 
+use std.fs.path
+
 def test_join() -> unit:
     let a = std.fs.path.path_of("/usr")
     let b = std.fs.path.path_of("local")

@@ -67,6 +67,7 @@ The standard library implements it for these types:
 |---|---|
 | `list[T]`, `array[T, n]`, `slice[T]`, `slice_mut[T]`, with `T: eq` | an element equals `x`; the elements are compared in order |
 | `range[T]`, with `T: ord` | `x` is at least `start` and less than `end` |
+| `closed_range[T]`, with `T: ord` | `x` is at least `start` and at most `last` |
 | `range_from[T]`, with `T: ord` | `x` is at least `start` |
 | `str`, `string` | the text `x` (`str` or `string`) occurs in it, or the `char` `x` is one of its characters |
 

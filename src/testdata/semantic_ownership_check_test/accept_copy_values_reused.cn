@@ -1,8 +1,8 @@
 module main
 
 # `copy` values (ch. 14, Copy and move) stay usable after being passed or
-# bound by value: `str`, `char`, a `&T`, and a type parameter bounded by
-# `copy`. Before the `copy` rule, `str` and `char` moved like a `list`.
+# bound by value: `str`, `char`, a `&T`, a range of any of these, and a type
+# parameter bounded by `copy`. Before the `copy` rule, `str` and `char` moved like a `list`.
 
 def larger[T: copy + ord](a: T, b: T) -> T:
     if a > b:
@@ -11,6 +11,10 @@ def larger[T: copy + ord](a: T, b: T) -> T:
 
 def both[T](x: T) -> (T, T) where T: copy:
     return (x, x)
+
+def ends[T: copy](r: closed_range[T]) -> (T, closed_range[T]):
+    let again = r
+    return (r.last, again)
 
 def count(xs: &list[int32]) -> usize:
     return xs.len()
@@ -26,4 +30,13 @@ def main() -> int32:
     let r = &xs
     let n = count(r) + count(r)
     let pair = both(s)
+    let span = 0..5
+    var total = 0
+    for i in span:
+        total = total + i
+    for i in span:
+        total = total + i
+    let open = 'a'..
+    let two_open = (open, open)
+    let held = both(1..=2)
     return larger(3, 4)

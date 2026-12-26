@@ -1713,8 +1713,7 @@ auto body_builder::element_address(const ast::unary_expr &un, type_id type)
                         {src_.types.entry(type).result}, un.span);
 }
 
-auto body_builder::range_bounds(const ast::binary_expr &range,
-                                bool exclusive_end)
+auto body_builder::range_bounds(const ast::binary_expr &range)
     -> result<std::pair<ptr<expr>, ptr<expr>>> {
   if (range.lhs == nullptr) {
     return fail("range value", "a range has no start", range.span);
@@ -1724,26 +1723,9 @@ auto body_builder::range_bounds(const ast::binary_expr &range,
   if (range.rhs == nullptr) {
     return std::pair{std::move(start), ptr<expr>{}};
   }
-  const auto closed =
-      exclusive_end && range.op == ast::binary_op::range_inclusive;
-  // The value after a character is what its `step` impl says.
-  if (const auto after = src_.settled(src_.operator_dispatches, &range);
-      closed && after.has_value()) {
-    CORE_TRY(end, dispatch_call(*after, *range.rhs, {}, range.rhs->span));
-    return std::pair{std::move(start), std::move(end)};
-  }
   CORE_TRY(end_type, type_of(*range.rhs));
   const auto bound = strip_refs(end_type);
   CORE_TRY(end, operand_value(*range.rhs, bound));
-  // `a..=b` is the exclusive `a..(b + 1)`, as lowering stores it, so the
-  // two bounds mean one thing wherever they are read.
-  if (closed) {
-    auto sum = make_node<primitive>(range.rhs->span, bound);
-    sum->binary = ast::binary_op::add;
-    sum->operands.push_back(std::move(end));
-    sum->operands.push_back(int_literal(1, bound, range.rhs->span));
-    end = std::move(sum);
-  }
   return std::pair{std::move(start), std::move(end)};
 }
 
@@ -1760,7 +1742,9 @@ auto body_builder::range_value(const ast::binary_expr &range, type_id type)
       make_node<aggregate_init>(node_kind::struct_init, range.span, type);
   const auto &fields = shape->fields;
   auto values = std::array{std::move(bounds.first), std::move(bounds.second)};
-  const auto names = std::array<std::string_view, 2>{"start", "end"};
+  const auto names = std::array<std::string_view, 2>{
+      "start",
+      range.op == ast::binary_op::range_inclusive ? "last" : "end"};
   for (size_t i = 0; i < names.size(); ++i) {
     if (values[i] == nullptr) {
       continue; // `a..` is a `range_from`, which has no `end`.
@@ -1781,8 +1765,8 @@ auto body_builder::range_value(const ast::binary_expr &range, type_id type)
   }
   if (made->elements.size() != fields.size()) {
     return fail("range value",
-                std::format("`{}` has fields beyond `start` and `end`",
-                            src_.types.display(type)),
+                std::format("`{}` has fields beyond `start` and `{}`",
+                            src_.types.display(type), names[1]),
                 range.span);
   }
   return ptr<expr>(std::move(made));
@@ -1813,7 +1797,7 @@ auto body_builder::range_index(const ast::index_expr &index,
   // `a..=b` keeps `b` as written: the view includes it, and `b + 1` could
   // overflow.
   const auto inclusive = range.op == ast::binary_op::range_inclusive;
-  CORE_TRY(bounds, range_bounds(range, !inclusive));
+  CORE_TRY(bounds, range_bounds(range));
   auto args = ptr_vec<expr>{};
   args.push_back(std::move(base));
   args.push_back(std::move(bounds.first));

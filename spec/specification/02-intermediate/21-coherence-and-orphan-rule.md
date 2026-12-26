@@ -59,7 +59,7 @@ A loop follows the same order: a type that implements `iterator` is looped over 
 
 ## Overriding a Call in the Standard Library
 
-Names in the standard library are looked up by the same rules as names in a program. A method the program gives a type, in an impl of a trait of its own or in an `extend` block, is found by the library's calls too, and can take the place of the function the library meant:
+Names in the standard library are looked up by the same rules as names in a program. A method the program gives a type, in an impl of a trait of its own, is found by the library's calls too, and can take the place of the function the library meant:
 
 ```cinder
 trait greedy:
@@ -71,9 +71,11 @@ impl[T] greedy for T:
 
 If a library module calls a free function `twice` with a dot, as `x.twice()`, the call now reaches this method.
 
-- When the library no longer compiles, the error is reported at the program's impl or `extend` block. It says which call of the library changed, and what is wrong there.
+A method of an `extend` block has no such effect. It is visible only where its module is imported ([Extension Methods](22-extension-methods.md)), and the library does not import the program.
+
+- When the library no longer compiles, the error is reported at the program's impl. It says which call of the library changed, and what is wrong there.
 - When the method fits, the program compiles and the library uses it. Nothing is reported.
-- A call of the library is not affected when it names a trait, goes through a bound of a type parameter, or is an operator. These name the trait they mean. The exception is `==` and `<` on `str`, whose methods come from an `extend` block of the library, so an `extend str:` with an `eq` or `cmp` can take their place (todo 321).
+- A call of the library is not affected when it names a trait, goes through a bound of a type parameter, or is an operator. These name the trait they mean. `==` and `<` on `str` always use the library's own comparison.
 
 A name that the standard library does not use has no such effect. An impl for every type reaches the most calls, although its method comes last.
 

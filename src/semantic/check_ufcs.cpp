@@ -777,7 +777,11 @@ auto checker::find_method_callee(const ast::call_expr &call,
     // `push`?".
     const auto candidates = available_method_name_list(entry);
     const auto short_of = blanket_shortfall(object, field.field_name);
-    if (short_of.has_value()) {
+    const auto hidden =
+        hidden_extension_help(entry, object, field.field_name);
+    if (hidden.has_value()) {
+      diag.with_help(*hidden);
+    } else if (short_of.has_value()) {
       diag.with_help(*short_of);
     } else if (const auto suggestion =
                    best_suggestion(field.field_name, candidates)) {
@@ -789,9 +793,9 @@ auto checker::find_method_callee(const ast::call_expr &call,
     if (const auto methods = available_method_names(entry); !methods.empty()) {
       diag.with_note(
           std::format("`{}` provides the methods {}", entry.name, methods));
-    } else if (!short_of.has_value()) {
+    } else if (!short_of.has_value() && !hidden.has_value()) {
       diag.with_help(std::format(
-          "Add the method in an `impl {}:` block, or implement a trait "
+          "Add the method in an `extend {}:` block, or implement a trait "
           "that provides it.",
           entry.name));
     }
@@ -1315,10 +1319,11 @@ auto checker::report_missing_type_static(const ast::field_expr &field,
       std::format("`{}` has no static function `{}`", type_name,
                   field.field_name),
       "no such static function",
-      std::format("A function called on a type name is a `static def` "
-                  "declared in an `extend {}` block or in an impl of a trait "
-                  "for `{}`.",
-                  type_name, type_name));
+      hidden_extension_help(entry, type, field.field_name)
+          .value_or(std::format(
+              "A function called on a type name is a `static def` declared in "
+              "an `extend {}` block or in an impl of a trait for `{}`.",
+              type_name, type_name)));
 }
 
 auto checker::find_callable_decl(std::string_view name)

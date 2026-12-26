@@ -356,9 +356,17 @@ auto test_names_of_borrowed_parts() -> void {
                     "expected a write to a copied part to be rejected");
   expect_diagnostic(
       analyze_test_data_file("reject_move_out_of_pattern_name.cn"),
-      "a pattern gave the name `xs` to part of a value it reached through a "
-      "reference",
+      "a pattern gave the name `xs` to a value it reached through a reference",
       "expected an escaping closure not to move a borrowed part");
+  const auto whole =
+      analyze_test_data_file("reject_move_out_of_whole_pattern_name.cn");
+  expect(whole.error_count == 2,
+         "expected a call and a closure not to move a borrowed whole:\n" +
+             whole.diagnostics);
+  expect_diagnostic(
+      whole,
+      "a pattern gave the name `k` to a value it reached through a reference",
+      "expected the message to say where the name came from");
 }
 
 auto test_at_does_not_copy_an_owned_element() -> void {
@@ -1166,6 +1174,10 @@ auto test_type_param_reused_after_move_is_rejected() -> void {
              analyzed.diagnostics);
   expect(analyzed.diagnostics.find("where T: copy") != std::string::npos,
          std::string("expected the help to offer a `copy` bound:\n") +
+             analyzed.diagnostics);
+  expect(analyzed.diagnostics.find("use of moved value `r`") !=
+             std::string::npos,
+         std::string("expected a `range[T]` to move when `T` does:\n") +
              analyzed.diagnostics);
 }
 

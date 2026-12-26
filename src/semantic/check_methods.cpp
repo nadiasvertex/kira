@@ -682,13 +682,149 @@ auto checker::check_trait_default(const ast::func_decl &decl) -> void {
   swap_body_context(context);
 }
 
+namespace {
+
+/// How far an imported module and one of the prelude's are, behind every
+/// module around the code (`checker::extension_distance`), and a method of
+/// theirs that is not `pub`.
+constexpr auto k_used_module = 1000;
+constexpr auto k_prelude_module = 1001;
+constexpr auto k_private_method = 1002;
+
+/// The modules whose `extend` blocks the prelude brings in.
+constexpr auto k_prelude_extension_modules = std::array<std::string_view, 6>{
+    "std.iter",   "std.list",   "std.option",
+    "std.result", "std.shared", "std.string"};
+
+} // namespace
+
 auto checker::method_lookup() -> method_resolver {
   return method_resolver{
       session_.types_, cache_.method_tables_, &has_builtin_inherent_method,
       [this](const method_entry &method, type_id type) -> bool {
         return std::ranges::contains(impls_for(type, method.impl->trait),
                                      method.impl, &impl_match::impl);
+      },
+      [this](const method_entry &method) -> std::optional<int> {
+        const auto away = extension_distance(*method.owner);
+        // A method the code may not call is meant only when no other is, so
+        // that the call is reported as one of a private method.
+        const auto is_private =
+            away.has_value() && *away >= k_used_module &&
+            method.decl->visibility != ast::visibility::pub;
+        return is_private ? std::optional{k_private_method} : away;
       }};
+}
+
+auto checker::extension_distance(const module_members &home) const
+    -> std::optional<int> {
+  const auto &path = scope_path();
+  if (&home == file_.module_ || home.module_name == path) {
+    return 0;
+  }
+  if (is_same_or_descendant_module(path, home.module_name)) {
+    return static_cast<int>(std::ranges::count(path, '.') -
+                            std::ranges::count(home.module_name, '.'));
+  }
+  if (file_.module_ != nullptr &&
+      home.module_name == file_.module_->functor_owner) {
+    return 1;
+  }
+  if (used_modules().contains(home.module_name)) {
+    return k_used_module;
+  }
+  const auto file = input_files_.find(file_.file_id_);
+  const auto has_prelude =
+      file == input_files_.end() || !file->second->no_prelude;
+  return has_prelude && std::ranges::contains(k_prelude_extension_modules,
+                                              home.module_name)
+             ? std::optional{k_prelude_module}
+             : std::nullopt;
+}
+
+auto checker::used_modules() const -> const std::unordered_set<std::string> & {
+  const auto [entry, added] = cache_.used_modules_.try_emplace(
+      std::tuple{file_.file_id_.uses(), file_.module_,
+                 static_cast<file_id_type>(file_.file_id_)});
+  auto &used = entry->second;
+  if (!added) {
+    return used;
+  }
+  auto expanded = std::unordered_set<const module_members *>{};
+  auto waiting = std::vector<import_binding>{};
+  for (const auto *binding : imports_in_scope()) {
+    waiting.push_back(*binding);
+  }
+  while (!waiting.empty()) {
+    const auto binding = std::move(waiting.back());
+    waiting.pop_back();
+    const auto named = join_strings(import_target(binding), ".");
+    const auto *whole = index_.find_module(named);
+    // `use lib.parse` uses `lib`, and `use lib` uses `lib` with what it
+    // re-exports.
+    used.insert(whole != nullptr ? named : join_strings(binding.path, "."));
+    if (whole == nullptr || !expanded.insert(whole).second) {
+      continue;
+    }
+    for (const auto &reexport : whole->reexports) {
+      waiting.append_range(index_.settle_import(reexport, file_.file_id_));
+    }
+  }
+  return used;
+}
+
+auto checker::hidden_extension_help(const type_entry &entry, type_id instance,
+                                    std::string_view name)
+    -> std::optional<std::string> {
+  const auto *method = method_lookup().hidden_extension(entry, instance, name);
+  if (method == nullptr) {
+    return std::nullopt;
+  }
+  const auto &home = *method->owner;
+  const auto shown = session_.types_.display(method->impl_target_pattern);
+  if (!home.functor_path.empty()) {
+    return std::format("An `extend {}:` in `{}` has a `{}`. Import that module "
+                       "with its arguments to call it.",
+                       shown, home.functor_path, name);
+  }
+  return std::format("`{0}` gives `{1}` a method `{2}`. To call it here, "
+                     "write `use {0}`.",
+                     home.module_name, shown, name);
+}
+
+auto checker::report_rival_extension(const method_entry &chosen,
+                                     type_id receiver, source_span span)
+    -> bool {
+  const auto type = strip_refs(settle(receiver));
+  const auto *rival = method_lookup().rival_extension(type, chosen);
+  if (rival == nullptr) {
+    return false;
+  }
+  const auto &name = chosen.decl->name;
+  auto both = std::array{&chosen, rival};
+  std::ranges::sort(both, {}, [](const method_entry *method) -> std::string {
+    return method->owner->module_name;
+  });
+  auto diag = diagnostic(diagnostic_level::error,
+                         std::format("`{}` is ambiguous on `{}`", name,
+                                     session_.types_.display(type)),
+                         file_.file_id_);
+  diag.with_label(span, "more than one `extend` block provides this method");
+  for (const auto *method : both) {
+    diag.children.push_back(
+        diagnostic(diagnostic_level::note,
+                   std::format("`{}` declares `{}` here",
+                               method->owner->module_name, name),
+                   method->file_id)
+            .with_label(method->decl->span, "one of the methods"));
+  }
+  diag.with_help(std::format("Remove the `use` of `{}` or of `{}`, or move it "
+                             "into the functions that need it.",
+                             both[0]->owner->module_name,
+                             both[1]->owner->module_name));
+  emit_diag(diag);
+  mark_error();
+  return true;
 }
 
 auto checker::note_program_override(const method_entry &method,
@@ -719,7 +855,7 @@ auto checker::note_program_override(const method_entry &method,
   } else {
     noted.program_file = method.file_id;
     noted.source =
-        std::format("{} {}", method.is_extension ? "extend" : "impl",
+        std::format("impl {}",
                     session_.types_.display(method.impl_target_pattern));
     noted.block = method.decl->span;
   }

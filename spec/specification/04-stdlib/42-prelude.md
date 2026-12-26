@@ -47,6 +47,8 @@ The last three are raw-memory operations and are refused outside a `machine` fun
 
 Each prelude type/trait/function is specified in full in its owning chapter — this list is an index, not the normative definition of any of them. See [Built-in Types](../01-core/02-built-in-types.md), [Traits](../02-intermediate/18-traits.md), [Error Handling](../01-core/11-error-handling.md) (`option`/`result`), [Views](../02-intermediate/15-views.md) (`slice`), [Trait Objects](../02-intermediate/24-trait-objects.md) (`unique`), and [Data-Race Freedom](../02-intermediate/30-data-race-freedom.md) (`send`/`share`).
 
+**Methods:** those of the `extend` blocks in `std.iter`, `std.list`, `std.option`, `std.result`, `std.shared` and `std.string` ([Extension Methods](../02-intermediate/22-extension-methods.md)). Those of another module, such as `std.time` or `std.io`, need a `use` of it.
+
 ## Opting out
 
 A file that declares `no_prelude` after its `module` line receives none of the above and must `use` everything it needs, including basic operator traits:

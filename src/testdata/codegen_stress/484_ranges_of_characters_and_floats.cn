@@ -22,7 +22,7 @@ def main() -> int32:
         s = s + 100
     let last = '\u{D7FF}'
     let closed = 'a'..=last
-    if last in closed and closed.end == '\u{E000}':
+    if last in closed and closed.last == last:
         s = s + 100
     let unit_range = 0.0..1.0
     if 0.5 in unit_range and 1.0 not in unit_range and 0.5 in 0.25..:

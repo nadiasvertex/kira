@@ -2078,6 +2078,9 @@ auto checker::report_unknown_builtin_method(const ast::call_expr &call,
         "`{}` has no `unwrap_or`. Write `x or else <fallback>` to use another "
         "value when there is none.",
         entry.name));
+  } else if (const auto hidden =
+                 hidden_extension_help(entry, object, field.field_name)) {
+    diag.with_help(*hidden);
   } else if (const auto short_of =
                  blanket_shortfall(object, field.field_name)) {
     diag.with_help(*short_of);

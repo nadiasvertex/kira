@@ -199,9 +199,10 @@ auto checker::has_inherent_method_named(std::string_view name) const -> bool {
                           })) {
     return true;
   }
-  // An `extend` method applies wherever its type is used, with no import
-  // (`build_method_table`), so every `extend` block in the program counts.
   for (const auto &[module_name, members] : index_.modules) {
+    if (members.extends.empty() || !extension_distance(members).has_value()) {
+      continue;
+    }
     for (const auto &ext : members.extends) {
       if (ext.decl == nullptr) {
         continue;

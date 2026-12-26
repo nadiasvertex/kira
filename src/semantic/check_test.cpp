@@ -7022,6 +7022,162 @@ auto test_reports_wrong_operands_of_in_and_or() -> void {
   }
 }
 
+/// An `impl` without a trait, or without a type for it, has no effect, so it
+/// is an error whatever stands there.
+auto test_reports_impl_headers_without_effect() -> void {
+  const auto extended = [](std::string_view type,
+                           std::string_view params = "") -> std::string {
+    return std::format("write `extend{} {}:`", params, type);
+  };
+  for (const auto &[header, parts] :
+       std::vector<std::pair<std::string_view, std::vector<std::string>>>{
+           {"impl int32:",
+            {"`int32` is a type, not a trait", extended("int32")}},
+           {"impl point:",
+            {"`point` is a type, not a trait", extended("point")}},
+           {"impl list[int32]:",
+            {"`list[int32]` is a type, not a trait", extended("list[int32]")}},
+           {"impl[T] list[T]:",
+            {"`list[T]` is a type, not a trait", extended("list[T]", "[...]")}},
+           {"impl hello:",
+            {"this `impl` does not say which type gets `hello`",
+             "like `impl hello for point:`"}},
+           {"impl int32 for point:",
+            {"`int32` is a type, not a trait", "Name a trait before `for`"}},
+           {"impl point for int32:",
+            {"`point` is a type, not a trait", "Name a trait before `for`"}},
+           {"impl integer for point:",
+            {"`integer` is a concept, not a trait", "with no `impl`"}},
+           {"impl nope:", {"undefined type `nope`"}},
+       }) {
+    expect_one_error(std::format("type point = {{ x: int32 }}\n"
+                                 "trait hello:\n    def foo(self) -> int32\n"
+                                 "{}\n    def foo(self) -> int32: 41\n",
+                                 header),
+                     5, parts);
+  }
+}
+
+/// The methods of an `extend` block are there only where its module is
+/// imported (chapter 22).
+auto test_extensions_are_visible_where_imported() -> void {
+  constexpr auto lib = std::string_view{
+      "module lib\n"
+      "pub type point = { pub x: int32 }\n"
+      "pub def origin() -> point: point { x: 0 }\n"
+      "extend int32:\n    pub def tripled(self) -> int32: self * 3\n"
+      "    pub static def seven() -> int32: 7\n"
+      "    pub def half(self) -> str: \"\"\n"
+      "extend point:\n    pub def far(self) -> bool: self.x > 9\n"};
+  constexpr auto other = std::string_view{
+      "module other\n"
+      "use lib\n"
+      "pub def made() -> lib.point: lib.origin()\n"
+      "extend int32:\n    pub def tripled(self) -> int32: self + 3\n"
+      "    def half(self) -> int32: self\n"};
+  constexpr auto facade = std::string_view{
+      "module facade\npub use lib\npub static k: int32 = 1\n"};
+  struct row {
+    std::string_view program;
+    int line; ///< 0 when the program is accepted.
+    std::vector<std::string> parts;
+  };
+  const auto not_imported = [](std::string_view type, std::string_view name) {
+    return std::format("`lib` gives `{}` a method `{}`. To call it here, "
+                       "write `use lib`.",
+                       type, name);
+  };
+  for (const auto &[program, line, parts] : std::vector<row>{
+           {"def f(n: int32) -> int32: n.tripled()\n",
+            2,
+            {"no method `tripled` on type `int32`",
+             not_imported("int32", "tripled")}},
+           {"use other.made\ndef f() -> bool: made().far()\n",
+            3,
+            {"no method `far` on type `point`", not_imported("point", "far")}},
+           {"def f() -> int32: int32.seven()\n",
+            2,
+            {not_imported("int32", "seven")}},
+           {"def g() -> int32:\n    use lib\n    return 1.tripled()\n"
+            "def f(n: int32) -> int32: n.tripled()\n",
+            5,
+            {not_imported("int32", "tripled")}},
+           {"use lib\nuse other\ndef f(n: int32) -> int32: n.tripled()\n",
+            4,
+            {"`tripled` is ambiguous on `int32`", "`lib` declares `tripled` here",
+             "`other` declares `tripled` here",
+             "Remove the `use` of `lib` or of `other`"}},
+           {"use lib\ndef f(n: int32) -> int32: n.tripled()\n", 0, {}},
+           {"use lib\ndef f() -> int32: int32.seven()\n", 0, {}},
+           {"use lib.point\ndef f(p: point) -> bool: p.far()\n", 0, {}},
+           {"use lib.{ origin }\ndef f() -> bool: origin().far()\n", 0, {}},
+           {"use lib.*\ndef f(n: int32) -> int32: n.tripled()\n", 0, {}},
+           {"use lib as l\ndef f(n: int32) -> int32: n.tripled()\n", 0, {}},
+           {"use facade\ndef f(n: int32) -> int32: n.tripled()\n", 0, {}},
+           {"use lib\nmodule inner:\n"
+            "    pub def f(n: int32) -> int32: n.tripled()\n",
+            0,
+            {}},
+           {"use lib\nuse other\n"
+            "extend int32:\n    def tripled(self) -> int32: 0\n"
+            "def f(n: int32) -> int32: n.tripled()\n",
+            0,
+            {}},
+           {"extend int32:\n    def tripled(self) -> int32: 0\n"
+            "module inner:\n"
+            "    extend int32:\n        def tripled(self) -> str: \"\"\n"
+            "    pub def f(n: int32) -> str: n.tripled()\n",
+            0,
+            {}},
+           // A `use` of a name before one of its module.
+           {"use facade.k\nuse facade\n"
+            "def f(n: int32) -> int32: n.tripled() + k\n",
+            0,
+            {}},
+           {"use facade\nuse facade.k\n"
+            "def f(n: int32) -> int32: n.tripled() + k\n",
+            0,
+            {}},
+           // One of the two is private, so it is not meant.
+           {"use lib\nuse other\ndef f(n: int32) -> str: n.half()\n", 0, {}},
+           {"use other\ndef f(n: int32) -> int32: n.half()\n",
+            3,
+            {"`half` is private to module `other`"}},
+           {"use lib\nuse other\n"
+            "trait three:\n    def tripled(self) -> int32\n"
+            "impl three for int32:\n    def tripled(self) -> int32: 0\n"
+            "def f(n: int32) -> int32: n.tripled()\n",
+            0,
+            {}},
+           // The prelude's come with it, and the program's take their place.
+           {"def f(s: str) -> bool: s.starts_with(\"a\")\n", 0, {}},
+           {"extend str:\n    def starts_with(self, n: int32) -> int32: n\n"
+            "def f(s: str) -> int32: s.starts_with(1)\n",
+            0,
+            {}},
+       }) {
+    const auto analyzed = analyze_sources({
+        {.path = "lib.cn", .text = std::string(lib)},
+        {.path = "other.cn", .text = std::string(other)},
+        {.path = "facade.cn", .text = std::string(facade)},
+        {.path = "app.cn", .text = std::format("module app\n{}", program)},
+    });
+    if (line == 0) {
+      expect_clean(analyzed, std::format("expected no error for\n{}\ngot:\n{}",
+                                         program, analyzed.diagnostics));
+      continue;
+    }
+    expect(analyzed.error_count == 1,
+           std::format("expected one error for\n{}\ngot:\n{}", program,
+                       analyzed.diagnostics));
+    expect_diagnostic(analyzed, std::format("--> app.cn:{}:", line),
+                      "expected the error at the call");
+    for (const auto &part : parts) {
+      expect_diagnostic(analyzed, part, "expected the error to say this");
+    }
+  }
+}
+
 /// What a range, a loop, a `yield` and an `async def` cannot do, each said once
 /// where it is written.
 auto test_reports_range_and_yield_mistakes() -> void {
@@ -7046,11 +7202,22 @@ auto test_reports_range_and_yield_mistakes() -> void {
                "        let y = 1\n",
                3,
                {"cannot loop over a range of `T`", "like `T: integer`"}},
-           row{"def f():\n    let r = 0.0..=1.0\n",
+           row{"def f():\n    let r = 0.0..=1.0\n    for x in r:\n"
+               "        let y = 1\n",
+               4,
+               {"cannot loop over a range of `float64`"}},
+           row{"def g(r: range[int32]) -> int32: r.end\n"
+               "def f() -> int32: g(1..=3)\n",
                3,
-               {"a range of `float64` that includes its end cannot be kept as "
-                "a value",
-                "Use `..`"}},
+               {"expected `range[int32]`, found `closed_range[int32]`",
+                "`a..=b` is a `closed_range`"}},
+           row{"type w = { a: int32 }\n"
+               "impl index[range[usize]] for w:\n    type output = int32\n"
+               "    def index_at(self, i: range[usize]) -> int32: self.a\n"
+               "def f(x: w) -> int32: x[0..=1]\n",
+               6,
+               {"cannot index `w` with `closed_range[usize]`",
+                "like `a..b + 1`"}},
            row{"def f():\n    let r = \"a\"..\"b\"\n",
                3,
                {"a range needs numbers or characters at its ends, found "
@@ -7287,10 +7454,6 @@ auto test_reports_a_program_override_in_the_library() -> void {
                         greedy),
             4,
             {"that leads to this error: `twice` is ambiguous on `int32`"}},
-           {twice,
-            "extend int32:\n    pub def twice(self) -> str: \"\"\n",
-            3,
-            {"`extend int32` changes what `twice` means"}},
        }) {
     const auto analyzed = analyze(library, program);
     if (analyzed.error_count != 1) {
@@ -7304,10 +7467,11 @@ auto test_reports_a_program_override_in_the_library() -> void {
     }
   }
 
-  // A method that fits is used without a word, and one of a name the library
-  // does not call changes nothing.
+  // A method that fits is used without a word, one of a name the library
+  // does not call changes nothing, and the library does not see an `extend`.
   for (const auto &program :
-       {std::string("trait greedy:\n    def twice(self) -> int32\n"
+       {std::string("extend int32:\n    pub def twice(self) -> str: \"\"\n"),
+        std::string("trait greedy:\n    def twice(self) -> int32\n"
                     "impl[T] greedy for T:\n"
                     "    def twice(self) -> int32: 7\n"),
         std::string("trait greedy:\n    def thrice(self) -> str\n"
@@ -9437,6 +9601,10 @@ auto main() -> int {
         {"test_reports_ambiguous_required_method",
          test_reports_ambiguous_required_method},
         {"test_reports_overlapping_impls", test_reports_overlapping_impls},
+        {"test_reports_impl_headers_without_effect",
+         test_reports_impl_headers_without_effect},
+        {"test_extensions_are_visible_where_imported",
+         test_extensions_are_visible_where_imported},
         {"test_reports_range_and_yield_mistakes",
          test_reports_range_and_yield_mistakes},
         {"test_reports_wrong_operands_of_in_and_or",

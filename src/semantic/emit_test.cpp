@@ -141,7 +141,7 @@ def middle(xs: slice[int32]) -> slice[int32]:
 def middle_inclusive(xs: slice[int32]) -> slice[int32]:
     return xs[1..=2]
 
-def span_of(a: usize, b: usize) -> range[usize]:
+def span_of(a: usize, b: usize) -> closed_range[usize]:
     return a..=b
 
 def add_n(n: int32) -> int32:
@@ -619,15 +619,19 @@ auto loop_of(const core::block &b, std::string_view what)
 auto test_range_loop(const session &s) -> void {
   const auto &b = for_block(function_named(s, "sum_to"));
   const auto &loop = loop_of(b, "sum_to");
-  expect(b.statements.size() == 4 &&
+  expect(b.statements.size() == 5 &&
              b.statements[0]->kind == node_kind::let &&
              b.statements[1]->kind == node_kind::let &&
-             b.statements[2]->kind == node_kind::let,
-         "sum_to: start, end and index locals before the loop");
-  const auto &test = as<core::primitive>(loop.condition.get(),
+             b.statements[2]->kind == node_kind::let &&
+             b.statements[3]->kind == node_kind::let,
+         "sum_to: start, end, index and more locals before the loop");
+  const auto &more = static_cast<const core::let &>(*b.statements[3]);
+  const auto &test = as<core::primitive>(more.value.get(),
                                          node_kind::primitive, "sum_to: test");
   expect(test.binary == cinder::ast::binary_op::lt_eq,
-         "sum_to: `..=` counts while index <= end");
+         "sum_to: `..=` starts when start <= end");
+  expect(loop.condition->kind == node_kind::use,
+         "sum_to: the loop runs while there is more");
   expect(loop.step != nullptr && !loop.step->statements.empty(),
          "sum_to: the index advances in the step block");
 }
@@ -681,12 +685,10 @@ auto test_range_value(const session &s) -> void {
   const auto &value = returned(function_named(s, "span_of"), 0);
   const auto &made =
       as<core::aggregate_init>(&value, node_kind::struct_init, "a..=b");
-  expect(made.field_names == std::vector<std::string>{"start", "end"},
-         "span_of: a range value sets start and end");
-  const auto &end = as<core::primitive>(made.elements.at(1).get(),
-                                        node_kind::primitive, "span_of: end");
-  expect(end.binary == cinder::ast::binary_op::add,
-         "span_of: `a..=b` stores `b + 1` as its end");
+  expect(made.field_names == std::vector<std::string>{"start", "last"},
+         "span_of: a closed range sets start and last");
+  expect(made.elements.at(1)->kind == node_kind::use,
+         "span_of: `a..=b` stores `b` as it is");
 }
 
 /// The lambda bound by the `index`th statement of `f`, a `let`.

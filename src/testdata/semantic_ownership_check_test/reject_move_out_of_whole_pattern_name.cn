@@ -1,0 +1,21 @@
+module semantic_ownership_check_test.reject_move_out_of_whole_pattern_name
+
+extend option[list[int32]]:
+    def first(self) -> int32:
+        return match self:
+            @some(xs) => xs[0]
+            @none => 9
+
+def eat(o: option[list[int32]]) -> int32: o.first()
+
+def call() -> int32:
+    let v: option[list[int32]] = @some([5])
+    let @some(_) as k = &v else:
+        return 8
+    return eat(k)
+
+def closure() -> fn() -> int32:
+    let v: option[list[int32]] = @some([5])
+    let @some(_) as k = &v else:
+        return () => 8
+    return () => k.first()

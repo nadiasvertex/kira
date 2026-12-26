@@ -1,0 +1,15 @@
+# An `option[T]` or a range of `T` is `copy` in a generic function whose `T` is,
+# so a use of one leaves it usable.
+# expect: 9
+module codegen_stress_copy_of_option_of_parameter
+
+def f[T: copy](k: option[T]) -> (option[T], int32): (k, 1)
+
+def g[T: copy](k: range[T]) -> (range[T], T):
+    let again = k
+    return (k, again.end)
+
+def main() -> int32:
+    let (a, b) = f(@some(3))
+    let (r, last) = g(1..3)
+    return b + (a or else 0) + r.end + last - r.start

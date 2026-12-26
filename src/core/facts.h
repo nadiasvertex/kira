@@ -112,11 +112,11 @@ public:
   }
 
   /// Whether a value of `id` copies rather than moves: `type_table::is_copy`,
-  /// a type parameter bounded by `copy`, or a `copy` sum.
+  /// a type parameter bounded by `copy`, or a sum or range whose parts copy.
   [[nodiscard]] auto is_copy(type_id id) const -> bool {
     return tables_.types->is_copy(id) ||
            tables_.classes->copy_type_params.contains(id) ||
-           tables_.classes->copy_sum_types.contains(
+           tables_.classes->copy_types.contains(
                tables_.types->strip_refinement(id));
   }
 

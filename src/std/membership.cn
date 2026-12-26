@@ -25,8 +25,7 @@ pub def is_member[T, C](item: &T, within: &C) -> bool where C: contains[T]:
 pub def in_range[T](item: &T, start: &T, end: &T) -> bool where T: ord:
     return *start <= *item and *item < *end
 
-#: `item in start..=last`, without making the range. A `range` holds the value
-#: after `last`, and the largest value of a type has none.
+#: `item in start..=last`, without making the range.
 #: Args:
 #:   item: the value to place.
 #:   start: the first value of the range.

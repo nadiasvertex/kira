@@ -1121,9 +1121,7 @@ auto checker::resolve_loop_iterable(const ast::expr &iterable_expr,
   if (written != nullptr && !ast::is_range(written->op)) {
     written = nullptr;
   }
-  const auto *const outer_range = std::exchange(looped_range_, written);
   const auto iterable = demand_shape(infer_expr(iterable_expr, k_unknown_type));
-  looped_range_ = outer_range;
   // A container indexed by a counter is read through its references.
   if (has_open_shape(iterable)) {
     const auto element = leaf_ctxt_.fresh_type(
@@ -1140,7 +1138,7 @@ auto checker::resolve_loop_iterable(const ast::expr &iterable_expr,
   }
   record_through(iterable_expr, iterable);
   if (const auto element = range_element_type(iterable)) {
-    if (!require_next_value(iterable_expr, *element, /*looped=*/true)) {
+    if (!require_next_value(iterable_expr, *element)) {
       return k_error_type;
     }
     // Integers written in the loop's head are counted, with no iterator.
@@ -2477,6 +2475,9 @@ auto checker::try_resolve_iter_borrow(type_id operand, bool is_mut,
           (is_mut ? receiver_mode::exclusive : receiver_mode::shared)) {
     return std::nullopt;
   }
+  if (site != nullptr) {
+    (void)report_rival_extension(*method, operand, site->span);
+  }
   auto route = iterator_from_method(*method, operand, site);
   if (route.has_value()) {
     route->adapter_borrows = true;
@@ -2528,6 +2529,7 @@ auto checker::try_resolve_into_iterator(type_id iterable, const ast::node *site)
     return std::nullopt;
   }
   if (site != nullptr) {
+    (void)report_rival_extension(*method, stripped, site->span);
     note_program_override(*method, stripped, site->span);
   }
   return iterator_from_method(*method, stripped, site);
@@ -2604,6 +2606,7 @@ auto checker::try_resolve_iterator(type_id iterable, const ast::node *site)
     return std::nullopt;
   }
   if (site != nullptr) {
+    (void)report_rival_extension(*method, stripped, site->span);
     note_program_override(*method, stripped, site->span);
   }
 
@@ -3924,9 +3927,13 @@ auto checker::resolve_list_type(type_id element) -> type_id {
 /// range-indexing an `array`/`slice`/`str` lower the bounds directly and
 /// never touch the type, so those keep working exactly as they did.
 ///
-/// `a..`, with no end (`open`), is a `range_from[T]`.
-auto checker::resolve_range_type(type_id element, bool open) -> type_id {
-  const auto *const name = open ? "range_from" : "range";
+/// `a..=b` is a `closed_range[T]`, and `a..` a `range_from[T]`.
+auto checker::resolve_range_type(type_id element,
+                                 const ast::binary_expr &written) -> type_id {
+  const auto *const name =
+      written.rhs == nullptr                            ? "range_from"
+      : written.op == ast::binary_op::range_inclusive ? "closed_range"
+                                                        : "range";
   const auto found = find_prelude_type(name);
   if (!found.has_value()) {
     return session_.types_.builtin_generic(name, {element});
@@ -3934,21 +3941,29 @@ auto checker::resolve_range_type(type_id element, bool open) -> type_id {
   return make_user_type(*found->first, found->second, {element});
 }
 
-/// Whether `type` is a `range[T]` or a `range_from[T]`, and its `T` if so. The
-/// one place that knows how a range is spelled, so the checks scattered across
-/// indexing, iteration and `in` cannot drift from what `resolve_range_type`
-/// builds.
+auto checker::is_range_entry(const type_entry &entry) const -> bool {
+  static constexpr auto k_ranges =
+      std::array<std::string_view, 3>{"range", "closed_range", "range_from"};
+  if (entry.args.size() != 1 || !std::ranges::contains(k_ranges, entry.name)) {
+    return false;
+  }
+  if (entry.decl == nullptr) {
+    return entry.kind == type_kind::builtin_generic_kind;
+  }
+  const auto *home = index_.find_module("std.traits");
+  if (home == nullptr) {
+    return false;
+  }
+  const auto found = home->types.find(entry.name);
+  return found != home->types.end() && found->second.decl == entry.decl;
+}
+
+/// The `T` of a `range[T]`, `closed_range[T]` or `range_from[T]`, or nothing
+/// for any other type.
 auto checker::range_element_type(type_id type) -> std::optional<type_id> {
   const auto &entry = session_.types_.entry(strip_refs(type));
-  if ((entry.name != "range" && entry.name != "range_from") ||
-      entry.args.size() != 1) {
-    return std::nullopt;
-  }
-  if (entry.kind != type_kind::struct_kind &&
-      entry.kind != type_kind::builtin_generic_kind) {
-    return std::nullopt;
-  }
-  return entry.args.front();
+  return is_range_entry(entry) ? std::optional{entry.args.front()}
+                               : std::nullopt;
 }
 
 auto checker::is_range_type(type_id type) -> bool {

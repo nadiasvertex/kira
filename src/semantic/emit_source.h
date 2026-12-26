@@ -262,7 +262,7 @@ struct emit_source {
       return copy_type(id);
     }
     return types.is_copy(id) || classes.copy_type_params.contains(id) ||
-           classes.copy_sum_types.contains(types.strip_refinement(id));
+           classes.copy_types.contains(types.strip_refinement(id));
   }
 };
 

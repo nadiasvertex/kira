@@ -20,7 +20,7 @@ struct program_override {
   source_span function; ///< The library's function around it.
   std::string method;   ///< `twice`.
   std::string receiver; ///< The type it was called on, as shown to the user.
-  std::string source{}; ///< `impl[T] greedy for T`, or `extend point`.
+  std::string source{}; ///< `impl[T] greedy for T`.
   file_id_type program_file = 0;
   source_span block{}; ///< What the program's block is for: trait and type.
 };
@@ -90,9 +90,9 @@ find_override(const diagnostic &diag,
   }
   shown.with_help(
       "Give your method a name of its own, or give it only to types of yours. "
-      "A call finds a type's methods before a free function of the same name, "
-      "and those of an impl before those of an `extend` block. That holds in "
-      "the library's code too.");
+      "A call finds the methods of a type's impls before those of an `extend` "
+      "block and before a free function of the same name. That holds in the "
+      "library's code too.");
   return shown;
 }
 

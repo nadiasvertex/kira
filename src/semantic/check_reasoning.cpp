@@ -1568,19 +1568,29 @@ auto checker::report_index_key(const ast::index_expr &index, type_id target,
         std::format("{}`{}[{}]`", i == 0 ? "" : " and ", trait_name, taken[i]);
   }
   const auto shown = session_.types_.display(target);
-  const auto &first = taken.front();
+  const auto &ranged = session_.types_.entry(found);
+  // `a..=b` where only `a..b` is taken: the fix is in the brackets.
+  const auto takes_half_open =
+      is_range_entry(ranged) && ranged.name == "closed_range" &&
+      std::ranges::contains(
+          taken, std::format("range[{}]",
+                             session_.types_.display(ranged.args.front())));
   error_with_help(
       index.index != nullptr ? index.index->span : index.span,
       std::format("cannot index `{}` with `{}`", shown,
                   session_.types_.display(found)),
       std::format("expected an index of type {}", keys),
-      is_range_type(found)
+      takes_half_open
+          ? std::format("Write the value after the last one as the end, like "
+                        "`a..b + 1`, or implement `{}[{}]` for `{}`.",
+                        trait_name, session_.types_.display(found), shown)
+      : is_range_type(found)
           ? std::format(
                 "`{}` implements {}, which indexes one element at a "
                 "time. Indexing by a range is a separate impl with its own "
                 "`output` — a sub-view rather than an element:\n\n    impl "
-                "{}[range[{}]] for {}:\n        type output = ...\n",
-                shown, impls, trait_name, first, shown)
+                "{}[{}] for {}:\n        type output = ...\n",
+                shown, impls, trait_name, session_.types_.display(found), shown)
           : std::format("`{}` implements {}, so `[...]` takes a {}. Indexing "
                         "it by another type means adding an `{}[{}]` impl of "
                         "its own.",
@@ -1903,8 +1913,7 @@ auto checker::expected_index_key(const ast::index_expr &index, type_id object)
   const auto ranged =
       binary != nullptr && (binary->op == ast::binary_op::range ||
                             binary->op == ast::binary_op::range_inclusive);
-  const auto open = ranged && binary->rhs == nullptr;
-  const auto standard = ranged ? resolve_range_type(usize, open) : usize;
+  const auto standard = ranged ? resolve_range_type(usize, *binary) : usize;
   const auto target = strip_refs(object);
   auto keys = std::vector<type_id>{};
   const auto take = [&](const std::vector<type_id> &args) -> void {

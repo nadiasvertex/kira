@@ -64,6 +64,7 @@ Implemented as described, except that `v[i]` by value is rejected for a non-`cop
 | `std.traits.index_mut[usize]` | `&mut v[i]` → `&mut T` | same check |
 | `std.traits.index[range[usize]]` | `v[a..b]` → `slice[T]` | no copy; `b == len` is allowed, `a > b` panics |
 | `std.traits.index_view_mut[range[usize]]` | `&mut v[a..b]` → `slice_mut[T]` | same check |
+| `std.traits.index[closed_range[usize]]`, `index_view_mut[closed_range[usize]]` | `v[a..=b]`, `&mut v[a..=b]` | from `a` to `b`; `b >= len` panics |
 | `std.traits.index[range_from[usize]]`, `index_view_mut[range_from[usize]]` | `v[a..]`, `&mut v[a..]` | from `a` to the end; `a == len` is allowed, `a > len` panics |
 | `std.traits.contains[T]` | `x in v` | `T: eq`; compares the elements in order |
 | `std.iter.into_iterator[T]` | `for x in v` | **consumes `v`** |

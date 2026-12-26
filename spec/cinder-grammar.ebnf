@@ -316,6 +316,8 @@ concept_constraint
 (*  Impl declarations                                                 *)
 (* ----------------------------------------------------------------- *)
 
+(* The trait and `for` are always written. `impl int32:` parses, to be
+   reported with what to write instead: `extend int32:`. *)
 impl_decl
     = "impl" [ type_params ] named_type "for" type_expr
       ":" NEWLINE INDENT { impl_item } DEDENT
@@ -337,7 +339,8 @@ associated_type_def
 
 (* An `extend` block adds inherent methods to a type without claiming any
    trait conformance, so unlike impl_decl it takes no trait, no where_clause,
-   and no associated types — only functions.
+   and no associated types — only functions. Its methods are visible where
+   its module is imported with `use`.
 
    The optional type_params make the block generic over its target:
    `extend[T] holder[T]:` adds a method to every `holder`, solved per call
@@ -615,7 +618,8 @@ cmp_op = "==" | "!=" | "<" | "<=" | ">" | ">=" ;
 
 in_op = "in" | "not" "in" ;
 
-(* `a..` has no end. `..=` needs one.                                     *)
+(* `a..b` is a `range`, `a..=b` a `closed_range` and `a..` a `range_from`.
+   `..=` needs an end. *)
 range_expr
     = add_expr [ ".." [ add_expr ] | "..=" add_expr ]
     ;

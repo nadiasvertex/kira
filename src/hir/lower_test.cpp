@@ -1924,12 +1924,18 @@ auto test_lowers_inclusive_range_for_loop_with_guard() -> void {
          "expected an inclusive-range `for` loop with a guard to lower");
 
   const auto &function = **result;
+  // Whether there is a value left is known before the counter steps, so the
+  // counter never goes past the last value, which may be the largest of its
+  // type.
+  const auto &more =
+      dynamic_cast<const hir::hir_let &>(*function.body->stmts[4]);
+  expect(dynamic_cast<const hir::hir_binary &>(*more.initializer).op ==
+             cinder::ast::binary_op::lt_eq,
+         "expected `..=` to test `<=` once, before the loop");
   const auto &loop =
-      dynamic_cast<const hir::hir_while &>(*function.body->stmts[4]);
-  const auto &condition =
-      dynamic_cast<const hir::hir_binary &>(*loop.condition);
-  expect(condition.op == cinder::ast::binary_op::lt_eq,
-         "expected `..=` to lower to a `<=` bound check");
+      dynamic_cast<const hir::hir_while &>(*function.body->stmts[5]);
+  expect(loop.condition->kind == hir::hir_node_kind::hir_local_ref,
+         "expected `..=` to loop while a value is left");
 
   expect(loop.body->stmts.size() == 2,
          "expected the loop-var let and the guarded body");

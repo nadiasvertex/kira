@@ -584,7 +584,7 @@ auto checker::copies(type_id id) -> bool {
     return true;
   }
   const auto stripped = session_.types_.strip_refinement(id);
-  return is_sum_like(stripped) && value_is_copy(stripped);
+  return copies_with_parts(stripped) && value_is_copy(stripped);
 }
 
 auto checker::live_source(bool compile_time, const emit_tables &tables)
@@ -992,11 +992,11 @@ auto checker::refresh_comptime_facts() -> void {
     // type is missing. Computing them on every refresh costs more than the
     // rest of the refresh.
     comptime_.classes.classified_types = count;
-    comptime_.classes.copy_sum_types.clear();
+    comptime_.classes.copy_types.clear();
     for (std::size_t raw = 0; raw < count; ++raw) {
       const auto id = static_cast<type_id>(raw);
-      if (is_sum_like(id) && value_is_copy(id)) {
-        comptime_.classes.copy_sum_types.insert(id);
+      if (copies_with_parts(id) && value_is_copy(id)) {
+        comptime_.classes.copy_types.insert(id);
       }
     }
   }

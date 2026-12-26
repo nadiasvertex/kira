@@ -172,10 +172,17 @@ public:
   /// answers it; without a probe they are taken to hold.
   using blanket_probe = std::function<bool(const method_entry &, type_id)>;
 
+  /// How far the module of an `extend` block is from the code that asks:
+  /// the nearest module's method is the one meant. Nothing when the block is
+  /// not visible there. Without a probe every block is, and as near.
+  using extension_probe =
+      std::function<std::optional<int>(const method_entry &)>;
+
   method_resolver(const type_table &types, const method_tables &tables,
-                  builtin_probe has_inherent, blanket_probe serves = {})
+                  builtin_probe has_inherent, blanket_probe serves = {},
+                  extension_probe distance = {})
       : types_(&types), tables_(&tables), has_inherent_(has_inherent),
-        serves_(std::move(serves)) {}
+        serves_(std::move(serves)), distance_(std::move(distance)) {}
 
   /// Resolves `name` on `receiver`.
   ///
@@ -195,8 +202,9 @@ public:
   /// `accepts`, when set, narrows the search past the name: a type may
   /// carry several impls of the same parameterized trait (`index[usize]`
   /// and `index[range[usize]]`), each contributing a method of the same
-  /// name, and only the caller knows which one this use site means. It
-  /// applies to declared methods only.
+  /// name, and only the caller knows which one this use site means. A
+  /// caller that picks an `extend` block's method this way finds it wherever
+  /// the block is: it did not get there by the method's name.
   [[nodiscard]] auto resolve(type_id receiver, std::string_view name,
                              const method_filter &accepts = {}) const
       -> method_resolution;
@@ -221,8 +229,22 @@ public:
                                    std::string_view name) const
       -> std::vector<const method_entry *>;
 
-  /// Every method name `entry` declares through an impl or `extend`, for the
-  /// "did you mean" suggestion on an unknown method. Unsorted, with repeats.
+  /// The method of another visible `extend` block that has as good a claim to
+  /// a call of `chosen` on `receiver`, or null.
+  [[nodiscard]] auto rival_extension(type_id receiver,
+                                     const method_entry &chosen) const
+      -> const method_entry *;
+
+  /// A `pub` method `name` for the receiver in an `extend` block that the code
+  /// asking does not see, or null.
+  [[nodiscard]] auto hidden_extension(const type_entry &entry,
+                                      type_id instance,
+                                      std::string_view name) const
+      -> const method_entry *;
+
+  /// Every method name `entry` has through an impl or a visible `extend`, for
+  /// the "did you mean" suggestion on an unknown method. Unsorted, with
+  /// repeats.
   [[nodiscard]] auto declared_names(const type_entry &entry) const
       -> std::vector<std::string>;
 
@@ -267,15 +289,30 @@ private:
   [[nodiscard]] auto pattern_matches(type_id pattern, type_id concrete,
                                      matched_params &matched) const -> bool;
   [[nodiscard]] auto mentions_open(type_id id) const -> bool;
-  [[nodiscard]] auto resolve_builtin_extend(const type_entry &entry,
-                                            type_id instance,
-                                            std::string_view name) const
+  /// The methods of the `extend` blocks for the receiver, visible or not. An
+  /// empty `name` asks for all of them.
+  [[nodiscard]] auto extensions(const type_entry &entry, type_id instance,
+                                std::string_view name) const
+      -> std::vector<const method_entry *>;
+  [[nodiscard]] auto distance(const method_entry &method) const
+      -> std::optional<int>;
+  /// The order between `extend` blocks: the nearest module first, and then a
+  /// block for this very instantiation (`extend cell[int32]`) before one for
+  /// every instantiation.
+  using extension_rank = std::pair<int, bool>;
+  [[nodiscard]] auto rank_of(const method_entry &method,
+                             const method_filter &accepts) const
+      -> std::optional<extension_rank>;
+  [[nodiscard]] auto resolve_extension(const type_entry &entry,
+                                       type_id instance, std::string_view name,
+                                       const method_filter &accepts) const
       -> const method_entry *;
 
   const type_table *types_;
   const method_tables *tables_;
   builtin_probe has_inherent_;
   blanket_probe serves_;
+  extension_probe distance_;
 };
 
 } // namespace cinder::semantic::detail

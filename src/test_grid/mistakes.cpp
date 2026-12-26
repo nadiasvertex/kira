@@ -144,7 +144,7 @@ const auto k_forms = std::vector<form>{
      "let k: range[usize] = 0..1\nlet r = ys[k] # unbuilt"},
     {"pipe", "let r = x |> x # mistake"},
     {"float_range_loop", "for v in 0.0..1.0: # mistake\n    break"},
-    {"closed_float_range", "let r = 0.0..=1.0 # mistake"},
+    {"closed_range_for_a_range", "let r: range[int32] = 0..=1 # mistake"},
     {"float128", "let r: float128 = 1.0 # unbuilt"},
     {"static_expression", "let r = static 1 + 2 # unbuilt"},
     {"undefined_root", "let r = zz.value # mistake"},

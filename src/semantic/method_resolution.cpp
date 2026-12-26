@@ -147,7 +147,8 @@ auto method_resolver::resolve(const type_entry &entry, type_id instance,
   // one a method call would dispatch to.
   const auto *impl = resolve_builtin_impl(entry, instance, name, accepts);
   const auto *extend =
-      impl == nullptr ? resolve_builtin_extend(entry, instance, name) : nullptr;
+      impl == nullptr ? resolve_extension(entry, instance, name, accepts)
+                      : nullptr;
   // `accepts` picks an impl, and an `extend` block's method is of none.
   if (impl == nullptr && (extend == nullptr || accepts != nullptr) &&
       entry.kind != type_kind::unknown_kind &&
@@ -206,14 +207,15 @@ auto method_resolver::declared_names(const type_entry &entry) const
     if (const auto it = tables_->declared.find(entry.decl);
         it != tables_->declared.end()) {
       for (const auto &method : it->second) {
-        names.push_back(method.decl->name);
+        if (!method.is_extension) {
+          names.push_back(method.decl->name);
+        }
       }
     }
   }
-  if (const auto it = tables_->extend_by_builtin.find(entry.name);
-      entry.decl == nullptr && it != tables_->extend_by_builtin.end()) {
-    for (const auto &method : it->second) {
-      names.push_back(method.decl->name);
+  for (const auto *method : extensions(entry, k_unknown_type, {})) {
+    if (distance(*method).has_value()) {
+      names.push_back(method->decl->name);
     }
   }
   return names;
@@ -258,15 +260,14 @@ auto method_resolver::resolve_declared(const type_entry &entry,
   if (it == tables_->declared.end()) {
     return nullptr;
   }
-  // Inherent/impl-provided methods take priority over trait defaults,
+  // Impl-provided methods take priority over trait defaults,
   // which take priority over `extend`-block methods (the least specific).
   // Within the first group, an impl whose target names this exact
   // instantiation beats one that merely covers it generically.
   const method_entry *generic_match = nullptr;
   const method_entry *trait_fallback = nullptr;
-  const method_entry *extension_fallback = nullptr;
   for (const auto &method : it->second) {
-    if (method.decl->name != name) {
+    if (method.is_extension || method.decl->name != name) {
       continue;
     }
     if (accepts && !accepts(method)) {
@@ -276,16 +277,6 @@ auto method_resolver::resolve_declared(const type_entry &entry,
         types_->is_unknown(instance) ||
         target_pattern_matches(method.impl_target_pattern, instance);
     if (!applies) {
-      continue;
-    }
-    if (method.is_extension) {
-      // A block for this very instantiation (`extend cell[int32]`) comes
-      // before one for every instantiation.
-      if (extension_fallback == nullptr ||
-          (mentions_param(extension_fallback->impl_target_pattern) &&
-           !mentions_param(method.impl_target_pattern))) {
-        extension_fallback = &method;
-      }
       continue;
     }
     if (method.from_trait == nullptr) {
@@ -304,7 +295,9 @@ auto method_resolver::resolve_declared(const type_entry &entry,
   if (generic_match != nullptr) {
     return generic_match;
   }
-  return trait_fallback != nullptr ? trait_fallback : extension_fallback;
+  return trait_fallback != nullptr
+             ? trait_fallback
+             : resolve_extension(entry, instance, name, accepts);
 }
 
 /// An impl-written method wins over a copied trait default, the same
@@ -365,29 +358,97 @@ auto method_resolver::constructor_method(std::string_view constructor,
   return trait_fallback;
 }
 
-auto method_resolver::resolve_builtin_extend(const type_entry &entry,
-                                             type_id instance,
-                                             std::string_view name) const
+auto method_resolver::extensions(const type_entry &entry, type_id instance,
+                                 std::string_view name) const
+    -> std::vector<const method_entry *> {
+  const std::deque<method_entry> *methods = nullptr;
+  if (entry.decl != nullptr) {
+    const auto it = tables_->declared.find(entry.decl);
+    methods = it != tables_->declared.end() ? &it->second : nullptr;
+  } else {
+    const auto it = tables_->extend_by_builtin.find(entry.name);
+    methods = it != tables_->extend_by_builtin.end() ? &it->second : nullptr;
+  }
+  auto found = std::vector<const method_entry *>{};
+  if (methods == nullptr) {
+    return found;
+  }
+  for (const auto &method : *methods) {
+    if (method.is_extension && (name.empty() || method.decl->name == name) &&
+        (types_->is_unknown(instance) ||
+         target_pattern_matches(method.impl_target_pattern, instance))) {
+      found.push_back(&method);
+    }
+  }
+  return found;
+}
+
+auto method_resolver::distance(const method_entry &method) const
+    -> std::optional<int> {
+  return distance_ != nullptr ? distance_(method) : std::optional{0};
+}
+
+auto method_resolver::rank_of(const method_entry &method,
+                              const method_filter &accepts) const
+    -> std::optional<extension_rank> {
+  if (accepts) {
+    return accepts(method) ? std::optional{extension_rank{
+                                 0, mentions_param(method.impl_target_pattern)}}
+                           : std::nullopt;
+  }
+  const auto away = distance(method);
+  return away.has_value() ? std::optional{extension_rank{
+                                *away,
+                                mentions_param(method.impl_target_pattern)}}
+                          : std::nullopt;
+}
+
+auto method_resolver::resolve_extension(const type_entry &entry,
+                                        type_id instance, std::string_view name,
+                                        const method_filter &accepts) const
     -> const method_entry * {
-  const auto it = tables_->extend_by_builtin.find(entry.name);
-  if (it == tables_->extend_by_builtin.end()) {
+  const method_entry *best = nullptr;
+  auto best_rank = std::optional<extension_rank>{};
+  for (const auto *method : extensions(entry, instance, name)) {
+    const auto rank = rank_of(*method, accepts);
+    if (rank.has_value() && (best == nullptr || *rank < *best_rank)) {
+      best = method;
+      best_rank = rank;
+    }
+  }
+  return best;
+}
+
+auto method_resolver::rival_extension(type_id receiver,
+                                      const method_entry &chosen) const
+    -> const method_entry * {
+  const auto rank = rank_of(chosen, {});
+  if (!chosen.is_extension || !rank.has_value()) {
     return nullptr;
   }
-  const method_entry *generic_match = nullptr;
-  for (const auto &method : it->second) {
-    if (method.decl->name != name ||
-        (!types_->is_unknown(instance) &&
-         !target_pattern_matches(method.impl_target_pattern, instance))) {
-      continue;
-    }
-    if (!mentions_param(method.impl_target_pattern)) {
-      return &method;
-    }
-    if (generic_match == nullptr) {
-      generic_match = &method;
+  for (const auto *method :
+       extensions(types_->entry(receiver), receiver, chosen.decl->name)) {
+    if (method->owner != chosen.owner && rank_of(*method, {}) == rank) {
+      return method;
     }
   }
-  return generic_match;
+  return nullptr;
+}
+
+auto method_resolver::hidden_extension(const type_entry &entry,
+                                       type_id instance,
+                                       std::string_view name) const
+    -> const method_entry * {
+  const method_entry *found = nullptr;
+  for (const auto *method : extensions(entry, instance, name)) {
+    if (!distance(*method).has_value() &&
+        method->decl->visibility == ast::visibility::pub &&
+        (found == nullptr ||
+         method->owner->module_name < found->owner->module_name)) {
+      found = method;
+    }
+  }
+  return found;
 }
 
 } // namespace cinder::semantic::detail

@@ -1576,7 +1576,7 @@ private:
       break;
     case move_block::pattern_name:
       message = std::format("cannot move out of `{}`", m.place);
-      label = std::format("a pattern gave the name `{}` to part of a value it "
+      label = std::format("a pattern gave the name `{}` to a value it "
                           "reached through a reference, so `{}` only borrows it",
                           m.owner, m.owner);
       help = "match the value itself, without the reference, to move the part "
