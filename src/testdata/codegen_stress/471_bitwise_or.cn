@@ -1,0 +1,43 @@
+module codegen_stress.bitwise_or
+
+# expect: 11111111
+
+# `|` between two values is the bitwise or of two integers. It groups with `+`,
+# `&` and `^`, so it binds more tightly than a comparison, `in` and `or else`. The
+# operands share bits, so an exclusive or gives another answer.
+
+static let k = 1 | 4
+
+type flags = { bits: uint8 }
+
+def ors(a, b):
+    return a | b
+
+def width[T: numeric](a: T) -> T:
+    return a
+
+def main() -> int32:
+    var total = 0
+    let a: uint8 = 200
+    let b: int64 = 1
+    if a | 12 == 204:
+        total += 1
+    if b | 3 | 5 == 7 and k == 5:
+        total += 10
+    if 1 + 2 | 4 == 7 and 6 & 3 | 8 == 10:
+        total += 100
+    if ors(b, b << 3) == 9 and ors(1, 2) == 3:
+        total += 1000
+    if -8 | 1 == -7 and 7 in 0..3 | 8:
+        total += 10000
+    let none: option[int64] = @none
+    if (none or else 3 | 4) == 7:
+        total += 100000
+    let big: uint128 = 1 | (1 << 100)
+    if big >> 100 == 1 and big & 1 == 1:
+        total += 1000000
+    var f = flags { bits: 8 }
+    f.bits |= 9
+    if f.bits | 17 == 25:
+        total += 10000000
+    return total

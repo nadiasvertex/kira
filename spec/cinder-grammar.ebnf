@@ -570,7 +570,7 @@ where_clause_expr
 where_binding = IDENT "=" expr NEWLINE ;
 
 pipe_expr
-    = or_else_expr { "|" or_else_expr }
+    = or_else_expr { "|>" or_else_expr }
     ;
 
 (* `x or else y` unwraps an option or result, evaluating `y` when there   *)
@@ -604,10 +604,16 @@ not_expr
     ;
 
 cmp_expr
-    = add_expr { cmp_op add_expr }
+    = range_expr [ cmp_op add_expr | in_op range_expr ]
     ;
 
-cmp_op = "==" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "not" "in" ;
+cmp_op = "==" | "!=" | "<" | "<=" | ">" | ">=" ;
+
+in_op = "in" | "not" "in" ;
+
+range_expr
+    = add_expr [ ( ".." | "..=" ) [ add_expr ] ]
+    ;
 
 add_expr
     = mul_expr { add_op mul_expr }
@@ -615,6 +621,7 @@ add_expr
 
 add_op
     = "+" | "-" | "+%" | "-%" | "+|" | "-|"
+    | "&" | "|" | "^" | "<<" | ">>"
     ;
 
 mul_expr
@@ -986,13 +993,14 @@ DOC_COMMENT = "#:" { (* any character except newline *) } NEWLINE ;
     13      postfix: . [] () ? as              left
     12      unary:   - ~ * & &mut              right
     11      * / % *% *|                        left
-    10      + - +% -% +| -|                   left
-    9       == != < <= > >= in not in          left (non-associative)
+    10      + - +% -% +| -| & | ^ << >>       left
+    9.5     .. ..=                             non-associative
+    9       == != < <= > >= in not in          non-associative
     8       not                                right
     7       and                                left
     6       or                                 left
     5.5     or else                            right
-    5       | (pipe)                           left
+    5       |> (pipe)                          left
     4       => (lambda body)                   right
     3       = += -= etc (assignment stmts)     right  [statement only]
 *)
@@ -1004,11 +1012,11 @@ DOC_COMMENT = "#:" { (* any character except newline *) } NEWLINE ;
 
 (*
   1.  "|" is overloaded: it appears in sum type declarations,
-      or-patterns, and the pipe operator in expressions. The parser
+      or-patterns, and bitwise or in expressions. The parser
       disambiguates by context:
         - Inside a "type" RHS at statement level: sum body variant.
         - Inside a "match" arm LHS: or-pattern.
-        - Inside an expression: pipe operator.
+        - Inside an expression: bitwise or. The pipe operator is "|>".
 
   2.  "[" is overloaded: it begins a type argument list (named_type),
       an array literal (array_expr), a slice type (slice_type), and

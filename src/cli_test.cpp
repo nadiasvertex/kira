@@ -595,9 +595,9 @@ auto test_compile_sources_reports_unbuilt_feature() -> void {
 
   auto report = cinder::driver::compile_sources(cfg, false);
   expect(report.has_value(), "expected compile driver to return a report");
-  expect(report->error_count == 1, "expected the `|` to be an error");
+  expect(report->error_count == 1, "expected the `|>` to be an error");
   expect(report->diagnostics.contains(
-             "the operator `|` between two values is not supported yet"),
+             "the pipe operator `|>` is not supported yet"),
          "expected the unbuilt feature named");
   expect(report->modules.empty(), "expected no metadata artifacts on failure");
 }
@@ -924,7 +924,8 @@ auto test_compile_sources_typechecks_stdlib_io_and_console() -> void {
   // `main.cpp` does for every real invocation (this alone now pulls in
   // `intrinsics.cn`, `traits.cn`, `traits.ord.cn`, `traits.show.cn`,
   // `traits.numeric.cn`, `traits.conversion.cn`, `traits.category.cn`,
-  // `traits.hash.cn`, `traits.scalar.cn`, `traits.structural.cn`,
+  // `traits.contains.cn`, `traits.hash.cn`, `traits.scalar.cn`,
+  // `traits.structural.cn`, `membership.cn`,
   // `limits.cn`, `iter.cn`,
   // `prelude.cn`,
   // `io.cn`, `console.cn`, `fmt.cn`, `algo.cn`, `unicode_tables.cn`,
@@ -944,9 +945,9 @@ auto test_compile_sources_typechecks_stdlib_io_and_console() -> void {
   expect(report->error_count == 0, "expected stdlib source to typecheck "
                                    "cleanly: " +
                                        report->diagnostics);
-  expect(report->modules.size() == 33,
-         "expected std.io, std.console, std.traits (across its 10 files), "
-         "std.limits, std.iter, std.algo, std.fmt, std.string, "
+  expect(report->modules.size() == 35,
+         "expected std.io, std.console, std.traits (across its 11 files), "
+         "std.membership, std.limits, std.iter, std.algo, std.fmt, std.string, "
          "std.unicode_tables, std.unicode, std.derive, std.fs.path, "
          "std.test, std.platform, std.panic, std.option, std.result, "
          "std.mem, std.list, std.shared, std.sync, std.time, and prelude to "

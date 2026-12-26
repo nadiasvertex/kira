@@ -2479,10 +2479,10 @@ auto test_or_else_precedence_and_grouping() -> void {
   expect(or_else->fallback->kind == cinder::ast::node_kind::or_else_expr,
          "expected the fallback to be the inner `or else`");
 
-  // It binds tighter than the pipe: `(a or else b) | f`.
+  // It binds tighter than the pipe: `(a or else b) |> g`.
   parsed = parse_source("module m\n"
                         "def f() -> int32:\n"
-                        "    let x = a or else b | g\n"
+                        "    let x = a or else b |> g\n"
                         "    return x\n");
   expect(parsed.error_count == 0, parsed.diagnostics);
   auto *pipe = expect_expr<cinder::ast::binary_expr>(
@@ -2518,6 +2518,75 @@ auto test_or_else_precedence_and_grouping() -> void {
   expect(first_let_initializer(parsed)->kind ==
              cinder::ast::node_kind::binary_expr,
          "expected a plain `or` to stay a binary expression");
+}
+
+/// `|` is an operator on two values and groups with `+` and `&`; `|>` is the
+/// pipe, which binds the most loosely.
+auto test_bitwise_or_and_pipe() -> void {
+  using cinder::ast::binary_op;
+  const auto top_of = [](std::string_view text) -> binary_op {
+    static auto parsed = parsed_source{};
+    parsed = parse_source(
+        std::format("module m\ndef f() -> unit:\n    let x = {}\n", text));
+    expect(parsed.error_count == 0, parsed.diagnostics);
+    return expect_expr<cinder::ast::binary_expr>(
+               first_let_initializer(parsed),
+               cinder::ast::node_kind::binary_expr, "expected an operator")
+        ->op;
+  };
+  expect(top_of("a | b") == binary_op::bit_or, "expected a bitwise or");
+  expect(top_of("a | b == c") == binary_op::eq_eq,
+         "expected `|` to bind more tightly than `==`");
+  expect(top_of("a & b | c") == binary_op::bit_or, "expected `(a & b) | c`");
+  expect(top_of("a | b & c") == binary_op::bit_and, "expected `(a | b) & c`");
+  expect(top_of("a |> f") == binary_op::pipe, "expected the pipe");
+  expect(top_of("a or b |> f") == binary_op::pipe,
+         "expected the pipe to bind more loosely than `or`");
+  expect(top_of("a | b |> f") == binary_op::pipe,
+         "expected the pipe to bind more loosely than `|`");
+}
+
+/// `in` is a call that lends its operands in the order they are written, and
+/// a range on its right is passed as its two ends.
+auto test_membership_forms() -> void {
+  using cinder::ast::call_form;
+  struct row {
+    std::string_view text;
+    bool negated;
+    call_form form;
+    std::size_t args;
+  };
+  for (const auto &[text, negated, form, args] : std::vector<row>{
+           {"a in b", false, call_form::membership, 2},
+           {"a not in b", true, call_form::membership, 2},
+           {"a in b | c", false, call_form::membership, 2},
+           {"a in 1..5", false, call_form::in_range, 3},
+           {"a in 1..=5", false, call_form::in_closed_range, 3},
+           {"a not in (1..5)", true, call_form::in_range, 3},
+           {"a in b + 1..c + 1", false, call_form::in_range, 3},
+       }) {
+    const auto parsed = parse_source(
+        std::format("module m\ndef f() -> unit:\n    let x = {}\n", text));
+    expect(parsed.error_count == 0, parsed.diagnostics);
+    cinder::ast::expr *made = first_let_initializer(parsed);
+    if (negated) {
+      auto *inverted = expect_expr<cinder::ast::unary_expr>(
+          made, cinder::ast::node_kind::unary_expr, "expected a `not`");
+      expect(inverted->op == cinder::ast::unary_op::logical_not,
+             "expected `not in` to negate");
+      made = inverted->operand.get();
+    }
+    auto *call = expect_expr<cinder::ast::call_expr>(
+        made, cinder::ast::node_kind::call_expr, "expected a call");
+    expect(call->form == form, text);
+    expect(call->args.size() == args, text);
+    auto *item = expect_expr<cinder::ast::unary_expr>(
+        call->args[0].value.get(), cinder::ast::node_kind::unary_expr,
+        "expected a borrow of the item");
+    expect(item->op == cinder::ast::unary_op::addr_of &&
+               item->operand->kind == cinder::ast::node_kind::ident_expr,
+           "expected `a` to be lent first");
+  }
 }
 
 /// `return`, `break` and `continue` are accepted as the fallback, wrapped in
@@ -2609,7 +2678,7 @@ auto test_parser_reports_bad_interpolation() -> void {
 }
 
 auto main(int argc, char *argv[]) -> int {
-  const std::array<named_test, 59> tests = {{
+  const std::array<named_test, 61> tests = {{
       {.name = "block_with_syntax_errors_ends",
        .fn = test_block_with_syntax_errors_ends},
       {.name = "bad_interpolation",
@@ -2617,6 +2686,8 @@ auto main(int argc, char *argv[]) -> int {
       {.name = "or_else_precedence_and_grouping",
        .fn = test_or_else_precedence_and_grouping},
       {.name = "or_else_jump_fallbacks", .fn = test_or_else_jump_fallbacks},
+      {.name = "bitwise_or_and_pipe", .fn = test_bitwise_or_and_pipe},
+      {.name = "membership_forms", .fn = test_membership_forms},
       {.name = "keyword_module_name",
        .fn = test_keyword_module_name_is_a_diagnosed_error},
       {.name = "static_for_inline_as_value",

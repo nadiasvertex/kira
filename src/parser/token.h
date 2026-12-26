@@ -210,7 +210,8 @@ enum class token_kind : uint8_t {
   slash,   ///< Division operator.
   percent, ///< Remainder operator.
   amp,     ///< Bitwise-and operator or address-of marker.
-  pipe,    ///< Pipe or bitwise-or operator depending on precedence layer.
+  pipe,    ///< Bitwise-or operator, and the separator of variants and
+           ///< alternatives.
   caret,   ///< Bitwise exclusive-or operator.
   tilde, ///< Bitwise-not operator and splice introducer in statement contexts.
   lt,    ///< Comparison operator or generic-bracket introducer by context.
@@ -229,6 +230,7 @@ enum class token_kind : uint8_t {
   dot_dot_eq, ///< Inclusive range operator.
   lt_lt,      ///< Left-shift operator.
   gt_gt,      ///< Right-shift operator.
+  pipe_gt,    ///< Pipe operator.
 
   // ------------------------------------------------------------------
   //  Compound assignment operators
@@ -1055,6 +1057,8 @@ struct token {
     return "`..=`";
   case token_kind::lt_lt:
     return "`<<`";
+  case token_kind::pipe_gt:
+    return "`|>`";
   case token_kind::gt_gt:
     return "`>>`";
 

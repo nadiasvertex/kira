@@ -1,0 +1,9 @@
+# todo: 363
+# tier: both
+# currently-error: `in` looks for `string` here, found `str`
+# want: `in` compares a `str` with a `string` as `==` does, and main returns 1.
+module known_gaps.str_in_list_of_string
+
+def main() -> int32:
+    let names: list[string] = ["abc".to_string()]
+    return (if "abc" in names: 1 else: 0)

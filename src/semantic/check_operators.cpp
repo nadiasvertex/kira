@@ -1097,9 +1097,7 @@ auto checker::require_quote_value(type_id raw_found, source_span span,
 /// Dispatches a binary expression to the appropriate typing rule for its
 /// operator family: arithmetic, equality/ordering comparison, logical
 /// (`and`/`or`, requiring `bool` operands), bitwise/shift (requiring
-/// integer operands), membership (`in`/`not in`), ranges, or `|`
-/// (bitwise-or on integers; otherwise untyped, since `|` also appears in
-/// sum-type/pipeline/pattern syntax this checker does not model).
+/// integer operands), ranges, or the pipe.
 /// Whether the bounds of the range `binary` are two integers of one type,
 /// reporting bounds that are not. An open bound is judged where it is
 /// settled.
@@ -1136,6 +1134,189 @@ auto checker::check_range_bounds(const ast::binary_expr &binary, type_id lhs,
     return false;
   }
   return true;
+}
+
+/// `x | f`, the pipe as it was spelled before `|` was only bitwise or.
+/// Reports it when what is on the right is a function.
+auto checker::report_old_pipe(const ast::binary_expr &binary, type_id rhs)
+    -> bool {
+  if (binary.op != ast::binary_op::bit_or ||
+      session_.types_.entry(rhs).kind != type_kind::fn_kind) {
+    return false;
+  }
+  error_with_help(binary.span,
+                  "operator `|` requires integer operands, found a function",
+                  "`|` is the bitwise or of two integers",
+                  "The pipe operator is written `|>`. It is not built yet, so "
+                  "call the function instead, like `f(x)`.");
+  return true;
+}
+
+namespace {
+
+/// The range on the right of `in`, when an end of it is missing.
+[[nodiscard]] auto open_range_after_in(const ast::call_expr &call)
+    -> const ast::expr * {
+  if (call.form != ast::call_form::membership) {
+    return nullptr;
+  }
+  const auto *within =
+      ast::cast<const ast::unary_expr>(*call.args.back().value).operand.get();
+  while (within != nullptr && within->kind == ast::node_kind::group_expr) {
+    within = ast::cast<const ast::group_expr>(*within).inner.get();
+  }
+  const auto *range = ast::as<const ast::binary_expr>(within);
+  return range != nullptr && ast::is_range(range->op) ? range : nullptr;
+}
+
+} // namespace
+
+/// `x in c`. The parser wrote it as a call that lends `x` and `c`, or `x` and
+/// the two ends of a range, and named no function: the one it means is in
+/// `std.membership`, whatever the module calls its own.
+auto checker::infer_membership(const ast::call_expr &call) -> type_id {
+  // `x in a..`: said once, about the range.
+  if (const auto *range = open_range_after_in(call)) {
+    infer_expr(*call.args.front().value, k_unknown_type);
+    infer_expr(*range, k_unknown_type);
+    return k_error_type;
+  }
+  const auto name = call.form == ast::call_form::membership ? "is_member"
+                    : call.form == ast::call_form::in_range ? "in_range"
+                                                            : "in_closed_range";
+  const auto *home = index_.find_module("std.membership");
+  const auto found = home != nullptr ? home->functions.find(name)
+                                     : decltype(home->functions.end()){};
+  if (home == nullptr || found == home->functions.end()) {
+    infer_call_args_loosely(call);
+    error_with_help(call.span,
+                    "`in` needs `std.membership`, which is not in this program",
+                    "the function this operator calls is not there",
+                    "Compile with the standard library.");
+    return k_error_type;
+  }
+  const auto result =
+      check_function_call(call, *call.callee,
+                          callable_lookup{.decl = found->second.decl,
+                                          .owner = home,
+                                          .file_id = found->second.file_id},
+                          /*explicit_args=*/{});
+  return result == k_error_type ? k_error_type
+                                : session_.types_.builtin("bool");
+}
+
+/// An operand of `in` whose type is `found` where the others say it is
+/// `expected`.
+auto checker::report_membership_mismatch(const ast::call_expr &call,
+                                         const ast::expr &operand,
+                                         type_id expected, type_id found)
+    -> void {
+  const auto want = strip_refs(settle(expected));
+  const auto have = strip_refs(settle(found));
+  const auto wanted = session_.types_.display(want);
+  const auto shown = session_.types_.display(have);
+  error_with_help(
+      operand.span,
+      call.form == ast::call_form::membership
+          ? std::format("`in` looks for `{}` here, found `{}`", wanted, shown)
+          : std::format("`in` compares a value with the ends of a range of one "
+                        "type, found `{}` and `{}`",
+                        wanted, shown),
+      std::format("this is `{}`", shown),
+      session_.types_.is_numeric(want) && session_.types_.is_numeric(have)
+          ? std::format("Convert one of them, like `(...) as {}`.", wanted)
+          : std::format("Use a value of type `{}`.", wanted));
+}
+
+/// Whether a value of `type` can be an end of a range after `in`: a number or
+/// a character, as in a range pattern.
+auto checker::is_range_end(type_id type) -> bool {
+  const auto is_end = [&](type_id m) -> bool {
+    return session_.types_.is_numeric(m) ||
+           session_.types_.entry(m).name == "char";
+  };
+  const auto settled = session_.types_.strip_refinement(settle(type));
+  return session_.types_.is_unknown(settled) || is_end(settled) ||
+         (is_rigid_param(settled) && domain_all(settled, is_end));
+}
+
+/// Says why `in` has no meaning for these operands, in the operator's terms:
+/// `subject` misses the bound of the `std.membership` function it calls.
+auto checker::report_membership_unmet(const ast::call_expr &call,
+                                      type_id subject, type_id item) -> void {
+  const auto shown = session_.types_.display(subject);
+  if (call.form != ast::call_form::membership) {
+    error_with_help(
+        call.span,
+        std::format("a range after `in` needs numbers or characters, found "
+                    "`{}`",
+                    shown),
+        "not a number or a character",
+        is_rigid_param(subject)
+            ? std::format("Add a bound that holds only numbers, like `{}: "
+                          "numeric`.",
+                          shown)
+            : std::string("For another type that has an order, compare with "
+                          "both ends, like `a <= x and x < b`."));
+    return;
+  }
+  const auto item_shown = session_.types_.display(item);
+  const auto *trait = standard_trait("contains");
+  const auto wanted = std::format("contains[{}]", item_shown);
+  auto diag = diagnostic(
+      diagnostic_level::error,
+      std::format("`in` cannot look for `{}` in `{}`", item_shown, shown),
+      file_.file_id_);
+  diag.with_label(call.span,
+                  std::format("`{}` does not implement `{}`", shown, wanted));
+  if (is_rigid_param(subject)) {
+    diag.with_help(std::format(
+        "`{0}` is a type parameter here, so it has only what its bounds "
+        "promise. Add the bound: `{0}: {1}`.",
+        shown, wanted));
+    emit_diag(diag);
+    mark_error();
+    return;
+  }
+  // An impl that is there, for items of this type, and misses a bound of its
+  // own: `eq` on the elements.
+  for (const auto &match : impls_for(subject, trait, {item})) {
+    if (const auto unmet = unmet_impl_bound(match)) {
+      const auto missing = session_.types_.display(unmet->first);
+      diag.with_note(std::format("`in` compares each element, and `{}` does "
+                                 "not implement `{}`",
+                                 missing, unmet->second));
+      diag.with_help(
+          is_rigid_param(strip_refs(unmet->first))
+              ? std::format("Add the bound: `{}: {}`.", missing, unmet->second)
+              : std::format("Add `deriving {0}` to `{1}`, or write "
+                            "`impl {0} for {1}:`.",
+                            unmet->second, missing));
+      emit_diag(diag);
+      mark_error();
+      return;
+    }
+  }
+  auto has = std::vector<std::string>{};
+  for (const auto &match : impls_for(subject, trait)) {
+    if (!match.args.empty()) {
+      has.push_back(
+          std::format("`{}`", session_.types_.display(match.args.front())));
+    }
+  }
+  std::ranges::sort(has);
+  if (has.empty()) {
+    diag.with_help(std::format("Write `impl {} for {}:` with a method `def "
+                               "contains_item(self, item: &{}) -> bool`.",
+                               wanted, shown, item_shown));
+  } else {
+    diag.with_note(std::format("`{}` can be asked for {}", shown,
+                               join_strings(has, ", ")));
+    diag.with_help("Convert the value on the left to a type the one on the "
+                   "right can be asked for.");
+  }
+  emit_diag(diag);
+  mark_error();
 }
 
 auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
@@ -1178,6 +1359,7 @@ auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
   case ast::binary_op::shl:
   case ast::binary_op::shr:
   case ast::binary_op::bit_and:
+  case ast::binary_op::bit_or:
   case ast::binary_op::bit_xor: {
     const auto is_shift =
         binary.op == ast::binary_op::shl || binary.op == ast::binary_op::shr;
@@ -1206,6 +1388,9 @@ auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
       }
       if (!session_.types_.is_unknown(operand) &&
           !session_.types_.is_integer(operand)) {
+        if (report_old_pipe(binary, rhs)) {
+          return k_error_type;
+        }
         error(binary.span,
               std::format("operator `{}` requires integer operands, found "
                           "`{}`",
@@ -1240,21 +1425,14 @@ auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
     return session_.types_.is_integer(lhs) ? lhs : rhs;
   }
 
-  case ast::binary_op::in:
-  case ast::binary_op::not_in:
-  case ast::binary_op::bit_or:
-  case ast::binary_op::pipe: {
+  case ast::binary_op::pipe:
     for (const auto *operand : {binary.lhs.get(), binary.rhs.get()}) {
       if (operand != nullptr) {
         infer_expr(*operand, k_unknown_type);
       }
     }
-    const auto is_pipe = binary.op == ast::binary_op::bit_or ||
-                         binary.op == ast::binary_op::pipe;
-    report_unbuilt(is_pipe ? core::unbuilt::pipe : core::unbuilt::membership,
-                   binary.span);
-    return is_pipe ? k_error_type : session_.types_.builtin("bool");
-  }
+    report_unbuilt(core::unbuilt::pipe, binary.span);
+    return k_error_type;
 
   case ast::binary_op::range:
   case ast::binary_op::range_inclusive: {

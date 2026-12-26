@@ -25,7 +25,6 @@ enum class unbuilt : std::uint8_t {
   float128,
   generic_default,
   infallible_result_task,
-  membership,
   open_range,
   owned_array_iteration,
   owned_array_task_result,

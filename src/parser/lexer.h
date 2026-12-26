@@ -577,6 +577,8 @@ private:
     case '|':
       if (match('=')) {
         emit(token_kind::pipe_eq, start);
+      } else if (match('>')) {
+        emit(token_kind::pipe_gt, start);
       } else {
         emit(token_kind::pipe, start);
       }

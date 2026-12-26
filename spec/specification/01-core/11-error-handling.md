@@ -97,7 +97,7 @@ The fallback is either a value of type `T` or an expression that does not return
 
 With a `result`, the `@err` payload is dropped and the fallback cannot see it. A program that needs the error uses `?`, `match` or `let ... else:`.
 
-`or else` binds more loosely than `or` and more tightly than the pipe `|`, and groups to the right: `a or else b or else 0` is `a or else (b or else 0)`. In a task body the fallback may suspend, as in `o or else await fetch()`. Because `await` binds tighter than `or else`, write `(await f()) or else x` to unwrap an awaited value.
+`or else` binds more loosely than `or` and more tightly than the pipe `|>`, and groups to the right: `a or else b or else 0` is `a or else (b or else 0)`. In a task body the fallback may suspend, as in `o or else await fetch()`. Because `await` binds tighter than `or else`, write `(await f()) or else x` to unwrap an awaited value.
 
 The checker (`infer_or_else` in `src/semantic/check_expr.cpp`) reports these errors:
 

@@ -4573,6 +4573,14 @@ private:
   auto require_quote_value(type_id raw_found, source_span span,
                            std::string_view context) -> void;
 
+  auto report_old_pipe(const ast::binary_expr &binary, type_id rhs) -> bool;
+  auto infer_membership(const ast::call_expr &call) -> type_id;
+  auto report_membership_mismatch(const ast::call_expr &call,
+                                  const ast::expr &operand, type_id expected,
+                                  type_id found) -> void;
+  auto is_range_end(type_id type) -> bool;
+  auto report_membership_unmet(const ast::call_expr &call, type_id subject,
+                               type_id item) -> void;
   auto infer_binary(const ast::binary_expr &binary, type_id expected)
       -> type_id;
 

@@ -1,0 +1,37 @@
+module std.membership
+
+use std.traits
+
+# The functions `in` calls. The parser turns `x in c` into a call of one of
+# them, so they are ordinary generic functions to the rest of the compiler.
+# `x` is their first argument, so it is evaluated before `c`, as it is written.
+
+#: `item in within`.
+#: Args:
+#:   item: the value to look for (borrowed).
+#:   within: the collection to look in (borrowed).
+#: Returns:
+#:   true if `item` is in `within`, false otherwise.
+pub def is_member[T, C](item: &T, within: &C) -> bool where C: contains[T]:
+    return within.contains_item(item)
+
+#: `item in start..end`, without making the range.
+#: Args:
+#:   item: the value to place.
+#:   start: the first value of the range.
+#:   end: the value the range stops before.
+#: Returns:
+#:   true if `item` is at least `start` and less than `end`.
+pub def in_range[T](item: &T, start: &T, end: &T) -> bool where T: ord:
+    return *start <= *item and *item < *end
+
+#: `item in start..=last`, without making the range. A `range` holds the value
+#: after `last`, and the largest value of a type has none.
+#: Args:
+#:   item: the value to place.
+#:   start: the first value of the range.
+#:   last: the last value of the range.
+#: Returns:
+#:   true if `item` is at least `start` and at most `last`.
+pub def in_closed_range[T](item: &T, start: &T, last: &T) -> bool where T: ord:
+    return *start <= *item and *item <= *last

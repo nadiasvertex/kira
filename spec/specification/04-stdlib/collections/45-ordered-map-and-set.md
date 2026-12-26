@@ -26,6 +26,7 @@ Roughly 150 lines of Cinder; it exercises `K: ord` end to end, and below about a
 Bound `K: ord` throughout.
 
 - `insert`, `get`, `get_mut`, `remove`, `contains`, `len`
+- `k in m`, through `impl contains[K]`
 - `first`, `last`
 - `range(lo, hi)`
 - `keys()`, `values()`, `values_mut()`

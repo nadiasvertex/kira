@@ -1,0 +1,12 @@
+# todo: 361
+# tier: vm
+# currently-error: integer overflow
+# want: the loop runs for 253, 254 and 255, and main returns 3.
+module known_gaps.closed_range_to_the_largest_value
+
+def main() -> int32:
+    var n: int32 = 0
+    let last: uint8 = 255
+    for x in 253..=last:
+        n += 1
+    return n

@@ -707,6 +707,11 @@ auto checker::solve_from_argument_types(
     // `T := ?a`, a parameter recorded as *solved to a variable*, which the
     // binding map cannot tell from a real answer.
     arg_types[i] = settle(found->second);
+    // `in` compares the values, as `==` does, whatever is proved of them: a
+    // refined type has no traits of its own.
+    if (call.form != ast::call_form::call) {
+      arg_types[i] = session_.types_.erase_refinements(arg_types[i]);
+    }
     // A parameter with structure (`xs: list[T]`) is matched by the
     // argument's head, so an argument whose head is still a leaf (`[5, 6]`
     // before its literal is wired) owes its shape here. A bare `x: T`
@@ -953,6 +958,12 @@ auto checker::check_args_against_solution(
   // intern, and a correct call must leave no trail in the type table.
   if (mismatches.empty()) {
     return false;
+  }
+  if (call.form != ast::call_form::call) {
+    const auto &first = mismatches.front();
+    report_membership_mismatch(call, *first.argument, first.expected,
+                               first.found);
+    return true;
   }
   const auto reported = report_argument_conflicts(params, bindings, callee_name,
                                                   mapping->second.args_by_param,

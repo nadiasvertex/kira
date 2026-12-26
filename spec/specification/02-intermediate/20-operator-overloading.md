@@ -38,6 +38,45 @@ Unary `-` calls the `neg` trait's method, `def neg(self) -> self.output`, with i
 
 A compound assignment `a += b` is `a = a + b` ([Bindings](../01-core/03-bindings.md#compound-assignment)), so it works on any type that implements the operator's trait: it calls the method and assigns the result to `a`. The method's `output` must be the target's own type. On a type parameter the trait must be among its bounds, as for `+`. A type with no impl is an error that names the trait.
 
+## Membership: `in` and `not in`
+
+`x in c` asks whether `c` holds `x`, and is a `bool`. `x not in c` is `not (x in c)`. The type on the right decides, through the `contains` trait:
+
+```cinder
+trait contains[T]:
+    def contains_item(self, item: &T) -> bool
+
+type evens = { top: int32 }
+
+impl contains[int32] for evens:
+    def contains_item(self, item: &int32) -> bool:
+        return *item % 2 == 0 and *item <= self.top
+
+4 in evens { top: 6 }        # true
+5 not in evens { top: 6 }    # true
+```
+
+- Both operands are borrowed, so both stay usable. They are evaluated in the order they are written. An operand that is a reference is asked about the value it refers to.
+- `T` is a parameter of the trait, so a type can hold items of several types. The impl is chosen by the type of the value on the left. A number literal there takes the type the collection holds.
+- Under a bound `C: contains[T]`, `x in c` works in generic code.
+- The trait is the one `std.traits` declares, as for the other operators.
+
+The standard library implements it for these types:
+
+| Type | `x in c` is true when |
+|---|---|
+| `list[T]`, `array[T, n]`, `slice[T]`, `slice_mut[T]`, with `T: eq` | an element equals `x`; the elements are compared in order |
+| `range[T]`, with `T: ord` | `x` is at least `start` and less than `end` |
+| `str`, `string` | the text `x` (`str` or `string`) occurs in it, or the `char` `x` is one of its characters |
+
+A range written after `in` is compared with its two ends, and no `range` value is made: `x in a..b` is `a <= x and x < b`, and `x in a..=b` is `a <= x and x <= b`, with each operand evaluated once. Its ends are two numbers or two characters of the type of `x`, as in a [range pattern](../01-core/09-pattern-matching.md), so `c in 'a'..='z'` and `x in 0.0..1.0` are allowed. A range without both ends is not supported yet.
+
+`in` with such a range is understood by the proofs of [refinement types](../03-advanced/33-dependent-and-refinement-types.md): `type digit = int32 where self in 0..10` is the type `int32 where self >= 0 and self < 10` describes, and `if v in 0..10:` proves that `v` is one.
+
+`in` groups as a comparison does, so `x + 1 in xs` is `(x + 1) in xs`, and `a in b in c` is an error. In the head of a `for`, `in` is part of the loop and calls nothing.
+
+An `in` with no impl is an error that names both types, and says what the right one can hold, which bound its elements miss, or which impl to write.
+
 ## Equality on tuples, arrays, `option` and `result`
 
 Two tuples, two arrays, two `option`s or two `result`s of the same type are equal when what they hold is equal. `==` compares them part by part with each part's own `==`, and `!=` is its negation:

@@ -259,6 +259,10 @@ auto checker::check_call_args_against(
         match_value_params(expected, found, solved_values);
         return;
       }
+      if (call.form != ast::call_form::call) {
+        report_membership_mismatch(call, *item.value, expected, found);
+        return;
+      }
     }
     type_mismatch(item.value->span,
                   apart.values.empty() ? shown : substitute_type(shown, apart),
@@ -1863,7 +1867,9 @@ auto checker::check_call(const ast::call_expr &call, const call_callee &found)
     std::vector<size_t> &floors;
     ~pop_floor() { floors.pop_back(); }
   } const floor_guard{call_error_floors_};
-  if (function_.in_contract_ && !decl.modifiers.is_pure) {
+  // `in` is an operator there, as `==` is, whichever method it calls.
+  if (function_.in_contract_ && !decl.modifiers.is_pure &&
+      call.form == ast::call_form::call) {
     error_with_help(
         call.span,
         std::format("contract conditions may only call pure functions, and "

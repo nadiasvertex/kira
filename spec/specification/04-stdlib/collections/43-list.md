@@ -64,6 +64,7 @@ Implemented as described, except that `v[i]` by value is rejected for a non-`cop
 | `std.traits.index_mut[usize]` | `&mut v[i]` → `&mut T` | same check |
 | `std.traits.index[range[usize]]` | `v[a..b]` → `slice[T]` | no copy; `b == len` is allowed, `a > b` panics |
 | `std.traits.index_view_mut[range[usize]]` | `&mut v[a..b]` → `slice_mut[T]` | same check |
+| `std.traits.contains[T]` | `x in v` | `T: eq`; compares the elements in order |
 | `std.iter.into_iterator[T]` | `for x in v` | **consumes `v`** |
 | `drop` | scope-exit release | see above |
 
@@ -72,7 +73,8 @@ Implemented as described, except that `v[i]` by value is rejected for a non-`cop
 ### Not provided
 
 - **`insert`, `remove`, `truncate`, `extend`.** Not implemented yet.
-- **`contains`, `any`, `all`, `find`, `filter`.** These are iterator operations (`xs.iter().any(...)`), not `list` methods, so they compose and stay lazy. An eager `list.filter` would shadow `std.algo`'s lazy `filter` under UFCS with a different meaning.
+- **`contains`.** Write `x in xs`.
+- **`any`, `all`, `find`, `filter`.** These are iterator operations (`xs.iter().any(...)`), not `list` methods, so they compose and stay lazy. An eager `list.filter` would shadow `std.algo`'s lazy `filter` under UFCS with a different meaning.
 - **`sort`, `binary_search`.** These operate on a range, not a whole list: `sort(&mut xs[0..xs.len()])`. See [Sorting and Searching](../algorithms/51-sorting-and-searching.md).
 
 ## `std.mem` — typed allocation

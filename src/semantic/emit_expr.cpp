@@ -1564,8 +1564,6 @@ auto body_builder::binary_of(const ast::binary_expr &bin) -> result<ptr<expr>> {
   }
   switch (bin.op) {
   case ast::binary_op::pipe:
-  case ast::binary_op::in:
-  case ast::binary_op::not_in:
     return fail(std::format("binary_expr {}", ast::binary_op_name(bin.op)),
                 "an operator with no core form yet", bin.span);
   default:

@@ -1,0 +1,41 @@
+# `in` with a range written after it, in a refinement, a condition and a
+# precondition. Each is the two comparisons it stands for, so the condition
+# proves the refinement. A refined value is looked for by its value.
+# expect: 38
+module codegen_stress_membership_proofs
+
+type digit = int32 where self in 0..10
+type percent = int32 where self in 0..=100
+
+def as_digit(v: int32) -> option[digit]:
+    if v in 0..10:
+        return @some(v)
+    return @none
+
+def as_percent(v: int32) -> option[percent]:
+    if v in 1..=100:
+        return @some(v)
+    return @none
+
+def place(d: digit) -> int32
+    pre d in 0..=9
+:
+    return d
+
+def score(v: int32) -> int32:
+    return match as_digit(v):
+        @some(d) => place(d)
+        @none => 10
+
+def share(v: int32) -> int32:
+    return match as_percent(v):
+        @some(p) => p
+        @none => 1000
+
+def refined(d: digit, ds: &list[digit], ns: &list[int32]) -> int32:
+    let n: int32 = 3
+    return (if d in ds and d in ns and n in ds and n in d..10 and d not in 5..9: 1 else: 0)
+
+def main() -> int32:
+    let ds: list[digit] = [1, 3]
+    return score(7) + score(10) + share(20) + refined(3, &ds, &[3, 4])

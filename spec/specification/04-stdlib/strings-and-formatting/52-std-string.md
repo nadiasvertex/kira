@@ -48,7 +48,7 @@ extend str:
     pub def split(self, sep: str) -> list[str]
 ```
 
-`impl add for str` (`src/std/string.cn`) also gives `str` a `+` operator backed by `rt_str_concat`, distinct from the `extend str` method table above. `eq` is a named method distinct from `==`; `==`/`!=` for `str` dispatch to it.
+`impl add for str` (`src/std/string.cn`) also gives `str` a `+` operator backed by `rt_str_concat`, distinct from the `extend str` method table above. `impl contains[str]`, `contains[string]` and `contains[char]` for `str` give `"ell" in "hello"` and `'e' in "hello"`; the first two call the `contains` method. `eq` is a named method distinct from `==`; `==`/`!=` for `str` dispatch to it.
 
 ## Method semantics
 

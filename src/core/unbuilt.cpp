@@ -63,10 +63,6 @@ auto describe(unbuilt feature) -> unbuilt_feature {
                     "`never`",
             .help = "Return the value itself, since the task cannot "
                     "fail."};
-  case unbuilt::membership:
-    return {.what = "testing for a value with `in`",
-            .help = "Look for the value in a loop. For a range, compare with "
-                    "both ends, like `a <= x and x < b`."};
   case unbuilt::open_range:
     return {.what = "a range without both ends",
             .help = "Write both ends, like `0..n`. To count without an end, "
@@ -84,8 +80,9 @@ auto describe(unbuilt feature) -> unbuilt_feature {
     return {.what = "writing an array element that needs a drop",
             .help = "Use a `list`, whose elements can be replaced."};
   case unbuilt::pipe:
-    return {.what = "the operator `|` between two values",
-            .help = "Call the function that does the same work."};
+    return {.what = "the pipe operator `|>`",
+            .help = "Call the function on its right with the value on its "
+                    "left, like `f(x)`."};
   case unbuilt::range_value_index:
     return {.what = "an index that is a range held in a variable",
             .help = "Write the range in the brackets, like "

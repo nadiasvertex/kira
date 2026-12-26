@@ -804,6 +804,16 @@ struct call_arg {
   ptr<expr> value{};                 ///< Argument value expression.
 };
 
+/// What a `call_expr` was written as. `in` is a call of a function of
+/// `std.membership` that the parser writes, so that it is checked, instantiated
+/// and lowered as any call is. `x not in c` is `not (x in c)`.
+enum class call_form : uint8_t {
+  call,            ///< `f(a, b)`.
+  membership,      ///< `x in c`, with the arguments `&x` and `&c`.
+  in_range,        ///< `x in a..b`, with the arguments `&x`, `&a` and `&b`.
+  in_closed_range, ///< `x in a..=b`, with the same three.
+};
+
 /// @brief Function or method invocation.
 struct call_expr : expr {
   ptr<expr> callee;           ///< Expression producing the callable target.
@@ -811,6 +821,9 @@ struct call_expr : expr {
   /// Whether the arguments are in brackets: `map[str, int32]`, which in an
   /// expression can only be read as an application.
   bool bracketed = false;
+  /// For a form other than `call`, `callee` is the operator's keyword, which
+  /// names nothing.
+  call_form form = call_form::call;
 
   call_expr() : expr(node_kind::call_expr) {}
 };

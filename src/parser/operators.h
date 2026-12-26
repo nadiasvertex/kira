@@ -17,14 +17,13 @@ namespace cinder::ast {
 
 /// @brief The group of operators that share typing and lowering rules.
 enum class operator_family : uint8_t {
-  pipe,       ///< `|` read as a pipeline (also the bitwise-or spelling).
+  pipe,       ///< `|>`.
   logical,    ///< `and`, `or`.
   equality,   ///< `==`, `!=`.
   ordering,   ///< `<`, `<=`, `>`, `>=`.
   arithmetic, ///< `+ - * / %` and their wrapping and saturating forms.
   shift,      ///< `<<`, `>>`.
   bitwise,    ///< `&`, `|`, `^`.
-  membership, ///< `in`, `not in`.
   range,      ///< `..`, `..=`.
 };
 
@@ -39,7 +38,7 @@ namespace detail {
 
 // Rows are in `binary_op` declaration order; `binary_op_info_of` indexes by
 // enum value and the `static_assert` below checks the order.
-inline constexpr std::array<binary_op_info, 29> k_binary_op_table{{
+inline constexpr std::array<binary_op_info, 27> k_binary_op_table{{
     {binary_op::pipe, operator_family::pipe, ""},
     {binary_op::logical_or, operator_family::logical, ""},
     {binary_op::logical_and, operator_family::logical, ""},
@@ -49,8 +48,6 @@ inline constexpr std::array<binary_op_info, 29> k_binary_op_table{{
     {binary_op::lt_eq, operator_family::ordering, ""},
     {binary_op::gt, operator_family::ordering, ""},
     {binary_op::gt_eq, operator_family::ordering, ""},
-    {binary_op::in, operator_family::membership, ""},
-    {binary_op::not_in, operator_family::membership, ""},
     {binary_op::add, operator_family::arithmetic, "add"},
     {binary_op::sub, operator_family::arithmetic, "sub"},
     {binary_op::mul, operator_family::arithmetic, "mul"},

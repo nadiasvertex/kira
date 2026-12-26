@@ -2498,8 +2498,22 @@ auto checker::check_call_bounds(const ast::call_expr &call,
             *constraint.bound_or_type, ctx, /*on_block=*/false);
     }
   });
+  const auto item = solution.type_slots.find("T");
+  if (!failed.has_value() && item != solution.type_slots.end() &&
+      (call.form == ast::call_form::in_range ||
+       call.form == ast::call_form::in_closed_range) &&
+      !is_range_end(item->second)) {
+    report_membership_unmet(call, item->second, item->second);
+    return false;
+  }
   if (!failed.has_value()) {
     return true;
+  }
+  if (call.form != ast::call_form::call) {
+    report_membership_unmet(call, failed->subject,
+                            item != solution.type_slots.end() ? item->second
+                                                              : k_unknown_type);
+    return false;
   }
   const auto subject_name = session_.types_.display(failed->subject);
   auto listed = std::string{};
@@ -2969,6 +2983,24 @@ auto checker::report_unsolved_value_param(const ast::call_expr &call,
 auto checker::report_unsolved_type_param(const ast::call_expr &call,
                                          const ast::func_decl &decl,
                                          const ast::type_param &param) -> void {
+  if (call.form != ast::call_form::call) {
+    // An operand with no type at all, not even an open one, was reported.
+    const auto reported =
+        std::ranges::any_of(call.args, [&](const ast::call_arg &arg) -> bool {
+          const auto &lent = ast::cast<const ast::unary_expr>(*arg.value);
+          const auto type = session_.node_types_.find(lent.operand.get());
+          return type == session_.node_types_.end() ||
+                 type->second == k_unknown_type || type->second == k_error_type;
+        });
+    if (!reported || !diag_.has_errors()) {
+      error_with_help(
+          call.span, "cannot tell what types `in` works on here",
+          "nothing says what one of these values is",
+          "Give the value a type, like `let xs: list[int32] = []`.");
+    }
+    mark_error();
+    return;
+  }
   error_with_help(
       call.span,
       std::format("cannot tell what `{}` is in this call to `{}`", param.name,

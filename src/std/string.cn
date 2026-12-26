@@ -304,3 +304,32 @@ impl add for str:
     type output = string
     def add(self, other: str) -> string:
         return rt_str_concat(self, other)
+
+#: `"ell" in "hello"`: whether the text occurs in this one.
+impl contains[str] for str:
+    def contains_item(self, item: &str) -> bool:
+        return self.contains(*item)
+
+impl contains[string] for str:
+    def contains_item(self, item: &string) -> bool:
+        return self.contains(item.as_str())
+
+#: `'e' in "hello"`: whether the character is one of this text's.
+impl contains[char] for str:
+    def contains_item(self, item: &char) -> bool:
+        for c in self:
+            if c == *item:
+                return true
+        return false
+
+impl contains[str] for string:
+    def contains_item(self, item: &str) -> bool:
+        return *item in self.as_str()
+
+impl contains[string] for string:
+    def contains_item(self, item: &string) -> bool:
+        return *item in self.as_str()
+
+impl contains[char] for string:
+    def contains_item(self, item: &char) -> bool:
+        return *item in self.as_str()

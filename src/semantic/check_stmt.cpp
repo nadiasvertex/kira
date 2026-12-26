@@ -267,7 +267,7 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
   const auto takes_integers =
       op == ast::binary_op::shl || op == ast::binary_op::shr ||
       op == ast::binary_op::bit_and || op == ast::binary_op::bit_or ||
-      op == ast::binary_op::bit_xor || op == ast::binary_op::pipe;
+      op == ast::binary_op::bit_xor;
   const auto stripped = takes_integers
                             ? settle_as_integer(settle(strip_refs(target_type)))
                             : strip_refs(target_type);

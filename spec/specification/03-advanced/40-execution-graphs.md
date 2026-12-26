@@ -2,7 +2,7 @@
 
 **Status:** Planned
 
-An execution graph is a pipeline of work described as a value — combined with `|` from stage combinators, inspected at compile time, and run only once connected to a scheduler.
+An execution graph is a pipeline of work described as a value — combined with `|>` from stage combinators, inspected at compile time, and run only once connected to a scheduler.
 
 `async`/`await` plus `crew` (see [Advanced Cancellation](41-advanced-cancellation.md) and the concurrency execution model) covers the vast majority of concurrency needs. Execution graphs are for handing a computation pipeline to an external scheduler, instrumenting across pipeline stages, or running stages on heterogeneous hardware (GPU, DMA engine, DSP).
 
@@ -13,11 +13,11 @@ Nothing in an execution graph runs until it is connected to a scheduler and star
 ```cinder
 let graph =
     just(input)
-    | then(parse)
-    | on(pool, then(transform))
-    | on(io, then(write_result))
-    | with_timeout(seconds(30))
-    | retry(max: 3, backoff: exponential)
+    |> then(parse)
+    |> on(pool, then(transform))
+    |> on(io, then(write_result))
+    |> with_timeout(seconds(30))
+    |> retry(max: 3, backoff: exponential)
 
 let handle = graph.connect(my_scheduler).start()
 let result = await handle
@@ -41,7 +41,7 @@ A custom scheduler receives the graph as a value and may reorder stages, add ins
 
 ## Implementation status
 
-Not implemented. Execution graphs depend on the concurrency runtime — a scheduler, an execution-context abstraction (`pool`, `io`), and task/handle machinery — none of which exists yet: `src/hir/nodes.h` lists concurrency forms as unsupported for lowering, and neither the bytecode VM nor the AOT runtime has a scheduler, event loop, threads, channels, or synchronization primitives. `spec/concurrency-implementation-plan.md` explicitly defers execution graphs to its last phase (Phase 11, "not scheduled"), to be picked up once the ordinary `async`/`crew` runtime (Phases 1–10) is stable and a motivating use case exists. No grammar, AST, or semantic support for `just`/`then`/`on`/`with_timeout`/`retry`/`connect`/`start`/`count_stages`/`uses_context` exists in `src/`.
+Not implemented. Execution graphs depend on the concurrency runtime — a scheduler, an execution-context abstraction (`pool`, `io`), and task/handle machinery — none of which exists yet: `src/hir/nodes.h` lists concurrency forms as unsupported for lowering, and neither the bytecode VM nor the AOT runtime has a scheduler, event loop, threads, channels, or synchronization primitives. `spec/concurrency-implementation-plan.md` explicitly defers execution graphs to its last phase (Phase 11, "not scheduled"), to be picked up once the ordinary `async`/`crew` runtime (Phases 1–10) is stable and a motivating use case exists. The pipe `|>` parses, and the checker reports it as not supported yet. No grammar, AST, or semantic support for `just`/`then`/`on`/`with_timeout`/`retry`/`connect`/`start`/`count_stages`/`uses_context` exists in `src/`.
 
 ## See also
 

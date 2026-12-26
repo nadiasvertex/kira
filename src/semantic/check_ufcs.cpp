@@ -2022,6 +2022,9 @@ auto checker::report_brackets_on_fn_field(const ast::call_expr &call,
 
 auto checker::infer_call_unguarded(const ast::call_expr &call, type_id expected)
     -> type_id {
+  if (call.form != ast::call_form::call) {
+    return infer_membership(call);
+  }
   // Before anything else, including argument checking: every
   // instantiation path below reaches back for this by call node.
   if (const auto wanted = settle(expected);

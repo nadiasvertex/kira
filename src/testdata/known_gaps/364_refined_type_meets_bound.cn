@@ -1,0 +1,13 @@
+# todo: 364
+# tier: both
+# currently-error: `digit` does not satisfy it
+# want: a refined type has its base's traits, and main returns 1.
+module known_gaps.refined_type_meets_bound
+
+type digit = int32 where self in 0..10
+
+def lt[T: ord](a: &T, b: &T) -> bool: *a < *b
+
+def main() -> int32:
+    let d: digit = 3
+    return (if lt(&d, &5): 1 else: 0)

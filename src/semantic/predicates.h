@@ -145,6 +145,11 @@ public:
                               const predicate_subst &subst) const
       -> std::string;
 
+  [[nodiscard]] auto comparison_goal(ast::binary_op op, const ast::expr &lhs,
+                                     const ast::expr &rhs,
+                                     const predicate_subst &subst,
+                                     std::string label) const -> goal_form;
+
   /// Translates a boolean predicate into a goal in disjunctive normal form.
   /// An empty result means "not expressible", which upstream reads as "not
   /// provable".

@@ -1,0 +1,11 @@
+# todo: 365
+# tier: both
+# currently-error: that needs a drop flag
+# want: the list is dropped on either path, and main returns 1.
+module known_gaps.move_right_of_and
+
+def has(d: int32, xs: list[int32]) -> bool: xs[0] == d
+
+def main() -> int32:
+    let xs: list[int32] = [3]
+    return (if 1 == 1 and has(3, xs): 1 else: 0)

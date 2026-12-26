@@ -8,7 +8,7 @@ The prelude is the set of names available in every module without a `use` declar
 
 **Types:** `bool`, `char`, `str`, `unit`, `byte`, all numeric types (`int8`..`int128`, `uint8`..`uint128`, `float32`/`float64`/`float128`, `isize`, `usize`), `array`, `slice`, `mut slice`, `option`, `result`, `list`, `unique`.
 
-**Traits:** `eq`, `ord`, `hash`, `show`, `from`, `into`, `add`, `sub`, `mul`, `div`, `rem`, `neg`, `drop`, `clone`, `deref`, `index`, `index_ref`, `index_mut`, `index_view_mut`, `index_set`, `from_array`, and the remaining arithmetic operator traits. `clone` and `deref` are declared in `std.traits` and specified in [Traits](../02-intermediate/18-traits.md#deref).
+**Traits:** `eq`, `ord`, `hash`, `show`, `from`, `into`, `add`, `sub`, `mul`, `div`, `rem`, `neg`, `drop`, `clone`, `deref`, `index`, `index_ref`, `index_mut`, `index_view_mut`, `index_set`, `from_array`, `contains`, and the remaining arithmetic operator traits. `clone` and `deref` are declared in `std.traits` and specified in [Traits](../02-intermediate/18-traits.md#deref).
 
 `index`, `index_ref`, `index_mut` and `index_set` are what make `v[i]`, `&v[i]`, `&mut v[i]` and `v[i] = x` work on a user type, and `from_array` is what makes `let v: my_type = [1, 2, 3]` work — the operators that used to be reserved for the built-in sequences.
 
@@ -19,6 +19,7 @@ The prelude is the set of names available in every module without a `use` declar
 | `&mut v[i]`, `v[i] += x` | `index_mut[I]` | `at_mut(mut self, i: I)` | `self.output_mut`, which the trait sets to `&mut self.output` |
 | `&mut v[a..b]` | `index_view_mut[I]` | `view_mut(mut self, i: I)` | `self.view`, which the impl chooses; the expression lends it as a `&mut self.view` |
 | `v[i] = x` | `index_set[I]` | `set_at(mut self, i: I, value: self.output)` | |
+| `x in v` | `contains[T]` | `contains_item(self, item: &T)` | `bool`; see [Operator Overloading](../02-intermediate/20-operator-overloading.md#membership-in-and-not-in) |
 
 An impl cannot set `output_mut` to another type. A type that hands out a mutable view and not a reference, as a `list` does for a range, implements `index_view_mut`. If a type has both for one key, `&mut v[i]` uses `index_mut`.
 

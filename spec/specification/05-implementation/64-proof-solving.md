@@ -23,7 +23,7 @@ Each constraint keeps the source spelling it came from, so a failed proof can sh
 
 ## From source to constraints
 
-`predicates.cpp` translates source expressions into solver terms. A predicate becomes a goal when it must be proved and a fact set when it may be assumed. The parts outside the linear fragment are handled differently in each case: an unrepresentable goal cannot be proved, and an unrepresentable fact is dropped. Translation applies a substitution, because a predicate is written about `self` and the declaring type's value parameters. For example, `index[n]`'s `self < n`, applied to argument `i` in a function with its own `n`, becomes the goal `i < n`. One polynomial builder (`linear_poly`) serves both the proof engine and the value solver.
+`predicates.cpp` translates source expressions into solver terms. A predicate becomes a goal when it must be proved and a fact set when it may be assumed. The parts outside the linear fragment are handled differently in each case: an unrepresentable goal cannot be proved, and an unrepresentable fact is dropped. Translation applies a substitution, because a predicate is written about `self` and the declaring type's value parameters. For example, `index[n]`'s `self < n`, applied to argument `i` in a function with its own `n`, becomes the goal `i < n`. One polynomial builder (`linear_poly`) serves both the proof engine and the value solver. `x in a..b` becomes the two comparisons it stands for.
 
 ## Facts along a function
 

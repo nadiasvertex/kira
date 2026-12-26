@@ -1,0 +1,166 @@
+module codegen_stress.membership
+
+# expect: 64
+
+# `in` and `not in` (chapter 20): the library's collections, ranges written in
+# place and held in a variable, a program's own `contains` impl, and generic
+# code. Each `check` counts one when the operator gives the value it should.
+# The module has a `contains` and an `is_member` of its own, which the operator
+# does not call.
+
+type p = { x: int32 }
+    deriving eq
+type positive = int32 where self > 0
+type evens = { top: int32 }
+impl contains[int32] for evens:
+    def contains_item(self, item: &int32) -> bool:
+        return *item % 2 == 0 and *item <= self.top
+type digit = int32 where self in 0..10
+type held = { inner: int64, all: list[int64] }
+static let table = [2, 3, 5, 7]
+static let st = 5 in table
+static assert 5 in [4, 5]
+static assert 'x' not in "abc"
+static assert 3 in 0..=3
+
+def contains(a: int32) -> int32:
+    return a
+def is_member(a: int32) -> int32:
+    return a
+
+def inside[T, C](a: T, c: &C) -> bool where C: contains[T]:
+    return a in c
+
+def in_list[T: eq](a: T, c: &list[T]) -> bool:
+    return a in c
+
+def un(a, c):
+    return a in c
+
+def has_all[n: usize](xs: array[int32, n]) -> bool:
+    for i in 1..4:
+        if i not in xs:
+            return false
+    return true
+
+def f() -> int32:
+    return 3
+def g() -> list[int32]:
+    return [1, 3]
+def item_after(log: &mut list[int32]) -> int32:
+    log.push(1)
+    return 3
+def list_after(log: &mut list[int32]) -> list[int32]:
+    log.push(2)
+    return [1, 3]
+def small_only(v: int32) -> int32
+    pre v in 0..10
+:
+    return v
+def is_digit(v: int32) -> bool:
+    return match digit.try_from(v):
+        @some(_) => true
+        @none => false
+
+def narrowed(v: int32) -> int32:
+    if v in 0..10:
+        let d: digit = v
+        return d
+    return -1
+def k(xs: &list[int64]) -> bool:
+    for x in xs.iter():
+        if x not in xs:
+            return false
+    while 4 in xs:
+        return false
+    return match 3:
+        n if n in 1..5 => true
+        _ => false
+
+def check(i: int32, got: bool, want: bool) -> int32:
+    if got == want:
+        return 1
+    println("wrong: {i}")
+    return 0
+
+def show_all(xs: &list[int64], w: &list[string]) -> int32:
+    let big: int64 = 5
+    let lo: int64 = 0
+    let r = 0..big + 1
+    let by: uint8 = 255
+    let b0: uint8 = 100
+    let a: array[int32, 3] = [1, 2, 3]
+    let pos: int64 = 2
+    let outer = held { inner: 1, all: [1, 9] }
+    let cl = (v: int64) => v in xs
+    var good = 0
+    good += check(0, (3 in xs), true)
+    good += check(1, (9 in xs), false)
+    good += check(2, (9 not in xs), true)
+    good += check(3, (3 not in xs), false)
+    good += check(4, (big in [1, 2, 5]), true)
+    good += check(5, (big in 0..10), true)
+    good += check(6, (5 in 0..5), false)
+    good += check(7, (5 in 0..=5), true)
+    good += check(8, ("ell" in "hello"), true)
+    good += check(9, ('e' in "hello"), true)
+    good += check(10, ('z' in "hello"), false)
+    good += check(11, (2 in a), true)
+    good += check(12, (2 in &a[0..1]), false)
+    good += check(13, (2 in &a[0..2]), true)
+    good += check(14, (p { x: 1 } in [p { x: 1 }]), true)
+    good += check(15, (4 in evens { top: 6 }), true)
+    good += check(16, (5 in evens { top: 6 }), false)
+    good += check(17, (f() in g()), true)
+    good += check(18, (f() not in g()), false)
+    good += check(19, ((1, "a") in [(1, "b"), (1, "a")]), true)
+    good += check(20, ("abc" in ["abc", "d"]), true)
+    good += check(21, (w[0] in w), true)
+    good += check(22, (w[0] in "xabcx"), true)
+    good += check(23, ("b" in w[0]), true)
+    good += check(24, (inside(3, xs)), true)
+    good += check(25, (in_list(3, xs)), true)
+    good += check(26, (un(pos, xs)), true)
+    good += check(27, (un(big, xs)), false)
+    good += check(28, ("hello"[0..2] in ["he"]), true)
+    good += check(29, (xs[0] in xs), true)
+    good += check(30, (2.5 in [1.5, 2.5]), true)
+    good += check(31, (@some(3) in [@none, @some(3)]), true)
+    good += check(32, (by in 128..=255), true)
+    good += check(33, (b0 in 128..=255), false)
+    good += check(34, ('q' in 'a'..='z'), true)
+    good += check(35, ('Q' in 'a'..'z'), false)
+    good += check(36, (0.5 in 0.0..1.0), true)
+    good += check(37, (big in lo..big + 1), true)
+    good += check(38, (pos in xs), true)
+    good += check(39, (pos in 1..4), true)
+    good += check(40, (1 in xs and 2 in xs), true)
+    good += check(41, (not (9 in xs)), true)
+    good += check(42, (not 1 in xs), false)
+    good += check(44, (1 + 1 in xs), true)
+    good += check(45, (1 | 2 in [3]), true)
+    good += check(46, (big in r), true)
+    good += check(47, (&big in r), true)
+    good += check(48, (k(xs)), true)
+    good += check(49, (w[0] in w where contains = 5), true)
+    good += check(50, (st), true)
+    good += check(51, (outer.inner in xs), true)
+    good += check(52, (outer.inner in outer.all), true)
+    good += check(53, (has_all[3](a)), true)
+    good += check(54, ((() => 3 in xs)()), true)
+    good += check(55, (cl(2)), true)
+    good += check(56, ("abc" in w[0]), true)
+    good += check(57, ("abc".to_string() in w), true)
+    var log: list[int32] = []
+    good += check(100, item_after(&mut log) in list_after(&mut log), true)
+    good += check(101, log[0] == 1 and log[1] == 2 and log.len() == 2, true)
+    good += check(102, small_only(4) == 4, true)
+    good += check(103, narrowed(7) == 7, true)
+    good += check(104, narrowed(10) == -1, true)
+    good += check(105, is_digit(narrowed(9)), true)
+    good += check(106, is_digit(narrowed(12)), false)
+    return good
+
+def main() -> int32:
+    let xs: list[int64] = [1, 2, 3]
+    return show_all(&xs, &["abc".to_string()])

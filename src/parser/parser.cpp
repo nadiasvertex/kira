@@ -11,6 +11,7 @@
 
 #include "src/parser/ast_traversal.h"
 #include "src/parser/interp_string.h"
+#include "src/parser/operators.h"
 #include "src/parser/text_escape.h"
 
 namespace cinder {
@@ -3510,13 +3511,11 @@ auto parser::parse_pipe_expr() -> ast::ptr<ast::expr> {
     return nullptr;
   }
 
-  // The `|` token is overloaded (pipe vs union type vs or-pattern).
-  // In expression context, `|` after an expression is the pipe operator.
-  while (at(token_kind::pipe)) {
+  while (at(token_kind::pipe_gt)) {
     auto op_tok = advance();
     auto rhs = parse_or_else_expr();
     if (!rhs) {
-      emit_unexpected("an expression after `|`");
+      emit_unexpected("an expression after `|>`");
       rhs = make_error_expr(op_tok.span);
     }
 
@@ -3532,7 +3531,7 @@ auto parser::parse_pipe_expr() -> ast::ptr<ast::expr> {
 }
 
 /// `operand or else fallback`. Binds more loosely than `or` and more tightly
-/// than `|`, and groups to the right: `a or else b or else 0` is
+/// than `|>`, and groups to the right: `a or else b or else 0` is
 /// `a or else (b or else 0)`.
 ///
 /// Grammar:
@@ -3667,57 +3666,117 @@ auto parser::parse_not_expr() -> ast::ptr<ast::expr> {
   return parse_cmp_expr();
 }
 
+/// The range `lhs` starts, or `lhs` when no `..` follows it.
+auto parser::parse_range_tail(ast::ptr<ast::expr> lhs) -> ast::ptr<ast::expr> {
+  if (!at_any(token_kind::dot_dot, token_kind::dot_dot_eq)) {
+    return lhs;
+  }
+  auto inclusive = at(token_kind::dot_dot_eq);
+  advance();
+
+  auto range = ast::make<ast::binary_expr>();
+  range->span = lhs->span;
+  range->op =
+      inclusive ? ast::binary_op::range_inclusive : ast::binary_op::range;
+  range->lhs = std::move(lhs);
+
+  if (!at_any(token_kind::newline, token_kind::dedent, token_kind::eof,
+              token_kind::comma, token_kind::colon, token_kind::kw_if,
+              token_kind::fat_arrow, token_kind::rparen, token_kind::rbracket,
+              token_kind::rbrace)) {
+    range->rhs = parse_add_expr();
+  }
+
+  range->span.extend_to(previous_span());
+  return range;
+}
+
+/// `item in c` and `item not in c`, after `item`. The result is the call the
+/// operator means (`ast::call_form`). The arguments are in written order, so
+/// `item` is evaluated first.
+auto parser::parse_membership_tail(ast::ptr<ast::expr> item)
+    -> ast::ptr<ast::expr> {
+  auto keyword = advance();
+  const auto negated = keyword.kind == token_kind::kw_not;
+  auto op_span = keyword.span;
+  if (negated) {
+    op_span.extend_to(advance().span);
+  }
+
+  auto within = parse_add_expr();
+  if (!within) {
+    emit_unexpected(negated ? "an expression after `not in`"
+                            : "an expression after `in`");
+    within = make_error_expr(op_span);
+  }
+  within = parse_range_tail(std::move(within));
+
+  const auto borrowed = [](ast::ptr<ast::expr> value) -> ast::ptr<ast::expr> {
+    auto lent = ast::make<ast::unary_expr>();
+    lent->span = value->span;
+    lent->op = ast::unary_op::addr_of;
+    lent->operand = std::move(value);
+    return lent;
+  };
+  auto call = ast::make<ast::call_expr>();
+  call->span = item->span.merge(within->span);
+  auto callee = ast::make<ast::ident_expr>();
+  callee->span = op_span;
+  callee->name = negated ? "not in" : "in";
+  call->callee = std::move(callee);
+  const auto pass = [&](ast::ptr<ast::expr> value) -> void {
+    auto arg = ast::call_arg{};
+    arg.span = value->span;
+    arg.value = borrowed(std::move(value));
+    call->args.push_back(std::move(arg));
+  };
+  pass(std::move(item));
+
+  // A range written here is compared with its ends and never made: the value
+  // `a..=b` holds `b + 1`, which the largest `b` does not have.
+  auto *written = within.get();
+  while (written->kind == ast::node_kind::group_expr &&
+         ast::cast<ast::group_expr>(*written).inner != nullptr) {
+    written = ast::cast<ast::group_expr>(*written).inner.get();
+  }
+  auto *range = ast::as<ast::binary_expr>(written);
+  if (range != nullptr && ast::is_range(range->op) && range->lhs != nullptr &&
+      range->rhs != nullptr) {
+    call->form = range->op == ast::binary_op::range
+                     ? ast::call_form::in_range
+                     : ast::call_form::in_closed_range;
+    pass(std::move(range->lhs));
+    pass(std::move(range->rhs));
+  } else {
+    call->form = ast::call_form::membership;
+    pass(std::move(within));
+  }
+  if (!negated) {
+    return call;
+  }
+  auto inverted = ast::make<ast::unary_expr>();
+  inverted->span = call->span;
+  inverted->op = ast::unary_op::logical_not;
+  inverted->operand = std::move(call);
+  return inverted;
+}
+
 auto parser::parse_cmp_expr() -> ast::ptr<ast::expr> {
   auto lhs = parse_add_expr();
   if (!lhs) {
     return nullptr;
   }
 
-  if (at_any(token_kind::dot_dot, token_kind::dot_dot_eq)) {
-    auto inclusive = at(token_kind::dot_dot_eq);
-    advance();
-
-    auto range = ast::make<ast::binary_expr>();
-    range->span = lhs->span;
-    range->op =
-        inclusive ? ast::binary_op::range_inclusive : ast::binary_op::range;
-    range->lhs = std::move(lhs);
-
-    if (!at_any(token_kind::newline, token_kind::dedent, token_kind::eof,
-                token_kind::comma, token_kind::colon, token_kind::kw_if,
-                token_kind::fat_arrow, token_kind::rparen, token_kind::rbracket,
-                token_kind::rbrace)) {
-      range->rhs = parse_add_expr();
-    }
-
-    range->span.extend_to(previous_span());
-    lhs = std::move(range);
+  lhs = parse_range_tail(std::move(lhs));
+  if (at(token_kind::kw_in) ||
+      (at(token_kind::kw_not) && peek_at(1).is(token_kind::kw_in))) {
+    return parse_membership_tail(std::move(lhs));
   }
 
   auto maybe_op = token_to_cmp_op();
   if (maybe_op) {
     auto op_tok = advance();
     auto op = *maybe_op;
-
-    // Handle `not in` (two-token operator).
-    if (op_tok.kind == token_kind::kw_not) {
-      if (at(token_kind::kw_in)) {
-        advance(); // consume `in`
-        op = ast::binary_op::not_in;
-      } else {
-        // Just `not` in comparison position — this is odd.
-        // The `not` was already consumed as a cmp_op candidate.
-        // Let's treat it as `not in` and emit an error.
-        emit(diagnostic(diagnostic_level::error,
-                        "expected `in` after `not` in comparison — "
-                        "did you mean `not in`?",
-                        file_id_)
-                 .with_label(op_tok.span, "this `not`")
-                 .with_help("The comparison operator is `not in`, "
-                            "not bare `not` in this position."));
-        op = ast::binary_op::not_in;
-      }
-    }
 
     auto rhs = parse_add_expr();
     if (!rhs) {
@@ -3759,17 +3818,19 @@ auto parser::parse_add_expr() -> ast::ptr<ast::expr> {
       lhs = std::move(bin);
       continue;
     }
-    if (at(token_kind::caret)) {
+    if (at_any(token_kind::caret, token_kind::pipe)) {
       auto op_tok = advance();
+      const auto is_or = op_tok.kind == token_kind::pipe;
       auto rhs = parse_mul_expr();
       if (!rhs) {
-        emit_unexpected("an expression after `^`");
+        emit_unexpected(is_or ? "an expression after `|`"
+                              : "an expression after `^`");
         rhs = make_error_expr(op_tok.span);
       }
 
       auto bin = ast::make<ast::binary_expr>();
       bin->span = lhs->span.merge(rhs->span);
-      bin->op = ast::binary_op::bit_xor;
+      bin->op = is_or ? ast::binary_op::bit_or : ast::binary_op::bit_xor;
       bin->lhs = std::move(lhs);
       bin->rhs = std::move(rhs);
       lhs = std::move(bin);
@@ -6676,14 +6737,6 @@ auto parser::token_to_cmp_op() -> std::optional<ast::binary_op> {
     return ast::binary_op::gt;
   case token_kind::gt_eq:
     return ast::binary_op::gt_eq;
-  case token_kind::kw_in:
-    return ast::binary_op::in;
-  case token_kind::kw_not:
-    // `not in` — peek ahead.
-    if (peek_at(1).is(token_kind::kw_in)) {
-      return ast::binary_op::not_in;
-    }
-    return std::nullopt;
   default:
     return std::nullopt;
   }

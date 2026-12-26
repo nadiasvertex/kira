@@ -3360,11 +3360,8 @@ auto test_reports_unbuilt_feature_at_the_construct() -> void {
                  "    return 0\n",
                  float128, "4:12");
   expect_unbuilt("def f(a: int32, b: int32) -> int32:\n"
-                 "    return a | b\n",
+                 "    return a |> b\n",
                  pipe, "4:12");
-  expect_unbuilt("def f(a: int32, b: array[int32, 2]) -> bool:\n"
-                 "    return a in b\n",
-                 membership, "4:12");
 }
 
 auto test_check_program_persists_expression_types() -> void {
@@ -6961,6 +6958,68 @@ auto test_reports_ambiguous_required_method() -> void {
   expect_clean(one_way, "expected a method one required trait has to be found");
 }
 
+/// What `in` and `|` say about operands they have no meaning for (chapter 20).
+/// None of it names the functions the operator calls.
+auto test_reports_wrong_operands_of_in_and_or() -> void {
+  constexpr auto declared =
+      std::string_view{"type pt = { x: int32 }\n"
+                       "    deriving ord, eq\n"
+                       "type bare = { x: int32 }\n"
+                       "def inc(x: int32) -> int32: x + 1\n"};
+  for (const auto &[use, parts] :
+       std::vector<std::pair<std::string_view, std::vector<std::string>>>{
+           {"def f() -> bool: \"a\" in [1, 2]\n",
+            {"`in` looks for `int32` here, found `str`"}},
+           {"def f(x: int64, xs: list[int32]) -> bool: x in xs\n",
+            {"`in` looks for `int32` here, found `int64`",
+             "Convert one of them"}},
+           {"def f() -> bool: 3 in \"abc\"\n",
+            {"`in` cannot look for `int32` in `str`",
+             "`str` can be asked for `char`, `str`, `string`"}},
+           {"def f(p: pt) -> bool: 3 not in p\n",
+            {"`in` cannot look for `int32` in `pt`",
+             "Write `impl contains[int32] for pt:`"}},
+           {"def f(p: bare, ps: list[bare]) -> bool: p in ps\n",
+            {"`in` cannot look for `bare` in `list[bare]`",
+             "`bare` does not implement `eq`", "Add `deriving eq` to `bare`"}},
+           {"def f[T](t: &T, ts: &list[T]) -> bool: t in ts\n",
+            {"`in` cannot look for `T` in `list[T]`",
+             "Add the bound: `T: eq`"}},
+           {"def f[T, C](t: &T, c: &C) -> bool: t in c\n",
+            {"`in` cannot look for `T` in `C`",
+             "Add the bound: `C: contains[T]`"}},
+           {"def f(x: int64, n: int32) -> bool: x in 0..n\n",
+            {"`in` compares a value with the ends of a range of one type, "
+             "found `int64` and `int32`"}},
+           {"def f(p: pt) -> bool: p in pt { x: 0 }..pt { x: 3 }\n",
+            {"a range after `in` needs numbers or characters, found `pt`"}},
+           {"def f[T: ord](a: T, b: T) -> bool: a in b..b\n",
+            {"a range after `in` needs numbers or characters, found `T`",
+             "`T: numeric`"}},
+           {"type digit = int32 where self in 0..10\n"
+            "def f(v: int32) -> digit\n"
+            "    pre v in 0..=10\n"
+            ":\n"
+            "    return v\n",
+            {"cannot prove", "known here: `0 <= v`, `v <= 10`"}},
+           {"def f() -> bool: 3 in 1..\n",
+            {"a range without both ends is not supported yet"}},
+           {"def f() -> bool: 3 in zz\n", {"undefined name `zz`"}},
+           {"def f() -> int32: 5 | inc\n",
+            {"operator `|` requires integer operands, found a function",
+             "The pipe operator is written `|>`"}},
+           {"def f() -> int32: 5 | (v => v + 1)\n",
+            {"The pipe operator is written `|>`"}},
+           {"def f() -> int32: 5 |> inc\n",
+            {"the pipe operator `|>` is not supported yet"}},
+           {"def f() -> bool: true | false\n",
+            {"operator `|` requires integer operands, found `bool`"}},
+       }) {
+    const auto line = 5 + static_cast<int>(std::ranges::count(use, '\n'));
+    expect_one_error(std::format("{}{}", declared, use), line, parts);
+  }
+}
+
 /// Two impls that some type could match are an error at the second, whatever
 /// their bounds say (chapter 21).
 auto test_reports_overlapping_impls() -> void {
@@ -9180,6 +9239,8 @@ auto main() -> int {
         {"test_reports_ambiguous_required_method",
          test_reports_ambiguous_required_method},
         {"test_reports_overlapping_impls", test_reports_overlapping_impls},
+        {"test_reports_wrong_operands_of_in_and_or",
+         test_reports_wrong_operands_of_in_and_or},
         {"test_library_ignores_a_programs_blanket_method",
          test_library_ignores_a_programs_blanket_method},
         {"test_reports_blanket_impl_mistakes",

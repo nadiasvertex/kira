@@ -809,6 +809,10 @@ private:
   [[nodiscard]] auto parse_not_expr() -> ast::ptr<ast::expr>;
   /// Parses comparison expressions.
   [[nodiscard]] auto parse_cmp_expr() -> ast::ptr<ast::expr>;
+  [[nodiscard]] auto parse_range_tail(ast::ptr<ast::expr> lhs)
+      -> ast::ptr<ast::expr>;
+  [[nodiscard]] auto parse_membership_tail(ast::ptr<ast::expr> item)
+      -> ast::ptr<ast::expr>;
   /// Parses additive expressions.
   [[nodiscard]] auto parse_add_expr() -> ast::ptr<ast::expr>;
   /// Parses multiplicative expressions.

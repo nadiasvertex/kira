@@ -73,6 +73,14 @@ let mixed = h *% 31 +% c     # wrapping — hashes, checksums, ring buffers
 let level = volume +| gain   # saturating — clamps at the type's min or max
 ```
 
+### Bitwise operators
+
+`a & b`, `a | b` and `a ^ b` are the bitwise and, or and exclusive or of two integers of one type, and `~a` is the complement of one. `a << n` and `a >> n` shift `a`. The compound forms are `&=`, `|=`, `^=`, `<<=` and `>>=`. An operand that is not an integer is an error; `bool` values are combined with `and`, `or` and `not`.
+
+The binary ones group from the left at the level of `+`, so they bind more tightly than a comparison: `flags | 4 == 5` is `(flags | 4) == 5`.
+
+The pipe operator is written `|>` and binds more loosely than every other binary operator. It is not built, and the checker reports it as not supported yet. `x | f` with a function on the right is an error whose help names `|>`.
+
 ## Converting between types
 
 ### Constructor-call conversion (checked)

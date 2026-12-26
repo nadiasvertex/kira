@@ -224,6 +224,16 @@ auto predicate_translator::describe(const ast::expr &expr,
   case ast::node_kind::call_expr: {
     const auto &call = ast::cast<const ast::call_expr>(expr);
     auto arguments = std::vector<std::string>{};
+    if (call.form == ast::call_form::membership && call.args.size() == 2) {
+      return std::format("{} in {}", describe(*call.args[0].value, subst),
+                         describe(*call.args[1].value, subst));
+    }
+    if (call.form != ast::call_form::call && call.args.size() == 3) {
+      return std::format("{} in {}{}{}", describe(*call.args[0].value, subst),
+                         describe(*call.args[1].value, subst),
+                         call.form == ast::call_form::in_range ? ".." : "..=",
+                         describe(*call.args[2].value, subst));
+    }
     for (const auto &arg : call.args) {
       arguments.push_back(arg.value != nullptr ? describe(*arg.value, subst)
                                                : "_");
@@ -258,6 +268,52 @@ auto predicate_translator::describe(const ast::expr &expr,
   }
 }
 
+namespace {
+
+/// Disjunction: either alternative will do, so an inexpressible side just
+/// drops out and the other still stands on its own.
+[[nodiscard]] auto either_goal(goal_form left, const goal_form &right)
+    -> goal_form {
+  left.insert(left.end(), right.begin(), right.end());
+  return left;
+}
+
+/// Conjunction: every conjunct must be proved, so an inexpressible side sinks
+/// the whole goal.
+[[nodiscard]] auto both_goals(const goal_form &left, const goal_form &right)
+    -> goal_form {
+  auto combined = goal_form{};
+  for (const auto &left_alt : left) {
+    for (const auto &right_alt : right) {
+      auto merged = left_alt;
+      merged.insert(merged.end(), right_alt.begin(), right_alt.end());
+      combined.push_back(std::move(merged));
+    }
+  }
+  return combined;
+}
+
+/// What `in` was written with, under the `&` the parser put in front.
+[[nodiscard]] auto lent_operand(const ast::call_arg &arg) -> const ast::expr & {
+  return *ast::cast<const ast::unary_expr>(*arg.value).operand;
+}
+
+} // namespace
+
+/// `lhs op rhs` as a goal, empty when a side is outside the fragment.
+auto predicate_translator::comparison_goal(
+    ast::binary_op op, const ast::expr &lhs, const ast::expr &rhs,
+    const predicate_subst &subst, std::string label) const -> goal_form {
+  const auto left = solver_poly(lhs, subst);
+  const auto right = solver_poly(rhs, subst);
+  if (!left.has_value() || !right.has_value()) {
+    return {};
+  }
+  auto built = comparison_constraint(op, *left, *right, std::move(label));
+  return built.has_value() ? goal_form{fact_set{std::move(*built)}}
+                           : goal_form{};
+}
+
 /// Translates a boolean predicate into a goal in disjunctive normal form.
 /// An empty result means "not expressible", which upstream reads as "not
 /// provable" — the graceful path, never a silent acceptance.
@@ -285,41 +341,38 @@ auto predicate_translator::goal_from(const ast::expr &expr,
         binary.op == ast::binary_op::logical_or) {
       const auto left = goal_from(*binary.lhs, subst, negated);
       const auto right = goal_from(*binary.rhs, subst, negated);
-      if (!conjunctive) {
-        // Disjunction: either alternative will do, so an inexpressible side
-        // just drops out and the other still stands on its own.
-        auto combined = left;
-        combined.insert(combined.end(), right.begin(), right.end());
-        return combined;
-      }
-      // Conjunction: every conjunct must be proved, so an inexpressible
-      // side sinks the whole goal.
-      if (left.empty() || right.empty()) {
-        return {};
-      }
-      auto combined = goal_form{};
-      for (const auto &left_alt : left) {
-        for (const auto &right_alt : right) {
-          auto merged = left_alt;
-          merged.insert(merged.end(), right_alt.begin(), right_alt.end());
-          combined.push_back(std::move(merged));
-        }
-      }
-      return combined;
+      return conjunctive ? both_goals(left, right) : either_goal(left, right);
     }
 
-    const auto left = solver_poly(*binary.lhs, subst);
-    const auto right = solver_poly(*binary.rhs, subst);
-    if (!left.has_value() || !right.has_value()) {
-      return {};
+    return comparison_goal(
+        negated ? ast::negated_comparison(binary.op) : binary.op, *binary.lhs,
+        *binary.rhs, subst, describe(expr, subst));
+  }
+  case ast::node_kind::call_expr: {
+    // `x in a..b` is `a <= x and x < b`.
+    const auto &call = ast::cast<const ast::call_expr>(expr);
+    if (call.form != ast::call_form::in_range &&
+        call.form != ast::call_form::in_closed_range) {
+      break;
     }
-    const auto op = negated ? ast::negated_comparison(binary.op) : binary.op;
-    auto built =
-        comparison_constraint(op, *left, *right, describe(expr, subst));
-    if (!built.has_value()) {
-      return {};
-    }
-    return goal_form{fact_set{std::move(*built)}};
+    const auto &item = lent_operand(call.args[0]);
+    const auto below = call.form == ast::call_form::in_range
+                           ? ast::binary_op::lt
+                           : ast::binary_op::lt_eq;
+    // Each half is named as the comparison it is, so a list of what is known
+    // says both.
+    const auto half = [&](const ast::expr &lhs, ast::binary_op op,
+                          const ast::expr &rhs) -> goal_form {
+      const auto shown = negated ? ast::negated_comparison(op) : op;
+      return comparison_goal(shown, lhs, rhs, subst,
+                             std::format("{} {} {}", describe(lhs, subst),
+                                         ast::binary_op_name(shown),
+                                         describe(rhs, subst)));
+    };
+    const auto left =
+        half(lent_operand(call.args[1]), ast::binary_op::lt_eq, item);
+    const auto right = half(item, below, lent_operand(call.args[2]));
+    return negated ? either_goal(left, right) : both_goals(left, right);
   }
   default:
     break;

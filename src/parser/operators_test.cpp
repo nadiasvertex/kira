@@ -35,7 +35,9 @@ auto test_families() -> void {
   expect(ast::is_logical(binary_op::logical_or), "or is logical");
   expect(ast::is_range(binary_op::range_inclusive), "..= is a range");
   expect(ast::is_integer_bitwise(binary_op::shr) &&
-             ast::is_integer_bitwise(binary_op::bit_xor),
+             ast::is_integer_bitwise(binary_op::bit_xor) &&
+             ast::is_integer_bitwise(binary_op::bit_or) &&
+             !ast::is_integer_bitwise(binary_op::pipe),
          "shift and bitwise are integer-only");
   expect(!ast::is_integer_bitwise(binary_op::add), "+ accepts non-integers");
 }

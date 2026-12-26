@@ -15,7 +15,7 @@ namespace cinder::ast {
 /// semantics without carrying token kinds around.
 enum class binary_op : uint8_t {
   // Pipe
-  pipe, ///< Pipeline or low-precedence `|` operator.
+  pipe, ///< The pipe `|>`.
   // Logical
   logical_or,  ///< Logical disjunction.
   logical_and, ///< Logical conjunction.
@@ -26,8 +26,6 @@ enum class binary_op : uint8_t {
   lt_eq,   ///< Less-than-or-equal comparison.
   gt,      ///< Greater-than comparison.
   gt_eq,   ///< Greater-than-or-equal comparison.
-  in,      ///< Membership comparison.
-  not_in,  ///< Negated membership comparison.
   // Arithmetic
   add, ///< Addition.
   sub, ///< Subtraction.
@@ -64,7 +62,7 @@ enum class binary_op : uint8_t {
     -> std::string_view {
   switch (op) {
   case binary_op::pipe:
-    return "|";
+    return "|>";
   case binary_op::logical_or:
     return "or";
   case binary_op::logical_and:
@@ -81,10 +79,6 @@ enum class binary_op : uint8_t {
     return ">";
   case binary_op::gt_eq:
     return ">=";
-  case binary_op::in:
-    return "in";
-  case binary_op::not_in:
-    return "not in";
   case binary_op::add:
     return "+";
   case binary_op::sub:
