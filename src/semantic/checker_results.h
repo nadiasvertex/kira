@@ -363,6 +363,12 @@ struct interp_dispatch {
   std::optional<bound_call> bound;
 };
 
+/// Whether `decl` is the entry `main`. An `async` one is called by the
+/// runtime and not awaited, so it keeps the type its body returns.
+[[nodiscard]] inline auto is_entry_main(const ast::func_decl &decl) -> bool {
+  return decl.name == "main" && decl.params.empty() && decl.type_params.empty();
+}
+
 /// The task an `async def` call or a task block (`async:`, `on(ctx):`)
 /// makes, as the checker computed it (`task_of_declared_result`): `body` is
 /// the type the body returns, and `task` the `task[T, E, io]` it is run as.

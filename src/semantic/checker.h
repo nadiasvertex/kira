@@ -4613,6 +4613,11 @@ private:
   /// a bound that comes back to the question it answers ends.
   std::set<std::pair<type_id, const impl_record *>> bounds_in_check_;
 
+  [[nodiscard]] auto can_be_float(type_id type) -> bool;
+
+  auto require_next_value(const ast::expr &range, type_id element, bool looped)
+      -> bool;
+
   auto check_range_bounds(const ast::binary_expr &binary, type_id lhs,
                           type_id rhs) -> bool;
 
@@ -6030,6 +6035,11 @@ private:
 
   /// Records how the loop at `site` reads its iterable, if it calls anything
   /// to do so.
+  [[nodiscard]] auto is_borrowed_option(type_id type) -> bool;
+
+  auto reject_shared_generator(const ast::expr &iterable_expr, type_id iterable)
+      -> bool;
+
   auto record_loop_route(const ast::node &site, iterator_loop_dispatch route)
       -> void;
 
@@ -6086,6 +6096,12 @@ private:
 
   auto loop_method(type_id type, std::string_view trait_name,
                    std::string_view name) -> const method_entry *;
+
+  /// The loop over what `method`, called on a `stripped`, returns: its
+  /// iterator type's `next`, and the call that makes it.
+  auto iterator_from_method(const method_entry &method, type_id stripped,
+                            const ast::node *site)
+      -> std::optional<iterator_loop_dispatch>;
 
   auto try_resolve_into_iterator(type_id iterable, const ast::node *site)
       -> std::optional<iterator_loop_dispatch>;
@@ -6163,7 +6179,7 @@ private:
 
   auto resolve_list_type(type_id element) -> type_id;
 
-  auto resolve_range_type(type_id element) -> type_id;
+  auto resolve_range_type(type_id element, bool open = false) -> type_id;
 
   auto range_element_type(type_id type) -> std::optional<type_id>;
 
@@ -6429,6 +6445,17 @@ private:
 
   /// The loops whose body, once checked, holds a `break` of their own.
   std::unordered_set<const ast::node *> broken_loops_;
+
+  /// The range written as the head of the loop being checked. It is counted
+  /// through and never made.
+  const ast::expr *looped_range_ = nullptr;
+
+  /// Each `async def` reported for calling itself without a return type.
+  std::unordered_set<const ast::func_decl *> cyclic_tasks_;
+
+  /// Each `yield` written as a statement. One anywhere else is used for a
+  /// value it does not have (`infer_yield`).
+  std::unordered_set<const ast::node *> statement_yields_;
 
   /// Reports an `else` block of a `let` that can end without leaving. `tail`
   /// is what `check_body_nodes` gave for it.

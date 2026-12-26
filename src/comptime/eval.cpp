@@ -205,8 +205,13 @@ auto evaluator::evaluate_iterable(const ast::expr &iterable) -> value {
   if (const auto *bin = ast::as<const ast::binary_expr>(&iterable);
       bin != nullptr && (bin->op == ast::binary_op::range ||
                          bin->op == ast::binary_op::range_inclusive)) {
-    if (bin->lhs == nullptr || bin->rhs == nullptr) {
+    if (bin->lhs == nullptr) {
       return value::make_error();
+    }
+    if (bin->rhs == nullptr) {
+      return report(iterable.span, "a compile-time loop needs a range with an "
+                                   "end, like `0..4`: each of its steps is "
+                                   "written into the program");
     }
     auto lo = evaluate(*bin->lhs);
     if (lo.is_error()) {

@@ -561,16 +561,21 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
     }
     if (const auto *yielded =
             ast::as<const ast::yield_expr>(statement.expr.get());
-        yielded != nullptr && yielded->value != nullptr) {
+        yielded != nullptr) {
       auto made = make_node<jump>(node_kind::yield_stmt, node.span);
       made->suspension = key_of(yielded);
-      CORE_TRY(value, value_as(*yielded->value, yield_type_));
-      made->value = std::move(value);
+      if (yielded->value != nullptr) {
+        CORE_TRY(value, value_as(*yielded->value, yield_type_));
+        made->value = std::move(value);
+      } else {
+        // `yield` alone hands out `unit`.
+        auto nothing = make_node<literal>(node.span, unit_type());
+        nothing->token = token_kind::kw_unit;
+        nothing->spelling = "unit";
+        made->value = std::move(nothing);
+      }
       out.push_back(std::move(made));
       return {};
-    }
-    if (statement.expr->kind == ast::node_kind::yield_expr) {
-      return fail("yield_expr", "a `yield` with no value", node.span);
     }
     CORE_TRY(value, value_of(*statement.expr));
     out.push_back(expr_stmt_of(std::move(value), node.span));

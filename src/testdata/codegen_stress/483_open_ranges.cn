@@ -1,0 +1,48 @@
+# A range with no end: in a loop, as a value, in an iterator chain, after `in`,
+# and as an index of a list, an array and a `str` (chapter 8). The `int8` loops
+# reach the largest value before they stop, so a loop that steps too early
+# panics.
+# expect: 206
+module codegen_stress_open_ranges
+
+type pair = { a: int32, b: int32 }
+
+def last[T: copy](xs: &list[T]) -> T:
+    return xs[(xs.len() - 1)..][0]
+
+def set(v: &mut slice_mut[int32]):
+    v[0] = 50
+
+def main() -> int32:
+    var s: int32 = 0
+    for i in 3..:
+        if i > 6:
+            break
+        s = s + i
+    let r = 3..
+    for i in &r:
+        if i == 10:
+            break
+        s = s + i
+    s = s + (3..).into_iter().take(4).sum()
+    let small: int8 = 125
+    for i in small..:
+        s = s + 1
+        if i == 127:
+            break
+    let held = small..
+    for i in held:
+        s = s + 1
+        if i == 127:
+            break
+    if 5 in r and 2 not in r and 9 as int64 in 9.. and 'q' in 'a'..:
+        s = s + 10
+    var xs = [1, 2, 3, 4]
+    set(&mut xs[2..])
+    var ar: array[int32, 3] = [7, 8, 9]
+    set(&mut ar[1..])
+    s = s + xs[2] + ar[1] + last(&xs)
+    let from = 3
+    s = s + ("hello"[from..].len() as int32) + (ar[3..].len() as int32)
+    let ps = [pair { a: 1, b: 2 }, pair { a: 3, b: 4 }]
+    return s + ps[1..][0].b + r.start + (xs[4..].len() as int32) - 1

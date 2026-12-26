@@ -2485,13 +2485,12 @@ auto test_or_else_precedence_and_grouping() -> void {
                         "    let x = a or else b |> g\n"
                         "    return x\n");
   expect(parsed.error_count == 0, parsed.diagnostics);
-  auto *pipe = expect_expr<cinder::ast::binary_expr>(
-      first_let_initializer(parsed), cinder::ast::node_kind::binary_expr,
-      "expected a pipe at the top");
-  expect(pipe->op == cinder::ast::binary_op::pipe,
-         "expected the pipe operator");
-  expect(pipe->lhs->kind == cinder::ast::node_kind::or_else_expr,
-         "expected the pipe's left side to be the `or else`");
+  auto *pipe = expect_expr<cinder::ast::call_expr>(
+      first_let_initializer(parsed), cinder::ast::node_kind::call_expr,
+      "expected the call a pipe is at the top");
+  expect(pipe->args.size() == 1 && pipe->args.front().value->kind ==
+                                       cinder::ast::node_kind::or_else_expr,
+         "expected the `or else` to be what is passed on");
 
   // `a or else b if c else d` is `(a or else b) if c else d`.
   parsed = parse_source("module m\n"
@@ -2539,11 +2538,66 @@ auto test_bitwise_or_and_pipe() -> void {
          "expected `|` to bind more tightly than `==`");
   expect(top_of("a & b | c") == binary_op::bit_or, "expected `(a & b) | c`");
   expect(top_of("a | b & c") == binary_op::bit_and, "expected `(a | b) & c`");
-  expect(top_of("a |> f") == binary_op::pipe, "expected the pipe");
-  expect(top_of("a or b |> f") == binary_op::pipe,
-         "expected the pipe to bind more loosely than `or`");
-  expect(top_of("a | b |> f") == binary_op::pipe,
-         "expected the pipe to bind more loosely than `|`");
+
+  // `x |> f` is the call `f(x)`: the callee's kind, and how many arguments.
+  struct piped {
+    std::string_view text;
+    cinder::ast::node_kind callee;
+    size_t arguments;
+    cinder::ast::node_kind first;
+  };
+  using cinder::ast::node_kind;
+  for (const auto &[text, callee, arguments, first] : {
+           piped{"a |> f", node_kind::ident_expr, 1, node_kind::ident_expr},
+           piped{"a |> f(b)", node_kind::ident_expr, 2, node_kind::ident_expr},
+           piped{"a or b |> f", node_kind::ident_expr, 1,
+                 node_kind::binary_expr},
+           piped{"a | b |> f", node_kind::ident_expr, 1,
+                 node_kind::binary_expr},
+           piped{"a |> f(b) |> g", node_kind::ident_expr, 1,
+                 node_kind::call_expr},
+           piped{"a |> b.f", node_kind::field_expr, 1, node_kind::ident_expr},
+           piped{"a |> b.c.f", node_kind::field_expr, 1, node_kind::ident_expr},
+           piped{"a |> (f(b))", node_kind::group_expr, 1,
+                 node_kind::ident_expr},
+       }) {
+    const auto parsed = parse_source(
+        std::format("module m\ndef f() -> unit:\n    let x = {}\n", text));
+    expect(parsed.error_count == 0, parsed.diagnostics);
+    const auto *call = expect_expr<cinder::ast::call_expr>(
+        first_let_initializer(parsed), node_kind::call_expr,
+        "expected a pipe to be a call");
+    expect(call->callee->kind == callee && call->args.size() == arguments &&
+               call->args.front().value->kind == first,
+           std::format("expected `{}` to pass its left side first", text));
+  }
+  const auto wrong = parse_source("module m\n"
+                                  "def f() -> unit:\n"
+                                  "    let x = a |> b + 1\n");
+  expect(wrong.error_count == 1 &&
+             wrong.diagnostics.contains(
+                 "the right side of `|>` has to be a function or a call") &&
+             wrong.diagnostics.contains("`(x |> f) + 1`"),
+         wrong.diagnostics);
+}
+
+/// `a..` ends where nothing that could be an end follows it, and `a..=` needs
+/// an end. A number in parentheses may index what comes before it.
+auto test_open_ranges() -> void {
+  for (const auto *text :
+       {"3..", "(3..)", "xs[3..]", "f(3.., 4)", "3.. if a else 4..",
+        "(3..).into_iter()", "xs[(n - 1)..]", "xs[(xs.len() - 1)]"}) {
+    const auto parsed = parse_source(
+        std::format("module m\ndef f() -> unit:\n    let x = {}\n", text));
+    expect(parsed.error_count == 0,
+           std::format("{}: {}", text, parsed.diagnostics));
+  }
+  const auto closed = parse_source("module m\n"
+                                   "def f() -> unit:\n"
+                                   "    let x = 1..=\n");
+  expect(closed.error_count == 1 &&
+             closed.diagnostics.contains("`..=` needs an end"),
+         closed.diagnostics);
 }
 
 /// `in` is a call that lends its operands in the order they are written, and
@@ -2678,7 +2732,7 @@ auto test_parser_reports_bad_interpolation() -> void {
 }
 
 auto main(int argc, char *argv[]) -> int {
-  const std::array<named_test, 61> tests = {{
+  const std::array<named_test, 62> tests = {{
       {.name = "block_with_syntax_errors_ends",
        .fn = test_block_with_syntax_errors_ends},
       {.name = "bad_interpolation",
@@ -2687,6 +2741,7 @@ auto main(int argc, char *argv[]) -> int {
        .fn = test_or_else_precedence_and_grouping},
       {.name = "or_else_jump_fallbacks", .fn = test_or_else_jump_fallbacks},
       {.name = "bitwise_or_and_pipe", .fn = test_bitwise_or_and_pipe},
+      {.name = "open_ranges", .fn = test_open_ranges},
       {.name = "membership_forms", .fn = test_membership_forms},
       {.name = "keyword_module_name",
        .fn = test_keyword_module_name_is_a_diagnosed_error},

@@ -139,15 +139,12 @@ const auto k_forms = std::vector<form>{
     {"negative_unsigned_pattern",
      "let k: uint8 = 1\nlet r = match k:\n    -1 => 1 # mistake\n"
      "    _ => 2"},
-    {"open_range_loop", "for i in 3..: # unbuilt\n    break"},
-    {"open_range_value", "let r = 3.. # unbuilt"},
-    {"open_range_slice",
-     "let ys: array[int32, 2] = [1, 2]\nlet r = ys[1..] # unbuilt"},
     {"range_value_index",
      "let ys: array[int32, 2] = [1, 2]\n"
      "let k: range[usize] = 0..1\nlet r = ys[k] # unbuilt"},
-    {"pipe", "let r = x |> x # unbuilt"},
-    {"in_open_range", "let r = x in 1.. # unbuilt"},
+    {"pipe", "let r = x |> x # mistake"},
+    {"float_range_loop", "for v in 0.0..1.0: # mistake\n    break"},
+    {"closed_float_range", "let r = 0.0..=1.0 # mistake"},
     {"float128", "let r: float128 = 1.0 # unbuilt"},
     {"static_expression", "let r = static 1 + 2 # unbuilt"},
     {"undefined_root", "let r = zz.value # mistake"},
@@ -167,9 +164,6 @@ const auto k_forms = std::vector<form>{
     {"lambda_mixed_returns",
      "let f = (k: int32) =>:\n    if k == 1:\n        return \"a\"\n"
      "    return k # mistake"},
-    {"borrowed_option_loop",
-     "let o: option[int32] = @some(1)\nfor v in &o: # unbuilt\n    break"},
-    {"range_value_loop", "let k = 0..3\nfor v in k: # unbuilt\n    break"},
 };
 
 /// Forms that are reported only when every type is known, so a template that
@@ -253,9 +247,6 @@ const auto k_declarations = std::vector<form>{
      "def f() -> int32:\n    await yield # mistake\n    return 1\n"},
     {"yield_without_value",
      "generator def f() -> some iterator[int32]:\n    yield # mistake\n"},
-    {"bare_yield",
-     "generator def f() -> some iterator[unit]:\n    yield # unbuilt\n"},
-    {"async_without_return_type", "async def f(): # unbuilt\n    return 3\n"},
     {"async_generator",
      "async generator def f() -> some iterator[int32]: # unbuilt\n"
      "    yield 3\n"},
@@ -264,10 +255,7 @@ const auto k_declarations = std::vector<form>{
     {"static_reference", "static let n: int32 = 3\nstatic let r: &int32 = &n\n"
                          "def f() -> int32:\n    return *r # unbuilt\n"},
     {"yield_in_let", "generator def f() -> some iterator[int32]:\n    let x = "
-                     "yield 3 # unbuilt\n"},
-    {"yield_in_arm",
-     "generator def f(c: bool) -> some iterator[int32]:\n    match c:\n"
-     "        true => yield 3 # unbuilt\n        false => yield 4\n"},
+                     "yield 3 # mistake\n"},
     {"await_on_right", "async def f(x: int32) -> bool:\n"
                        "    return x > 0 and (await one()) > 0 # unbuilt\n"},
     {"length_undefined", "type r = { v: array[int32, zz] } # mistake\n"},

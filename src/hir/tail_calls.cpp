@@ -127,7 +127,9 @@ auto collect_bound_symbols(const hir_node &node,
   case hir_node_kind::hir_binary: {
     const auto &bin = dynamic_cast<const hir_binary &>(node);
     collect_bound_symbols(*bin.lhs, bound);
-    collect_bound_symbols(*bin.rhs, bound);
+    if (bin.rhs != nullptr) {
+      collect_bound_symbols(*bin.rhs, bound);
+    }
     return;
   }
   case hir_node_kind::hir_unary: {

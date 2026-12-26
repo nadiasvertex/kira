@@ -1,5 +1,7 @@
 module std.option
 
+use std.iter.iterator
+
 # Inherent methods on `option[T]`.
 #
 # These used to be entries in the compiler's `k_builtin_methods` table
@@ -29,3 +31,36 @@ extend[T] option[T]:
         return match self:
             @some(_) => false
             @none => true
+
+    ## The value, borrowed, as an iterator of one element or none. A loop over
+    ## `&o` calls this.
+    pub def iter(self) -> option_iter[T]:
+        return option_iter { src: self, done: false }
+
+    ## The `&mut` sibling of `iter`. A loop over `&mut o` calls this.
+    pub def iter_mut(mut self) -> option_iter_mut[T]:
+        return option_iter_mut { src: self, done: false }
+
+#: An iterator over the value in a borrowed option, if there is one.
+pub type option_iter[T] = { src: &option[T], done: bool }
+
+#: The `&mut` sibling of `option_iter`.
+pub type option_iter_mut[T] = { src: &mut option[T], done: bool }
+
+impl[T] iterator[&T] for option_iter[T]:
+    def next(mut self) -> option[&T]:
+        if self.done:
+            return @none
+        self.done = true
+        return match self.src:
+            @some(x) => @some(x)
+            @none => @none
+
+impl[T] iterator[&mut T] for option_iter_mut[T]:
+    def next(mut self) -> option[&mut T]:
+        if self.done:
+            return @none
+        self.done = true
+        return match self.src:
+            @some(mut x) => @some(x)
+            @none => @none

@@ -1,0 +1,14 @@
+# todo: 420
+# tier: both
+# currently-error: cannot tell what `twice$int32` returns
+# want: the result type of `twice` comes from the call of `same`; main returns 4.
+module known_gaps.result_of_a_generic_with_no_return_type
+
+def same[T](x: T): x
+
+def twice(x):
+    let a = same(x)
+    return a
+
+def main() -> int32:
+    return twice(4)

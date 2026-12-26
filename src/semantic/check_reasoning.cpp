@@ -1903,7 +1903,8 @@ auto checker::expected_index_key(const ast::index_expr &index, type_id object)
   const auto ranged =
       binary != nullptr && (binary->op == ast::binary_op::range ||
                             binary->op == ast::binary_op::range_inclusive);
-  const auto standard = ranged ? resolve_range_type(usize) : usize;
+  const auto open = ranged && binary->rhs == nullptr;
+  const auto standard = ranged ? resolve_range_type(usize, open) : usize;
   const auto target = strip_refs(object);
   auto keys = std::vector<type_id>{};
   const auto take = [&](const std::vector<type_id> &args) -> void {
@@ -1911,7 +1912,10 @@ auto checker::expected_index_key(const ast::index_expr &index, type_id object)
       return;
     }
     const auto key = strip_refs(settle(args.front()));
-    if (is_range_type(key) == ranged && !std::ranges::contains(keys, key)) {
+    if (is_range_type(key) == ranged &&
+        (!ranged || session_.types_.entry(key).name ==
+                        session_.types_.entry(standard).name) &&
+        !std::ranges::contains(keys, key)) {
       keys.push_back(key);
     }
   };

@@ -1,9 +1,0 @@
-# todo: 45
-# tier: both
-# currently-error: a range without both ends is not supported yet
-# want: `3..` is a value (an open range); main returns 1.
-module known_gaps.open_range_value
-
-def main() -> int32:
-    let r = 3..
-    return 1

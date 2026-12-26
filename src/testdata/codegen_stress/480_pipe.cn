@@ -1,0 +1,28 @@
+# `x |> f` is `f(x)` and `x |> f(a)` is `f(x, a)` (chapter 4). A stage may be a
+# function, a method, a constructor, a generic function, a lambda or a name in
+# a module, and the pipe binds more loosely than every other operator. Each
+# stage of `add3` puts its arguments in their own digits, so a value passed in
+# the wrong place gives another answer.
+# expect: 9282
+module codegen_stress_pipe
+
+def inc(x: int32) -> int32: x + 1
+def add3(x: int32, a: int32, b: int32) -> int32: x * 100 + a * 10 + b
+def same[T](x: T) -> T: x
+
+type acc = { n: int32 }
+extend acc:
+    def plus(self, x: int32) -> int32: self.n * 10 + x
+
+def main() -> int32:
+    let a = acc { n: 7 }
+    let some_value: option[int32] = 5 |> @some
+    let first = some_value or else 0 |> inc
+    let second = 1 |> inc |> add3(3, b: 4) |> same[int32] |> same
+    let third = 1 + 2 |> a.plus |> (y => y * 2)
+    let fourth = (
+        10
+        |> inc
+        |> add3(1, 2)
+    )
+    return first + second + third + fourth * 8

@@ -1,0 +1,53 @@
+# An `async def` with no declared return type gets it from its body, as any
+# function does: calling it gives a task of that type (chapter 27).
+# expect: 95
+module codegen_stress_async_inferred_result
+
+async def three():
+    return 3
+
+async def nothing():
+    let x = 1
+
+async def twice(a: int32): a * 2
+
+async def may_fail(a: int32):
+    if a > 2:
+        return @err("big")
+    return @ok(a)
+
+async def same[T](x: T):
+    return x
+
+async def text(n: int32):
+    return "n{n}"
+
+type job = { n: int32 }
+extend job:
+    async def run(self):
+        let v = await same(self.n)
+        return v + 1
+
+async def main():
+    let a = await three()
+    await nothing()
+    let b = await twice(4)
+    let c = match await may_fail(1):
+        @ok(v) => v
+        @err(e) => 0
+    let d = match await may_fail(5):
+        @ok(v) => v
+        @err(e) => 50
+    let j = job { n: 6 }
+    let e = await j.run()
+    let f = await same(9)
+    let g = await same("abc")
+    let t = await text(8)
+    let (p, q) = await par:
+        three()
+        twice(5)
+    var total = 0
+    crew tasks:
+        let h = tasks.spawn(three())
+        total = *h.get()
+    return a + b + c + d + e + f + (g.len() as int32) + (t.len() as int32) - 4 + p + q + total

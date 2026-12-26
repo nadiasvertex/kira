@@ -8,7 +8,7 @@ The prelude is the set of names available in every module without a `use` declar
 
 **Types:** `bool`, `char`, `str`, `unit`, `byte`, all numeric types (`int8`..`int128`, `uint8`..`uint128`, `float32`/`float64`/`float128`, `isize`, `usize`), `array`, `slice`, `mut slice`, `option`, `result`, `list`, `unique`.
 
-**Traits:** `eq`, `ord`, `hash`, `show`, `from`, `into`, `add`, `sub`, `mul`, `div`, `rem`, `neg`, `drop`, `clone`, `deref`, `index`, `index_ref`, `index_mut`, `index_view_mut`, `index_set`, `from_array`, `contains`, and the remaining arithmetic operator traits. `clone` and `deref` are declared in `std.traits` and specified in [Traits](../02-intermediate/18-traits.md#deref).
+**Traits:** `eq`, `ord`, `hash`, `show`, `from`, `into`, `add`, `sub`, `mul`, `div`, `rem`, `neg`, `drop`, `clone`, `deref`, `index`, `index_ref`, `index_mut`, `index_view_mut`, `index_set`, `from_array`, `contains`, `step` (the value after this one, for the integers and `char`), and the remaining arithmetic operator traits. `clone` and `deref` are declared in `std.traits` and specified in [Traits](../02-intermediate/18-traits.md#deref).
 
 `index`, `index_ref`, `index_mut` and `index_set` are what make `v[i]`, `&v[i]`, `&mut v[i]` and `v[i] = x` work on a user type, and `from_array` is what makes `let v: my_type = [1, 2, 3]` work — the operators that used to be reserved for the built-in sequences.
 

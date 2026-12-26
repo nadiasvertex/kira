@@ -759,6 +759,9 @@ auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
   // `break` could reach.
   const auto saved_loop_depth = std::exchange(function_.loop_depth_, 0U);
   const auto saved_task_blocks = std::exchange(function_.task_block_depth_, 0U);
+  // Its `return` hands back a value even inside a generator, and a `yield` in
+  // it has no generator to suspend.
+  const auto saved_in_generator = std::exchange(function_.in_generator_, false);
 
   // Validated *before* the barrier and the body scope go up, so each entry
   // resolves against the enclosing scope the way the programmer wrote it.
@@ -901,6 +904,7 @@ auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
   pop_scope();
   function_.loop_depth_ = saved_loop_depth;
   function_.task_block_depth_ = saved_task_blocks;
+  function_.in_generator_ = saved_in_generator;
 
   auto result =
       declared_result != k_unknown_type ? declared_result : body_result;
@@ -1113,7 +1117,13 @@ auto checker::resolve_loop_iterable(const ast::expr &iterable_expr,
   // (a `site` of null is the resolvers' probe mode), and re-routed against
   // the settled type once the leaves are known: the deferral an ordinary
   // method call on an open receiver gets.
+  const auto *written = ast::as<const ast::binary_expr>(&iterable_expr);
+  if (written != nullptr && !ast::is_range(written->op)) {
+    written = nullptr;
+  }
+  const auto *const outer_range = std::exchange(looped_range_, written);
   const auto iterable = demand_shape(infer_expr(iterable_expr, k_unknown_type));
+  looped_range_ = outer_range;
   // A container indexed by a counter is read through its references.
   if (has_open_shape(iterable)) {
     const auto element = leaf_ctxt_.fresh_type(
@@ -1129,6 +1139,21 @@ auto checker::resolve_loop_iterable(const ast::expr &iterable_expr,
     return element;
   }
   record_through(iterable_expr, iterable);
+  if (const auto element = range_element_type(iterable)) {
+    if (!require_next_value(iterable_expr, *element, /*looped=*/true)) {
+      return k_error_type;
+    }
+    // Integers written in the loop's head are counted, with no iterator.
+    const auto held = settle(*element);
+    if (written != nullptr &&
+        (session_.types_.is_integer(session_.types_.strip_refinement(held)) ||
+         leaf_ctxt_.is_open_number(held) || is_rigid_param(held))) {
+      return *element;
+    }
+  }
+  if (reject_shared_generator(iterable_expr, iterable)) {
+    return k_error_type;
+  }
   auto route = iterator_loop_dispatch{};
   if (!mentions_type_var(iterable)) {
     defer_loop_route(iterable_expr, site, iterable);
@@ -1148,6 +1173,10 @@ auto checker::resolve_loop_iterable(const ast::expr &iterable_expr,
   record_loop_route(site, std::move(route));
   defer_method_call("a `for` loop's iterator", iterable, std::vector<type_id>{},
                     [this, &iterable_expr, &site](type_id settled) -> void {
+                      if (const auto held = range_element_type(settled);
+                          held.has_value() && can_be_float(*held)) {
+                        return; // Reported by `require_next_value`.
+                      }
                       defer_loop_route(iterable_expr, site, settled);
                       auto routed = iterator_loop_dispatch{};
                       (void)resolve_loop_route(iterable_expr, settled, &site,
@@ -1163,6 +1192,42 @@ auto checker::resolve_loop_iterable(const ast::expr &iterable_expr,
                       record_loop_route(site, std::move(routed));
                     });
   return element;
+}
+
+/// A loop takes each value of a generator by running it on, which a shared
+/// borrow does not allow. Whether the loop over `iterable` is refused for it.
+auto checker::reject_shared_generator(const ast::expr &iterable_expr,
+                                      type_id iterable) -> bool {
+  const auto &generator = session_.types_.entry(strip_refs(iterable));
+  if (generator.kind != type_kind::builtin_generic_kind ||
+      generator.name != "generator") {
+    return false;
+  }
+  auto shared = false;
+  for (auto layer = iterable;
+       session_.types_.entry(layer).kind == type_kind::ref_kind;
+       layer = session_.types_.entry(layer).result) {
+    shared = shared || !session_.types_.entry(layer).is_mut;
+  }
+  if (!shared) {
+    return false;
+  }
+  const auto *borrow = ast::as<const ast::unary_expr>(&iterable_expr);
+  const auto *named =
+      borrow != nullptr ? ast::as<const ast::ident_expr>(borrow->operand.get())
+                        : nullptr;
+  error_with_help(
+      iterable_expr.span,
+      std::format("cannot loop over a generator through a `{}`",
+                  session_.types_.display(iterable)),
+      "taking its next value changes the generator",
+      named != nullptr
+          ? std::format("Lend it mutably, like `for x in &mut {}`, or loop "
+                        "over the generator itself.",
+                        named->name)
+          : std::string("Lend it as a `&mut`, or loop over the generator "
+                        "itself."));
+  return true;
 }
 
 auto checker::record_loop_route(const ast::node &site,
@@ -1302,6 +1367,12 @@ auto checker::defer_loop_route(const ast::expr &iterable_expr,
       });
 }
 
+auto checker::is_borrowed_option(type_id type) -> bool {
+  const auto &held = session_.types_.entry(strip_refs(type));
+  return session_.types_.entry(settle(type)).kind == type_kind::ref_kind &&
+         held.kind == type_kind::builtin_generic_kind && held.name == "option";
+}
+
 /// `resolve_loop_iterable`'s routing half, for an iterable already typed.
 /// `site` null routes without requesting any instance.
 auto checker::resolve_loop_route(const ast::expr &iterable_expr,
@@ -1350,12 +1421,24 @@ auto checker::resolve_loop_route(const ast::expr &iterable_expr,
       shared->element_type = element;
       shared->copy_elements = true;
       out = std::move(*shared);
+    } else if (shared.has_value() && !session_.types_.is_unknown(yielded)) {
+      // An iterator that makes its values, as a range's does.
+      element = yielded;
+      out = std::move(*shared);
     } else {
       element = into->element_type;
       out = std::move(*into);
     }
   } else if (auto iter = try_resolve_iterator(iterable, site)) {
     out = std::move(*iter);
+  } else if (is_borrowed_option(iterable)) {
+    // As for a reference to a list, each value is copied out.
+    auto shared = try_resolve_iter_borrow(strip_refs(iterable), false, site);
+    if (shared.has_value()) {
+      shared->element_type = element;
+      shared->copy_elements = true;
+      out = std::move(*shared);
+    }
   }
   if (out.adapter_decl != nullptr) {
     // The adapter takes the iterable as its receiver.
@@ -2225,7 +2308,19 @@ auto checker::infer_yield(const ast::yield_expr &expr) -> type_id {
     }
     return session_.types_.builtin("unit");
   }
+  if (!statement_yields_.contains(&expr)) {
+    error_with_help(expr.span,
+                    "`yield` has no value, so it cannot be used as one",
+                    "this hands a value to the caller and gets nothing back",
+                    "Write the `yield` as a statement on a line of its own, or "
+                    "as the whole value of a `match` arm.");
+    if (expr.value != nullptr) {
+      infer_expr(*expr.value, function_.generator_item_type_);
+    }
+    return k_error_type;
+  }
   if (expr.value == nullptr) {
+    // `yield` alone hands out `unit`, the one value of its type.
     const auto &item = function_.generator_item_type_;
     if (!session_.types_.is_unknown(item) && !session_.types_.is_unit(item)) {
       const auto shown = session_.types_.display(item);
@@ -2237,8 +2332,6 @@ auto checker::infer_yield(const ast::yield_expr &expr) -> type_id {
           std::format("expected a `{}` after `yield`", shown),
           "Write the value after `yield`. To end the generator, write "
           "`return`.");
-    } else {
-      report_unbuilt(core::unbuilt::bare_yield, expr.span);
     }
     return session_.types_.builtin("unit");
   }
@@ -2376,7 +2469,19 @@ auto checker::try_resolve_iter_borrow(type_id operand, bool is_mut,
     }
     return inner;
   }
-  return std::nullopt;
+  // A method of the type's own, `iter(self)` or `iter_mut(mut self)`: what a
+  // range and an `option` have.
+  const auto *method = resolve_method(operand, name, {}).method;
+  if (method == nullptr ||
+      declared_receiver(*method->decl) !=
+          (is_mut ? receiver_mode::exclusive : receiver_mode::shared)) {
+    return std::nullopt;
+  }
+  auto route = iterator_from_method(*method, operand, site);
+  if (route.has_value()) {
+    route->adapter_borrows = true;
+  }
+  return route;
 }
 
 /// The `next` or `into_iter` a `for` loop over `type` calls: the one of its
@@ -2425,7 +2530,14 @@ auto checker::try_resolve_into_iterator(type_id iterable, const ast::node *site)
   if (site != nullptr) {
     note_program_override(*method, stripped, site->span);
   }
+  return iterator_from_method(*method, stripped, site);
+}
 
+auto checker::iterator_from_method(const method_entry &found, type_id stripped,
+                                   const ast::node *site)
+    -> std::optional<iterator_loop_dispatch> {
+  const auto *method = &found;
+  const auto entry = session_.types_.entry(stripped); // copy: may intern below
   // The iterator type, with the impl's parameters solved from the receiver
   // — the same two-step every other generic-impl return type needs.
   auto bindings = param_subst{};
@@ -3811,20 +3923,25 @@ auto checker::resolve_list_type(type_id element) -> type_id {
 /// two things that need a real value — but `for i in a..b` and
 /// range-indexing an `array`/`slice`/`str` lower the bounds directly and
 /// never touch the type, so those keep working exactly as they did.
-auto checker::resolve_range_type(type_id element) -> type_id {
-  const auto found = find_prelude_type("range");
+///
+/// `a..`, with no end (`open`), is a `range_from[T]`.
+auto checker::resolve_range_type(type_id element, bool open) -> type_id {
+  const auto *const name = open ? "range_from" : "range";
+  const auto found = find_prelude_type(name);
   if (!found.has_value()) {
-    return session_.types_.builtin_generic("range", {element});
+    return session_.types_.builtin_generic(name, {element});
   }
   return make_user_type(*found->first, found->second, {element});
 }
 
-/// Whether `type` is a `range[T]`, and its `T` if so. The one place that
-/// knows how a range is spelled, so the checks scattered across indexing,
-/// iteration and `in` cannot drift from what `resolve_range_type` builds.
+/// Whether `type` is a `range[T]` or a `range_from[T]`, and its `T` if so. The
+/// one place that knows how a range is spelled, so the checks scattered across
+/// indexing, iteration and `in` cannot drift from what `resolve_range_type`
+/// builds.
 auto checker::range_element_type(type_id type) -> std::optional<type_id> {
   const auto &entry = session_.types_.entry(strip_refs(type));
-  if (entry.name != "range" || entry.args.size() != 1) {
+  if ((entry.name != "range" && entry.name != "range_from") ||
+      entry.args.size() != 1) {
     return std::nullopt;
   }
   if (entry.kind != type_kind::struct_kind &&

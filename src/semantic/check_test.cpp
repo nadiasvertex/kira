@@ -3362,23 +3362,12 @@ auto test_reports_unbuilt_feature_at_the_construct() -> void {
                  "    static let x: int32 = 3\n",
                  static_if_declaration, "4:5");
   expect_unbuilt("def main() -> int32:\n"
-                 "    for i in 3..:\n"
-                 "        return i\n"
-                 "    return 0\n",
-                 open_range, "4:14");
-  expect_unbuilt("generator def ticks() -> some iterator[unit]:\n"
-                 "    yield\n",
-                 bare_yield, "4:5");
-  expect_unbuilt("async def f():\n"
-                 "    return 3\n",
-                 async_without_return_type, "3:7");
-  expect_unbuilt("def main() -> int32:\n"
                  "    let x: float128 = 1.0\n"
                  "    return 0\n",
                  float128, "4:12");
-  expect_unbuilt("def f(a: int32, b: int32) -> int32:\n"
-                 "    return a |> b\n",
-                 pipe, "4:12");
+  expect_unbuilt("def main() -> int32:\n"
+                 "    return static 1 + 2\n",
+                 static_expression, "4:12");
 }
 
 auto test_check_program_persists_expression_types() -> void {
@@ -7019,21 +7008,80 @@ auto test_reports_wrong_operands_of_in_and_or() -> void {
             ":\n"
             "    return v\n",
             {"cannot prove", "known here: `0 <= v`, `v <= 10`"}},
-           {"def f() -> bool: 3 in 1..\n",
-            {"a range without both ends is not supported yet"}},
            {"def f() -> bool: 3 in zz\n", {"undefined name `zz`"}},
            {"def f() -> int32: 5 | inc\n",
             {"operator `|` requires integer operands, found a function",
              "The pipe operator is written `|>`"}},
            {"def f() -> int32: 5 | (v => v + 1)\n",
             {"The pipe operator is written `|>`"}},
-           {"def f() -> int32: 5 |> inc\n",
-            {"the pipe operator `|>` is not supported yet"}},
            {"def f() -> bool: true | false\n",
             {"operator `|` requires integer operands, found `bool`"}},
        }) {
     const auto line = 5 + static_cast<int>(std::ranges::count(use, '\n'));
     expect_one_error(std::format("{}{}", declared, use), line, parts);
+  }
+}
+
+/// What a range, a loop, a `yield` and an `async def` cannot do, each said once
+/// where it is written.
+auto test_reports_range_and_yield_mistakes() -> void {
+  struct row {
+    std::string_view source;
+    int line;
+    std::vector<std::string> parts;
+  };
+  for (const auto &[source, line, parts] : {
+           row{"def f():\n    for x in 0.0..1.0:\n        let y = x\n",
+               3,
+               {"cannot loop over a range of `float64`",
+                "has no next value to go to", "Loop over integers"}},
+           row{"def f():\n    let r = 0.0..1.0\n    for x in r:\n"
+               "        let y = x\n",
+               4,
+               {"cannot loop over a range of `float64`"}},
+           row{"def f():\n    for x in 0.5..:\n        break\n",
+               3,
+               {"cannot loop over a range of `float64`"}},
+           row{"def f[T: numeric](a: T, b: T):\n    for x in a..b:\n"
+               "        let y = 1\n",
+               3,
+               {"cannot loop over a range of `T`", "like `T: integer`"}},
+           row{"def f():\n    let r = 0.0..=1.0\n",
+               3,
+               {"a range of `float64` that includes its end cannot be kept as "
+                "a value",
+                "Use `..`"}},
+           row{"def f():\n    let r = \"a\"..\"b\"\n",
+               3,
+               {"a range needs numbers or characters at its ends, found "
+                "`str`"}},
+           row{"def f(o: &option[list[int32]]):\n    for x in o:\n"
+               "        let y = 1\n",
+               3,
+               {"cannot iterate over `o` by value"}},
+           row{"generator def g() -> some iterator[int32]:\n    yield 1\n"
+               "def f():\n    let it = g()\n    for x in &it:\n"
+               "        let y = x\n",
+               6,
+               {"cannot loop over a generator through a `&generator[int32]`",
+                "`for x in &mut it`"}},
+           row{"generator def g() -> some iterator[int32]:\n"
+               "    let x = yield 5\n",
+               3,
+               {"`yield` has no value, so it cannot be used as one",
+                "as the whole value of a `match` arm"}},
+           row{"generator def g() -> some iterator[int32]:\n    yield\n",
+               3,
+               {"yield"}},
+           row{"async def f(n: int32):\n    if n == 0:\n        return 0\n"
+               "    return await f(n - 1)\n",
+               2,
+               {"`f` needs a return type, because its body calls `f` again"}},
+           row{"def f():\n    static for i in 3..:\n        let y = i\n",
+               3,
+               {"a compile-time loop needs a range with an end"}},
+       }) {
+    expect_one_error(source, line, parts);
   }
 }
 
@@ -9389,6 +9437,8 @@ auto main() -> int {
         {"test_reports_ambiguous_required_method",
          test_reports_ambiguous_required_method},
         {"test_reports_overlapping_impls", test_reports_overlapping_impls},
+        {"test_reports_range_and_yield_mistakes",
+         test_reports_range_and_yield_mistakes},
         {"test_reports_wrong_operands_of_in_and_or",
          test_reports_wrong_operands_of_in_and_or},
         {"test_reports_a_program_override_in_the_library",

@@ -72,7 +72,38 @@ for name in names:
     println("Hello, {name}")
 ```
 
-A range with no upper bound (`0..`) is valid and never terminates on its own; pair it with `break`, or with an adapter like `take`/`take_while` when it feeds an iterator chain (`std.iter`), rather than driving a bare `for` to completion.
+### Ranges
+
+A range holds integers, characters or floats, and is an ordinary value:
+
+```cinder
+let digits  = 0..10            # range[int32]
+let letters = 'a'..='z'        # range[char]
+let share   = 0.0..1.0         # range[float64]
+let on      = 3..              # range_from[int32]: no end
+```
+
+- `a..b` stops before `b`. `a..=b` includes `b`. `..=` needs an end.
+- `a..` has no end. A loop over it ends at a `break`, or panics when it goes past the largest value of the type. In an iterator chain, take some of it: `(0..).into_iter().take(5)`.
+- A loop over characters goes from each to the next, and skips the surrogates, which are not characters.
+- A float has no next value, so a loop over a range of floats is an error. Loop over integers and compute each value from them. A range of floats is for `in` and for its two ends.
+- A `range` holds the value after its last one, so `0.0..=1.0` cannot be kept as a value. It can be written after `in` and in a pattern.
+- `xs[a..]` is the elements of a list, an array, a slice or a `str` from `a` to the end.
+
+### Loops over held and borrowed values
+
+A loop over a variable takes the value. A range is not `copy`, so a loop over the variable `r` moves it, as a loop over a list does. `for i in &r` leaves it usable, and each `i` is a value, since a range makes its elements.
+
+A loop over an `option` runs once for the value or not at all:
+
+| Loop | The loop variable |
+|---|---|
+| `for x in o` | the value; `o` is moved |
+| `for x in &o` | `&T` |
+| `for x in &mut o` | `&mut T` |
+| `for x in p`, with `p: &option[T]` | a copy of the value, as for a `&list[T]`; `T` must be `copy` |
+
+A generator changes each time it gives a value. A loop over `g` takes the generator, and one over `&mut g` leaves it where the loop stopped, for later use. A loop over `&g` is an error.
 
 ### The loop head destructures, it does not match
 
@@ -142,6 +173,7 @@ process_next_step()
 
 - `if`, `while` (including `while let`), both forms of `for`, and `break`/`continue` are implemented end-to-end.
 - A `for` head that can fail to match an element, such as `for @some(x) in xs:`, is an error in both forms of `for`. A head written with `|` alternatives that together cover the element type passes the check but does not build yet.
+- Ranges as described here are implemented on both backends (`src/testdata/codegen_stress/483_open_ranges.cn`, `484_ranges_of_characters_and_floats.cn`), and so are loops over held and borrowed values (`485_loops_over_borrowed_and_held_values.cn`). A loop over integers written in its head counts with no iterator; every other range goes through `into_iter` or `iter` of `std.iter`. A range that includes the largest value of its type still panics in a loop and as a value (todo 361). An array, a slice or a `str` indexed by a range held in a variable is reported as not supported yet.
 - `scope` is implemented end-to-end on both backends (`src/testdata/std_test/scope_block.cn`). It is a statement with no value, so a `scope` block cannot be used as an expression. Its bindings end at the `DEDENT` and drop in reverse order there, including on an early `return`.
 
 ## See also

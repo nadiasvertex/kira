@@ -1,0 +1,34 @@
+# A range of characters or floats is a value like a range of integers. A loop
+# goes over the characters and skips the surrogates, which are not characters.
+# expect: 1230
+module codegen_stress_ranges_of_characters_and_floats
+
+def count[T: step + ord + copy](r: range[T]) -> int32:
+    var n = 0
+    for x in r:
+        n = n + 1
+    return n
+
+def main() -> int32:
+    var s: int32 = 0
+    let letters = 'a'..'e'
+    for c in &letters:
+        s = s + (c as int32) - ('a' as int32)
+    for c in 'x'..='z':
+        s = s + 1
+    for c in '\u{D7FE}'..='\u{E000}':
+        s = s + 1
+    if 'c' in letters and 'e' not in letters and letters.end == 'e':
+        s = s + 100
+    let last = '\u{D7FF}'
+    let closed = 'a'..=last
+    if last in closed and closed.end == '\u{E000}':
+        s = s + 100
+    let unit_range = 0.0..1.0
+    if 0.5 in unit_range and 1.0 not in unit_range and 0.5 in 0.25..:
+        s = s + 1000
+    let cs = for c in 'a'..='c' if c != 'b' => c
+    s = s + (cs.len() as int32) + count(letters) + count(1..9)
+    if cs[1] == 'c':
+        s = s + 4
+    return s

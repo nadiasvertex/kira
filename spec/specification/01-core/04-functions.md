@@ -126,6 +126,28 @@ greet("Bob", loud: true)        # named argument
 
 A default value is evaluated **at the call site**, once per call that omits the argument — `def push(xs: list[int32] = [])` hands each such call its own fresh list, never one shared between them. It follows that a default may only name things the call site can also see (a literal, a `static let`, a function to call); it may not refer to another of the function's parameters, since those are values of a call that has not happened yet.
 
+## The pipe
+
+`x |> f` is the call `f(x)`, and `x |> f(a)` is `f(x, a)`. A chain reads in the order the calls run:
+
+```cinder
+let total = 5 |> double |> add(1)     # add(double(5), 1)
+
+let report = (
+    input
+    |> parse
+    |> render(width: 80)
+)
+```
+
+- The left side becomes the first argument. The other arguments may be named, and may be left out if they have a default.
+- The right side is a call, or something that can be called: a function, a function in a module, a method `a.plus`, a generic function with its arguments `f[int32]`, a constructor such as `@some`, or a lambda in parentheses. Anything else is an error.
+- `x |> (f(a))` calls the function that `f(a)` returns. The parentheses make the call a value.
+- The pipe binds more loosely than every other operator, so `a or else b |> f` passes `a or else b`. Write `(x |> f) + 1`, `(x |> f)?` or `await (x |> f)` to use its result with another operator.
+- A chain over several lines goes in parentheses, since a line break ends an expression elsewhere.
+
+The type checker and every rule about calls see the call. It is checked, moves its arguments and reports errors as if it were written `f(x)`.
+
 ## Functions as values
 
 A function name used as a value has type `fn(ParamTypes...) -> ReturnType` and may be passed, stored, and called like any other value.

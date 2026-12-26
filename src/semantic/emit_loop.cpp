@@ -187,11 +187,14 @@ auto body_builder::counting_loop(const let &counter, ptr<expr> bound,
                                  bool inclusive, ptr<block> body,
                                  source_span span) -> ptr<stmt> {
   const auto type = counter.type;
-  auto condition = make_node<primitive>(span, src_.types.bool_type());
-  condition->binary =
-      inclusive ? ast::binary_op::lt_eq : ast::binary_op::lt;
-  condition->operands.push_back(read_local(counter, span));
-  condition->operands.push_back(std::move(bound));
+  // Without a bound, only a `break` ends the loop.
+  auto condition = ptr<primitive>{};
+  if (bound != nullptr) {
+    condition = make_node<primitive>(span, src_.types.bool_type());
+    condition->binary = inclusive ? ast::binary_op::lt_eq : ast::binary_op::lt;
+    condition->operands.push_back(read_local(counter, span));
+    condition->operands.push_back(std::move(bound));
+  }
   // The increment is the loop's step, so `continue` still advances.
   auto next = make_node<primitive>(span, type);
   next->binary = ast::binary_op::add;
@@ -233,21 +236,29 @@ auto body_builder::loop_of(const ast::expr &iterable,
   auto made = make_node<block>(span, unit_type());
   made->key = key_of(handle_key);
   auto built = [&]() -> result<void> {
-    // A range: `let start; let end; let mut i = start; while i < end`.
-    if (iterable.kind == ast::node_kind::binary_expr) {
+    // Integers written in the loop's head: `let start; let end; let mut i =
+    // start; while i < end`. Characters go through the range's iterator.
+    if (dispatch == nullptr && iterable.kind == ast::node_kind::binary_expr) {
       const auto &range = ast::cast<const ast::binary_expr>(iterable);
       if (ast::is_range(range.op)) {
-        if (range.lhs == nullptr || range.rhs == nullptr) {
-          return fail("for_stmt", "a range is missing a bound", span);
+        if (range.lhs == nullptr) {
+          return fail("for_stmt", "a range has no start", span);
         }
         CORE_TRY(start_type, type_of(*range.lhs));
         const auto bound_type = strip_refs(start_type);
         CORE_TRY(start, operand_value(*range.lhs, bound_type));
-        CORE_TRY(end, operand_value(*range.rhs, bound_type));
+        auto end_let = ptr<let>{};
+        auto end = ptr<expr>{};
+        if (range.rhs != nullptr) {
+          CORE_TRY(written_end, operand_value(*range.rhs, bound_type));
+          end = std::move(written_end);
+        }
         auto start_let =
             let_of("<for start>", bound_type, false, std::move(start), span);
-        auto end_let =
-            let_of("<for end>", bound_type, false, std::move(end), span);
+        if (end != nullptr) {
+          end_let =
+              let_of("<for end>", bound_type, false, std::move(end), span);
+        }
         auto index_let = let_of("<for index>", bound_type, true,
                                 read_local(*start_let, span), span);
         CORE_TRY(matched,
@@ -255,11 +266,15 @@ auto body_builder::loop_of(const ast::expr &iterable,
         auto loop_body_block = make_node<block>(span, unit_type());
         loop_body_block->statements.push_back(
             expr_stmt_of(std::move(matched), span));
-        auto loop = counting_loop(*index_let, read_local(*end_let, span),
-                                  range.op == ast::binary_op::range_inclusive,
-                                  std::move(loop_body_block), span);
+        auto loop = counting_loop(
+            *index_let,
+            end_let != nullptr ? read_local(*end_let, span) : ptr<expr>{},
+            range.op == ast::binary_op::range_inclusive,
+            std::move(loop_body_block), span);
         made->statements.push_back(std::move(start_let));
-        made->statements.push_back(std::move(end_let));
+        if (end_let != nullptr) {
+          made->statements.push_back(std::move(end_let));
+        }
         made->statements.push_back(std::move(index_let));
         loop->key = key_of(loop_key);
         made->statements.push_back(std::move(loop));
@@ -508,12 +523,6 @@ auto body_builder::loop_of(const ast::expr &iterable,
                               "through",
                               src_.types.display(iterable_type)),
                   span);
-    } else if (is_ref(iterable_type) && (stripped_entry.name == "option" ||
-                                         stripped_entry.name == "generator" ||
-                                         stripped_entry.name == "range")) {
-      return fail_unbuilt(unbuilt::borrowed_loop, span);
-    } else if (stripped_entry.name == "range") {
-      return fail_unbuilt(unbuilt::range_value_loop, span);
     } else {
       return fail("for_stmt",
                   std::format("`{}` has no iterator",

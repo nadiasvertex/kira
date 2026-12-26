@@ -1,0 +1,31 @@
+# A `yield` alone hands out `unit`, and a `yield` may be the value of a `match`
+# arm (chapter 27). A lambda in a generator returns from itself.
+# expect: 39
+module codegen_stress_yield_forms
+
+generator def ticks(n: int32) -> some iterator[unit]:
+    for i in 0..n:
+        yield
+    yield
+
+generator def pick(n: int32) -> some iterator[int32]:
+    let tenfold = (x: int32) =>:
+        return x * 10
+    for i in 0..n:
+        match i % 3:
+            0 => yield tenfold(i)
+            1 => yield 1
+            _ => yield 2
+
+def main() -> int32:
+    var n = 0
+    for _ in ticks(2):
+        n = n + 1
+    var g = pick(6)
+    for x in &mut g:
+        n = n + x
+        if x == 2:
+            break
+    for x in g:
+        n = n + x
+    return n

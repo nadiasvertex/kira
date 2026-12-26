@@ -16,17 +16,6 @@ auto describe(unbuilt feature) -> unbuilt_feature {
     return {.what = "an `async generator def`",
             .help = "Make the function a `generator def` that does not "
                     "`await`, or an `async def` that returns a list."};
-  case unbuilt::async_without_return_type:
-    return {.what = "an `async def` without a return type",
-            .help = "Write what the function returns, like `-> int32`, or "
-                    "`-> unit` if it returns nothing."};
-  case unbuilt::bare_yield:
-    return {.what = "a `yield` with no value", .help = "Write `yield unit`."};
-  case unbuilt::borrowed_loop:
-    return {.what = "a `for` loop over a reference to an `option`, a range or "
-                    "a generator",
-            .help = "Loop over the value itself. To keep a generator for "
-                    "later, loop over `&mut` of it."};
   case unbuilt::compound_index_set:
     return {.what = "`v[i] op= x` through an `index_set` impl",
             .help = "Write `v[i] = v[i] op x`, or add an `index_mut` impl."};
@@ -63,10 +52,6 @@ auto describe(unbuilt feature) -> unbuilt_feature {
                     "`never`",
             .help = "Return the value itself, since the task cannot "
                     "fail."};
-  case unbuilt::open_range:
-    return {.what = "a range without both ends",
-            .help = "Write both ends, like `0..n`. To count without an end, "
-                    "use a `while` loop."};
   case unbuilt::owned_array_iteration:
     return {.what = "a `for` loop over an array or a slice whose elements "
                     "need a drop",
@@ -79,18 +64,10 @@ auto describe(unbuilt feature) -> unbuilt_feature {
   case unbuilt::owned_element_write:
     return {.what = "writing an array element that needs a drop",
             .help = "Use a `list`, whose elements can be replaced."};
-  case unbuilt::pipe:
-    return {.what = "the pipe operator `|>`",
-            .help = "Call the function on its right with the value on its "
-                    "left, like `f(x)`."};
   case unbuilt::range_value_index:
     return {.what = "an index that is a range held in a variable",
             .help = "Write the range in the brackets, like "
                     "`xs[r.start..r.end]`."};
-  case unbuilt::range_value_loop:
-    return {.what = "a `for` loop over a range held in a variable",
-            .help = "Write the range in the loop, like "
-                    "`for i in r.start..r.end`."};
   case unbuilt::static_expression:
     return {.what = "a `static` expression in a function",
             .help = "Write the value as a `static let` at the top of the file, "
@@ -119,9 +96,6 @@ auto describe(unbuilt feature) -> unbuilt_feature {
                     "trait,",
             .help = "Use a type parameter with a bound, or a sum type that "
                     "lists the types."};
-  case unbuilt::yield_in_expression:
-    return {.what = "a `yield` inside another expression",
-            .help = "Write the `yield` as a statement of its own."};
   }
   std::unreachable();
 }

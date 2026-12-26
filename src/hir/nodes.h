@@ -283,6 +283,7 @@ struct hir_global_ref : hir_expr {
 struct hir_binary : hir_expr {
   ast::binary_op op;
   ptr<hir_expr> lhs;
+  /// Null for the range `a..`, which only `xs[a..]` has.
   ptr<hir_expr> rhs;
 
   hir_binary(source_span s, type_id t, ast::binary_op o, ptr<hir_expr> l,

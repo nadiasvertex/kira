@@ -733,10 +733,12 @@ auto core_lowerer::intrinsic_call(const core::call &source)
                              : ast::unary_op::addr_of,
         std::move(element)));
   }
-  // Range-indexing a builtin sequence is an index by the range, `a..b` or
-  // `a..=b`, which the storage form reads.
-  if (name == "range_view" || name == "range_view_inclusive") {
-    if (wrong_operands(3)) {
+  // Range-indexing a builtin sequence is an index by the range, `a..b`,
+  // `a..=b` or `a..`, which the storage form reads.
+  if (name == "range_view" || name == "range_view_inclusive" ||
+      name == "range_view_from") {
+    const auto open = name == "range_view_from";
+    if (wrong_operands(open ? 2 : 3)) {
       return refuse_operands();
     }
     auto object = receiver_operand(*source.args[0]);
@@ -747,15 +749,18 @@ auto core_lowerer::intrinsic_call(const core::call &source)
     if (!start.has_value()) {
       return start;
     }
-    auto end = later_operand(*source.args[2], {&*start}, &*object);
-    if (!end.has_value()) {
-      return end;
+    auto end = core_result<ptr<hir_expr>>{};
+    if (!open) {
+      end = later_operand(*source.args[2], {&*start}, &*object);
+      if (!end.has_value()) {
+        return end;
+      }
     }
-    auto bounds = hir::make<hir_binary>(
-        source.span, k_unknown_type,
-        name == "range_view" ? ast::binary_op::range
-                             : ast::binary_op::range_inclusive,
-        std::move(*start), std::move(*end));
+    auto bounds = hir::make<hir_binary>(source.span, k_unknown_type,
+                                        name == "range_view_inclusive"
+                                            ? ast::binary_op::range_inclusive
+                                            : ast::binary_op::range,
+                                        std::move(*start), std::move(*end));
     return ptr<hir_expr>(hir::make<hir_index>(
         source.span, type, std::move(*object), std::move(bounds)));
   }

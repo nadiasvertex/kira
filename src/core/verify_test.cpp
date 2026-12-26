@@ -1731,6 +1731,11 @@ auto test_c5_compiler_operations() -> void {
   ok(op_call(w, "range_view", {slice, i32, i32}, slice), "range_view: a slice by value");
   ok(op_call(w, "range_view", {ref_arr, usize, usize}, slice), "range_view: `&array` to a slice");
   bad(op_call(w, "range_view", {ref_list, usize}, slice), "C5", "range_view: two operands");
+  ok(op_call(w, "range_view_from", {ref_list, usize}, slice), "range_view_from: `&list` to a slice");
+  bad(op_call(w, "range_view_from", {ref_list, usize, usize}, slice), "C5",
+      "range_view_from: three operands");
+  bad(op_call(w, "range_view_from", {ref_list, boolean}, slice), "C5",
+      "range_view_from: a start that is not an integer");
   bad(op_call(w, "range_view", {i32, usize, usize}, slice), "C5", "range_view: a non-container");
   bad(op_call(w, "range_view", {list, usize, usize}, slice), "C5",
       "range_view: a list by value");

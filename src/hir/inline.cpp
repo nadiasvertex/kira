@@ -192,7 +192,8 @@ auto clone_node(const hir_node &node, symbol_renamer &rename) -> ptr<hir_node> {
   case hir_node_kind::hir_binary: {
     const auto &n = dynamic_cast<const hir_binary &>(node);
     return hir::make<hir_binary>(span, type, n.op, clone_as(*n.lhs, rename),
-                                 clone_as(*n.rhs, rename));
+                                 n.rhs != nullptr ? clone_as(*n.rhs, rename)
+                                                  : nullptr);
   }
   case hir_node_kind::hir_unary: {
     const auto &n = dynamic_cast<const hir_unary &>(node);

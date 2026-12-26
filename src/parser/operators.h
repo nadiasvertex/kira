@@ -17,7 +17,6 @@ namespace cinder::ast {
 
 /// @brief The group of operators that share typing and lowering rules.
 enum class operator_family : uint8_t {
-  pipe,       ///< `|>`.
   logical,    ///< `and`, `or`.
   equality,   ///< `==`, `!=`.
   ordering,   ///< `<`, `<=`, `>`, `>=`.
@@ -38,8 +37,7 @@ namespace detail {
 
 // Rows are in `binary_op` declaration order; `binary_op_info_of` indexes by
 // enum value and the `static_assert` below checks the order.
-inline constexpr std::array<binary_op_info, 27> k_binary_op_table{{
-    {binary_op::pipe, operator_family::pipe, ""},
+inline constexpr std::array<binary_op_info, 26> k_binary_op_table{{
     {binary_op::logical_or, operator_family::logical, ""},
     {binary_op::logical_and, operator_family::logical, ""},
     {binary_op::eq_eq, operator_family::equality, ""},

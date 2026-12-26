@@ -1797,6 +1797,21 @@ auto checker::inferred_return_of(const ast::func_decl &decl,
   }
   if (bodies_in_progress_.contains(&decl) ||
       !return_inference_started_.insert(&decl).second) {
+    // What a call gives depends on whether the body can fail, which is not
+    // known while the body is being checked.
+    if (decl.modifiers.is_async && !is_entry_main(decl)) {
+      if (cyclic_tasks_.insert(&decl).second) {
+        error_with_help(
+            decl.span,
+            std::format("`{}` needs a return type, because its body calls "
+                        "`{}` again",
+                        decl.name, decl.name),
+            "what this returns depends on itself",
+            "Write what the function returns, like `-> int32`, or `-> unit` "
+            "if it returns nothing.");
+      }
+      return k_error_type;
+    }
     // A call from inside the body being checked: its result is whatever the
     // body's own returns turn out to be, so it waits as a leaf that they
     // pin (`return n * fact(n - 1)` beside `return 1`).
@@ -1853,15 +1868,8 @@ auto checker::inferred_return_of(const ast::func_decl &decl,
 auto checker::signature_return_type(
     const ast::func_decl &decl, const module_members *owner,
     const std::vector<ast::type_param> *enclosing_block_params) -> type_id {
-  // The entry `async def main()` is called by the runtime, not awaited, so it
-  // keeps the type it declares.
-  const auto is_entry_main =
-      decl.name == "main" && decl.params.empty() && decl.type_params.empty();
   if (decl.return_type == nullptr) {
-    // Without a declared type a task is reported at its declaration.
-    return decl.modifiers.is_async && !is_entry_main
-               ? k_error_type
-               : inferred_return_of(decl, owner);
+    return inferred_return_of(decl, owner);
   }
   auto param_bindings = generic_param_bindings(decl, enclosing_block_params);
   const auto ctx =
@@ -1874,7 +1882,7 @@ auto checker::signature_return_type(
   const auto declared = in_declaring_context(decl, [&] -> type_id {
     return resolve_type(*decl.return_type, ctx);
   });
-  return decl.modifiers.is_async && !is_entry_main
+  return decl.modifiers.is_async && !is_entry_main(decl)
              ? task_of_declared_result(declared)
              : declared;
 }

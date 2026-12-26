@@ -678,6 +678,9 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
 
   case ast::node_kind::expr_stmt: {
     const auto &stmt = ast::cast<const ast::expr_stmt>(node);
+    if (const auto *yielded = ast::as<const ast::yield_expr>(stmt.expr.get())) {
+      statement_yields_.insert(yielded);
+    }
     return stmt.expr != nullptr ? infer_expr(*stmt.expr, expected_tail) : unit;
   }
 

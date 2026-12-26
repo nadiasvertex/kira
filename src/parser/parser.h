@@ -794,8 +794,13 @@ private:
 
   /// Parses an expression from the lowest-precedence entry point.
   [[nodiscard]] auto parse_expr() -> ast::ptr<ast::expr>;
-  /// Parses pipe-precedence expressions.
+  /// Parses `x |> f`, which is written as the call it means.
   [[nodiscard]] auto parse_pipe_expr() -> ast::ptr<ast::expr>;
+  /// Builds the call `value |> stage` means.
+  [[nodiscard]] auto make_piped_call(ast::ptr<ast::expr> value,
+                                     ast::ptr<ast::expr> stage,
+                                     source_span op_span)
+      -> ast::ptr<ast::expr>;
   /// Parses `a or else b` (right-associative, between `|` and `or`).
   [[nodiscard]] auto parse_or_else_expr() -> ast::ptr<ast::expr>;
   /// Parses the fallback of `or else`: an expression, or a `return`,

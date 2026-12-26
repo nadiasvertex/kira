@@ -236,15 +236,15 @@ auto op_slice_from_raw_parts(const call_shape &c) -> verdict {
 //  Containers
 // ---------------------------------------------------------------------------
 
-auto op_range_view(const call_shape &c) -> verdict {
-  if (auto e = c.arity(3)) {
+auto range_view_of(const call_shape &c, std::size_t operands) -> verdict {
+  if (auto e = c.arity(operands)) {
     return e;
   }
   auto box = container_operand{};
   if (auto e = c.container(0, box)) {
     return e;
   }
-  for (const std::size_t k : {std::size_t{1}, std::size_t{2}}) {
+  for (auto k = std::size_t{1}; k < operands; ++k) {
     if (!c.is_integer(c.params[k])) {
       return c.message(
           std::format("operand {} is `{}`, expected an integer bound", k, c.show(c.params[k])));
@@ -266,6 +266,14 @@ auto op_range_view(const call_shape &c) -> verdict {
     return c.message("a `slice_mut` result needs the container lent with `&mut`");
   }
   return std::nullopt;
+}
+
+auto op_range_view(const call_shape &c) -> verdict {
+  return range_view_of(c, 3);
+}
+
+auto op_range_view_from(const call_shape &c) -> verdict {
+  return range_view_of(c, 2);
 }
 
 auto op_len(const call_shape &c) -> verdict {
@@ -697,6 +705,8 @@ constexpr auto k_operations = std::to_array<operation>({
     // `range_view(xs, a, b + 1)`, which overflows when `b` is the largest
     // value of its type.
     {"range_view_inclusive", op_range_view},
+    // `xs[a..]`: to the end of what is viewed.
+    {"range_view_from", op_range_view_from},
     {"len", op_len},
     {"container_data", op_container_data},
     {"as_bytes", op_as_bytes},

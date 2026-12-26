@@ -171,6 +171,52 @@ impl[T] exact_size[&T] for list_iter[T]:
     def exact_len(self) -> usize:
         return self.end - self.at
 
+#: An iterator over the values of a `range`.
+pub type range_iter[T] = { at: T, end: T }
+
+#: An iterator over the values of a `range_from`. It never ends.
+#:
+#: `at` is the last value given, and is stepped when the next is asked for, so
+#: that the largest value of a type can be reached and given.
+pub type range_from_iter[T] = { at: T, started: bool }
+
+impl[T] iterator[T] for range_iter[T] where T: step + ord + copy:
+    def next(mut self) -> option[T]:
+        if self.at >= self.end:
+            return @none
+        let value = self.at
+        self.at = value.step_after()
+        return @some(value)
+
+impl[T] iterator[T] for range_from_iter[T] where T: step + copy:
+    def next(mut self) -> option[T]:
+        if self.started:
+            self.at = self.at.step_after()
+        self.started = true
+        return @some(self.at)
+
+impl[T] into_iterator[T] for range[T] where T: step + ord + copy:
+    type iter = range_iter[T]
+    def into_iter(self: self) -> range_iter[T]:
+        return range_iter { at: self.start, end: self.end }
+
+impl[T] into_iterator[T] for range_from[T] where T: step + copy:
+    type iter = range_from_iter[T]
+    def into_iter(self: self) -> range_from_iter[T]:
+        return range_from_iter { at: self.start, started: false }
+
+extend[T: step + ord + copy] range[T]:
+    #: An iterator over the values in the range, which stays usable. A loop
+    #: over `&r` calls this.
+    pub def iter(self) -> range_iter[T]:
+        return range_iter { at: self.start, end: self.end }
+
+extend[T: step + copy] range_from[T]:
+    #: An iterator over the values of the range, which stays usable. It never
+    #: ends, so take only some of it, like `(0..).iter().take(5)`.
+    pub def iter(self) -> range_from_iter[T]:
+        return range_from_iter { at: self.start, started: false }
+
 #: Builds a list by draining an iterator.
 impl[T] from_iter[T] for list[T]:
     static def from_iter[I](it: I) -> list[T] where I: iterator[T]:

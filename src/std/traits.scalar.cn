@@ -667,3 +667,63 @@ impl neg for float32:
 impl neg for float64:
     def neg(self) -> float64:
         return -self
+
+impl step for int8:
+    def step_after(self) -> int8:
+        return self + 1
+
+impl step for int16:
+    def step_after(self) -> int16:
+        return self + 1
+
+impl step for int32:
+    def step_after(self) -> int32:
+        return self + 1
+
+impl step for int64:
+    def step_after(self) -> int64:
+        return self + 1
+
+impl step for int128:
+    def step_after(self) -> int128:
+        return self + 1
+
+impl step for isize:
+    def step_after(self) -> isize:
+        return self + 1
+
+impl step for uint8:
+    def step_after(self) -> uint8:
+        return self + 1
+
+impl step for uint16:
+    def step_after(self) -> uint16:
+        return self + 1
+
+impl step for uint32:
+    def step_after(self) -> uint32:
+        return self + 1
+
+impl step for uint64:
+    def step_after(self) -> uint64:
+        return self + 1
+
+impl step for uint128:
+    def step_after(self) -> uint128:
+        return self + 1
+
+impl step for usize:
+    def step_after(self) -> usize:
+        return self + 1
+
+impl step for byte:
+    def step_after(self) -> byte:
+        return self + 1
+
+impl step for char:
+    def step_after(self) -> char:
+        if self == '\u{D7FF}':
+            return '\u{E000}'
+        if self == '\u{10FFFF}':
+            panic("no character comes after this one")
+        return ((self as uint32) + 1) as char

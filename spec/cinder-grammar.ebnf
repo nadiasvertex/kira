@@ -569,6 +569,10 @@ where_clause_expr
 
 where_binding = IDENT "=" expr NEWLINE ;
 
+(* `x |> f` is the call `f(x)`, and `x |> f(a)` is `f(x, a)`. The right   *)
+(* side is a call, or an expression that can be called: a name, a member, *)
+(* `f[T]`, a lambda in parentheses, or any other expression in            *)
+(* parentheses. `x |> (f(a))` calls what `f(a)` returns.                  *)
 pipe_expr
     = or_else_expr { "|>" or_else_expr }
     ;
@@ -611,8 +615,9 @@ cmp_op = "==" | "!=" | "<" | "<=" | ">" | ">=" ;
 
 in_op = "in" | "not" "in" ;
 
+(* `a..` has no end. `..=` needs one.                                     *)
 range_expr
-    = add_expr [ ( ".." | "..=" ) [ add_expr ] ]
+    = add_expr [ ".." [ add_expr ] | "..=" add_expr ]
     ;
 
 add_expr
@@ -736,8 +741,10 @@ match_expr
     = "match" match_subject ":" NEWLINE INDENT { match_arm } DEDENT
     ;
 
+(* A `yield` as an arm's value is the arm's one statement.                *)
 match_arm
     = pattern [ "if" expr ] "=>" expr NEWLINE
+    | pattern [ "if" expr ] "=>" yield_expr NEWLINE
     | pattern [ "if" expr ] "=>" ":" NEWLINE INDENT { stmt } DEDENT
     ;
 
@@ -752,6 +759,11 @@ for_expr
       [ "if" expr ]
       "=>" expr
     ;
+
+(* A statement in a `generator def`, on a line of its own or as the value *)
+(* of a match arm. It has no value. Without an operand it hands out       *)
+(* `unit`.                                                                *)
+yield_expr = "yield" [ expr ] ;
 
 await_expr
     = "await" expr

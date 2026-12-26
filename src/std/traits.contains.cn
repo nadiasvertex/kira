@@ -25,6 +25,10 @@ impl[T: ord] contains[T] for range[T]:
     def contains(self, item: &T) -> bool:
         return self.start <= *item and *item < self.end
 
+impl[T: ord] contains[T] for range_from[T]:
+    def contains(self, item: &T) -> bool:
+        return self.start <= *item
+
 impl[T: eq, n: usize] contains[T] for array[T, n]:
     def contains(self, item: &T) -> bool:
         var i: usize = 0

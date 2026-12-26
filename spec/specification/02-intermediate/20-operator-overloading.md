@@ -67,9 +67,10 @@ The standard library implements it for these types:
 |---|---|
 | `list[T]`, `array[T, n]`, `slice[T]`, `slice_mut[T]`, with `T: eq` | an element equals `x`; the elements are compared in order |
 | `range[T]`, with `T: ord` | `x` is at least `start` and less than `end` |
+| `range_from[T]`, with `T: ord` | `x` is at least `start` |
 | `str`, `string` | the text `x` (`str` or `string`) occurs in it, or the `char` `x` is one of its characters |
 
-A range written after `in` is compared with its two ends, and no `range` value is made: `x in a..b` is `a <= x and x < b`, and `x in a..=b` is `a <= x and x <= b`, with each operand evaluated once. Its ends are two numbers or two characters of the type of `x`, as in a [range pattern](../01-core/09-pattern-matching.md), so `c in 'a'..='z'` and `x in 0.0..1.0` are allowed. A range without both ends is not supported yet.
+A range written after `in` is compared with its two ends, and no `range` value is made: `x in a..b` is `a <= x and x < b`, and `x in a..=b` is `a <= x and x <= b`, with each operand evaluated once. Its ends are two numbers or two characters of the type of `x`, as in a [range pattern](../01-core/09-pattern-matching.md), so `c in 'a'..='z'` and `x in 0.0..1.0` are allowed. A range with no end, `x in a..`, is a `range_from` value like any other right side.
 
 `in` with such a range is understood by the proofs of [refinement types](../03-advanced/33-dependent-and-refinement-types.md): `type digit = int32 where self in 0..10` is the type `int32 where self >= 0 and self < 10` describes, and `if v in 0..10:` proves that `v` is one.
 

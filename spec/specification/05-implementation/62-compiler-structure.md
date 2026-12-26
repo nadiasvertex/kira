@@ -265,7 +265,7 @@ Sums that owe drops:
 - A descriptor's two words are places of their own: `s.len` (a `usize`) and `s.data` (a raw pointer to the elements, `*byte` for a `str`). The verifier counts a descriptor complete once both words are written.
 - `xs.len()` reads the length word; an array's count is a constant. `xs.as_ptr()` reads the data word or takes the address of an array. `slice_from_raw_parts(p, n)` writes both words.
 - Indexing at a run-time index is a `checked_index` compute (the index against the length, both `usize`), a `pointer_offset` from the data word (or an array's address), and a place through the result. A constant index into an array stays an element projection.
-- A range index, which must have both bounds, checks `end <= len` and then `start <= end` with `checked_end`, and writes the view's data and length words. An inclusive end is widened by one first.
+- A range index checks `end <= len` and then `start <= end` with `checked_end`, and writes the view's data and length words. An inclusive end is widened by one first. `xs[a..]`, whose `hir_binary` has no `rhs`, ends at the container's length.
 - `&mut xs[a..b]` is typed `&mut slice_mut[T]`, and on a type with its own `index_mut` (a `list`) it calls that method instead of slicing the value's bytes.
 - The verifier requires an offset's stride to be the size of what its result points at.
 - An element that needs a drop cannot be moved out by an index, since the container would still own it. The ownership check reports it.

@@ -1097,9 +1097,9 @@ auto checker::require_quote_value(type_id raw_found, source_span span,
 /// Dispatches a binary expression to the appropriate typing rule for its
 /// operator family: arithmetic, equality/ordering comparison, logical
 /// (`and`/`or`, requiring `bool` operands), bitwise/shift (requiring
-/// integer operands), ranges, or the pipe.
-/// Whether the bounds of the range `binary` are two integers of one type,
-/// reporting bounds that are not. An open bound is judged where it is
+/// integer operands), or ranges.
+/// Whether the ends of the range `binary` are numbers or characters of one
+/// type, reporting ends that are not. An open end is judged where it is
 /// settled.
 auto checker::check_range_bounds(const ast::binary_expr &binary, type_id lhs,
                                  type_id rhs) -> bool {
@@ -1107,17 +1107,22 @@ auto checker::check_range_bounds(const ast::binary_expr &binary, type_id lhs,
   rhs = base_shape(rhs);
   for (const auto &[bound, type] :
        {std::pair{binary.lhs.get(), lhs}, std::pair{binary.rhs.get(), rhs}}) {
-    if (bound == nullptr || session_.types_.is_unknown(type) ||
-        session_.types_.is_integer(type) ||
-        (is_rigid_param(type) && domain_all(type, [&](type_id m) -> bool {
-           return session_.types_.is_integer(m);
-         }))) {
+    if (bound == nullptr || is_range_end(type)) {
       continue;
     }
-    error(bound->span,
-          std::format("a range needs integer bounds, found `{}`",
-                      session_.types_.display(type)),
-          "not an integer value");
+    const auto shown = session_.types_.display(type);
+    error_with_help(
+        bound->span,
+        std::format("a range needs numbers or characters at its ends, found "
+                    "`{}`",
+                    shown),
+        "not a number or a character",
+        is_rigid_param(type)
+            ? std::format("Add a bound that holds only numbers, like `{}: "
+                          "integer`.",
+                          shown)
+            : std::string("Write numbers or characters, like `0..10` or "
+                          "`'a'..='z'`."));
     return false;
   }
   if (lhs != rhs && !session_.types_.is_unknown(lhs) &&
@@ -1136,6 +1141,79 @@ auto checker::check_range_bounds(const ast::binary_expr &binary, type_id lhs,
   return true;
 }
 
+/// Whether the builtin `type` holds no "next" value for one of its values: a
+/// float, or a type parameter that can be one.
+auto checker::can_be_float(type_id type) -> bool {
+  const auto settled =
+      session_.types_.strip_refinement(strip_refs(settle(type)));
+  if (is_rigid_param(settled)) {
+    const auto domain = domain_of(settled);
+    return domain.has_value() &&
+           std::ranges::any_of(*domain, [&](type_id member) -> bool {
+             return session_.types_.is_float(member);
+           });
+  }
+  return leaf_ctxt_.is_open_float(settled) || session_.types_.is_float(settled);
+}
+
+/// Whether a range of `element` can do what is asked of it that steps from a
+/// value to the next: a loop over it, or keeping `a..=b` as a value, which
+/// holds the value after `b`. Reports it when it cannot, now or once the ends
+/// are known.
+auto checker::require_next_value(const ast::expr &range, type_id element,
+                                 bool looped) -> bool {
+  if (can_be_float(element)) {
+    const auto shown = session_.types_.display(demand(element));
+    if (looped) {
+      error_with_help(
+          range.span, std::format("cannot loop over a range of `{}`", shown),
+          std::format("a `{}` has no next value to go to", shown),
+          is_rigid_param(strip_refs(settle(element)))
+              ? std::format("Add a bound that holds only integers, like `{}: "
+                            "integer`.",
+                            shown)
+              : std::string("Loop over integers and compute each value from "
+                            "them, like `for i in 0..10:` with `let x = (i as "
+                            "float64) * 0.1`."));
+    } else {
+      error_with_help(
+          range.span,
+          std::format("a range of `{}` that includes its end cannot be kept "
+                      "as a value",
+                      shown),
+          std::format("a `range` holds the value after its last one, and a "
+                      "`{}` has no next value",
+                      shown),
+          "Use `..`, which leaves the end out. To test a value against both "
+          "ends, write the range after `in`, like `x in a..=b`.");
+    }
+    return false;
+  }
+  // The value after a character is not one more: the surrogates are skipped.
+  if (const auto *closed = ast::as<const ast::binary_expr>(&range);
+      closed != nullptr && closed->rhs != nullptr &&
+      session_.types_.entry(strip_refs(settle(element))).name == "char") {
+    const auto character = session_.types_.builtin("char");
+    if (const auto *after =
+            operator_method(character, standard_trait("step"), "step_after")) {
+      session_.operator_dispatches_[&range] =
+          resolved_callee{.decl = after->decl,
+                          .owner_module = after->owner->module_name,
+                          .impl_target_type = "char",
+                          .receiver = closed->rhs.get()};
+      record_operand_lending(*closed->rhs, character);
+    }
+  }
+  if (has_open_shape(element)) {
+    check_when_known("a range", element, known_enough::shape, {},
+                     std::vector<type_id>{},
+                     [this, &range, element, looped]() -> void {
+                       (void)require_next_value(range, settle(element), looped);
+                     });
+  }
+  return true;
+}
+
 /// `x | f`, the pipe as it was spelled before `|` was only bitwise or.
 /// Reports it when what is on the right is a function.
 auto checker::report_old_pipe(const ast::binary_expr &binary, type_id rhs)
@@ -1147,40 +1225,14 @@ auto checker::report_old_pipe(const ast::binary_expr &binary, type_id rhs)
   error_with_help(binary.span,
                   "operator `|` requires integer operands, found a function",
                   "`|` is the bitwise or of two integers",
-                  "The pipe operator is written `|>`. It is not built yet, so "
-                  "call the function instead, like `f(x)`.");
+                  "The pipe operator is written `|>`.");
   return true;
 }
-
-namespace {
-
-/// The range on the right of `in`, when an end of it is missing.
-[[nodiscard]] auto open_range_after_in(const ast::call_expr &call)
-    -> const ast::expr * {
-  if (call.form != ast::call_form::membership) {
-    return nullptr;
-  }
-  const auto *within =
-      ast::cast<const ast::unary_expr>(*call.args.back().value).operand.get();
-  while (within != nullptr && within->kind == ast::node_kind::group_expr) {
-    within = ast::cast<const ast::group_expr>(*within).inner.get();
-  }
-  const auto *range = ast::as<const ast::binary_expr>(within);
-  return range != nullptr && ast::is_range(range->op) ? range : nullptr;
-}
-
-} // namespace
 
 /// `x in c`. The parser wrote it as a call that lends `x` and `c`, or `x` and
 /// the two ends of a range, and named no function: the one it means is in
 /// `std.membership`, whatever the module calls its own.
 auto checker::infer_membership(const ast::call_expr &call) -> type_id {
-  // `x in a..`: said once, about the range.
-  if (const auto *range = open_range_after_in(call)) {
-    infer_expr(*call.args.front().value, k_unknown_type);
-    infer_expr(*range, k_unknown_type);
-    return k_error_type;
-  }
   const auto name = call.form == ast::call_form::membership ? "is_member"
                     : call.form == ast::call_form::in_range ? "in_range"
                                                             : "in_closed_range";
@@ -1425,15 +1477,6 @@ auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
     return session_.types_.is_integer(lhs) ? lhs : rhs;
   }
 
-  case ast::binary_op::pipe:
-    for (const auto *operand : {binary.lhs.get(), binary.rhs.get()}) {
-      if (operand != nullptr) {
-        infer_expr(*operand, k_unknown_type);
-      }
-    }
-    report_unbuilt(core::unbuilt::pipe, binary.span);
-    return k_error_type;
-
   case ast::binary_op::range:
   case ast::binary_op::range_inclusive: {
     // An expected `range[E]` seeds *both* bounds with `E`. Without it the
@@ -1456,26 +1499,36 @@ auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
     // `range[?a]` whose `?a` a use of the loop variable (or, failing
     // that, the last resort) settles.
     solve_leaves(lhs, rhs);
-    lhs = settle_as_integer(settle(lhs));
-    rhs = settle_as_integer(settle(rhs));
-    if (!check_range_bounds(binary, lhs, rhs)) {
-      return k_error_type;
+    // An end nothing has typed yet, like `from` after `let from = 2`, takes
+    // the type asked for.
+    if (const auto open = settle(lhs); is_range_end(hint) &&
+                                       !session_.types_.is_unknown(hint) &&
+                                       leaf_ctxt_.is_open_number(open)) {
+      solve_leaves(hint, open);
     }
-    if (binary.lhs == nullptr || binary.rhs == nullptr) {
-      report_unbuilt(core::unbuilt::open_range, binary.span);
+    lhs = settle(lhs);
+    rhs = settle(rhs);
+    if (!check_range_bounds(binary, lhs, rhs)) {
       return k_error_type;
     }
     // The bounds decide, not the hint: `i..j` with `int32` bounds is a
     // `range[int32]` wherever it is written.
-    const auto element = session_.types_.is_integer(lhs)    ? lhs
-                         : session_.types_.is_integer(rhs)  ? rhs
-                         : is_rigid_param(lhs)              ? lhs
-                         : is_rigid_param(rhs)              ? rhs
-                         : session_.types_.is_integer(hint) ? hint
-                         : has_open_shape(lhs)              ? lhs
-                         : has_open_shape(rhs)              ? rhs
-                                                            : k_unknown_type;
-    return resolve_range_type(element);
+    const auto is_known = [&](type_id type) -> bool {
+      return type != k_unknown_type && !session_.types_.is_unknown(type) &&
+             is_range_end(type);
+    };
+    const auto element = is_known(lhs)                   ? lhs
+                         : is_known(rhs)                 ? rhs
+                         : leaf_ctxt_.is_open_float(lhs) ? lhs
+                         : is_known(hint)                ? hint
+                         : has_open_shape(lhs)           ? lhs
+                         : has_open_shape(rhs)           ? rhs
+                                                         : k_unknown_type;
+    if (binary.op == ast::binary_op::range_inclusive &&
+        &binary != looped_range_) {
+      require_next_value(binary, element, /*looped=*/false);
+    }
+    return resolve_range_type(element, binary.rhs == nullptr);
   }
 
   }

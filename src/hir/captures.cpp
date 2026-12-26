@@ -54,7 +54,9 @@ struct walker {
     case hir_node_kind::hir_binary: {
       const auto &node = dynamic_cast<const hir_binary &>(expr);
       walk_expr(*node.lhs);
-      walk_expr(*node.rhs);
+      if (node.rhs != nullptr) {
+        walk_expr(*node.rhs);
+      }
       return;
     }
     case hir_node_kind::hir_unary: {

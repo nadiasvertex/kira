@@ -93,7 +93,8 @@ using lower_failure = std::unexpected<storage_lower_error>;
     return is_pure(*as<hir_cast>(expr).operand);
   case hir_node_kind::hir_binary:
     return is_pure(*as<hir_binary>(expr).lhs) &&
-           is_pure(*as<hir_binary>(expr).rhs);
+           (as<hir_binary>(expr).rhs == nullptr ||
+            is_pure(*as<hir_binary>(expr).rhs));
   default:
     return false;
   }
@@ -997,8 +998,8 @@ private:
   [[nodiscard]] auto lower_range_index(const hir_index &index,
                                        const hir_binary &range,
                                        const place &dest) -> result {
-    if (range.lhs == nullptr || range.rhs == nullptr) {
-      return refuse(index.span, "a range index without both bounds");
+    if (range.lhs == nullptr) {
+      return refuse(index.span, "a range index without a start");
     }
     auto object = container_place(*index.object);
     if (!object.has_value()) {
@@ -1013,15 +1014,18 @@ private:
                                     types().display(object->type) + "`");
     }
     auto &found = **view;
-    auto start = lower_operand(*range.lhs, !is_pure(*range.rhs));
+    const auto open = range.rhs == nullptr;
+    auto start = lower_operand(*range.lhs, !open && !is_pure(*range.rhs));
     if (!start.has_value()) {
       return std::unexpected(start.error());
     }
-    auto end = lower_operand(*range.rhs, false);
+    const auto usize = types().usize_type();
+    // `xs[a..]` ends where the container does.
+    auto end = open ? std::expected<operand, storage_lower_error>{found.length}
+                    : lower_operand(*range.rhs, false);
     if (!end.has_value()) {
       return std::unexpected(end.error());
     }
-    const auto usize = types().usize_type();
     if (range.op == ast::binary_op::range_inclusive) {
       const auto past = new_temp(usize, index.span);
       auto add = storage_op{.kind = op_kind::compute};

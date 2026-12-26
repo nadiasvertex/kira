@@ -575,8 +575,8 @@ auto test_compile_sources_lowers_module_to_hir() -> void {
          "expected the summary to report the lowering outcome");
 }
 
-/// Verify that a feature the compiler does not build yet (here, the operator
-/// `|` between two values) is an error of an ordinary compile, with no
+/// Verify that a feature the compiler does not build yet (here, a `static`
+/// expression in a function) is an error of an ordinary compile, with no
 /// metadata and nothing lowered, and not only of a run.
 auto test_compile_sources_reports_unbuilt_feature() -> void {
   auto temp = make_temp_dir();
@@ -595,9 +595,9 @@ auto test_compile_sources_reports_unbuilt_feature() -> void {
 
   auto report = cinder::driver::compile_sources(cfg, false);
   expect(report.has_value(), "expected compile driver to return a report");
-  expect(report->error_count == 1, "expected the `|>` to be an error");
+  expect(report->error_count == 1, "expected the `static` to be an error");
   expect(report->diagnostics.contains(
-             "the pipe operator `|>` is not supported yet"),
+             "a `static` expression in a function is not supported yet"),
          "expected the unbuilt feature named");
   expect(report->modules.empty(), "expected no metadata artifacts on failure");
 }

@@ -537,8 +537,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
   // function as its result. The entry `async def main()` is called by the
   // runtime and keeps the type it declares (`signature_return_type`).
   if (decl.modifiers.is_async && function_.return_annotated_ &&
-      !(decl.name == "main" && decl.params.empty() &&
-        decl.type_params.empty())) {
+      !is_entry_main(decl)) {
     session_.task_types_[&decl] = task_record{
         .body = function_.return_type_,
         .task = task_of_declared_result(function_.return_type_)};
@@ -547,10 +546,6 @@ auto checker::check_function_impl(const ast::func_decl &decl,
   if (decl.modifiers.is_async && !decl.modifiers.is_intrinsic) {
     if (decl.modifiers.is_generator) {
       report_unbuilt(core::unbuilt::async_generator, decl.span);
-    } else if (decl.return_type == nullptr &&
-               !(decl.name == "main" && decl.params.empty() &&
-                 decl.type_params.empty())) {
-      report_unbuilt(core::unbuilt::async_without_return_type, decl.span);
     }
     if (!decl.contracts.empty()) {
       report_unbuilt(core::unbuilt::async_contract,
@@ -831,6 +826,14 @@ auto checker::check_function_impl(const ast::func_decl &decl,
         }
         result = settle(result);
       }
+    }
+    // What a call of an `async def` gives is the task, so that is the result
+    // every caller reads; the body's own type stays in the task's record.
+    if (decl.modifiers.is_async && !is_entry_main(decl) &&
+        result != k_unknown_type && result != k_error_type) {
+      const auto task = task_of_declared_result(result);
+      session_.task_types_[&decl] = task_record{.body = result, .task = task};
+      result = task;
     }
     // An answer still open (`return forever()`) is no answer: the function
     // keeps no inferred return type, and lowering says so. One open on the
@@ -1543,9 +1546,15 @@ auto checker::check_impl_signatures(const ast::impl_decl &impl,
 auto checker::require_trait_result(const ast::func_decl &fn) -> void {
   const auto wanted = trait_results_.find(&fn);
   const auto found = inferred_returns_.find(&fn);
-  if (wanted == trait_results_.end() || found == inferred_returns_.end() ||
-      mentions_unknown(found->second) || found->second == k_error_type ||
-      found->second == wanted->second.type) {
+  if (wanted == trait_results_.end() || found == inferred_returns_.end()) {
+    return;
+  }
+  // An `async def` is compared by what its body returns, as it is written.
+  const auto task = session_.task_types_.find(&fn);
+  const auto returned =
+      task != session_.task_types_.end() ? task->second.body : found->second;
+  if (mentions_unknown(returned) || returned == k_error_type ||
+      returned == wanted->second.type) {
     return;
   }
   const auto expected = session_.types_.display(wanted->second.type);
@@ -1553,7 +1562,7 @@ auto checker::require_trait_result(const ast::func_decl &fn) -> void {
       fn.span,
       std::format("method `{}` returns `{}`, but trait `{}` declares it to "
                   "return `{}`",
-                  fn.name, session_.types_.display(found->second),
+                  fn.name, session_.types_.display(returned),
                   wanted->second.trait_name, expected),
       "return type differs from the trait",
       std::format("Write `-> {}` after the parameters. Code that calls `{}` "

@@ -476,19 +476,17 @@ auto body_builder::signature_of(const ast::func_decl &decl)
     sig.result = type;
   }
   sig.body = sig.result;
-  // The entry `async def main()` is called by the runtime, not awaited, and
-  // keeps the type it declares (the checker's `signature_return_type`).
-  const auto is_entry_main =
-      decl.name == "main" && decl.params.empty() && decl.type_params.empty();
-  if (decl.modifiers.is_async &&
-      (decl.modifiers.is_generator ||
-       (decl.return_type == nullptr && !is_entry_main))) {
-    return fail("async def", "a generator, or no declared return type",
-                decl.span);
+  if (decl.modifiers.is_async && decl.modifiers.is_generator) {
+    return fail("async def", "a generator", decl.span);
   }
-  if (decl.modifiers.is_async && !is_entry_main) {
+  if (decl.modifiers.is_async && !semantic::is_entry_main(decl)) {
     CORE_TRY(task, task_of(decl));
     sig.coroutine = coroutine_kind::task;
+    if (decl.return_type == nullptr) {
+      // The inferred result a caller reads is the task (`check_function`).
+      CORE_TRY(body, settle(task.body, decl.span));
+      sig.body = body;
+    }
     sig.result = task.task;
   } else if (decl.modifiers.is_generator) {
     const auto &entry = src_.types.entry(sig.result);
@@ -1547,12 +1545,12 @@ auto body_builder::ordering_to_bool(ptr<expr> ordering, ast::binary_op op,
 }
 
 auto body_builder::binary_of(const ast::binary_expr &bin) -> result<ptr<expr>> {
-  if (bin.lhs == nullptr || bin.rhs == nullptr) {
-    return fail("binary_expr", "an operand is missing", bin.span);
-  }
   CORE_TRY(type, type_of(bin));
   if (ast::is_range(bin.op)) {
     return range_value(bin, type);
+  }
+  if (bin.lhs == nullptr || bin.rhs == nullptr) {
+    return fail("binary_expr", "an operand is missing", bin.span);
   }
   if (const auto found = src_.settled(src_.operator_dispatches, &bin);
       found.has_value()) {
@@ -1575,13 +1573,6 @@ auto body_builder::binary_of(const ast::binary_expr &bin) -> result<ptr<expr>> {
                 std::format("`{}` on a type parameter is decided per instance",
                             ast::binary_op_name(bin.op)),
                 bin.span);
-  }
-  switch (bin.op) {
-  case ast::binary_op::pipe:
-    return fail(std::format("binary_expr {}", ast::binary_op_name(bin.op)),
-                "an operator with no core form yet", bin.span);
-  default:
-    break;
   }
   auto made = make_node<primitive>(bin.span, type);
   made->binary = bin.op;
@@ -1725,17 +1716,28 @@ auto body_builder::element_address(const ast::unary_expr &un, type_id type)
 auto body_builder::range_bounds(const ast::binary_expr &range,
                                 bool exclusive_end)
     -> result<std::pair<ptr<expr>, ptr<expr>>> {
-  if (range.lhs == nullptr || range.rhs == nullptr) {
-    return fail("range value", "a bound is missing", range.span);
+  if (range.lhs == nullptr) {
+    return fail("range value", "a range has no start", range.span);
   }
   CORE_TRY(start_type, type_of(*range.lhs));
   CORE_TRY(start, operand_value(*range.lhs, strip_refs(start_type)));
+  if (range.rhs == nullptr) {
+    return std::pair{std::move(start), ptr<expr>{}};
+  }
+  const auto closed =
+      exclusive_end && range.op == ast::binary_op::range_inclusive;
+  // The value after a character is what its `step` impl says.
+  if (const auto after = src_.settled(src_.operator_dispatches, &range);
+      closed && after.has_value()) {
+    CORE_TRY(end, dispatch_call(*after, *range.rhs, {}, range.rhs->span));
+    return std::pair{std::move(start), std::move(end)};
+  }
   CORE_TRY(end_type, type_of(*range.rhs));
   const auto bound = strip_refs(end_type);
   CORE_TRY(end, operand_value(*range.rhs, bound));
   // `a..=b` is the exclusive `a..(b + 1)`, as lowering stores it, so the
   // two bounds mean one thing wherever they are read.
-  if (exclusive_end && range.op == ast::binary_op::range_inclusive) {
+  if (closed) {
     auto sum = make_node<primitive>(range.rhs->span, bound);
     sum->binary = ast::binary_op::add;
     sum->operands.push_back(std::move(end));
@@ -1760,6 +1762,9 @@ auto body_builder::range_value(const ast::binary_expr &range, type_id type)
   auto values = std::array{std::move(bounds.first), std::move(bounds.second)};
   const auto names = std::array<std::string_view, 2>{"start", "end"};
   for (size_t i = 0; i < names.size(); ++i) {
+    if (values[i] == nullptr) {
+      continue; // `a..` is a `range_from`, which has no `end`.
+    }
     const auto field =
         std::ranges::find(fields, names[i], &semantic::field_shape::name);
     if (field == fields.end()) {
@@ -1812,6 +1817,10 @@ auto body_builder::range_index(const ast::index_expr &index,
   auto args = ptr_vec<expr>{};
   args.push_back(std::move(base));
   args.push_back(std::move(bounds.first));
+  if (bounds.second == nullptr) {
+    return intrinsic_call("range_view_from", type, std::move(args), {},
+                          index.span);
+  }
   args.push_back(std::move(bounds.second));
   return intrinsic_call(inclusive ? "range_view_inclusive" : "range_view",
                         type, std::move(args), {}, index.span);
@@ -2184,8 +2193,6 @@ auto body_builder::value_of_node(const ast::expr &source)
     return quote_of(ast::cast<const ast::quote_expr>(source));
   case ast::node_kind::static_expr:
     return fail_unbuilt(unbuilt::static_expression, source.span);
-  case ast::node_kind::yield_expr:
-    return fail_unbuilt(unbuilt::yield_in_expression, source.span);
   default:
     return fail(kind_name(source.kind), "an expression with no core form",
                 source.span);

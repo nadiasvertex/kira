@@ -3519,15 +3519,89 @@ auto parser::parse_pipe_expr() -> ast::ptr<ast::expr> {
       rhs = make_error_expr(op_tok.span);
     }
 
-    auto bin = ast::make<ast::binary_expr>();
-    bin->span = lhs->span.merge(rhs->span);
-    bin->op = ast::binary_op::pipe;
-    bin->lhs = std::move(lhs);
-    bin->rhs = std::move(rhs);
-    lhs = std::move(bin);
+    lhs = make_piped_call(std::move(lhs), std::move(rhs), op_tok.span);
   }
 
   return lhs;
+}
+
+/// The call `value |> stage` means. A `stage` written as a call takes `value`
+/// before its own arguments, and any other is the function to call. It is an
+/// ordinary `call_expr`, so nothing after the parser knows the operator.
+/// Parentheses make a call's result the function: `x |> (f(a))` is `f(a)(x)`.
+auto parser::make_piped_call(ast::ptr<ast::expr> value,
+                             ast::ptr<ast::expr> stage, source_span op_span)
+    -> ast::ptr<ast::expr> {
+  const auto span = value->span.merge(stage->span);
+  auto piped = ast::call_arg{};
+  piped.span = value->span;
+  piped.value = std::move(value);
+
+  if (auto *call = ast::as<ast::call_expr>(stage.get());
+      call != nullptr && !call->bracketed &&
+      call->form == ast::call_form::call) {
+    call->span = span;
+    call->args.insert(call->args.begin(), std::move(piped));
+    return stage;
+  }
+
+  // `a.plus` alone is read as a path. Called, it is a method of `a`, or a
+  // function of the module `a`, as in `a.plus(x)`.
+  if (auto *path = ast::as<ast::module_path_expr>(stage.get());
+      path != nullptr && path->segments.size() > 1) {
+    auto member = ast::make<ast::field_expr>();
+    member->span = path->span;
+    member->field_name = std::move(path->segments.back());
+    path->segments.pop_back();
+    path->span.end -= static_cast<uint32_t>(member->field_name.size() + 1);
+    if (path->segments.size() == 1) {
+      auto base = ast::make<ast::ident_expr>();
+      base->span = path->span;
+      base->name = std::move(path->segments.front());
+      member->object = std::move(base);
+    } else {
+      member->object = std::move(stage);
+    }
+    stage = std::move(member);
+  }
+
+  switch (stage->kind) {
+  case ast::node_kind::call_expr:
+    if (ast::cast<ast::call_expr>(*stage).form != ast::call_form::call) {
+      break;
+    }
+    [[fallthrough]];
+  case ast::node_kind::ident_expr:
+  case ast::node_kind::field_expr:
+  case ast::node_kind::index_expr:
+  case ast::node_kind::group_expr:
+  case ast::node_kind::lambda_expr: {
+    auto call = ast::make<ast::call_expr>();
+    call->span = span;
+    call->callee = std::move(stage);
+    call->args.push_back(std::move(piped));
+    return call;
+  }
+  default:
+    break;
+  }
+  if (!stage->has_error) {
+    const auto postfix = stage->kind == ast::node_kind::try_expr ||
+                         stage->kind == ast::node_kind::await_expr;
+    emit(diagnostic(diagnostic_level::error,
+                    "the right side of `|>` has to be a function or a call",
+                    file_id_)
+             .with_label(stage->span, "this is neither")
+             .with_label(op_span, "`x |> f(a)` is `f(x, a)`")
+             .with_help(postfix ? "To use an operator on the result, put the "
+                                  "pipe in parentheses, like `(x |> f)?` or "
+                                  "`await (x |> f)`."
+                                : "`|>` binds more loosely than every other "
+                                  "operator. To use one on the result, put "
+                                  "the pipe in parentheses, like "
+                                  "`(x |> f) + 1`."));
+  }
+  return make_error_expr(span);
 }
 
 /// `operand or else fallback`. Binds more loosely than `or` and more tightly
@@ -3672,7 +3746,7 @@ auto parser::parse_range_tail(ast::ptr<ast::expr> lhs) -> ast::ptr<ast::expr> {
     return lhs;
   }
   auto inclusive = at(token_kind::dot_dot_eq);
-  advance();
+  const auto op_span = advance().span;
 
   auto range = ast::make<ast::binary_expr>();
   range->span = lhs->span;
@@ -3680,11 +3754,15 @@ auto parser::parse_range_tail(ast::ptr<ast::expr> lhs) -> ast::ptr<ast::expr> {
       inclusive ? ast::binary_op::range_inclusive : ast::binary_op::range;
   range->lhs = std::move(lhs);
 
-  if (!at_any(token_kind::newline, token_kind::dedent, token_kind::eof,
-              token_kind::comma, token_kind::colon, token_kind::kw_if,
-              token_kind::fat_arrow, token_kind::rparen, token_kind::rbracket,
-              token_kind::rbrace)) {
+  // `a..` has no end. A trailing `if` belongs to the expression around it.
+  if (peek().can_start_expr() && !at(token_kind::kw_if)) {
     range->rhs = parse_add_expr();
+  } else if (inclusive) {
+    emit(diagnostic(diagnostic_level::error, "`..=` needs an end", file_id_)
+             .with_label(op_span, "nothing after this says where it ends")
+             .with_help("Write the last value, like `1..=5`. A range with no "
+                        "end is written `1..`."));
+    range->rhs = make_error_expr(op_span);
   }
 
   range->span.extend_to(previous_span());
@@ -4700,6 +4778,7 @@ auto parser::parse_ident_or_path_expr() -> ast::ptr<ast::expr> {
     // follows; otherwise back out and let the postfix loop parse it as
     // usual.
     const auto saved_pos = pos_;
+    const auto reported = diag_;
     auto type_args = parse_type_arg_list();
     if (at(token_kind::lbrace)) {
       auto expr = parse_brace_expr();
@@ -4712,7 +4791,9 @@ auto parser::parse_ident_or_path_expr() -> ast::ptr<ast::expr> {
       }
       return expr;
     }
+    // What is wrong with `(n - 1)` as a type is not wrong with the index.
     pos_ = saved_pos;
+    diag_ = reported;
   }
 
   if (at(token_kind::dot) &&
@@ -5319,6 +5400,14 @@ auto parser::parse_match_arm() -> ast::match_arm {
       }
       expect_block_end("match arm");
     }
+  } else if (at(token_kind::kw_yield)) {
+    // `yield` is a statement: `=> yield x` is a block of that one.
+    auto stmt = ast::make<ast::expr_stmt>();
+    auto yielded = parse_yield_expr();
+    stmt->span = yielded->span;
+    stmt->expr = std::move(yielded);
+    arm.body_stmts.push_back(std::move(stmt));
+    expect_newline();
   } else {
     arm.body_expr = parse_expr();
     if (arm.body_expr) {
@@ -5557,10 +5646,9 @@ auto parser::parse_await_expr() -> ast::ptr<ast::await_expr> {
   return aexpr;
 }
 
-/// `yield expr` — a generator's value-carrying suspension point. Unlike
-/// `parse_await_expr`'s `await yield` (no operand), this form always
-/// requires one; the two are disambiguated purely by leading token
-/// (`kw_await` vs `kw_yield`), so there's no lookahead conflict.
+/// `yield expr`, a generator's suspension point, or `yield` alone in a
+/// generator of `unit`. `await yield` starts with `await`, so the two are told
+/// apart by their first token.
 auto parser::parse_yield_expr() -> ast::ptr<ast::yield_expr> {
   auto yexpr = ast::make<ast::yield_expr>();
   auto start = peek().span;

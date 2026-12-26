@@ -1023,8 +1023,8 @@ struct await_expr : expr {
 /// everywhere else.
 struct yield_expr : expr {
   ptr<expr> value; ///< The value handed back to the caller at this
-                   ///< suspension point. Always non-null — this grammar
-                   ///< has no bare `yield` form.
+                   ///< suspension point. Null for a bare `yield`, which
+                   ///< hands back `unit`.
 
   yield_expr() : expr(node_kind::yield_expr) {}
 };

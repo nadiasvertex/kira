@@ -41,6 +41,27 @@ pub type range[T] = {
     pub end: T,
 }
 
+#: The values from `start` on, with no end: what `a..` evaluates to.
+#:
+#: A loop over one ends only at a `break`. As with any addition, one that
+#: goes past the largest value of its type stops the program.
+pub type range_from[T] = {
+    #: First value in the range.
+    pub start: T,
+}
+
+#: A type whose values come one after another, so that a loop can go through a
+#: range of them. The builtin integers and `char` have it; a float does not,
+#: since no value is "the next" one in a way a loop could want.
+pub trait step:
+    #: The value after this one. There is none after the largest, and asking
+    #: for it stops the program.
+    #: Args:
+    #:   self: the value to step from.
+    #: Returns:
+    #:   the next value.
+    def step_after(self) -> self
+
 #: Reading `self[i]`.
 pub trait index[I]:
     #: The type `self[i]` evaluates to.

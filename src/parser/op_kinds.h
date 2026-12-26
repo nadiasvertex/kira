@@ -14,8 +14,6 @@ namespace cinder::ast {
 /// Surface syntax maps onto this enum so later phases can reason about operator
 /// semantics without carrying token kinds around.
 enum class binary_op : uint8_t {
-  // Pipe
-  pipe, ///< The pipe `|>`.
   // Logical
   logical_or,  ///< Logical disjunction.
   logical_and, ///< Logical conjunction.
@@ -61,8 +59,6 @@ enum class binary_op : uint8_t {
 [[nodiscard]] inline auto binary_op_name(binary_op op) noexcept
     -> std::string_view {
   switch (op) {
-  case binary_op::pipe:
-    return "|>";
   case binary_op::logical_or:
     return "or";
   case binary_op::logical_and:
