@@ -1,0 +1,26 @@
+# expect: 78
+# A block in the module that declares the type needs no `use` (chapter 22):
+# a value from another function has its methods.
+module main
+
+module shapes:
+    pub type point = { pub x: int32 }
+
+    extend point:
+        pub def doubled(self) -> int32: self.x * 2
+
+    pub type cell[T] = { pub held: T }
+
+    extend[T] cell[T]:
+        pub def rank(self) -> int32: 8
+
+module maker:
+    use main.shapes.point
+    use main.shapes.cell
+
+    pub def make() -> point: point { x: 35 }
+
+    pub def boxed() -> cell[bool]: cell[bool] { held: true }
+
+def main() -> int32:
+    maker.make().doubled() + maker.boxed().rank()

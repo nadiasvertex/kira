@@ -200,7 +200,10 @@ auto checker::has_inherent_method_named(std::string_view name) const -> bool {
     return true;
   }
   for (const auto &[module_name, members] : index_.modules) {
-    if (members.extends.empty() || !extension_distance(members).has_value()) {
+    // A block beside its type needs no `use`, so a module that declares
+    // types counts too.
+    if (members.extends.empty() ||
+        (members.types.empty() && !extension_distance(members).has_value())) {
       continue;
     }
     for (const auto &ext : members.extends) {

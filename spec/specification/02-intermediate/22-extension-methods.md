@@ -20,7 +20,8 @@ extend str:
 
 - An `extend` method is not an `impl`: it does not make the type satisfy any trait, so generic code bounded by `T: some_trait` still requires a real `impl`.
 - Because it makes no global claim, `extend` needs neither coherence nor the orphan rule — foreign types may be extended freely.
-- Extensions are visible only in the module that declares them, in the modules inside it, and where their module is `use`d. This holds for a type of your own as well: code that gets a `point` from another function calls the methods of `extend point` only after a `use` of the module that declares them.
+- Extensions are visible only in the module that declares them, in the modules inside it, and where their module is `use`d.
+- An `extend` block in the module that declares its type needs no `use`: code that gets a `point` from another function calls the methods that the module of `point` declares in `extend point`. Its `pub` rules are unchanged.
 - Any `use` of the module will do: `use lib`, `use lib.parse`, `use lib.{ point }` or `use lib.*`. A `use` inside a function makes the methods visible in its block only. As for names, a `use` serves the module it is in and the modules inside that one. A `use` of a module also makes visible the extensions of the modules it re-exports with `pub use`.
 - The prelude uses `std.iter`, `std.list`, `std.option`, `std.result`, `std.shared` and `std.string`, so the methods those modules give need no `use`. A file with `no_prelude` writes the `use` itself.
 - The code of a function sees the extensions of the place where it is written, not of its caller. A generic function, and the standard library, never call a method that only a caller's module sees.
@@ -29,7 +30,7 @@ extend str:
 - A generic block's bounds hold for every call of its methods. With `extend[T: copy] bag[T]:`, each call of one of its methods solves `T` from the receiver (`b.get()`) or the target (`bag.make(v)`) and checks `T: copy` at that call; `bag { v: [1, 2] }.get()` is rejected because `list[int32]` is not `copy`. In a generic function, a receiver of type `bag[U]` needs `U: copy` written on that function. An `impl` block's inline bounds and `where` clause are checked the same way for its methods.
 - A call like `s.is_palindrome()` compiles to a direct static call, never a virtual one.
 - Resolution priority: methods from an impl take priority; extensions fill in only when no such method matches. A method from an impl for every type (`impl[T] tr for T`) comes after both.
-- Between extensions with a method of one name, that of the module itself comes first, then those of the modules around it from the inside out, then that of a module it uses, then that of the prelude. In one of these groups a block for one instance of a type (`extend box[int32]`) comes before one for all of them. Two blocks that are still equal make the call ambiguous, which is an error at the call. Importing only one of the modules resolves it.
+- Between extensions with a method of one name, that of the module itself comes first, then those of the modules around it from the inside out, then that of a module it uses or of the type's own module, then that of the prelude. In one of these groups a block for one instance of a type (`extend box[int32]`) comes before one for all of them. Two blocks that are still equal make the call ambiguous, which is an error at the call. Importing only one of the modules resolves it.
 
 Use `impl` to say a type *is* something (coherent, orphan-restricted); use `extend` to *add convenience* to a type (unrestricted, import-scoped).
 
@@ -39,7 +40,7 @@ Implemented in `method_resolver` (`src/semantic/method_resolution.h`): the impls
 
 - `checker::extension_distance` says whether, and how near, the code being checked sees the blocks of a module. The modules it uses are in `checker::used_modules`.
 - An unknown method that a module gives without being imported is reported with the `use` to write (`checker::hidden_extension_help`), and an ambiguous one by `checker::report_rival_extension`.
-- Corpus program: `492_extensions_by_import.cn`.
+- Corpus programs: `492_extensions_by_import.cn` and `493_extension_beside_its_type.cn`.
 
 ## See also
 

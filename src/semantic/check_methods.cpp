@@ -706,7 +706,15 @@ auto checker::method_lookup() -> method_resolver {
                                      method.impl, &impl_match::impl);
       },
       [this](const method_entry &method) -> std::optional<int> {
-        const auto away = extension_distance(*method.owner);
+        auto away = extension_distance(*method.owner);
+        // A block beside its type goes where the type does, as far off as a
+        // used module's.
+        if (!away.has_value() &&
+            method.impl_target_pattern != k_unknown_type &&
+            session_.types_.entry(strip_refs(method.impl_target_pattern))
+                    .module_name == method.owner->module_name) {
+          away = k_used_module;
+        }
         // A method the code may not call is meant only when no other is, so
         // that the call is reported as one of a private method.
         const auto is_private =

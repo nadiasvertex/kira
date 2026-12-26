@@ -7092,9 +7092,8 @@ auto test_extensions_are_visible_where_imported() -> void {
             2,
             {"no method `tripled` on type `int32`",
              not_imported("int32", "tripled")}},
-           {"use other.made\ndef f() -> bool: made().far()\n",
-            3,
-            {"no method `far` on type `point`", not_imported("point", "far")}},
+           // A block beside its type goes where the type does.
+           {"use other.made\ndef f() -> bool: made().far()\n", 0, {}},
            {"def f() -> int32: int32.seven()\n",
             2,
             {not_imported("int32", "seven")}},
