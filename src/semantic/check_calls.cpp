@@ -2072,6 +2072,9 @@ auto checker::report_unknown_builtin_method(const ast::call_expr &call,
         "`{}` has no `unwrap_or`. Write `x or else <fallback>` to use another "
         "value when there is none.",
         entry.name));
+  } else if (const auto short_of =
+                 blanket_shortfall(object, field.field_name)) {
+    diag.with_help(*short_of);
   } else if (const auto suggestion =
                  best_suggestion(field.field_name, candidates)) {
     diag.with_help(std::format("did you mean `{}`?", *suggestion));

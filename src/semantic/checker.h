@@ -2330,6 +2330,19 @@ private:
     const ast::func_decl *method = nullptr; ///< As the trait declares it.
     std::vector<type_id> args{}; ///< Empty when the call has no brackets.
     std::string spelled{};       ///< The trait as the call writes it.
+    /// The trait the call names, when `trait` is one it requires: `ord` in
+    /// `ord.eq(a, b)`. The receiver has to have it, and what it requires of
+    /// the receiver is what the call can mean.
+    const ast::trait_decl *named = nullptr;
+    std::vector<type_id> named_args{};
+
+    /// The trait and arguments as written.
+    [[nodiscard]] auto written_trait() const -> const ast::trait_decl & {
+      return named != nullptr ? *named : *trait;
+    }
+    [[nodiscard]] auto written_args() const -> const std::vector<type_id> & {
+      return named != nullptr ? named_args : args;
+    }
   };
 
   /// One call argument matched to the parameter it fills, held until
@@ -4656,6 +4669,28 @@ private:
                     const std::vector<type_id> &args, std::string_view name)
       -> const method_entry *;
 
+  /// Why `type` has none of the `wanted` traits though an impl gives one to
+  /// every type its bounds admit: the bound `type` misses, and what to do.
+  auto blanket_shortfall(
+      type_id type, const std::function<bool(const ast::trait_decl &)> &wanted)
+      -> std::optional<std::string>;
+
+  /// The same for the traits that declare `method`.
+  auto blanket_shortfall(type_id type, std::string_view method)
+      -> std::optional<std::string>;
+
+  /// The methods `name` that impls for every type give the type parameter
+  /// `param`, of traits none of its bounds name.
+  auto blanket_methods(type_id param, std::string_view name, bool takes_self,
+                       const trait_prefix *prefix)
+      -> std::vector<const method_entry *>;
+
+  /// Whether a call of `name` on `param` can mean a blanket impl's method and
+  /// no bound's, so that it is a call of a known method and not of a promise.
+  auto only_blanket_provides(type_id param, std::string_view name,
+                             bool takes_self, const trait_prefix *prefix)
+      -> bool;
+
   /// The method an operator on `type` calls: `trait`'s, or the one an
   /// `extend` block gives a builtin type.
   auto operator_method(type_id type, const ast::trait_decl *trait,
@@ -4760,8 +4795,28 @@ private:
       -> std::optional<type_id>;
 
   /// Whether a bound on `trait` at `args` is one `prefix` names.
-  auto prefix_admits(const trait_prefix &prefix, const ast::trait_decl *trait,
+  auto prefix_admits(const trait_prefix &prefix, type_id type,
+                     const ast::trait_decl *trait,
                      const std::vector<type_id> &args) -> bool;
+
+  /// The arguments of `prefix`'s trait that the trait the call names
+  /// requires of `type`: `conv[int32]` for a `scaled[int32]`, with `trait
+  /// scaled[T] requires conv[T]`. Empty when `type` does not have the named
+  /// trait. Only for a prefix with `named` set.
+  auto required_args(const trait_prefix &prefix, type_id type)
+      -> std::vector<std::vector<type_id>>;
+
+  /// Every impl for `type` that `prefix` can mean.
+  auto prefix_impls(const trait_prefix &prefix, type_id type)
+      -> std::vector<impl_match>;
+
+  /// The one trait among those `trait[args]` requires that declares `method`.
+  /// Null when none does, and an error when several do.
+  auto find_required_method(const ast::field_expr &field,
+                            const ast::trait_decl &trait,
+                            const std::vector<type_id> &args,
+                            std::string_view spelled)
+      -> std::expected<std::optional<trait_prefix>, type_id>;
 
   /// `type`'s method `name` from an impl of `prefix`'s trait. The first one
   /// when several impls fit, for `choose_impl_method` to choose from.
@@ -4814,7 +4869,17 @@ private:
 
   auto type_key_of(const type_entry &entry) -> std::string;
 
-  auto impl_targets_overlap(type_id first, type_id second) -> bool;
+  /// The standard library is one package, and the program another.
+  static auto in_standard_library(std::string_view module) -> bool;
+
+  /// Whether an impl for `target` is one for every type: its target is one
+  /// of its own parameters, or an application of one.
+  auto is_blanket_target(type_id target) -> bool;
+
+  /// Whether some choice of the parameters makes the two lists of types the
+  /// same: the target, then the trait's arguments.
+  auto impl_headers_overlap(const std::vector<type_id> &first,
+                            const std::vector<type_id> &second) -> bool;
 
   /// The stdlib modules whose members are reachable without an explicit
   /// `use`. Shared by the type and variant lookups below, which have to agree:
@@ -6341,6 +6406,7 @@ private:
                                    value_bindings &solved) -> void;
 
   auto report_unbound_method(const ast::field_expr &field,
+                             type_id receiver,
                              const std::string &receiver_name,
                              const std::vector<type_fact> &facts,
                              bool static_call = false) -> void;
@@ -6606,6 +6672,10 @@ private:
   auto validate_extend_methods() -> void;
 
   auto record_impl_coherence(const impl_ref &impl) -> void;
+
+  /// The orphan rule for an impl for every type: it belongs with the trait.
+  /// Whether it was reported.
+  auto report_foreign_blanket_impl(const impl_record &record) -> bool;
 
   /// The impls of each trait `record_impl_coherence` has seen.
   std::unordered_map<const ast::trait_decl *, std::vector<const impl_record *>>

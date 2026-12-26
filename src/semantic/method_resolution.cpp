@@ -4,52 +4,119 @@
 
 namespace cinder::semantic::detail {
 
+namespace {
+
+/// Whether `type_entry::result` is a part of a type of this kind; elsewhere
+/// it is unused, or not a type a pattern matches.
+auto has_component(type_kind kind) -> bool {
+  return kind == type_kind::fn_kind || kind == type_kind::ref_kind ||
+         kind == type_kind::ptr_kind || kind == type_kind::array_kind;
+}
+
+} // namespace
+
 auto method_resolver::mentions_param(type_id id) const -> bool {
   const auto entry = types_->entry(id);
   if (entry.kind == type_kind::type_param_kind ||
       entry.kind == type_kind::param_app_kind) {
     return true;
   }
-  return std::ranges::any_of(
-      entry.args, [&](type_id arg) -> bool { return mentions_param(arg); });
+  return (has_component(entry.kind) && mentions_param(entry.result)) ||
+         std::ranges::any_of(entry.args, [&](type_id arg) -> bool {
+           return mentions_param(arg);
+         });
+}
+
+auto method_resolver::mentions_open(type_id id) const -> bool {
+  const auto &entry = types_->entry(id);
+  return entry.kind == type_kind::type_var_kind || types_->is_unknown(id) ||
+         (has_component(entry.kind) && mentions_open(entry.result)) ||
+         std::ranges::any_of(
+             entry.args, [&](type_id arg) -> bool { return mentions_open(arg); });
 }
 
 auto method_resolver::target_pattern_matches(type_id pattern,
                                              type_id concrete) const -> bool {
-  if (pattern == concrete || types_->is_unknown(pattern)) {
+  auto matched = matched_params{};
+  return pattern_matches(pattern, concrete, matched);
+}
+
+auto method_resolver::pattern_matches(type_id pattern, type_id concrete,
+                                      matched_params &matched) const -> bool {
+  if ((types_->is_unknown(pattern) &&
+       types_->entry(pattern).kind != type_kind::param_app_kind) ||
+      (pattern == concrete && !mentions_param(pattern))) {
     return true;
   }
-  const auto pattern_entry = types_->entry(pattern);
-  if (pattern_entry.kind == type_kind::type_param_kind ||
-      pattern_entry.kind == type_kind::param_app_kind ||
-      pattern_entry.kind == type_kind::ctor_ref_kind ||
-      pattern_entry.kind == type_kind::symbolic_value_kind) {
-    // A value-kind impl parameter embedded in the target (`buf[n]`'s `n`)
-    // interns the same way `type_param_kind` does for a type parameter —
-    // as a placeholder the receiver is free to instantiate however it
-    // likes. This is only a candidate filter; whether the receiver's
-    // actual value is one `match_value_params` can pin down
-    // is decided afterward, by the call pipeline (`solve_call_callee`).
+  const auto &pattern_entry = types_->entry(pattern);
+  const auto &concrete_entry = types_->entry(concrete);
+  switch (pattern_entry.kind) {
+  case type_kind::ctor_ref_kind:
     return true;
+  case type_kind::type_param_kind: {
+    if (pattern_entry.trait != nullptr) {
+      return true; // `I.item` says nothing about `I`.
+    }
+    // A parameter met again stands for the same type: `own[A, A]` is no
+    // `own[int32, str]`. Two types still open can become the same one.
+    const auto [known, added] = matched.types.try_emplace(pattern, concrete);
+    return added || known->second == concrete || mentions_open(concrete) ||
+           mentions_open(known->second);
   }
-  const auto concrete_entry = types_->entry(concrete);
-  if (pattern_entry.decl != concrete_entry.decl) {
+  case type_kind::param_app_kind: {
+    // `F[A]` is any type made with arguments; which constructor is the
+    // checker's to solve.
+    const auto applied =
+        concrete_entry.kind == type_kind::param_app_kind ||
+        concrete_entry.kind == type_kind::builtin_generic_kind ||
+        concrete_entry.kind == type_kind::struct_kind ||
+        concrete_entry.kind == type_kind::sum_kind;
+    if (!applied || concrete_entry.args.size() != pattern_entry.args.size()) {
+      return false;
+    }
+    break;
+  }
+  case type_kind::symbolic_value_kind: {
+    // `buf[n]`, `buf[n + 1]`: the receiver's number has to be one of them.
+    // With more parameters than one, the call decides (`solve_call_callee`).
+    if (concrete_entry.kind != type_kind::const_value_kind ||
+        pattern_entry.value.terms.size() != 1) {
+      return true;
+    }
+    const auto &term = pattern_entry.value.terms.front();
+    const auto rest =
+        concrete_entry.value.constant - pattern_entry.value.constant;
+    if (term.coeff == 0 || rest % term.coeff != 0) {
+      return false;
+    }
+    const auto solved = rest / term.coeff;
+    if (solved < 0 &&
+        types_->entry(pattern_entry.result).name.starts_with("u")) {
+      return false;
+    }
+    const auto [known, added] = matched.values.try_emplace(term.var, solved);
+    return added || known->second == solved;
+  }
+  default:
+    if (pattern_entry.decl != concrete_entry.decl ||
+        (pattern_entry.decl == nullptr &&
+         pattern_entry.name != concrete_entry.name) ||
+        pattern_entry.args.size() != concrete_entry.args.size()) {
+      return false;
+    }
+    break;
+  }
+  if (pattern_entry.kind == type_kind::ptr_kind &&
+      pattern_entry.is_mut != concrete_entry.is_mut) {
     return false;
   }
-  if (pattern_entry.decl == nullptr &&
-      pattern_entry.name != concrete_entry.name) {
+  if (has_component(pattern_entry.kind) &&
+      !pattern_matches(pattern_entry.result, concrete_entry.result, matched)) {
     return false;
-  }
-  if (pattern_entry.args.size() != concrete_entry.args.size()) {
-    return false;
-  }
-  if (pattern_entry.kind == type_kind::ptr_kind) {
-    return pattern_entry.is_mut == concrete_entry.is_mut &&
-           target_pattern_matches(pattern_entry.result, concrete_entry.result);
   }
   for (size_t i = 0; i < pattern_entry.args.size(); ++i) {
-    if (!target_pattern_matches(pattern_entry.args[i],
-                                concrete_entry.args[i])) {
+    if (!pattern_matches(pattern_entry.args[i], concrete_entry.args[i],
+                         matched)) {
       return false;
     }
   }
@@ -67,10 +134,12 @@ auto method_resolver::resolve(const type_entry &entry, type_id instance,
                               const method_filter &accepts) const
     -> method_resolution {
   if (entry.decl != nullptr) {
-    if (const auto *found = resolve_declared(entry, instance, name, accepts)) {
-      return {method_origin::declared, found};
+    const auto *found = resolve_declared(entry, instance, name, accepts);
+    if (found == nullptr) {
+      found = resolve_blanket(instance, name, accepts);
     }
-    return {};
+    return found != nullptr ? method_resolution{method_origin::declared, found}
+                            : method_resolution{};
   }
   // The impl or `extend` method is looked up even when the compiler defines
   // the name itself, because a caller that wants a declaration to read
@@ -79,6 +148,13 @@ auto method_resolver::resolve(const type_entry &entry, type_id instance,
   const auto *impl = resolve_builtin_impl(entry, instance, name, accepts);
   const auto *extend =
       impl == nullptr ? resolve_builtin_extend(entry, instance, name) : nullptr;
+  // `accepts` picks an impl, and an `extend` block's method is of none.
+  if (impl == nullptr && (extend == nullptr || accepts != nullptr) &&
+      entry.kind != type_kind::unknown_kind &&
+      entry.kind != type_kind::error_kind &&
+      entry.kind != type_kind::type_var_kind) {
+    impl = resolve_blanket(instance, name, accepts);
+  }
   const auto *declared = impl != nullptr ? impl : extend;
   if (has_inherent_ != nullptr && has_inherent_(entry, name)) {
     return {method_origin::builtin_inherent, declared};
@@ -104,6 +180,12 @@ auto method_resolver::trait_methods(const type_entry &entry, type_id instance,
     methods = it == tables_->impl_by_builtin.end() ? nullptr : &it->second;
   }
   auto found = std::vector<const method_entry *>{};
+  for (const auto &method : tables_->blanket) {
+    if (method.decl->name == name &&
+        blanket_applies(method, instance, /*by_name=*/true)) {
+      found.push_back(&method);
+    }
+  }
   if (methods == nullptr) {
     return found;
   }
@@ -135,6 +217,38 @@ auto method_resolver::declared_names(const type_entry &entry) const
     }
   }
   return names;
+}
+
+auto method_resolver::blanket_applies(const method_entry &method,
+                                      type_id instance, bool by_name) const
+    -> bool {
+  // A type nothing says yet has no method, so that its call waits; one with
+  // only its declaration known has every blanket method.
+  if (types_->is_unknown(instance)) {
+    return types_->entry(instance).kind == type_kind::unknown_kind;
+  }
+  return instance != k_error_type &&
+         target_pattern_matches(method.impl_target_pattern, instance) &&
+         (serves_ == nullptr || serves_(method, instance, by_name));
+}
+
+auto method_resolver::resolve_blanket(type_id instance, std::string_view name,
+                                      const method_filter &accepts) const
+    -> const method_entry * {
+  const method_entry *trait_fallback = nullptr;
+  for (const auto &method : tables_->blanket) {
+    if (method.decl->name != name || (accepts && !accepts(method)) ||
+        !blanket_applies(method, instance, /*by_name=*/accepts == nullptr)) {
+      continue;
+    }
+    if (method.from_trait == nullptr) {
+      return &method;
+    }
+    if (trait_fallback == nullptr) {
+      trait_fallback = &method;
+    }
+  }
+  return trait_fallback;
 }
 
 auto method_resolver::resolve_declared(const type_entry &entry,

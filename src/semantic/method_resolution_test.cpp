@@ -202,6 +202,51 @@ auto test_constructor_method_and_names() -> void {
          "declared_names lists a builtin's extend methods");
 }
 
+auto test_blanket_methods_come_last() -> void {
+  auto f = fixture{};
+  auto record = cinder::semantic::detail::impl_record{};
+  auto blanket = fixture::entry_for(*f.get_any, f.t);
+  blanket.impl = &record;
+  f.tables.blanket.push_back(blanket);
+
+  const auto resolver = f.resolver();
+  expect(resolver.resolve(f.boxed_i32, "get").method->decl == f.get_any.get(),
+         "an impl for T answers for boxed[int32]");
+  const auto on_builtin = resolver.resolve(f.int32, "get");
+  expect(on_builtin.origin == method_origin::builtin_impl &&
+             on_builtin.method->decl == f.get_any.get(),
+         "an impl for T answers for int32");
+  expect(!resolver.resolve(f.types.fresh_type_var(), "get").found(),
+         "a type nothing says yet has no blanket method");
+
+  auto extension = fixture::entry_for(*f.get_default, f.boxed_t);
+  extension.is_extension = true;
+  f.tables.declared[&f.boxed_decl].push_back(extension);
+  expect(resolver.resolve(f.boxed_i32, "get").method->decl ==
+             f.get_default.get(),
+         "an extend block that names the type comes before an impl for T");
+
+  // The probe says which types the bounds admit.
+  const auto bounded = method_resolver{
+      f.types, f.tables, &is_len,
+      [&](const method_entry &, type_id type, bool) { return type == f.str; }};
+  expect(bounded.resolve(f.str, "get").found() &&
+             !bounded.resolve(f.int32, "get").found(),
+         "a blanket method is only for the types its bounds admit");
+}
+
+auto test_a_repeated_parameter_stands_for_one_type() -> void {
+  auto f = fixture{};
+  const auto resolver = f.resolver();
+  const auto same = f.types.tuple_of({f.t, f.t});
+  expect(resolver.target_pattern_matches(
+             same, f.types.tuple_of({f.int32, f.int32})),
+         "(T, T) matches (int32, int32)");
+  expect(!resolver.target_pattern_matches(
+             same, f.types.tuple_of({f.int32, f.str})),
+         "(T, T) does not match (int32, str)");
+}
+
 auto test_mentions_param() -> void {
   auto f = fixture{};
   const auto resolver = f.resolver();
@@ -220,6 +265,8 @@ auto main() -> int {
   test_filter_narrows_past_the_name();
   test_builtin_origins();
   test_constructor_method_and_names();
+  test_blanket_methods_come_last();
+  test_a_repeated_parameter_stands_for_one_type();
   test_mentions_param();
   return 0;
 }

@@ -1,0 +1,74 @@
+module codegen_stress.impls_apart_in_one_argument
+
+# expect: 9
+
+# Impls of one trait whose targets no choice of their parameters makes the
+# same, and the one that serves each type (chapter 21). Each `check` adds its
+# own number on a wrong value.
+
+type own[A, T] = { a: A, t: T }
+type buf[n: usize] = { x: int32 }
+
+trait which:
+    def which(self) -> int32
+
+impl[A] which for own[A, int32]:
+    def which(self) -> int32: 1
+
+impl[A] which for own[A, str]:
+    def which(self) -> int32: 2
+
+impl[A] which for own[A, list[A]]:
+    def which(self) -> int32: 3
+
+# `A` cannot be `list[A]`.
+trait pairs:
+    def kind(self) -> int32
+
+impl[A] pairs for own[A, A]:
+    def kind(self) -> int32: 4
+
+impl[A] pairs for own[A, list[A]]:
+    def kind(self) -> int32: 5
+
+# `n + 1` is never 0.
+trait sized_buf:
+    def size(self) -> int32
+
+impl sized_buf for buf[0]:
+    def size(self) -> int32: 6
+
+impl[n: usize] sized_buf for buf[n + 1]:
+    def size(self) -> int32: 7
+
+trait over_arrays:
+    def over(self) -> int32
+
+impl[n: usize] over_arrays for array[int32, n]:
+    def over(self) -> int32: 8
+
+impl[n: usize] over_arrays for array[str, n]:
+    def over(self) -> int32: 9
+
+def bounded[U: which](x: &U) -> int32: x.which()
+
+def check(right: bool, points: int32) -> int32: if right: 0 else: points
+
+def main() -> int32:
+    var bad = 0
+    let number = own { a: "x", t: int32(4) }
+    let text = own { a: int32(1), t: "x" }
+    let many = own { a: int32(1), t: [int32(1)] }
+    let alike = own { a: "x", t: "y" }
+    bad += check(number.which() == 1 and text.which() == 2, 100)
+    bad += check(many.which() == 3 and which.which(text) == 2, 200)
+    bad += check(bounded(&number) == 1 and bounded(&text) == 2, 400)
+    bad += check(bounded(&many) == 3, 800)
+    bad += check(alike.kind() == 4 and many.kind() == 5, 1600)
+    let none = buf[0] { x: 1 }
+    let some_of = buf[3] { x: 1 }
+    bad += check(none.size() == 6 and some_of.size() == 7, 3200)
+    let numbers: array[int32, 2] = [1, 2]
+    let words: array[str, 2] = ["a", "b"]
+    bad += check(numbers.over() == 8 and words.over() == 9, 6400)
+    bad + words.over()

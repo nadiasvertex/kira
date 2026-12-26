@@ -1,0 +1,67 @@
+module codegen_stress.trait_prefix_reaches_required
+
+# expect: 11
+
+# `ord.eq(a, b)` calls the `eq` of the trait `ord` requires (chapter 18). Each
+# `check` adds its own number on a wrong value.
+
+trait base:
+    def id(self) -> int32
+    def twice(self) -> int32: self.id() * 2
+    static def make() -> self
+
+trait middle requires base:
+    def own(self) -> int32
+    def more(self) -> int32: middle.id(self) + self.own()
+
+trait top requires middle:
+    def last(self) -> int32
+
+trait conv[A]:
+    def to(self) -> A
+
+trait scaled[A] requires conv[A]:
+    def scale(self) -> int32
+
+type point = { n: int32 }
+
+impl base for point:
+    def id(self) -> int32: self.n
+    static def make() -> point: point { n: 40 }
+
+impl middle for point:
+    def own(self) -> int32: middle.id(self) + 1
+
+impl top for point:
+    def last(self) -> int32: top.own(self)
+
+impl conv[int32] for point:
+    def to(self) -> int32: 1
+
+impl conv[bool] for point:
+    def to(self) -> bool: true
+
+# So `scaled.to` is the `to` of `conv[bool]`.
+impl scaled[bool] for point:
+    def scale(self) -> int32: 3
+
+def generic[T: top](x: &T) -> int32: top.id(x) + middle.twice(x) + top.own(x)
+def equal[T: ord](a: &T, b: &T) -> bool: ord.eq(a, b)
+def implied(a, b): ord.eq(a, b)
+def built[T: top]() -> T: top.make()
+
+def check(right: bool, points: int32) -> int32: if right: 0 else: points
+
+def main() -> int32:
+    var bad = 0
+    let p = point { n: 7 }
+    bad += check(middle.id(p) == 7 and top.id(p) == 7, 100)
+    bad += check(top.twice(p) == 14 and top.last(p) == 8, 200)
+    bad += check(generic(&p) == 29 and top.more(p) == 15, 400)
+    bad += check(ord.eq(1, &1) and not ord.eq("a", &"b"), 800)
+    bad += check(equal(&3, &3) and not equal(&3, &4), 1600)
+    bad += check(implied(int32(5), &int32(5)), 3200)
+    bad += check(scaled.to(p) and scaled[bool].to(p), 6400)
+    let q: point = top.make()
+    bad += check(q.n == 40 and built[point]().n == 40, 12800)
+    bad + 11

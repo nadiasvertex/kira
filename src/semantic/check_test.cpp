@@ -6889,9 +6889,11 @@ auto test_reports_wrong_trait_prefix() -> void {
            {"def f(x: &g) -> int32: shape.idd(x)\n",
             {"trait `shape` has no method `idd`", "did you mean `id`?"}},
            {"def f(x: &g) -> int32: solid.id(x)\n",
-            {"trait `solid` has no method `id`",
-             "is a method of `shape`, which `solid` requires",
-             "`shape.id(...)`"}},
+            {"`g` does not implement `solid`", "`impl solid for g`"}},
+           {"def f[T: shape](x: &T) -> int32: solid.id(x)\n",
+            {"`T` is not known to implement `solid`", "`T: solid`"}},
+           {"def f(x: &g) -> int32: solid.idd(x)\n",
+            {"trait `solid` has no method `idd`", "or in one it requires"}},
            {"def f(x: &g) -> int32: solid.mass(x)\n",
             {"`g` does not implement `solid`"}},
            {"def f(x: &g) -> int32: shape.id(x, 1)\n",
@@ -6926,6 +6928,191 @@ auto test_reports_wrong_trait_prefix() -> void {
     expect_one_error(std::format("{}{}", declared, use),
                      18 + static_cast<int>(lines), parts);
   }
+}
+
+/// A trait's name reaches the methods of the traits it requires, and two of
+/// those with one name are an error (chapter 18).
+auto test_reports_ambiguous_required_method() -> void {
+  constexpr auto declared = std::string_view{
+      "trait first:\n    def go(self) -> int32\n    def make() -> int32\n"
+      "trait second:\n    def go(self) -> int32\n    def make() -> int32\n"
+      "trait middle requires second:\n    def own(self) -> int32\n"
+      "trait both requires first + middle:\n    def x(self) -> int32\n"
+      "trait ends requires drop:\n    def y(self) -> int32\n"};
+  for (const auto &[use, parts] :
+       std::vector<std::pair<std::string_view, std::vector<std::string>>>{
+           {"def f[T: both](x: &T) -> int32: both.go(x)\n",
+            {"`both.go` could mean more than one method",
+             "`first` declares `go` here", "`second` declares `go` here",
+             "`first.go(...)` or `second.go(...)`"}},
+           {"def f() -> int32: both.make()\n",
+            {"`both.make` could mean more than one method",
+             "`first.make(...)` or `second.make(...)`"}},
+           {"def f[T: ends](x: &T) -> unit: ends.drop(x)\n",
+            {"`drop` may not be called directly"}},
+       }) {
+    expect_one_error(std::format("{}{}", declared, use), 14, parts);
+  }
+  const auto one_way = analyze_sources(
+      {{.path = "one_way.cn",
+        .text = std::format("module one_way\n{}def f[T: both](x: &T) -> int32: "
+                            "middle.go(x) + both.own(x)\n",
+                            declared)}});
+  expect_clean(one_way, "expected a method one required trait has to be found");
+}
+
+/// Two impls that some type could match are an error at the second, whatever
+/// their bounds say (chapter 21).
+auto test_reports_overlapping_impls() -> void {
+  constexpr auto declared = std::string_view{
+      "trait tr:\n    def f(self) -> int32\n"
+      "trait conv[A]:\n    def to(self) -> int32\n"
+      "type g = { n: int32 }\n"
+      "type own[A, B] = { a: A, b: B }\n"
+      "type buf[n: usize] = { n: int32 }\n"};
+  struct row {
+    std::string_view first;
+    std::string_view second;
+    std::vector<std::string> parts; ///< Empty for two that do not overlap.
+  };
+  const auto bound = std::string("A bound does not keep the two apart");
+  for (const auto &[first, second, parts] : std::vector<row>{
+           {"impl[T] tr for T", "impl tr for g",
+            {"duplicate implementation of trait `tr` for `g`",
+             "`impl tr for T` covers `g` too"}},
+           {"impl tr for g", "impl[T] tr for T", {"`tr` for `T`"}},
+           {"impl[T: eq] tr for T", "impl tr for g", {bound}},
+           {"impl[T: eq] tr for T", "impl tr for int32", {bound}},
+           {"impl[T] tr for T where T: eq", "impl tr for str", {bound}},
+           {"impl[T: eq] tr for T", "impl[U: ord] tr for U",
+            {"are both for every type", bound}},
+           {"impl[T] tr for T", "impl[T] tr for list[T]", {"`list[T]`"}},
+           {"impl[T] tr for T", "impl tr for (int32, str)", {"covers"}},
+           {"impl[F[_], A] tr for F[A]", "impl tr for option[int32]",
+            {"covers"}},
+           {"impl[F[_], A] tr for F[A]", "impl tr for g", {}},
+           {"impl[F[_], A] tr for F[A]", "impl tr for own[int32, str]", {}},
+           {"impl[T] conv[int32] for T", "impl[T] conv[str] for T", {}},
+           {"impl[T] conv[T] for T", "impl conv[str] for int32", {}},
+           {"impl[T] conv[T] for T", "impl conv[int32] for int32", {"covers"}},
+           {"impl[A] tr for own[A, int32]", "impl[A] tr for own[A, str]", {}},
+           {"impl[A] tr for own[A, int32]", "impl[B] tr for own[str, B]",
+            {"duplicate"}},
+           {"impl[A] tr for own[A, A]", "impl[A] tr for own[A, str]",
+            {"duplicate"}},
+           {"impl[A] tr for own[A, A]", "impl[A] tr for own[A, list[A]]", {}},
+           {"impl[A] tr for own[A, A]", "impl tr for own[int32, str]", {}},
+           {"impl[n: usize] tr for buf[n + 1]", "impl tr for buf[0]", {}},
+           {"impl[n: usize] tr for buf[n + 1]", "impl tr for buf[1]",
+            {"duplicate"}},
+           {"impl[I: iterator] conv[I.item] for own[I, I]",
+            "impl[I: iterator] conv[int32] for own[I, I]", {"duplicate"}},
+       }) {
+    const auto body_of = [](std::string_view header) -> std::string_view {
+      return header.contains(" conv") ? ":\n    def to(self) -> int32: 1\n"
+                                      : ":\n    def f(self) -> int32: 1\n";
+    };
+    const auto text = std::format("{}{}{}{}{}", declared, first, body_of(first),
+                                  second, body_of(second));
+    if (!parts.empty()) {
+      expect_one_error(text, 11, parts);
+      continue;
+    }
+    const auto analyzed = analyze_sources(
+        {{.path = "apart.cn", .text = std::format("module apart\n{}", text)}});
+    expect_clean(analyzed, std::format("expected `{}` and `{}` to coexist: {}",
+                                       first, second, analyzed.diagnostics));
+  }
+}
+
+/// An impl for every type is for those its bounds admit, belongs with its
+/// trait, and a call its type misses says which bound that is (chapter 21).
+auto test_reports_blanket_impl_mistakes() -> void {
+  constexpr auto declared = std::string_view{
+      "trait base:\n    def b(self) -> int32\n"
+      "trait tr:\n    def m(self) -> int32\n"
+      "impl[T: base] tr for T:\n    def m(self) -> int32: self.b()\n"
+      "type g = { n: int32 }\n"};
+  const auto short_of = std::string(
+      "`tr` is implemented for every type that has `base`, and ");
+  for (const auto &[use, parts] :
+       std::vector<std::pair<std::string_view, std::vector<std::string>>>{
+           {"def f(x: &g) -> int32: x.m()\n",
+            {"no method `m` on type `g`",
+             short_of + "`g` does not. Implement `base` for `g`."}},
+           {"def f(x: str) -> int32: x.m()\n", {short_of + "`str` does not"}},
+           {"def f(x: &g) -> int32: tr.m(x)\n",
+            {"`g` does not implement `tr`", short_of + "`g`"}},
+           {"def f[U](x: &U) -> int32: x.m()\n",
+            {short_of + "nothing says `U` has. Add the bound `U: base`."}},
+           {"impl[T] show for T: \n    def show(self) -> str: \"\"\n",
+            {"`show` cannot be implemented for every type here",
+             "Declare a trait of your own"}},
+           {"extend[T] T:\n    def h(self) -> int32: 1\n",
+            {"`extend T:` for every type is not supported yet"}},
+       }) {
+    expect_one_error(std::format("{}{}", declared, use), 9, parts);
+  }
+  expect_one_error(std::format("{}def h[U: tr](x: &U) -> int32: 1\n"
+                               "def f(x: &g) -> int32: h(x)\n",
+                               declared),
+                   10, {"`h` needs `U: tr`", short_of + "`g`"});
+  // Two impls that each need the other give neither to a type.
+  expect_one_error("trait p:\n    def m(self) -> int32\n"
+                   "trait q:\n    def h(self) -> int32\n"
+                   "impl[T: q] p for T:\n    def m(self) -> int32: self.h()\n"
+                   "impl[T: p] q for T:\n    def h(self) -> int32: self.m()\n"
+                   "def f(x: str) -> int32: x.m()\n",
+                   10, {"no method `m` on type `str`"});
+  // Nor does one that needs itself for a larger type each time.
+  expect_one_error("trait p:\n    def m(self) -> int32\n"
+                   "impl[T] p for T where list[T]: p:\n"
+                   "    def m(self) -> int32: 1\n"
+                   "def f(x: str) -> int32: x.m()\n",
+                   6, {"no method `m` on type `str`"});
+  // What the trait requires is asked of every type the impl is for.
+  constexpr auto required = std::string_view{
+      "trait a:\n    def x(self) -> int32\n"
+      "trait b requires a:\n    def y(self) -> int32\n"};
+  expect_one_error(
+      std::format("{}impl[T] b for T:\n    def y(self) -> int32: 1\n",
+                  required),
+      6, {"trait `b` requires `a`", "Add the bound, as in `impl[T: a]`"});
+  expect_one_error(
+      std::format("{}impl b for list[int32]:\n    def y(self) -> int32: 1\n",
+                  required),
+      6, {"trait `b` requires `a`"});
+  // Two blanket traits with one name leave a call open; a bound decides.
+  constexpr auto twice = std::string_view{
+      "trait a:\n    def x(self) -> int32\n"
+      "trait b:\n    def x(self) -> int32\n"
+      "impl[T] a for T:\n    def x(self) -> int32: 1\n"
+      "impl[T] b for T:\n    def x(self) -> int32: 2\n"
+      "def g[T: a](x: &T) -> int32: x.x()\n"};
+  expect_one_error(
+      std::format("{}def f[T](x: &T) -> int32: x.x()\n", twice), 11,
+      {"`x` is ambiguous on `T`", "`T` implements `a` and `b`"});
+  expect_one_error("trait m[F[_]]:\n    def p[A](a: A) -> F[A]\n"
+                   "impl[M[_]] m for M:\n"
+                   "    def p[A](a: A) -> M[A]: panic(\"\")\n",
+                   4, {"an impl of `m` for every constructor is not supported"});
+}
+
+/// A library module does not see a method a program gives every type: its own
+/// call goes on to the free function it means (chapter 21).
+auto test_library_ignores_a_programs_blanket_method() -> void {
+  const auto program = std::string("trait greedy:\n    def twice(self) -> str\n"
+                                   "impl[T] greedy for T:\n"
+                                   "    def twice(self) -> str: \"\"\n");
+  const auto calls = std::string("def twice(x: &int32) -> int32: *x * 2\n"
+                                 "pub def run(x: &int32) -> int32: x.twice()\n");
+  const auto library = analyze_sources(
+      {{.path = "probe.cn", .text = "module std.probe\n" + calls},
+       {.path = "inside.cn", .text = "module inside\n" + program}});
+  expect_clean(library, "expected the library's call to mean its own function: " +
+                            library.diagnostics);
+  // The program's own call finds the method.
+  expect_one_error(program + calls, 7, {"expected `int32`, found `str`"});
 }
 
 /// The method of the standard `drop` is refused however a call reaches it
@@ -8990,6 +9177,13 @@ auto main() -> int {
         {"test_reports_method_of_two_traits",
          test_reports_method_of_two_traits},
         {"test_reports_wrong_trait_prefix", test_reports_wrong_trait_prefix},
+        {"test_reports_ambiguous_required_method",
+         test_reports_ambiguous_required_method},
+        {"test_reports_overlapping_impls", test_reports_overlapping_impls},
+        {"test_library_ignores_a_programs_blanket_method",
+         test_library_ignores_a_programs_blanket_method},
+        {"test_reports_blanket_impl_mistakes",
+         test_reports_blanket_impl_mistakes},
         {"test_reports_trait_prefix_with_two_meanings",
          test_reports_trait_prefix_with_two_meanings},
         {"test_reports_mut_on_a_shared_receiver",

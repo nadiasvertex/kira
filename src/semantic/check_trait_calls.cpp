@@ -26,35 +26,87 @@ auto checker::receiver_of(const ast::call_expr &call,
              : field.object.get();
 }
 
-auto checker::prefix_admits(const trait_prefix &prefix,
+auto checker::prefix_admits(const trait_prefix &prefix, type_id type,
                             const ast::trait_decl *trait,
                             const std::vector<type_id> &args) -> bool {
   if (trait != prefix.trait) {
     return false;
   }
-  if (prefix.args.empty()) {
-    return true;
+  const auto same = [&](const std::vector<type_id> &wanted) -> bool {
+    return std::ranges::equal(wanted, args,
+                              [this](type_id one, type_id other) -> bool {
+                                return settle(one) == settle(other);
+                              });
+  };
+  if (prefix.named != nullptr) {
+    return std::ranges::any_of(required_args(prefix, type), same);
   }
-  return std::ranges::equal(prefix.args, args,
-                            [this](type_id wanted, type_id have) -> bool {
-                              return settle(wanted) == settle(have);
-                            });
+  return prefix.args.empty() || same(prefix.args);
+}
+
+auto checker::required_args(const trait_prefix &prefix, type_id type)
+    -> std::vector<std::vector<type_id>> {
+  type = strip_refs(settle(type));
+  auto written = prefix;
+  written.trait = prefix.named;
+  written.args = prefix.named_args;
+  written.named = nullptr;
+  auto required = std::vector<type_fact>{};
+  if (session_.types_.entry(type).kind == type_kind::type_param_kind) {
+    for (const auto &fact : facts_of(type)) {
+      if (prefix_admits(written, type, fact.trait, fact.args)) {
+        add_fact_closure(*fact.trait, fact.args, required);
+      }
+    }
+  }
+  for (const auto &match : impls_for(type, written.trait, written.args)) {
+    add_fact_closure(*written.trait, match.args, required);
+  }
+  if (builtin_has_trait(type, *written.trait)) {
+    add_fact_closure(*written.trait, {}, required);
+  }
+  auto args = std::vector<std::vector<type_id>>{};
+  for (auto &fact : required) {
+    if (fact.trait == prefix.trait) {
+      args.push_back(std::move(fact.args));
+    }
+  }
+  return args;
+}
+
+auto checker::prefix_impls(const trait_prefix &prefix, type_id type)
+    -> std::vector<impl_match> {
+  if (prefix.named == nullptr) {
+    return impls_for(type, prefix.trait, prefix.args);
+  }
+  auto matches = std::vector<impl_match>{};
+  for (const auto &args : required_args(prefix, type)) {
+    for (auto &match : impls_for(type, prefix.trait, args)) {
+      if (!std::ranges::contains(matches, match.impl, &impl_match::impl)) {
+        matches.push_back(std::move(match));
+      }
+    }
+  }
+  return matches;
 }
 
 auto checker::prefixed_method(type_id type, const trait_prefix &prefix,
                               std::string_view name) -> const method_entry * {
   type = strip_refs(settle(type));
-  if (const auto *method =
-          trait_method(type, prefix.trait, prefix.args, name)) {
-    return method;
+  if (prefix.named == nullptr) {
+    if (const auto *method =
+            trait_method(type, prefix.trait, prefix.args, name)) {
+      return method;
+    }
   }
-  for (const auto &match : impls_for(type, prefix.trait, prefix.args)) {
+  for (const auto &match : prefix_impls(prefix, type)) {
     if (const auto *method = impl_method(type, *match.impl, name)) {
       return method;
     }
   }
   // `str` has its `eq` and `cmp` from an `extend` block, with no impl.
-  if (builtin_has_trait(type, *prefix.trait)) {
+  if (builtin_has_trait(type, *prefix.trait) &&
+      (prefix.named == nullptr || !required_args(prefix, type).empty())) {
     return resolve_method(type, name).method;
   }
   return nullptr;
@@ -70,7 +122,7 @@ auto checker::has_prefixed_method(type_id type, const trait_prefix &prefix)
   }
   if (mentions_type_var(type)) {
     // An impl for `box[int32]` may or may not be the one of a `box[?]`.
-    return std::ranges::any_of(impls_for(type, prefix.trait, prefix.args),
+    return std::ranges::any_of(prefix_impls(prefix, type),
                                &impl_match::certain);
   }
   return prefixed_method(type, prefix, prefix.method->name) != nullptr;
@@ -119,11 +171,26 @@ auto checker::infer_trait_call(const ast::call_expr &call,
       method = member;
     }
   }
+  const auto spelled = join_strings(path, ".");
+  // A method the trait does not declare is one of a trait it requires.
+  auto inherited = std::optional<trait_prefix>{};
   if (method == nullptr) {
-    return std::nullopt; // Reported once nothing else has the name either.
+    auto own = std::vector<type_id>{};
+    for (const auto &param : trait.type_params) {
+      own.push_back(param_id(param));
+    }
+    auto required = find_required_method(field, trait, own, spelled);
+    if (!required.has_value()) {
+      infer_call_args_loosely(call);
+      return required.error();
+    }
+    if (!required->has_value()) {
+      return std::nullopt; // Reported once nothing else has the name either.
+    }
+    inherited = *std::move(*required);
+    method = inherited->method;
   }
 
-  const auto spelled = join_strings(path, ".");
   if (path.size() == 1 &&
       !find_by_name(&module_members::traits, path.front()).has_value()) {
     // A trait of the prelude, which gives way to what the file declares or
@@ -150,8 +217,13 @@ auto checker::infer_trait_call(const ast::call_expr &call,
     }
     prefix.args = *std::move(args);
   }
+  if (inherited.has_value()) {
+    prefix.named = &trait;
+    prefix.trait = inherited->trait;
+    prefix.named_args = std::exchange(prefix.args, {});
+  }
 
-  if (is_standard_drop(&trait)) {
+  if (is_standard_drop(prefix.trait)) {
     return refuse_drop_call(call);
   }
   if (method->params.empty() ||
@@ -174,6 +246,64 @@ auto checker::infer_trait_call(const ast::call_expr &call,
   }
   receiver_first_calls_.insert(&call);
   return infer_receiver_call(call, field, *call.args.front().value, &prefix);
+}
+
+auto checker::find_required_method(const ast::field_expr &field,
+                                   const ast::trait_decl &trait,
+                                   const std::vector<type_id> &args,
+                                   std::string_view spelled)
+    -> std::expected<std::optional<trait_prefix>, type_id> {
+  auto closure = std::vector<type_fact>{};
+  add_fact_closure(trait, args, closure);
+  auto found = std::vector<trait_prefix>{};
+  for (const auto &fact : closure) {
+    // One trait required twice, at two arguments or by two ways, is one.
+    if (std::ranges::contains(found, fact.trait, &trait_prefix::trait)) {
+      continue;
+    }
+    for (const auto &item : fact.trait->items) {
+      const auto *method = ast::as<const ast::func_decl>(item.get());
+      if (method != nullptr && method->name == field.field_name) {
+        found.push_back(trait_prefix{.trait = fact.trait, .method = method});
+      }
+    }
+  }
+  if (found.empty()) {
+    return std::optional<trait_prefix>{};
+  }
+  if (found.size() == 1) {
+    return std::optional{std::move(found.front())};
+  }
+  auto listed = std::vector<std::string>{};
+  auto calls = std::vector<std::string>{};
+  auto diag = diagnostic(diagnostic_level::error,
+                         std::format("`{}.{}` could mean more than one method",
+                                     spelled, field.field_name),
+                         file_.file_id_);
+  diag.with_label(field.span,
+                  std::format("`{}` requires more than one trait with a `{}`",
+                              spelled, field.field_name));
+  for (const auto &one : found) {
+    const auto name = trait_spelling(*one.trait);
+    listed.push_back(std::format("`{}`", name));
+    if (!is_standard_drop(one.trait)) { // which no call may name
+      calls.push_back(std::format("`{}.{}(...)`", name, field.field_name));
+    }
+    diag.children.push_back(
+        diagnostic(
+            diagnostic_level::note,
+            std::format("`{}` declares `{}` here", name, field.field_name),
+            trait_home(*one.trait).second)
+            .with_label(one.method->span, "one of the methods"));
+  }
+  diag.with_help(std::format(
+      "`{}` has no `{}` of its own, and {} each have one. Name the trait that "
+      "is meant: {}.",
+      spelled, field.field_name, join_strings(listed, " and "),
+      join_strings(calls, " or ")));
+  emit_diag(diag);
+  mark_error();
+  return std::unexpected{k_error_type};
 }
 
 auto checker::report_trait_name_clash(const ast::field_expr &field,
@@ -531,7 +661,9 @@ auto checker::infer_trait_static_call(const ast::call_expr &call,
     return k_error_type;
   }
 
-  if (is_rigid_param(*type)) {
+  if (is_rigid_param(*type) &&
+      !only_blanket_provides(*type, field.field_name, /*takes_self=*/false,
+                             &prefix)) {
     const auto callee =
         find_bound_callee(call, field, *type, /*receiver_node=*/nullptr,
                           &prefix);
@@ -604,36 +736,43 @@ auto checker::prefixed_spelling(const ast::trait_decl &trait,
 auto checker::report_missing_prefix_impl(source_span span, type_id type,
                                          const trait_prefix &prefix) -> void {
   const auto shown = session_.types_.display(type);
+  const auto &trait = prefix.written_trait();
+  const auto &args = prefix.written_args();
   const auto wanted =
-      prefix.spelled +
-      display_fact(type_fact{.trait = prefix.trait, .args = prefix.args})
-          .substr(prefix.trait->name.size());
+      prefix.spelled + display_fact(type_fact{.trait = &trait, .args = args})
+                           .substr(trait.name.size());
   auto diag = diagnostic(
       diagnostic_level::error,
       std::format("`{}` does not implement `{}`", shown, wanted),
       file_.file_id_);
   diag.with_label(span, std::format("this has type `{}`", shown));
   auto has = std::vector<std::string>{};
-  if (!prefix.args.empty()) {
-    for (const auto &match : impls_for(type, prefix.trait)) {
+  if (!args.empty()) {
+    for (const auto &match : impls_for(type, &trait)) {
       has.push_back(std::format(
-          "`{}`", display_fact(type_fact{.trait = prefix.trait,
-                                         .args = match.args})));
+          "`{}`",
+          display_fact(type_fact{.trait = &trait, .args = match.args})));
     }
   }
   if (!has.empty()) {
     std::ranges::sort(has);
     diag.with_note(
         std::format("`{}` implements {}", shown, join_strings(has, ", ")));
-  } else if (const auto *other = same_name_impl_trait(type, *prefix.trait)) {
+  } else if (const auto *other = same_name_impl_trait(type, trait)) {
     diag.with_note(std::format(
         "`{}` implements another trait of this name, `{}`", shown,
         append_module_name(trait_home(*other).first->module_name,
                            other->name)));
   }
-  diag.with_help(std::format("Pass a value of a type that implements `{0}`, "
-                             "or add an `impl {0} for {1}`.",
-                             wanted, shown));
+  const auto short_of =
+      blanket_shortfall(type, [&](const ast::trait_decl &one) -> bool {
+        return &one == &trait;
+      });
+  diag.with_help(short_of.has_value()
+                     ? *short_of
+                     : std::format("Pass a value of a type that implements "
+                                   "`{0}`, or add an `impl {0} for {1}`.",
+                                   wanted, shown));
   emit_diag(diag);
   mark_error();
 }
@@ -641,10 +780,11 @@ auto checker::report_missing_prefix_impl(source_span span, type_id type,
 auto checker::report_missing_prefix_bound(const ast::field_expr &field,
                                           const std::string &receiver_name,
                                           const trait_prefix &prefix) -> void {
+  const auto &trait = prefix.written_trait();
   const auto wanted =
       prefix.spelled +
-      display_fact(type_fact{.trait = prefix.trait, .args = prefix.args})
-          .substr(prefix.trait->name.size());
+      display_fact(type_fact{.trait = &trait, .args = prefix.written_args()})
+          .substr(trait.name.size());
   error_with_help(
       field.span,
       std::format("`{}` is not known to implement `{}`", receiver_name,
@@ -659,13 +799,6 @@ auto checker::report_not_a_trait_method(const ast::trait_decl &trait,
                                         std::string_view spelled,
                                         std::string_view member,
                                         source_span span) -> void {
-  auto closure = std::vector<type_fact>{};
-  add_fact_closure(trait, {}, closure);
-  const auto required =
-      std::ranges::find_if(closure, [&](const type_fact &fact) -> bool {
-        return fact.trait != &trait &&
-               trait_declares_method(*fact.trait, member);
-      });
   auto names = std::vector<std::string>{};
   for (const auto &item : trait.items) {
     if (const auto *method = ast::as<const ast::func_decl>(item.get())) {
@@ -675,16 +808,11 @@ auto checker::report_not_a_trait_method(const ast::trait_decl &trait,
   const auto suggestion = best_suggestion(member, names);
   error_with_help(
       span, std::format("trait `{}` has no method `{}`", spelled, member),
-      "not declared in this trait",
-      required != closure.end()
-          ? std::format("`{0}` is a method of `{1}`, which `{2}` requires. "
-                        "Name that trait: `{3}{4}`.",
-                        member, required->trait->name, spelled,
-                        trait_spelling(*required->trait),
-                        std::format(".{}(...)", member))
-      : suggestion.has_value()
+      "not declared in this trait or in one it requires",
+      suggestion.has_value()
           ? std::format("did you mean `{}`?", *suggestion)
-          : std::format("Only a method that `{0}` declares can be called as "
+          : std::format("Only a method that `{0}` or a trait it requires "
+                        "declares can be called as "
                         "`{0}.name(x)`. Call `{1}` on the value or the type "
                         "instead.",
                         spelled, member));

@@ -1919,17 +1919,74 @@ private:
                        t.name, show(t.signature), show(first->second->signature)));
   }
 
+  /// The parameters `generic_args` answers: the callee's template's, or a
+  /// trait method's own. Empty when the program does not hold them, or holds
+  /// another number of them (C8 and C9 report that).
+  [[nodiscard]] auto params_answered_by(const callee &t) const -> std::vector<type_id> {
+    auto params = std::vector<type_id>{};
+    if (t.kind == callee::form::trait_method) {
+      const auto found = facts_.trait_method_signatures().find(t.decl);
+      if (found != facts_.trait_method_signatures().end()) {
+        const auto &all = found->second.generic_params;
+        const auto before = 1 + t.trait_args.size();
+        if (all.size() > before) {
+          params.assign(all.begin() + static_cast<std::ptrdiff_t>(before), all.end());
+        }
+      }
+    } else {
+      const auto *template_decl = t.instance_of != nullptr ? t.instance_of : t.decl;
+      const auto [first, last] = functions_.equal_range(template_decl);
+      for (auto it = first; it != last; ++it) {
+        if (it->second->instance_of == nullptr) {
+          params = it->second->generic_params;
+          break;
+        }
+      }
+    }
+    if (params.size() != t.generic_args.size()) {
+      params.clear();
+    }
+    return params;
+  }
+
+  /// C6 for the argument of one parameter. A constructor (`list`) is what a
+  /// higher-kinded parameter (`F[_]`) of its arity stands for, and nothing
+  /// else takes one. `param` is empty when the program does not hold it.
+  auto check_generic_arg(type_id arg, std::optional<type_id> param, source_span span,
+                         std::string_view what) -> void {
+    const auto &e = entry(arg);
+    if (e.kind != type_kind::ctor_ref_kind) {
+      check_type(arg, span, what, "C6");
+      return;
+    }
+    if (param.has_value() && entry(*param).ctor_arity != e.ctor_arity) {
+      report("C6", span,
+             std::format("{} is the constructor `{}`, but its parameter `{}` does not stand for a "
+                         "constructor of {} arguments",
+                         what, show(arg), show(*param), e.ctor_arity));
+    }
+  }
+
   /// C1 (the signature is a `fn`), C2–C7, C9 and C10 for one callee. Returns the
   /// signature's entry when it is a `fn` type.
   auto check_callee(const callee &t, source_span span, bool function_ref) -> const type_entry * {
     check_type(t.signature, span, "a callee signature");
-    for (const auto arg : t.generic_args) {
-      check_type(arg, span, "a generic argument", "C6");
+    const auto params = params_answered_by(t);
+    for (std::size_t k = 0; k < t.generic_args.size(); ++k) {
+      check_generic_arg(t.generic_args[k],
+                        params.empty() ? std::nullopt : std::optional(params[k]), span,
+                        "a generic argument");
     }
     if (t.kind == callee::form::trait_method) {
       check_type(t.self_type, span, "a trait method's `Self`", "C6");
-      for (const auto arg : t.trait_args) {
-        check_type(arg, span, "a trait argument", "C6");
+      const auto declared = facts_.trait_method_signatures().find(t.decl);
+      const auto known = declared != facts_.trait_method_signatures().end() &&
+                         declared->second.generic_params.size() > t.trait_args.size();
+      for (std::size_t k = 0; k < t.trait_args.size(); ++k) {
+        check_generic_arg(t.trait_args[k],
+                          known ? std::optional(declared->second.generic_params[1 + k])
+                                : std::nullopt,
+                          span, "a trait argument");
       }
     }
     const type_entry *sig = &entry(t.signature);

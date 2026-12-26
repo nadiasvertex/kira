@@ -134,6 +134,10 @@ struct method_tables {
   /// (`option[int32].bind(...)`) and for type-qualified associated calls
   /// (`option.pure(...)`).
   std::unordered_map<std::string, std::deque<method_entry>> impl_by_builtin;
+  /// Methods of the impls whose target is a parameter (`impl[T] named for
+  /// T`, `impl[F[_], A] named for F[A]`), which no type's own table can list.
+  /// Looked at for every receiver, after everything that names its type.
+  std::deque<method_entry> blanket;
 };
 
 /// Where a resolved method came from. The origin is what a caller's
@@ -164,10 +168,16 @@ public:
   /// Whether the compiler itself defines `name` on this builtin receiver.
   /// A plain function: the table it reads belongs to the checker.
   using builtin_probe = bool (*)(const type_entry &, std::string_view);
+  /// Whether a blanket impl's own bounds hold for a receiver, and, for a
+  /// lookup by name alone, whether the code that asks can see the impl. The
+  /// checker answers it; without a probe both are taken to hold.
+  using blanket_probe =
+      std::function<bool(const method_entry &, type_id, bool by_name)>;
 
   method_resolver(const type_table &types, const method_tables &tables,
-                  builtin_probe has_inherent)
-      : types_(&types), tables_(&tables), has_inherent_(has_inherent) {}
+                  builtin_probe has_inherent, blanket_probe serves = {})
+      : types_(&types), tables_(&tables), has_inherent_(has_inherent),
+        serves_(std::move(serves)) {}
 
   /// Resolves `name` on `receiver`.
   ///
@@ -179,7 +189,8 @@ public:
   /// behavior, for callers that have only a `type_entry`'s declaration.
   ///
   /// A receiver without one (a builtin) answers, in order: the compiler's
-  /// own methods, an impl on its constructor, an `extend` block. A name the
+  /// own methods, an impl on its constructor, an `extend` block. A blanket
+  /// impl comes last on both. A name the
   /// compiler defines is reported as `builtin_inherent`, since that is what
   /// a call dispatches to.
   ///
@@ -227,6 +238,12 @@ public:
   [[nodiscard]] auto target_pattern_matches(type_id pattern,
                                             type_id concrete) const -> bool;
 
+  /// Whether a blanket impl's method applies to `instance`: its target has
+  /// that shape and its bounds hold there.
+  [[nodiscard]] auto blanket_applies(const method_entry &method,
+                                     type_id instance, bool by_name) const
+      -> bool;
+
   /// Whether `id` mentions a type parameter anywhere inside it — i.e.
   /// whether it is a *pattern* standing for many concrete types
   /// (`holder[T]`) rather than one (`holder[int32]`).
@@ -242,6 +259,17 @@ private:
                                           std::string_view name,
                                           const method_filter &accepts) const
       -> const method_entry *;
+  [[nodiscard]] auto resolve_blanket(type_id instance, std::string_view name,
+                                     const method_filter &accepts) const
+      -> const method_entry *;
+  /// What each parameter of a pattern stands for, so far.
+  struct matched_params {
+    std::unordered_map<type_id, type_id> types;
+    std::unordered_map<std::string, int64_t> values;
+  };
+  [[nodiscard]] auto pattern_matches(type_id pattern, type_id concrete,
+                                     matched_params &matched) const -> bool;
+  [[nodiscard]] auto mentions_open(type_id id) const -> bool;
   [[nodiscard]] auto resolve_builtin_extend(const type_entry &entry,
                                             type_id instance,
                                             std::string_view name) const
@@ -250,6 +278,7 @@ private:
   const type_table *types_;
   const method_tables *tables_;
   builtin_probe has_inherent_;
+  blanket_probe serves_;
 };
 
 } // namespace cinder::semantic::detail

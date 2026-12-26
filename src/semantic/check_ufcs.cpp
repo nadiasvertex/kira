@@ -618,7 +618,9 @@ auto checker::infer_receiver_call(const ast::call_expr &call,
     object = session_.types_.builtin("str");
   }
   const auto &entry = session_.types_.entry(object);
-  if (entry.kind == type_kind::type_param_kind) {
+  if (entry.kind == type_kind::type_param_kind &&
+      !only_blanket_provides(object, field.field_name, /*takes_self=*/true,
+                             prefix)) {
     const auto bound =
         find_bound_callee(call, field, object, &receiver, prefix);
     return bound.has_value() ? check_call(call, *bound) : k_error_type;
@@ -766,7 +768,11 @@ auto checker::find_method_callee(const ast::call_expr &call,
     // spot it in the list: `nums.pusk(4)` should say "did you mean
     // `push`?".
     const auto candidates = available_method_name_list(entry);
-    if (const auto suggestion = best_suggestion(field.field_name, candidates)) {
+    const auto short_of = blanket_shortfall(object, field.field_name);
+    if (short_of.has_value()) {
+      diag.with_help(*short_of);
+    } else if (const auto suggestion =
+                   best_suggestion(field.field_name, candidates)) {
       diag.with_help(std::format("did you mean `{}`?", *suggestion));
     }
     if (const auto searched = deref_search_note(object)) {
@@ -775,7 +781,7 @@ auto checker::find_method_callee(const ast::call_expr &call,
     if (const auto methods = available_method_names(entry); !methods.empty()) {
       diag.with_note(
           std::format("`{}` provides the methods {}", entry.name, methods));
-    } else {
+    } else if (!short_of.has_value()) {
       diag.with_help(std::format(
           "Add the method in an `impl {}:` block, or implement a trait "
           "that provides it.",
@@ -795,7 +801,8 @@ auto checker::find_method_callee(const ast::call_expr &call,
     const auto promises = [&](const bound_trait_ref &required) -> bool {
       return required.trait != nullptr &&
              (prefix == nullptr ||
-              prefix_admits(*prefix, required.trait, required.trait_args)) &&
+              prefix_admits(*prefix, object, required.trait,
+                            required.trait_args)) &&
              trait_declares_method(*required.trait, field.field_name);
     };
     const auto in_bound =
@@ -1169,7 +1176,9 @@ auto checker::find_static_callee(const ast::call_expr &call,
   if (const auto bound = lookup_type_param(root)) {
     // Still a template: `C` is the body's own parameter, and its static
     // members are what its bounds promise (phase 9, rule 2).
-    if (is_rigid_param(*bound)) {
+    if (is_rigid_param(*bound) &&
+        !only_blanket_provides(*bound, fn_name, /*takes_self=*/false,
+                               nullptr)) {
       auto callee = find_bound_callee(call, field, *bound,
                                       /*receiver_node=*/nullptr);
       if (!callee.has_value()) {
@@ -1177,7 +1186,9 @@ auto checker::find_static_callee(const ast::call_expr &call,
       }
       return *std::move(callee);
     }
-    if (mentions_abstract_type(*bound) || session_.types_.is_unknown(*bound)) {
+    if (!is_rigid_param(*bound) &&
+        (mentions_abstract_type(*bound) ||
+         session_.types_.is_unknown(*bound))) {
       infer_call_args_loosely(call);
       return k_unknown_type;
     }

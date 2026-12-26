@@ -1099,7 +1099,20 @@ auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
   // diagnosed during resolution — `check_ctor_against_expected`.)
   if (hk_param != nullptr && decl.for_type != nullptr &&
       !session_.types_.is_unknown(target) &&
-      target_entry.kind != type_kind::ctor_ref_kind) {
+      target_entry.kind == type_kind::type_param_kind &&
+      target_entry.ctor_arity == hk_param->higher_kinded_arity) {
+    error_with_help(
+        decl.for_type->span,
+        std::format("an impl of `{}` for every constructor is not supported "
+                    "yet",
+                    trait_name),
+        "a parameter, not a constructor",
+        std::format("Implement `{}` for each constructor by name, like `impl "
+                    "{} for option:`.",
+                    trait_name, trait_name));
+  } else if (hk_param != nullptr && decl.for_type != nullptr &&
+             !session_.types_.is_unknown(target) &&
+             target_entry.kind != type_kind::ctor_ref_kind) {
     error_with_help(
         decl.for_type->span,
         std::format("trait `{}` abstracts over a type constructor, but "
@@ -1264,6 +1277,17 @@ auto checker::check_extend_decl(const ast::extend_decl &decl) -> void {
             "`extend[T] {}[T]:` — to add methods to every `{}`, or name one "
             "instantiation, as in `extend {}[int32]:`.",
             name, name, name));
+  }
+
+  if (is_blanket_target(target)) {
+    error_with_help(
+        decl.for_type->span,
+        std::format("`extend {}:` for every type is not supported yet",
+                    session_.types_.display(target)),
+        "a parameter, not a type",
+        "Declare the methods in a trait and implement that for every type: "
+        "`impl[T] name for T:`. A free function with a parameter of type `T` "
+        "can be called as a method too.");
   }
 
   const auto saved_self = function_.self_type_;
@@ -1660,8 +1684,7 @@ auto checker::check_impl_members(const ast::impl_decl &impl,
   // Constructor targets (`impl monad for option`) participate too.
   const auto known = impl_of_decl_.find(&impl);
   if (trait.requires_bound.has_value() && known != impl_of_decl_.end() &&
-      read_impl_header(*known->second) &&
-      (target.decl != nullptr || target.kind == type_kind::ctor_ref_kind)) {
+      read_impl_header(*known->second)) {
     const auto &header = *known->second;
     for (const auto &term : trait.requires_bound->terms) {
       if (term.type == nullptr ||
@@ -1687,7 +1710,12 @@ auto checker::check_impl_members(const ast::impl_decl &impl,
       }
       const auto *required_trait =
           declared.has_value() ? declared->ref.decl : nullptr;
-      if (has_impl(header.target, required_trait, needed)) {
+      // A type parameter has what its bounds say, which `has_impl` does not
+      // look at.
+      if (has_impl(header.target, required_trait, needed) ||
+          (required_trait != nullptr &&
+           target.kind != type_kind::ctor_ref_kind && target.decl == nullptr &&
+           satisfies_trait(header.target, *required_trait, needed))) {
         continue;
       }
       const auto required = required_trait == nullptr
@@ -1707,6 +1735,10 @@ auto checker::check_impl_members(const ast::impl_decl &impl,
                                 "is derived from the same field list), or "
                                 "write `impl {} for {}` by hand.",
                                 required, required, required, target_name)
+          : is_blanket_target(header.target)
+              ? std::format("Add the bound, as in `impl[{0}: {1}]`, so that "
+                            "the impl is only for types that have `{1}`.",
+                            target_name, required)
                   : std::format("Add `impl {} for {}` (or derive it) before "
                                 "implementing `{}`.",
                                 required, target_name, trait_name));
@@ -2880,7 +2912,7 @@ auto checker::validate_extend_methods() -> void {
         const auto previous =
             std::ranges::find_if(seen, [&](const method_record &one) -> bool {
               return one.block != &ext &&
-                     impl_targets_overlap(one.target, target);
+                     impl_headers_overlap({one.target}, {target});
             });
         if (previous != seen.end()) {
           const auto type = session_.types_.display(target);
@@ -2910,6 +2942,34 @@ auto checker::validate_extend_methods() -> void {
   }
 }
 
+auto checker::report_foreign_blanket_impl(const impl_record &record) -> bool {
+  const auto *home = trait_home(*record.trait).first;
+  if (home == nullptr || in_standard_library(home->module_name) ==
+                             in_standard_library(record.ref.module_name)) {
+    return false;
+  }
+  const auto &impl = *record.ref.decl;
+  const auto &trait = record.trait->name;
+  auto diag = diagnostic(
+      diagnostic_level::error,
+      std::format("`{}` cannot be implemented for every type here", trait),
+      record.ref.file_id);
+  diag.with_label(impl.trait_type->span, "a trait of the standard library");
+  diag.with_note(
+      "An impl belongs with its trait or its type. A type parameter is "
+      "nobody's type, so an impl for every type belongs with the trait: "
+      "elsewhere it would conflict with the impls other code has.");
+  diag.with_help(std::format(
+      "Declare a trait of your own and implement that for every type, or "
+      "implement `{}` for your own types one by one.",
+      trait));
+  emit_diag(diag);
+  if (static_cast<size_t>(record.ref.file_id) < file_has_errors_.size()) {
+    file_has_errors_[record.ref.file_id] = true;
+  }
+  return true;
+}
+
 /// Records one `impl` for `validate_impl_coherence`, reporting it if it
 /// conflicts with one already recorded.
 auto checker::record_impl_coherence(const impl_ref &impl) -> void {
@@ -2918,12 +2978,17 @@ auto checker::record_impl_coherence(const impl_ref &impl) -> void {
                      ? add_impl_record(*members, impl)
                      : nullptr;
   if (record == nullptr || !read_impl_header(*record) ||
-      session_.types_.is_unknown(record->target)) {
+      (session_.types_.is_unknown(record->target) &&
+       !is_blanket_target(record->target))) {
     return; // an inherent impl, or one whose header is reported elsewhere
   }
   const auto target = record->target;
   const auto &trait_name = record->trait->name;
-  const auto type_key = type_key_of(session_.types_.entry(target));
+  const auto header_of = [](const impl_record &one) -> std::vector<type_id> {
+    auto header = std::vector<type_id>{one.target};
+    header.insert(header.end(), one.args.begin(), one.args.end());
+    return header;
+  };
   // `index[usize]` and `index[range[usize]]` on one type are two
   // capabilities, not two impls of one, so the arguments count as much as
   // the target. Every impl is compared with every other: a blanket `impl[T]
@@ -2932,14 +2997,17 @@ auto checker::record_impl_coherence(const impl_ref &impl) -> void {
   auto &recorded = coherent_impls_[record->trait];
   const auto found =
       std::ranges::find_if(recorded, [&](const impl_record *seen) -> bool {
-        return type_key_of(session_.types_.entry(seen->target)) == type_key &&
-               impl_targets_overlap(seen->target, target) &&
-               std::ranges::equal(seen->args, record->args,
-                                  [&](type_id first, type_id second) -> bool {
-                                    return impl_targets_overlap(first, second);
-                                  });
+        // The key only saves work: two declared types are never one.
+        const auto &one = session_.types_.entry(seen->target);
+        const auto &other = session_.types_.entry(target);
+        return (is_blanket_target(seen->target) || is_blanket_target(target) ||
+                type_key_of(one) == type_key_of(other)) &&
+               impl_headers_overlap(header_of(*seen), header_of(*record));
       });
   const auto *clash = found == recorded.end() ? nullptr : *found;
+  if (is_blanket_target(target) && report_foreign_blanket_impl(*record)) {
+    return;
+  }
   recorded.push_back(record);
   if (clash == nullptr) {
     return;
@@ -2957,9 +3025,44 @@ auto checker::record_impl_coherence(const impl_ref &impl) -> void {
                              session_.types_.display(clash->target)),
                  clash->ref.file_id)
           .with_label(clash->ref.decl->span, "previous implementation"));
-  duplicate.with_help(
-      "A program contains at most one implementation of a trait for a "
-      "type; remove or merge one of these.");
+  const auto shown = [&](const impl_record &one) -> std::string {
+    return std::format(
+        "impl {} for {}",
+        display_fact(type_fact{.trait = one.trait, .args = one.args}),
+        session_.types_.display(one.target));
+  };
+  if (is_blanket_target(target) || is_blanket_target(clash->target)) {
+    const auto both = is_blanket_target(target) &&
+                      is_blanket_target(clash->target);
+    const auto bounded = [](const impl_record &one) -> bool {
+      return !one.ref.decl->where_constraints.empty() ||
+             std::ranges::any_of(one.ref.decl->type_params,
+                                 [](const ast::type_param &param) -> bool {
+                                   return !param.is_value_param &&
+                                          param.bound_or_type != nullptr;
+                                 });
+    };
+    const auto &blanket = is_blanket_target(target) ? *record : *clash;
+    const auto &other = &blanket == record ? *clash : *record;
+    duplicate.with_note(
+        both ? std::format("`{}` and `{}` are both for every type",
+                           shown(*record), shown(*clash))
+             : std::format("`{}` covers `{}` too", shown(blanket),
+                           session_.types_.display(other.target)));
+    if (bounded(blanket) || (both && bounded(other))) {
+      duplicate.with_note(
+          "A bound does not keep the two apart: a type that does not meet it "
+          "today can be given the trait later, in another module.");
+    }
+    duplicate.with_help(
+        "A program contains at most one implementation of a trait for a "
+        "type, and a specific one does not replace a general one. Remove one "
+        "of these, or implement a trait of its own for the special case.");
+  } else {
+    duplicate.with_help(
+        "A program contains at most one implementation of a trait for a "
+        "type; remove or merge one of these.");
+  }
   emit_diag(duplicate);
   if (static_cast<size_t>(impl.file_id) < file_has_errors_.size()) {
     file_has_errors_[impl.file_id] = true;

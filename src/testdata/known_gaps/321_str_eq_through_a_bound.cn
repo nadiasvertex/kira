@@ -1,0 +1,10 @@
+# todo: 321
+# tier: both
+# currently-error: implicit conversion (`&str` used as `str` by none)
+# want: `same` calls the `eq` of `str`, and main returns 1.
+module known_gaps.str_eq_through_a_bound
+
+def same[T: eq](a: &T, b: &T) -> bool: a.eq(b)
+
+def main() -> int32:
+    return if same(&"x", &"x"): 1 else: 0

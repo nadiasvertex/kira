@@ -99,7 +99,8 @@
 ///       one (for a generic declaration, has as many parameters).
 ///   C6  `generic_args`, and a `trait_method`'s `self_type` and
 ///       `trait_args`, are settled and mention only parameters the enclosing
-///       function lists (T1–T3).
+///       function lists (T1–T3). The argument of a higher-kinded parameter
+///       is a constructor of its arity, which no other parameter takes.
 ///   C7  A `function_ref` has a `function` callee and the type of its
 ///       signature.
 ///   C8  A callee whose template the program holds has as many `generic_args`

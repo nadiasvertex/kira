@@ -739,11 +739,16 @@ auto checker::concept_category(const ast::concept_decl &concept_decl)
 /// The type of a method's `self` written without a type, which is borrowed
 /// (ch. 14): a compound `self` is a `&T`, or a `&mut T` when written
 /// `mut self`, so that a borrow of it is the address of the caller's place. A
-/// scalar `self` is passed by value, which reads the same.
+/// scalar `self` is passed by value, which reads the same. An impl for every
+/// type borrows it, whatever it turns out to be: the body is one for all.
 auto checker::lent_self_type(receiver_mode mode) -> type_id {
-  if (session_.types_.is_unknown(function_.self_type_) ||
+  const auto of_blanket = is_blanket_target(function_.self_type_) &&
+                          function_.self_type_ !=
+                              session_.types_.type_param("self");
+  if (!of_blanket &&
+      (session_.types_.is_unknown(function_.self_type_) ||
       function_.self_type_ == k_error_type ||
-      !session_.types_.is_compound_value(function_.self_type_)) {
+      !session_.types_.is_compound_value(function_.self_type_))) {
     return function_.self_type_;
   }
   return session_.types_.ref_to(function_.self_type_,
@@ -1907,8 +1912,16 @@ auto checker::unmet_impl_bound(const impl_match &match)
     return std::nullopt;
   }
   const auto subject = substitute_solved(impl.target, match.bindings);
-  if (!bounds_in_check_.emplace(subject, &impl).second) {
-    return std::nullopt;
+  // The question comes up in its own answer. For an impl that names its type
+  // the bounds hold when nothing else fails, as for a type that holds itself.
+  // For every type at once that would let `impl[T: a] b for T` and
+  // `impl[T: b] a for T` give each other to all types, so there it is a no.
+  static constexpr size_t k_max_depth = 32;
+  if (bounds_in_check_.size() >= k_max_depth ||
+      !bounds_in_check_.emplace(subject, &impl).second) {
+    return is_blanket_target(impl.target)
+               ? std::optional{std::pair{subject, impl.trait->name}}
+               : std::nullopt;
   }
   const auto scope = bindings_by_name(match.bindings);
   const auto ctx = resolve_ctx{.module = impl.module,
@@ -2008,7 +2021,9 @@ auto checker::satisfies_trait(type_id subject, const ast::trait_decl &trait,
         return true;
       }
     }
-    return false;
+    // An impl for every type serves this one too; its own bounds are among
+    // what `impls_for` checks.
+    return has_impl(stripped, &trait, args);
   }
   // A bound fixes each associated type that has a default to that default
   // (`bound_assoc_type`), so a type whose impl sets it otherwise does not
@@ -2568,6 +2583,12 @@ auto checker::check_call_bounds(const ast::call_expr &call,
     // `(int64, fn() -> int64)` for `T: eq`: the tuple's `eq` comes from
     // `std.traits`, and what keeps it from applying is an element.
     diag.with_help(*structural);
+  } else if (const auto short_of = blanket_shortfall(
+                 failed->subject,
+                 [&](const ast::trait_decl &trait) -> bool {
+                   return std::ranges::contains(failed->missing, trait.name);
+                 })) {
+    diag.with_help(*short_of);
   } else {
     diag.with_help(std::format(
         "Pass a type that implements {}, or implement it for `{}` — `impl "
@@ -3022,7 +3043,7 @@ auto checker::find_bound_callee(const ast::call_expr &call,
   auto providers = std::vector<provider>{};
   for (const auto &fact : facts) {
     const auto *trait = fact.trait;
-    if (prefix != nullptr && !prefix_admits(*prefix, trait, fact.args)) {
+    if (prefix != nullptr && !prefix_admits(*prefix, receiver, trait, fact.args)) {
       continue;
     }
     for (const auto &item : trait->items) {
@@ -3052,7 +3073,8 @@ auto checker::find_bound_callee(const ast::call_expr &call,
     if (prefix != nullptr) {
       report_missing_prefix_bound(field, receiver_name, *prefix);
     } else {
-      report_unbound_method(field, receiver_name, facts, static_call);
+      report_unbound_method(field, receiver, receiver_name, facts,
+                            static_call);
     }
     infer_call_args_loosely(call);
     return std::nullopt;
@@ -3143,6 +3165,7 @@ auto checker::solve_values_from_argument_types(
 /// "no method `m` on `T`", with what *is* known about `T` and — when some
 /// trait in reach declares `m` — the bound that would make the call legal.
 auto checker::report_unbound_method(const ast::field_expr &field,
+                                    type_id receiver,
                                     const std::string &receiver_name,
                                     const std::vector<type_fact> &facts,
                                     bool static_call) -> void {
@@ -3208,7 +3231,9 @@ auto checker::report_unbound_method(const ast::field_expr &field,
     }
   }
   std::ranges::sort(offering, {}, &offer::spelled);
-  if (offering.size() == 1) {
+  if (const auto short_of = blanket_shortfall(receiver, field.field_name)) {
+    diag.with_help(*short_of);
+  } else if (offering.size() == 1) {
     const auto &only = offering.front();
     const auto replace =
         only.params.empty()

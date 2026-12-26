@@ -1,0 +1,126 @@
+module codegen_stress.impl_for_every_type
+
+# expect: 26
+
+# `impl[T] tr for T` gives a trait to every type its bounds admit (chapter
+# 21). Each `check` adds its own number on a wrong value.
+
+type point = { n: int32 }
+type wrap[T] = { v: T }
+
+trait named:
+    def id(self) -> int32
+    def twice(self) -> int32: self.id() * 2
+    static def code() -> int32: 7
+
+impl[T] named for T:
+    def id(self) -> int32: 5
+
+trait tagged:
+    def tag(self) -> int32
+
+impl tagged for point:
+    def tag(self) -> int32: self.n
+
+impl tagged for int32:
+    def tag(self) -> int32: 30
+
+trait described:
+    def describe(self) -> int32
+
+impl[T: tagged] described for T:
+    def describe(self) -> int32: self.tag() + 1
+
+trait same:
+    def same_as(self, other: &self) -> bool
+
+impl[T] same for T where T: eq:
+    def same_as(self, other: &self) -> bool: self == *other
+
+# An associated type, and a method that takes the value.
+trait held:
+    type item
+    def hold(self: self) -> self.item
+
+impl[T] held for T:
+    type item = option[T]
+    def hold(self: self) -> option[T]: @some(self)
+
+# One impl for each argument of the trait.
+trait conv[A]:
+    def to(self) -> A
+
+impl[T] conv[int32] for T:
+    def to(self) -> int32: 1
+
+impl[T] conv[bool] for T:
+    def to(self) -> bool: true
+
+# Methods with names the standard library uses. Its own loops and its own
+# calls do not see them, and a type's own method comes first.
+trait greedy:
+    def next(self) -> int32
+    def cmp(self) -> int32
+    def len(self) -> usize
+    static def zero() -> int32
+
+impl[T] greedy for T:
+    def next(self) -> int32: 100
+    def cmp(self) -> int32: 101
+    def len(self) -> usize: 102
+    static def zero() -> int32: 103
+
+# `F[A]` is every type made with one argument.
+trait made:
+    def parts(self) -> int32
+
+impl[F[_], A] made for F[A]:
+    def parts(self) -> int32: 1
+
+# What names the type comes before what is for every type.
+trait special:
+    def id(self) -> int32
+
+impl special for wrap[int32]:
+    def id(self) -> int32: 40
+
+def unbounded[U](x: &U) -> int32: x.id() + x.twice() + U.code()
+def bounded[U: named](x: &U) -> int32: x.id() + x.twice()
+def through_bound[U: tagged](x: &U) -> int32: x.describe()
+def compared[U: eq](a: &U, b: &U) -> bool: a.same_as(b)
+def by_bound[U: special](x: &U) -> int32: x.id()
+def wrapped[U](x: U) -> option[U]: x.hold()
+
+def check(right: bool, points: int32) -> int32: if right: 0 else: points
+
+def main() -> int32:
+    var bad = 0
+    let p = point { n: 3 }
+    let xs = [3, 1, 2]
+    bad += check(p.id() == 5 and 3.id() == 5 and (1, "a").id() == 5, 100)
+    bad += check(xs.twice() == 10 and "s".id() == 5, 200)
+    bad += check(unbounded(&p) == 22 and unbounded(&4) == 22, 400)
+    bad += check(bounded(&p) == 15 and bounded(&"s") == 15, 800)
+    bad += check(point.code() == 7 and named.id(p) == 5, 1600)
+    bad += check(p.describe() == 4 and through_bound(&p) == 4, 3200)
+    bad += check(9.describe() == 31 and through_bound(&9) == 31, 6400)
+    bad += check(3.same_as(&3) and not compared(&"a", &"b"), 12800)
+    let kept = wrapped([1, 2])
+    if let @some(ys) = kept:
+        bad += check(ys.len() == 2, 25600)
+    else:
+        bad += 25600
+    let one: int32 = p.to()
+    let yes: bool = p.to()
+    bad += check(one == 1 and yes, 51200)
+    bad += check(xs.len() == 3 and p.len() == 102 and p.next() == 100, 102400)
+    var total = 0
+    for x in xs.iter():
+        total += *x
+    total += sum([4, 5].into_iter())
+    bad += check(total == 15 and sorted(&xs[0..3])[0] == 1, 204800)
+    bad += check(xs.parts() == 1 and (wrap { v: "a" }).parts() == 1, 409600)
+    let w = wrap { v: int32(1) }
+    bad += check(w.id() == 40 and by_bound(&w) == 40, 819200)
+    bad += check(named.id(w) == 5 and (wrap { v: "a" }).id() == 5, 1638400)
+    bad + total + p.n + 8

@@ -39,30 +39,88 @@ auto checker::type_key_of(const type_entry &entry) -> std::string {
   return std::format("n:{}", entry.name);
 }
 
-/// Whether two impls of the same trait, on targets sharing a coherence key
-/// (so: on the same type declaration), actually apply to a common concrete
-/// type — the thing the reference forbids ("no two can apply to the same
-/// concrete type").
-///
-/// Two *distinct fully-concrete* instantiations never do: `impl get_it for
-/// boxed[int32]` and `impl get_it for boxed[int64]` are implementations for
-/// two different types that happen to come from one declaration, and the
-/// reference blesses exactly this ("a specific `impl show for point` and a
-/// blanket `impl[T: show] show for list[T]` coexist"). Keying coherence at
-/// the declaration level alone used to reject them.
-///
-/// Anything else is treated as overlapping. That is deliberately
-/// conservative: a generic target could in principle be proven disjoint
-/// from another by unification, but a blanket impl and a concrete one for
-/// the same declaration usually *do* overlap, and over-reporting a real
-/// ambiguity is the safe direction for a guarantee the standard library
-/// leans on.
-auto checker::impl_targets_overlap(type_id first, type_id second) -> bool {
-  if (first == second) {
-    return true;
+auto checker::in_standard_library(std::string_view module) -> bool {
+  return module == "prelude" || module == "std" || module.starts_with("std.");
+}
+
+auto checker::is_blanket_target(type_id target) -> bool {
+  const auto &entry = session_.types_.entry(target);
+  return entry.kind == type_kind::param_app_kind ||
+         (entry.kind == type_kind::type_param_kind && entry.trait == nullptr);
+}
+
+/// The parameters of the two headers are the unknowns of one unification
+/// over the target and every trait argument together, so `own[A, int32]` and
+/// `own[A, str]` are apart, and so are `own[A, A]` and `own[B, list[B]]`. A
+/// bound plays no part: a type that does not meet it today may tomorrow, in
+/// a module neither impl knows of. What unification cannot decide counts as
+/// an overlap.
+auto checker::impl_headers_overlap(const std::vector<type_id> &first,
+                                   const std::vector<type_id> &second)
+    -> bool {
+  if (first.size() != second.size()) {
+    return false;
   }
-  const auto resolver = method_lookup();
-  return resolver.mentions_param(first) || resolver.mentions_param(second);
+  auto &types = session_.types_;
+  auto ctx = infer::infer_ctxt{types};
+  auto engine = infer::unifier{types, ctx};
+  auto seen = std::unordered_set<type_id>{};
+  const auto open_params = [&](this const auto &open, type_id id) -> void {
+    if (!seen.insert(id).second) {
+      return;
+    }
+    const auto entry = types.entry(id); // copy: adopting may intern
+    if (entry.kind == type_kind::type_param_kind) {
+      // An associated type (`I.item`) can be any type at all, so it is an
+      // unknown of its own.
+      ctx.adopt(id,
+                entry.ctor_arity > 0 ? infer::meta_sort::ctor_sort
+                                     : infer::meta_sort::type_sort,
+                entry.ctor_arity, entry.name, source_location{});
+      return;
+    }
+    if (entry.kind == type_kind::symbolic_value_kind) {
+      for (const auto &term : entry.value.terms) {
+        ctx.declare_value_param(term.var);
+      }
+      return;
+    }
+    for (const auto arg : entry.args) {
+      open(arg);
+    }
+    open(entry.result);
+  };
+  for (const auto &header : {first, second}) {
+    for (const auto part : header) {
+      open_params(part);
+    }
+  }
+  for (size_t i = 0; i < first.size(); ++i) {
+    const auto one = types.entry(first[i]);
+    const auto other = types.entry(second[i]);
+    // An impl on a bare constructor serves every type made with it.
+    if ((one.kind == type_kind::ctor_ref_kind) !=
+            (other.kind == type_kind::ctor_ref_kind) &&
+        one.kind != type_kind::type_param_kind &&
+        other.kind != type_kind::type_param_kind) {
+      if (one.decl != other.decl ||
+          (one.decl == nullptr && one.name != other.name)) {
+        return false;
+      }
+      continue;
+    }
+    if (!engine.unify(first[i], second[i], infer::k_no_cause).has_value()) {
+      return false;
+    }
+  }
+  for (auto moved = true; moved && !engine.deferred().empty();) {
+    const auto retried = engine.retry_deferred();
+    if (!retried.has_value()) {
+      return false;
+    }
+    moved = *retried;
+  }
+  return true;
 }
 
 /// Finds a trait declaration named `name` in the auto-imported prelude —
@@ -387,12 +445,16 @@ auto checker::register_impl_methods(
       target_entry.kind == type_kind::tuple_kind ||
       target_entry.kind == type_kind::array_kind ||
       target_entry.kind == type_kind::ptr_kind;
+  // An impl for a parameter (`impl[T] named for T`) serves every type its
+  // bounds admit, so no type's own table can list it.
+  const auto is_blanket = is_blanket_target(target) && trait_decl != nullptr;
   if (target_entry.decl == nullptr && !is_builtin_ctor_target &&
       !is_builtin_applied_target && !is_builtin_scalar_target &&
-      !is_structural_target) {
+      !is_structural_target && !is_blanket) {
     return;
   }
-  auto &methods = (is_builtin_ctor_target || is_builtin_applied_target ||
+  auto &methods = is_blanket ? cache_.method_tables_.blanket
+                  : (is_builtin_ctor_target || is_builtin_applied_target ||
                    is_builtin_scalar_target || is_structural_target)
                       ? cache_.method_tables_.impl_by_builtin[target_entry.name]
                       : cache_.method_tables_.declared[target_entry.decl];
@@ -621,8 +683,18 @@ auto checker::check_trait_default(const ast::func_decl &decl) -> void {
 }
 
 auto checker::method_lookup() -> method_resolver {
-  return method_resolver{session_.types_, cache_.method_tables_,
-                         &has_builtin_inherent_method};
+  return method_resolver{
+      session_.types_, cache_.method_tables_, &has_builtin_inherent_method,
+      [this](const method_entry &method, type_id type, bool by_name) -> bool {
+        // The library's own calls do not see what a program gives every
+        // type: a `next` for all types is not the `next` of its loops.
+        const auto hidden = by_name && file_.module_ != nullptr &&
+                            in_standard_library(file_.module_->module_name) &&
+                            !in_standard_library(method.impl->ref.module_name);
+        return !hidden &&
+               std::ranges::contains(impls_for(type, method.impl->trait),
+                                     method.impl, &impl_match::impl);
+      }};
 }
 
 /// The receiver is `instance`, whose own `type_id` is `id`; `id` is used to
@@ -634,8 +706,12 @@ auto checker::resolve_method(const type_entry &instance, type_id id,
                              const method_filter &accepts)
     -> method_resolution {
   build_method_table();
-  if (const auto found = method_lookup().resolve(instance, id, name, accepts);
-      found.found()) {
+  const auto found = method_lookup().resolve(instance, id, name, accepts);
+  // A derived method comes before a blanket impl's, as a written one does.
+  const auto blanket = found.method != nullptr &&
+                       found.method->impl != nullptr &&
+                       is_blanket_target(found.method->impl->target);
+  if (found.found() && !blanket) {
     return found;
   }
   // Nothing provides `name` for this receiver. If the receiver is a
@@ -646,7 +722,7 @@ auto checker::resolve_method(const type_entry &instance, type_id id,
   // one for free: a type that already had the method never reaches the
   // derivation at all.
   if (!ensure_derived_instance_impls(id, name)) {
-    return {};
+    return found;
   }
   return method_lookup().resolve(session_.types_.entry(id), id, name, accepts);
 }

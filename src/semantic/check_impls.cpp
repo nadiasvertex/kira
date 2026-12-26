@@ -140,11 +140,11 @@ auto checker::impl_pattern_meets(const impl_record &impl, type_id pattern,
            open_number_takes(concrete, pattern) ||
            want.kind == type_kind::type_param_kind;
   }
+  if (want.kind == type_kind::param_app_kind) { // `F[A]`
+    return method_lookup().target_pattern_matches(pattern, concrete);
+  }
   if (concrete == k_error_type || session_.types_.is_unknown(concrete) ||
       session_.types_.is_unknown(pattern)) {
-    return true;
-  }
-  if (want.kind == type_kind::param_app_kind) {
     return true;
   }
   if (want.kind == type_kind::type_param_kind) {
@@ -226,7 +226,9 @@ auto checker::match_impl(impl_record &impl, type_id type,
     return impl_match{
         .impl = &impl, .bindings = {}, .args = {}, .certain = true};
   }
-  if (!read_impl_header(impl) || session_.types_.is_unknown(impl.target) ||
+  if (!read_impl_header(impl) ||
+      (session_.types_.is_unknown(impl.target) &&
+       !is_blanket_target(impl.target)) ||
       !impl_pattern_meets(impl, impl.target, type) ||
       (!args.empty() && args.size() != impl.args.size())) {
     return std::nullopt;
@@ -278,11 +280,13 @@ auto checker::impls_for(type_id type, const ast::trait_decl *trait,
     return matches;
   }
   const auto subject = strip_refs(settle(type));
-  // A type nothing says yet, or a caller's own parameter, has no impl: its
-  // bounds answer for it (`facts_of`).
   const auto kind = session_.types_.entry(subject).kind;
-  if (session_.types_.is_unknown(subject) || subject == k_error_type ||
-      kind == type_kind::type_param_kind || kind == type_kind::param_app_kind) {
+  // A type nothing says yet has no impl. A caller's own parameter has only
+  // those for every type; its bounds answer for the rest (`facts_of`).
+  const auto is_param = kind == type_kind::type_param_kind ||
+                        kind == type_kind::param_app_kind;
+  if ((session_.types_.is_unknown(subject) && !is_param) ||
+      subject == k_error_type) {
     return matches;
   }
   auto wanted = args;
@@ -292,7 +296,15 @@ auto checker::impls_for(type_id type, const ast::trait_decl *trait,
   // A copy: reading a header can add the impls of another module.
   const auto records = known->second;
   for (auto *record : records) {
-    if (auto match = match_impl(*record, subject, wanted)) {
+    if (is_param && (record->ref.decl == nullptr || !read_impl_header(*record) ||
+                     !is_blanket_target(record->target))) {
+      continue;
+    }
+    auto match = match_impl(*record, subject, wanted);
+    // An impl for every type is not one of a type its bounds leave out.
+    // Every other impl names the type, so there the unmet bound is reported.
+    if (match.has_value() && !(is_blanket_target(record->target) &&
+                               unmet_impl_bound(*match).has_value())) {
       matches.push_back(*std::move(match));
     }
   }
@@ -362,6 +374,79 @@ auto checker::trait_method(type_id type, const ast::trait_decl *trait,
   const auto subject = strip_refs(settle(type));
   const auto match = find_impl(subject, trait, args);
   return match.has_value() ? impl_method(subject, *match->impl, name) : nullptr;
+}
+
+auto checker::blanket_shortfall(
+    type_id type, const std::function<bool(const ast::trait_decl &)> &wanted)
+    -> std::optional<std::string> {
+  index_impls();
+  const auto subject = strip_refs(settle(type));
+  for (auto &record : impl_records_) {
+    if (record.ref.decl == nullptr || !wanted(*record.trait) ||
+        !read_impl_header(record) || !is_blanket_target(record.target)) {
+      continue;
+    }
+    const auto match = match_impl(record, subject, {});
+    const auto unmet =
+        match.has_value() ? unmet_impl_bound(*match) : std::nullopt;
+    if (!unmet.has_value()) {
+      continue;
+    }
+    const auto on = session_.types_.display(unmet->first);
+    const auto trait = display_fact(
+        type_fact{.trait = record.trait, .args = record.args});
+    return is_rigid_param(unmet->first)
+               ? std::format("`{0}` is implemented for every type that has "
+                             "`{1}`, and nothing says `{2}` has. Add the "
+                             "bound `{2}: {1}`.",
+                             trait, unmet->second, on)
+               : std::format("`{0}` is implemented for every type that has "
+                             "`{1}`, and `{2}` does not. Implement `{1}` for "
+                             "`{2}`.",
+                             trait, unmet->second, on);
+  }
+  return std::nullopt;
+}
+
+auto checker::blanket_shortfall(type_id type, std::string_view method)
+    -> std::optional<std::string> {
+  return blanket_shortfall(type, [&](const ast::trait_decl &trait) -> bool {
+    return trait_declares_method(trait, method);
+  });
+}
+
+auto checker::blanket_methods(type_id param, std::string_view name,
+                              bool takes_self, const trait_prefix *prefix)
+    -> std::vector<const method_entry *> {
+  build_method_table();
+  const auto facts = facts_of(param);
+  auto methods = method_lookup().trait_methods(session_.types_.entry(param),
+                                               param, name);
+  std::erase_if(methods, [&](const method_entry *method) -> bool {
+    const auto has_self =
+        !method->decl->params.empty() &&
+        param_name_of(method->decl->params.front()) == "self";
+    return has_self != takes_self ||
+           (prefix != nullptr &&
+            !std::ranges::contains(prefix_impls(*prefix, param), method->impl,
+                                   &impl_match::impl)) ||
+           std::ranges::contains(facts, method->impl->trait, &type_fact::trait);
+  });
+  return methods;
+}
+
+auto checker::only_blanket_provides(type_id param, std::string_view name,
+                                    bool takes_self,
+                                    const trait_prefix *prefix) -> bool {
+  const auto by_bound =
+      std::ranges::any_of(facts_of(param), [&](const type_fact &fact) -> bool {
+        return (prefix == nullptr ||
+                prefix_admits(*prefix, param, fact.trait, fact.args)) &&
+               std::ranges::contains(traits_with_method(name, takes_self),
+                                     fact.trait);
+      });
+  return !by_bound &&
+         !blanket_methods(param, name, takes_self, prefix).empty();
 }
 
 auto checker::operator_method(type_id type, const ast::trait_decl *trait,
@@ -528,6 +613,16 @@ auto checker::choose_trait_method(const ast::call_expr &call,
            (session_.types_.is_unknown(instance) ||
             !has_impl(strip_refs(target), trait));
   });
+  // What names the type comes before what is for every type.
+  if (!is_blanket_target(found.impl->target)) {
+    std::erase_if(traits, [&](const ast::trait_decl *trait) -> bool {
+      const auto serving = impls_for(strip_refs(target), trait);
+      return trait != found.impl->trait && !serving.empty() &&
+             std::ranges::all_of(serving, [&](const impl_match &match) {
+               return is_blanket_target(match.impl->target);
+             });
+    });
+  }
   if (traits.size() < 2) {
     return &found;
   }
@@ -644,10 +739,10 @@ auto checker::choose_impl_method(const ast::call_expr &call,
            session_.types_.entry(target), instance, field.field_name)) {
     if (method->impl->trait == found.impl->trait &&
         takes_self(*method) != static_call &&
-        (prefix == nullptr || prefix->args.empty() ||
-         std::ranges::contains(
-             impls_for(target, prefix->trait, prefix->args), method->impl,
-             &impl_match::impl))) {
+        (prefix == nullptr ||
+         (prefix->args.empty() && prefix->named == nullptr) ||
+         std::ranges::contains(prefix_impls(*prefix, target), method->impl,
+                               &impl_match::impl))) {
       candidates.push_back(method);
     }
   }

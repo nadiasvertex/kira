@@ -2054,6 +2054,8 @@ auto test_c6_generic_arguments() -> void {
   bad(build(w.checked.types.fresh_type_var(), true), "C6", "an inference variable as an argument");
   bad(build(w.checked.types.refinement_of(nullptr, "pos", "m", w.i32, {}, nullptr), true), "C6",
       "a refinement as a generic argument");
+  bad(build(w.checked.types.ctor_ref("option", "", nullptr, 1), true), "C6",
+      "a constructor for a parameter that stands for a type");
 }
 
 auto test_c8_generic_argument_count() -> void {
@@ -2413,13 +2415,15 @@ auto test_c9_trait_method_callee() -> void {
       "5: `H[int32]` where `F := G` gives `G[int32]`");
   bad(run_lift(lift_callee(G, t.fn_of({}, w.option_i32))), "C9",
       "5: `option[int32]` where `F := G` gives `G[int32]`");
-  // A constructor as an argument is still refused by T2 (through C6), but
-  // the signature it gives is compared as the applied type.
+  // A constructor is what a higher-kinded parameter stands for (C6). The
+  // signature it gives is compared as the applied type.
   const auto option_ctor = t.ctor_ref("option", "", nullptr, 1);
-  bad(run_lift(lift_callee(option_ctor, t.fn_of({}, w.option_i32))), "C6",
-      "5: `F := option` gives `option[int32]` (T2 refuses the constructor argument)");
+  ok(run_lift(lift_callee(option_ctor, t.fn_of({}, w.option_i32))),
+     "5: `F := option` gives `option[int32]`");
+  bad(run_lift(lift_callee(t.ctor_ref("result", "", nullptr, 2), t.fn_of({}, w.option_i32))),
+      {"C6", "C9"}, "5: a constructor of two arguments for `F[_]`");
   bad(run_lift(lift_callee(option_ctor, t.fn_of({}, t.builtin_generic("list", {w.i32})))),
-      {"C6", "C9"}, "5: `F := option` does not give `list[int32]`");
+      "C9", "5: `F := option` does not give `list[int32]`");
 
   {
     begin("C7");

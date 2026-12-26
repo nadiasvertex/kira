@@ -915,7 +915,7 @@ auto checker::defer_open_receiver_call(const ast::call_expr &call,
       (prefix != nullptr || !has_inherent_method_named(field.field_name))) {
     const auto traits =
         prefix != nullptr
-            ? std::vector<const ast::trait_decl *>{prefix->trait}
+            ? std::vector<const ast::trait_decl *>{&prefix->written_trait()}
             : traits_declaring_method(field.field_name);
     if (traits.size() == 1 && traits.front()->type_params.empty()) {
       note_probe_use(receiver, traits.front(),
