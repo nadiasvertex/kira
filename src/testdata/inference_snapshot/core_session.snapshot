@@ -36430,8 +36430,8 @@ function std.list.list::clear
               mode=copy
               place root=local symbol=%1 name=n module= type=usize
   parameters_scope=k12
-function std.list.list::contains_item
-  declared_name=contains_item decl=set instance_of=null
+function std.list.list::contains
+  declared_name=contains decl=set instance_of=null
   generic_params=[T]
   return_type=bool body_type=bool yield_type=<unknown>
   receiver=shared coroutine=none
@@ -52267,7 +52267,7 @@ function std.membership.is_member
         suspension=-
         call : bool origin=k5 continues=no
           context_origin=-
-          callee form=trait_method name=contains_item owner_module=std.traits impl_target= trait_name=contains decl=contains_item instance_of=null
+          callee form=trait_method name=contains owner_module=std.traits impl_target= trait_name=contains decl=contains instance_of=null
             generic_args=[]
             signature=fn(&C, &T) -> bool receiver=shared
             self_type=C trait_args=[T]
@@ -52296,7 +52296,7 @@ function std.membership.is_member$char$str
         suspension=-
         call : bool origin=k5 continues=no
           context_origin=-
-          callee form=function name=str::contains_item#3 owner_module=std.string impl_target=str trait_name=contains decl=contains_item instance_of=null
+          callee form=function name=str::contains#3 owner_module=std.string impl_target=str trait_name=contains decl=contains instance_of=null
             generic_args=[]
             signature=fn(&str, &char) -> bool receiver=shared
           arg
@@ -52324,7 +52324,7 @@ function std.membership.is_member$str$str
         suspension=-
         call : bool origin=k5 continues=no
           context_origin=-
-          callee form=function name=str::contains_item owner_module=std.string impl_target=str trait_name=contains decl=contains_item instance_of=null
+          callee form=function name=str::contains owner_module=std.string impl_target=str trait_name=contains decl=contains instance_of=null
             generic_args=[]
             signature=fn(&str, &str) -> bool receiver=shared
           arg
@@ -52352,7 +52352,7 @@ function std.membership.is_member$string$str
         suspension=-
         call : bool origin=k5 continues=no
           context_origin=-
-          callee form=function name=str::contains_item#2 owner_module=std.string impl_target=str trait_name=contains decl=contains_item instance_of=null
+          callee form=function name=str::contains#2 owner_module=std.string impl_target=str trait_name=contains decl=contains instance_of=null
             generic_args=[]
             signature=fn(&str, &string) -> bool receiver=shared
           arg
@@ -52925,7 +52925,7 @@ function std.string.str::contains
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: &str origin=k1
-  param %1 needle: str origin=k2
+  param %1 item: &str origin=k2
   body
     block : bool origin=k3 continues=no
       return origin=k4 continues=no
@@ -52947,43 +52947,15 @@ function std.string.str::contains
                 arg
                   use : str origin=k8 continues=no
                     mode=copy
-                    place root=local symbol=%1 name=needle module= type=str
+                    place root=local symbol=%1 name=item module= type=&str
+                      step deref name= index=0 type=str in_bounds=no
                 arg
                   literal : usize origin=k9 continues=no
                     token=integer literal spelling=0
             step field name=found index=0 type=bool in_bounds=no
   parameters_scope=k10
-function std.string.str::contains_item
-  declared_name=contains_item decl=set instance_of=null
-  generic_params=[]
-  return_type=bool body_type=bool yield_type=<unknown>
-  receiver=shared coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 self: &str origin=k1
-  param %1 item: &str origin=k2
-  body
-    block : bool origin=k3 continues=no
-      return origin=k4 continues=no
-        suspension=-
-        call : bool origin=k5 continues=no
-          context_origin=-
-          callee form=function name=str::contains owner_module=std.string impl_target=str trait_name= decl=contains instance_of=null
-            generic_args=[]
-            signature=fn(&str, str) -> bool receiver=shared
-          arg
-            borrow : &str origin=k6 continues=no
-              is_mut=no inserted=yes two_phase=no
-              place root=local symbol=%0 name=self module= type=&str
-                step deref name= index=0 type=str in_bounds=no
-          arg
-            use : str origin=k7 continues=no
-              mode=copy
-              place root=local symbol=%1 name=item module= type=&str
-                step deref name= index=0 type=str in_bounds=no
-  parameters_scope=k8
-function std.string.str::contains_item#2
-  declared_name=contains_item decl=set instance_of=null
+function std.string.str::contains#2
+  declared_name=contains decl=set instance_of=null
   generic_params=[]
   return_type=bool body_type=bool yield_type=<unknown>
   receiver=shared coroutine=none
@@ -52997,28 +52969,32 @@ function std.string.str::contains_item#2
         suspension=-
         call : bool origin=k5 continues=no
           context_origin=-
-          callee form=function name=str::contains owner_module=std.string impl_target=str trait_name= decl=contains instance_of=null
+          callee form=function name=str::contains owner_module=std.string impl_target=str trait_name=contains decl=contains instance_of=null
             generic_args=[]
-            signature=fn(&str, str) -> bool receiver=shared
+            signature=fn(&str, &str) -> bool receiver=shared
           arg
             borrow : &str origin=k6 continues=no
               is_mut=no inserted=yes two_phase=no
               place root=local symbol=%0 name=self module= type=&str
                 step deref name= index=0 type=str in_bounds=no
           arg
-            call : str origin=k7 continues=no
-              context_origin=-
-              callee form=function name=string::as_str owner_module=std.string impl_target=string trait_name= decl=as_str instance_of=null
-                generic_args=[]
-                signature=fn(&string) -> str receiver=shared
-              arg
-                borrow : &string origin=k8 continues=no
-                  is_mut=no inserted=yes two_phase=no
-                  place root=local symbol=%1 name=item module= type=&string
-                    step deref name= index=0 type=string in_bounds=no
-  parameters_scope=k9
-function std.string.str::contains_item#3
-  declared_name=contains_item decl=set instance_of=null
+            borrow : &str origin=k7 continues=no
+              is_mut=no inserted=yes two_phase=no
+              place root=temporary symbol=- name= module= type=str
+                root_value
+                  call : str origin=k8 continues=no
+                    context_origin=-
+                    callee form=function name=string::as_str owner_module=std.string impl_target=string trait_name= decl=as_str instance_of=null
+                      generic_args=[]
+                      signature=fn(&string) -> str receiver=shared
+                    arg
+                      borrow : &string origin=k9 continues=no
+                        is_mut=no inserted=yes two_phase=no
+                        place root=local symbol=%1 name=item module= type=&string
+                          step deref name= index=0 type=string in_bounds=no
+  parameters_scope=k10
+function std.string.str::contains#3
+  declared_name=contains decl=set instance_of=null
   generic_params=[]
   return_type=bool body_type=bool yield_type=<unknown>
   receiver=shared coroutine=none
@@ -54194,8 +54170,8 @@ function std.string.string::cmp
                   place root=local symbol=%1 name=other module= type=&string
                     step deref name= index=0 type=string in_bounds=no
   parameters_scope=k11
-function std.string.string::contains_item
-  declared_name=contains_item decl=set instance_of=null
+function std.string.string::contains
+  declared_name=contains decl=set instance_of=null
   generic_params=[]
   return_type=bool body_type=bool yield_type=<unknown>
   receiver=shared coroutine=none
@@ -54233,8 +54209,8 @@ function std.string.string::contains_item
                         place root=local symbol=%0 name=self module= type=&string
                           step deref name= index=0 type=string in_bounds=no
   parameters_scope=k10
-function std.string.string::contains_item#2
-  declared_name=contains_item decl=set instance_of=null
+function std.string.string::contains#2
+  declared_name=contains decl=set instance_of=null
   generic_params=[]
   return_type=bool body_type=bool yield_type=<unknown>
   receiver=shared coroutine=none
@@ -54272,8 +54248,8 @@ function std.string.string::contains_item#2
                         place root=local symbol=%0 name=self module= type=&string
                           step deref name= index=0 type=string in_bounds=no
   parameters_scope=k10
-function std.string.string::contains_item#3
-  declared_name=contains_item decl=set instance_of=null
+function std.string.string::contains#3
+  declared_name=contains decl=set instance_of=null
   generic_params=[]
   return_type=bool body_type=bool yield_type=<unknown>
   receiver=shared coroutine=none
@@ -70319,8 +70295,8 @@ function std.traits.drop$variant_info
       return origin=k3 continues=no
         suspension=-
   parameters_scope=k4
-function std.traits.range::contains_item
-  declared_name=contains_item decl=set instance_of=null
+function std.traits.range::contains
+  declared_name=contains decl=set instance_of=null
   generic_params=[T]
   return_type=bool body_type=bool yield_type=<unknown>
   receiver=shared coroutine=none
@@ -70441,8 +70417,8 @@ function std.traits.range::contains_item
                       literal : bool origin=- continues=no
                         token=`false` spelling=false
   parameters_scope=k14
-function std.traits.slice::contains_item
-  declared_name=contains_item decl=set instance_of=null
+function std.traits.slice::contains
+  declared_name=contains decl=set instance_of=null
   generic_params=[T]
   return_type=bool body_type=bool yield_type=<unknown>
   receiver=shared coroutine=none
@@ -70526,8 +70502,8 @@ function std.traits.slice::contains_item
         literal : bool origin=k25 continues=no
           token=`false` spelling=false
   parameters_scope=k26
-function std.traits.slice_mut::contains_item
-  declared_name=contains_item decl=set instance_of=null
+function std.traits.slice_mut::contains
+  declared_name=contains decl=set instance_of=null
   generic_params=[T]
   return_type=bool body_type=bool yield_type=<unknown>
   receiver=shared coroutine=none

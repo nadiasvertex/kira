@@ -849,6 +849,17 @@ auto checker::choose_impl_method(const ast::call_expr &call,
       const auto *param = param_of(one);
       return param == nullptr || !fits(one, param->type, have);
     });
+    // An impl that takes the argument's own type comes before one that needs
+    // it converted: a `string` also passes as a `str`.
+    if (readings.size() > 1 && !leaf_ctxt_.is_open_number(have)) {
+      const auto exact = [&](const reading &one) -> bool {
+        return strip_refs(param_of(one)->type) == strip_refs(have);
+      };
+      if (std::ranges::any_of(readings, exact)) {
+        std::erase_if(readings,
+                      [&](const reading &one) { return !exact(one); });
+      }
+    }
     // A number literal has its default type where nothing says otherwise, and
     // here the candidates say several things.
     if (readings.size() > 1 && leaf_ctxt_.is_open_number(have)) {

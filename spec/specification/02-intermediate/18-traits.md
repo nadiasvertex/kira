@@ -130,7 +130,7 @@ let b = g.convert()           # error: `convert` is ambiguous on `gauge`
 let c = convert[str].convert(g)  # the second, by naming the trait
 ```
 
-An argument that is a number literal means an `int32` when one of the impls takes one. The order of the impls in the source has no effect. `?` finds the `from` impl of its error type, and `v[i]` the `index` impl of its key, by the same rule. In a default method, a method of the same trait called on `self` is the one of the impl the default was copied for.
+An impl that takes an argument's own type comes before one that needs the argument converted: a `string` also passes as a `str`, and goes to the `string` impl when there is one. An argument that is a number literal means an `int32` when one of the impls takes one. The order of the impls in the source has no effect. `?` finds the `from` impl of its error type, and `v[i]` the `index` impl of its key, by the same rule. In a default method, a method of the same trait called on `self` is the one of the impl the default was copied for.
 
 ## Methods of the Same Name in Two Traits
 

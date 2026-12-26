@@ -1,0 +1,21 @@
+# expect: 123
+module codegen_stress.exact_impl_beats_conversion
+
+trait weigh[T]:
+    def weigh(self, item: &T) -> int32
+
+type g = { n: int32 }
+
+impl weigh[str] for g:
+    def weigh(self, item: &str) -> int32: 1
+
+impl weigh[string] for g:
+    def weigh(self, item: &string) -> int32: 2
+
+impl weigh[char] for g:
+    def weigh(self, item: &char) -> int32: 3
+
+def main() -> int32:
+    let x = g { n: 0 }
+    let owned = "a{x.n}"
+    x.weigh("a") * 100 + x.weigh(owned) * 10 + x.weigh('z')

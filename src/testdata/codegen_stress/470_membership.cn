@@ -13,7 +13,7 @@ type p = { x: int32 }
 type positive = int32 where self > 0
 type evens = { top: int32 }
 impl contains[int32] for evens:
-    def contains_item(self, item: &int32) -> bool:
+    def contains(self, item: &int32) -> bool:
         return *item % 2 == 0 and *item <= self.top
 type digit = int32 where self in 0..10
 type held = { inner: int64, all: list[int64] }

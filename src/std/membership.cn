@@ -13,7 +13,7 @@ use std.traits
 #: Returns:
 #:   true if `item` is in `within`, false otherwise.
 pub def is_member[T, C](item: &T, within: &C) -> bool where C: contains[T]:
-    return within.contains_item(item)
+    return within.contains(item)
 
 #: `item in start..end`, without making the range.
 #: Args:

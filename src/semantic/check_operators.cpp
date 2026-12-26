@@ -1307,7 +1307,7 @@ auto checker::report_membership_unmet(const ast::call_expr &call,
   std::ranges::sort(has);
   if (has.empty()) {
     diag.with_help(std::format("Write `impl {} for {}:` with a method `def "
-                               "contains_item(self, item: &{}) -> bool`.",
+                               "contains(self, item: &{}) -> bool`.",
                                wanted, shown, item_shown));
   } else {
     diag.with_note(std::format("`{}` can be asked for {}", shown,

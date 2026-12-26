@@ -176,7 +176,7 @@ extend[T] list[T]:
 
 #: `x in xs`: whether an element equals `x`. It looks at the elements in order.
 impl[T: eq] contains[T] for list[T]:
-    def contains_item(self, item: &T) -> bool:
+    def contains(self, item: &T) -> bool:
         return item in self.as_slice()
 
 impl[T] drop for list[T]:

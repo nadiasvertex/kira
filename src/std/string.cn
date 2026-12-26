@@ -166,15 +166,6 @@ extend str:
             return false
         return rt_str_eq(self[n - slen .. n], suffix)
 
-    #: Checks if the needle string occurs anywhere in this string.
-    #: Args:
-    #:   self: the string to search in.
-    #:   needle: the substring to search for.
-    #: Returns:
-    #:   true if needle is found, false otherwise.
-    pub def contains(self, needle: str) -> bool:
-        return rt_str_find(self, needle, 0).found
-
     #: Finds the byte offset of the first occurrence of needle.
     #: Args:
     #:   self: the string to search in.
@@ -307,29 +298,29 @@ impl add for str:
 
 #: `"ell" in "hello"`: whether the text occurs in this one.
 impl contains[str] for str:
-    def contains_item(self, item: &str) -> bool:
-        return self.contains(*item)
+    def contains(self, item: &str) -> bool:
+        return rt_str_find(self, *item, 0).found
 
 impl contains[string] for str:
-    def contains_item(self, item: &string) -> bool:
+    def contains(self, item: &string) -> bool:
         return self.contains(item.as_str())
 
 #: `'e' in "hello"`: whether the character is one of this text's.
 impl contains[char] for str:
-    def contains_item(self, item: &char) -> bool:
+    def contains(self, item: &char) -> bool:
         for c in self:
             if c == *item:
                 return true
         return false
 
 impl contains[str] for string:
-    def contains_item(self, item: &str) -> bool:
+    def contains(self, item: &str) -> bool:
         return *item in self.as_str()
 
 impl contains[string] for string:
-    def contains_item(self, item: &string) -> bool:
+    def contains(self, item: &string) -> bool:
         return *item in self.as_str()
 
 impl contains[char] for string:
-    def contains_item(self, item: &char) -> bool:
+    def contains(self, item: &char) -> bool:
         return *item in self.as_str()

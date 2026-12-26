@@ -44,12 +44,12 @@ A compound assignment `a += b` is `a = a + b` ([Bindings](../01-core/03-bindings
 
 ```cinder
 trait contains[T]:
-    def contains_item(self, item: &T) -> bool
+    def contains(self, item: &T) -> bool
 
 type evens = { top: int32 }
 
 impl contains[int32] for evens:
-    def contains_item(self, item: &int32) -> bool:
+    def contains(self, item: &int32) -> bool:
         return *item % 2 == 0 and *item <= self.top
 
 4 in evens { top: 6 }        # true

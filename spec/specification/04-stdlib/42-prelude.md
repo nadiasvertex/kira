@@ -19,7 +19,7 @@ The prelude is the set of names available in every module without a `use` declar
 | `&mut v[i]`, `v[i] += x` | `index_mut[I]` | `at_mut(mut self, i: I)` | `self.output_mut`, which the trait sets to `&mut self.output` |
 | `&mut v[a..b]` | `index_view_mut[I]` | `view_mut(mut self, i: I)` | `self.view`, which the impl chooses; the expression lends it as a `&mut self.view` |
 | `v[i] = x` | `index_set[I]` | `set_at(mut self, i: I, value: self.output)` | |
-| `x in v` | `contains[T]` | `contains_item(self, item: &T)` | `bool`; see [Operator Overloading](../02-intermediate/20-operator-overloading.md#membership-in-and-not-in) |
+| `x in v` | `contains[T]` | `contains(self, item: &T)` | `bool`; see [Operator Overloading](../02-intermediate/20-operator-overloading.md#membership-in-and-not-in) |
 
 An impl cannot set `output_mut` to another type. A type that hands out a mutable view and not a reference, as a `list` does for a range, implements `index_view_mut`. If a type has both for one key, `&mut v[i]` uses `index_mut`.
 

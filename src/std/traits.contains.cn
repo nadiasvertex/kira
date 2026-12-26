@@ -1,7 +1,7 @@
 module std.traits
 
 # What `in` and `not in` ask of the value on their right. The operator calls
-# `std.membership`'s `is_member`, which calls `contains_item` below. `list`,
+# `std.membership`'s `is_member`, which calls `contains` below. `list`,
 # `str` and `string` have their impls next to their types.
 
 #: Membership: `x in c` and `x not in c`.
@@ -19,14 +19,14 @@ pub trait contains[T]:
     #:   item: the value to look for (borrowed).
     #: Returns:
     #:   true if `item` is in the collection, false otherwise.
-    def contains_item(self, item: &T) -> bool
+    def contains(self, item: &T) -> bool
 
 impl[T: ord] contains[T] for range[T]:
-    def contains_item(self, item: &T) -> bool:
+    def contains(self, item: &T) -> bool:
         return self.start <= *item and *item < self.end
 
 impl[T: eq, n: usize] contains[T] for array[T, n]:
-    def contains_item(self, item: &T) -> bool:
+    def contains(self, item: &T) -> bool:
         var i: usize = 0
         while i < n:
             if self[i] == *item:
@@ -35,7 +35,7 @@ impl[T: eq, n: usize] contains[T] for array[T, n]:
         return false
 
 impl[T: eq] contains[T] for slice[T]:
-    def contains_item(self, item: &T) -> bool:
+    def contains(self, item: &T) -> bool:
         var i: usize = 0
         while i < self.len():
             if self[i] == *item:
@@ -44,7 +44,7 @@ impl[T: eq] contains[T] for slice[T]:
         return false
 
 impl[T: eq] contains[T] for slice_mut[T]:
-    def contains_item(self, item: &T) -> bool:
+    def contains(self, item: &T) -> bool:
         var i: usize = 0
         while i < self.len():
             if self[i] == *item:
