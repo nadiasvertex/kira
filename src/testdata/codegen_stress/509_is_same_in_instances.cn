@@ -1,0 +1,25 @@
+# expect: 35
+module codegen_stress.is_same_in_instances
+
+type a = { x: int32 }
+
+module other:
+    pub type a = { x: int32 }
+
+def same[T, U]() -> int32:
+    static if is_same[T, U]():
+        return 1
+    else:
+        return 0
+
+def main() -> int32:
+    var n: int32 = 0
+    n += same[int32, int32]()
+    n += same[list[int32], list[int32]]() * 2
+    n += same[list[int32], list[str]]() * 4
+    n += same[a, other.a]() * 8
+    if is_same[list[int32], list[str]]():
+        n += 16
+    if is_same[str, str]():
+        n += 32
+    return n

@@ -1,0 +1,8 @@
+# expect: 1
+# `eq` called by name through a bound, on `str`.
+module codegen_stress.str_eq_through_a_bound
+
+def same[T: eq](a: &T, b: &T) -> bool: a.eq(b)
+
+def main() -> int32:
+    return if same(&"x", &"x"): 1 else: 0

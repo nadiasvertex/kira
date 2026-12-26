@@ -209,7 +209,8 @@ void wake_word(const uint64_t *word);
 void wake(uint64_t *task);
 
 /// Blocks the calling thread until every task the scheduler has taken over
-/// has finished. Used by tests to drain detached work; a program's tasks are
+/// has finished and every `hold` has ended, so none of their memory is still to
+/// be freed. Used by tests to drain detached work; a program's tasks are
 /// normally awaited.
 void wait_idle();
 

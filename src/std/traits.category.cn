@@ -194,13 +194,11 @@ pub static pure def is_sum[T]() -> bool:
         _ => return false
 
 #: `A` and `B` intern to the same type — reflexive, symmetric, and requires
-#: no bound on either. Compares by rendered name only (as every predicate
-#: above does): two distinct declarations that happen to share a bare name
-#: are not distinguished, mirroring `T.name()`'s own existing collapse of
-#: generic arguments (`spec/todo.md` item 5's "list[int32]" and "list[str]"
-#: both name themselves "list").
+#: no bound on either. `T.type_id()` is a number that stands for the whole
+#: type, so `list[int32]` and `list[str]` differ, as do two types of one name
+#: from different modules.
 pub static pure def is_same[A, B]() -> bool:
-    return A.name() == B.name()
+    return A.type_id() == B.type_id()
 
 #: `From` converts to `To` — either they're the same type, or `From`
 #: implements `into` for *some* target type.

@@ -34,6 +34,9 @@ auto checker::type_reflection_type(std::string_view method) -> type_id {
   if (method == "field_count" || method == "variant_count") {
     return session_.types_.builtin("int32");
   }
+  if (method == "type_id") {
+    return session_.types_.builtin("int64");
+  }
   if (method == "kind") {
     return std_traits_type("type_kind");
   }
@@ -93,6 +96,9 @@ auto checker::fold_type_reflection(const ast::call_expr &call,
   auto value = comptime::value{};
   if (method == "name") {
     value = comptime::value::make_string(entry.name);
+  } else if (method == "type_id") {
+    // Types are interned, so one type has one number.
+    value = comptime::value::make_int(type);
   } else if (method == "kind") {
     const auto *kind = "scalar_kind";
     switch (entry.kind) {

@@ -8,6 +8,14 @@ A single `type_kind` classification primitive and a small set of member-enumerat
 
 A way to ask *what kind of thing* a reflected type or member *is* before deciding which of those existing queries applies. A generic function both structs and enums, for example, has to ask first. This chapter adds utilities that make it easy to see what the intent of the user query is, without having to write the same code over and over again.
 
+## `type_id`
+
+```cinder
+T.type_id() -> int64
+```
+
+`T.type_id()` is a compile-time number that stands for the whole type, with its module and arguments. Two types have the same number exactly when they are the same type. The number says nothing else, and it may differ from one compilation to the next.
+
 ## `type_kind`
 
 ```cinder

@@ -128629,28 +128629,21 @@ function std.traits.is_same
     block : bool origin=k1 continues=no
       return origin=k2 continues=no
         suspension=-
-        call : bool origin=k3 continues=no
-          context_origin=-
-          callee form=function name=str::eq owner_module=std.string impl_target=str trait_name= decl=eq instance_of=null
-            generic_args=[]
-            signature=fn(&str, str) -> bool receiver=shared
-          arg
-            borrow : &str origin=k4 continues=no
-              is_mut=no inserted=yes two_phase=no
-              place root=temporary symbol=- name= module= type=str
-                root_value
-                  call : str origin=k5 continues=no
-                    context_origin=-
-                    callee form=intrinsic name=type_name owner_module= impl_target= trait_name= decl=null instance_of=null
-                      generic_args=[A]
-                      signature=fn() -> str receiver=none
-          arg
-            call : str origin=k6 continues=no
+        primitive : bool origin=k3 continues=no
+          binary=== unary=-
+          operand
+            call : int64 origin=k4 continues=no
               context_origin=-
-              callee form=intrinsic name=type_name owner_module= impl_target= trait_name= decl=null instance_of=null
+              callee form=intrinsic name=type_type_id owner_module= impl_target= trait_name= decl=null instance_of=null
+                generic_args=[A]
+                signature=fn() -> int64 receiver=none
+          operand
+            call : int64 origin=k5 continues=no
+              context_origin=-
+              callee form=intrinsic name=type_type_id owner_module= impl_target= trait_name= decl=null instance_of=null
                 generic_args=[B]
-                signature=fn() -> str receiver=none
-  parameters_scope=k7
+                signature=fn() -> int64 receiver=none
+  parameters_scope=k6
 function std.traits.is_scalar
   declared_name=is_scalar decl=set instance_of=null
   generic_params=[T]

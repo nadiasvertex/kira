@@ -721,6 +721,7 @@ constexpr auto k_operations = std::to_array<operation>({
     {"format_any", op_format_any},
     {"type_name", op_type_query},
     {"type_kind", op_type_query},
+    {"type_type_id", op_type_query},
     {"type_fields", op_type_query},
     {"type_field_count", op_type_query},
     {"type_variants", op_type_query},

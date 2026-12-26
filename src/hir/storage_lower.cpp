@@ -4506,8 +4506,7 @@ private:
       // (`x or else continue`), as it does where the match ends.
       for (auto it = open_subjects_.rbegin(); it != open_subjects_.rend();
            ++it) {
-        if (it->frames > target_index &&
-            !env_.needs_drop(out_.slots[it->slot].type)) {
+        if (it->frames > target_index) {
           kill(it->slot, span);
         }
       }

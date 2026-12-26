@@ -117,6 +117,8 @@ struct scheduler_state {
   std::condition_variable finished;
   /// Tasks taken over and not yet finished.
   std::unordered_set<uint64_t *> unfinished;
+  /// Holds taken with `hold` and not yet let go of.
+  size_t outside_holds = 0;
   /// The tasks waiting on each memory word (`word_waiter`).
   std::unordered_map<const uint64_t *, std::vector<uint64_t *>> word_waiters;
 };
@@ -980,6 +982,7 @@ void hold(uint64_t *task) {
   auto &s = state();
   const auto lock = std::scoped_lock(s.mutex);
   ++record_of(task)->holds;
+  ++s.outside_holds;
 }
 
 void unhold(uint64_t *task) {
@@ -987,6 +990,9 @@ void unhold(uint64_t *task) {
   {
     const auto lock = std::scoped_lock(s.mutex);
     unhold_locked(task);
+    if (--s.outside_holds == 0) {
+      s.finished.notify_all();
+    }
   }
   drop_kept_results();
 }
@@ -1051,7 +1057,8 @@ auto is_finished(const uint64_t *task) -> bool {
 void wait_idle() {
   auto &s = state();
   auto lock = std::unique_lock(s.mutex);
-  s.finished.wait(lock, [&] { return s.unfinished.empty(); });
+  s.finished.wait(
+      lock, [&] { return s.unfinished.empty() && s.outside_holds == 0; });
 }
 
 auto shutdown() -> bool {

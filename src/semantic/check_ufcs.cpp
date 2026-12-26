@@ -455,7 +455,8 @@ auto checker::infer_method_call(const ast::call_expr &call,
   const auto reflects =
       field.field_name == "fields" || field.field_name == "field_count" ||
       field.field_name == "name" || field.field_name == "variants" ||
-      field.field_name == "variant_count" || field.field_name == "kind";
+      field.field_name == "variant_count" || field.field_name == "kind" ||
+      field.field_name == "type_id";
   const auto *type_ident = ast::as<const ast::ident_expr>(field.object.get());
   const auto projected = reflects && type_ident == nullptr
                              ? condition_subject(*field.object)

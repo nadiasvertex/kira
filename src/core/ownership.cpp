@@ -2486,7 +2486,15 @@ private:
           prim.binary == ast::binary_op::logical_or;
       for (std::size_t i = 0; i < prim.operands.size(); ++i) {
         if (short_circuits && i == 1) {
+          // The right side runs only sometimes, so what it moves is moved on
+          // one path.
+          const auto right = new_block();
+          const auto done = new_block();
+          fork(right, done);
+          current_ = right;
           stash(temp, eval_full(*prim.operands[i]));
+          goto_block(done);
+          current_ = done;
         } else {
           stash(temp, eval(*prim.operands[i]));
         }

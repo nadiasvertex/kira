@@ -1,0 +1,9 @@
+# expect: 1
+# A value moved on the right of `and` is dropped on either path.
+module codegen_stress.move_right_of_and
+
+def has(d: int32, xs: list[int32]) -> bool: xs[0] == d
+
+def main() -> int32:
+    let xs: list[int32] = [3]
+    return (if 1 == 1 and has(3, xs): 1 else: 0)

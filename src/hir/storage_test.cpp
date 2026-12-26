@@ -1335,6 +1335,7 @@ auto test_a_sum_is_dropped_through_the_variant_it_holds() -> void {
               "else",
               "dead s6",
               "end_if",
+              "dead s3",
               "exit 1",
               "end_if",
               "dead s3",

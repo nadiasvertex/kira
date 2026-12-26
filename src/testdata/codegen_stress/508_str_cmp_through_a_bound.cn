@@ -1,0 +1,27 @@
+# expect: 53
+module codegen_stress.str_cmp_through_a_bound
+
+def same[T: eq](a: &T, b: &T) -> bool: a.eq(b)
+
+def less[T: ord](a: &T, b: &T) -> bool:
+    return match a.cmp(b):
+        @less => true
+        _ => false
+
+def main() -> int32:
+    var n: int32 = 0
+    if same(&"x", &"x"):
+        n += 1
+    if same(&"x", &"y"):
+        n += 2
+    if less(&"a", &"b"):
+        n += 4
+    if less(&"b", &"a"):
+        n += 8
+    let a = "abc"
+    let b = "abc"
+    if same(&a, &b):
+        n += 16
+    if same(&1, &1):
+        n += 32
+    return n

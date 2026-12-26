@@ -1140,6 +1140,16 @@ auto body_builder::apply_conversion(ptr<expr> value, type_id need,
   auto out = ptr<expr>{};
   switch (kind) {
   case conversion_kind::none:
+    // A trait lends `other: &self` where `str`'s own `eq` and `cmp` take the
+    // `str` itself, so an instance for `str` of a call through a bound
+    // reads through the reference.
+    if (need_entry.kind == type_kind::builtin_kind && need_entry.name == "str" &&
+        is_ref(have) && src_.types.entry(have).result == need) {
+      auto p = place_from_value(std::move(value));
+      add_deref(p);
+      out = use_of(std::move(p), span);
+      break;
+    }
     out = std::move(value);
     break;
   case conversion_kind::never:

@@ -1,8 +1,6 @@
-# todo: 292
-# tier: both
-# currently-error: is in a different state at the end of the loop body than at its start
-# want: the program runs, and main returns 1.
-module known_gaps.while_let_body_never_ends
+# expect: 1
+# A `while let` that moves a value with a drop, then both `continue`s and `break`s.
+module codegen_stress.while_let_break_and_continue
 
 type counter = { id: int64 }
 
