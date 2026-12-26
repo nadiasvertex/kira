@@ -69,6 +69,11 @@ enum class local_role : std::uint8_t {
                 ///< is known. Its `parent` is the path one field shorter.
   crew_tasks,   ///< What the tasks spawned into a `crew` borrow; held until
                 ///< the crew ends.
+  shared_cell,  ///< What the handles of one lock, channel or watch share:
+                ///< a call that gives such a handle makes one. Every handle
+                ///< carries a loan of it (`loan_info::cell`), so what is
+                ///< stored through one is held by all of them. Its `type` is
+                ///< the call's, and its `span` the call.
   temporary,    ///< A value that is not a place, stored so it can be
                 ///< borrowed (`&make()`, `make().len()`). It is dropped at
                 ///< the end of its statement (ch. 17, When drops run).
@@ -175,6 +180,11 @@ struct loan_info {
   /// (`&self.src[i]` with `src: &list[T]`): it borrows what the parameter's
   /// referent points at, not the referent itself.
   bool deep = false;
+  /// Rooted at storage the handles of a lock, channel or watch share: a
+  /// `shared_cell`, or a parameter or capture that holds such a handle. A
+  /// store reaches it through a `&` of the handle too, and what a
+  /// `shared_cell` holds is held by whatever carries the loan.
+  bool cell = false;
 };
 
 enum class access_kind : std::uint8_t {
@@ -269,6 +279,10 @@ struct store_event {
   local_id strip = k_no_local;
   std::uint32_t depth = 0;
   bool transitive = false;
+  /// The callee has only a `&` of what `through` holds, so the store reaches
+  /// no storage but what the handles of a lock, channel or watch share.
+  bool shared = false;
+  source_span span = source_span::dummy();
 };
 
 /// A use of a temporary holder with no access of its own — the point a call
@@ -429,7 +443,8 @@ inline constexpr std::uint8_t k_contents = 1;
 inline constexpr std::uint8_t k_referent = 2;
 
 /// A borrow a callee may store into storage it reaches through parameter
-/// `into`: the parts of parameter `from`'s argument.
+/// `into`: the parts of parameter `from`'s argument. With `from` equal to
+/// `into`, what one part of the argument holds goes to another part.
 struct stored_borrow {
   std::uint32_t into = 0;
   std::uint32_t from = 0;

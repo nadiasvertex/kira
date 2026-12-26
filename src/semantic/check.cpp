@@ -236,6 +236,7 @@ auto checker::finish(const std::vector<parsed_module> &inputs,
   out.classes.borrow_bearing_types = compute_borrow_bearing_types(type_count);
   out.classes.mut_bearing_types = compute_borrow_bearing_types(
       type_count, /*params_bear=*/true, /*mutable_only=*/true);
+  out.classes.cell_types = compute_cell_types(type_count);
   out.classes.own_borrow_bearing_types = std::move(own_borrow_bearing);
   out.classes.classified_types = type_count;
   out.classes.pointee_types = std::move(reach.pointee_types);

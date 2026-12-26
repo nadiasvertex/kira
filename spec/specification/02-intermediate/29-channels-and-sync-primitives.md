@@ -40,6 +40,23 @@ await reader.changed()    # suspends until the value changes
 let current = reader.get()
 ```
 
+## Borrows in locks, channels and watches
+
+A `mutex`, `rwlock`, `channel` or `watch` may hold borrows only of values declared before it is made. The rule covers `*guard = v`, `guard.set(v)`, a change through `guard.get_mut()`, `writer.set(v)` and `sender.send(v)`, in any function, closure or task that is given a handle.
+
+```cinder
+let early = config { ... }
+let (writer, reader) = watch[&config](&early)
+let late = config { ... }
+writer.set(&early)          # accepted
+writer.set(&late)           # error: `late` is declared after the watch
+```
+
+- Every handle holds what any of them stores: both ends of a channel or watch, their clones, the guards of a lock, and the clones of a `shared` lock. While one of them is still used, the borrowed value may not be changed, moved or dropped.
+- A function given a handle may store in it only what its caller gave it, never a borrow of its own locals.
+- The rule is about borrows. A value that is moved in may be declared at any time.
+- A closure that is itself stored moves in the values it uses ([Closures and Capture](16-closures-and-capture.md)), so they may be declared later too.
+
 ## Implementation status
 
 Partial. Channels and `watch` work on both backends, in `std.sync` (`src/std/sync.cn`); `reader.get()` differs from the text above for a value that is not `copy`.
@@ -48,6 +65,7 @@ Partial. Channels and `watch` work on both backends, in `std.sync` (`src/std/syn
 - `watch[T](initial)` returns a `(watch_writer[T], watch_reader[T])` pair. `writer.set(v)` replaces the value and drops the old one. `await reader.changed()` suspends until the value changes after the reader last saw it. Readers can be cloned, and each tracks what it has seen.
 - Deviation: `reader.get()` needs `T: copy`. A value that is only `clone` is read with `reader.cloned()`. A single method covering both would need a bound of the form "copy or clone", which the language does not have.
 - Handles are `send` and `share` when `T: send` ([Data-Race Freedom](30-data-race-freedom.md#implementation-status)).
+- The ownership check enforces the rule on borrows ([The Typed Core](../05-implementation/70-the-typed-core.md#ownership-on-the-core)). It knows the handles of `std.sync`; a handle type written elsewhere over a raw pointer is its author's to keep sound ([Machine Layer](../03-advanced/38-machine-layer.md#raw-memory-and-ownership)). Pushing a handle that holds a borrow into a list with an older handle is held to the rule as if it stored the borrow in the older one.
 - The waits are built on the scheduler's word wait and wake ([The Task Scheduler](../05-implementation/69-task-scheduler.md#waiting-on-a-word)). Corpus file `171` and `std_test/sync_drops.cn` exercise them.
 
 ## See also

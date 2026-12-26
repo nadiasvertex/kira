@@ -45,6 +45,8 @@ crew c:
 
 A `mutex` enforces "one writer at a time" at runtime, exactly as the borrow checker enforces it at compile time — the two guarantees are one guarantee. Reach for `shared mutex[T]` only when data genuinely escapes structure; scoped sharing costs nothing and should be the default.
 
+A lock may hold borrows only of values declared before it is made ([Borrows in locks, channels and watches](29-channels-and-sync-primitives.md#borrows-in-locks-channels-and-watches)).
+
 ## Implementation status
 
 Partial. Everything above works on both backends. `*guard += 1` writes through `mutex_guard`'s and `write_guard`'s `deref_mut` (ch. 18).

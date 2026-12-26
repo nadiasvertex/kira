@@ -1,0 +1,19 @@
+# todo: 305
+# tier: both
+# currently-error: cannot store a borrow of `t` in a mutex made before it
+# want: accepted, main returns 7: `push` puts `m2` in the list, and nothing in `m1`.
+module known_gaps.handles_listed_between_locks
+
+use std.sync.mutex
+
+type counter = { id: int64 }
+type held = { r: &counter }
+
+def main() -> int64:
+    let zero = counter { id: 0 }
+    let m1 = mutex[held].new(held { r: &zero })
+    let t = counter { id: 7 }
+    let m2 = mutex[held].new(held { r: &t })
+    var ms = [m1]
+    ms.push(m2)
+    return ms[1].lock().get().r.id

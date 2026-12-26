@@ -957,6 +957,63 @@ auto checker::compute_borrow_bearing_types(std::size_t snapshot,
   return result;
 }
 
+auto checker::type_holds_cell(type_id id, std::unordered_set<type_id> &visited)
+    -> bool {
+  if (session_.types_.is_unknown(id) || id == k_error_type ||
+      !visited.insert(id).second) {
+    return false;
+  }
+  const auto e = session_.types_.entry(id); // copy: resolving may intern
+  if (e.kind == type_kind::struct_kind && e.module_name == "std.sync" &&
+      // Its value is an integer, though only its methods say so.
+      e.name != "atomic") {
+    return std::ranges::any_of(e.args, [&](type_id arg) -> bool {
+      auto seen = std::unordered_set<type_id>{};
+      return type_carries_borrow(arg, seen, /*params_bear=*/true,
+                                 /*mutable_only=*/false);
+    });
+  }
+  const auto holds = [&](type_id part) -> bool {
+    return type_holds_cell(part, visited);
+  };
+  if ((e.result != k_unknown_type && holds(e.result)) ||
+      std::ranges::any_of(e.args, holds)) {
+    return true;
+  }
+  if (e.kind == type_kind::struct_kind) {
+    if (const auto *fields = struct_fields_of(e)) {
+      for (const auto &field : *fields) {
+        const auto type = struct_field_type(e, field.name);
+        if (type.has_value() && holds(*type)) {
+          return true;
+        }
+      }
+    }
+  } else if (e.kind == type_kind::sum_kind) {
+    if (const auto *variants = sum_variants_of(e)) {
+      for (const auto &variant : *variants) {
+        if (std::ranges::any_of(variant_payload_types(e, variant), holds)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+auto checker::compute_cell_types(std::size_t snapshot)
+    -> std::unordered_set<type_id> {
+  auto result = std::unordered_set<type_id>{};
+  for (std::size_t raw = 0; raw < snapshot; ++raw) {
+    const auto id = static_cast<type_id>(raw);
+    auto visited = std::unordered_set<type_id>{};
+    if (type_holds_cell(id, visited)) {
+      result.insert(id);
+    }
+  }
+  return result;
+}
+
 /// Adds to `out` what the references and views in `id`'s own structure may
 /// point at (`type_classes::pointee_types`).
 auto checker::collect_pointees(type_id id, std::unordered_set<type_id> &visited,

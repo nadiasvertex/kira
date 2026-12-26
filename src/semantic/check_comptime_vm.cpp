@@ -986,7 +986,7 @@ auto checker::refresh_comptime_facts() -> void {
         compute_borrow_bearing_types(count, /*params_bear=*/false);
     comptime_.classes.mut_bearing_types = compute_borrow_bearing_types(
         count, /*params_bear=*/true, /*mutable_only=*/true);
-    // `pointee_types` and `owned_components` are left empty: only the
+    // `pointee_types`, `owned_components` and `cell_types` are left empty: only the
     // ownership check reads them, and it reads them conservatively when a
     // type is missing. Computing them on every refresh costs more than the
     // rest of the refresh.

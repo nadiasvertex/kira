@@ -75,7 +75,7 @@ storage form (lowered, then verified)
 - `core::check_ownership` runs over the core once checking has found no error. It enforces use-after-move, borrow exclusivity, and loan lifetimes without annotations ([Ownership and Borrowing](../02-intermediate/14-ownership-and-borrowing.md)).
 - It builds a small control-flow graph of ownership events for each function, lambda body and task body, and `semantic::ownership::check_graph` checks each graph.
 - It first infers a summary of each function, to a fixed point over the whole program: which parts of the arguments the result may borrow, and which the body may store elsewhere. A call reads its callee's summary. The driver writes the summaries to the module metadata.
-- Each ordinary function and each generic template is checked once: user code, the standard library, and impls made by a `deriving` clause or an item splice. An instance is not checked again. A function that is generic because a parameter has no type is the exception, and is checked once per instance.
+- Each ordinary function and each generic template is checked once: user code, the standard library, and impls made by a `deriving` clause or an item splice. An instance is not checked again, with two exceptions. A function that is generic because a parameter has no type is checked once per instance. An instance whose body has a handle to a lock, channel or watch that can hold a borrow is checked as well as its template, which cannot see such a handle behind a type parameter.
 - A diagnostic in a derived impl is placed at the `deriving` clause, with a note that says so.
 - The same graphs decide where values drop. `hir::compute_drop_schedule` reads them (`core::ownership_graphs`) and lists the drops at each scope exit, early exit, assignment and end of statement, with drop flags for values moved on only some paths.
 - A function the emitter could not build is not ownership-checked. When it is a template, its instances are built and checked instead.
@@ -92,6 +92,7 @@ storage form (lowered, then verified)
 - The check rejects a write, `&mut`, `mut self` call, or move through a `static`, and a `&mut` or `mut self` call on a `let` binding or on a name a pattern binds to a value it owns.
 - A write, `&mut`, or `mut self` call that reaches its target through a `&T`, a `*T` or a shared view is rejected (`graph_builder::reject_shared_write`). A `*mut` along the way makes what it points at writable again. The type checker does not report these; for an assignment it rejects only a change of a binding that cannot change.
 - A raw pointer carries no borrow.
+- The handles of one lock, channel or watch share a hidden local (`local_role::shared_cell`), which holds what any of them stores. A borrow stored there of a value declared after it is an error (`report_late_borrow`).
 - Each loan records what carries it, so a conflict names the closure that holds a capture's borrow even when a call result keeps it alive.
 
 #### Captures and operators

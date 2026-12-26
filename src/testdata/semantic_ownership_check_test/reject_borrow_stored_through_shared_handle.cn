@@ -1,8 +1,4 @@
-# todo: 291
-# tier: both
-# currently-accepted
-# want: rejected where `t` ends: the mutex still holds a borrow of it.
-module known_gaps.borrow_stored_through_shared_handle
+module ownership_borrow_stored_through_shared_handle
 
 use std.sync.mutex
 

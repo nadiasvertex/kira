@@ -1,0 +1,33 @@
+# todo: 306
+# tier: both
+# currently-accepted
+# want: rejected where `t` ends: the slot still holds a borrow of it.
+module known_gaps.borrow_stored_by_user_handle
+
+use std.mem.alloc
+
+type counter = { id: int64 }
+type held = { r: &counter }
+
+# A handle whose method changes the value behind its pointer through a `&`.
+type slot[T] = { p: *mut T }
+
+extend[T] slot[T]:
+    machine def new(value: T) -> slot[T]:
+        let p = alloc[T](1)
+        p[0] = value
+        return slot[T] { p: p }
+
+    machine def put(self, value: T) -> unit:
+        self.p[0] = value
+
+    machine def get(self) -> &T:
+        return &self.p[0]
+
+def main() -> int64:
+    let zero = counter { id: 0 }
+    let s = slot[held].new(held { r: &zero })
+    if zero.id == 0:
+        let t = counter { id: 7 }
+        s.put(held { r: &t })
+    return s.get().r.id

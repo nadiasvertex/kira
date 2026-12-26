@@ -1,0 +1,19 @@
+# todo: 304
+# tier: both
+# currently-accepted
+# want: main returns 5: the borrow the task stores is of the `t` in `main`.
+module known_gaps.task_stores_borrow_of_capture
+
+type counter = { id: int64 }
+type held = { r: &counter }
+
+async def main() -> int64:
+    let zero = counter { id: 0 }
+    let t = counter { id: 5 }
+    var out = [held { r: &zero }]
+    let p = &mut out
+    crew c:
+        c.spawn(async:
+            p[0] = held { r: &t }
+        )
+    return out[0].r.id

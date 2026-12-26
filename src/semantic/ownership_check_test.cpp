@@ -1725,6 +1725,89 @@ auto test_move_out_of_deref_operator_is_rejected() -> void {
                     "expected the label to name the `deref` it went through");
 }
 
+auto test_borrow_stored_through_shared_handle_is_rejected() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_borrow_stored_through_shared_handle.cn");
+  expect(analyzed.error_count == 1,
+         "expected one error for the borrow stored in the mutex:\n" +
+             analyzed.diagnostics);
+  for (const auto *part :
+       {"cannot store a borrow of `t` in a mutex made before it",
+        "`t` is borrowed here", "the mutex is made here",
+        "`t` is declared here, after it",
+        "it may hold borrows only of values declared before it is made",
+        "declare `t` before the mutex, or store an owned value instead"}) {
+    expect_diagnostic(analyzed, part,
+                      "expected the error to say what a mutex may hold");
+  }
+}
+
+/// Every way to store a borrow of a later value in a lock, channel or watch.
+auto test_late_borrows_in_shared_cells_are_rejected() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_late_borrow_in_shared_cell.cn");
+  expect(analyzed.error_count == 30,
+         "expected one error for each function:\n" + analyzed.diagnostics);
+  for (const auto *error : {
+           "cannot store a borrow of `guard_assign` in a mutex made before it",
+           "cannot store a borrow of `guard_field` in a mutex made before it",
+           "cannot store a borrow of `guard_push` in a mutex made before it",
+           "cannot store a borrow of `try_lock` in a mutex made before it",
+           "cannot store a borrow of `rwlock_set` in an rwlock made before it",
+           "cannot store a borrow of `rwlock_assign` in an rwlock made before it",
+           "cannot store a borrow of `shared_mutex` in a mutex made before it",
+           "cannot store a borrow of `watch_set` in a watch made before it",
+           "cannot store a borrow of `channel_send` in a channel made before it",
+           "cannot store a borrow of `cloned_sender` in a channel made before it",
+           "cannot store a borrow of `spawned_task` in a channel made before it",
+           "cannot store a borrow of `spawned_call` in a channel made before it",
+           "cannot store a borrow of `in_generator` in a watch made before it",
+           "cannot store a borrow of `in_function` in a mutex made before it",
+           "cannot store a borrow of `in_generic` in a watch made before it",
+           "cannot store a borrow of `in_unannotated` in a watch made before it",
+           "cannot store a borrow of `in_impl` in a watch made before it",
+           "cannot store a borrow of `in_bound` in a watch made before it",
+           "cannot store a borrow of `in_bound_clone` in a mutex made before it",
+           "cannot store a borrow of `in_some` in a watch made before it",
+           "cannot store a borrow of `in_closure` in a watch made before it",
+           "cannot store a borrow of `in_function_value` in a watch made before it",
+           "cannot store a borrow of `returned_guard` in a mutex made before it",
+           "cannot store a borrow of `made_by_function` in a watch made before it",
+           "cannot store a borrow of `in_field` in a watch made before it",
+           "cannot store a borrow of `one_argument` in a watch made before it",
+           "cannot store a borrow of `in_element` in a mutex made before it",
+           "cannot store a borrow of `in_nested` in a mutex made before it",
+           "cannot store a borrow of `in_text` in a watch made before it",
+           "cannot store a borrow of a temporary value in a watch made before it",
+       }) {
+    expect_diagnostic(analyzed, error,
+                      "expected the borrow of a later value to be rejected");
+  }
+}
+
+/// What one handle stores is held by every other, so the borrowed value may
+/// not change, move or end while any of them is used.
+auto test_borrows_kept_by_shared_cells_are_tracked() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_borrow_kept_by_shared_cell.cn");
+  expect(analyzed.error_count == 9,
+         "expected one error for each function:\n" + analyzed.diagnostics);
+  for (const auto *error : {
+           "cannot assign to `changed` while `r`, which borrows `changed`, is still in use",
+           "cannot move `moved` while `r`, which borrows `moved`, is still in use",
+           "cannot assign to `read_out` while `h`, which borrows `read_out`, is still in use",
+           "cannot move `returned` while `r`, which borrows `returned`, is still in use",
+           "`turn` does not live long enough",
+           "cannot store a borrow of the local `of_parameter` through parameter `m`",
+           "the closure stores a borrow from its parameter `given` in the captured `w`",
+           "`same_argument` does not live long enough",
+           "cannot store a borrow of the local `of_bound` through parameter `s`",
+       }) {
+    expect_diagnostic(analyzed, error,
+                      "expected the stored borrow to be followed");
+  }
+}
+
 auto test_task_block_write_to_capture_is_rejected() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_task_block_writes_capture.cn");
@@ -2057,6 +2140,9 @@ auto main() -> int {
     test_move_out_through_deref_is_rejected();
     test_shared_borrow_outliving_handle_is_rejected();
     test_move_out_of_deref_operator_is_rejected();
+    test_borrow_stored_through_shared_handle_is_rejected();
+    test_late_borrows_in_shared_cells_are_rejected();
+    test_borrows_kept_by_shared_cells_are_tracked();
     test_task_block_write_to_capture_is_rejected();
     test_task_block_moved_capture_use_is_rejected();
     test_crew_task_block_borrow_then_mut_is_rejected();

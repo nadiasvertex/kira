@@ -250,12 +250,113 @@ auto is_within(local_id part, local_id whole, const function_cfg &cfg) -> bool {
   return false;
 }
 
+/// What the handles of locks, channels and watches share in one graph
+/// (`local_role::shared_cell`).
+class cell_facts {
+public:
+  cell_facts(const function_cfg &cfg, const type_table &types,
+             const type_classes &classes)
+      : cfg_(cfg), types_(types), classes_(classes) {
+    for (local_id local = 0; local < cfg.locals.size(); ++local) {
+      if (cfg.locals[local].role == local_role::shared_cell) {
+        cells_.push_back(local);
+      }
+    }
+  }
+
+  [[nodiscard]] auto cells() const -> const std::vector<local_id> & {
+    return cells_;
+  }
+
+  [[nodiscard]] auto is_cell(local_id local) const -> bool {
+    return cfg_.locals[local].role == local_role::shared_cell;
+  }
+
+  /// What a holder of `loans` holds, with what is in the cells it reaches.
+  [[nodiscard]] auto reached(const loan_set &loans,
+                             const forward_state &state) const -> loan_set {
+    auto out = loans;
+    if (cells_.empty()) {
+      return out;
+    }
+    auto seen = std::set<local_id>{};
+    auto pending = loans;
+    while (!pending.empty()) {
+      const auto root = cfg_.loans[pending.back()].root;
+      pending.pop_back();
+      if (!is_cell(root) || !seen.insert(root).second) {
+        continue;
+      }
+      const auto &held = state.contents[root];
+      pending.insert(pending.end(), held.begin(), held.end());
+      merge_into(out, held);
+    }
+    return out;
+  }
+
+  /// Whether `cell` can hold `loan`: its handles' type can point at a value
+  /// of the borrowed place's type, or at a part of one.
+  [[nodiscard]] auto admits(local_id cell, const loan_info &loan) const
+      -> bool {
+    const auto &root = cfg_.locals[loan.root];
+    if (loan.param != k_no_param || loan.cell ||
+        root.role == local_role::parameter_storage ||
+        types_.is_unknown(root.type)) {
+      return true;
+    }
+    const auto pointees =
+        classes_.pointee_types.find(cfg_.locals[cell].type);
+    const auto parts = classes_.owned_components.find(root.type);
+    if (pointees == classes_.pointee_types.end() ||
+        parts == classes_.owned_components.end()) {
+      return true;
+    }
+    const auto anything = [](const std::vector<type_id> &types) -> bool {
+      return std::ranges::binary_search(types, k_unknown_type);
+    };
+    return anything(pointees->second) || anything(parts->second) ||
+           std::ranges::any_of(pointees->second, [&](type_id pointee) {
+             return std::ranges::binary_search(parts->second, pointee);
+           });
+  }
+
+  /// Whether `loan` is of a value declared after `cell` was made. A loan
+  /// rooted at a reference or view is of what that points at, whose own loan
+  /// comes with it.
+  [[nodiscard]] auto is_later(local_id cell, const loan_info &loan) const
+      -> bool {
+    const auto &borrowed = cfg_.locals[loan.root];
+    if (loan.cell || borrowed.role == local_role::parameter_storage ||
+        is_cell(loan.root) ||
+        (!types_.is_unknown(borrowed.type) &&
+         (types_.entry(borrowed.type).kind == type_kind::ref_kind ||
+          types_.bears_as_view(borrowed.type)))) {
+      return false;
+    }
+    auto root = loan.root;
+    while (cfg_.locals[root].parent != k_no_local) {
+      root = cfg_.locals[root].parent;
+    }
+    return root > cell;
+  }
+
+private:
+  const function_cfg &cfg_;
+  const type_table &types_;
+  const type_classes &classes_;
+  std::vector<local_id> cells_;
+};
+
 /// The storage a store reaches from `through`, one reference level at a
-/// time (`store_event`): the roots of the `&mut` loans each level carries.
+/// time (`store_event`): the roots of the `&mut` loans each level carries,
+/// and of those of what the handles of a lock, channel or watch share. A
+/// `shared` store has a `&` at its first level, so only the latter; what a
+/// lock holds is reached through its guard, so it may be written.
 auto store_targets(const store_event &st, const function_cfg &cfg,
                    const forward_state &state) -> std::vector<local_id> {
   auto reached = std::vector<local_id>{};
   auto level = st.through;
+  auto exclusive = !st.shared;
   const auto levels = st.transitive ? cfg.locals.size() : st.depth;
   for (std::size_t k = 0; k < levels && !level.empty(); ++k) {
     auto next = std::vector<local_id>{};
@@ -267,7 +368,8 @@ auto store_targets(const store_event &st, const function_cfg &cfg,
       }
       for (const auto loan : state.contents[holder]) {
         const auto &info = cfg.loans[loan];
-        if (!info.is_mut && !info.reserved_mut) {
+        if (!info.cell &&
+            (!exclusive || (!info.is_mut && !info.reserved_mut))) {
           continue;
         }
         if (std::ranges::find(reached, info.root) != reached.end() ||
@@ -279,17 +381,52 @@ auto store_targets(const store_event &st, const function_cfg &cfg,
     }
     reached.insert(reached.end(), next.begin(), next.end());
     level = std::move(next);
+    exclusive = true;
   }
   return reached;
 }
 
+/// A borrow a store would put in a lock, channel or watch made before the
+/// borrowed value was declared (ch. 29).
+struct late_borrow {
+  loan_id loan = k_no_loan;
+  local_id cell = k_no_local;
+};
+
+/// The late borrows among `stored`, each with the first cell it comes after.
+auto late_borrows(const loan_set &stored, const std::vector<local_id> &targets,
+                  const function_cfg &cfg, const cell_facts &cells)
+    -> std::vector<late_borrow> {
+  auto out = std::vector<late_borrow>{};
+  auto reached = std::vector<local_id>{};
+  std::ranges::copy_if(targets, std::back_inserter(reached),
+                       [&](local_id at) { return cells.is_cell(at); });
+  std::ranges::sort(reached);
+  for (const auto loan : stored) {
+    const auto &info = cfg.loans[loan];
+    const auto first = std::ranges::find_if(reached, [&](local_id cell) {
+      return cells.is_later(cell, info) && cells.admits(cell, info);
+    });
+    if (first != reached.end()) {
+      out.push_back(late_borrow{.loan = loan, .cell = *first});
+    }
+  }
+  return out;
+}
+
 auto store_step(const store_event &st, const function_cfg &cfg,
-                forward_state &state) -> void {
+                const cell_facts &cells, forward_state &state) -> void {
   auto stored = carried(st.loans, st.sources, st.strip, cfg, state);
   const auto targets = store_targets(st, cfg, state);
   std::erase_if(stored, [&](loan_id loan) {
+    const auto root = cfg.loans[loan].root;
+    // What a parameter holds may go from one part of it to another
+    // (`self.list.push(c)` with `c` from `self`): its summary says so.
+    if (cfg.locals[root].role == local_role::parameter_storage &&
+        !cfg.loans[loan].identity) {
+      return false;
+    }
     return std::ranges::any_of(targets, [&](local_id target) {
-      const auto root = cfg.loans[loan].root;
       return is_within(root, target, cfg) || is_within(target, root, cfg);
     });
   });
@@ -301,18 +438,33 @@ auto store_step(const store_event &st, const function_cfg &cfg,
   }
   // A value's borrows are read from the whole of it, so a part's are its too.
   for (const auto target : targets) {
+    if (cells.is_cell(target)) {
+      auto kept = stored;
+      std::erase_if(kept, [&](loan_id loan) {
+        return !cells.admits(target, cfg.loans[loan]);
+      });
+      merge_into(state.contents[target], kept);
+      continue;
+    }
     for (auto at = target; at != k_no_local; at = cfg.locals[at].parent) {
       merge_into(state.contents[at], stored);
     }
   }
 }
 
-auto forward_step(const event &e, const function_cfg &cfg, forward_state &state)
-    -> void {
+auto forward_step(const event &e, const function_cfg &cfg,
+                  const cell_facts &cells, forward_state &state) -> void {
   if (const auto *a = std::get_if<access_event>(&e)) {
     moved_step(*a, cfg, state.moved_at);
     if (a->kind == access_kind::storage_dead) {
       state.contents[a->local].clear();
+      // Whatever still reads a cell with a borrow of it was reported. In a
+      // loop, the local's next value is another one.
+      for (const auto cell : cells.cells()) {
+        std::erase_if(state.contents[cell], [&](loan_id loan) {
+          return is_within(cfg.loans[loan].root, a->local, cfg);
+        });
+      }
     }
   } else if (const auto *f = std::get_if<flow_event>(&e)) {
     auto stored = carried(f->loans, f->sources, f->strip, cfg, state);
@@ -323,7 +475,7 @@ auto forward_step(const event &e, const function_cfg &cfg, forward_state &state)
       merge_into(dest, stored);
     }
   } else if (const auto *st = std::get_if<store_event>(&e)) {
-    store_step(*st, cfg, state);
+    store_step(*st, cfg, cells, state);
   }
 }
 
@@ -457,7 +609,8 @@ public:
   ownership_checker(const function_cfg &cfg, const type_table &types,
                     const type_classes &classes,
                     diagnostic_bag &diag, file_id_type file_id)
-      : cfg_(cfg), types_(types), classes_(classes), diag_(diag), file_id_(file_id) {}
+      : cfg_(cfg), types_(types), classes_(classes), diag_(diag),
+        file_id_(file_id), cells_(cfg, types, classes) {}
 
   auto run() -> ownership::graph_result {
     live_in_ = compute_liveness(&live_step_of);
@@ -482,6 +635,7 @@ private:
   const type_classes &classes_;
   diagnostic_bag &diag_;
   file_id_type file_id_;
+  cell_facts cells_;
   std::vector<live_set> live_in_;
   std::vector<live_set> drop_live_in_; ///< By `drop_live_step`.
   std::vector<std::vector<bool>> must_moved_in_;
@@ -567,7 +721,7 @@ private:
         }
         auto state = in_[b];
         for (const auto &e : cfg_.blocks[b].events) {
-          forward_step(e, cfg_, state);
+          forward_step(e, cfg_, cells_, state);
         }
         for (const auto s : cfg_.blocks[b].successors) {
           changed = in_[s].join(state) || changed;
@@ -577,6 +731,21 @@ private:
   }
 
   auto report() -> void {
+    // First, so that a borrow stored too early is not reported as one that
+    // outlives its local.
+    for (std::size_t b = 0; b < cfg_.blocks.size() && !cells_.cells().empty();
+         ++b) {
+      if (!in_[b].reached) {
+        continue;
+      }
+      auto state = in_[b];
+      for (const auto &e : cfg_.blocks[b].events) {
+        if (const auto *st = std::get_if<store_event>(&e)) {
+          check_store(*st, state);
+        }
+        forward_step(e, cfg_, cells_, state);
+      }
+    }
     for (std::size_t b = 0; b < cfg_.blocks.size(); ++b) {
       if (!in_[b].reached) {
         continue;
@@ -609,7 +778,7 @@ private:
                        std::get_if<task_capture_write_event>(&events[i])) {
           report_task_capture_write(*t);
         }
-        forward_step(events[i], cfg_, state);
+        forward_step(events[i], cfg_, cells_, state);
       }
     }
   }
@@ -759,7 +928,7 @@ private:
       if (!live[h] && (!drop_live[h] || !still_reads(holder, must_moved))) {
         continue;
       }
-      for (const auto l : state.contents[h]) {
+      for (const auto l : cells_.reached(state.contents[h], state)) {
         const auto &loan = cfg_.loans[l];
         if (!overlaps(loan.root, a.local) || l == a.exempt ||
             std::ranges::contains(a.apart, l) ||
@@ -784,6 +953,37 @@ private:
       return;
     }
     report_conflict(a, cfg_.loans[best_loan], best_holder);
+  }
+
+  /// What `holder` holds when the body exits, with what is in the locks,
+  /// channels and watches it reaches.
+  [[nodiscard]] auto held_at_exit(local_id holder) const -> loan_set {
+    const auto &exit = in_[cfg_.exit];
+    return cells_.reached(exit.contents[holder], exit);
+  }
+
+  /// Reports a store into a lock, channel or watch of a borrow of a value
+  /// declared after it.
+  auto check_store(const store_event &st, const forward_state &state) -> void {
+    const auto stored = carried(st.loans, st.sources, st.strip, cfg_, state);
+    for (const auto &late :
+         late_borrows(stored, store_targets(st, cfg_, state), cfg_, cells_)) {
+      const auto &loan = cfg_.loans[late.loan];
+      if (loan.origin == loan_origin::capture && loan.implicit &&
+          loan.closure != node_key::none &&
+          may_hold_closure(cfg_.locals[late.cell].type)) {
+        // The closure is what is stored, so it escapes, and moves the value
+        // instead (ch. 16).
+        escaping_.insert(loan.closure);
+      }
+      auto root = loan.root;
+      while (cfg_.locals[root].parent != k_no_local) {
+        root = cfg_.locals[root].parent;
+      }
+      if (reported_conflicts_.emplace(root, late.loan).second) {
+        report_late_borrow(st, loan, cfg_.locals[late.cell], root);
+      }
+    }
   }
 
   // ------------------------------------------------------------------
@@ -833,14 +1033,13 @@ private:
         !in_[cfg_.exit].reached) {
       return out;
     }
-    const auto &exit = in_[cfg_.exit];
-    for (const auto loan : exit.contents[cfg_.return_slot]) {
+    for (const auto loan : held_at_exit(cfg_.return_slot)) {
       if (const auto part = part_of(loan)) {
         out.params[part->first].result |= part->second;
       }
     }
     if (cfg_.spawned != k_no_local) {
-      for (const auto loan : exit.contents[cfg_.spawned]) {
+      for (const auto loan : held_at_exit(cfg_.spawned)) {
         if (const auto part = part_of(loan)) {
           out.params[part->first].escapes |= part->second;
         }
@@ -851,12 +1050,14 @@ private:
       if (into.storage == k_no_local) {
         continue;
       }
-      for (const auto loan : exit.contents[into.storage]) {
+      for (const auto loan : held_at_exit(into.storage)) {
         const auto part = part_of(loan);
         if (!part.has_value()) {
           continue;
         }
-        if (part->first == i) {
+        if (part->first == i &&
+            (part->second != ownership::k_contents ||
+             cfg_.loans[loan].param == k_no_param)) {
           if (cfg_.loans[loan].param == k_no_param &&
               part->second == ownership::k_referent) {
             report_self_store(loan, i);
@@ -892,7 +1093,7 @@ private:
         !in_[cfg_.exit].reached) {
       return;
     }
-    for (const auto loan : in_[cfg_.exit].contents[cfg_.spawned]) {
+    for (const auto loan : held_at_exit(cfg_.spawned)) {
       const auto &info = cfg_.loans[loan];
       const auto &storage = cfg_.locals[info.root];
       if (storage.role != local_role::parameter_storage ||
@@ -929,7 +1130,7 @@ private:
       if (captures[into].storage == k_no_local) {
         continue;
       }
-      const auto &stored = in_[cfg_.exit].contents[captures[into].storage];
+      const auto stored = held_at_exit(captures[into].storage);
       for (std::uint32_t from = 0; from < captures.size(); ++from) {
         auto parts = std::uint8_t{0};
         for (const auto loan : stored) {
@@ -941,7 +1142,11 @@ private:
             parts |= info.deep ? k_contents : k_referent;
           }
         }
-        if (parts != 0 && from != into) {
+        if (from == into) {
+          // Only what it holds, from one part of it to another.
+          parts &= k_contents;
+        }
+        if (parts != 0) {
           out.push_back(
               stored_borrow{.into = into, .from = from, .parts = parts});
         }
@@ -963,7 +1168,7 @@ private:
       if (into.role != local_role::parameter_storage || !into.capture) {
         continue;
       }
-      for (const auto loan : in_[cfg_.exit].contents[holder]) {
+      for (const auto loan : held_at_exit(holder)) {
         const auto &info = cfg_.loans[loan];
         const auto &from = cfg_.locals[info.root];
         if (from.role != local_role::parameter_storage || from.capture ||
@@ -1939,6 +2144,80 @@ private:
           "so `{0}` no longer aliases `{1}`",
           info.name, root));
     }
+    diag_.emit(d);
+  }
+
+  /// What the user calls the storage the handles in `type` share.
+  [[nodiscard]] auto cell_noun(type_id type) const -> std::string {
+    auto pending = std::vector<type_id>{type};
+    while (!pending.empty()) {
+      const auto at = pending.back();
+      pending.pop_back();
+      if (types_.is_unknown(at)) {
+        continue;
+      }
+      const auto &e = types_.entry(at);
+      if (e.kind == type_kind::struct_kind && e.module_name == "std.sync") {
+        if (e.name.starts_with("mutex")) {
+          return "mutex";
+        }
+        if (e.name == "sender" || e.name == "receiver") {
+          return "channel";
+        }
+        return e.name.starts_with("watch") ? "watch" : "rwlock";
+      }
+      if (e.result != k_unknown_type) {
+        pending.push_back(e.result);
+      }
+      pending.insert(pending.end(), e.args.rbegin(), e.args.rend());
+    }
+    return std::format("lock, channel or watch inside the `{}`",
+                       types_.display(type));
+  }
+
+  /// A borrow stored in a lock, channel or watch that was made before the
+  /// borrowed value was declared (ch. 29).
+  auto report_late_borrow(const store_event &st, const loan_info &loan,
+                          const ownership::local_info &cell, local_id root)
+      -> void {
+    const auto &borrowed = cfg_.locals[root];
+    const auto noun = cell_noun(cell.type);
+    const auto temporary = borrowed.role != local_role::binding ||
+                           borrowed.name.empty() ||
+                           borrowed.name.starts_with('<');
+    const auto what = temporary ? std::string("a temporary value")
+                                : std::format("`{}`", borrowed.name);
+    auto d = diagnostic(
+        diagnostic_level::error,
+        std::format("cannot store a borrow of {} in {} {} made before it",
+                    what, noun == "rwlock" ? "an" : "a", noun),
+        file_id_);
+    d.with_label(st.span, std::format("this stores a borrow of {}", what));
+    if (loan.span.start != st.span.start || loan.span.end != st.span.end) {
+      d.with_secondary_label(
+          loan.span, temporary
+                         ? std::string("the temporary value is borrowed here")
+                         : std::format("{} is borrowed here", what));
+    }
+    d.with_secondary_label(cell.span,
+                           std::format("the {} is made here", noun));
+    if (!temporary) {
+      d.with_secondary_label(
+          borrowed.span,
+          std::format("`{}` is declared here, after it", borrowed.name));
+    }
+    d.with_note("a lock, channel or watch keeps what is stored in it for "
+                "every handle to it to read, and a value declared later is "
+                "dropped earlier, so it may hold borrows only of values "
+                "declared before it is made");
+    d.with_help(temporary
+                    ? std::format("store an owned value instead of a borrow, "
+                                  "or keep the value in a local declared "
+                                  "before the {}",
+                                  noun)
+                    : std::format("declare `{}` before the {}, or store an "
+                                  "owned value instead of a borrow",
+                                  borrowed.name, noun));
     diag_.emit(d);
   }
 

@@ -241,6 +241,12 @@ struct type_classes {
   /// cannot happen, so a store's target is found only through loans of
   /// these.
   std::unordered_set<type_id> mut_bearing_types;
+  /// The types whose values hold a handle to shared storage a borrow may be
+  /// stored in through a `&` of the handle: a lock, channel or watch of
+  /// `std.sync`, or a guard of a lock, whose value can carry a borrow. The
+  /// handle may be inside the type, behind a reference, or in the
+  /// signature of a callable.
+  std::unordered_set<type_id> cell_types;
   /// The table size the three sets above were computed at. A type interned
   /// later (the emitter makes `&fn(T) -> U` for a call through a held
   /// closure) is in none of them, which says nothing about it.

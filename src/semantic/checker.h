@@ -2607,6 +2607,12 @@ private:
                            bool params_bear = true,
                            bool mutable_only = false) -> bool;
 
+  /// Whether a value of `id` holds a handle to shared storage that can hold
+  /// a borrow (`type_classes::cell_types`).
+  auto type_holds_cell(type_id id, std::unordered_set<type_id> &visited)
+      -> bool;
+  auto compute_cell_types(std::size_t snapshot)
+      -> std::unordered_set<type_id>;
   auto compute_borrow_bearing_types(std::size_t snapshot,
                                     bool params_bear = true,
                                     bool mutable_only = false)

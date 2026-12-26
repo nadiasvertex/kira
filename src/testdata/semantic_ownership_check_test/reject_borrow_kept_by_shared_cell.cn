@@ -1,0 +1,99 @@
+module ownership_borrow_kept_by_shared_cell
+
+# What one handle of a lock, channel or watch stores is held by all of them,
+# so a value declared before it stays borrowed while any handle is used.
+
+use std.sync.{mutex, watch, watch_reader, watch_writer}
+
+type counter = { id: int64 }
+type held = { r: &counter }
+type both = { a: &mut list[&counter], c: &counter }
+
+impl clone for held:
+    def clone(self) -> held:
+        return held { r: self.r }
+
+trait sink:
+    def put(self, v: held) -> unit
+
+impl sink for watch_writer[held]:
+    def put(self, v: held) -> unit:
+        self.set(v)
+
+extend both:
+    def go(mut self) -> unit:
+        let c = self.c
+        self.a.push(c)
+
+def f_changed(zero: &counter) -> int64:
+    var changed = counter { id: 7 }
+    let (w, r) = watch[held](held { r: zero })
+    w.set(held { r: &changed })
+    changed.id = 4
+    return r.cloned().r.id
+
+def f_moved(zero: &counter) -> int64:
+    let moved = counter { id: 7 }
+    let (w, r) = watch[held](held { r: zero })
+    w.set(held { r: &moved })
+    let other = moved
+    return r.cloned().r.id + other.id
+
+def f_read_out(zero: &counter) -> int64:
+    var read_out = counter { id: 7 }
+    let (w, r) = watch[held](held { r: zero })
+    w.set(held { r: &read_out })
+    let h = r.cloned()
+    read_out.id = 4
+    return h.r.id
+
+def loaded(zero: &counter, c: &counter) -> watch_reader[held]:
+    let (w, r) = watch[held](held { r: zero })
+    w.set(held { r: c })
+    return r
+
+def f_returned(zero: &counter) -> int64:
+    let returned = counter { id: 7 }
+    let r = loaded(zero, &returned)
+    let other = returned
+    return r.cloned().r.id + other.id
+
+def f_turn(zero: &counter) -> int64:
+    var keep = mutex[held].new(held { r: zero })
+    var i = 0
+    while i < 2:
+        let turn = counter { id: 7 }
+        let m = mutex[held].new(held { r: zero })
+        m.lock().set(held { r: &turn })
+        keep = m
+        i += 1
+    return keep.lock().get().r.id
+
+def f_parameter(m: &mutex[held]) -> unit:
+    let of_parameter = counter { id: 7 }
+    m.lock().set(held { r: &of_parameter })
+
+def f_bound[S: sink](s: &S) -> unit:
+    let of_bound = counter { id: 7 }
+    s.put(held { r: &of_bound })
+
+def f_closure_parameter(zero: &counter) -> int64:
+    let (w, r) = watch[held](held { r: zero })
+    let f = (given: &counter) => w.set(held { r: given })
+    f(zero)
+    return r.cloned().r.id
+
+# One part of an argument stored in another part of it, with no lock.
+def f_same_argument(zero: &counter) -> int64:
+    var xs = [zero]
+    if zero.id == 0:
+        let same_argument = counter { id: 7 }
+        var s = both { a: &mut xs, c: &same_argument }
+        s.go()
+    return xs[1].id
+
+def main() -> int64:
+    let zero = counter { id: 0 }
+    let (w, r) = watch[held](held { r: &zero })
+    f_bound(&w)
+    return 0

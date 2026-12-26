@@ -1,0 +1,115 @@
+# expect: 1111111111
+module codegen_stress.borrows_in_locks_and_channels
+
+# A lock, channel or watch may hold borrows of what was declared before it.
+# Each check gives one digit.
+
+use std.sync.{mutex, channel, sender, watch, watch_writer}
+
+type counter = { id: int64 }
+type held = { r: &counter }
+type hub = { w: watch_writer[held], own: &counter }
+type job = { run: fn() -> int64 }
+
+impl clone for held:
+    def clone(self) -> held:
+        return held { r: self.r }
+
+# A trait whose impl stores in the handle, used with a type that has no borrow.
+trait sink[T]:
+    def put(self, v: T) -> unit
+
+impl[T] sink[T] for watch_writer[T]:
+    def put(self, v: T) -> unit:
+        self.set(v)
+
+def give[S: sink[int64]](s: &S, v: int64) -> unit:
+    s.put(v)
+
+extend hub:
+    def go(self, c: &counter) -> int64:
+        self.w.set(held { r: c })
+        return self.own.id
+
+def one(b: bool) -> int64:
+    return if b: 1 else: 0
+
+def sum(m: &mutex[held], c: &counter) -> int64:
+    return m.lock().get().r.id + c.id
+
+async def feed(tx: &sender[held], c: &counter) -> unit:
+    let _ = await tx.send(held { r: c })
+
+# Each turn makes its own lock, after the value it borrows.
+def in_a_loop(zero: &counter) -> int64:
+    var total: int64 = 0
+    var i = 0
+    while i < 2:
+        var t = counter { id: 6 }
+        t.id = 7
+        let m = mutex[held].new(held { r: zero })
+        t.id = 8
+        m.lock().set(held { r: &t })
+        total += m.lock().get().r.id
+        i += 1
+    return total
+
+# The value goes through a channel made later into one made earlier.
+async def through_two(t: &counter) -> int64:
+    let (outer, out) = channel[held](4)
+    if t.id > 0:
+        let (inner, in_end) = channel[held](4)
+        let _ = await inner.send(held { r: t })
+        if let @some(v) = await in_end.recv():
+            let _ = await outer.send(v)
+    if let @some(h) = await out.recv():
+        return h.r.id
+    return 0
+
+async def from_a_task(t: &counter) -> int64:
+    let (tx, rx) = channel[held](4)
+    let later = counter { id: 3 }
+    crew c:
+        c.spawn(feed(&tx, t))
+    if let @some(h) = await rx.recv():
+        return h.r.id + later.id
+    return 0
+
+# The closure is what is stored, so it takes the value it uses with it.
+async def jobs() -> int64:
+    let (tx, rx) = channel[job](4)
+    let t = counter { id: 12 }
+    let _ = await tx.send(job { run: () => t.id })
+    if let @some(j) = await rx.recv():
+        return (j.run)()
+    return 0
+
+async def main() -> int64:
+    let zero = counter { id: 0 }
+    let t = counter { id: 5 }
+    let m = mutex[held].new(held { r: &zero })
+    m.lock().set(held { r: &t })
+    var out = one(m.lock().get().r.id == 5)
+    # A value declared later may be read beside the lock, only not stored.
+    let later = counter { id: 3 }
+    out = out * 10 + one(sum(&m, &later) == 8)
+    out = out * 10 + one(in_a_loop(&zero) == 16)
+    out = out * 10 + one((await through_two(&t)) == 5)
+    out = out * 10 + one((await from_a_task(&t)) == 8)
+    out = out * 10 + one((await jobs()) == 12)
+    let (w, r) = watch[held](held { r: &zero })
+    let own = counter { id: 4 }
+    let h = hub { w: w, own: &own }
+    # `later` is declared before `w`, and `own` is not stored.
+    out = out * 10 + one(h.go(&later) == 4)
+    out = out * 10 + one(r.cloned().r.id == 3)
+    let (n, seen) = watch[int64](1)
+    let six: int64 = 6
+    give(&n, six)
+    out = out * 10 + one(seen.get() == 6)
+    # A value itself may be moved in, whenever it was declared.
+    let owned = mutex[counter].new(counter { id: 1 })
+    let moved = counter { id: 9 }
+    owned.lock().set(moved)
+    out = out * 10 + one(owned.lock().get().id == 9)
+    return out

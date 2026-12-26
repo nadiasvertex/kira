@@ -356,16 +356,21 @@ public:
         cfg_.captures.push_back(give_tokens(local, c.from.root.name, c.type,
                                             made.span, k_no_param,
                                             /*capture=*/true));
+        cfg_.closure_captures.push_back(function_cfg::closure_capture{
+            .root = local, .storage = cfg_.captures.back().storage});
         symbols_.insert_or_assign(c.symbol, sym{.kind = sym::form::local,
                                                 .local = local,
                                                 .alias = {},
                                                 .capture = {}});
         continue;
       }
+      auto info = capture_of(c, made);
+      cfg_.closure_captures.push_back(function_cfg::closure_capture{
+          .root = info.root, .storage = info.storage});
       symbols_.insert_or_assign(c.symbol, sym{.kind = sym::form::capture,
                                               .local = k_no_local,
                                               .alias = {},
-                                              .capture = capture_of(c, made)});
+                                              .capture = std::move(info)});
     }
     if (made.task_start != node_key::none) {
       // A task dropped before it first runs returns at once.
@@ -662,6 +667,32 @@ private:
 
   [[nodiscard]] auto bears(type_id type) const -> bool {
     return bears_as(type, bearing::any);
+  }
+
+  /// A value of `type` holds a handle to a lock, channel or watch that can
+  /// hold a borrow (`type_classes::cell_types`).
+  [[nodiscard]] auto holds_cell(type_id type) const -> bool {
+    if (!known(type)) {
+      return false;
+    }
+    if (classified(type)) {
+      return facts_.classes().cell_types.contains(type);
+    }
+    const auto &e = facts_.types().entry(type);
+    if (e.kind == type_kind::struct_kind && e.module_name == "std.sync") {
+      return std::ranges::any_of(e.args,
+                                 [&](type_id arg) { return bears(arg); });
+    }
+    return (e.result != k_unknown_type && holds_cell(e.result)) ||
+           std::ranges::any_of(e.args, [&](type_id arg) {
+             return holds_cell(arg);
+           });
+  }
+
+  /// `type` is a `&`, through which only a lock, channel or watch changes.
+  [[nodiscard]] auto is_shared_reference(type_id type) const -> bool {
+    return kind_of(type) == type_kind::ref_kind &&
+           !facts_.types().entry(type).is_mut;
   }
 
   /// A value of `type` may hold a `&mut` or `mut` view, so a callee given
@@ -1268,13 +1299,13 @@ private:
                                index, /*identity=*/true, span);
       given.loans.push_back(out.identity);
     }
-    // Nothing is written through a `&` (ch. 14), so what a shared
-    // reference's referent holds is read only.
+    // Nothing but a lock, channel or watch is written through a `&`
+    // (ch. 14), so what a shared reference's referent holds is read only.
     const auto writable =
         !out.by_reference || facts_.types().entry(type).is_mut;
     out.contents = new_token(out.storage,
                              writable && mut_bears(referent_once(type)), index,
-                             /*identity=*/false, span);
+                             /*identity=*/false, span, holds_cell(type));
     given.loans.push_back(out.contents);
     flow(local, given, /*replace=*/true);
     return out;
@@ -1291,9 +1322,11 @@ private:
   }
 
   auto new_token(local_id storage, bool is_mut, std::uint32_t index,
-                 bool identity, source_span span) -> loan_id {
+                 bool identity, source_span span, bool cell = false)
+      -> loan_id {
     const auto token = new_loan(storage, is_mut, loan_origin::borrow, span);
-    if (is_mut && std::ranges::find(writable_storages_, storage) ==
+    cfg_.loans[token].cell = cell;
+    if ((is_mut || cell) && std::ranges::find(writable_storages_, storage) ==
                       writable_storages_.end()) {
       writable_storages_.push_back(storage);
     }
@@ -1337,7 +1370,8 @@ private:
         new_token(storage, c.how != capture::mode::borrow, k_no_param,
                   /*identity=*/true, made.span);
     const auto contents = new_token(storage, mut_bears(c.type), k_no_param,
-                                    /*identity=*/false, made.span);
+                                    /*identity=*/false, made.span,
+                                    holds_cell(c.type));
     info.storage = storage;
     info.contents = new_local(info.name, local_role::binding, c.type,
                               made.span, false);
@@ -2684,8 +2718,9 @@ private:
 
   /// The summary a signature allows: what any body with these types could
   /// do with its arguments' borrows (`spec/unified-checker-plan.md`,
-  /// Ownership on the core). Nothing is written through a `&` (ch. 14),
-  /// and a coroutine's frame holds every argument for as long as the
+  /// Ownership on the core). Nothing but what the handles of a lock, channel
+  /// or watch share is written through a `&` (ch. 14, ch. 29), and a
+  /// coroutine's frame holds every argument for as long as the
   /// result lives. Otherwise a result, or an argument a store may reach,
   /// may receive what another argument holds when its type can hold it
   /// (`may_hold_from`), and the place a reference argument points at when
@@ -2744,8 +2779,9 @@ private:
       out.params.push_back(summarized);
     }
     for (std::size_t i = 0; i < params.size(); ++i) {
-      if (params[i].by_reference ? !params[i].mut_reference
-                                 : !mut_bears(params[i].type)) {
+      if (!holds_cell(params[i].type) &&
+          (params[i].by_reference ? !params[i].mut_reference
+                                  : !mut_bears(params[i].type))) {
         continue;
       }
       for (std::size_t j = 0; j < params.size(); ++j) {
@@ -2782,6 +2818,42 @@ private:
     }
     return param_shape{.type = value, .by_reference = false,
                        .mut_reference = true};
+  }
+
+  /// Adds to `out`, the summary of a call to a body the graph does not know,
+  /// a move of what an argument holds from one part of it to another. The
+  /// arguments start at `offset`, after a function value's environment.
+  auto add_self_stores(const call &c, std::size_t offset,
+                       function_summary &out) const -> void {
+    for (std::size_t i = 0; i < c.args.size(); ++i) {
+      const auto type = c.args[i]->type;
+      if (holds_cell(type) ||
+          (!is_shared_reference(type) && mut_bears(referent_once(type)))) {
+        const auto at = static_cast<std::uint32_t>(offset + i);
+        out.stores.push_back(
+            stored_borrow{.into = at, .from = at, .parts = k_contents});
+      }
+    }
+  }
+
+  /// Adds to `out`, the summary of a call through a bound, what the impl may
+  /// store in a handle to a lock, channel or watch it is given by `&`. The
+  /// trait's signature does not say that `self` is one.
+  auto add_cell_stores(const call &c, function_summary &out) const -> void {
+    for (std::size_t i = 0; i < c.args.size(); ++i) {
+      if (!is_shared_reference(c.args[i]->type) ||
+          !holds_cell(c.args[i]->type)) {
+        continue;
+      }
+      for (std::size_t j = 0; j < c.args.size(); ++j) {
+        if (i != j && bears(c.args[j]->type)) {
+          out.stores.push_back(stored_borrow{
+              .into = static_cast<std::uint32_t>(i),
+              .from = static_cast<std::uint32_t>(j),
+              .parts = static_cast<std::uint8_t>(k_contents | k_referent)});
+        }
+      }
+    }
   }
 
   /// The summary a call applies, with one parameter per operand (a
@@ -2853,6 +2925,8 @@ private:
               param.result = 0;
             }
           }
+          add_cell_stores(c, *out);
+          add_self_stores(c, 0, *out);
           return *std::move(out);
         }
       }
@@ -2878,6 +2952,7 @@ private:
           }
         }
       }
+      add_self_stores(c, value_call ? 1 : 0, out);
       return out;
     }
     // No signature to read: anything may reach anything.
@@ -3110,6 +3185,9 @@ private:
       apply_summary(c, summary, operands, raw_result, result);
     }
     task_result_borrows(c, operands, spawned, result);
+    if (holds_cell(c.type)) {
+      share_cell(c, result);
+    }
     // An intrinsic in `machine` code may write a value it is given through
     // a raw pointer (`ptr_write(p, x)`).
     if (machine_ && c.target.kind == callee::form::intrinsic &&
@@ -3151,6 +3229,20 @@ private:
       cancel_point(c.key);
     }
     return compound_result(c, result);
+  }
+
+  /// The result of `c` holds a handle to a lock, channel or watch, which the
+  /// call may have made: what is stored through the handle, or through any
+  /// other made from it, is in storage they all share. A handle that `c` was
+  /// given brings its own `shared_cell`, made earlier, as well.
+  auto share_cell(const call &c, local_id result) -> void {
+    const auto cell =
+        new_local({}, local_role::shared_cell, c.type, c.span, false);
+    // Never replaced: in a loop, a handle made in an earlier turn may live.
+    flow(cell, value::from_holder(result), /*replace=*/false);
+    const auto loan = new_loan(cell, false, loan_origin::borrow, c.span);
+    cfg_.loans[loan].cell = true;
+    stash(result, value{.loans = {loan}, .sources = {}});
   }
 
   /// What reading a task's result borrows (ch. 28). `t.get()` gives a `&`
@@ -3213,7 +3305,13 @@ private:
       }
       return sources;
     };
-    for (const auto &stored : summary.stores) {
+    // A summary speaks of what the arguments held before the call, so a move
+    // within one argument comes before anything another one adds to it.
+    auto ordered = summary.stores;
+    std::ranges::stable_partition(ordered, [](const stored_borrow &s) {
+      return s.into == s.from;
+    });
+    for (const auto &stored : ordered) {
       if (stored.into >= operands.size() || stored.from >= operands.size() ||
           operands[stored.into].top == k_no_local) {
         continue;
@@ -3222,11 +3320,16 @@ private:
       if (sources.empty()) {
         continue;
       }
-      emit(store_event{.through = {operands[stored.into].top},
-                       .loans = {},
-                       .sources = std::move(sources),
-                       .depth = 0,
-                       .transitive = true});
+      const auto offset = c.target.value != nullptr ? std::size_t{1} : 0;
+      emit(store_event{
+          .through = {operands[stored.into].top},
+          .loans = {},
+          .sources = std::move(sources),
+          .depth = 0,
+          .transitive = true,
+          .shared = stored.into >= offset &&
+                    is_shared_reference(c.args[stored.into - offset]->type),
+          .span = c.span});
     }
     if (!raw_result && kind_of(c.type) == type_kind::ref_kind) {
       // A result `&T` points into an argument's referent, whose parts hold
@@ -3394,6 +3497,15 @@ private:
     result.loans.insert(result.loans.end(), loans.begin(), loans.end());
     // A call of the closure may store one capture's borrows in another. The
     // graph does not follow which calls run it, so it does when it is made.
+    store_between_captures(stores, lent, made.span);
+    return result;
+  }
+
+  /// The stores a closure's or task's body makes from one capture into
+  /// another (`capture_stores`), where `lent` is what each capture lends it.
+  auto store_between_captures(const std::vector<stored_borrow> &stores,
+                              const std::vector<value> &lent, source_span span)
+      -> void {
     for (const auto &stored : stores) {
       const auto &into = lent[stored.into];
       const auto &from = lent[stored.from];
@@ -3410,9 +3522,9 @@ private:
                        .loans = std::move(part.loans),
                        .sources = std::move(part.sources),
                        .depth = 0,
-                       .transitive = true});
+                       .transitive = true,
+                       .span = span});
     }
-    return result;
   }
 
   /// The borrows the body of `made`, whose graph was built last, stores from
@@ -3421,10 +3533,10 @@ private:
       -> std::vector<semantic::ownership::stored_borrow> {
     const auto stores_into = [&](const capture &c) -> bool {
       return bears(c.type) &&
-             (c.how == capture::mode::borrow_mut || mut_bears(c.type));
+             (c.how == capture::mode::borrow_mut || mut_bears(c.type) ||
+              holds_cell(c.type));
     };
-    if (made.captures.size() < 2 ||
-        std::ranges::none_of(made.captures, stores_into)) {
+    if (std::ranges::none_of(made.captures, stores_into)) {
       return {};
     }
     // Its diagnostics are reported where the graph itself is checked.
@@ -3443,9 +3555,12 @@ private:
       auto nested = graph_builder(facts_, out_, this, context_);
       nested.build_task(made, report_captures_);
     }
+    const auto stores = capture_stores(made);
+    auto lent = std::vector<value>(made.captures.size());
     auto result = value{};
     auto records = std::vector<task_capture>{};
-    for (const auto &c : made.captures) {
+    for (std::size_t i = 0; i < made.captures.size(); ++i) {
+      const auto &c = made.captures[i];
       auto r = resolve(c.from);
       records.push_back(task_capture{.name = c.from.root.name,
                                      .type = c.type,
@@ -3469,13 +3584,16 @@ private:
       } else if (movable(c.type)) {
         const auto target =
             access_place(r, access_kind::borrow_shared, made.span);
-        result.loans.push_back(
-            new_loan(target, false, loan_origin::capture, made.span));
+        const auto loan =
+            new_loan(target, false, loan_origin::capture, made.span);
+        result.loans.push_back(loan);
+        lent[i].loans.push_back(loan);
       } else {
         access_place(r, access_kind::read, made.span);
       }
       if (bears(c.type)) {
         result.sources.push_back(r.local);
+        lent[i].sources.push_back(r.local);
       }
     }
     if (made.key != node_key::none) {
@@ -3484,15 +3602,11 @@ private:
     if (result.empty()) {
       return result;
     }
-    // The body may store one capture's borrows where another points, and
-    // is checked as a body with no summary: assume it does.
     const auto task = new_temp(local_role::call_temp);
     flow(task, result, /*replace=*/true);
-    emit(store_event{.through = {task},
-                     .loans = {},
-                     .sources = {task},
-                     .depth = 0,
-                     .transitive = true});
+    // The task runs later, but the graph does not follow when, so what its
+    // body stores is stored when the task is made.
+    store_between_captures(stores, lent, made.span);
     return value::from_holder(task);
   }
 
@@ -4175,7 +4289,7 @@ private:
                      r.steps.empty() ? access_kind::write_whole
                                      : access_kind::write_part,
                      a.span);
-        store_into_capture(r, v);
+        store_into_capture(r, v, a.span);
       }
       return;
     }
@@ -4224,7 +4338,8 @@ private:
                        .sources = v.sources,
                        .strip = v.strip,
                        .depth = static_cast<std::uint32_t>(derefs),
-                       .transitive = false});
+                       .transitive = false,
+                       .span = a.span});
     }
   }
 
@@ -4241,7 +4356,8 @@ private:
   }
 
   /// A store into a captured place reaches the captured storage.
-  auto store_into_capture(const resolved_place &r, const value &v) -> void {
+  auto store_into_capture(const resolved_place &r, const value &v,
+                          source_span span) -> void {
     const auto place = captured_value(r, /*borrowed=*/true);
     if (place.sources.empty() || v.empty()) {
       return;
@@ -4251,7 +4367,8 @@ private:
                      .sources = v.sources,
                      .strip = v.strip,
                      .depth = 0,
-                     .transitive = true});
+                     .transitive = true,
+                     .span = span});
   }
 };
 
@@ -4584,6 +4701,15 @@ auto move_escaping_captures(const std::set<node_key> &escaping,
   return changed;
 }
 
+[[nodiscard]] auto shared_reference(type_id type, const program_facts &facts)
+    -> bool {
+  if (facts.types().is_unknown(type)) {
+    return false;
+  }
+  const auto &e = facts.types().entry(type);
+  return e.kind == type_kind::ref_kind && !e.is_mut;
+}
+
 /// Whether the impl method `fn`'s summary stays within what its trait's
 /// signature lets a call through a bound assume; reports it if not.
 auto check_trait_fit(const unit &u, const function_summary &summary,
@@ -4640,6 +4766,18 @@ auto check_trait_fit(const unit &u, const function_summary &summary,
     if (problem.has_value()) {
       break;
     }
+    // Only a lock, channel or watch changes through a `&`. A template that
+    // calls through a bound does not see that store; an instance whose
+    // types hold such a handle is checked on its own (`check_ownership`).
+    // A call through a bound takes it that `self` may store what it holds in
+    // another part of itself (`add_self_stores`).
+    if (stored.into == stored.from) {
+      continue;
+    }
+    if (stored.into < u.fn->params.size() &&
+        shared_reference(u.fn->params[stored.into].type, facts)) {
+      continue;
+    }
     const auto permitted = std::ranges::find_if(
         allowed->stores, [&](const auto &s) {
           return s.into == stored.into && s.from == stored.from;
@@ -4668,6 +4806,17 @@ auto check_trait_fit(const unit &u, const function_summary &summary,
   d.with_help("return a value the arguments hold, or a copy, rather than a "
               "borrow of the argument itself");
   diag.emit(d);
+}
+
+/// Whether the body of `fn` has a handle to a lock, channel or watch that can
+/// hold a borrow.
+auto uses_cells(const function &fn, const program_facts &facts) -> bool {
+  auto context = graph_context{};
+  return std::ranges::any_of(
+      ownership_graphs(fn, facts, &context), [](const function_cfg &cfg) {
+        return std::ranges::any_of(
+            cfg.loans, [](const loan_info &loan) { return loan.cell; });
+      });
 }
 
 } // namespace
@@ -4713,6 +4862,33 @@ auto check_ownership(emitted_program &program,
                            .report = report && !per_instance(*held)});
     }
   }
+  // A template cannot see that a type parameter stands for a handle to a
+  // lock, channel or watch, whose clones share what one of them stores. An
+  // instance that has one is checked too, for what its template missed.
+  auto instances = std::set<const function *>{};
+  if (std::ranges::any_of(facts.classes().cell_types, [&](type_id type) {
+        return facts.shapes().contains(type);
+      })) {
+    for (auto *module : checked_modules) {
+      const auto file = module->file_id.value_or(file_id_type{0});
+      const auto report =
+          module->file_id.has_value() &&
+          static_cast<unsigned>(file) < skip_from_fileid &&
+          !(static_cast<std::size_t>(file) < file_has_errors.size() &&
+            file_has_errors[static_cast<std::size_t>(file)]);
+      for (const auto &held : module->functions) {
+        if (held->body == nullptr || held->instance_of == nullptr ||
+            held->instance_of->checked_per_instance ||
+            held->instance_of->ownership_per_instance ||
+            !uses_cells(*held, facts)) {
+          continue;
+        }
+        instances.insert(held.get());
+        units.push_back(
+            unit{.fn = held.get(), .file = file, .report = report});
+      }
+    }
+  }
   auto inference = summary_inference(units, facts);
   inference.run();
   // A closure that escapes moves what it would borrow (ch. 16). Changing
@@ -4746,9 +4922,12 @@ auto check_ownership(emitted_program &program,
   }
   std::ranges::sort(program.signature_summaries);
   auto seen = std::set<std::tuple<file_id_type, std::string, std::uint32_t>>{};
+  // The templates with errors, which their instances would repeat.
+  auto rejected = std::set<const function *>{};
   for (std::size_t i = 0; i < units.size(); ++i) {
     const auto &u = units[i];
-    if (!u.report) {
+    if (!u.report ||
+        (instances.contains(u.fn) && rejected.contains(u.fn->instance_of))) {
       continue;
     }
     const auto errors_before = diag.error_count();
@@ -4766,6 +4945,9 @@ auto check_ownership(emitted_program &program,
       diag.emit(u.fn->derived_from.has_value()
                     ? relocate(std::move(d), *u.fn->derived_from)
                     : d);
+    }
+    if (diag.error_count() > errors_before) {
+      rejected.insert(u.fn);
     }
     if (diag.error_count() > errors_before &&
         static_cast<std::size_t>(u.file) < file_has_errors.size()) {
