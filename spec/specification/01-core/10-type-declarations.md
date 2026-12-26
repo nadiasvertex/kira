@@ -82,7 +82,11 @@ A generic type may name itself with its own parameters as the arguments, in any 
 type wrong[T] = { inner: list[wrong[(T, T)]] }       # error: needs endlessly many types
 ```
 
-An associated type of a parameter counts as made from it. This also rejects a type like `type g[T: chain] = { next: list[g[T.item]] }` where the chain of `T.item` ends for every argument in use; accepting those is planned (todo 287). Both rules hold for a declaration whether or not the program uses it. When only certain arguments lead a type back to itself, as when a `trait`'s associated type names it, the error is reported once the type is used with them.
+Both rules hold for a declaration whether or not the program uses it.
+
+An associated type of a parameter does not count as made from it, since each impl says what it is. `type g[T: chain] = { next: list[g[T.item]] }` is accepted. It is an error to use `g` with an argument whose chain of `T.item` does not end, and the error names that argument. A chain ends when it comes back to a type it already had, or to a type that leads no further. The compiler gives up on a chain when a type in it nests more than 64 deep, or after 256 types.
+
+The same holds when only certain arguments make a type contain itself, as when a `trait`'s associated type names it: the error is reported once the type is used with them.
 
 ## See also
 

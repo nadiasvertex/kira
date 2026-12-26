@@ -710,11 +710,13 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
       const auto found = infer_expr(*stmt.value, expected_for_value);
       if (function_.checking_existential_return_) {
         function_.existential_underlying_ =
-            join_branch_type(function_.existential_underlying_, found,
+            join_branch_type(function_.existential_underlying_,
+                             type_past_arm(*stmt.value, found),
                              stmt.value->span, "existential return");
         function_.existential_returns_.push_back(stmt.value.get());
       } else if (function_.inferring_return_) {
-        note_inferred_return(found, stmt.value->span, stmt.value.get());
+        note_inferred_return(type_past_arm(*stmt.value, found),
+                             stmt.value->span, stmt.value.get());
       } else if (function_.return_annotated_ &&
                  !accept(found, function_.return_type_, stmt.value.get())) {
         if (report_deref_if_missing(stmt.value.get(), function_.return_type_,

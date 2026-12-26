@@ -69,6 +69,12 @@ auto checker::members_as_written(type_id id) -> std::vector<written_member> {
   return out;
 }
 
+auto checker::resolve_members_from(std::size_t first) -> void {
+  for (auto raw = first; raw < session_.types_.count(); ++raw) {
+    static_cast<void>(members_as_written(static_cast<type_id>(raw)));
+  }
+}
+
 auto checker::stored_in(type_id id) -> std::vector<type_id> {
   const auto entry = session_.types_.entry(id); // copy: resolving may intern
   switch (entry.kind) {
@@ -129,7 +135,12 @@ auto checker::collect_flows(type_id id, const argument_flow &member,
   const auto mentions = [&](this const auto &self, type_id at,
                             std::vector<type_id> &found) -> void {
     const auto inner = session_.types_.entry(at); // copy: `param_id` interns
-    if (inner.kind == type_kind::type_param_kind && inner.trait == nullptr) {
+    if (inner.trait != nullptr) {
+      // `T.item` is what an impl says, which need not be larger than `T`. A
+      // chain of them can end, so only the types in use can tell.
+      return;
+    }
+    if (inner.kind == type_kind::type_param_kind) {
       found.push_back(at);
       return;
     }
@@ -496,27 +507,75 @@ auto checker::member_type(const type_entry &instance,
       })) {
     return k_error_type;
   }
-  const auto type = resolve_type(written, ctx);
+  const auto id = instance.decl == nullptr
+                      ? k_unknown_type
+                      : session_.types_.user_type(
+                            *instance.decl, instance.module_name, instance.args);
+  if (const auto &found = member_types_[&written]; found.contains(id)) {
+    return found.at(id);
+  }
+  const auto known = member_chains_.find(id);
+  auto chain = known != member_chains_.end()
+                   ? known->second
+                   : member_chain{.length = 0, .start = settle(id)};
+  ++chain.length;
+  if (std::ranges::any_of(instance.args, [&](type_id arg) -> bool {
+        return mentions_template_param(arg);
+      })) {
+    if (chain.length > k_longest_open_chain) {
+      return k_error_type;
+    }
+  } else if (nesting_reported_ && chain.length > longest_member_chain_) {
+    return k_error_type;
+  }
+  const auto first_new = session_.types_.count();
+  const auto type = settle(resolve_type(written, ctx));
+  for (auto made = first_new; made < session_.types_.count(); ++made) {
+    member_chains_.emplace(static_cast<type_id>(made), chain);
+  }
+  // Only a member that needs a new type makes the chain longer.
+  if (chain.length > longest_member_chain_ &&
+      session_.types_.count() != first_new) {
+    return report_endless_member(
+        instance, written, chain.start,
+        std::format("this leads to more than {} types", longest_member_chain_));
+  }
   if (nesting_of(type) <= deepest_member_) {
+    if (id != k_unknown_type && type != k_unknown_type &&
+        type != k_error_type && !mentions_type_var(type) &&
+        std::ranges::none_of(instance.args, [&](type_id arg) -> bool {
+          return mentions_type_var(settle(arg));
+        })) {
+      member_types_[&written].emplace(id, type);
+    }
     return type;
   }
-  // The member itself is fine at other arguments (`data` of a `list`), so only
-  // this type is an error. One report is enough: what led here is one mistake.
-  // The types made so far stay in the table, and every later walk over it
-  // would follow the whole chain again, so from here on it is cut short.
-  constexpr auto k_after_report = std::size_t{8};
-  const auto deepest = std::exchange(deepest_member_, k_after_report);
-  if (deepest != k_after_report) {
-    report_endless_type(
-        file_of_type(instance).value_or(file_.file_id_), written.span,
-        instance.name,
-        std::format("the types this needs nest more than {} deep", deepest),
-        std::format("The arguments `{}` is used with make this member's type "
-                    "lead to a larger one each time. Use arguments whose types "
-                    "come to an end.",
-                    instance.name));
-    nesting_reported_ = true;
+  return report_endless_member(
+      instance, written, chain.start,
+      std::format("the types this needs nest more than {} deep",
+                  deepest_member_));
+}
+
+/// The member itself is fine at other arguments (`data` of a `list`), so only
+/// this type is an error. One report is enough: what led here is one mistake.
+/// The types made so far stay in the table, and every later walk over it
+/// would follow the whole chain again, so from here on it is cut short.
+auto checker::report_endless_member(const type_entry &instance,
+                                    const ast::type_expr &written,
+                                    type_id start, std::string label)
+    -> type_id {
+  if (std::exchange(nesting_reported_, true)) {
+    return k_error_type;
   }
+  deepest_member_ = 8;
+  longest_member_chain_ = 8;
+  report_endless_type(
+      file_of_type(instance).value_or(file_.file_id_), written.span,
+      instance.name, std::move(label),
+      std::format("One of the types is `{}`. Its arguments make this member's "
+                  "type lead to another one each time. Use arguments whose "
+                  "types come to an end.",
+                  session_.types_.display(start)));
   return k_error_type;
 }
 

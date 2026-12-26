@@ -410,6 +410,12 @@ auto test_reports_types_without_end() -> void {
   expect_endless("report_member_type_nests_too_deep.cn", 1,
                  {"`node` needs endlessly many types",
                   "the types this needs nest more than 64 deep"});
+  expect_endless("report_type_chain_without_end.cn", 1,
+                 {"`g` needs endlessly many types",
+                  "the types this needs nest more than 64 deep"});
+  expect_endless("report_type_chain_that_counts.cn", 1,
+                 {"`g` needs endlessly many types",
+                  "this leads to more than 256 types"});
 }
 
 auto test_reports_function_without_end() -> void {

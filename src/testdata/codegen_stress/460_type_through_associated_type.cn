@@ -1,8 +1,7 @@
-# todo: 287
-# tier: both
-# currently-error: `g` needs endlessly many types
-# want: the chain of `T.item` ends (`a` leads to `b`, and `b` to itself), so two types are enough, and main returns 42.
-module known_gaps.type_through_associated_type
+# expect: 42
+module codegen_stress.type_through_associated_type
+
+# `g[a]` needs `g[b]`, and `g[b]` needs itself, so two types are enough.
 
 trait chain:
     type item: chain

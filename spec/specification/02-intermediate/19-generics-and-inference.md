@@ -145,7 +145,10 @@ A generic body is checked **once**, against the facts its signature declares —
    - `T.name() == "int8"`, `is_same[T, int8]()` (directly or through a `let` alias of `T.name()`) — equality; each disjunct of an `or` narrows its own branch;
    - `is_integer[T]()` and the other category predicates — the matching category bound;
    - `implements[T, C]()` — `C`, when `C` is a trait, a category concept or `copy`;
+   - `not` of any of these — the same fact in the other branch;
    - anything else — no facts.
+
+   The condition can also ask about an associated type of a parameter, as in `is_same[T.item, int64]()`, and the facts are then about `T.item`. Where only one type is left, the parameter is that type: under `is_same[T.item, int64]()` a `T.item` can be returned as an `int64`, an `int64` can be stored in a `T.item`, and a `list[T.item]` is a `list[int64]`. Equality is a fact only for the builtin scalar types and `str`; `is_same[T, point]()` gives none (todo 380).
 
    Both branches of a type-dependent `static if` are checked, each under its own facts; the code after a branch that returns is checked under the negation. For a condition that does not mention a type parameter, the branch not taken is not type-checked ([31](../03-advanced/31-compile-time-execution.md)).
 
@@ -156,7 +159,7 @@ An instance is made by substitution: its types are the template's with the type 
 Implemented in `src/semantic/check.cpp`:
 
 - Solving: `solve_call` is the one entry point for a generic call. Sources are added in the order above — arguments (`solve_from_argument_types`), bounds (`solve_from_bounds`), the expected type (`solve_from_expected_type`) — and all feed the one unifier (`match_params`, over `infer::match_pattern`). A solution is keyed by the parameter's identity (`param_subst`), never its spelling.
-- Bounded generics: facts (`record_declared_facts`), bound-checked methods and operators (`check_bound_method_call`, `check_bound_arithmetic`), category bounds (`check_literal_as_param`, `check_cast_with_param`), `static if` narrowing (`narrowing_of`; `implements_subject_of` for `implements[T, C]()`, which gives the taken branch `T: C` for a trait, the category's types for a category concept, and `T: copy` for `copy` (`scoped_copy_params_`, recorded per arm in `static_if_arms` for the ownership check), and narrows nothing for another concept), call-site bound checks (`check_call_bounds`), instances by substitution (`substitute_instance`).
+- Bounded generics: facts (`record_declared_facts`), bound-checked methods and operators (`check_bound_method_call`, `check_bound_arithmetic`), category bounds (`check_literal_as_param`, `check_cast_with_param`), `static if` narrowing (`narrowing_of`; `predicate_narrowing` for the predicates of `std.traits`, `as_known_here` for a parameter with one type left, `implements_subject_of` for `implements[T, C]()`, which gives the taken branch `T: C` for a trait, the category's types for a category concept, and `T: copy` for `copy` (`scoped_copy_params_`, recorded per arm in `static_if_arms` for the ownership check), and narrows nothing for another concept), call-site bound checks (`check_call_bounds`), instances by substitution (`substitute_instance`).
 - Changing an element in place through a bound (`&mut xs[i]`, `xs[i] += v`): `infer_bound_index_mut`. Tests: `projections_test`, corpus 400.
 - Explicit type arguments on method calls: `method_explicit_generic_args` — brackets on a method call are honored, not discarded.
 - Static dispatch through a type parameter: `type_param_slots_` holds the active per-instantiation binding used to resolve a qualified path whose base names a type parameter.

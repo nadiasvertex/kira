@@ -1,0 +1,13 @@
+module check.type_chain_without_end
+
+# Declaring `g` is fine. The chain of `list[int32]` makes a larger list each
+# time, so `g[list[int32]]` is the mistake.
+trait chain:
+    type item: chain
+
+impl[T] chain for list[T]:
+    type item = list[list[T]]
+
+type g[T: chain] = { n: int32, next: list[g[T.item]] }
+
+def read(x: &g[list[int32]]) -> int32: x.n

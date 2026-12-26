@@ -328,6 +328,20 @@ auto body_builder::is_copy(type_id type) const -> bool {
   return src_.is_copy(type) || std::ranges::contains(arm_copy_params_, type);
 }
 
+auto body_builder::same_here(type_id a, type_id b) const -> bool {
+  if (a == b) {
+    return true;
+  }
+  auto known = std::vector<std::pair<type_id, type_id>>{};
+  // The innermost arm that narrows a parameter has its narrowest domain.
+  for (const auto &[param, members] : arm_domains_ | std::views::reverse) {
+    if (members.size() == 1) {
+      known.emplace_back(param, members.front());
+    }
+  }
+  return !known.empty() && semantic::same_type_when(src_.types, known, a, b);
+}
+
 auto body_builder::scalar_domain(type_id type) const -> bool {
   const auto param = strip_refs(type);
   if (!is_open_param(param)) {
@@ -1042,7 +1056,7 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
       // An `index_at` that returns a reference to the element is read through
       // it; one whose element is itself a reference (`list[&T]`) returns
       // the element, the expression's own type.
-      if (is_ref(p.type()) && p.type() != type) {
+      if (is_ref(p.type()) && !same_here(p.type(), type)) {
         add_deref(p);
       }
       return p;
@@ -1084,7 +1098,7 @@ auto body_builder::conversion_at(const ast::node &site) const
 
 auto body_builder::convert(ptr<expr> value, type_id need,
                            const ast::node &site) -> result<ptr<expr>> {
-  if (value == nullptr || value->type == need || need == k_unknown_type) {
+  if (value == nullptr || same_here(value->type, need) || need == k_unknown_type) {
     return value;
   }
   const auto record = conversion_at(site);
@@ -1128,7 +1142,7 @@ auto body_builder::apply_conversion(ptr<expr> value, type_id need,
                                   semantic::reference_depth(src_.types, have),
                                   span));
     out = use_of(std::move(lent), span);
-    if (out->type != need && need_entry.kind == type_kind::ref_kind &&
+    if (!same_here(out->type, need) && need_entry.kind == type_kind::ref_kind &&
         need_entry.result == out->type) {
       out = lend(std::move(out));
     }
@@ -1154,7 +1168,7 @@ auto body_builder::apply_conversion(ptr<expr> value, type_id need,
   }
   case conversion_kind::read_through: {
     auto p = place_from_value(std::move(value));
-    while (p.type() != need && is_ref(p.type())) {
+    while (!same_here(p.type(), need) && is_ref(p.type())) {
       add_deref(p);
     }
     out = use_of(std::move(p), span);
@@ -1172,7 +1186,7 @@ auto body_builder::apply_conversion(ptr<expr> value, type_id need,
                             src_.types.display(have), src_.types.display(need)),
                 span);
   }
-  if (out == nullptr || out->type != need) {
+  if (out == nullptr || !same_here(out->type, need)) {
     return fail("implicit conversion",
                 std::format("`{}` used as `{}` by {}", src_.types.display(have),
                             src_.types.display(need),
@@ -1184,7 +1198,7 @@ auto body_builder::apply_conversion(ptr<expr> value, type_id need,
 
 auto body_builder::exactly(ptr<expr> value, type_id need)
     -> result<ptr<expr>> {
-  if (value == nullptr || value->type == need || need == k_unknown_type) {
+  if (value == nullptr || same_here(value->type, need) || need == k_unknown_type) {
     return value;
   }
   return fail("implicit conversion",
@@ -1197,7 +1211,7 @@ auto body_builder::exactly(ptr<expr> value, type_id need)
 
 auto body_builder::text_piece(ptr<expr> value, type_id need)
     -> result<ptr<expr>> {
-  if (value == nullptr || value->type == need ||
+  if (value == nullptr || same_here(value->type, need) ||
       !src_.types.is_str(need) || !src_.types.is_owned_string(value->type)) {
     return exactly(std::move(value), need);
   }
@@ -1214,7 +1228,7 @@ auto body_builder::value_as(const ast::expr &source, type_id need)
 auto body_builder::operand_value(const ast::expr &source, type_id need)
     -> result<ptr<expr>> {
   CORE_TRY(value, value_of(source));
-  if (value->type == need || strip_refs(value->type) != need) {
+  if (same_here(value->type, need) || !same_here(strip_refs(value->type), need)) {
     return convert(std::move(value), need, source);
   }
   return apply_conversion(std::move(value), need,
@@ -1636,7 +1650,7 @@ auto body_builder::unary_of(const ast::unary_expr &un) -> result<ptr<expr>> {
     // layers), so it lends what `r` refers to: a reborrow `&*r`.
     const auto &made_entry = src_.types.entry(type);
     if (made_entry.kind == type_kind::ref_kind) {
-      while (p.type() != made_entry.result && is_ref(p.type())) {
+      while (!same_here(p.type(), made_entry.result) && is_ref(p.type())) {
         add_deref(p);
       }
     }
@@ -1952,7 +1966,7 @@ auto body_builder::struct_of(const ast::struct_expr &literal)
       p.root.name = init.name;
       p.root.type = local->type;
       auto element = use_of(std::move(p), init.span);
-      if (element->type != field->type) {
+      if (!same_here(element->type, field->type)) {
         const auto record = src_.settled(src_.shorthand_conversions, &init);
         if (!record.has_value()) {
           return fail("missing record: shorthand_conversions",
@@ -2426,7 +2440,7 @@ auto body_builder::lend(place p, std::size_t derefs, type_id param,
     lent->is_mut = param_entry.is_mut;
     lent->inserted = true;
     lent->two_phase = param_entry.is_mut && derefs == 0;
-    if (lent->of.type() != param_entry.result) {
+    if (!same_here(lent->of.type(), param_entry.result)) {
       return fail("implicit conversion",
                   std::format("`{}` lent as `{}`",
                               src_.types.display(lent->of.type()),
@@ -2437,7 +2451,7 @@ auto body_builder::lend(place p, std::size_t derefs, type_id param,
   } else {
     made = use_of(std::move(p), span);
   }
-  if (made->type != param) {
+  if (!same_here(made->type, param)) {
     return fail("implicit conversion",
                 std::format("`{}` passed as `{}`",
                             src_.types.display(made->type),
@@ -2504,7 +2518,7 @@ auto body_builder::argument_of(const ast::expr &arg, type_id param,
     -> result<ptr<expr>> {
   const auto value_argument = [&]() -> result<ptr<expr>> {
     CORE_TRY(value, value_of(arg));
-    if (value->type == param) {
+    if (same_here(value->type, param)) {
       return value;
     }
     const auto record = conversion_at(arg);
@@ -2538,7 +2552,7 @@ auto body_builder::argument_of(const ast::expr &arg, type_id param,
   CORE_TRY(p, place_of(arg, mode == semantic::param_passing::mut_ref
                                 ? place_access::mutate
                                 : place_access::read));
-  if (p.type() == param) {
+  if (same_here(p.type(), param)) {
     if (mode == semantic::param_passing::shared_ref) {
       return use_of(std::move(p), arg.span);
     }
@@ -2632,7 +2646,7 @@ auto body_builder::operand_argument_of(const ast::expr &operand,
        ast::cast<const ast::unary_expr>(*bare).op == ast::unary_op::addr_of_mut);
   if (!by_ref || written_borrow) {
     CORE_TRY(value, value_of(operand));
-    if (value->type == param) {
+    if (same_here(value->type, param)) {
       return value;
     }
     using semantic::conversion_kind;
@@ -2663,7 +2677,7 @@ auto body_builder::lend_place(place p, const semantic::lending &record,
     for (std::size_t i = 1; i < derefs; ++i) {
       add_deref(p);
     }
-    if (p.type() == param) {
+    if (same_here(p.type(), param)) {
       return use_of(std::move(p), span);
     }
     return lend(std::move(p), 1, param, span);

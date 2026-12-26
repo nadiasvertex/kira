@@ -869,11 +869,16 @@ auto checker::variant_payload_types(const type_entry &instance,
 /// view counts as nothing, since nothing can be written through it.
 auto checker::type_carries_borrow(type_id id,
                                   std::unordered_set<type_id> &visited,
-                                  bool params_bear, bool mutable_only) -> bool {
+                                  bool params_bear, bool mutable_only,
+                                  const borrow_answers *known) -> bool {
   if (session_.types_.is_unknown(id) || id == k_error_type) {
     return false;
   }
-  if (!visited.insert(id).second) {
+  if (known != nullptr && known->bearing.contains(id)) {
+    return true;
+  }
+  if ((known != nullptr && known->clear.contains(id)) ||
+      !visited.insert(id).second) {
     return false;
   }
   const auto &e = session_.types_.entry(id);
@@ -884,7 +889,7 @@ auto checker::type_carries_borrow(type_id id,
         params_bear && domain != declared_domains_.end()) {
       return std::ranges::any_of(domain->second, [&](type_id member) -> bool {
         return type_carries_borrow(member, visited, params_bear,
-                                   mutable_only);
+                                   mutable_only, known);
       });
     }
     return params_bear;
@@ -902,11 +907,11 @@ auto checker::type_carries_borrow(type_id id,
     return true;
   }
   if (e.result != k_unknown_type &&
-      type_carries_borrow(e.result, visited, params_bear, mutable_only)) {
+      type_carries_borrow(e.result, visited, params_bear, mutable_only, known)) {
     return true;
   }
   for (const auto arg : e.args) {
-    if (type_carries_borrow(arg, visited, params_bear, mutable_only)) {
+    if (type_carries_borrow(arg, visited, params_bear, mutable_only, known)) {
       return true;
     }
   }
@@ -915,7 +920,7 @@ auto checker::type_carries_borrow(type_id id,
       for (const auto &field : *fields) {
         const auto ft = struct_field_type(e, field.name);
         if (ft.has_value() &&
-            type_carries_borrow(*ft, visited, params_bear, mutable_only)) {
+            type_carries_borrow(*ft, visited, params_bear, mutable_only, known)) {
           return true;
         }
       }
@@ -925,7 +930,7 @@ auto checker::type_carries_borrow(type_id id,
       for (const auto &variant : *variants) {
         for (const auto payload : variant_payload_types(e, variant)) {
           if (type_carries_borrow(payload, visited, params_bear,
-                                  mutable_only)) {
+                                  mutable_only, known)) {
             return true;
           }
         }
@@ -946,15 +951,20 @@ auto checker::type_carries_borrow(type_id id,
 auto checker::compute_borrow_bearing_types(std::size_t snapshot,
                                            bool params_bear, bool mutable_only)
     -> std::unordered_set<type_id> {
-  auto result = std::unordered_set<type_id>{};
+  // A walk that finds no borrow has seen every part of the type, so none of
+  // those parts carries one either. Without this, a chain of types costs the
+  // square of its length.
+  auto known = borrow_answers{};
   for (std::size_t raw = 0; raw < snapshot; ++raw) {
     const auto id = static_cast<type_id>(raw);
     auto visited = std::unordered_set<type_id>{};
-    if (type_carries_borrow(id, visited, params_bear, mutable_only)) {
-      result.insert(id);
+    if (type_carries_borrow(id, visited, params_bear, mutable_only, &known)) {
+      known.bearing.insert(id);
+    } else {
+      known.clear.insert(visited.begin(), visited.end());
     }
   }
-  return result;
+  return std::move(known.bearing);
 }
 
 auto checker::type_holds_cell(type_id id, std::unordered_set<type_id> &visited)
@@ -1432,7 +1442,10 @@ auto checker::resolve_every_drop_plan() -> void {
       report_endless_drops(start);
       return;
     }
-    resolve_drop_plans_from(start);
+    resolve_members_from(start);
+    if (!nesting_reported_) {
+      resolve_drop_plans_from(start);
+    }
     if (nesting_reported_) {
       return; // The functions would be checked at types that are errors.
     }

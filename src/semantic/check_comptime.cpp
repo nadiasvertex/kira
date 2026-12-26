@@ -669,7 +669,8 @@ auto checker::check_narrowed_static_if(const ast::static_decl &decl,
       scoped_copy_params_.push_back(narrowed->param);
     }
     ++function_.in_speculative_static_branch_;
-    const auto result = check_body_nodes(body, expected_tail);
+    const auto result = arm_result(body, check_body_nodes(body, expected_tail),
+                                   expected_tail);
     --function_.in_speculative_static_branch_;
     if (copies(domain)) {
       scoped_copy_params_.pop_back();

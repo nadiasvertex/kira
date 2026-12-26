@@ -2129,6 +2129,29 @@ private:
 
   auto domain_of(type_id param) -> std::optional<type_domain>;
 
+  /// `id` as the enclosing `static if` arms let it be read: a type parameter,
+  /// or an associated type of one, that can only be one type here is that
+  /// type (`is_same[T.item, int64]()`), wherever it stands in `id`. Outside
+  /// such an arm it is `id`.
+  auto as_known_here(type_id id) -> type_id;
+
+  /// The type `expr` had before `as_known_here`: what it is to the code
+  /// after the arm. `found` when the two are one.
+  [[nodiscard]] auto type_past_arm(const ast::node &expr, type_id found) const
+      -> type_id;
+
+  /// Each expression whose type an arm made more exact, with its own type.
+  std::unordered_map<const ast::node *, type_id> types_past_arm_;
+
+  /// The type parameter `arg` names, or the associated type of one
+  /// (`T.item`): what a `static if` condition can be about. Reports nothing.
+  auto condition_subject(const ast::expr &arg) -> std::optional<type_id>;
+
+  /// The type every value of an arm's tail has to the code around the
+  /// `static if`, given the type `tail` the arm found for it.
+  auto arm_result(const std::vector<ast::ptr<ast::node>> &body, type_id tail,
+                  type_id expected) -> type_id;
+
   auto is_rigid_param(type_id id) -> bool;
 
   /// Whether every member of `param`'s domain satisfies `pred` — false when
@@ -2153,9 +2176,6 @@ private:
   //  `static if` narrowing (phase 9, rule 5)
   // ------------------------------------------------------------------------
 
-  /// What a `static if` condition says about one type parameter: the domain
-  /// in its branch, and — when the parameter's domain was already finite, so
-  /// that "everything but these" is a set — the domain in its `else`.
   /// One term of a bound or of an `implements[T, C]()` query, resolved
   /// where it was written: the built-in `copy`, a trait with its arguments,
   /// or a concept.
@@ -2166,15 +2186,28 @@ private:
     const ast::concept_decl *concept_decl = nullptr;
   };
 
+  /// What a `static if` condition says about one type parameter: the domain
+  /// in its branch and in its `else`. One of the two is absent when nothing
+  /// limited the parameter before, since "everything but these" is then no
+  /// set.
   struct narrowing {
     type_id param = k_unknown_type;
-    type_domain then_domain;
+    std::optional<type_domain> then_domain;
     std::optional<type_domain> else_domain;
   };
 
   auto reflected_name_of(const ast::expr &expr) -> std::optional<type_id>;
 
   auto builtin_named_by(const ast::expr &expr) -> std::optional<type_id>;
+
+  /// The builtin scalar type a type argument names: `int64` in
+  /// `is_same[T, int64]()`.
+  auto builtin_scalar_argument(const ast::expr &arg) -> std::optional<type_id>;
+
+  /// What `is_same[T, int64]()`, `is_integer[T]()` and the other category
+  /// predicates of `std.traits` establish.
+  auto predicate_narrowing(const ast::call_expr &call)
+      -> std::optional<narrowing>;
 
   auto with_else(type_id param, const type_domain &then_domain) -> narrowing;
 
@@ -2563,6 +2596,10 @@ private:
   auto mark_file_error(file_id_type file) -> void;
 
   auto members_as_written(type_id id) -> std::vector<written_member>;
+  /// Makes the types that the members of every type interned from `first` on
+  /// need, and theirs in turn, until there are no more. A pass over the whole
+  /// table can then run once, and not once for each link of a chain.
+  auto resolve_members_from(std::size_t first) -> void;
   /// The types whose values a value of `id` holds in place.
   auto stored_in(type_id id) -> std::vector<type_id>;
   /// Appends what `id`, the type of `member`, gives to the parameters of the
@@ -2578,11 +2615,38 @@ private:
   auto member_type(const type_entry &instance, const ast::type_expr &written,
                    const resolve_ctx &ctx) -> type_id;
 
+  /// Reports a member whose types have no end, once per program, and the type
+  /// `start` whose arguments lead there. Answers the error type.
+  auto report_endless_member(const type_entry &instance,
+                             const ast::type_expr &written, type_id start,
+                             std::string label) -> type_id;
+
   std::unordered_set<const ast::type_expr *> endless_members_;
   std::unordered_map<type_id, std::size_t> type_nesting_;
   /// How deep the type of a member may nest. No written type comes near it, so
   /// one that does is part of a chain without end.
   std::size_t deepest_member_ = 64;
+  /// How many members lead from a type the program names to a type that only
+  /// the members of others need, and the type the first of them is in. A type
+  /// not listed is named by the program.
+  struct member_chain {
+    std::size_t length = 0;
+    type_id start = k_unknown_type;
+  };
+  std::unordered_map<type_id, member_chain> member_chains_;
+  /// The type `member_type` found for a member as written, by instance. Asking
+  /// an impl for a `T.item` can make new inference variables, so asking again
+  /// would keep the type table growing.
+  std::unordered_map<const ast::type_expr *, std::unordered_map<type_id, type_id>>
+      member_types_;
+  /// How long such a chain may be. Types that grow only in a number
+  /// (`counter[n + 1]`) never nest deeper, so this is what ends them.
+  std::size_t longest_member_chain_ = 256;
+  /// The same for types in a template's own parameters. `T.item.item` has no
+  /// answer there that could end the chain, so it is cut short in silence and
+  /// each instance follows its own. An expression of such a type starts a new
+  /// chain (`infer_expr`), so a body can read as far as it is written to.
+  static constexpr auto k_longest_open_chain = std::size_t{4};
   bool nesting_reported_ = false;
 
   /// The declared field `name` of a struct instance, or null.
@@ -2616,9 +2680,15 @@ private:
                              const ast::sum_variant &variant)
       -> std::vector<type_id>;
 
+  /// Types `type_carries_borrow` has already answered for, under one choice
+  /// of its two flags.
+  struct borrow_answers {
+    std::unordered_set<type_id> bearing;
+    std::unordered_set<type_id> clear;
+  };
   auto type_carries_borrow(type_id id, std::unordered_set<type_id> &visited,
-                           bool params_bear = true,
-                           bool mutable_only = false) -> bool;
+                           bool params_bear = true, bool mutable_only = false,
+                           const borrow_answers *known = nullptr) -> bool;
 
   /// Whether a value of `id` holds a handle to shared storage that can hold
   /// a borrow (`type_classes::cell_types`).
@@ -3483,6 +3553,10 @@ private:
     type_scope self_assoc_types;
     const impl_record *default_of = nullptr;
     fact_set facts;
+    /// What the enclosing `static if` arms assume of the type parameters.
+    std::vector<std::pair<type_id, std::vector<type_fact>>> scoped_facts;
+    std::vector<std::pair<type_id, type_domain>> scoped_domains;
+    std::vector<type_id> scoped_copy_params;
     type_scope type_name_aliases;
     const std::vector<ast::type_param> *enclosing_block_type_params = nullptr;
     bool in_machine_function = false;

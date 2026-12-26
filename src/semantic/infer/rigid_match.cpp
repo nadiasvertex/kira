@@ -1,6 +1,7 @@
 #include "src/semantic/infer/rigid_match.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <format>
 #include <string>
 #include <unordered_map>
@@ -14,6 +15,11 @@ namespace cinder::semantic::infer {
 
 namespace {
 
+/// The two sides of a match. The pattern's parameters are what is solved, and
+/// the concrete side's are answers, so there `T.item` counts as mentioning
+/// `T`: in `f[T]`, the call `f(x.get())` solves the pattern's `T` to it.
+enum class match_side : std::uint8_t { pattern, concrete };
+
 /// Every `type_param_kind` id reachable from `id`, and every polynomial
 /// variable with the scalar type its slot holds — a value parameter is not a
 /// `type_param` in a value slot but a variable inside a `symbolic_value`.
@@ -24,14 +30,17 @@ namespace {
 auto collect_params(const type_table &table, type_id id,
                     std::vector<type_id> &found,
                     std::unordered_map<std::string, type_id> &values,
-                    std::unordered_set<type_id> &seen) -> void {
+                    std::unordered_set<type_id> &seen, match_side side)
+    -> void {
   if (!seen.insert(id).second) {
     return;
   }
   const auto &entry = table.entry(id);
   if (entry.kind == type_kind::type_param_kind) {
     found.push_back(id);
-    return; // A projection's subject is not solved from it.
+    if (entry.trait == nullptr || side == match_side::pattern) {
+      return; // A projection's subject is not solved from it.
+    }
   }
   if (entry.kind == type_kind::symbolic_value_kind) {
     for (const auto &term : entry.value.terms) {
@@ -39,10 +48,10 @@ auto collect_params(const type_table &table, type_id id,
     }
   }
   for (const auto arg : entry.args) {
-    collect_params(table, arg, found, values, seen);
+    collect_params(table, arg, found, values, seen, side);
   }
   if (entry.result != id) {
-    collect_params(table, entry.result, found, values, seen);
+    collect_params(table, entry.result, found, values, seen, side);
   }
 }
 
@@ -95,7 +104,7 @@ auto match_pattern(type_table &table, type_id pattern, type_id concrete,
   auto params = std::vector<type_id>{};
   auto values = std::unordered_map<std::string, type_id>{};
   auto seen = std::unordered_set<type_id>{};
-  collect_params(table, left, params, values, seen);
+  collect_params(table, left, params, values, seen, match_side::pattern);
 
   // The pattern's value variables are solved under their own names, unless
   // that would be ambiguous. Two things make it so: a variable already
@@ -108,7 +117,8 @@ auto match_pattern(type_table &table, type_id pattern, type_id concrete,
   auto concrete_params = std::vector<type_id>{};
   auto concrete_values = std::unordered_map<std::string, type_id>{};
   auto concrete_seen = std::unordered_set<type_id>{};
-  collect_params(table, right, concrete_params, concrete_values, concrete_seen);
+  collect_params(table, right, concrete_params, concrete_values, concrete_seen,
+                 match_side::concrete);
   const auto must_rename =
       std::ranges::any_of(values, [&](const auto &value) -> bool {
         return known.contains(value.first) ||

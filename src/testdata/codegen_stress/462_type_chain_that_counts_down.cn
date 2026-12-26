@@ -1,0 +1,22 @@
+# expect: 2
+module codegen_stress.type_chain_that_counts_down
+
+# The chain `counter[100]`, `counter[99]`, ... ends at `counter[0]`.
+
+trait chain:
+    type item: chain
+type a = { n: int32 }
+type b = { n: int32 }
+impl chain for a:
+    type item = b
+impl chain for b:
+    type item = b
+type g[T: chain] = { n: int32, next: list[g[T.item]] }
+type counter[n: usize] = { v: int32 }
+impl[n: usize] chain for counter[n + 1]:
+    type item = counter[n]
+impl chain for counter[0]:
+    type item = counter[0]
+def main() -> int32:
+    let x: g[counter[100]] = g { n: 2, next: [] }
+    return x.n

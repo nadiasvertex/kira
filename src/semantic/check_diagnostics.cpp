@@ -680,6 +680,8 @@ auto checker::accept(type_id have, type_id need, const ast::node *site)
     });
     return true;
   }
+  need = as_known_here(need);
+  have = as_known_here(have);
   const auto agree = solve_leaves(need, have);
   need = settle(need);
   have = settle(have);

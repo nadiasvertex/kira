@@ -1,0 +1,41 @@
+# expect: 1119
+module codegen_stress.static_if_on_associated_type
+
+# In the branch `T.item` is `int64`, also inside `list[T.item]`, a struct, a
+# closure and a `match`.
+
+trait src:
+    type item
+    def get(self) -> self.item
+type a = { n: int64 }
+type b = { s: bool }
+impl src for a:
+    type item = int64
+    def get(self) -> int64: self.n
+impl src for b:
+    type item = bool
+    def get(self) -> bool: self.s
+type pair[A] = { one: A, two: list[A] }
+def fill[T](x: &T, xs: &mut list[T.item]) where T: src, T.item: copy:
+    static if is_same[T.item, int64]():
+        xs.push(3)
+        xs.push(x.get())
+        let p = pair { one: x.get(), two: [1] }
+        let q: pair[T.item] = p
+        xs.push(q.one + q.two[0])
+        let g = (y) => y + x.get()
+        xs.push(g(100))
+        match x.get():
+            5 => xs.push(1000)
+            _ => xs.push(0)
+def main() -> int64:
+    let one = a { n: 5 }
+    let two = b { s: true }
+    var xs: list[int64] = []
+    fill(&one, &mut xs)
+    var bs: list[bool] = []
+    fill(&two, &mut bs)
+    var t: int64 = 0
+    for v in xs:
+        t += v
+    return t

@@ -912,6 +912,38 @@ auto type_table::nested_compatible(type_id expected, type_id found,
 }
 
 /// Linear search over `k_builtin_scalar_names`.
+auto same_type_when(const type_table &types,
+                    const std::vector<std::pair<type_id, type_id>> &known,
+                    type_id a, type_id b) -> bool {
+  const auto answer = [&](type_id id) -> type_id {
+    const auto found =
+        std::ranges::find(known, id, &std::pair<type_id, type_id>::first);
+    return found != known.end() ? found->second : id;
+  };
+  a = answer(a);
+  b = answer(b);
+  if (a == b) {
+    return true;
+  }
+  const auto &one = types.entry(a);
+  const auto &other = types.entry(b);
+  // Two values, or two parameters, are the same only when they are one entry.
+  if (one.kind != other.kind || is_value_kind(one.kind) ||
+      one.kind == type_kind::type_param_kind || one.name != other.name ||
+      one.module_name != other.module_name || one.decl != other.decl ||
+      one.is_mut != other.is_mut || one.array_size != other.array_size ||
+      one.ctor_arity != other.ctor_arity || one.predicate != other.predicate ||
+      !one.existential_bound.empty() || !other.existential_bound.empty() ||
+      (one.args.empty() && one.result == k_unknown_type)) {
+    return false;
+  }
+  return std::ranges::equal(one.args, other.args,
+                            [&](type_id left, type_id right) -> bool {
+                              return same_type_when(types, known, left, right);
+                            }) &&
+         same_type_when(types, known, one.result, other.result);
+}
+
 auto is_builtin_scalar_name(std::string_view name) -> bool {
   return std::ranges::any_of(
       k_builtin_scalar_names,

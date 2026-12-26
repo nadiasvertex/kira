@@ -170,7 +170,7 @@ auto body_builder::interpolation_of(const ast::interpolated_string_expr &node)
     return lit;
   };
   const auto as_type = [&](ptr<expr> value, type_id target) -> ptr<expr> {
-    if (value->type == target) {
+    if (same_here(value->type, target)) {
       return value;
     }
     auto made = make_node<cast>(span, target);

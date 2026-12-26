@@ -450,14 +450,22 @@ auto checker::infer_method_call(const ast::call_expr &call,
   // `static def derive_show[T]()`-shaped body calling `T.fields()` — M7)
   // reachable here — a bare `ident_expr` whose name happens to collide
   // with an unrelated value or qualified-call target must still fall
-  // through to the ordinary handling below untouched.
-  if (field.object->kind == ast::node_kind::ident_expr &&
-      (field.field_name == "fields" || field.field_name == "field_count" ||
-       field.field_name == "name" || field.field_name == "variants" ||
-       field.field_name == "variant_count" || field.field_name == "kind")) {
-    const auto &type_name =
-        ast::cast<const ast::ident_expr>(*field.object).name;
-    if (const auto bound = lookup_type_param(type_name); bound.has_value()) {
+  // through to the ordinary handling below untouched. `T.item`, the
+  // associated type of a parameter, is asked about in the same way.
+  const auto reflects =
+      field.field_name == "fields" || field.field_name == "field_count" ||
+      field.field_name == "name" || field.field_name == "variants" ||
+      field.field_name == "variant_count" || field.field_name == "kind";
+  const auto *type_ident = ast::as<const ast::ident_expr>(field.object.get());
+  const auto projected = reflects && type_ident == nullptr
+                             ? condition_subject(*field.object)
+                             : std::nullopt;
+  if (reflects && (type_ident != nullptr || projected.has_value())) {
+    const auto type_name =
+        type_ident != nullptr ? type_ident->name : std::string{};
+    if (const auto bound = projected.has_value() ? projected
+                                                 : lookup_type_param(type_name);
+        bound.has_value()) {
       infer_call_args_loosely(call);
       if (field.field_name == "name") {
         // Inside the *template* (not yet instantiated), `T` is bound to
@@ -1842,8 +1850,21 @@ auto checker::infer_implements_call(const ast::call_expr &call)
   }
   const auto &t_arg = explicit_args[0];
   const auto &trait_arg = explicit_args[1];
+  const auto of_param = t_arg.value != nullptr
+                            ? condition_subject(*t_arg.value)
+                            : std::nullopt;
+  if (t_arg.value != nullptr && !of_param.has_value() &&
+      t_arg.value->kind != ast::node_kind::ident_expr) {
+    // `T.item` where no bound on `T` has an `item`.
+    auto reported = false;
+    static_cast<void>(explicit_type_argument(t_arg, &reported));
+    if (reported) {
+      return k_error_type;
+    }
+  }
   if (t_arg.value == nullptr ||
-      t_arg.value->kind != ast::node_kind::ident_expr ||
+      (t_arg.value->kind != ast::node_kind::ident_expr &&
+       !of_param.has_value()) ||
       trait_arg.value == nullptr ||
       trait_arg.value->kind != ast::node_kind::ident_expr) {
     error_with_help(
@@ -1852,15 +1873,17 @@ auto checker::infer_implements_call(const ast::call_expr &call)
         "expected two plain names here",
         "`implements` takes a type and a trait name, each written as a "
         "bare identifier in brackets — not an expression, a qualified "
-        "path, or a parameterized type.");
+        "path, or a parameterized type. The type can also be an associated "
+        "type of a type parameter, like `T.item`.");
     return k_error_type;
   }
-  const auto &t_name = ast::cast<const ast::ident_expr>(*t_arg.value).name;
-  if (!lookup_type_param(t_name).has_value() &&
-      !find_type_decl_by_name(t_name).has_value() &&
-      !is_builtin_scalar_name(t_name)) {
+  const auto *t_name = ast::as<const ast::ident_expr>(t_arg.value);
+  if (t_name != nullptr && !lookup_type_param(t_name->name).has_value() &&
+      !find_type_decl_by_name(t_name->name).has_value() &&
+      !is_builtin_scalar_name(t_name->name)) {
     error_with_help(
-        t_arg.span, std::format("`{}` does not name a known type here", t_name),
+        t_arg.span,
+        std::format("`{}` does not name a known type here", t_name->name),
         "expected a type here",
         "`implements[T, Trait]`'s `T` has to name a type that is in "
         "scope — a builtin, a user type, or an in-scope generic type "
@@ -1887,7 +1910,8 @@ auto checker::infer_implements_call(const ast::call_expr &call)
   // place of the call (`fold_implements`). A template's answer waits for
   // each instance's type. The term is resolved here, where it is written,
   // so each instance asks about the same trait or concept.
-  if (const auto type = explicit_type_argument(t_arg)) {
+  if (const auto type =
+          of_param.has_value() ? of_param : explicit_type_argument(t_arg)) {
     if (mentions_template_param(*type)) {
       defer_to_instances(call,
                          [this, &call, term = *term,

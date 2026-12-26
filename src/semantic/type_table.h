@@ -160,6 +160,16 @@ struct type_entry {
   const ast::expr *predicate = nullptr;
 };
 
+class type_table;
+
+/// Whether `a` and `b` are one type when each parameter in `known` is the
+/// type given for it (`is_same[T.item, int64]()`). Interns nothing, for code
+/// that only reads the table.
+[[nodiscard]] auto
+same_type_when(const type_table &types,
+               const std::vector<std::pair<type_id, type_id>> &known,
+               type_id a, type_id b) -> bool;
+
 /// Owns every `type_entry` produced while checking one session, interning
 /// structurally-identical types (same kind, name/decl, and arguments) to the
 /// same `type_id` so type equality is just id equality.

@@ -957,6 +957,7 @@ auto checker::refresh_comptime_facts() -> void {
   // Computing these interns types, so loop until the table stops growing.
   while (comptime_.derived_type_count != session_.types_.count()) {
     const auto first = comptime_.derived_type_count;
+    resolve_members_from(first);
     // Drop plans for the types interned since last time, so compile-time
     // code drops what it owns exactly as the same code does at run time.
     resolve_drop_plans_from(first);

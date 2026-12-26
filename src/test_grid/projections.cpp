@@ -509,6 +509,270 @@ pub def answer() -> int32:
     return run(xs)
 )",
      6},
+    {"known_type_in_a_static_if", R"(
+trait src:
+    type part
+    def part(self) -> self.part
+type big = { n: int64 }
+type flag = { n: bool }
+impl src for big:
+    type part = int64
+    def part(self) -> int64: self.n
+impl src for flag:
+    type part = bool
+    def part(self) -> bool: self.n
+def run[T: src](x: &T) -> int64 where T.part: copy:
+    static if is_same[T.part, int64]():
+        let n: T.part = 3
+        var t = x.part() * 2 + n
+        t += x.part()
+        return t
+    else:
+        return 1
+pub def answer() -> int32: (run(&big { n: 5 }) + run(&flag { n: true })) as int32
+)",
+     19},
+    {"known_type_as_a_tail", R"(
+trait src:
+    type part
+    def part(self) -> self.part
+type big = { n: int64 }
+type flag = { n: bool }
+impl src for big:
+    type part = int64
+    def part(self) -> int64: self.n
+impl src for flag:
+    type part = bool
+    def part(self) -> bool: self.n
+def run[T: src](x: &T) -> T.part where T.part: copy:
+    let v = x.part()
+    static if is_same[int64, T.part]():
+        v + 1
+    else:
+        v
+pub def answer() -> int32: run(&big { n: 5 }) as int32 + (if run(&flag { n: true }): 10 else: 0)
+)",
+     16},
+    {"known_type_inside_a_list", R"(
+trait src:
+    type part
+    def part(self) -> self.part
+type big = { n: int64 }
+type flag = { n: bool }
+impl src for big:
+    type part = int64
+    def part(self) -> int64: self.n
+impl src for flag:
+    type part = bool
+    def part(self) -> bool: self.n
+def fill[T: src](x: &T, xs: &mut list[T.part]) where T.part: copy:
+    static if is_same[T.part, int64]():
+        let ys: list[int64] = [x.part(), 1]
+        let zs: list[T.part] = ys
+        xs.push(3)
+        xs.push(zs[0])
+        let add = (y) => y + x.part()
+        xs.push(add(10))
+pub def answer() -> int32:
+    let one = big { n: 5 }
+    let two = flag { n: true }
+    var xs: list[int64] = []
+    var fs: list[bool] = []
+    fill(&one, &mut xs)
+    fill(&two, &mut fs)
+    var t: int64 = fs.len() as int64
+    for v in xs:
+        t += v
+    return t as int32
+)",
+     23},
+    {"known_type_in_the_other_branch", R"(
+trait src:
+    type part
+    def part(self) -> self.part
+type big = { n: int64 }
+type flag = { n: bool }
+impl src for big:
+    type part = int64
+    def part(self) -> int64: self.n
+impl src for flag:
+    type part = bool
+    def part(self) -> bool: self.n
+def run[T: src](x: &T) -> int64:
+    static if not is_same[T.part, int64]():
+        return 1
+    else:
+        return x.part()
+pub def answer() -> int32: (run(&big { n: 5 }) + run(&flag { n: true })) as int32
+)",
+     6},
+    {"known_type_past_a_static_if", R"(
+trait src:
+    type part
+    def part(self) -> self.part
+type big = { n: int64 }
+type flag = { n: bool }
+impl src for big:
+    type part = int64
+    def part(self) -> int64: self.n
+impl src for flag:
+    type part = bool
+    def part(self) -> bool: self.n
+def run[T: src](x: &T) -> int64 where T.part: integer:
+    static if not is_same[T.part, int64]():
+        return 1
+    return x.part()
+pub def answer() -> int32: run(&big { n: 5 }) as int32
+)",
+     5},
+    {"known_name_or_category", R"(
+trait src:
+    type part
+    def part(self) -> self.part
+type big = { n: int64 }
+type flag = { n: bool }
+impl src for big:
+    type part = int64
+    def part(self) -> int64: self.n
+impl src for flag:
+    type part = bool
+    def part(self) -> bool: self.n
+def by_name[T: src](x: &T) -> int64:
+    static if T.part.name() == "int64":
+        return x.part()
+    return 1
+def by_category[T: src](x: &T) -> T.part:
+    static if is_integer[T.part]():
+        return x.part() + 1
+    return x.part()
+pub def answer() -> int32:
+    return (by_name(&big { n: 5 }) + by_name(&flag { n: true }) + by_category(&big { n: 5 })) as int32
+)",
+     12},
+    {"known_trait_or_copy", R"(
+trait src:
+    type part
+    def part(self) -> self.part
+type big = { n: int64 }
+type flag = { n: bool }
+impl src for big:
+    type part = int64
+    def part(self) -> int64: self.n
+impl src for flag:
+    type part = bool
+    def part(self) -> bool: self.n
+def twice[T: src](x: &T) -> int32:
+    static if implements[T.part, copy]():
+        let v = x.part()
+        let a = v
+        let b = v
+        return 2
+    return 1
+def text[T: src](x: &T) -> string:
+    static if implements[T.part, show]():
+        return x.part().show()
+    return "no".to_string()
+pub def answer() -> int32: twice(&big { n: 5 }) * 10 + text(&flag { n: true }).len() as int32
+)",
+     24},
+    {"known_type_of_a_parameter", R"(
+trait src:
+    type part
+    def part(self) -> self.part
+type big = { n: int64 }
+type flag = { n: bool }
+impl src for big:
+    type part = int64
+    def part(self) -> int64: self.n
+impl src for flag:
+    type part = bool
+    def part(self) -> bool: self.n
+def run[T: copy](x: T) -> int64:
+    static if is_same[T, int64]():
+        let r = &x
+        return *r + 1
+    return 1
+def text[T: copy](x: T) -> str:
+    static if is_same[T, str]():
+        if x == "ab":
+            return x
+    return "none"
+pub def answer() -> int32:
+    return (run(int64(5)) + run(true)) as int32 * 10 + (text("ab").len() + text(1).len()) as int32
+)",
+     76},
+    {"known_type_in_a_recursive_call", R"(
+trait src:
+    type part
+    def part(self) -> self.part
+type big = { n: int64 }
+type flag = { n: bool }
+impl src for big:
+    type part = int64
+    def part(self) -> int64: self.n
+impl src for flag:
+    type part = bool
+    def part(self) -> bool: self.n
+def run[T: src](x: &T, deep: bool) -> int64:
+    static if is_same[T.part, int64]():
+        if deep:
+            return x.part() + run(&flag { n: true }, false) + run(x, false)
+        return x.part()
+    return 7
+pub def answer() -> int32: run(&big { n: 5 }, true) as int32
+)",
+     17},
+    {"call_of_itself_at_an_item", R"(
+trait step:
+    type next: step
+    def next(self) -> self.next
+    def depth(self) -> int32
+type even = { n: int32 }
+type odd = { n: int32 }
+impl step for even:
+    type next = odd
+    def next(self) -> odd: odd { n: self.n + 1 }
+    def depth(self) -> int32: self.n * 10
+impl step for odd:
+    type next = even
+    def next(self) -> even: even { n: self.n + 1 }
+    def depth(self) -> int32: self.n * 100
+def run[T: step](x: &T, left: int32) -> int32:
+    if left == 0:
+        return x.depth()
+    let y = x.next()
+    return x.depth() + run(&y, left - 1)
+pub def answer() -> int32: run(&even { n: 0 }, 3)
+)",
+     420},
+    {"type_that_follows_a_chain", R"(
+trait step:
+    type next: step
+type even = { n: int32 }
+type odd = { n: int32 }
+type top = { n: int32 }
+impl step for top:
+    type next = even
+impl step for even:
+    type next = odd
+impl step for odd:
+    type next = even
+type tree[T: step] = { n: int32, below: list[tree[T.next]] }
+def sum[T: step](t: &tree[T]) -> int32:
+    var s = t.n
+    for u in &t.below:
+        s += sum(u)
+    return s
+def fifth[T: step](t: &tree[T]) -> int32: t.below[0].below[0].below[0].below[0].below[0].n
+def down(n: int32) -> tree[even]:
+    if n < 2:
+        return tree { n: n, below: [] }
+    return tree { n: n, below: [tree { n: n - 1, below: [down(n - 2)] }] }
+pub def answer() -> int32:
+    let t: tree[top] = tree { n: 100, below: [down(6), down(1)] }
+    return sum(&t) + fifth(&t)
+)",
+     124},
     {"loop_that_leaves", R"(
 def run[C](xs: C) -> int32 where C: into_iterator[string], C.iter: iterator[string]:
     for v in xs:
@@ -527,6 +791,118 @@ struct mistake {
 };
 
 const auto k_mistakes = std::vector<mistake>{
+    {"other_type_in_a_static_if", R"(
+trait src:
+    type part
+    def part(self) -> self.part
+type big = { n: int64 }
+type flag = { n: bool }
+impl src for big:
+    type part = int64
+    def part(self) -> int64: self.n
+impl src for flag:
+    type part = bool
+    def part(self) -> bool: self.n
+def run[T: src](x: &T) -> T.part:
+    static if is_same[T.part, int64]():
+        return true # mistake
+    return x.part()
+pub def answer() -> int32: 1
+)"},
+    {"known_type_after_its_branch", R"(
+trait src:
+    type part
+    def part(self) -> self.part
+type big = { n: int64 }
+type flag = { n: bool }
+impl src for big:
+    type part = int64
+    def part(self) -> int64: self.n
+impl src for flag:
+    type part = bool
+    def part(self) -> bool: self.n
+def run[T: src](x: &T) -> int64:
+    var n = 0
+    static if is_same[T.part, int64]():
+        n = 1
+    return x.part() # mistake
+pub def answer() -> int32: 1
+)"},
+    {"one_of_two_types", R"(
+trait src:
+    type part
+    def part(self) -> self.part
+type big = { n: int64 }
+type flag = { n: bool }
+impl src for big:
+    type part = int64
+    def part(self) -> int64: self.n
+impl src for flag:
+    type part = bool
+    def part(self) -> bool: self.n
+def run[T: src](x: &T) -> int32:
+    static if is_same[T.part, int64]() or is_same[T.part, int32]():
+        return x.part() # mistake
+    return 1
+pub def answer() -> int32: 1
+)"},
+    {"own_function_named_is_same", R"(
+trait src:
+    type part
+    def part(self) -> self.part
+type big = { n: int64 }
+type flag = { n: bool }
+impl src for big:
+    type part = int64
+    def part(self) -> int64: self.n
+impl src for flag:
+    type part = bool
+    def part(self) -> bool: self.n
+def is_same[A, B]() -> bool: true
+def run[T: src](x: &T) -> int64:
+    static if is_same[T.part, int64]():
+        return x.part() # mistake
+    return 1
+pub def answer() -> int32: 1
+)"},
+    {"copied_in_the_other_branch", R"(
+trait src:
+    type part
+    def part(self) -> self.part
+type big = { n: int64 }
+type flag = { n: bool }
+impl src for big:
+    type part = int64
+    def part(self) -> int64: self.n
+impl src for flag:
+    type part = bool
+    def part(self) -> bool: self.n
+def run[T: src](x: &T) -> (T.part, T.part):
+    let v = x.part()
+    static if implements[T.part, copy]():
+        return (v, v)
+    else:
+        return (v, v) # mistake
+pub def answer() -> int32: 1
+)"},
+    {"condition_on_an_unknown_item", R"(
+trait src:
+    type part
+    def part(self) -> self.part
+type big = { n: int64 }
+type flag = { n: bool }
+impl src for big:
+    type part = int64
+    def part(self) -> int64: self.n
+impl src for flag:
+    type part = bool
+    def part(self) -> bool: self.n
+def run[T: src](x: &T) -> int32:
+    static if implements[T.piece, copy](): # mistake
+        return 1
+    return 2
+pub def answer() -> int32: 1
+)"},
     {"misspelled", R"(
 def run[T: source](x: &T) -> T.itme: x.get() # mistake
 pub def answer() -> int32: 1

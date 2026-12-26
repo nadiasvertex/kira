@@ -1,0 +1,13 @@
+module check.type_chain_that_counts
+
+# No type here nests deeper than the last, but each has a larger number.
+trait chain:
+    type item: chain
+
+type counter[n: usize] = { v: int32 }
+impl[n: usize] chain for counter[n]:
+    type item = counter[n + 1]
+
+type g[T: chain] = { n: int32, next: list[g[T.item]] }
+
+def read(x: &g[counter[0]]) -> int32: x.n

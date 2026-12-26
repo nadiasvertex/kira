@@ -921,6 +921,11 @@ public:
   /// narrower domain, and parameters known to be `copy`.
   std::vector<std::pair<type_id, std::vector<type_id>>> arm_domains_;
   std::vector<type_id> arm_copy_params_;
+
+  /// Whether `a` and `b` are one type here. Inside a `static if` arm, a
+  /// parameter that can only be one type is that type, so an expression can
+  /// be an `int64` where its place is a `T.item`.
+  [[nodiscard]] auto same_here(type_id a, type_id b) const -> bool;
   const template_table *templates_ = nullptr;
   symbol_id next_symbol_ = 1;
   type_id body_type_ = k_unknown_type;

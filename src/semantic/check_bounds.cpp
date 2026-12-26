@@ -1113,6 +1113,57 @@ auto checker::domain_of(type_id param) -> std::optional<type_domain> {
   return domain;
 }
 
+auto checker::as_known_here(type_id id) -> type_id {
+  if (scoped_domains_.empty()) {
+    return id;
+  }
+  auto known = param_subst{};
+  for (const auto &[param, narrowed] : scoped_domains_) {
+    if (const auto domain = domain_of(param);
+        domain.has_value() && domain->size() == 1) {
+      known.insert_or_assign(param, domain->front());
+    }
+  }
+  if (known.empty()) {
+    return id;
+  }
+  // `T.item` stays what it is when only `T` is known: the bound gave it its
+  // meaning, and the core names it that way.
+  const auto keep_others = [&](this const auto &self, type_id at) -> void {
+    const auto entry = session_.types_.entry(at); // copy: callers may intern
+    if (entry.trait != nullptr) {
+      known.emplace(at, at);
+      return;
+    }
+    for (const auto arg : entry.args) {
+      self(arg);
+    }
+    if (entry.result != k_unknown_type && entry.result != at) {
+      self(entry.result);
+    }
+  };
+  keep_others(id);
+  return substitute_solved(id, known);
+}
+
+auto checker::type_past_arm(const ast::node &expr, type_id found) const
+    -> type_id {
+  const auto own = types_past_arm_.find(&expr);
+  return own != types_past_arm_.end() ? own->second : found;
+}
+
+auto checker::arm_result(const std::vector<ast::ptr<ast::node>> &body,
+                         type_id tail, type_id expected) -> type_id {
+  if (!session_.types_.is_unknown(expected)) {
+    return tail != expected && as_known_here(tail) == as_known_here(expected)
+               ? expected
+               : tail;
+  }
+  return body.empty() || body.back() == nullptr
+             ? tail
+             : type_past_arm(*body.back(), tail);
+}
+
 /// Whether `id` is a type parameter of the code being checked, as opposed
 /// to a callee's parameter showing through its signature — only the former
 /// has facts and a domain here.
@@ -1325,16 +1376,31 @@ auto checker::reflected_name_of(const ast::expr &expr)
     return std::nullopt;
   }
   const auto &field = ast::cast<const ast::field_expr>(*call.callee);
-  if (field.field_name != "name" || field.object == nullptr ||
-      field.object->kind != ast::node_kind::ident_expr) {
+  if (field.field_name != "name" || field.object == nullptr) {
     return std::nullopt;
   }
-  const auto param =
-      lookup_type_param(ast::cast<const ast::ident_expr>(*field.object).name);
-  if (!param.has_value() || !is_rigid_param(*param)) {
+  return condition_subject(*field.object);
+}
+
+auto checker::condition_subject(const ast::expr &arg)
+    -> std::optional<type_id> {
+  if (arg.kind == ast::node_kind::ident_expr) {
+    const auto param =
+        lookup_type_param(ast::cast<const ast::ident_expr>(arg).name);
+    return param.has_value() && is_rigid_param(*param) ? param : std::nullopt;
+  }
+  auto named = expr_as_named_type(arg);
+  if (named == nullptr || named->path.size() < 2 || !named->type_args.empty()) {
     return std::nullopt;
   }
-  return *param;
+  auto ctx = current_resolve_ctx();
+  ctx.quiet = true;
+  // Which trait each `.item` names is kept by node (`projection_sites_`).
+  const auto &type = *named;
+  session_.synthesized_types_.push_back(std::move(named));
+  const auto subject = resolve_projection(type, ctx);
+  return subject.has_value() && is_rigid_param(*subject) ? subject
+                                                         : std::nullopt;
 }
 
 /// The builtin type a string literal names, for `n == "int8"`.
@@ -1352,6 +1418,61 @@ auto checker::builtin_named_by(const ast::expr &expr)
     return std::nullopt;
   }
   return session_.types_.builtin(text);
+}
+
+auto checker::builtin_scalar_argument(const ast::expr &arg)
+    -> std::optional<type_id> {
+  if (arg.kind != ast::node_kind::ident_expr) {
+    return std::nullopt;
+  }
+  const auto &name = ast::cast<const ast::ident_expr>(arg).name;
+  if (!is_builtin_scalar_name(name) || lookup_type_param(name).has_value() ||
+      find_type_decl_by_name(name).has_value()) {
+    return std::nullopt;
+  }
+  return session_.types_.builtin(name);
+}
+
+auto checker::predicate_narrowing(const ast::call_expr &call)
+    -> std::optional<narrowing> {
+  if (!call.args.empty() || call.callee == nullptr) {
+    return std::nullopt;
+  }
+  auto args = explicit_generic_args{};
+  const auto *base = explicit_generic_callee(*call.callee, args);
+  if (base == nullptr || std::ranges::any_of(args, [](const auto &arg) -> bool {
+        return arg.value == nullptr;
+      })) {
+    return std::nullopt;
+  }
+  // Another function of the same name says nothing about a type.
+  const auto callee = find_function_callee(*base);
+  if (!callee.has_value() || callee->owner == nullptr ||
+      callee->owner->module_name != "std.traits") {
+    return std::nullopt;
+  }
+  const auto &predicate = callee->decl->name;
+  if (predicate == "is_same" && args.size() == 2) {
+    for (const auto &[one, other] :
+         {std::pair{args[0].value, args[1].value},
+          std::pair{args[1].value, args[0].value}}) {
+      const auto subject = condition_subject(*one);
+      const auto type = builtin_scalar_argument(*other);
+      if (subject.has_value() && type.has_value()) {
+        return with_else(*subject, type_domain{*type});
+      }
+    }
+    return std::nullopt;
+  }
+  if (!predicate.starts_with("is_") || args.size() != 1) {
+    return std::nullopt;
+  }
+  const auto members = category_members(predicate.substr(3));
+  const auto subject = condition_subject(*args[0].value);
+  if (!members.has_value() || !subject.has_value()) {
+    return std::nullopt;
+  }
+  return with_else(*subject, *members);
 }
 
 /// Completes a narrowing with its `else` domain, when one can be stated.
@@ -1392,15 +1513,12 @@ auto checker::implements_subject_of(const ast::expr &condition)
   if (base == nullptr || base->kind != ast::node_kind::ident_expr ||
       ast::cast<const ast::ident_expr>(*base).name != "implements" ||
       explicit_args.size() != 2 || !call.args.empty() ||
-      explicit_args[0].value == nullptr ||
-      explicit_args[0].value->kind != ast::node_kind::ident_expr ||
-      explicit_args[1].value == nullptr ||
+      explicit_args[0].value == nullptr || explicit_args[1].value == nullptr ||
       explicit_args[1].value->kind != ast::node_kind::ident_expr) {
     return std::nullopt;
   }
-  const auto param = lookup_type_param(
-      ast::cast<const ast::ident_expr>(*explicit_args[0].value).name);
-  if (!param.has_value() || !is_rigid_param(*param)) {
+  const auto param = condition_subject(*explicit_args[0].value);
+  if (!param.has_value()) {
     return std::nullopt;
   }
   // Read for narrowing only, so not kept: the call's own check resolves
@@ -1429,12 +1547,10 @@ auto checker::narrowing_of(const ast::expr &condition)
       return std::nullopt;
     }
     auto inner = narrowing_of(*unary.operand);
-    if (!inner.has_value() || !inner->else_domain.has_value()) {
-      return std::nullopt;
+    if (inner.has_value()) {
+      std::swap(inner->then_domain, inner->else_domain);
     }
-    return narrowing{.param = inner->param,
-                     .then_domain = *inner->else_domain,
-                     .else_domain = inner->then_domain};
+    return inner;
   }
   if (condition.kind == ast::node_kind::binary_expr) {
     const auto &binary = ast::cast<const ast::binary_expr>(condition);
@@ -1452,7 +1568,7 @@ auto checker::narrowing_of(const ast::expr &condition)
       if (binary.op == ast::binary_op::logical_and && (lhs || rhs) &&
           !(lhs && rhs && lhs->param == rhs->param)) {
         const auto &known = lhs ? *lhs : *rhs;
-        if (lhs && rhs) {
+        if ((lhs && rhs) || !known.then_domain.has_value()) {
           return std::nullopt;
         }
         return narrowing{.param = known.param,
@@ -1462,17 +1578,25 @@ auto checker::narrowing_of(const ast::expr &condition)
       if (!lhs || !rhs || lhs->param != rhs->param) {
         return std::nullopt;
       }
-      const auto either = binary.op == ast::binary_op::logical_or;
+      // One of two holds, or both do. Without a domain for a side, `or` says
+      // nothing, and `and` says what the other side does.
+      const auto either = [](const std::optional<type_domain> &a,
+                             const std::optional<type_domain> &b) {
+        return a && b ? std::optional{unite_domains(*a, *b)} : std::nullopt;
+      };
+      const auto both = [](const std::optional<type_domain> &a,
+                           const std::optional<type_domain> &b) {
+        return a && b ? std::optional{intersect_domains(*a, *b)} : a ? a : b;
+      };
+      const auto is_or = binary.op == ast::binary_op::logical_or;
       auto out = narrowing{
           .param = lhs->param,
-          .then_domain =
-              either ? unite_domains(lhs->then_domain, rhs->then_domain)
-                     : intersect_domains(lhs->then_domain, rhs->then_domain),
-          .else_domain = std::nullopt};
-      if (lhs->else_domain && rhs->else_domain) {
-        out.else_domain =
-            either ? intersect_domains(*lhs->else_domain, *rhs->else_domain)
-                   : unite_domains(*lhs->else_domain, *rhs->else_domain);
+          .then_domain = is_or ? either(lhs->then_domain, rhs->then_domain)
+                               : both(lhs->then_domain, rhs->then_domain),
+          .else_domain = is_or ? both(lhs->else_domain, rhs->else_domain)
+                               : either(lhs->else_domain, rhs->else_domain)};
+      if (!out.then_domain.has_value() && !out.else_domain.has_value()) {
+        return std::nullopt;
       }
       return out;
     }
@@ -1489,10 +1613,7 @@ auto checker::narrowing_of(const ast::expr &condition)
       }
       auto out = with_else(*param, type_domain{*named});
       if (binary.op == ast::binary_op::bang_eq) {
-        if (!out.else_domain.has_value()) {
-          return std::nullopt;
-        }
-        std::swap(out.then_domain, *out.else_domain);
+        std::swap(out.then_domain, out.else_domain);
       }
       return out;
     }
@@ -1508,32 +1629,7 @@ auto checker::narrowing_of(const ast::expr &condition)
       }
       return std::nullopt;
     }
-    // `is_integer[T]()`: a generic call whose one bracket argument names
-    // an in-scope parameter.
-    const auto &call = ast::cast<const ast::call_expr>(condition);
-    if (!call.args.empty() || call.callee == nullptr ||
-        call.callee->kind != ast::node_kind::index_expr) {
-      return std::nullopt;
-    }
-    const auto &applied = ast::cast<const ast::index_expr>(*call.callee);
-    if (applied.object == nullptr || applied.index == nullptr ||
-        applied.object->kind != ast::node_kind::ident_expr ||
-        applied.index->kind != ast::node_kind::ident_expr) {
-      return std::nullopt;
-    }
-    const auto &predicate =
-        ast::cast<const ast::ident_expr>(*applied.object).name;
-    const auto param = lookup_type_param(
-        ast::cast<const ast::ident_expr>(*applied.index).name);
-    if (!param.has_value() || !is_rigid_param(*param) ||
-        !predicate.starts_with("is_")) {
-      return std::nullopt;
-    }
-    const auto members = category_members(predicate.substr(3));
-    if (!members.has_value()) {
-      return std::nullopt;
-    }
-    return with_else(*param, *members);
+    return predicate_narrowing(ast::cast<const ast::call_expr>(condition));
   }
   return std::nullopt;
 }

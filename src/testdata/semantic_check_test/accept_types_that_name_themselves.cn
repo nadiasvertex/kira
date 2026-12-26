@@ -17,6 +17,14 @@ type sized[n: usize] = { values: array[int32, n], inner: list[sized[n]] }
 # `held` gives `node` a larger argument, but nothing leads back to `held`.
 type held[T] = { inner: node[list[T]] }
 
+# The impls say where the chain of `T.item` leads, and no argument in use here
+# makes one without end.
+trait chain:
+    type item: chain
+impl[T: chain] chain for list[T]:
+    type item = T.item
+type along[T: chain] = { inner: list[along[T.item]], pairs: list[along[list[T.item]]] }
+
 def count(t: &tree) -> usize: t.children.len()
 
 def read(h: &held[int32], s: &swapped[str, int32], z: &sized[2]) -> usize:

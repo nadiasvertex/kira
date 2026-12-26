@@ -2639,8 +2639,19 @@ auto checker::infer_expr(const ast::expr &expr, type_id expected) -> type_id {
   }
   // The node keeps the type as it was found, whose variables later uses may
   // solve. The caller asks what it is now.
-  return settle(record_expr_type(
-      expr, infer_expr_impl(expr, session_.types_.strip_refinement(expected))));
+  const auto found =
+      infer_expr_impl(expr, session_.types_.strip_refinement(expected));
+  const auto known = as_known_here(found);
+  if (!member_chains_.empty()) {
+    const auto subject = strip_refs(settle(known));
+    if (member_chains_.contains(subject) && mentions_template_param(subject)) {
+      member_chains_.erase(subject);
+    }
+  }
+  if (known != found) {
+    types_past_arm_.insert_or_assign(&expr, found);
+  }
+  return settle(record_expr_type(expr, known));
 }
 
 /// Records `expr` against every inline `static for` being checked whose

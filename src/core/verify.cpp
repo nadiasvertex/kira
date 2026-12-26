@@ -403,10 +403,26 @@ private:
   /// Reports `rule` when `found` is not `expected`.
   auto expect_type(std::string_view rule, source_span span, type_id found, type_id expected,
                    std::string_view what) -> void {
-    if (found != expected) {
+    if (!same_here(found, expected)) {
       report(rule, span,
              std::format("{} has type `{}`, expected `{}`", what, show(found), show(expected)));
     }
+  }
+
+  /// Whether `a` and `b` are one type under the enclosing `static_if` arms: a
+  /// parameter whose domain holds one type is that type (E6).
+  [[nodiscard]] auto same_here(type_id a, type_id b) const -> bool {
+    if (a == b) {
+      return true;
+    }
+    auto env = view_env{};
+    for (const auto &[param, members] : domains_) {
+      if (members.size() == 1) {
+        env.images.emplace(param, view{members.front(), nullptr});
+      }
+    }
+    return !env.images.empty() && a != k_unknown_type && b != k_unknown_type &&
+           same_view({a, &env}, {b, &env});
   }
 
   [[nodiscard]] auto show(type_id id) const -> std::string { return types_.display(id); }
@@ -688,7 +704,7 @@ private:
         facts.valid = false;
         return;
       }
-      if (*expected != step.type) {
+      if (!same_here(*expected, step.type)) {
         report("P2", span,
                std::format("a projection says it gives `{}`, but the step from `{}` gives `{}`",
                            show(step.type), show(facts.type), show(*expected)));
@@ -946,7 +962,7 @@ private:
   auto check_borrow(const borrow &b, bool call_argument) -> void {
     const auto facts = check_place(b.of, b.span);
     const auto &t = entry(b.type);
-    if (t.kind != type_kind::ref_kind || t.result != b.of.type() || t.is_mut != b.is_mut) {
+    if (t.kind != type_kind::ref_kind || !same_here(t.result, b.of.type()) || t.is_mut != b.is_mut) {
       report("A3", b.span,
              std::format("a {} of a place of type `{}` has type `{}`",
                          b.is_mut ? "`&mut` borrow" : "`&` borrow", show(b.of.type()),
@@ -2013,8 +2029,8 @@ private:
         check_expr(*t.value);
         const auto &held = entry(t.value->type);
         const bool through_shared_ref = held.kind == type_kind::ref_kind && !held.is_mut &&
-                                        held.result == t.signature;
-        if (t.value->type != t.signature && !through_shared_ref) {
+                                        same_here(held.result, t.signature);
+        if (!same_here(t.value->type, t.signature) && !through_shared_ref) {
           report("C4", span,
                  std::format("a value callee's value has type `{}`, expected `{}` or a `&` of it",
                              show(t.value->type), show(t.signature)));
@@ -3091,10 +3107,10 @@ private:
       }
     }
     const auto &t = entry(l.type);
-    bool fits = t.kind == type_kind::fn_kind && t.result == l.return_type &&
+    bool fits = t.kind == type_kind::fn_kind && same_here(t.result, l.return_type) &&
                 t.args.size() == l.params.size();
     for (std::size_t k = 0; fits && k < l.params.size(); ++k) {
-      fits = t.args[k] == l.params[k].type;
+      fits = same_here(t.args[k], l.params[k].type);
     }
     if (!fits) {
       report("E10", l.span,

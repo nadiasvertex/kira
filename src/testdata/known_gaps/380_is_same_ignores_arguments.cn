@@ -1,0 +1,10 @@
+# todo: 380
+# tier: both
+# currently-result: 1
+# want: `list[int32]` and `list[str]` are different types, and main returns 0.
+module known_gaps.is_same_ignores_arguments
+
+def main() -> int32:
+    if is_same[list[int32], list[str]]():
+        return 1
+    return 0

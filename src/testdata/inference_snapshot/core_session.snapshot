@@ -126313,8 +126313,8 @@ function std.limits.max
             block : unit origin=k6 continues=no
               return origin=k7 continues=no
                 suspension=-
-                cast : T origin=k8 continues=no
-                  literal : T origin=k9 continues=no
+                cast : int8 origin=k8 continues=no
+                  literal : int8 origin=k9 continues=no
                     token=integer literal spelling=127
       expr_stmt origin=k10 continues=no
         if : unit origin=- continues=no
@@ -126343,8 +126343,8 @@ function std.limits.max
             block : unit origin=k16 continues=no
               return origin=k17 continues=no
                 suspension=-
-                cast : T origin=k18 continues=no
-                  literal : T origin=k19 continues=no
+                cast : int16 origin=k18 continues=no
+                  literal : int16 origin=k19 continues=no
                     token=integer literal spelling=32767
       expr_stmt origin=k20 continues=no
         if : unit origin=- continues=no
@@ -126358,8 +126358,8 @@ function std.limits.max
             block : unit origin=k21 continues=no
               return origin=k22 continues=no
                 suspension=-
-                cast : T origin=k23 continues=no
-                  literal : T origin=k24 continues=no
+                cast : uint16 origin=k23 continues=no
+                  literal : uint16 origin=k24 continues=no
                     token=integer literal spelling=65535
       expr_stmt origin=k25 continues=no
         if : unit origin=- continues=no
@@ -126373,8 +126373,8 @@ function std.limits.max
             block : unit origin=k26 continues=no
               return origin=k27 continues=no
                 suspension=-
-                cast : T origin=k28 continues=no
-                  literal : T origin=k29 continues=no
+                cast : int32 origin=k28 continues=no
+                  literal : int32 origin=k29 continues=no
                     token=integer literal spelling=2147483647
       expr_stmt origin=k30 continues=no
         if : unit origin=- continues=no
@@ -126388,8 +126388,8 @@ function std.limits.max
             block : unit origin=k31 continues=no
               return origin=k32 continues=no
                 suspension=-
-                cast : T origin=k33 continues=no
-                  literal : T origin=k34 continues=no
+                cast : uint32 origin=k33 continues=no
+                  literal : uint32 origin=k34 continues=no
                     token=integer literal spelling=4294967295
       expr_stmt origin=k35 continues=no
         if : unit origin=- continues=no
@@ -126433,8 +126433,8 @@ function std.limits.max
             block : unit origin=k46 continues=no
               return origin=k47 continues=no
                 suspension=-
-                cast : T origin=k48 continues=no
-                  literal : T origin=k49 continues=no
+                cast : int128 origin=k48 continues=no
+                  literal : int128 origin=k49 continues=no
                     token=integer literal spelling=170141183460469231731687303715884105727
       expr_stmt origin=k50 continues=no
         if : unit origin=- continues=no
@@ -126448,8 +126448,8 @@ function std.limits.max
             block : unit origin=k51 continues=no
               return origin=k52 continues=no
                 suspension=-
-                cast : T origin=k53 continues=no
-                  literal : T origin=k54 continues=no
+                cast : uint128 origin=k53 continues=no
+                  literal : uint128 origin=k54 continues=no
                     token=integer literal spelling=340282366920938463463374607431768211455
       expr_stmt origin=k55 continues=no
         if : unit origin=- continues=no
@@ -126463,8 +126463,8 @@ function std.limits.max
             block : unit origin=k56 continues=no
               return origin=k57 continues=no
                 suspension=-
-                cast : T origin=k58 continues=no
-                  literal : T origin=k59 continues=no
+                cast : float32 origin=k58 continues=no
+                  literal : float32 origin=k59 continues=no
                     token=float literal spelling=3.40282347e38
       expr_stmt origin=k60 continues=no
         if : unit origin=- continues=no
@@ -126478,8 +126478,8 @@ function std.limits.max
             block : unit origin=k61 continues=no
               return origin=k62 continues=no
                 suspension=-
-                cast : T origin=k63 continues=no
-                  literal : T origin=k64 continues=no
+                cast : float64 origin=k63 continues=no
+                  literal : float64 origin=k64 continues=no
                     token=float literal spelling=1.7976931348623157e308
       return origin=k65 continues=no
         suspension=-
@@ -126515,7 +126515,7 @@ function std.limits.min
             block : unit origin=k6 continues=no
               return origin=k7 continues=no
                 suspension=-
-                cast : T origin=k8 continues=no
+                cast : int8 origin=k8 continues=no
                   primitive : int32 origin=k9 continues=no
                     binary=- unary=-
                     operand
@@ -126533,7 +126533,7 @@ function std.limits.min
             block : unit origin=k12 continues=no
               return origin=k13 continues=no
                 suspension=-
-                cast : T origin=k14 continues=no
+                cast : int16 origin=k14 continues=no
                   primitive : int32 origin=k15 continues=no
                     binary=- unary=-
                     operand
@@ -126551,7 +126551,7 @@ function std.limits.min
             block : unit origin=k18 continues=no
               return origin=k19 continues=no
                 suspension=-
-                cast : T origin=k20 continues=no
+                cast : int32 origin=k20 continues=no
                   primitive : int32 origin=k21 continues=no
                     binary=- unary=-
                     operand
@@ -126588,7 +126588,7 @@ function std.limits.min
             block : unit origin=k31 continues=no
               return origin=k32 continues=no
                 suspension=-
-                cast : T origin=k33 continues=no
+                cast : int128 origin=k33 continues=no
                   cast : int128 origin=k34 continues=no
                     primitive : int128 origin=k35 continues=no
                       binary=- unary=-
@@ -126607,7 +126607,7 @@ function std.limits.min
             block : unit origin=k38 continues=no
               return origin=k39 continues=no
                 suspension=-
-                cast : T origin=k40 continues=no
+                cast : float32 origin=k40 continues=no
                   primitive : float64 origin=k41 continues=no
                     binary=- unary=-
                     operand
@@ -126625,7 +126625,7 @@ function std.limits.min
             block : unit origin=k44 continues=no
               return origin=k45 continues=no
                 suspension=-
-                cast : T origin=k46 continues=no
+                cast : float64 origin=k46 continues=no
                   primitive : float64 origin=k47 continues=no
                     binary=- unary=-
                     operand

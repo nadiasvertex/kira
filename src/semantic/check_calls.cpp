@@ -217,7 +217,7 @@ auto checker::check_call_args_against(
                               ? substitute_solved(item.target->type, bindings)
                               : k_unknown_type;
     const auto expected =
-        open_foreign_params(substitute_solved(declared, opened));
+        as_known_here(open_foreign_params(substitute_solved(declared, opened)));
     const auto hinted =
         hint.empty() ? expected
                      : open_foreign_params(substitute_solved(
