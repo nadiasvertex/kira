@@ -755,8 +755,9 @@ auto core_lowerer::task_function(
   }
   stmts = std::move(prelude);
 
-  // Every local of the enclosing function the body reads is a parameter:
-  // lent, unless the task owns it.
+  // Every local of the enclosing function the body reads is a parameter. A
+  // capture the task borrows is passed by address; any other is a value the
+  // task owns, moved in or copied.
   auto params = std::vector<hir_param>{};
   auto args = ptr_vec<hir_expr>{};
   auto lent_args = std::vector<std::size_t>{};
@@ -773,7 +774,7 @@ auto core_lowerer::task_function(
       // A function or a global, named directly.
       continue;
     }
-    const auto lent = !owned.contains(symbol);
+    const auto lent = local->lent && !owned.contains(symbol);
     if (lent) {
       lent_args.push_back(args.size());
     }
@@ -828,7 +829,9 @@ auto core_lowerer::task_block(const core::call &source)
     symbols_.insert_or_assign(capture.symbol, found->second);
     outer.push_back(hir_param{.symbol = found->second,
                               .name = root.name,
-                              .type = hir_type(root.type)});
+                              .type = hir_type(root.type),
+                              .lent = capture.how ==
+                                      core::capture::mode::borrow});
   }
   const auto declared = hir_type(body.return_type);
   if (body.task_start == node_key::none) {

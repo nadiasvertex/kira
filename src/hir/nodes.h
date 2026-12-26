@@ -195,9 +195,9 @@ struct hir_param {
   symbol_id symbol = k_invalid_symbol_id;
   std::string name;
   type_id type = k_unknown_type;
-  /// A task block's capture that the task only borrows: the enclosing
-  /// function still owns it and the task never drops it. The storage form
-  /// passes a bitwise copy that owns nothing.
+  /// A task block's capture that the task borrows: the enclosing function
+  /// still owns it and the task never drops it. The storage form passes the
+  /// address of the enclosing function's variable, which the task reads.
   bool lent = false;
 };
 

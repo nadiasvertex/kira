@@ -1,0 +1,76 @@
+# expect: 111111
+module codegen_stress.captures_in_generic_instances
+
+# A generic body is checked once, for every type `T` may be. How its closures
+# and task blocks take a value of type `T` is the same in each instance: a
+# value that is borrowed is borrowed though `T` is a `copy` type, and a closure
+# that escapes takes its values. Each check gives one digit.
+
+trait num:
+    def get(self) -> int64
+
+impl num for int64:
+    def get(self) -> int64:
+        return self
+
+type label = { text: string }
+
+impl num for label:
+    def get(self) -> int64:
+        return self.text.len() as int64
+
+type small = { a: int64 }
+
+impl num for small:
+    def get(self) -> int64:
+        return self.a
+
+def churn(n: int64) -> int64:
+    let xs = [n, n, n, n, n, n, n, n]
+    let text = "a text that takes the place of a freed one".to_string()
+    var sum = text.len() as int64
+    for x in xs.iter():
+        sum += *x
+    return sum
+
+# The closure's result borrows `b`, and is used after the closure is gone.
+def lent_by_closure[T](a: T, b: T) -> int64 where T: num:
+    var r = &a
+    if a.get() > 0:
+        let f = () => &b
+        r = f()
+    let _ = churn(9)
+    return r.get()
+
+async def lent_by_task[T](b: T) -> int64 where T: num + share:
+    let k = (async:
+        &b
+    )
+    let r = await k
+    let _ = churn(9)
+    return r.get()
+
+# The closure outlives `x`, so it takes it.
+def counted[T](x: T) -> fn() -> int64 where T: num:
+    return () => x.get()
+
+def named[T](x: T) -> fn() -> int64 where T: num:
+    return [x] () => x.get()
+
+async def main() -> int64:
+    let one: int64 = 3
+    let two: int64 = 5
+    var out = 1 if lent_by_closure(one, two) == 5 else 0
+    out = out * 10 + (1 if lent_by_closure(label { text: "a".to_string() }, label { text: "abc".to_string() }) == 3 else 0)
+    out = out * 10 + (1 if (await lent_by_task(two)) == 5 else 0)
+    out = out * 10 + (1 if (await lent_by_task(label { text: "abc".to_string() })) == 3 else 0)
+    let a = counted(small { a: 4 })
+    let b = counted(label { text: "a longer text than fits".to_string() })
+    let c = counted(two)
+    let _ = churn(9)
+    out = out * 10 + (1 if a() == 4 and b() == 23 and c() == 5 else 0)
+    let d = named(small { a: 4 })
+    let e = named(label { text: "a longer text than fits".to_string() })
+    let _ = churn(9)
+    out = out * 10 + (1 if d() == 4 and e() == 23 else 0)
+    return out

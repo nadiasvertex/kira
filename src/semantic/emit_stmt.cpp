@@ -825,6 +825,7 @@ auto body_builder::function_of(const ast::func_decl &decl, std::string name,
     return std::unexpected(body.error());
   }
   made->body = std::move(*body);
+  made->has_captures = has_captures_;
   return made;
 }
 
@@ -1128,6 +1129,7 @@ auto build_expression_function(const emit_source &source,
   auto body = make_node<block>(expr.span, type);
   body->result = std::move(*value);
   made->body = std::move(body);
+  made->has_captures = builder.has_captures_;
   complete_keys(*made, builder.next_key_);
   return made;
 }

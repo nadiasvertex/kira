@@ -1,0 +1,147 @@
+# expect: 1111111111
+module codegen_stress.task_borrows_the_captured_value
+
+# A task block borrows the enclosing function's value itself, so a borrow the
+# task gives away can be read once the task is gone. Each check gives one digit.
+
+use std.sync.{channel}
+
+type counter = { id: int64 }
+type held = { r: &counter }
+type wide = { a: int64, b: int64, c: string }
+type name = { n: &string }
+type empty = { }
+type kept = { e: &empty, n: int64 }
+
+# Overwrites the storage a finished task or closure used.
+def churn(n: int64) -> int64:
+    let xs = [n, n, n, n, n, n, n, n]
+    var sum = 0
+    for x in xs.iter():
+        sum += *x
+    return sum
+
+async def stored() -> int64:
+    let zero = counter { id: 0 }
+    let t = counter { id: 5 }
+    var out = [held { r: &zero }]
+    let p = &mut out
+    crew c:
+        c.spawn(async:
+            p[0] = held { r: &t }
+        )
+    let _ = churn(9)
+    return 1 if out[0].r.id == 5 else 0
+
+async def sent() -> int64:
+    let t = counter { id: 7 }
+    let (tx, rx) = channel[held](4)
+    crew c:
+        c.spawn(async:
+            let _ = await tx.send(held { r: &t })
+        )
+    let _ = churn(9)
+    return match await rx.recv():
+        @some(h) => h.r.id - 6
+        @none => 0
+
+async def result_of_task() -> int64:
+    let t = wide { a: 1, b: 2, c: "abc".to_string() }
+    let k = async:
+        await yield
+        &t.c
+    let r = await k
+    let _ = churn(9)
+    return 1 if r.len() == 3 else 0
+
+async def on_a_pool() -> int64:
+    let zero = counter { id: 0 }
+    let t = counter { id: 5 }
+    var out = [held { r: &zero }]
+    let p = &mut out
+    await on(cpu):
+        p[0] = held { r: &t }
+    let _ = churn(9)
+    return 1 if out[0].r.id == 5 else 0
+
+async def nested() -> int64:
+    let zero = counter { id: 0 }
+    let t = counter { id: 5 }
+    var out = [held { r: &zero }]
+    let p = &mut out
+    crew c:
+        c.spawn(async:
+            crew d:
+                d.spawn(async:
+                    let f = () => &t
+                    p[0] = held { r: f() }
+                )
+        )
+    let _ = churn(9)
+    return 1 if out[0].r.id == 5 else 0
+
+# A value the enclosing function was given, and a name a pattern binds.
+async def given(t: counter, pair: (counter, string)) -> int64:
+    let (first, second) = pair
+    let k = async:
+        (&t, &first, &second)
+    let (a, b, s) = await k
+    let _ = churn(9)
+    return 1 if a.id == 3 and b.id == 4 and s.len() == 2 else 0
+
+async def named(s: &string) -> name:
+    return name { n: s }
+
+# The two tasks see one value: both borrows are of the same place.
+async def in_a_group() -> int64:
+    let t = "shared".to_string()
+    let (a, b) = await par:
+        named(&t)
+        async:
+            name { n: &t }
+    let _ = churn(9)
+    return 1 if a.n.len() + b.n.len() == 12 else 0
+
+# A captured `&mut` the task only reads through stays with its owner.
+async def through_a_reference() -> int64:
+    var t = counter { id: 5 }
+    let m = &mut t
+    let k = async:
+        &m.id
+    let r = await k
+    let seen = *r
+    m.id = 6
+    return 1 if seen == 5 and t.id == 6 else 0
+
+async def of_no_size() -> int64:
+    let e = empty { }
+    let k = async:
+        kept { e: &e, n: 1 }
+    let r = await k
+    return r.n
+
+# A `copy` value is copied when the block is made. A borrow made before the
+# block is of the enclosing function's value.
+async def copied() -> int64:
+    var n = 1
+    let t = 5
+    let r = &t
+    let k = async:
+        (n, r)
+    n = 2
+    let (was, five) = await k
+    let _ = churn(9)
+    return 1 if was == 1 and *five == 5 and n == 2 else 0
+
+async def main() -> int64:
+    var out = await stored()
+    out = out * 10 + await sent()
+    out = out * 10 + await result_of_task()
+    out = out * 10 + await on_a_pool()
+    out = out * 10 + await nested()
+    out = out * 10 + await given(counter { id: 3 }, (counter { id: 4 }, "ab".to_string()))
+    out = out * 10 + await in_a_group()
+    out = out * 10 + await through_a_reference()
+    out = out * 10 + await of_no_size()
+    out = out * 10 + await copied()
+    return out

@@ -505,7 +505,8 @@ auto dump(const storage_function &function, const semantic::type_table &types)
                 ? std::string{slot.env_indirect ? " env->@" : " env@"} +
                       std::to_string(slot.env_offset)
             : slot.cls == storage_class::coroutine_frame
-                ? " state@" + std::to_string(slot.env_offset)
+                ? std::string{slot.env_indirect ? " state->@" : " state@"} +
+                      std::to_string(slot.env_offset)
                 : std::string{}) +
            "\n";
   }

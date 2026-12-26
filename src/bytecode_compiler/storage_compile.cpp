@@ -447,8 +447,12 @@ private:
         break;
       case hir::storage_class::coroutine_frame:
         // A generator's locals are bytes of the state block it was handed,
-        // which is its first operand and outlives every suspension.
-        if (zero) {
+        // which is its first operand and outlives every suspension. A value a
+        // task block borrows is reached through the address the block holds.
+        if (slot.env_indirect) {
+          here = home{.where = home::kind::indirect, .reg = alloc_register()};
+          indirect_captures.push_back(slot.id);
+        } else if (zero) {
           if (auto placed = place_anchor(); !placed.has_value()) {
             return std::unexpected(placed.error());
           }

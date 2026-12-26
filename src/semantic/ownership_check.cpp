@@ -1315,7 +1315,10 @@ private:
         // the returned value) is taken to hold the closure.
         escaping_.insert(loan.closure);
       }
-      if (role == local_role::return_slot) {
+      if (cfg_.task_block && cfg_.locals[a.local].capture &&
+          cfg_.locals[a.local].role == local_role::binding) {
+        report_task_copy_borrow(a, loan, root);
+      } else if (role == local_role::return_slot) {
         report_returned_borrow(a, loan, root,
                                /*yielded=*/holder != cfg_.return_slot);
       } else if (role == local_role::parameter_storage) {
@@ -2288,6 +2291,27 @@ private:
       d.with_help("store the value in a local with `let` first, and borrow "
                   "the local: a local lives until the end of its block");
     }
+    diag_.emit(d);
+  }
+
+  /// A borrow of a task block's own copy of a captured value that is kept
+  /// after the task ends: its result, or stored where the task was given.
+  auto report_task_copy_borrow(const access_event &a, const loan_info &loan,
+                               const std::string &root) -> void {
+    auto d = diagnostic(
+        diagnostic_level::error,
+        std::format("a borrow of `{}` outlives the task that copied it", root),
+        file_id_);
+    d.with_label(loan.span,
+                 std::format("this borrows the task's own copy of `{}`", root));
+    d.with_secondary_label(
+        a.span, std::format("the copy of `{}` ends with this task", root));
+    d.with_note("an `async:` or `on(...)` block copies each `copy` value it "
+                "uses from the enclosing function, and borrows or moves any "
+                "other");
+    d.with_help(std::format("borrow the enclosing function's `{0}` before the "
+                            "block (`let r = &{0}`), and use `r` inside it",
+                            root));
     diag_.emit(d);
   }
 

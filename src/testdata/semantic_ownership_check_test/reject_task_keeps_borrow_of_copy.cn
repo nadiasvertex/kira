@@ -1,0 +1,57 @@
+module reject_task_keeps_borrow_of_copy
+
+# A task block has its own copy of a captured `copy` value, which ends with the
+# task, so a borrow of the copy may not outlive it.
+
+use std.sync.{channel}
+
+type held = { r: &int64 }
+
+async def as_result() -> int64:
+    let result = 5
+    let k = async:
+        &result
+    let r = await k
+    return *r
+
+async def stored() -> int64:
+    let zero = 0
+    let stored = 5
+    var out = [held { r: &zero }]
+    let p = &mut out
+    crew c:
+        c.spawn(async:
+            p[0] = held { r: &stored }
+        )
+    return *out[0].r
+
+async def sent() -> int64:
+    let sent = 5
+    let (tx, rx) = channel[held](4)
+    crew c:
+        c.spawn(async:
+            let _ = await tx.send(held { r: &sent })
+        )
+    return match await rx.recv():
+        @some(h) => *h.r
+        @none => 0
+
+async def on_a_pool() -> int64:
+    let pooled = 5
+    let r = await on(cpu):
+        &pooled
+    return *r
+
+# A borrow of the copy that ends in the task, and one made before the block.
+async def accepted() -> int64:
+    let n = 5
+    let before = &n
+    let k = async:
+        let inside = &n
+        let sum = *inside + 1
+        (before, sum)
+    let (r, sum) = await k
+    return *r + sum
+
+async def main() -> int64:
+    return 0

@@ -488,6 +488,11 @@ private:
         break;
       case hir::storage_class::coroutine_frame: {
         // A generator's locals are bytes of the state block the step receives.
+        // A value a task block borrows is reached through the address there.
+        if (slot.env_indirect && environment_ != nullptr) {
+          here = indirect_home(slot.env_offset);
+          break;
+        }
         if (zero) {
           here = anchor();
           break;
@@ -496,11 +501,7 @@ private:
           return fail(codegen_error_kind::unsupported_construct, slot.span,
                       "a coroutine slot in a function without a state block");
         }
-        here = home{.ptr = slot.env_offset == 0
-                               ? environment_
-                               : builder_.CreateInBoundsGEP(
-                                     i8(), environment_,
-                                     {constant(i64(), slot.env_offset)}),
+        here = home{.ptr = environment_at(slot.env_offset),
                     .align = aligned_at(k_environment_align, slot.env_offset)};
         break;
       }
@@ -510,24 +511,11 @@ private:
                       "an environment slot in a function without an "
                       "environment operand");
         }
-        auto *at =
-            slot.env_offset == 0
-                ? environment_
-                : builder_.CreateInBoundsGEP(
-                      i8(), environment_, {constant(i64(), slot.env_offset)});
         if (slot.env_indirect) {
-          // Captured by reference: the environment holds the variable's
-          // address, and what is reached through it has unknown alignment.
-          here = home{.ptr = builder_.CreateAlignedLoad(
-                          ptr_type(), at,
-                          access_align(location{.base = environment_,
-                                                .offset = slot.env_offset,
-                                                .align = k_environment_align},
-                                       runtime::k_word_size)),
-                      .align = 1};
+          here = indirect_home(slot.env_offset);
         } else {
           here =
-              home{.ptr = at,
+              home{.ptr = environment_at(slot.env_offset),
                    .align = aligned_at(k_environment_align, slot.env_offset)};
         }
         break;
@@ -1310,6 +1298,26 @@ private:
       dest->offset += runtime::k_word_size;
     }
     return {};
+  }
+
+  /// The address `offset` bytes into the environment (state) block.
+  [[nodiscard]] auto environment_at(size_t offset) -> llvm::Value * {
+    return offset == 0
+               ? environment_
+               : builder_.CreateInBoundsGEP(i8(), environment_,
+                                            {constant(i64(), offset)});
+  }
+
+  /// A variable whose address the block holds at `offset`. What is reached
+  /// through it has unknown alignment.
+  [[nodiscard]] auto indirect_home(size_t offset) -> home {
+    return home{.ptr = builder_.CreateAlignedLoad(
+                    ptr_type(), environment_at(offset),
+                    access_align(location{.base = environment_,
+                                          .offset = offset,
+                                          .align = k_environment_align},
+                                 runtime::k_word_size)),
+                .align = 1};
   }
 
   /// Stores one captured variable into the environment block.

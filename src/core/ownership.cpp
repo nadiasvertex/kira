@@ -236,7 +236,8 @@ struct capture_info {
   /// returns. The closure is not dropped then, but the body cannot tell how
   /// long it lives after the call, so a borrow of what it owns must not
   /// reach the result or a place the caller reads, as a borrow of a local
-  /// must not. `k_no_local` for a borrowed capture and in a task body.
+  /// must not. In a task body, a `copy` capture, which ends with the task (a
+  /// moved one is an ordinary local). `k_no_local` for a borrowed capture.
   local_id owned = k_no_local;
   /// What the capture's tokens are rooted at; `k_no_local` when its type
   /// carries no borrow.
@@ -315,17 +316,8 @@ public:
     begin(made.closure_key);
     for (const auto &c : made.captures) {
       auto info = capture_of(c, made);
-      if ((c.how == capture::mode::copy || c.how == capture::mode::move) &&
-          owns_storage(c.type)) {
-        // Not `whole`: the body never drops it, so it is in no exit group,
-        // but its storage ends with the body's outermost scope. A reference
-        // or view only points at storage owned elsewhere, as a parameter
-        // of one does.
-        info.owned = new_local(info.name, local_role::binding, c.type,
-                               made.span, false);
-        cfg_.locals[info.owned].capture = true;
-        scopes_.back().owned.push_back(info.owned);
-        info.root = info.owned;
+      if (c.how == capture::mode::copy || c.how == capture::mode::move) {
+        own_capture(info, made.span);
       }
       cfg_.closure_captures.push_back(function_cfg::closure_capture{
           .root = info.root, .storage = info.storage});
@@ -341,12 +333,14 @@ public:
   }
 
   /// A task block's body, as the function its task runs: a capture it owns
-  /// is a local of its own, keyed by its `core::capture`; any other stays a
-  /// name of the enclosing function, which the task only borrows.
+  /// is a local of its own, keyed by its `core::capture`, and so is its copy
+  /// of a `copy` value; any other stays a name of the enclosing function,
+  /// which the task only borrows.
   auto build_task(const lambda &made, bool report_captures) -> void {
     report_captures_ = report_captures;
     task_block_ = true;
     in_task_ = true;
+    cfg_.task_block = true;
     begin(made.key);
     for (const auto &c : made.captures) {
       if (c.how == capture::mode::move) {
@@ -365,6 +359,9 @@ public:
         continue;
       }
       auto info = capture_of(c, made);
+      if (c.how == capture::mode::copy) {
+        own_capture(info, made.span);
+      }
       cfg_.closure_captures.push_back(function_cfg::closure_capture{
           .root = info.root, .storage = info.storage});
       symbols_.insert_or_assign(c.symbol, sym{.kind = sym::form::capture,
@@ -1382,6 +1379,22 @@ private:
     flow(info.place, value{.loans = {identity, contents}, .sources = {}},
          /*replace=*/true);
     return info;
+  }
+
+  /// Makes the captured value `info` a local of the closure's or task's body,
+  /// if its type owns storage. A reference or view only points at storage
+  /// owned elsewhere, as a parameter of one does.
+  auto own_capture(capture_info &info, source_span span) -> void {
+    if (!owns_storage(info.type)) {
+      return;
+    }
+    // Not `whole`: the body never drops it, so it is in no exit group, but
+    // its storage ends with the body's outermost scope.
+    info.owned =
+        new_local(info.name, local_role::binding, info.type, span, false);
+    cfg_.locals[info.owned].capture = true;
+    scopes_.back().owned.push_back(info.owned);
+    info.root = info.owned;
   }
 
   /// The local `symbol` names in this graph, or what the capture it names
@@ -3551,6 +3564,9 @@ private:
   /// capture it owns moves in; any other is lent to it, and the task value
   /// holds a shared loan of each one that is not `copy`.
   auto eval_task_block(const lambda &made) -> value {
+    if (made.key != node_key::none) {
+      context_.lambdas.insert_or_assign(made.key, &made);
+    }
     {
       auto nested = graph_builder(facts_, out_, this, context_);
       nested.build_task(made, report_captures_);
@@ -4701,6 +4717,76 @@ auto move_escaping_captures(const std::set<node_key> &escaping,
   return changed;
 }
 
+/// How each capture of a template's lambdas and task blocks is taken, by
+/// where the lambda is written and the captured name.
+using capture_modes =
+    std::map<std::tuple<std::uint32_t, std::uint32_t, std::string>,
+             std::pair<capture::mode, bool>>;
+
+[[nodiscard]] auto capture_place(const lambda &made, const capture &c)
+    -> capture_modes::key_type {
+  return {made.span.start, made.span.end, base_name(c.from.root.name)};
+}
+
+/// Every lambda and task block of `fn`.
+[[nodiscard]] auto lambdas_of(const function &fn, const program_facts &facts)
+    -> std::unordered_map<node_key, const lambda *> {
+  auto context = graph_context{};
+  static_cast<void>(ownership_graphs(fn, facts, &context));
+  return std::move(context.lambdas);
+}
+
+/// Gives each instance's captures the modes of its template, whose body is
+/// what the check read. The template borrows a captured value of type `T`
+/// unless a bound says it is `copy`, and moves it if the closure escapes. An
+/// instance with a `copy` type for `T` would copy the value instead, and none
+/// would know of the escape. Returns the instances that changed.
+auto share_capture_modes(const std::vector<module *> &modules,
+                         const program_facts &facts)
+    -> std::set<const function *> {
+  auto templates = std::unordered_map<const function *, capture_modes>{};
+  auto changed = std::set<const function *>{};
+  for (auto *module : modules) {
+    for (const auto &held : module->functions) {
+      const auto *tmpl = held->instance_of;
+      if (held->body == nullptr || tmpl == nullptr || !held->has_captures ||
+          tmpl->checked_per_instance || tmpl->ownership_per_instance) {
+        continue;
+      }
+      auto [found, added] = templates.try_emplace(tmpl);
+      if (added) {
+        for (const auto &[key, made] : lambdas_of(*tmpl, facts)) {
+          for (const auto &c : made->captures) {
+            // The copies of a generic lambda share a place and their modes.
+            found->second.insert_or_assign(capture_place(*made, c),
+                                           std::pair{c.how, c.escapes});
+          }
+        }
+      }
+      for (const auto &[key, made] : lambdas_of(*held, facts)) {
+        // The instance is a function of the program `check_ownership` was
+        // given to change; the graphs only read it.
+        for (auto &c : const_cast<lambda &>(*made).captures) {
+          const auto mode = found->second.find(capture_place(*made, c));
+          if (mode == found->second.end()) {
+            continue;
+          }
+          const auto [how, escapes] = mode->second;
+          const auto borrows = how == capture::mode::borrow ||
+                               how == capture::mode::borrow_mut;
+          if ((borrows && c.how == capture::mode::copy) ||
+              (escapes && !c.escapes)) {
+            c.how = how;
+            c.escapes = escapes;
+            changed.insert(held.get());
+          }
+        }
+      }
+    }
+  }
+  return changed;
+}
+
 [[nodiscard]] auto shared_reference(type_id type, const program_facts &facts)
     -> bool {
   if (facts.types().is_unknown(type)) {
@@ -4862,6 +4948,7 @@ auto check_ownership(emitted_program &program,
                            .report = report && !per_instance(*held)});
     }
   }
+  static_cast<void>(share_capture_modes(checked_modules, facts));
   // A template cannot see that a type parameter stands for a handle to a
   // lock, channel or watch, whose clones share what one of them stores. An
   // instance that has one is checked too, for what its template missed.
@@ -4910,6 +4997,13 @@ auto check_ownership(emitted_program &program,
     }
     if (changed.empty()) {
       break;
+    }
+    const auto shared = share_capture_modes(checked_modules, facts);
+    for (std::size_t i = 0; i < units.size(); ++i) {
+      if (shared.contains(units[i].fn) &&
+          !std::ranges::contains(changed, i)) {
+        changed.push_back(i);
+      }
     }
     inference.reset(changed);
     inference.run();

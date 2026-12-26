@@ -103,8 +103,9 @@ struct storage_slot {
   storage_id owner = k_invalid_storage;
   /// `closure_environment` and `coroutine_frame`: the slot's bytes are in the
   /// environment (state) block the function received, `env_offset` bytes in.
-  /// When `env_indirect` is set the environment holds the address of the
-  /// variable instead, and the slot is the variable it points at.
+  /// When `env_indirect` is set the block holds the address of the variable
+  /// instead, and the slot is the variable it points at: a closure's capture
+  /// by reference, or a value a task block borrows.
   size_t env_offset = 0;
   bool env_indirect = false;
   /// The value here owes no drop: the iterator a `for` loop makes from a

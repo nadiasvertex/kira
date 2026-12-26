@@ -1268,6 +1268,25 @@ auto test_closure_returning_borrow_of_owned_capture_is_rejected() -> void {
              analyzed.diagnostics);
 }
 
+/// A task block's copy of a captured `copy` value ends with the task, so a
+/// borrow of it may not be the task's result or be stored or sent (todo 304).
+auto test_task_keeping_borrow_of_copy_is_rejected() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_task_keeps_borrow_of_copy.cn");
+  for (const auto *name : {"result", "stored", "sent", "pooled"}) {
+    expect_diagnostic(analyzed,
+                      std::format("a borrow of `{}` outlives the task that "
+                                  "copied it",
+                                  name),
+                      std::format("expected the borrow of `{}` to be rejected",
+                                  name));
+  }
+  expect(analyzed.error_count == 4,
+         std::string("expected only the four borrows that outlive the task's "
+                     "copy to be rejected:\n") +
+             analyzed.diagnostics);
+}
+
 auto test_consuming_loop_over_borrow_is_rejected() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_consuming_loop_over_borrow.cn");
@@ -2097,6 +2116,7 @@ auto main() -> int {
     test_lent_string_outliving_statement_is_rejected();
     test_static_def_lent_string_is_rejected();
     test_closure_returning_borrow_of_owned_capture_is_rejected();
+    test_task_keeping_borrow_of_copy_is_rejected();
     test_consuming_loop_over_borrow_is_rejected();
     test_method_moving_out_of_self_is_rejected();
     test_self_by_value_is_owned();

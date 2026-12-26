@@ -379,6 +379,10 @@ struct capture {
   enum class mode : std::uint8_t { copy, move, borrow, borrow_mut };
   symbol_id symbol = semantic::k_invalid_symbol_id; ///< Name inside the body.
   place from;
+  /// How the capture is taken. In an instance of a generic function this is
+  /// what its template decided, once `core::check_ownership` has run: a value
+  /// of type `T` that the template borrows is borrowed though `T` is a `copy`
+  /// type here.
   mode how = mode::borrow;
   type_id type = k_unknown_type;
   /// The capture follows the borrow-or-move rule and the closure escapes,
@@ -785,6 +789,8 @@ struct function {
   /// Declared `machine`: the body moves memory through raw pointers, which
   /// the ownership graph does not follow.
   bool machine = false;
+  /// The body holds a lambda or task block that captures something.
+  bool has_captures = false;
   /// The drop schedule's key for the scope of the parameters, which ends
   /// after the body's own.
   node_key key = node_key::none;

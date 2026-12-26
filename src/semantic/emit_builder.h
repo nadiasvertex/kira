@@ -886,6 +886,8 @@ public:
   /// with none set is outside a matching form's arm.
   or_choices *or_choices_ = nullptr;
   std::vector<lambda_frame> lambdas_;
+  /// `function::has_captures`.
+  bool has_captures_ = false;
   const ast::func_decl *decl_ = nullptr;
   /// Each generic lambda's name, to the local names of its copies.
   std::unordered_map<std::string, std::vector<std::string>>

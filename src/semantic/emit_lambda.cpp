@@ -334,6 +334,7 @@ auto body_builder::capture_into(lambda_frame &frame, const std::string &name,
       .pinned = borrowed};
   scopes_[frame.scope_base].insert_or_assign(name, info);
   frame.captures.push_back(std::move(made));
+  has_captures_ = true;
   return info;
 }
 

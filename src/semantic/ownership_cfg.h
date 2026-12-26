@@ -504,6 +504,8 @@ struct function_cfg {
   /// The function is a generator or async function: its frame holds every
   /// argument, so each part of each argument may reach the result.
   bool coroutine = false;
+  /// The graph is an `async:` or `on(...)` block's.
+  bool task_block = false;
   /// Where a lambda's captures move because the closure escapes (ch. 16):
   /// the lambda's span, for the note on a later use of a moved value.
   std::vector<source_span> escaping_lambdas;

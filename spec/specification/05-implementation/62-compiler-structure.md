@@ -98,7 +98,7 @@ storage form (lowered, then verified)
 #### Captures and operators
 
 - A lambda that is not `move` borrows each captured value that is not `copy`, mutably when its body changes it; its body may not move a capture out.
-- A task block moves in a capture its body consumes or writes through as a `&mut`, and borrows any other.
+- A task block moves in a capture its body consumes or writes through as a `&mut`, copies a `copy` value, and borrows any other.
 - The emitter decides these capture modes from the built body (`body_builder::settle_captures`).
 - A closure that outlives a value it would borrow moves the value in instead, unless its capture list says otherwise. `core::check_ownership` finds these closures and changes their captures in the core, before lowering reads it.
 - A binary operator that dispatches to a user impl borrows its left operand and moves its right one when the impl's `other` parameter takes it by value ([Operator Overloading](../02-intermediate/20-operator-overloading.md)).
@@ -229,7 +229,7 @@ How long temporaries last:
 - A named function used as a value lowers the same way, with an empty environment and no glue. Its entry is a forwarding function (`<enclosing>$fn<N>`, made once for each function named in an enclosing function) that calls the named function with its own parameters and returns the result.
 - A capture is a copy, a move, or a reference (`capture_kind`).
 - A zero-sized capture takes no bytes. One that is moved in and needs a drop is still owned, and the glue drops it even when the environment has no bytes.
-- The same holds for a zero-sized generator or task parameter, an `async:` block capture, and a by-value call argument: the value moves into the callee (`move_into` in the storage form, with no bytes copied), which drops it once. A lent zero-sized capture passes nothing.
+- The same holds for a zero-sized generator or task parameter, an `async:` block capture, and a by-value call argument: the value moves into the callee (`move_into` in the storage form, with no bytes copied), which drops it once. A lent capture is passed by address, whatever its size.
 - The verifier refuses to move a value out of an environment slot, and checks capture offsets, alignment, and the signatures of the entry and the glue.
 - A call through a `fn` value reads its entry and environment from the value's bytes, and `drop_in_place` of a `fn` value runs its glue.
 
@@ -346,7 +346,7 @@ Groups:
 
 Captures:
 
-- A task block's capture that the task only borrows (`hir_param::lent`, listed in `hir_call::lent_args`) and that is not `copy` is passed as a shallow copy. The constructor's parameter and the state-block slot that hold it own nothing (`storage_slot::owns_nothing`), so the owner keeps the value and the task never drops it.
+- A task block's capture that the task borrows (`hir_param::lent`, listed in `hir_call::lent_args`) is passed by address. The constructor's parameter is a reference, which it stores in the state block. The step's slot for the capture is the enclosing function's variable, reached through that address (`storage_slot::env_indirect`), as a closure's capture by reference is. The slot owns nothing (`storage_slot::owns_nothing`), so the task never drops the value. Lowering reads the mode from the core's capture. A `copy` capture is passed by value.
 
 ### Crews
 

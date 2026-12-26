@@ -2284,7 +2284,8 @@ private:
     for (const auto &param : *fn_.params) {
       const auto id = new_slot(storage_class::coroutine_frame, param.type,
                                param.name, param.symbol, fn_.span, true);
-      out_.slots[id].owns_nothing = param.lent && !env_.is_copy(param.type);
+      out_.slots[id].owns_nothing = param.lent;
+      out_.slots[id].env_indirect = param.lent;
       locals_[param.symbol] = id;
     }
     emit(storage_op{.kind = op_kind::coroutine_dispatch,
@@ -2313,13 +2314,19 @@ private:
       if (slot.cls != storage_class::coroutine_frame) {
         continue;
       }
-      const auto layout = layout_of(slot.type, slot.span);
-      if (!layout.has_value()) {
-        return std::unexpected(layout.error());
+      auto size = runtime::k_word_size;
+      auto align = runtime::k_word_size;
+      if (!slot.env_indirect) {
+        const auto layout = layout_of(slot.type, slot.span);
+        if (!layout.has_value()) {
+          return std::unexpected(layout.error());
+        }
+        size = (*layout)->size;
+        align = (*layout)->align;
       }
-      slot.env_offset = round_up(running, (*layout)->align);
-      running = slot.env_offset + (*layout)->size;
-      state_align_ = std::max(state_align_, (*layout)->align);
+      slot.env_offset = round_up(running, align);
+      running = slot.env_offset + size;
+      state_align_ = std::max(state_align_, align);
     }
     state_size_ = round_up(running, state_align_);
     return std::move(out_);
@@ -2881,9 +2888,15 @@ private:
             dest);
       }
     }
+    // A task block is given the address of each value it borrows.
+    const auto is_lent = [&](size_t i) -> bool {
+      return std::ranges::contains(call.lent_args, i);
+    };
     auto params = std::vector<type_id>{};
     for (size_t i = 0; i < call.args.size(); ++i) {
-      params.push_back(call.args[i]->type);
+      params.push_back(is_lent(i) ? env_.facts.types().ref_to(
+                                        call.args[i]->type, false)
+                                  : call.args[i]->type);
     }
     auto signature = classify_signature(env_.layouts, params, call.type);
     if (!signature.has_value()) {
@@ -2928,10 +2941,8 @@ private:
       const auto &arg = *call.args[i];
       const auto &param = signature->params[i];
       auto lowered = call_argument{.source_index = i, .cls = param.cls};
-      if (is_indirect(param.cls) && !env_.is_copy(arg.type) &&
-                 std::ranges::contains(call.lent_args, i)) {
-        // A task block only borrows this capture: it gets a bitwise copy
-        // that owns nothing, and the owner keeps the value.
+      if (is_lent(i)) {
+        // The owner keeps the value; the task reads it where it is.
         auto source = lower_place(arg);
         if (!source.has_value()) {
           return std::unexpected(source.error());
@@ -2940,30 +2951,9 @@ private:
           return refuse(arg.span,
                         "a borrowed task capture that is not a place");
         }
-        const auto reference_type = env_.facts.types().ref_to(arg.type, false);
-        const auto reference = new_temp(reference_type, arg.span);
-        auto address = storage_op{.kind = op_kind::compute};
-        address.dest = whole(reference);
-        address.computation = compute_kind::copy;
-        address.operands.push_back(operand{.kind = operand_kind::address_of,
-                                           .where = std::move(**source),
-                                           .type = reference_type});
-        emit(std::move(address), arg.span);
-        const auto slot = new_slot(storage_class::outgoing_argument, arg.type,
-                                   "", k_invalid_symbol_id, arg.span, false);
-        outgoing.push_back(slot);
-        lowered.slot = whole(slot);
-        auto copy = storage_op{.kind = op_kind::copy_into};
-        copy.dest = lowered.slot;
-        copy.source =
-            project(whole(reference),
-                    projection{.kind = projection_kind::deref}, arg.type);
-        copy.shallow = true;
-        emit(std::move(copy), arg.span);
-      } else if (param.cls == pass_class::zero_sized &&
-                 std::ranges::contains(call.lent_args, i)) {
-        // A task block only borrows this zero-sized capture: nothing is
-        // passed, and the owner keeps the value.
+        lowered.value = operand{.kind = operand_kind::address_of,
+                                .where = std::move(**source),
+                                .type = params[i]};
       } else if (param.cls == pass_class::zero_sized) {
         const auto temp = new_temp(arg.type, arg.span);
         if (auto ok = lower_into(arg, whole(temp)); !ok.has_value()) {
@@ -4917,7 +4907,9 @@ namespace {
   ctor.name = function.name;
   auto param_types = std::vector<type_id>{};
   for (const auto &param : function.params) {
-    param_types.push_back(param.type);
+    // A value a task block borrows arrives as its address.
+    param_types.push_back(
+        param.lent ? env.facts.types().ref_to(param.type, false) : param.type);
   }
   auto signature =
       classify_signature(env.layouts, param_types, function.return_type);
@@ -4941,21 +4933,22 @@ namespace {
     }
     return step->slots[state_slot++];
   };
-  for (const auto &param : function.params) {
+  for (size_t i = 0; i < function.params.size(); ++i) {
+    const auto &param = function.params[i];
+    const auto type = param_types[i];
     const auto id = static_cast<storage_id>(ctor.slots.size());
     ctor.slots.push_back(
         storage_slot{.id = id,
                      .cls = storage_class::parameter,
-                     .type = param.type,
+                     .type = type,
                      .name = param.name,
                      .symbol = param.symbol,
                      .span = function.span,
                      .initially_initialized = true,
-                     .owner = id,
-                     .owns_nothing = param.lent && !env.is_copy(param.type)});
+                     .owner = id});
     ctor.param_slots.push_back(id);
     const auto &held = next_state_slot();
-    const auto layout = env.layouts.layout(param.type);
+    const auto layout = env.layouts.layout(type);
     if (!layout.has_value()) {
       return std::unexpected(
           storage_lower_error{.kind = storage_lower_error_kind::layout_failed,
@@ -4965,13 +4958,12 @@ namespace {
     // A zero-sized parameter has no bytes to store, and the step's slot has
     // none either. A copy of one is left out; one that needs a drop is moved
     // in all the same, so the step owns it and drops it.
-    if ((*layout)->size == 0 && env.is_copy(param.type)) {
+    if ((*layout)->size == 0 && env.is_copy(type)) {
       continue;
     }
     make.captures.push_back(closure_capture{
-        .source = place{.base = id, .steps = {}, .type = param.type},
-        .kind =
-            env.is_copy(param.type) ? capture_kind::copy : capture_kind::move,
+        .source = place{.base = id, .steps = {}, .type = type},
+        .kind = env.is_copy(type) ? capture_kind::copy : capture_kind::move,
         .offset = held.env_offset});
   }
   const auto handle = static_cast<storage_id>(ctor.slots.size());
