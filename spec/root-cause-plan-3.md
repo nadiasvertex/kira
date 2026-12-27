@@ -179,6 +179,8 @@ Item 42 is the one an ordinary program meets most. The checker names each case i
 
 ## Decisions needed
 
+All seven were decided on 2026-12-27 as recommended. The decisions are recorded on the items in `spec/todo.md`.
+
 1. **281**: may a method without `self` be called on a value? It works for a known type and not for a parameter. The recommendation is to allow it for both, as the known-gap program expects.
 2. **275**: does a `where` bound on a known type win over the impls in the body? Recommended: yes, with the check at the call.
 3. **324**: does `some A` promise the traits that `A` requires? Recommended: yes, and nothing about the hidden type.
