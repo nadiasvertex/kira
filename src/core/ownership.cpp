@@ -4306,15 +4306,14 @@ private:
     if (waits) {
       access(waiting, access_kind::move, a.value->span);
     }
-    // A target reached through an element or a raw pointer is the
-    // collection's or the `machine` code's to drop.
+    // A target reached through a raw pointer is the `machine` code's to
+    // drop.
     const auto drops_old =
         !a.compound &&
         std::ranges::none_of(
             std::views::iota(std::size_t{0}, r.steps.size()),
             [&](std::size_t i) {
-              return r.steps[i].kind == projection::step::element ||
-                     kind_of(type_before(r, i)) == type_kind::ptr_kind;
+              return kind_of(type_before(r, i)) == type_kind::ptr_kind;
             });
     if (!check_write(r, static_write::assign, a.span, {},
                      /*projected_only=*/true)) {

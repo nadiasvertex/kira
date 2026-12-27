@@ -1,0 +1,41 @@
+# expect: 6345
+# max-live-blocks: 0
+module codegen_stress.field_write_in_an_element_with_invariant
+
+# A write to a field of an element of a type with an `invariant` checks the
+# invariant on that element. The place is named twice, so a computed index and
+# a call that gives the place run once, and a `var` index that the value
+# changes still names the element it named at first.
+
+type small = { x: int32, tag: list[int32] }
+    invariant self.x < 100
+
+def make(x: int32) -> small: small { x: x, tag: [x] }
+
+def next(n: &mut usize) -> usize:
+    *n += 1
+    return *n - 1
+
+def pick(v: &mut array[small, 3], n: &mut usize) -> &mut small:
+    *n += 1
+    return &mut v[2]
+
+def move_on(i: &mut usize) -> int32:
+    *i = 2
+    return 60
+
+def main() -> int32:
+    var ys = [make(1), make(2)]
+    var n: usize = 0
+    ys[next(&mut n)].x = 5                      # ys = 5, 2; n = 1
+    ys[next(&mut n)].x += 1                     # ys = 5, 3; n = 2
+    var xs: array[small, 3] = [make(1), make(2), make(3)]
+    xs[next(&mut n) - 2].tag = [7, 8]           # n = 3
+    pick(&mut xs, &mut n).x = 40                # xs = 1, 2, 40; n = 4
+    pick(&mut xs, &mut n).tag = [9]             # n = 5
+    var i: usize = 0
+    xs[i].x = move_on(&mut i)                   # xs = 60, 2, 40
+    make(1).x = 9                               # a temporary, dropped here
+    let tags = xs[0].tag[1] + xs[2].tag[0]      # 17
+    # 6000 + 200 + 40 + 50 + 3 + 17 + 5 + 30
+    return xs[0].x * 100 + xs[1].x * 100 + xs[2].x + ys[0].x * 10 + ys[1].x + tags + n as int32 + (i as int32) * 15

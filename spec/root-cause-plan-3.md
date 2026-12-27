@@ -99,6 +99,8 @@ For item 294, a method call on an open number waits like a call on any other ope
 
 ## Batch D: places used twice
 
+Built 2026-12-27: item 212, the element write of item 208, and the compound write through `index_set`. The other two parts of 208 stay open. Follow-ups are items 504 to 506.
+
 Item 212, the element write of item 208, and an entry of the unbuilt list with no todo item. Some writes need to name the target more than once: to check an invariant after the write, to drop the old value, or to read before writing.
 
 **Cause.** Read:

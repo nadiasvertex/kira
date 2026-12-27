@@ -625,6 +625,12 @@ auto body_builder::temporary(ptr<expr> value) -> place {
   return p;
 }
 
+auto body_builder::accessed(ptr<expr> called) -> place {
+  auto p = temporary(std::move(called));
+  p.root.accessor = true;
+  return p;
+}
+
 auto body_builder::place_from_value(ptr<expr> value) -> place {
   if (value->kind == node_kind::use) {
     return std::move(static_cast<use &>(*value).from);
@@ -710,7 +716,7 @@ auto body_builder::apply_deref_steps(place p,
              lend(std::move(p), step.receiver_derefs, sig.args[0], span));
     args.push_back(std::move(receiver));
     auto called = direct_call(std::move(target), std::move(args), span);
-    p = temporary(std::move(called));
+    p = accessed(std::move(called));
     if (!is_ref(p.type())) {
       return fail("missing record: places",
                   "a `deref` method does not return a reference", span);
@@ -810,6 +816,38 @@ auto body_builder::receiver_place(const ast::expr &source,
     return p;
   }
   return handle_steps(std::move(p), record->base, access, source.span);
+}
+
+auto body_builder::element_read(const ast::index_expr &index, type_id type,
+                                const element_call &call)
+    -> result<std::optional<place>> {
+  if (const auto by_ref = index_callee(index, &semantic::place_record::at_ref);
+      by_ref.has_value() && !is_copy(type)) {
+    // The element is read in place, through `*at_ref(v, i)`.
+    CORE_TRY(called, call(*by_ref));
+    if (!is_ref(called->type)) {
+      return fail("index_expr",
+                  std::format("`at_ref` returns `{}`, not a reference",
+                              src_.types.display(called->type)),
+                  index.span);
+    }
+    auto p = accessed(std::move(called));
+    add_deref(p);
+    return std::optional(std::move(p));
+  }
+  if (const auto found = index_callee(index, &semantic::place_record::index_at);
+      found.has_value()) {
+    CORE_TRY(called, call(*found));
+    auto p = accessed(std::move(called));
+    // An `index_at` that returns a reference to the element is read through
+    // it; one whose element is itself a reference (`list[&T]`) returns
+    // the element, the expression's own type.
+    if (is_ref(p.type()) && !same_here(p.type(), type)) {
+      add_deref(p);
+    }
+    return std::optional(std::move(p));
+  }
+  return std::optional<place>{};
 }
 
 auto body_builder::place_of(const ast::expr &source, place_access access)
@@ -1036,40 +1074,20 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
                                   src_.types.display(called->type)),
                       source.span);
         }
-        auto p = temporary(std::move(called));
+        auto p = accessed(std::move(called));
         add_deref(p);
         return p;
       }
     }
-    if (const auto by_ref = index_callee(index, &semantic::place_record::at_ref);
-        by_ref.has_value() &&
-        !is_copy(type)) {
-      // The element is read in place, through `*at_ref(v, i)`.
-      CORE_TRY(called, dispatch_call((*by_ref), *index.object,
-                                     {index.index.get()}, source.span));
-      if (!is_ref(called->type)) {
-        return fail("index_expr",
-                    std::format("`at_ref` returns `{}`, not a reference",
-                                src_.types.display(called->type)),
-                    source.span);
-      }
-      auto p = temporary(std::move(called));
-      add_deref(p);
-      return p;
-    }
-    if (const auto found =
-            index_callee(index, &semantic::place_record::index_at);
-        found.has_value()) {
-      CORE_TRY(called, dispatch_call((*found), *index.object,
-                                     {index.index.get()}, source.span));
-      auto p = temporary(std::move(called));
-      // An `index_at` that returns a reference to the element is read through
-      // it; one whose element is itself a reference (`list[&T]`) returns
-      // the element, the expression's own type.
-      if (is_ref(p.type()) && !same_here(p.type(), type)) {
-        add_deref(p);
-      }
-      return p;
+    CORE_TRY(element,
+             element_read(index, type,
+                          [&](const semantic::resolved_callee &resolved) {
+                            return dispatch_call(resolved, *index.object,
+                                                 {index.index.get()},
+                                                 source.span);
+                          }));
+    if (element.has_value()) {
+      return *std::move(element);
     }
     if (const auto *key = strip_groups(index.index.get());
         key != nullptr && key->kind == ast::node_kind::binary_expr &&

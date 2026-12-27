@@ -177,6 +177,10 @@ struct place_root {
   std::string module;
   ptr<expr> value;
   type_id type = k_unknown_type;
+  /// `temporary` only: `value` is a call the emitter made to reach a part of
+  /// its first argument (`at_mut`, `deref_mut`). An assignment to the part
+  /// makes it after the assigned value is evaluated, just before the write.
+  bool accessor = false;
 };
 
 /// A storage location: a root and the steps from it. Indexing a user
@@ -670,9 +674,11 @@ struct let : stmt {
 
 /// Writes `value` into `target`. An assignment through a user `index_set`
 /// impl is a call. A compound assignment `p op= v` is elaborated to
-/// `p = p op v` with `p` evaluated once: each part of the place that is not
-/// pure (a subscript that is not a literal or a local, a temporary root) is
-/// first bound by a `let`, and the two uses of the place read those locals.
+/// `p = p op v` with `p` evaluated once. A write that names its place again (a
+/// compound one, one checked against an invariant, or one that drops the old
+/// value) first binds by a `let` each part of the place that is not fixed (a
+/// subscript that is not a literal or an unchanging local, a temporary root),
+/// and every use of the place reads those locals.
 struct assign : stmt {
   place target;
   ptr<expr> value;

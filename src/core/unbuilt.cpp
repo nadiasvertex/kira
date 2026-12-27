@@ -16,9 +16,6 @@ auto describe(unbuilt feature) -> unbuilt_feature {
     return {.what = "an `async generator def`",
             .help = "Make the function a `generator def` that does not "
                     "`await`, or an `async def` that returns a list."};
-  case unbuilt::compound_index_set:
-    return {.what = "`v[i] op= x` through an `index_set` impl",
-            .help = "Write `v[i] = v[i] op x`, or add an `index_mut` impl."};
   case unbuilt::computed_value_in_type:
     return {.what = "a value in a type that has to be computed",
             .help = "Write the number itself. A `static` cannot be named here "
@@ -35,12 +32,6 @@ auto describe(unbuilt feature) -> unbuilt_feature {
                     "`static if` or a splice",
             .help = "Bind the value to one name, and read its parts "
                     "from that."};
-  case unbuilt::field_write_with_invariant:
-    return {.what = "writing this field of a type with an "
-                    "`invariant`",
-            .help = "Bind the value that holds the field to a name, "
-                    "write the field through the name, and store "
-                    "the value back."};
   case unbuilt::float128:
     return {.what = "`float128`", .help = "Use `float64`."};
   case unbuilt::generic_default:
@@ -62,9 +53,6 @@ auto describe(unbuilt feature) -> unbuilt_feature {
     return {.what = "a task whose result holds an array of elements "
                     "that need a drop",
             .help = "Return a `list` of the elements."};
-  case unbuilt::owned_element_write:
-    return {.what = "writing an array element that needs a drop",
-            .help = "Use a `list`, whose elements can be replaced."};
   case unbuilt::range_value_index:
     return {.what = "an index that is a range held in a variable",
             .help = "Write the range in the brackets, like "

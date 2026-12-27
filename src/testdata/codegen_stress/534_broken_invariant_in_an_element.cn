@@ -1,0 +1,18 @@
+# expect-panic: invariant violated
+module codegen_stress.broken_invariant_in_an_element
+
+# The invariant is checked on the element written, not on the one a changed
+# index names after the value is evaluated.
+
+type small = { x: int32 }
+    invariant self.x < 100
+
+def move_on(i: &mut usize) -> int32:
+    *i = 1
+    return 500
+
+def main() -> int32:
+    var ys = [small { x: 1 }, small { x: 2 }]
+    var i: usize = 0
+    ys[i].x = move_on(&mut i)
+    return 3

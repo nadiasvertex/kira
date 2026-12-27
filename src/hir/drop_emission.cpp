@@ -136,6 +136,27 @@ auto clone_place(const hir_expr &place)
     return ptr<hir_expr>(make<hir_tuple_index>(
         index.span, index.type, std::move(*object), index.index));
   }
+  case hir_node_kind::hir_index: {
+    const auto &index = dynamic_cast<const hir_index &>(place);
+    auto object = clone_place(*index.object);
+    if (!object.has_value()) {
+      return std::unexpected(object.error());
+    }
+    // The emitter names a subscript that evaluating again could change.
+    auto subscript = clone_place(*index.index);
+    if (!subscript.has_value()) {
+      return std::unexpected(subscript.error());
+    }
+    return ptr<hir_expr>(make<hir_index>(
+        index.span, index.type, std::move(*object), std::move(*subscript)));
+  }
+  case hir_node_kind::hir_literal: {
+    const auto &literal = dynamic_cast<const hir_literal &>(place);
+    auto copy = make<hir_literal>(literal.span, literal.type, literal.lit_kind,
+                                  literal.value);
+    copy->question = literal.question;
+    return ptr<hir_expr>(std::move(copy));
+  }
   case hir_node_kind::hir_unary: {
     const auto &unary = dynamic_cast<const hir_unary &>(place);
     if (unary.op != ast::unary_op::deref || unary.operand == nullptr) {
@@ -153,10 +174,8 @@ auto clone_place(const hir_expr &place)
   }
   default:
     return fail(place.span,
-                "this value's type declares an `invariant`, but the "
-                "expression being assigned through is not a simple place "
-                "(a local, or a field/tuple projection of one), so the "
-                "invariant cannot be re-checked after the write yet");
+                "this place cannot be named again to drop its old value: it "
+                "starts at a value that has no name");
   }
 }
 

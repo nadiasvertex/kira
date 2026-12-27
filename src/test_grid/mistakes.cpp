@@ -175,8 +175,6 @@ const auto k_built_forms = std::vector<form>{
     {"owned_array_loop_reference",
      "let ys: array[list[int32], 2] = [[1], [2]]\n"
      "for y in &ys: # unbuilt\n    break"},
-    {"owned_element_write",
-     "var ys: array[list[int32], 2] = [[1], [2]]\nys[0] = [3] # unbuilt"},
     {"moved_in_guard",
      "let k: option[list[int32]] = @some([x])\nlet r = match k:\n"
      "    @some(v) if @some(v) == k => 1 # mistake\n    _ => 2"},
@@ -364,10 +362,6 @@ const auto k_declarations = std::vector<form>{
      "    return @ok(x)\n"},
     {"owned_array_task", "async def f() -> array[list[int32], 1]: # unbuilt\n"
                          "    return [[1]]\n"},
-    {"invariant_field_write",
-     "type pos = { x: int32 }\n    invariant self.x > 0\n"
-     "def f() -> int32:\n    var v = [pos { x: 1 }]\n"
-     "    v[0].x = 5 # unbuilt\n    return v[0].x\n"},
     {"pattern_in_static_if",
      "def f() -> int32:\n    static if true:\n"
      "        let (a, b) = (5, 1) # unbuilt\n    return 1\n"},

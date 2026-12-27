@@ -23,6 +23,8 @@ The prelude is the set of names available in every module without a `use` declar
 
 An impl cannot set `output_mut` to another type. A type that hands out a mutable view and not a reference, as a `list` does for a range, implements `index_view_mut`. If a type has both for one key, `&mut v[i]` uses `index_mut`.
 
+On a type with no `index_mut` for the key, `v[i] += x` reads the element with `index` and stores the result with `index_set`. `v` and `i` are evaluated once. The key is used twice, so its type must be `copy`.
+
 **Concepts:** `copy`, `send`, `share`. `copy` is satisfied by the types listed in [Ownership and Borrowing](../02-intermediate/14-ownership-and-borrowing.md#copy-and-move). It is declared in `std.traits` and answered by the checker, not by its body.
 
 **Functions:** `println`, `print`, `panic`, `assert`, `size_of`, `align_of`, `ptr_cast`, `uninit`, `args`, `env`, `drop`, `swap`, `replace`.

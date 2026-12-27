@@ -1,0 +1,57 @@
+# expect: 9745
+# max-live-blocks: 0
+module codegen_stress.write_of_an_owned_array_element
+
+# A write of an array's element, or of a field of one, drops the value it
+# replaces. The index is evaluated once, before the new value.
+
+type holder = { xs: list[int32], n: int32 }
+
+def next(n: &mut usize) -> usize:
+    *n += 1
+    return *n - 1
+
+def fill(s: &mut slice_mut[list[int32]], i: usize) -> unit:
+    s[i] = [6, 6]
+
+def put[T](v: &mut array[T, 2], i: usize, x: T) -> unit:
+    v[i] = x
+
+def advance(i: &mut usize) -> list[int32]:
+    *i = 1
+    return [3]
+
+def maybe(v: option[int32]) -> option[int32]:
+    var zs: array[list[int32], 2] = [[1], [2]]
+    var n: usize = 0
+    zs[next(&mut n)] = [v?, n as int32]
+    return @some(zs[0][0] + zs[0][1])
+
+def main() -> int32:
+    var ys: array[list[int32], 2] = [[1], [2]]
+    var n: usize = 0
+    ys[0] = [3]
+    ys[next(&mut n)] = [4, 5]                   # ys = [4, 5], [2]; n = 1
+    ys[n] = [ys[0][1], ys[1][0]]                # ys = [4, 5], [5, 2]
+    var grid: array[array[list[int32], 2], 2] = [[[1], [2]], [[3], [4]]]
+    grid[next(&mut n)][next(&mut n) - 2] = [7]  # grid[1][0] = [7]; n = 3
+    var hs: array[holder, 2] = [holder { xs: [1], n: 1 }, holder { xs: [2], n: 2 }]
+    hs[next(&mut n) - 2].xs = [8, 9]            # hs[1].xs; n = 4
+    var parts: array[list[int32], 3] = [[1], [2], [3]]
+    fill(&mut parts[0..3], 2)                   # parts[2] = [6, 6]
+    var words: array[string, 2] = ["a{1}", "b{2}"]
+    put(&mut words, 1, "word {n}")              # 6 characters
+    words[0] += "cd"                            # 4 characters
+    var i: usize = 0
+    var ws: array[list[int32], 2] = [[1], [2]]
+    ws[i] = advance(&mut i)                     # ws = [3], [2]
+    let kept = maybe(@some(5)) or else 0        # 6
+    let left = maybe(@none) or else 1           # 1
+    let a = ys[0][0] * 10 + ys[0][1] + ys[1][0] * 10 + ys[1][1]     # 97
+    let b = grid[1][0][0] * 10 + grid[1][1][0]                      # 74
+    let c = hs[1].xs[1] * 10 + hs[1].n + hs[0].xs[0]                # 93
+    let d = parts[2][1] * 10 + parts[1][0]                          # 62
+    let e = words[1].len() as int32 * 10 + words[0].len() as int32  # 64
+    let f = ws[0][0] * 10 + ws[1][0]                                # 32
+    # 9409 + 74 + 93 + 62 + 64 + 32 + 6 + 1 + 4
+    return a * 97 + b + c + d + e + f + kept + left + n as int32

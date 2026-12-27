@@ -287,6 +287,16 @@ public:
       -> result<ptr<expr>>;
   [[nodiscard]] auto use_of(place from, source_span span) -> ptr<expr>;
   [[nodiscard]] auto temporary(ptr<expr> value) -> place;
+  /// The part an accessor call reaches (`place_root::accessor`).
+  [[nodiscard]] auto accessed(ptr<expr> called) -> place;
+  /// Calls an index impl's method on the receiver and key of an index.
+  using element_call = std::function<result<ptr<expr>>(
+      const semantic::resolved_callee &)>;
+  /// The element `index` reads through the `at_ref` or `index_at` recorded
+  /// for it. None when neither is.
+  [[nodiscard]] auto element_read(const ast::index_expr &index, type_id type,
+                                  const element_call &call)
+      -> result<std::optional<place>>;
   /// The place `value` reads, or a temporary holding it.
   [[nodiscard]] auto place_from_value(ptr<expr> value) -> place;
   auto add_deref(place &p) -> void;
@@ -496,17 +506,53 @@ public:
       -> ptr<stmt>;
   auto assign_into(const ast::assign_stmt &assign, ptr_vec<stmt> &out)
       -> result<void>;
-  /// `x op= y` through the operator's method (`compound_dispatches`).
-  auto dispatched_assign_into(const ast::assign_stmt &assign,
-                              const semantic::resolved_callee &dispatch,
-                              ptr_vec<stmt> &out) -> result<void>;
-  /// Binds each part of `target` that evaluating it again would repeat (a
-  /// temporary root, a subscript that is not a literal or a local) with a
-  /// `let` appended to `out`, and reads that local in its place.
-  auto bind_impure_parts(place &target, source_span span, ptr_vec<stmt> &out)
-      -> void;
+  /// What `op=` does to the old value of its target: a builtin operator, or
+  /// the operator's method (`compound_dispatches`), with its other operand.
+  struct compound_operation {
+    type_id type = k_unknown_type; ///< The target's, and the result's.
+    ast::binary_op binary;         ///< Read only without a `method`.
+    std::optional<callee> method;
+    ptr<expr> operand;
+  };
+  [[nodiscard]] auto compound_operation_of(const ast::assign_stmt &assign,
+                                           type_id target_type)
+      -> result<compound_operation>;
+  /// `current op operand`.
+  [[nodiscard]] auto compound_value(const ast::assign_stmt &assign,
+                                    compound_operation operation,
+                                    place current, ptr<expr> operand)
+      -> result<ptr<expr>>;
+  /// `v[i] op= x` on a type with an `index_set` impl and no `index_mut` one.
+  auto compound_index_set_into(const ast::assign_stmt &assign,
+                               const ast::index_expr &index,
+                               const semantic::resolved_callee &set_at,
+                               ptr_vec<stmt> &out) -> result<void>;
+  /// Whether `source` gives one value however often it is evaluated: a
+  /// literal, or a read of a local that never changes.
+  [[nodiscard]] auto is_fixed(const expr &source) const -> bool;
+  /// Appends `let name = value` to `out`, and gives the local's place.
+  auto bind_part(std::string name, ptr<expr> value, source_span span,
+                 ptr_vec<stmt> &out) -> place;
+  /// Binds a subscript or a key that is not fixed. `locals_change` says
+  /// whether what is evaluated between its uses may assign a `var`.
+  auto bind_operand(ptr<expr> &operand, bool locals_change,
+                    ptr_vec<stmt> &out) -> void;
+  /// Binds each part of `target` that evaluating it again could repeat or
+  /// change: a temporary root and each subscript that is not fixed. The parts
+  /// are bound in the order they are written. An accessor's own operands are
+  /// bound, and the call is left as the root.
+  auto bind_impure_parts(place &target, bool locals_change, source_span span,
+                         ptr_vec<stmt> &out) -> void;
+  auto bind_root(place &target, source_span span, ptr_vec<stmt> &out) -> void;
+  /// Whether writing `target` may drop the value it holds. What a raw pointer
+  /// points at is not dropped by a write.
+  [[nodiscard]] auto replaces_owned(const place &target) const -> bool;
+  /// Makes `target` a place that can be named again (`pure_copy`) and that is
+  /// evaluated once: its parts, then `value`, then its accessor.
+  auto fix_target(place &target, ptr<expr> &value, source_span span,
+                  ptr_vec<stmt> &out) -> void;
   /// A copy of `p`, whose root is not a temporary and whose subscripts are
-  /// literals or locals (`bind_impure_parts`).
+  /// literals or locals (`fix_target`).
   [[nodiscard]] auto pure_copy(const place &p) -> place;
   /// Whether `let` needs a `match` (a destructuring pattern or an `else`).
   [[nodiscard]] static auto is_pattern_let(const ast::node &node) -> bool;
@@ -738,11 +784,13 @@ public:
   /// `value`, checked against its type's invariant when it has one:
   /// `{ let self = value; <check>; self }`.
   [[nodiscard]] auto checked_construction(ptr<expr> value) -> result<ptr<expr>>;
-  /// `p` again, when it can be read again: no temporary, no element.
-  [[nodiscard]] auto clone_place(const place &p, source_span span)
-      -> result<place>;
+  /// The invariant a write to `target` may break, when it is a field of a
+  /// type that has one. Null otherwise.
+  [[nodiscard]] auto written_invariant(const place &target) const
+      -> const ast::expr *;
   /// After a write to `target`: when it is a field of a type with an
   /// invariant, the check of that invariant against a borrow of the object.
+  /// `target` can be named again (`fix_target`).
   auto field_write_checks_into(const place &target, source_span span,
                                ptr_vec<stmt> &out) -> result<void>;
 

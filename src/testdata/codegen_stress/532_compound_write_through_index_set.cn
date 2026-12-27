@@ -1,0 +1,72 @@
+# expect: 3826
+# max-live-blocks: 0
+module codegen_stress.compound_write_through_index_set
+
+# `v[i] op= x` on a type with `index` and `index_set`, and no `index_mut`,
+# reads the element and stores the result. The place of `v` and the index are
+# each evaluated once.
+
+type pair[T] = { a: T, b: T, stores: int32 }
+
+impl[T: copy] index[usize] for pair[T]:
+    type output = T
+    def index_at(self, i: usize) -> T: if i == 0: self.a else: self.b
+
+impl[T] index_set[usize] for pair[T]:
+    type output = T
+    def set_at(mut self, i: usize, value: T) -> unit:
+        self.stores += 1
+        if i == 0:
+            self.a = value
+        else:
+            self.b = value
+
+# The elements are text, built by each read and dropped by each store.
+type names = { first: string, second: string }
+
+impl index[usize] for names:
+    type output = string
+    def index_at(self, i: usize) -> string: if i == 0: "{self.first}" else: "{self.second}"
+
+impl index_set[usize] for names:
+    type output = string
+    def set_at(mut self, i: usize, value: string) -> unit:
+        if i == 0:
+            self.first = value
+        else:
+            self.second = value
+
+def next(n: &mut usize) -> usize:
+    *n += 1
+    return *n - 1
+
+def pick(p: &mut pair[int32], n: &mut usize) -> &mut pair[int32]:
+    *n += 1
+    return p
+
+def move_on(i: &mut usize) -> int32:
+    *i = 1
+    return 30
+
+def bump[T](v: &mut pair[T], by: T) -> unit where T: add + copy:
+    v[1] += by
+
+def main() -> int32:
+    var p = pair { a: 1, b: 2, stores: 0 }
+    var n: usize = 0
+    p[0] += 4                                   # a = 5
+    p[next(&mut n) + 1] *= 10                   # b = 20; n = 1
+    p[1] -= p[0]                                # b = 15
+    pick(&mut p, &mut n)[0] += 1                # a = 6; n = 2
+    var i: usize = 0
+    p[i] += move_on(&mut i)                     # a = 36
+    bump(&mut p, 3)                             # b = 18; 6 stores
+    var ps = [pair { a: 1, b: 2, stores: 0 }, pair { a: 3, b: 4, stores: 0 }]
+    ps[next(&mut n) - 1][next(&mut n) - 3] <<= 3    # ps[1].a = 24; n = 4
+    var wide = pair { a: 1.5, b: 2.5, stores: 0 }
+    wide[1] += wide[0]                          # b = 4.0
+    var ns = names { first: "a{1}", second: "b{2}" }
+    ns[1] += "long {n}"                         # 8 characters
+    let text = ns[1].len() as int32
+    # 3600 + 180 + 6 + 24 + 4 + 4 + 8
+    return p.a * 100 + p.b * 10 + p.stores + ps[1].a + (wide.b as int32) + n as int32 + text

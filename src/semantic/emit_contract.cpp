@@ -205,47 +205,26 @@ auto body_builder::checked_construction(ptr<expr> value)
   return ptr<expr>(std::move(made));
 }
 
-auto body_builder::clone_place(const place &p, source_span span)
-    -> result<place> {
-  if (p.root.kind == place_root::origin::temporary) {
-    return fail_unbuilt(unbuilt::field_write_with_invariant, span);
+auto body_builder::written_invariant(const place &target) const
+    -> const ast::expr * {
+  if (target.path.empty() ||
+      target.path.back().kind != projection::step::field) {
+    return nullptr;
   }
-  auto copy = place{};
-  copy.root.kind = p.root.kind;
-  copy.root.symbol = p.root.symbol;
-  copy.root.name = p.root.name;
-  copy.root.module = p.root.module;
-  copy.root.type = p.root.type;
-  for (const auto &step : p.path) {
-    if (step.kind == projection::step::element) {
-      return fail_unbuilt(unbuilt::field_write_with_invariant, span);
-    }
-    auto next = projection{};
-    next.kind = step.kind;
-    next.type = step.type;
-    next.name = step.name;
-    next.index = step.index;
-    copy.path.push_back(std::move(next));
-  }
-  return copy;
+  return invariant_of(target.path.size() >= 2
+                          ? target.path[target.path.size() - 2].type
+                          : target.root.type);
 }
 
 auto body_builder::field_write_checks_into(const place &target,
                                            source_span span,
                                            ptr_vec<stmt> &out)
     -> result<void> {
-  if (target.path.empty() ||
-      target.path.back().kind != projection::step::field) {
-    return {};
-  }
-  const auto object_type = target.path.size() >= 2
-                               ? target.path[target.path.size() - 2].type
-                               : target.root.type;
-  const auto *invariant = invariant_of(object_type);
+  const auto *invariant = written_invariant(target);
   if (invariant == nullptr) {
     return {};
   }
-  CORE_TRY(object, clone_place(target, span));
+  auto object = pure_copy(target);
   object.path.pop_back();
   // `self` is a shared borrow of the object written, as lowering binds it.
   auto lent = make_node<borrow>(span, src_.types.ref_to(object.type(), false));

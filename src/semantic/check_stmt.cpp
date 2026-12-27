@@ -67,6 +67,32 @@ auto checker::check_user_index_assignment(const ast::expr &target,
                        ? strip_refs(infer_expr(
                              *index.index, expected_index_key(index, object)))
                        : k_unknown_type;
+  // `v[i] op= x` with no `at_mut` for this key reads the element and stores
+  // the result, with `index_at` and `set_at`.
+  const auto read_and_store = [&](type_id read, type_id stored) -> type_id {
+    record_expr_type(target, stored);
+    if (read == k_error_type || stored == k_error_type) {
+      return k_error_type;
+    }
+    if (!session_.types_.is_unknown(key) && !value_is_copy(key)) {
+      const auto shown = session_.types_.display(strip_refs(object));
+      error_with_help(
+          index.index->span,
+          std::format("`{}[...]` cannot be changed with this key",
+                      shown),
+          std::format("`{}` may not be `copy`, and the key is used twice",
+                      session_.types_.display(key)),
+          std::format("The element is read with `index_at` and stored with "
+                      "`set_at`, and each takes the key. Make the key's type "
+                      "`copy`, or give `{}` the trait `index_mut`, which "
+                      "changes the element in place.",
+                      shown));
+      return k_error_type;
+    }
+    type_mismatch(target.span, stored, strip_refs(read),
+                  "from the value `set_at` stores");
+    return stored;
+  };
   if (bounded && compound) {
     // The element is read and written in place, so `index_mut` is enough.
     const auto borrowed =
@@ -84,10 +110,18 @@ auto checker::check_user_index_assignment(const ast::expr &target,
   // `v[i] += x` reads and writes the element in place, through `at_mut`.
   const auto by_mut =
       compound ? mutable_index_method(strip_refs(object), key) : std::nullopt;
+  const auto in_place =
+      by_mut.has_value() && by_mut->trait == standard_trait("index_mut");
+  if (compound && !in_place) {
+    const auto stored = require_index_set_trait(index, object, key);
+    return read_and_store(stored == k_error_type
+                              ? stored
+                              : require_index_trait(index, object, key),
+                          stored);
+  }
   const auto element =
-      by_mut.has_value() && by_mut->trait == standard_trait("index_mut")
-          ? strip_refs(require_index_mut_trait(index, object, key))
-          : require_index_set_trait(index, object, key);
+      in_place ? strip_refs(require_index_mut_trait(index, object, key))
+               : require_index_set_trait(index, object, key);
   record_expr_type(target, element);
   return element;
 }

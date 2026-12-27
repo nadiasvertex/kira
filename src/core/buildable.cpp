@@ -442,7 +442,8 @@ private:
       break;
     }
     case node_kind::assign:
-      visit_assign(as<assign>(source));
+      place_of(as<assign>(source).target);
+      visit(as<assign>(source).value.get());
       break;
     case node_kind::expr_stmt:
       visit_statement_value(as<expr_stmt>(source).value.get());
@@ -461,24 +462,6 @@ private:
       break;
     }
     context_.conditional = conditional;
-  }
-
-  /// The write of an array's element would have to drop the value it
-  /// replaces. An element of a raw pointer has no value to drop.
-  auto visit_assign(const assign &source) -> void {
-    place_of(source.target);
-    visit(source.value.get());
-    auto holder = source.target.root.type;
-    for (const auto &step : source.target.path) {
-      if (step.kind == projection::step::element &&
-          facts_.types().entry(facts_.types().strip_refinement(holder)).kind !=
-              type_kind::ptr_kind &&
-          needs_drop(source.target.type())) {
-        report(unbuilt::owned_element_write, source.span);
-        return;
-      }
-      holder = step.type;
-    }
   }
 
   /// An `if` or a `match` that stands as a statement makes no value.

@@ -36,8 +36,8 @@ namespace cinder::hir {
 [[nodiscard]] auto always_returns(const hir_node &node) -> bool;
 
 /// Rebuilds a place made of pure projections rooted at a local (`p`,
-/// `p.inner`, `p.0`, `*r`) so it can be evaluated again; anything else is
-/// refused.
+/// `p.inner`, `p.0`, `*r`, `p[i]` with `i` a literal or a local) so it can be
+/// evaluated again; anything else is refused.
 [[nodiscard]] auto clone_place(const hir_expr &place)
     -> std::expected<ptr<hir_expr>, lowering_error>;
 

@@ -266,22 +266,48 @@ auto body_builder::if_of(const std::vector<ast::if_branch> &branches,
 
 namespace {
 
-/// Whether evaluating `subscript` again gives the same value with no effect:
-/// a literal or a read of a local.
-[[nodiscard]] auto is_pure_subscript(const expr &subscript) -> bool {
-  if (subscript.kind == node_kind::literal) {
-    return true;
+/// A read of a whole local, or null.
+[[nodiscard]] auto whole_local(const expr &source) -> const use * {
+  if (source.kind != node_kind::use) {
+    return nullptr;
   }
-  if (subscript.kind != node_kind::use) {
-    return false;
-  }
-  const auto &read = static_cast<const use &>(subscript);
+  const auto &read = static_cast<const use &>(source);
   return read.from.root.kind == place_root::origin::local &&
-         read.from.path.empty();
+                 read.from.path.empty()
+             ? &read
+             : nullptr;
 }
 
-/// A copy of `subscript`, which `is_pure_subscript`.
-[[nodiscard]] auto copy_pure_subscript(const expr &subscript) -> ptr<expr> {
+/// Whether evaluating `source` runs no call and no statement, so that it
+/// changes no local and no storage. Null changes nothing.
+[[nodiscard]] auto changes_nothing(const expr *source) -> bool {
+  if (source == nullptr) {
+    return true;
+  }
+  switch (source->kind) {
+  case node_kind::literal:
+  case node_kind::function_ref:
+    return true;
+  case node_kind::use: {
+    const auto &read = static_cast<const use &>(*source).from;
+    return changes_nothing(read.root.value.get()) &&
+           std::ranges::all_of(read.path, [](const projection &step) {
+             return changes_nothing(step.subscript.get());
+           });
+  }
+  case node_kind::cast:
+    return changes_nothing(static_cast<const cast &>(*source).operand.get());
+  case node_kind::primitive:
+    return std::ranges::all_of(
+        static_cast<const primitive &>(*source).operands,
+        [](const auto &operand) { return changes_nothing(operand.get()); });
+  default:
+    return false;
+  }
+}
+
+/// A copy of `subscript`, a literal or a read of a whole local.
+[[nodiscard]] auto copy_fixed(const expr &subscript) -> ptr<expr> {
   if (subscript.kind == node_kind::literal) {
     const auto &lit = static_cast<const literal &>(subscript);
     auto made = make_node<literal>(lit.span, lit.type);
@@ -301,31 +327,115 @@ namespace {
 
 } // namespace
 
-auto body_builder::bind_impure_parts(place &target, source_span span,
-                                     ptr_vec<stmt> &out) -> void {
-  const auto bind = [&](std::string name, ptr<expr> value) -> place {
-    const auto type = value->type;
-    auto bound = let_of(std::move(name), type, false, std::move(value), span);
-    auto read = place{};
-    read.root.kind = place_root::origin::local;
-    read.root.symbol = bound->symbol;
-    read.root.name = bound->name;
-    read.root.type = type;
-    out.push_back(std::move(bound));
-    return read;
-  };
-  if (target.root.kind == place_root::origin::temporary) {
-    auto held = bind("<compound place>", std::move(target.root.value));
-    target.root = std::move(held.root);
+auto body_builder::is_fixed(const expr &source) const -> bool {
+  if (source.kind == node_kind::literal) {
+    return true;
   }
-  for (auto &step : target.path) {
-    if (step.kind == projection::step::element && step.subscript != nullptr &&
-        !is_pure_subscript(*step.subscript)) {
-      const auto subscript_span = step.subscript->span;
-      auto held = bind("<compound index>", std::move(step.subscript));
-      step.subscript = use_of(std::move(held), subscript_span);
+  const auto *read = whole_local(source);
+  return read != nullptr &&
+         std::ranges::any_of(scopes_, [&](const auto &scope) {
+           return std::ranges::any_of(scope, [&](const auto &entry) {
+             return entry.second.symbol == read->from.root.symbol &&
+                    !entry.second.writable;
+           });
+         });
+}
+
+auto body_builder::bind_part(std::string name, ptr<expr> value,
+                             source_span span, ptr_vec<stmt> &out) -> place {
+  const auto type = value->type;
+  auto bound = let_of(std::move(name), type, false, std::move(value), span);
+  if (!is_copy(type)) {
+    // A key of its own, so that it is dropped when the statement is left
+    // before the value is used.
+    bound->binding_key = fresh_key();
+  }
+  auto read = place{};
+  read.root.kind = place_root::origin::local;
+  read.root.symbol = bound->symbol;
+  read.root.name = bound->name;
+  read.root.type = type;
+  out.push_back(std::move(bound));
+  return read;
+}
+
+auto body_builder::bind_operand(ptr<expr> &operand, bool locals_change,
+                                ptr_vec<stmt> &out) -> void {
+  if (is_fixed(*operand) ||
+      (!locals_change && whole_local(*operand) != nullptr)) {
+    return;
+  }
+  const auto span = operand->span;
+  operand = use_of(bind_part("<compound index>", std::move(operand), span, out),
+                   span);
+}
+
+auto body_builder::bind_impure_parts(place &target, bool locals_change,
+                                     source_span span, ptr_vec<stmt> &out)
+    -> void {
+  if (target.root.kind == place_root::origin::temporary) {
+    if (target.root.accessor) {
+      auto &args = static_cast<call &>(*target.root.value).args;
+      auto &receiver = args.front();
+      if (receiver->kind == node_kind::borrow) {
+        bind_impure_parts(static_cast<borrow &>(*receiver).of, locals_change,
+                          span, out);
+      } else if (receiver->kind == node_kind::use) {
+        bind_impure_parts(static_cast<use &>(*receiver).from, locals_change,
+                          span, out);
+      } else {
+        bind_operand(receiver, locals_change, out);
+      }
+      for (auto &key : args | std::views::drop(1)) {
+        bind_operand(key, locals_change, out);
+      }
+    } else {
+      bind_root(target, span, out);
     }
   }
+  for (auto &step : target.path) {
+    if (step.kind == projection::step::element && step.subscript != nullptr) {
+      bind_operand(step.subscript, locals_change, out);
+    }
+  }
+}
+
+auto body_builder::bind_root(place &target, source_span span,
+                             ptr_vec<stmt> &out) -> void {
+  auto value = std::move(target.root.value);
+  if (is_ref(value->type) || is_copy(value->type)) {
+    target.root = bind_part("<compound place>", std::move(value), span, out).root;
+    return;
+  }
+  // A value of its own stays a temporary, which is dropped at the end of the
+  // statement, and the place is reached through a borrow of it.
+  const auto type = value->type;
+  auto lent = make_node<borrow>(value->span, src_.types.ref_to(type, true));
+  lent->of = temporary(std::move(value));
+  lent->is_mut = true;
+  target.root = bind_part("<compound place>", std::move(lent), span, out).root;
+  auto step = projection{};
+  step.kind = projection::step::deref;
+  step.type = type;
+  target.path.insert(target.path.begin(), std::move(step));
+}
+
+auto body_builder::fix_target(place &target, ptr<expr> &value,
+                              source_span span, ptr_vec<stmt> &out) -> void {
+  bind_impure_parts(target, !changes_nothing(value.get()), span, out);
+  if (target.root.kind != place_root::origin::temporary) {
+    return;
+  }
+  // The value may read what the accessor borrows mutably (`ps[0].x =
+  // ps[1].x`), or move the element it would reach (`ps[0].x = grow(&mut
+  // ps)`), so it is evaluated before the accessor is called.
+  if (value->kind != node_kind::literal && whole_local(*value) == nullptr) {
+    const auto value_span = value->span;
+    value = use_of(
+        bind_part("<assigned value>", std::move(value), value_span, out),
+        value_span);
+  }
+  bind_root(target, span, out);
 }
 
 auto body_builder::pure_copy(const place &p) -> place {
@@ -343,11 +453,22 @@ auto body_builder::pure_copy(const place &p) -> place {
     next.index = step.index;
     next.in_bounds = step.in_bounds;
     if (step.subscript != nullptr) {
-      next.subscript = copy_pure_subscript(*step.subscript);
+      next.subscript = copy_fixed(*step.subscript);
     }
     copy.path.push_back(std::move(next));
   }
   return copy;
+}
+
+auto body_builder::replaces_owned(const place &target) const -> bool {
+  auto before = target.root.type;
+  for (const auto &step : target.path) {
+    if (src_.types.entry(before).kind == type_kind::ptr_kind) {
+      return false;
+    }
+    before = step.type;
+  }
+  return !is_copy(target.type());
 }
 
 auto body_builder::assign_into(const ast::assign_stmt &assign,
@@ -355,21 +476,18 @@ auto body_builder::assign_into(const ast::assign_stmt &assign,
   if (assign.target == nullptr || assign.value == nullptr) {
     return fail("assign_stmt", "no target or value", assign.span);
   }
+  const auto compound = assign.op != ast::assign_op::assign;
   if (assign.target->kind == ast::node_kind::index_expr) {
     const auto &index = ast::cast<const ast::index_expr>(*assign.target);
-    // `v[i] op= x` with an `index_mut` impl updates the element in place
-    // through `at_mut`, below; `v[i] = x` stores through `set_at`.
-    const auto compound = assign.op != ast::assign_op::assign;
-    const auto in_place =
-        compound &&
-        index_callee(index, &semantic::place_record::at_mut).has_value();
+    // The checker records `set_at` for `v[i] op= x` only when no `index_mut`
+    // impl updates the element in place.
     if (const auto found = index_callee(index, &semantic::place_record::set_at);
-        found.has_value() && !in_place) {
-      if (compound) {
-        return fail_unbuilt(unbuilt::compound_index_set, assign.span);
-      }
+        found.has_value()) {
       if (index.object == nullptr || index.index == nullptr) {
         return fail("index_expr", "no object or key", assign.span);
+      }
+      if (compound) {
+        return compound_index_set_into(assign, index, *found, out);
       }
       CORE_TRY(called,
                dispatch_call(*found, *index.object,
@@ -379,27 +497,64 @@ auto body_builder::assign_into(const ast::assign_stmt &assign,
       return {};
     }
   }
-  if (const auto found = src_.settled(src_.compound_dispatches, &assign);
-      found.has_value()) {
-    return dispatched_assign_into(assign, *found, out);
-  }
   CORE_TRY(target, place_of(*assign.target, place_access::mutate));
   const auto target_type = target.type();
   auto made = make_node<core::assign>(assign.span);
+  auto value = ptr<expr>{};
+  auto apply = std::optional<compound_operation>{};
+  if (compound) {
+    CORE_TRY(operation, compound_operation_of(assign, target_type));
+    value = std::move(operation.operand);
+    apply = std::move(operation);
+  } else {
+    CORE_TRY(assigned, value_as(*assign.value, target_type));
+    value = std::move(assigned);
+  }
+  // Checking an invariant, reading the old value and dropping it each name
+  // the target again. An accessor's borrow must not be held while the value
+  // is evaluated, whether or not the target is named again.
+  const auto checked = written_invariant(target) != nullptr;
+  if (compound || checked || replaces_owned(target) ||
+      (target.root.kind == place_root::origin::temporary &&
+       !changes_nothing(value.get()))) {
+    fix_target(target, value, assign.span, out);
+  }
   auto checks = ptr_vec<stmt>{};
-  CORE_CHECK(field_write_checks_into(target, assign.span, checks));
-  const auto finish = [&]() {
-    out.push_back(std::move(made));
-    for (auto &check : checks) {
-      out.push_back(std::move(check));
+  if (checked) {
+    CORE_CHECK(field_write_checks_into(target, assign.span, checks));
+  }
+  if (apply.has_value()) {
+    made->compound = !apply->method.has_value();
+    CORE_TRY(combined, compound_value(assign, *std::move(apply),
+                                      pure_copy(target), std::move(value)));
+    value = std::move(combined);
+  }
+  made->target = std::move(target);
+  made->value = std::move(value);
+  out.push_back(std::move(made));
+  for (auto &check : checks) {
+    out.push_back(std::move(check));
+  }
+  return {};
+}
+
+auto body_builder::compound_operation_of(const ast::assign_stmt &assign,
+                                         type_id target_type)
+    -> result<compound_operation> {
+  if (const auto found = src_.settled(src_.compound_dispatches, &assign);
+      found.has_value()) {
+    CORE_TRY(method, callee_of(*found, assign.span));
+    const auto params = src_.types.entry(method.signature).args;
+    if (params.size() != 2) {
+      return fail("missing record: compound_dispatches",
+                  std::format("`{}` does not take two parameters", method.name),
+                  assign.span);
     }
-  };
-  if (assign.op == ast::assign_op::assign) {
-    CORE_TRY(value, value_as(*assign.value, target_type));
-    made->target = std::move(target);
-    made->value = std::move(value);
-    finish();
-    return {};
+    CORE_TRY(operand, operand_argument(*assign.value, params[1]));
+    return compound_operation{.type = target_type,
+                              .binary = ast::binary_op::add,
+                              .method = std::move(method),
+                              .operand = std::move(operand)};
   }
   const auto op = compound_operator(assign.op);
   const auto kind = src_.types.entry(target_type).kind;
@@ -412,72 +567,105 @@ auto body_builder::assign_into(const ast::assign_stmt &assign,
                             src_.types.display(target_type)),
                 assign.span);
   }
-  // `a op= b` is `a = a op b` with `a` evaluated once: each impure part of
-  // its place is bound first, and both uses read the pure place left.
-  const auto first = out.size();
-  bind_impure_parts(target, assign.span, out);
-  auto read_place = pure_copy(target);
   const auto shift = *op == ast::binary_op::shl || *op == ast::binary_op::shr;
   CORE_TRY(value_type, type_of(*assign.value));
-  CORE_TRY(rhs, value_as(*assign.value,
-                         shift ? strip_refs(value_type) : target_type));
-  auto combined = make_node<primitive>(assign.span, target_type);
-  combined->binary = *op;
-  combined->operands.push_back(use_of(std::move(read_place), assign.span));
-  combined->operands.push_back(std::move(rhs));
-  made->target = std::move(target);
-  made->value = std::move(combined);
-  made->compound = true;
-  finish();
-  for (auto i = first + 1; i < out.size(); ++i) {
-    out[i]->continues_statement = true;
-  }
-  return {};
+  CORE_TRY(operand, value_as(*assign.value,
+                             shift ? strip_refs(value_type) : target_type));
+  return compound_operation{.type = target_type,
+                            .binary = *op,
+                            .method = std::nullopt,
+                            .operand = std::move(operand)};
 }
 
-auto body_builder::dispatched_assign_into(
-    const ast::assign_stmt &assign, const semantic::resolved_callee &dispatch,
-    ptr_vec<stmt> &out) -> result<void> {
-  // `x op= y` through the operator's method is `x = op(x, y)`, with `x`'s
-  // place evaluated once: each impure part is bound first, and the call
-  // reads the pure place left.
-  CORE_TRY(target, place_of(*assign.target, place_access::mutate));
-  const auto target_type = target.type();
-  const auto first = out.size();
-  bind_impure_parts(target, assign.span, out);
-  auto read_place = pure_copy(target);
-  CORE_TRY(callee, callee_of(dispatch, assign.span));
-  const auto params = src_.types.entry(callee.signature).args;
-  if (params.size() != 2) {
-    return fail("missing record: compound_dispatches",
-                std::format("`{}` does not take two parameters", callee.name),
-                assign.span);
+auto body_builder::compound_value(const ast::assign_stmt &assign,
+                                  compound_operation operation, place current,
+                                  ptr<expr> operand) -> result<ptr<expr>> {
+  if (!operation.method.has_value()) {
+    auto combined = make_node<primitive>(assign.span, operation.type);
+    combined->binary = operation.binary;
+    combined->operands.push_back(use_of(std::move(current), assign.span));
+    combined->operands.push_back(std::move(operand));
+    return ptr<expr>(std::move(combined));
   }
+  const auto param = src_.types.entry(operation.method->signature).args[0];
   CORE_TRY(record, lending_at(*assign.target));
   auto args = ptr_vec<expr>{};
-  CORE_TRY(lhs, lend_place(std::move(read_place), record, params[0],
+  CORE_TRY(lhs, lend_place(std::move(current), record, param,
                            assign.target->span));
   if (lhs->key == node_key::none && lhs->kind == node_kind::borrow) {
     lhs->key = key_of(assign.target.get());
   }
   args.push_back(std::move(lhs));
-  CORE_TRY(rhs, operand_argument(*assign.value, params[1]));
-  args.push_back(std::move(rhs));
-  CORE_TRY(value, exactly(direct_call(std::move(callee), std::move(args),
-                                      assign.span),
-                          target_type));
-  auto checks = ptr_vec<stmt>{};
-  CORE_CHECK(field_write_checks_into(target, assign.span, checks));
-  auto made = make_node<core::assign>(assign.span);
-  made->target = std::move(target);
-  made->value = std::move(value);
-  out.push_back(std::move(made));
-  for (auto &check : checks) {
-    out.push_back(std::move(check));
+  args.push_back(std::move(operand));
+  return exactly(direct_call(*std::move(operation.method), std::move(args),
+                             assign.span),
+                 operation.type);
+}
+
+auto body_builder::compound_index_set_into(
+    const ast::assign_stmt &assign, const ast::index_expr &index,
+    const semantic::resolved_callee &set_at, ptr_vec<stmt> &out)
+    -> result<void> {
+  // `v[i] op= x` is `v.set_at(i, v[i] op x)`, with `v`'s place and `i`
+  // evaluated once.
+  CORE_TRY(type, type_of(index));
+  CORE_TRY(store, callee_of(set_at, assign.span));
+  const auto params = src_.types.entry(store.signature).args;
+  if (params.size() != 3) {
+    return fail("missing record: places",
+                std::format("`{}` does not take three parameters", store.name),
+                assign.span);
   }
-  for (auto i = first + 1; i < out.size(); ++i) {
-    out[i]->continues_statement = true;
+  CORE_TRY(object, place_of(*index.object, place_access::mutate));
+  CORE_TRY(lending, lending_at(*index.object));
+  CORE_TRY(key, argument(*index.index, params[1], std::nullopt));
+  CORE_TRY(operation, compound_operation_of(assign, type));
+  auto operand = std::move(operation.operand);
+  const auto locals_change = !changes_nothing(operand.get());
+  bind_impure_parts(object, locals_change, assign.span, out);
+  bind_operand(key, locals_change, out);
+  fix_target(object, operand, assign.span, out);
+  const auto read = [&](const semantic::resolved_callee &resolved)
+      -> result<ptr<expr>> {
+    CORE_TRY(target, callee_of(resolved, index.span));
+    const auto reads = src_.types.entry(target.signature).args;
+    if (reads.size() != 2 || !same_here(reads[1], params[1])) {
+      return fail("missing record: places",
+                  std::format("`{}` does not take the key `{}` takes",
+                              target.name, store.name),
+                  index.span);
+    }
+    auto args = ptr_vec<expr>{};
+    CORE_TRY(receiver, lend_place(pure_copy(object), lending, reads[0],
+                                  index.object->span));
+    args.push_back(std::move(receiver));
+    args.push_back(copy_fixed(*key));
+    auto called = direct_call(std::move(target), std::move(args), index.span);
+    called->key = key_of(&index);
+    return called;
+  };
+  CORE_TRY(current, element_read(index, type, read));
+  if (!current.has_value()) {
+    return fail("missing record: places",
+                "an element changed through `set_at` with no way to read it",
+                index.span);
   }
+  CORE_TRY(value, compound_value(assign, std::move(operation),
+                                 *std::move(current), std::move(operand)));
+  // The new value is complete before `set_at` borrows the collection.
+  auto stored = use_of(
+      bind_part("<assigned value>", std::move(value), assign.span, out),
+      assign.span);
+  auto args = ptr_vec<expr>{};
+  CORE_TRY(receiver, lend_place(std::move(object), lending, params[0],
+                                index.object->span));
+  args.push_back(std::move(receiver));
+  args.push_back(std::move(key));
+  CORE_TRY(passed, exactly(std::move(stored), params[2]));
+  args.push_back(std::move(passed));
+  out.push_back(expr_stmt_of(
+      direct_call(std::move(store), std::move(args), assign.span),
+      assign.span));
   return {};
 }
 
