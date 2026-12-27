@@ -56,7 +56,7 @@ public:
   }
 
   [[nodiscard]] auto emit(const comptime_function &fn)
-      -> std::expected<const core::function *, comptime_emit_failure>
+      -> std::expected<core::function *, comptime_emit_failure>
       override {
     return owner_.emit_for_comptime(fn);
   }
@@ -786,7 +786,7 @@ private:
 } // namespace
 
 auto checker::emit_for_comptime(const comptime_function &fn)
-    -> std::expected<const core::function *, comptime_emit_failure> {
+    -> std::expected<core::function *, comptime_emit_failure> {
   if (fn.decl == nullptr) {
     return not_ready("the called function has no declaration");
   }
@@ -824,7 +824,7 @@ auto checker::emit_for_comptime(const comptime_function &fn)
   }
   auto &module = comptime_.modules[fn.owner_module];
   module.name = fn.owner_module;
-  const auto *made = built->get();
+  auto *made = built->get();
   module.functions.push_back(std::move(*built));
   comptime_.functions.emplace(fn.decl, made);
   return made;

@@ -1,0 +1,27 @@
+# expect-panic: invariant violated
+module codegen_stress.borrow_end_method_on_part
+
+# A method call on a part checks the value around it when the call is over.
+
+type part = { v: int32, tag: list[int32] }
+type outer = { a: part, cells: list[part], n: int32 }
+    invariant self.a.v < 10 and self.cells[0].v < 10
+
+extend part:
+    def set(mut self, k: int32) -> int32:
+        self.v = k
+        return k
+
+extend outer:
+    def first(mut self) -> &mut part: &mut self.a
+
+def make(k: int32) -> part: part { v: k, tag: [k] }
+def whole() -> outer: outer { a: make(1), cells: [make(1), make(2)], n: 3 }
+def poke(p: &mut part, k: int32) -> int32:
+    p.v = k
+    return k
+
+def main() -> int32:
+    var o = whole()
+    o.cells[0].set(50)
+    return 3

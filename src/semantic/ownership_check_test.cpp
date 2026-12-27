@@ -292,6 +292,38 @@ auto test_callee_stores_are_checked() -> void {
       "writes where the body can write");
 }
 
+/// A write whose invariant check cannot read the whole value says so, and
+/// names the type with the invariant (chapter 34).
+auto test_unchecked_invariant_is_named() -> void {
+  const auto analyzed = analyze_sources(
+      {{.path = "probe.cn",
+        .text = "module main\n"
+                "type part = { v: int32, tag: list[int32] }\n"
+                "type outer = { a: part, n: int32 }\n"
+                "    invariant self.a.v < 10\n"
+                "def whole() -> outer:\n"
+                "    outer { a: part { v: 1, tag: [1] }, n: 1 }\n"
+                "def f() -> unit:\n"
+                "    var o = whole()\n"
+                "    let q = &mut o.n\n"
+                "    o.a.v = 3\n"
+                "    *q = 4\n"
+                "def g() -> unit:\n"
+                "    var o = whole()\n"
+                "    let t = o.a.tag\n"
+                "    o.a.v = 3\n"}});
+  expect_diagnostic(analyzed,
+                    "cannot check the invariant of `outer` after this write: "
+                    "the reference `q` to `o` is still in use",
+                    "expected a write beside a live `&mut` to name the "
+                    "invariant it cannot check");
+  expect_diagnostic(analyzed,
+                    "cannot check the invariant of `outer` after this write: "
+                    "`o.a.tag` was moved out",
+                    "expected a write to a partly moved value to name the "
+                    "invariant it cannot check");
+}
+
 auto test_call_results_follow_summaries() -> void {
   const auto accepted =
       analyze_test_data_file("accept_result_borrows_one_argument.cn");
@@ -2065,7 +2097,8 @@ auto main() -> int {
     test_program_override_moves_in_the_library();
     test_borrow_stored_through_parameter();
     test_callee_stores_are_checked();
-    test_call_results_follow_summaries();
+    test_unchecked_invariant_is_named();
+  test_call_results_follow_summaries();
     test_yields_and_spawns_are_checked();
     test_escaping_closure_moves_its_captures();
     test_assign_while_reference_live_is_rejected();

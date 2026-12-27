@@ -903,6 +903,22 @@ private:
 
   [[nodiscard]] auto emit_cast(const hir::storage_op &op)
       -> checked<llvm::Value *> {
+    // A raw pointer and a `usize` are the same address.
+    const auto is_pointer = [&](type_id type) -> bool {
+      const auto &types = mc_.env.types();
+      return types.entry(types.strip_refinement(type)).kind ==
+             semantic::type_kind::ptr_kind;
+    };
+    if (is_pointer(op.operands[0].type) || is_pointer(op.dest.type)) {
+      const auto address = operand_value(op.operands[0]);
+      if (!address.has_value()) {
+        return std::unexpected(address.error());
+      }
+      return is_pointer(op.dest.type)
+                 ? builder_.CreateBitOrPointerCast(*address,
+                                                   builder_.getPtrTy())
+                 : builder_.CreatePtrToInt(*address, i64());
+    }
     const auto from = kind_of(mc_, op.operands[0].type, op.span);
     if (!from.has_value()) {
       return std::unexpected(from.error());

@@ -72,6 +72,7 @@ auto core_kind_name(core::node_kind kind) -> std::string {
   case k::return_stmt: return "return_stmt";
   case k::yield_stmt: return "yield_stmt";
   case k::contract_check: return "contract_check";
+  case k::borrow_end_check: return "borrow_end_check";
   }
   return "unknown";
 }

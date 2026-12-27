@@ -111,6 +111,22 @@ struct assign_owned {
   std::vector<moved_part> moved_parts;
 };
 
+/// An invariant check to run at a `check_point_event`, for a
+/// `core::borrow_guard`.
+struct borrow_end {
+  std::uint32_t point = 0;
+  std::uint32_t guard = 0;
+};
+
+/// Where the borrows `cfg.guards` lists have ended. An object is checked at
+/// the first point after its borrow where nothing that is still in use can
+/// change it, and where it has all its parts. A borrow that never ends in the
+/// body (it is returned, or stored for the caller) is checked nowhere.
+[[nodiscard]] auto borrow_ends_of(const function_cfg &cfg,
+                                  const type_table &types,
+                                  const type_classes &classes)
+    -> std::vector<borrow_end>;
+
 /// What drop scheduling needs from one body's "maybe moved" and "moved on
 /// every path" passes: the owned locals at each scope exit, and the state
 /// of each assignment's target.

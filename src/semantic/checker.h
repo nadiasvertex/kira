@@ -5789,7 +5789,7 @@ private:
     /// once (`emit_for_comptime`).
     std::map<std::string, core::module> modules;
     /// The cached function of each declaration.
-    std::unordered_map<const ast::func_decl *, const core::function *>
+    std::unordered_map<const ast::func_decl *, core::function *>
         functions;
     /// The names of the `intrinsic def`s in `modules`.
     std::unordered_set<std::string> intrinsics;
@@ -5872,7 +5872,7 @@ private:
   /// The core of `fn` for compile-time code, from the cache or emitted now
   /// (`comptime_program::emit`).
   auto emit_for_comptime(const comptime_function &fn)
-      -> std::expected<const core::function *, comptime_emit_failure>;
+      -> std::expected<core::function *, comptime_emit_failure>;
 
   /// The core of the compile-time expression `expr`, emitted for one run.
   auto emit_expression_for_comptime(const comptime_expression &expr,

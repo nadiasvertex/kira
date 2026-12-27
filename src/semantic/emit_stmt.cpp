@@ -461,6 +461,7 @@ auto body_builder::bind_accessors(place &target, bool whole, source_span span,
   auto outside = std::vector<place>{};
   if (auto *receiver = accessor_receiver(target);
       receiver != nullptr && inside_invariant(*receiver, /*whole=*/true)) {
+    mark_checked(*static_cast<call &>(*target.root.value).args.front());
     bind_accessors(*receiver, /*whole=*/true, span, out, outside);
   }
   if (target.root.kind == place_root::origin::temporary) {
@@ -472,6 +473,12 @@ auto body_builder::bind_accessors(place &target, bool whole, source_span span,
     }
   }
   std::ranges::move(outside, std::back_inserter(checked));
+}
+
+auto body_builder::mark_checked(expr &receiver) -> void {
+  if (receiver.kind == node_kind::borrow) {
+    static_cast<borrow &>(receiver).checked = true;
+  }
 }
 
 auto body_builder::pure_copy(const place &p) -> place {
@@ -706,6 +713,7 @@ auto body_builder::index_set_into(const ast::assign_stmt &assign,
   if (receiver->key == node_key::none && receiver->kind == node_kind::borrow) {
     receiver->key = key_of(index.object.get());
   }
+  mark_checked(*receiver);
   args.push_back(std::move(receiver));
   args.push_back(std::move(key));
   CORE_TRY(passed, exactly(std::move(value), params[2]));
@@ -1326,7 +1334,7 @@ auto build_function(const emit_source &source,
     // any template.
     auto built = builder.function_of(decl, std::move(name), std::move(module));
     if (built.has_value()) {
-      complete_keys(**built, builder.next_key_);
+      CORE_CHECK(builder.finish(**built));
     }
     if (!built.has_value() && !builder.generic_params_.empty() &&
         found->per_instance) {
@@ -1338,7 +1346,7 @@ auto build_function(const emit_source &source,
   }
   auto built = builder.function_of(decl, std::move(name), std::move(module));
   if (built.has_value()) {
-    complete_keys(**built, builder.next_key_);
+    CORE_CHECK(builder.finish(**built));
   }
   return built;
 }
@@ -1385,7 +1393,7 @@ auto build_expression_function(const emit_source &source,
   body->result = std::move(*value);
   made->body = std::move(body);
   made->has_captures = builder.has_captures_;
-  complete_keys(*made, builder.next_key_);
+  CORE_CHECK(builder.finish(*made));
   return made;
 }
 

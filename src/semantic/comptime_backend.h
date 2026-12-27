@@ -83,9 +83,10 @@ public:
   virtual auto refresh_shapes() -> void = 0;
 
   /// The core of `fn`, emitted in compile-time mode. Each function is
-  /// emitted once and kept in `compile_time_modules()`.
+  /// emitted once and kept in `compile_time_modules()`. The caller places the
+  /// checks of its borrows (`core::check_borrow_ends`) before it lowers it.
   [[nodiscard]] virtual auto emit(const comptime_function &fn)
-      -> std::expected<const core::function *, comptime_emit_failure> = 0;
+      -> std::expected<core::function *, comptime_emit_failure> = 0;
 
   /// The core of the expression `expr`, as a function of its own named
   /// `name`, emitted for one run and not kept.

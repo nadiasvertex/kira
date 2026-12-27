@@ -629,6 +629,42 @@ public:
     return out;
   }
 
+  /// `borrow_ends_of`.
+  auto borrow_ends() -> std::vector<ownership::borrow_end> {
+    live_in_ = compute_liveness(&live_step_of);
+    drop_live_in_ = compute_liveness(&drop_live_step);
+    compute_forward();
+    guarded_loans_.assign(cfg_.loans.size(), false);
+    for (const auto &guard : cfg_.guards) {
+      guarded_loans_[guard.loan] = true;
+    }
+    // What each guard waits for at the start of each block, to a fixed point.
+    auto in = std::vector<std::vector<waiting>>(
+        cfg_.blocks.size(),
+        std::vector<waiting>(cfg_.guards.size(), waiting::nothing));
+    auto out = std::vector<ownership::borrow_end>{};
+    auto changed = true;
+    while (changed) {
+      changed = false;
+      out.clear();
+      for (std::size_t b = 0; b < cfg_.blocks.size(); ++b) {
+        if (!in_[b].reached) {
+          continue;
+        }
+        const auto state = guards_after(static_cast<block_id>(b), in[b], out);
+        for (const auto s : cfg_.blocks[b].successors) {
+          for (std::size_t g = 0; g < state.size(); ++g) {
+            if (state[g] > in[s][g]) {
+              in[s][g] = state[g];
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+    return out;
+  }
+
 private:
   const function_cfg &cfg_;
   const type_table &types_;
@@ -643,6 +679,138 @@ private:
   std::set<local_id> reported_moves_;
   std::set<std::pair<local_id, loan_id>> reported_conflicts_;
   std::set<node_key> escaping_;
+
+  /// By loan: a guard waits for it, so it lets its place change.
+  std::vector<bool> guarded_loans_;
+
+  /// Whether a guard's object is to be checked. In a join the later one wins.
+  enum class waiting : std::uint8_t {
+    nothing,
+    check, ///< Once the borrow has ended.
+    lost,  ///< The name the check has for the object is not valid any more.
+  };
+
+  /// The state of each guard after block `b`, which starts with `state`. Adds
+  /// the checks made in it to `out`.
+  auto guards_after(block_id b, std::vector<waiting> state,
+                    std::vector<ownership::borrow_end> &out) const
+      -> std::vector<waiting> {
+    using namespace ownership;
+    const auto live = live_after_events(b, &live_step_of, live_in_);
+    const auto drop_live = live_after_events(b, &drop_live_step, drop_live_in_);
+    auto facts = in_[b];
+    const auto &events = cfg_.blocks[b].events;
+    for (std::size_t i = 0; i < events.size(); ++i) {
+      const auto &e = events[i];
+      if (const auto *a = std::get_if<access_event>(&e)) {
+        for (std::size_t g = 0; g < state.size(); ++g) {
+          if (state[g] == waiting::check &&
+              invalidates(*a, cfg_.guards[g], facts)) {
+            state[g] = waiting::lost;
+          }
+        }
+      }
+      forward_step(e, cfg_, cells_, facts);
+      const auto in_use = [&]() -> loan_set {
+        auto held = loan_set{};
+        for (std::size_t at = 0; at < cfg_.locals.size(); ++at) {
+          if (live[i][at] || drop_live[i][at]) {
+            merge_into(held, facts.contents[at]);
+          }
+        }
+        return cells_.reached(held, facts);
+      };
+      if (const auto *started = std::get_if<scope_start_event>(&e)) {
+        for (std::size_t g = 0; g < state.size(); ++g) {
+          if (cfg_.guards[g].scope == started->scope &&
+              !cfg_.guards[g].made_before_scope) {
+            state[g] = waiting::nothing;
+          }
+        }
+      } else if (const auto *made = std::get_if<guard_event>(&e)) {
+        if (!made->if_kept ||
+            std::ranges::binary_search(in_use(),
+                                       cfg_.guards[made->guard].loan)) {
+          state[made->guard] = waiting::check;
+        }
+      } else if (const auto *at = std::get_if<check_point_event>(&e)) {
+        if (std::ranges::find(state, waiting::check) == state.end()) {
+          continue;
+        }
+        const auto held = in_use();
+        for (std::size_t g = 0; g < state.size(); ++g) {
+          const auto &guard = cfg_.guards[g];
+          if (state[g] == waiting::check && names_object(guard, *at) &&
+              is_whole(guard.object, facts) && !may_change(guard, held)) {
+            out.push_back(borrow_end{.point = at->point, .guard = guard.id});
+            state[g] = waiting::nothing;
+          }
+        }
+      }
+    }
+    return state;
+  }
+
+  [[nodiscard]] auto overlap(local_id a, local_id b) const -> bool {
+    return is_within(a, b, cfg_) || is_within(b, a, cfg_);
+  }
+
+  /// Something that holds the loans `held` can still change the object.
+  [[nodiscard]] auto may_change(const ownership::guarded_loan &guard,
+                                const loan_set &held) const -> bool {
+    return std::ranges::any_of(held, [&](loan_id loan) {
+      const auto &info = cfg_.loans[loan];
+      return (info.is_mut || info.reserved_mut || guarded_loans_[loan]) &&
+             overlap(info.root, guard.object);
+    });
+  }
+
+  /// No part of `local`, and nothing it is a part of, may have moved.
+  [[nodiscard]] auto is_whole(local_id local, const forward_state &facts) const
+      -> bool {
+    for (auto at = local; at != k_no_local; at = cfg_.locals[at].parent) {
+      if (facts.moved_at[at].has_value()) {
+        return false;
+      }
+    }
+    return !moved_below(local, cfg_, facts.moved_at).has_value();
+  }
+
+  /// The check's name for the object can be used at `at`.
+  [[nodiscard]] auto names_object(const ownership::guarded_loan &guard,
+                                  const ownership::check_point_event &at) const
+      -> bool {
+    if (guard.scope == ownership::k_no_scope) {
+      return !at.block_value;
+    }
+    if (at.block_value) {
+      return guard.scope == at.scope;
+    }
+    for (auto scope = at.scope; scope != ownership::k_no_scope;
+         scope = cfg_.scopes[scope]) {
+      if (scope == guard.scope) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// After the access `a`, the address or name the check has for the object
+  /// may not lead to it: what the object was reached through has changed.
+  [[nodiscard]] auto invalidates(const access_event &a,
+                                 const ownership::guarded_loan &guard,
+                                 const forward_state &facts) const -> bool {
+    if (!guard.by_address || a.kind == access_kind::read ||
+        a.kind == access_kind::borrow_shared) {
+      return false;
+    }
+    const auto reached = [&](loan_id loan) -> bool {
+      return overlap(a.local, cfg_.loans[loan].root) && a.exempt != loan &&
+             !std::ranges::contains(a.apart, loan);
+    };
+    return reached(guard.loan) ||
+           std::ranges::any_of(facts.contents[guard.object], reached);
+  }
 
   [[nodiscard]] auto local_count() const -> std::size_t {
     return cfg_.locals.size();
@@ -808,6 +976,15 @@ private:
       partly = moved.has_value();
     }
     if (!moved.has_value() || !reported_moves_.insert(a.local).second) {
+      return;
+    }
+    if (partly && a.invariant_of.has_value()) {
+      report_unchecked_invariant(
+          a, cfg_.locals[a.local].name, *state.moved_at[*moved],
+          std::format("`{}` was moved out", cfg_.locals[*moved].name),
+          std::format("`{}` moved here", cfg_.locals[*moved].name),
+          std::format("give `{0}` a new value (`{0} = ...`) before this write",
+                      cfg_.locals[*moved].name));
       return;
     }
     if (partly) {
@@ -2012,6 +2189,30 @@ private:
     diag_.emit(d);
   }
 
+  /// A write to a part of `root` whose check of an invariant cannot read all
+  /// of `root`, because of `why`, which `cause` at `where` explains.
+  auto report_unchecked_invariant(const access_event &a,
+                                  const std::string &root, source_span where,
+                                  const std::string &why,
+                                  const std::string &cause,
+                                  const std::string &help) -> void {
+    const auto type = types_.display(*a.invariant_of);
+    auto d = diagnostic(
+        diagnostic_level::error,
+        std::format("cannot check the invariant of `{}` after this write: {}",
+                    type, why),
+        file_id_);
+    d.with_label(a.span, std::format("this write changes a part of `{}`", root));
+    d.with_secondary_label(where, cause);
+    d.with_note(std::format(
+        "`{}` has an `invariant`, which is checked after each write to a part "
+        "of it. The check reads the whole value, so all of it must be there "
+        "and free to read",
+        type));
+    d.with_help(help);
+    diag_.emit(d);
+  }
+
   auto report_access_while_held(const access_event &a, const loan_info &loan,
                                 local_id holder, const std::string &root)
       -> void {
@@ -2024,6 +2225,17 @@ private:
     }
     const auto description = describe_holder(holder, loan, root);
     const auto is_loop = info.role == local_role::loop_source;
+    if (a.invariant_of.has_value()) {
+      report_unchecked_invariant(
+          a, root, loan.span,
+          std::format("{} is {}", description,
+                      is_loop ? "still running" : "still in use"),
+          std::format("`{}` is borrowed here", root),
+          is_loop ? std::string("make this write before or after the loop")
+                  : std::string("make this write before that borrow, or after "
+                                "its last use"));
+      return;
+    }
     const auto is_capture = loan.origin == loan_origin::capture;
     const auto *verb = a.kind == access_kind::borrow_shared ||
                                a.kind == access_kind::borrow_mut
@@ -2428,6 +2640,18 @@ auto moved_part_states(local_id local, const function_cfg &cfg,
 }
 
 } // namespace
+
+auto ownership::borrow_ends_of(const function_cfg &cfg,
+                               const type_table &types,
+                               const type_classes &classes)
+    -> std::vector<borrow_end> {
+  if (cfg.guards.empty()) {
+    return {};
+  }
+  auto unreported = diagnostic_bag{};
+  return ownership_checker(cfg, types, classes, unreported, file_id_type{})
+      .borrow_ends();
+}
 
 auto ownership::drop_facts_of(const function_cfg &cfg) -> drop_facts {
   auto facts = drop_facts{};

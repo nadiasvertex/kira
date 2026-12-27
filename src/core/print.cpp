@@ -55,6 +55,7 @@ auto kind_name(node_kind k) -> std::string_view {
   case node_kind::return_stmt: return "return";
   case node_kind::yield_stmt: return "yield";
   case node_kind::contract_check: return "contract_check";
+  case node_kind::borrow_end_check: return "borrow_end_check";
   }
   return "?";
 }
@@ -685,6 +686,9 @@ private:
       node_text(*x.condition, d);
       break;
     }
+    case node_kind::borrow_end_check:
+      node_text(*static_cast<const borrow_end_check &>(n).check, d);
+      break;
     }
   }
 };

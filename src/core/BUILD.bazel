@@ -14,10 +14,12 @@ cc_library(
     hdrs = [
         "bounds.h",
         "buildable.h",
+        "children.h",
         "facts.h",
         "keys.h",
         "nodes.h",
         "program.h",
+        "shapes.h",
         "unbuilt.h",
     ],
     deps = [
@@ -63,8 +65,14 @@ cc_library(
 # (spec/unified-checker-plan.md, phase 7).
 cc_library(
     name = "ownership",
-    srcs = ["ownership.cpp"],
-    hdrs = ["ownership.h"],
+    srcs = [
+        "borrow_ends.cpp",
+        "ownership.cpp",
+    ],
+    hdrs = [
+        "borrow_ends.h",
+        "ownership.h",
+    ],
     deps = [
         ":core",
         "//src/parser:parser",

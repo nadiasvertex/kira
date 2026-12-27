@@ -228,6 +228,7 @@ auto body_builder::invariant_checks_into(std::vector<place> objects,
     auto lent =
         make_node<borrow>(span, src_.types.ref_to(object.type(), false));
     lent->of = std::move(object);
+    lent->for_invariant = true;
     push_scope();
     auto checked = make_node<block>(span, unit_type());
     auto self = invariant_check_of(*invariant, std::move(lent), span,

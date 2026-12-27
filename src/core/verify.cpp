@@ -230,6 +230,8 @@ template <typename T> [[nodiscard]] auto as(const node &n) -> const T * {
     return has_break(static_cast<const jump *>(n)->value.get(), in_loop);
   case node_kind::contract_check:
     return has_break(static_cast<const contract_check *>(n)->condition.get(), in_loop);
+  case node_kind::borrow_end_check:
+    return false;
   }
   return false;
 }
@@ -363,6 +365,7 @@ private:
   /// The parameters the enclosing `static_if` arms know are `copy`.
   std::vector<type_id> copy_params_;
   std::unordered_set<symbol_id> introduced_; ///< F1, per function.
+  std::unordered_set<const stmt *> placed_checks_; ///< `borrow_end_check`s.
   /// The steps M1's coverage search may still take for the current match.
   std::size_t coverage_budget_ = 0;
   /// What the function being checked may assume of its generic parameters
@@ -2287,6 +2290,13 @@ private:
     }
   }
 
+  /// `&mut T` as `*mut T`: the address of a place whose borrow has ended
+  /// (`borrow_guard::hold`).
+  [[nodiscard]] auto address_of_place(type_id from, type_id to) const -> bool {
+    return entry(from).kind == semantic::type_kind::ref_kind && entry(from).is_mut &&
+           is_raw_pointer(to) && entry(from).result == entry(to).result;
+  }
+
   auto check_cast(const cast &c) -> void {
     if (c.operand == nullptr) {
       report("F0", c.span, "a cast has no operand");
@@ -2301,7 +2311,7 @@ private:
     };
     const bool ok = (scalars(from) && scalars(to)) ||
                     (is_raw_pointer(from) && to == usize) || (from == usize && is_raw_pointer(to)) ||
-                    (is_raw_pointer(from) && is_raw_pointer(to));
+                    (is_raw_pointer(from) && is_raw_pointer(to)) || address_of_place(from, to);
     if (!ok) {
       report("E3", c.span,
              std::format("a cast from `{}` to `{}` is not between builtin scalars or between a raw "
@@ -3183,6 +3193,8 @@ private:
     case k::return_stmt:
     case k::yield_stmt: return dispatch(s, &verifier::check_jump);
     case k::contract_check: return dispatch(s, &verifier::check_contract);
+    case k::borrow_end_check:
+      return dispatch(s, &verifier::check_borrow_end);
     default: return report("F0", s.span, "a statement node has an expression kind");
     }
   }
@@ -3193,6 +3205,22 @@ private:
     } else {
       check_expr(*s.value);
     }
+  }
+
+  auto check_borrow_end(const borrow_end_check &e) -> void {
+    if (e.check == nullptr) {
+      report("F0", e.span, "the check at the end of a borrow has no check");
+      return;
+    }
+    // One check may stand in several places. Its own locals are introduced
+    // once.
+    if (placed_checks_.insert(e.check).second) {
+      check_stmt(*e.check);
+      return;
+    }
+    const auto introduced = std::exchange(introduced_, {});
+    check_stmt(*e.check);
+    introduced_ = introduced;
   }
 
   auto check_contract(const contract_check &c) -> void {

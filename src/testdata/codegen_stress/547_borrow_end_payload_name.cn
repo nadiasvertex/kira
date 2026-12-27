@@ -1,0 +1,34 @@
+# expect-panic: invariant violated
+module codegen_stress.borrow_end_payload_name
+
+# The object is the payload of a variant, and a pattern names a part of it.
+
+type part = { v: int32, tag: list[int32] }
+type outer = { a: part, cells: list[part], n: int32 }
+    invariant self.a.v < 10 and self.cells[0].v < 10
+
+extend part:
+    def set(mut self, k: int32) -> int32:
+        self.v = k
+        return k
+
+extend outer:
+    def first(mut self) -> &mut part: &mut self.a
+
+def make(k: int32) -> part: part { v: k, tag: [k] }
+def whole() -> outer: outer { a: make(1), cells: [make(1), make(2)], n: 3 }
+def poke(p: &mut part, k: int32) -> int32:
+    p.v = k
+    return k
+
+type holder =
+    | @full(outer)
+    | @none_left
+
+def main() -> int32:
+    var h: holder = @full(whole())
+    match &mut h:
+        @full({ a, .. }) =>:
+            a.set(50)
+        @none_left => return 4
+    return 3

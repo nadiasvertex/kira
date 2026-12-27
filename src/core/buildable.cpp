@@ -83,6 +83,8 @@ public:
     }
     case k::contract_check:
       return one(as<contract_check>(at).condition);
+    case k::borrow_end_check:
+      return (*this)(*as<borrow_end_check>(at).check);
     }
     return false;
   }

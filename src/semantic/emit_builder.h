@@ -807,6 +807,28 @@ public:
   auto invariant_checks_into(std::vector<place> objects, source_span span,
                              ptr_vec<stmt> &out) -> result<void>;
 
+  // ---- the ends of borrows (emit_guard.cpp) -------------------------------
+  /// Marks a borrow an assignment makes to reach its target: the assignment
+  /// checks the objects around the target itself.
+  static auto mark_checked(expr &receiver) -> void;
+  /// Gives each `&mut` borrow in `made`, and each writable name a pattern
+  /// gives to a part, the invariant checks of the objects around it
+  /// (`borrow_guard`).
+  auto guard_borrows(function &made) -> result<void>;
+  auto guard_node(node &at, std::uint32_t &next) -> result<void>;
+  /// The guards of the part reached by `p` and then `rest` (the path of a
+  /// pattern's binding, or nothing). `whole` counts the part itself.
+  auto guards_of(const place &p, std::span<const projection> rest, bool whole,
+                 source_span span, std::uint32_t &next)
+      -> result<ptr_vec<borrow_guard>>;
+  /// One of them, whose object is `object` as `by` names it.
+  auto guard_of(borrow_guard::naming by, const place &p,
+                std::span<const projection> rest, std::size_t steps,
+                type_id type, source_span span) -> result<ptr<borrow_guard>>;
+  /// The last step of building `made`: its guards, and a key for each node
+  /// that needs one.
+  auto finish(function &made) -> result<void>;
+
   // ---- node keys (emit_stmt.cpp) ------------------------------------------
   /// The key of the core node built for AST node `source` (`node::key`);
   /// `none` for null. Each AST node has one key in a function, so the nodes

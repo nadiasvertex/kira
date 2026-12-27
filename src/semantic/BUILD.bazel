@@ -85,6 +85,7 @@ cc_library(
         "check_waiting.cpp",
         "emit_builder.h",
         "emit_contract.cpp",
+        "emit_guard.cpp",
         "emit_expr.cpp",
         "emit_interp.cpp",
         "emit_lambda.cpp",

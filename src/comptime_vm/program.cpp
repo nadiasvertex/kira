@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "src/bytecode_compiler/storage_compile.h"
+#include "src/core/borrow_ends.h"
 #include "src/core/verify.h"
 #include "src/hir/lower_core.h"
 #include "src/hir/traversal.h"
@@ -76,6 +77,7 @@ struct lower_failure {
         .not_ready = emitted.error().not_ready,
         .message = std::move(emitted.error().message)});
   }
+  core::check_borrow_ends(**emitted, program.facts(), nullptr);
   auto lowered = hir::lower_core_comptime_function(**emitted, fn.owner_module,
                                                    program.facts());
   if (!lowered.has_value()) {
@@ -395,6 +397,7 @@ auto compile_expression(semantic::comptime_program &program,
     log_core("fail", "expression", key, built.error().log);
     return unsupported(built.error().message);
   }
+  core::check_borrow_ends(**built, program.facts(), nullptr);
   auto lowered = hir::lower_core_comptime_function(**built, expr.owner_module,
                                                    program.facts());
   if (!lowered.has_value()) {

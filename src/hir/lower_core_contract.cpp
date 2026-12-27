@@ -4,6 +4,7 @@
 #include <utility>
 #include <vector>
 
+#include "src/core/shapes.h"
 #include "src/hir/lower_core_lowerer.h"
 
 /// Contracts: `pre`, `post` and `invariant` checks, and the exits that check
@@ -22,49 +23,13 @@ namespace {
   return contract_kind::precondition;
 }
 
-[[nodiscard]] auto is_post_check(const core::stmt &statement) -> bool {
-  return statement.kind == core::node_kind::contract_check &&
-         static_cast<const core::contract_check &>(statement).kind ==
-             core::contract_check::clause::post;
-}
-
-[[nodiscard]] auto is_crew_end(const core::stmt &statement) -> bool {
-  if (statement.kind != core::node_kind::expr_stmt) {
-    return false;
-  }
-  const auto *value = static_cast<const core::expr_stmt &>(statement).value.get();
-  return value != nullptr && value->kind == core::node_kind::call &&
-         static_cast<const core::call *>(value)->target.kind ==
-             core::callee::form::intrinsic &&
-         static_cast<const core::call *>(value)->target.name == "crew_end";
+/// A statement of an exit block that runs once the value is there.
+[[nodiscard]] auto runs_before_drops(const core::stmt &statement) -> bool {
+  return core::is_crew_end(statement) ||
+         statement.kind == core::node_kind::borrow_end_check;
 }
 
 } // namespace
-
-auto core_lowerer::exit_block(const core::node *node) -> const core::block * {
-  if (node != nullptr && node->kind == core::node_kind::expr_stmt) {
-    node = static_cast<const core::expr_stmt *>(node)->value.get();
-  }
-  if (node == nullptr || node->kind != core::node_kind::block) {
-    return nullptr;
-  }
-  const auto &exit = static_cast<const core::block &>(*node);
-  if (exit.key != node_key::none || exit.result != nullptr ||
-      exit.statements.size() < 2 ||
-      exit.statements.back()->kind != core::node_kind::return_stmt) {
-    return nullptr;
-  }
-  for (std::size_t i = 0; i + 1 < exit.statements.size(); ++i) {
-    const auto &statement = *exit.statements[i];
-    const auto bound = i == 0 && statement.kind == core::node_kind::let &&
-                       static_cast<const core::let &>(statement).name ==
-                           "return";
-    if (!bound && !is_post_check(statement) && !is_crew_end(statement)) {
-      return nullptr;
-    }
-  }
-  return &exit;
-}
 
 auto core_lowerer::contract_into(const core::contract_check &source,
                                  ptr_vec<hir_node> &out) -> core_result<void> {
@@ -120,11 +85,11 @@ auto core_lowerer::exit_into(const core::block &exit, ptr_vec<hir_node> &out)
     }
     value = std::move(alone->expr);
   }
-  // The crews it leaves end, then the temporaries and the scheduled drops,
-  // as before any `return`.
+  // The crews it leaves end and the borrows that end are checked, then the
+  // temporaries and the scheduled drops, as before any `return`.
   const auto exit_drops = [&]() -> core_result<void> {
     for (const auto &statement : exit.statements) {
-      if (is_crew_end(*statement)) {
+      if (runs_before_drops(*statement)) {
         if (auto ended = stmt_into(*statement, out, std::nullopt); !ended) {
           return ended;
         }
@@ -153,13 +118,13 @@ auto core_lowerer::exit_into(const core::block &exit, ptr_vec<hir_node> &out)
   const auto scheduled = drops_.schedule().exits.find(leave.key);
   const auto has_drops = scheduled != drops_.schedule().exits.end() &&
                          !scheduled->second.empty();
-  const auto has_crews = std::ranges::any_of(
+  const auto has_work = std::ranges::any_of(
       exit.statements, [](const auto &statement) -> bool {
-        return is_crew_end(*statement);
+        return runs_before_drops(*statement);
       });
   if (value_last) {
     // Already ended and dropped.
-  } else if ((has_drops || has_crews) && value->type != k_unknown_type) {
+  } else if ((has_drops || has_work) && value->type != k_unknown_type) {
     const auto value_type = value->type;
     const auto temp = mint();
     const auto temp_name = std::format("<return value {}>", temp);
@@ -175,7 +140,7 @@ auto core_lowerer::exit_into(const core::block &exit, ptr_vec<hir_node> &out)
   }
   auto posts = std::vector<const core::contract_check *>{};
   for (const auto &statement : exit.statements) {
-    if (is_post_check(*statement)) {
+    if (core::is_post_check(*statement)) {
       posts.push_back(static_cast<const core::contract_check *>(statement.get()));
     }
   }
@@ -246,7 +211,7 @@ auto core_lowerer::tail_contracts(const core::block &source)
   if (&source != function_body_ || source.result != nullptr || count == 0) {
     return count;
   }
-  while (count > 0 && is_post_check(*source.statements[count - 1])) {
+  while (count > 0 && core::is_post_check(*source.statements[count - 1])) {
     --count;
   }
   for (auto i = count; i < source.statements.size(); ++i) {

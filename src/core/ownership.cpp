@@ -31,7 +31,9 @@
 #include <utility>
 #include <vector>
 
+#include "src/core/borrow_ends.h"
 #include "src/core/buildable.h"
+#include "src/core/shapes.h"
 #include "src/parser/op_kinds.h"
 #include "src/semantic/ownership_check.h"
 
@@ -45,6 +47,7 @@ using semantic::ownership::assign_event;
 using semantic::ownership::block_id;
 using semantic::ownership::flow_event;
 using semantic::ownership::function_summary;
+using semantic::ownership::guard_event;
 using semantic::ownership::k_contents;
 using semantic::ownership::k_no_param;
 using semantic::ownership::k_referent;
@@ -449,6 +452,29 @@ private:
   /// The temporary that holds each `user index/deref` result root.
   /// While an `index_set` call's receiver is checked.
   bool storing_ = false;
+  /// While a borrow made for an invariant's check is read: its type.
+  std::optional<type_id> checked_invariant_;
+  // Set only when `graph_context::ends` is (`check_borrow_ends`).
+  /// A block whose statements are being read.
+  struct open_block {
+    const block *at = nullptr;
+    /// The statement being read, or null for the result.
+    const stmt *current = nullptr;
+    /// Lowering knows the block by its shape, so nothing is added to it.
+    bool fixed = false;
+    /// A `return` that checks something first: it takes checks, and no names.
+    bool exit = false;
+  };
+  std::vector<open_block> open_blocks_;
+  std::unordered_map<const block *, std::uint32_t> block_scopes_;
+  /// The block each name is declared in; a parameter or capture has none.
+  std::unordered_map<symbol_id, std::uint32_t> declared_in_;
+  /// The guards of borrows of a whole object, by the borrow.
+  std::unordered_map<const borrow *, std::vector<std::uint32_t>> whole_guards_;
+  /// The block whose result is the body's.
+  const block *body_ = nullptr;
+  /// The next block known to be `open_block::fixed` by what holds it.
+  const block *fixed_block_ = nullptr;
   /// While an index call's inserted `&` receiver is borrowed: the access
   /// is reported as a read of the collection.
   bool index_read_ = false;
@@ -480,6 +506,7 @@ private:
     if (body.key != node_key::none && body.key != scopes_.back().key) {
       push_scope(body.key);
     }
+    body_ = &body;
     auto tail = eval_block(body);
     flow(return_slot_, tail, /*replace=*/true);
     for (auto i = scopes_.size(); i > 0; --i) {
@@ -1962,7 +1989,9 @@ private:
                       .apart = loans_apart(r),
                       .projected = projected,
                       .node = node,
-                      .generic_copy = generic_copy});
+                      .generic_copy = generic_copy,
+                      .invariant_of =
+                          std::exchange(checked_invariant_, std::nullopt)});
     if (target != r.local) {
       emit(use_event{.local = r.local});
     }
@@ -2624,6 +2653,9 @@ private:
       captured = captured_value(r, /*borrowed=*/true);
       r.kind = resolved_place::root::local;
     }
+    if (b.for_invariant) {
+      checked_invariant_ = r.type();
+    }
     // `xs[0]` reads `xs`, though the index call borrows it to do so.
     const auto target = access_place(
         r,
@@ -2640,6 +2672,9 @@ private:
     cfg_.loans[loan].deep = through > 1;
     result.loans.push_back(loan);
     result.own = loan;
+    if (is_mut) {
+      open_guards(b, r, loan);
+    }
     // A borrow of a place reached through a reference (`&(*h.deref()).x`)
     // also carries what that reference borrows.
     if (!captured.empty()) {
@@ -2659,6 +2694,114 @@ private:
       }
     }
     return result;
+  }
+
+  // ------------------------------------------------------------------
+  //  Where borrows end.
+  // ------------------------------------------------------------------
+
+  /// Records that `loan` borrows the place `r` for `guard`, and returns the
+  /// guard's number in this graph. `below` is how many steps of `r` are below
+  /// the guarded object.
+  auto add_guard(const borrow_guard &guard, resolved_place r,
+                 std::size_t below, loan_id loan, std::uint32_t scope)
+      -> std::uint32_t {
+    r.steps.resize(r.steps.size() - below);
+    using naming = borrow_guard::naming;
+    cfg_.guards.push_back(semantic::ownership::guarded_loan{
+        .loan = loan,
+        .object = target_of(r),
+        .id = guard.id,
+        .scope = scope,
+        .by_address = guard.by != naming::place,
+        .made_before_scope = guard.by == naming::binding});
+    return static_cast<std::uint32_t>(cfg_.guards.size() - 1);
+  }
+
+  /// The block a guard's own name for its object belongs to.
+  [[nodiscard]] auto scope_of_place(const place &p) const -> std::uint32_t {
+    const auto found = declared_in_.find(p.root.symbol);
+    return found != declared_in_.end() ? found->second
+                                       : semantic::ownership::k_no_scope;
+  }
+
+  /// The guards of `b`, whose place is `r`, start to wait for `loan`.
+  auto open_guards(const borrow &b, const resolved_place &r, loan_id loan)
+      -> void {
+    if (context_.ends == nullptr) {
+      return;
+    }
+    for (const auto &guard : b.guards) {
+      auto scope = semantic::ownership::k_no_scope;
+      if (guard->by == borrow_guard::naming::place) {
+        scope = scope_of_place(b.of);
+      } else {
+        scope = pointer_scope(*guard);
+      }
+      const auto below = b.of.path.size() - guard->steps;
+      const auto added = add_guard(*guard, r, below, loan, scope);
+      if (below == 0) {
+        whole_guards_[&b].push_back(added);
+      } else {
+        emit(guard_event{.guard = added, .if_kept = false});
+      }
+    }
+  }
+
+  /// The block that declares the pointer of `guard`: the nearest one that can
+  /// take it, ahead of the statement being read.
+  auto pointer_scope(const borrow_guard &guard) -> std::uint32_t {
+    const auto home =
+        std::ranges::find_if(open_blocks_ | std::views::reverse,
+                             [](const open_block &at) { return !at.fixed && !at.exit; });
+    context_.ends->holders.insert_or_assign(
+        guard.id,
+        check_points::point{.in = home->at,
+                            .at = home->current,
+                            .form = check_points::point::where::before});
+    return scope_of_block(*home->at);
+  }
+
+  [[nodiscard]] auto scope_of_block(const block &b) -> std::uint32_t {
+    const auto [at, added] = block_scopes_.try_emplace(
+        &b, static_cast<std::uint32_t>(cfg_.scopes.size()));
+    if (added) {
+      cfg_.scopes.push_back(open_blocks_.empty()
+                                ? semantic::ownership::k_no_scope
+                                : block_scopes_.at(open_blocks_.back().at));
+    }
+    return at->second;
+  }
+
+  auto check_point(const stmt *at, check_points::point::where form,
+                   bool block_value = false) -> void {
+    if (context_.ends == nullptr || open_blocks_.back().fixed) {
+      return;
+    }
+    auto &points = context_.ends->points;
+    const auto &in = *open_blocks_.back().at;
+    emit(semantic::ownership::check_point_event{
+        .point = static_cast<std::uint32_t>(points.size()),
+        .scope = scope_of_block(in),
+        .block_value = block_value});
+    points.push_back(check_points::point{.in = &in, .at = at, .form = form});
+  }
+
+  /// `b` is an arm lowering knows by its shape: `?`'s and `or else`'s two,
+  /// and the one a loop leaves by.
+  [[nodiscard]] static auto is_fixed_arm(const match_expr &m, std::size_t arm)
+      -> bool {
+    switch (m.form) {
+    case match_form::try_operator:
+    case match_form::or_else:
+      return true;
+    case match_form::while_let:
+    case match_form::for_next:
+    case match_form::for_option:
+      return arm > 0;
+    default:
+      return false;
+    }
   }
 
   // ------------------------------------------------------------------
@@ -3200,6 +3343,7 @@ private:
         activated.own = new_loan(target, true, loan_origin::receiver,
                                  pending->receiver->span);
         activated.loans.push_back(activated.own);
+        open_guards(*pending->receiver, r, activated.own);
         if (!captured.empty()) {
           activated.sources = captured.sources;
         } else if (bears(r.type()) || reborrows(r)) {
@@ -3241,6 +3385,18 @@ private:
       }
       if (o.rest != o.top) {
         emit(use_event{.local = o.rest});
+      }
+    }
+    for (const auto &arg : c.args) {
+      if (arg->kind != node_kind::borrow) {
+        continue;
+      }
+      if (const auto whole =
+              whole_guards_.find(static_cast<const borrow *>(arg.get()));
+          whole != whole_guards_.end()) {
+        for (const auto guard : whole->second) {
+          emit(guard_event{.guard = guard, .if_kept = true});
+        }
       }
     }
     if (intrinsic_named(c, "crew_end")) {
@@ -3918,6 +4074,20 @@ private:
         current_ = guarded;
       }
       push_scope(let_arm ? node_key::none : arm.body->key);
+      if (context_.ends != nullptr) {
+        if (let_arm) {
+          // It holds the rest of the block, and is one scope with it.
+          block_scopes_.insert_or_assign(
+              arm.body.get(), scope_of_block(*open_blocks_.back().at));
+        }
+        const auto scope = scope_of_block(*arm.body);
+        for (const auto &alternative : arm.alternatives) {
+          for (const auto &b : alternative.bindings) {
+            declared_in_.insert_or_assign(b.symbol, scope);
+          }
+        }
+        fixed_block_ = is_fixed_arm(m, i) ? arm.body.get() : fixed_block_;
+      }
       bind_arm(m, arm, subject, held, owns);
       auto tail = eval_arm_body(*arm.body);
       flow(join, tail, /*replace=*/true);
@@ -3949,7 +4119,8 @@ private:
   /// An arm body: its statements in the arm's scope, and a value written
   /// as an expression is a full expression of its own.
   auto eval_arm_body(const block &b) -> value {
-    if (b.statements.empty() && b.result != nullptr && b.key == node_key::none) {
+    if (context_.ends == nullptr && b.statements.empty() &&
+        b.result != nullptr && b.key == node_key::none) {
       return eval_full(*b.result);
     }
     return eval_block(b);
@@ -4014,6 +4185,21 @@ private:
                     local_role::binding, b.span);
       aliased.alias_loans.push_back(loan);
       aliased.alias_holder = holder;
+      if (context_.ends != nullptr && !in_guard) {
+        const auto total = m.subject.path.size() + b.path.size();
+        for (const auto &guard : b.guards) {
+          const auto scope =
+              guard->by == borrow_guard::naming::place
+                  ? scope_of_place(m.subject)
+                  : guard->by == borrow_guard::naming::binding
+                        ? declared_in_.at(b.symbol)
+                        : pointer_scope(*guard);
+          emit(guard_event{.guard = add_guard(*guard, aliased,
+                                              total - guard->steps, loan,
+                                              scope),
+                           .if_kept = false});
+        }
+      }
     }
     symbols_.insert_or_assign(b.symbol, sym{.kind = sym::form::alias,
                                             .local = k_no_local,
@@ -4140,9 +4326,13 @@ private:
                             .continue_target = step,
                             .break_target = exit,
                             .temporary_depth = depth});
+    if (loop_match(loop) != nullptr) {
+      fixed_block_ = loop.body.get();
+    }
     static_cast<void>(eval_block(*loop.body));
     pop_scope();
     if (loop.step != nullptr) {
+      fixed_block_ = loop.step.get();
       goto_block(step);
       current_ = step;
       push_scope(loop.step->key);
@@ -4159,11 +4349,66 @@ private:
 
   /// Lowers a block's statements and result in the current scope.
   auto eval_block(const block &b) -> value {
+    if (context_.ends == nullptr) {
+      return eval_statements(b);
+    }
+    const auto scope = scope_of_block(b);
+    const auto continues =
+        !open_blocks_.empty() &&
+        block_scopes_.at(open_blocks_.back().at) == scope;
+    open_blocks_.push_back(open_block{
+        .at = &b,
+        .current = nullptr,
+        .fixed = fixed_block_ == &b || is_for_block(b) || is_crew_block(b),
+        .exit = exit_block(&b) != nullptr});
+    if (!continues) {
+      emit(semantic::ownership::scope_start_event{.scope = scope});
+    }
+    if (body_ == &b) {
+      // A destructuring `let`'s arm holds the rest of the body.
+      if (const auto *rest = rest_of(b); rest != nullptr) {
+        body_ = rest;
+      }
+    }
+    auto out = eval_statements(b);
+    if (b.result != nullptr && rest_of(b) == nullptr) {
+      const auto held = new_temp(local_role::join_temp);
+      flow(held, out, /*replace=*/true);
+      check_point(nullptr, check_points::point::where::result,
+                  /*block_value=*/body_ != &b);
+      emit(use_event{.local = held});
+    }
+    open_blocks_.pop_back();
+    return out;
+  }
+
+  /// The block that holds what follows the destructuring `let` which ends
+  /// `b`, if one does.
+  [[nodiscard]] static auto rest_of(const block &b) -> const block * {
+    const auto *last = b.result.get();
+    if (last == nullptr && !b.statements.empty() &&
+        b.statements.back()->kind == node_kind::expr_stmt) {
+      last = static_cast<const expr_stmt &>(*b.statements.back()).value.get();
+    }
+    if (last == nullptr || last->kind != node_kind::match_expr) {
+      return nullptr;
+    }
+    const auto &matched = static_cast<const match_expr &>(*last);
+    return matched.form == match_form::let_pattern && !matched.arms.empty()
+               ? matched.arms.front().body.get()
+               : nullptr;
+  }
+
+  auto eval_statements(const block &b) -> value {
     auto open = false;
     for (const auto &s : b.statements) {
       if (!s->continues_statement || !open) {
         if (open) {
           static_cast<void>(close_temporaries());
+        }
+        if (context_.ends != nullptr) {
+          check_point(s.get(), check_points::point::where::before);
+          open_blocks_.back().current = s.get();
         }
         open_temporaries(s->key);
         open = true;
@@ -4172,6 +4417,10 @@ private:
     }
     if (open) {
       static_cast<void>(close_temporaries());
+    }
+    if (context_.ends != nullptr) {
+      check_point(nullptr, check_points::point::where::before);
+      open_blocks_.back().current = nullptr;
     }
     if (b.result == nullptr) {
       return {};
@@ -4205,6 +4454,10 @@ private:
     case node_kind::return_stmt: {
       const auto &j = static_cast<const jump &>(s);
       auto v = j.value != nullptr ? eval_full(*j.value) : value{};
+      if (context_.ends != nullptr && j.value != nullptr) {
+        flow(return_slot_, v, /*replace=*/true);
+        return_point(j);
+      }
       emit_return(v, s.key);
       start_unreachable();
       return;
@@ -4252,9 +4505,25 @@ private:
       }
       return;
     }
+    case node_kind::borrow_end_check:
+      eval_stmt(*static_cast<const borrow_end_check &>(s).check);
+      return;
     default:
       return;
     }
+  }
+
+  /// After the value of `leave`, a statement of the innermost block.
+  auto return_point(const jump &leave) -> void {
+    auto &points = context_.ends->points;
+    const auto &in = *open_blocks_.back().at;
+    emit(semantic::ownership::check_point_event{
+        .point = static_cast<std::uint32_t>(points.size()),
+        .scope = scope_of_block(in)});
+    points.push_back(
+        check_points::point{.in = &in,
+                            .at = &leave,
+                            .form = check_points::point::where::returned});
   }
 
   auto eval_let(const let &l) -> void {
@@ -4270,6 +4539,10 @@ private:
     const auto local = declare(l.name, l.type, l.span, /*whole=*/true,
                                l.binding_key);
     cfg_.locals[local].immutable = !l.is_mut;
+    if (context_.ends != nullptr) {
+      declared_in_.insert_or_assign(l.symbol,
+                                    scope_of_block(*open_blocks_.back().at));
+    }
     if (l.value != nullptr && cfg_.locals[local].drop_reads) {
       cfg_.locals[local].drop_reads = false;
       note_drop_reads(local, *l.value);
@@ -5094,6 +5367,13 @@ auto check_ownership(emitted_program &program,
     }
   }
   if (diag.error_count() == 0) {
+    for (auto *list : {&program.modules, &program.compile_time_modules}) {
+      for (const auto &module : *list) {
+        for (const auto &held : module->functions) {
+          check_borrow_ends(*held, facts, &table);
+        }
+      }
+    }
     for (const auto &held : program.held_errors) {
       diag.emit(held);
       if (static_cast<std::size_t>(held.file_id) < file_has_errors.size()) {

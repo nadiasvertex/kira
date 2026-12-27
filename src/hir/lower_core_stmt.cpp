@@ -3,6 +3,7 @@
 #include <string>
 #include <utility>
 
+#include "src/core/shapes.h"
 #include "src/hir/lower_core_lowerer.h"
 
 /// Statements and blocks.
@@ -21,47 +22,6 @@ namespace {
   }
   const auto *matched = static_cast<const core::match_expr *>(node);
   return matched->form == core::match_form::let_pattern ? matched : nullptr;
-}
-
-/// Whether `source` is the block a `for` loop elaborates to: its state,
-/// then the loop (or, over an `option`, its one match).
-[[nodiscard]] auto is_for_block(const core::block &source) -> bool {
-  if (source.statements.empty() || source.result != nullptr) {
-    return false;
-  }
-  const auto &last = *source.statements.back();
-  if (last.kind == core::node_kind::while_loop) {
-    return last.key != node_key::none;
-  }
-  if (last.kind != core::node_kind::expr_stmt) {
-    return false;
-  }
-  const auto *value = static_cast<const core::expr_stmt &>(last).value.get();
-  return value != nullptr && value->kind == core::node_kind::match_expr &&
-         static_cast<const core::match_expr *>(value)->form ==
-             core::match_form::for_option;
-}
-
-/// The loop match a `while_loop` holds alone: a `while let`, or a `for`
-/// loop's test of `next`.
-[[nodiscard]] auto loop_match(const core::while_loop &source)
-    -> const core::match_expr * {
-  if (source.condition != nullptr || source.step != nullptr ||
-      source.body->result != nullptr || source.body->statements.size() != 1 ||
-      source.body->statements[0]->kind != core::node_kind::expr_stmt) {
-    return nullptr;
-  }
-  const auto *value =
-      static_cast<const core::expr_stmt &>(*source.body->statements[0])
-          .value.get();
-  if (value == nullptr || value->kind != core::node_kind::match_expr) {
-    return nullptr;
-  }
-  const auto *matched = static_cast<const core::match_expr *>(value);
-  return matched->form == core::match_form::while_let ||
-                 matched->form == core::match_form::for_next
-             ? matched
-             : nullptr;
 }
 
 } // namespace
@@ -404,7 +364,7 @@ auto core_lowerer::stmt_into(const core::stmt &source, ptr_vec<hir_node> &out,
       const auto &statement = static_cast<const core::expr_stmt &>(source);
       // A `return` through postconditions or crew ends, flat as the old
       // lowerer makes it.
-      if (const auto *exit = exit_block(&source)) {
+      if (const auto *exit = core::exit_block(&source)) {
         return exit_into(*exit, out);
       }
       // A field write's invariant check: `let self = &object; <check>`,
@@ -431,6 +391,10 @@ auto core_lowerer::stmt_into(const core::stmt &source, ptr_vec<hir_node> &out,
     case k::contract_check:
       return contract_into(static_cast<const core::contract_check &>(source),
                            out);
+    case k::borrow_end_check:
+      return stmt_into(
+          *static_cast<const core::borrow_end_check &>(source).check, out,
+          std::nullopt);
     case k::while_loop:
       return while_into(static_cast<const core::while_loop &>(source), out);
     case k::return_stmt:
@@ -596,11 +560,11 @@ auto core_lowerer::expr_stmt_into(const core::expr_stmt &source,
           static_cast<const core::expr_stmt &>(*loop->statements[0])
               .value.get();
       if (inner != nullptr && inner->kind == core::node_kind::block &&
-          is_for_block(static_cast<const core::block &>(*inner))) {
+          core::is_for_block(static_cast<const core::block &>(*inner))) {
         loop = static_cast<const core::block *>(inner);
       }
     }
-    if (is_for_block(*loop)) {
+    if (core::is_for_block(*loop)) {
       return for_block_into(*loop, out);
     }
   }
@@ -624,7 +588,7 @@ auto core_lowerer::expr_stmt_into(const core::expr_stmt &source,
 
 auto core_lowerer::while_into(const core::while_loop &source,
                               ptr_vec<hir_node> &out) -> core_result<void> {
-  if (const auto *matched = loop_match(source)) {
+  if (const auto *matched = core::loop_match(source)) {
     return while_let_into(*matched, source.body->statements[0]->key, out);
   }
   auto condition = ptr<hir_expr>{};

@@ -80,6 +80,7 @@ enum class node_kind : std::uint8_t {
   return_stmt,
   yield_stmt,
   contract_check,
+  borrow_end_check, ///< An invariant checked where a borrow ended.
 };
 
 /// Common base. `span` is the source the node came from, which diagnostics
@@ -227,6 +228,37 @@ struct use : expr {
   use(source_span s, type_id t) : expr(node_kind::use, s, t) {}
 };
 
+/// An object whose type has an `invariant` and that holds a place a `&mut`
+/// borrow, or a name a pattern gives to a part, may change. The invariant is
+/// checked where that borrow ends (`core::check_borrow_ends`), which only the
+/// ownership graph knows, so the emitter attaches the check to the borrow and
+/// the pass places it.
+struct borrow_guard {
+  /// How the check names the object.
+  enum class naming : std::uint8_t {
+    place,   ///< By its place: a local, and fields and references from it.
+    pointer, ///< By a raw pointer `holder` declares and `hold` sets when the
+             ///< borrow is made: the place has an index in it, or a call.
+    binding, ///< By a name `symbol` that the pattern binds as well.
+  };
+  naming by = naming::place;
+  /// Unique in the function. An inner object has a lower one.
+  std::uint32_t id = 0;
+  /// How many steps of the borrowed place (a pattern's subject, then the
+  /// binding's path) lead to the object.
+  std::size_t steps = 0;
+  /// The object's type.
+  type_id type = k_unknown_type;
+  /// The check, which every place that needs it refers to.
+  ptr<stmt> check;
+  /// `pointer` only: `let p = null`, and `p = &mut <object>` with the place
+  /// left for the pass to fill in.
+  ptr<stmt> holder;
+  ptr<stmt> hold;
+  /// `binding` only.
+  symbol_id symbol = semantic::k_invalid_symbol_id;
+};
+
 /// Borrows a place. `type` is `&T` or `&mut T`, or a view type for a range.
 struct borrow : expr {
   place of;
@@ -237,6 +269,16 @@ struct borrow : expr {
   /// A `&mut` receiver or argument that is not active until the call
   /// starts, so the other arguments may still read the place.
   bool two_phase = false;
+  /// `&mut` only: the statement that makes the borrow checks the objects
+  /// around it itself (an assignment through `at_mut` or `index_set`).
+  bool checked = false;
+  /// `&` only: the `self` of an invariant check made after a write to a part
+  /// of the place (ch. 34).
+  bool for_invariant = false;
+  /// `&mut` only: the objects to check where the borrow ends. One that is the
+  /// borrowed place itself is checked only when a call it is passed to gives
+  /// the borrow, or a part of it, back.
+  ptr_vec<borrow_guard> guards;
   borrow(source_span s, type_id t) : expr(node_kind::borrow, s, t) {}
 };
 
@@ -545,6 +587,9 @@ struct pattern_binding {
   /// The name is written below a `&` pattern, so it only reads what the
   /// reference points at.
   bool below_ref = false;
+  /// A writable `alias` only: the objects to check once the name is not used
+  /// any more.
+  ptr_vec<borrow_guard> guards;
   source_span span;
   /// The drop schedule's key for the binding, as `node::key` is for a node.
   /// Bindings of one name in the alternatives of a `|` share it.
@@ -732,6 +777,14 @@ struct contract_check : stmt {
 
 enum class coroutine_kind : std::uint8_t { none, generator, task };
 
+/// The check of a `borrow_guard`, where the borrow it belongs to has ended.
+/// One borrow may end in several places, and each refers to the one check.
+struct borrow_end_check : stmt {
+  const stmt *check = nullptr;
+  explicit borrow_end_check(source_span s)
+      : stmt(node_kind::borrow_end_check, s) {}
+};
+
 /// One function, method, generated impl method, or instance.
 struct function {
   std::string name;
@@ -808,6 +861,11 @@ struct function {
   /// coroutine dropped before its body first runs returns at once.
   node_key start = node_key::none;
   ptr<block> body;
+  /// The body has `borrow_guard`s that `core::check_borrow_ends` has not
+  /// placed yet, and the first key and symbol it may use for what it adds.
+  bool guarded = false;
+  std::uint32_t next_key = 0;
+  symbol_id next_symbol = 0;
 };
 
 struct static_global {

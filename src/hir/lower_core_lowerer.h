@@ -307,13 +307,8 @@ public:
   // ---- contracts (lower_core_contract.cpp) --------------------------------
   auto contract_into(const core::contract_check &source,
                      ptr_vec<hir_node> &out) -> core_result<void>;
-  /// The block the elaboration makes of a `return` that checks
-  /// postconditions or ends crews (`let return = v; <post checks>; <crew
-  /// ends>; return return`), if `node` (a statement or a block) is one.
-  [[nodiscard]] static auto exit_block(const core::node *node)
-      -> const core::block *;
-  /// Lowers `exit` as the `return` it stands for: the value, held in a local
-  /// across the crew ends and the drops, then bound to `return` for the
+  /// Lowers `exit` (`core::exit_block`) as the `return` it stands for: the
+  /// value, held in a local across the crew ends and the drops, then bound to `return` for the
   /// checks.
   auto exit_into(const core::block &exit, ptr_vec<hir_node> &out)
       -> core_result<void>;

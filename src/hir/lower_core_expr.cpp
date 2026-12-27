@@ -866,6 +866,11 @@ auto core_lowerer::cast(const core::cast &source)
       to.result == from.result) {
     return operand;
   }
+  // `&mut place` as `*mut T` is the address of the place, typed so.
+  if (to.kind == type_kind::ptr_kind && from.kind == type_kind::ref_kind) {
+    (*operand)->type = hir_type(source.type);
+    return operand;
+  }
   return ptr<hir_expr>(
       hir::make<hir_cast>(source.span, hir_type(source.type), std::move(*operand)));
 }

@@ -221,6 +221,9 @@ struct access_event {
   /// A move into a copy of a generic lambda: the copy, which names the uses
   /// that made it and the copy before it.
   const generic_lambda_copy *generic_copy = nullptr;
+  /// The read is an invariant's check after a write to a part of the place:
+  /// the type that has the invariant.
+  std::optional<type_id> invariant_of{};
 };
 
 /// Why a value cannot be moved out of a place (ch. 14, Moving out of places).
@@ -387,11 +390,36 @@ struct task_capture_write_event {
   std::string method;
 };
 
+/// A borrow of a part of an object with an invariant is made
+/// (`function_cfg::guards`). With `if_kept`, a call was given a borrow of the
+/// whole object: it counts only when something still holds it.
+struct guard_event {
+  std::uint32_t guard = 0;
+  bool if_kept = false;
+};
+
+/// A point where the invariant of an object whose borrows have ended can be
+/// checked: between two statements, or after the value a block, a function or
+/// a `return` gives. `scope` is the block it is in (`function_cfg::scopes`).
+struct check_point_event {
+  std::uint32_t point = 0;
+  std::uint32_t scope = 0;
+  /// After the value of a block that is not the body's: only what the block
+  /// declares is checked, since the rest has a later point.
+  bool block_value = false;
+};
+
+/// A block starts: what an earlier pass through it left open is over.
+struct scope_start_event {
+  std::uint32_t scope = 0;
+};
+
 using event =
     std::variant<access_event, flow_event, store_event, use_event,
                  scope_exit_event,
                  invalid_move_event, assign_event, static_write_event,
-                 let_write_event, shared_write_event, task_capture_write_event>;
+                 let_write_event, shared_write_event, task_capture_write_event,
+                 guard_event, check_point_event, scope_start_event>;
 
 struct basic_block {
   std::vector<event> events;
@@ -476,6 +504,25 @@ struct function_summary {
   auto operator==(const function_summary &) const -> bool = default;
 };
 
+inline constexpr std::uint32_t k_no_scope = 0xffffffffU;
+
+/// A borrow whose end is a place to check an object's invariant
+/// (`core::borrow_guard`).
+struct guarded_loan {
+  loan_id loan = k_no_loan;
+  /// The local, or field path, the object is reached from.
+  local_id object = k_no_local;
+  std::uint32_t id = 0; ///< `core::borrow_guard::id`.
+  /// The block the check's name for the object belongs to, or `k_no_scope`
+  /// for one the whole body sees.
+  std::uint32_t scope = k_no_scope;
+  /// The check names the object by an address or a pattern's name, which is
+  /// not valid once the value the object was reached through changes.
+  bool by_address = false;
+  /// Kept while its block starts: a pattern's name is made just before.
+  bool made_before_scope = false;
+};
+
 /// The summary of each function with a body, by its declaration (a
 /// template's, for an instance).
 using summary_table =
@@ -547,6 +594,10 @@ struct function_cfg {
   std::map<node_key, std::vector<task_capture>> task_captures;
   std::vector<local_info> locals;
   std::vector<loan_info> loans;
+  /// The borrows to check an invariant after, and the enclosing block of each
+  /// block; only when the graph is built for `core::check_borrow_ends`.
+  std::vector<guarded_loan> guards;
+  std::vector<std::uint32_t> scopes;
   std::vector<basic_block> blocks; ///< `blocks[0]` is the entry.
 };
 

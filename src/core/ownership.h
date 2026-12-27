@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
+#include <map>
 #include <set>
 #include <unordered_map>
 #include <vector>
@@ -24,6 +26,26 @@
 /// over these graphs, and drop scheduling (`hir::compute_drop_schedule`)
 /// reads the same graphs.
 namespace cinder::core {
+
+/// The points of one function where an invariant can be checked after a borrow
+/// has ended (`check_borrow_ends`), as the graphs' events number them.
+struct check_points {
+  struct point {
+    enum class where : std::uint8_t {
+      before, ///< Before statement `at` of `in`; null for the end of the
+              ///< statements, before the block's result.
+      result, ///< After the result of `in`.
+      returned, ///< After the value of the `return` `at`, a statement of `in`.
+    };
+    const block *in = nullptr;
+    const stmt *at = nullptr;
+    where form = where::before;
+  };
+  std::vector<point> points;
+  /// For each `borrow_guard::pointer`, by its id, where its pointer is
+  /// declared: `before` a statement around the borrow.
+  std::map<std::uint32_t, point> holders;
+};
 
 /// What building one function's graphs reads and records beyond the core:
 /// the summaries of the functions it calls, and what it finds.
@@ -50,6 +72,8 @@ struct graph_context {
   /// its own, so this reports only what is wrong whatever the impl does: a
   /// call through a bound is taken to store nothing.
   bool trait_default = false;
+  /// Set to have the graphs say where borrows with a `borrow_guard` end.
+  check_points *ends = nullptr;
 };
 
 /// The graphs of `fn`: its body first, then one per lambda or task body

@@ -291,8 +291,8 @@ private:
     return *kind;
   }
 
-  /// `kind_of` an operand of a binary operator, which may also be a raw
-  /// pointer: the address it holds, compared as a `usize`.
+  /// `kind_of` an operand of a binary operator or a cast, which may also be a
+  /// raw pointer: the address it holds, as a `usize`.
   [[nodiscard]] auto comparable_kind_of(type_id type, const source_span &span)
       -> checked<numeric_kind> {
     return types().entry(types().strip_refinement(type)).kind ==
@@ -909,8 +909,8 @@ private:
       break;
     }
     case hir::compute_kind::cast: {
-      const auto from = kind_of(op.operands[0].type, op.span);
-      const auto to = kind_of(op.dest.type, op.span);
+      const auto from = comparable_kind_of(op.operands[0].type, op.span);
+      const auto to = comparable_kind_of(op.dest.type, op.span);
       if (!from.has_value()) {
         return std::unexpected(from.error());
       }

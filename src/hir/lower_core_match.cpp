@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 
+#include "src/core/shapes.h"
 #include "src/hir/lower_core_lowerer.h"
 
 /// The forms that arrive as a core `match_expr`: `match`, `if let`,
@@ -575,7 +576,7 @@ auto core_lowerer::match(const core::match_expr &source, type_id type)
       source.arms[1].body != nullptr &&
       !source.arms[1].body->statements.empty()) {
     try_failure_exit_ =
-        exit_block(source.arms[1].body->statements.front().get());
+        core::exit_block(source.arms[1].body->statements.front().get());
   }
   auto value = subject_value(source);
   if (!value.has_value()) {

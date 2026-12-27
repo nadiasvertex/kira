@@ -1,0 +1,95 @@
+# expect: 145
+# max-live-blocks: 0
+module codegen_stress.borrow_ends_that_keep_an_invariant
+
+# An invariant may be broken while a borrow of a part is in use. It is checked
+# once the last borrow that can change the object has ended, on every way out.
+
+type part = { v: int32, tag: list[int32] }
+type pair = { a: part, b: part, all: list[part] }
+    invariant self.a.v + self.b.v == 10 and self.all[0].v >= 0
+
+extend part:
+    def add(mut self, k: int32) -> int32:
+        self.v += k
+        return self.v
+    def try_add(mut self, k: int32) -> result[int32, int32]:
+        self.v += k
+        if self.v > 100:
+            return @err(self.v)
+        return @ok(self.v)
+
+extend pair:
+    def left(mut self) -> &mut part: &mut self.a
+
+def make(k: int32) -> part: part { v: k, tag: [k] }
+def whole() -> pair: pair { a: make(4), b: make(6), all: [make(1), make(2)] }
+
+def move_one(from: &mut part, to: &mut part) -> int32:
+    from.v -= 1
+    to.v += 1
+    return to.v
+
+# Two borrows in use at once: `p` ends first, and `q` restores the sum.
+def two() -> int32:
+    var o = whole()
+    let p = &mut o.a
+    let q = &mut o.b
+    p.v = 7
+    q.v = 3
+    return p.v
+
+# The value is returned after the check, and the loop leaves early.
+def early(o: &mut pair) -> int32:
+    for c in &mut o.all:
+        if c.v == 2:
+            return c.add(10)
+        c.add(-1)
+    return 0
+
+# The borrow goes back to the caller, which breaks and restores the sum.
+def later(o: &mut pair) -> int32:
+    let r = o.left()
+    r.v = 100
+    r.v = 4
+    return r.v
+
+def failing(o: &mut pair) -> result[int32, int32]:
+    let n = o.all[0].try_add(1)?
+    let m = o.all[1].try_add(200)?
+    return @ok(n + m)
+
+# The part moves out and comes back while the object is not whole.
+def refill() -> int32:
+    var o = whole()
+    let p = &mut o.b
+    p.v = 6
+    let old = o.a
+    o.a = part { v: old.v, tag: [1] }
+    return o.a.tag[0]
+
+# A borrow in a loop's condition, and one an element is reached through.
+def loops() -> int32:
+    var os = [whole(), whole()]
+    var i = 0 as usize
+    while i < os.len() and os[i].all[0].add(1) > 0:
+        os[i].all[1].add(1)
+        i += 1
+    return os[1].all[0].v + os[1].all[1].v
+
+def main() -> int32:
+    var o = whole()
+    let a = two()                               # 7
+    let b = early(&mut o)                       # 12
+    let c = later(&mut o)                       # 4
+    let d = match failing(&mut o):              # 212
+        @ok(_) => 0
+        @err(e) => e
+    let e = move_one(&mut o.a, &mut o.b)        # 7
+    if o.a.v + o.b.v != 10:
+        return 1
+    let f = refill()                            # 1
+    let g = loops()                             # 2 + 3
+    let add = () => o.all[0].add(9)
+    let h = add()
+    return a + b + c + d - 100 + e + f + g + h - 13
