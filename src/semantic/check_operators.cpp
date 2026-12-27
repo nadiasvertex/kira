@@ -1686,11 +1686,7 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
     // The operand is not read: the element is borrowed through the bound,
     // whether or not it is `copy`.
     const auto object = strip_refs(infer_expr(*index->object, k_unknown_type));
-    const auto key =
-        index->index != nullptr
-            ? strip_refs(
-                  infer_expr(*index->index, expected_index_key(*index, object)))
-            : k_unknown_type;
+    const auto key = strip_refs(infer_key(*index, object));
     if (const auto root = place_of(*index).root; !root.empty()) {
       invalidate_facts(root);
     }
@@ -1872,9 +1868,9 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
         const auto object_type =
             demand_shape(base_shape(infer_expr(*index.object, k_unknown_type)));
         if (has_open_shape(object_type)) {
-          return infer_when_known(
-              unary, "`&` on an element", object_type, known_enough::shape,
-              {&index, index.object.get(), index.index.get()});
+          return infer_when_known(unary, "`&` on an element", object_type,
+                                  known_enough::shape,
+                                  {&index, index.object.get(), index.key()});
         }
         const auto &object_entry =
             session_.types_.entry(strip_refs(object_type));
@@ -1930,7 +1926,7 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
         if (const auto *index =
                 ast::as<const ast::index_expr>(unary.operand.get())) {
           parts.push_back(index->object.get());
-          parts.push_back(index->index.get());
+          parts.push_back(index->key());
         }
         return infer_when_known(unary, "`&mut`", wait->subject, wait->enough,
                                 parts);

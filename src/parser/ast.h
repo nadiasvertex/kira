@@ -107,6 +107,7 @@ struct unary_expr;
 struct postfix_expr;
 struct call_expr;
 struct index_expr;
+struct type_form_expr;
 struct field_expr;
 struct cast_expr;
 struct try_expr;
@@ -258,7 +259,8 @@ enum class node_kind : uint8_t {
   unary_expr,       ///< Unary operator expression.
   postfix_expr,     ///< Reserved historical tag for postfix expressions.
   call_expr,        ///< Call expression.
-  index_expr,       ///< Indexing expression.
+  index_expr,       ///< Arguments in brackets after an expression.
+  type_form_expr,   ///< A type among the arguments in brackets.
   field_expr,       ///< Field access expression.
   cast_expr,        ///< Explicit cast expression.
   try_expr,         ///< Try-propagation expression.
@@ -783,18 +785,8 @@ struct unary_expr : expr {
 struct field_expr : expr {
   ptr<expr> object;       ///< Base expression being projected from.
   std::string field_name; ///< Selected field or method name.
-  std::vector<ptr<type_expr>>
-      generic_args; ///< Optional method generic arguments.
 
   field_expr() : expr(node_kind::field_expr) {}
-};
-
-/// Index: `expr[index]`
-struct index_expr : expr {
-  ptr<expr> object; ///< Expression providing the indexed container.
-  ptr<expr> index;  ///< Index or key expression.
-
-  index_expr() : expr(node_kind::index_expr) {}
 };
 
 /// Function/method call: `expr(args...)`
@@ -802,6 +794,35 @@ struct call_arg {
   source_span span{};                ///< Full source range of the argument.
   std::optional<std::string> name{}; ///< Named-argument label when present.
   ptr<expr> value{};                 ///< Argument value expression.
+};
+
+/// Brackets after an expression: `xs[i]`, `identity[int32]`, `p.take[8]`,
+/// `map[str, int32]`. What stands before them decides what they hold. After a
+/// value they are an index, and after the name of a function, a method, a type
+/// or a trait they are compile-time arguments. Only the checker knows which.
+struct index_expr : expr {
+  ptr<expr> object;           ///< What the brackets follow.
+  std::vector<call_arg> args; ///< The arguments, in written order.
+
+  index_expr() : expr(node_kind::index_expr) {}
+
+  /// The key, when the brackets hold what an index can: one argument without a
+  /// name.
+  [[nodiscard]] auto key() const -> const expr * {
+    return args.size() == 1 && !args.front().name.has_value()
+               ? args.front().value.get()
+               : nullptr;
+  }
+};
+
+/// A type that no expression spells, as an argument in brackets: the
+/// `fn(int32) -> int32` of `f[fn(int32) -> int32](g)`. A type that reads as an
+/// expression too (`int32`, `&int32`, `(int32, str)`) is that expression, and
+/// `type_from_expr` gives the type it spells.
+struct type_form_expr : expr {
+  ptr<type_expr> type; ///< The type as written.
+
+  type_form_expr() : expr(node_kind::type_form_expr) {}
 };
 
 /// What a `call_expr` was written as. `in` is a call of a function of
@@ -818,9 +839,6 @@ enum class call_form : uint8_t {
 struct call_expr : expr {
   ptr<expr> callee;           ///< Expression producing the callable target.
   std::vector<call_arg> args; ///< Arguments in evaluation order.
-  /// Whether the arguments are in brackets: `map[str, int32]`, which in an
-  /// expression can only be read as an application.
-  bool bracketed = false;
   /// For a form other than `call`, `callee` is the operator's keyword, which
   /// names nothing.
   call_form form = call_form::call;

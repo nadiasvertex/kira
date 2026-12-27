@@ -530,7 +530,7 @@ auto body_builder::assign_into(const ast::assign_stmt &assign,
     // impl updates the element in place.
     if (const auto found = index_callee(index, &semantic::place_record::set_at);
         found.has_value()) {
-      if (index.object == nullptr || index.index == nullptr) {
+      if (index.object == nullptr || index.key() == nullptr) {
         return fail("index_expr", "no object or key", assign.span);
       }
       return index_set_into(assign, index, *found, out);
@@ -651,7 +651,7 @@ auto body_builder::index_set_into(const ast::assign_stmt &assign,
   }
   CORE_TRY(object, place_of(*index.object, place_access::mutate));
   CORE_TRY(lending, lending_at(*index.object));
-  CORE_TRY(key, argument(*index.index, params[1], std::nullopt));
+  CORE_TRY(key, argument(*index.key(), params[1], std::nullopt));
   auto operation = std::optional<compound_operation>{};
   auto operand = ptr<expr>{};
   if (compound) {

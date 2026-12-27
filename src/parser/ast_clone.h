@@ -65,6 +65,10 @@ using clone_map = std::unordered_map<const void *, const void *>;
 [[nodiscard]] auto clone_expr(const expr &e, clone_map *map = nullptr)
     -> std::expected<ptr<expr>, clone_error>;
 
+/// Deep-clones a type expression.
+[[nodiscard]] auto clone_type(const type_expr &t)
+    -> std::expected<ptr<type_expr>, clone_error>;
+
 /// Deep-clones a `type` declaration — visibility, modifiers, name, type
 /// parameters, definition body (struct/sum/alias/refinement), `deriving`
 /// list, and any invariant. Used to materialize a parameterized module's

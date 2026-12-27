@@ -128,7 +128,9 @@ auto specialize_predicate(
   case ast::node_kind::index_expr: {
     auto &index = ast::cast<ast::index_expr>(*slot);
     specialize_predicate(index.object, value_binding, parameters, renames);
-    specialize_predicate(index.index, value_binding, parameters, renames);
+    for (auto &arg : index.args) {
+      specialize_predicate(arg.value, value_binding, parameters, renames);
+    }
     return;
   }
   case ast::node_kind::call_expr: {

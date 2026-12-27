@@ -74,14 +74,16 @@ let xs = words.iter().collect[list[str]]()
 let ys = zeros[8]()
 ```
 
-A type argument may itself be a generic type — `list[str]` above is a single argument, not two.
+A type argument may be any type: `list[str]` above is one argument, and `f[(int32, str)](x)`, `f[&int32](&n)`, `f[array[int32, 2]](xs)` and `f[fn(int32) -> int32](g)` name a tuple, a reference, an array and a function type. A type and a trait in front of a call take the same arguments: `mutex[&counter].new(&c)`.
+
+The argument for a parameter that stands for a type constructor is the bare name of a generic type, or another such parameter: `step[option](3)`, `step[M](3)` for `def step[F[_]: monad](n: int32) -> F[int32]`.
 
 ## Bracket Disambiguation
 
-Brackets carry three meanings: indexing, a const-generic value argument, and a type argument. The rule, in order:
+Brackets carry three meanings: indexing, a const-generic value argument, and a type argument. What stands before them decides, never what is written in them or what follows. The rule, in order:
 
-1. If the base resolves in the value namespace to a local binding, parameter, or static, the brackets are **indexing**. A value shadowing a generic name means the user meant the value.
-2. Otherwise, if the base resolves in the type namespace or names a generic callable, the brackets are a **compile-time argument list**. A trait in front of a call is such a base: `convert[str].convert(g)`.
+1. If the base resolves in the value namespace to a local binding, parameter, or static, the brackets are **indexing**. A value shadowing a generic name means the user meant the value. A field is a value too, so `s.fs[i](x)` calls an element of the field `fs`. An index is one value.
+2. Otherwise, if the base resolves in the type namespace or names a generic callable (a function or a method), the brackets are a **compile-time argument list**. A trait in front of a call is such a base: `convert[str].convert(g)`.
 3. Within a compile-time argument list, each argument's meaning is fixed by the *declaration's* parameter at that position, never by the argument's own syntax: a `[n: usize]` parameter takes a value argument, a bare `[T]` parameter takes a type argument. `f[list[int32]]` and `f[3]` are not distinguished by inspecting the brackets — the declaration of `f` says which is expected, and a mismatch is a diagnosable error, not an ambiguity.
 4. Anything else is an error, not a fallback to indexing.
 
@@ -161,7 +163,7 @@ Implemented in `src/semantic/check.cpp`:
 - Solving: `solve_call` is the one entry point for a generic call. Sources are added in the order above — arguments (`solve_from_argument_types`), bounds (`solve_from_bounds`), the expected type (`solve_from_expected_type`) — and all feed the one unifier (`match_params`, over `infer::match_pattern`). A solution is keyed by the parameter's identity (`param_subst`), never its spelling.
 - Bounded generics: facts (`record_declared_facts`), bound-checked methods and operators (`check_bound_method_call`, `check_bound_arithmetic`), category bounds (`check_literal_as_param`, `check_cast_with_param`), `static if` narrowing (`narrowing_of`; `predicate_narrowing` for the predicates of `std.traits`, `as_known_here` for a parameter with one type left, `implements_subject_of` for `implements[T, C]()`, which gives the taken branch `T: C` for a trait, the category's types for a category concept, and `T: copy` for `copy` (`scoped_copy_params_`, recorded per arm in `static_if_arms` for the ownership check), and narrows nothing for another concept), call-site bound checks (`check_call_bounds`), instances by substitution (`substitute_instance`).
 - Changing an element in place through a bound (`&mut xs[i]`, `xs[i] += v`): `infer_bound_index_mut`. Tests: `projections_test`, corpus 400.
-- Explicit type arguments on method calls: `method_explicit_generic_args` — brackets on a method call are honored, not discarded.
+- Arguments in brackets: `explicit_generic_callee`, read as types by `type_written_as` and `resolve_type_for_param` and as values by `explicit_value_argument`. The grid `brackets_test` covers each form of argument after each kind of name.
 - Static dispatch through a type parameter: `type_param_slots_` holds the active per-instantiation binding used to resolve a qualified path whose base names a type parameter.
 
 ## See also

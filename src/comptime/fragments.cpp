@@ -55,6 +55,13 @@ template <typename T> auto as_owned(ast::ptr<ast::node> node) -> ast::ptr<T> {
              return arg.value != nullptr && has_eager_splice(*arg.value);
            });
   }
+  case ast::node_kind::index_expr: {
+    const auto &index = ast::cast<const ast::index_expr>(node);
+    return (index.object != nullptr && has_eager_splice(*index.object)) ||
+           std::ranges::any_of(index.args, [](const auto &arg) -> bool {
+             return arg.value != nullptr && has_eager_splice(*arg.value);
+           });
+  }
   case ast::node_kind::return_stmt: {
     const auto &ret = ast::cast<const ast::return_stmt>(node);
     return ret.value != nullptr && has_eager_splice(*ret.value);
@@ -119,6 +126,18 @@ auto collect_splices(const ast::node &node, std::vector<const ast::node *> &out)
       collect_splices(*call.callee, out);
     }
     for (const auto &arg : call.args) {
+      if (arg.value != nullptr) {
+        collect_splices(*arg.value, out);
+      }
+    }
+    return;
+  }
+  case ast::node_kind::index_expr: {
+    const auto &index = ast::cast<const ast::index_expr>(node);
+    if (index.object != nullptr) {
+      collect_splices(*index.object, out);
+    }
+    for (const auto &arg : index.args) {
       if (arg.value != nullptr) {
         collect_splices(*arg.value, out);
       }
@@ -367,6 +386,33 @@ auto fragment_builder::materialize(const ast::node &node,
     cloned->span = call.span;
     cloned->callee = as_owned<ast::expr>(std::move(*callee));
     for (const auto &arg : call.args) {
+      if (arg.value == nullptr) {
+        return too_complex();
+      }
+      auto value = materialize(*arg.value, splices, next);
+      if (!value.has_value()) {
+        return value;
+      }
+      cloned->args.push_back(
+          ast::call_arg{.span = arg.span,
+                        .name = arg.name,
+                        .value = as_owned<ast::expr>(std::move(*value))});
+    }
+    return cloned;
+  }
+  case ast::node_kind::index_expr: {
+    const auto &index = ast::cast<const ast::index_expr>(node);
+    if (index.object == nullptr) {
+      return too_complex();
+    }
+    auto object = materialize(*index.object, splices, next);
+    if (!object.has_value()) {
+      return object;
+    }
+    auto cloned = ast::make<ast::index_expr>();
+    cloned->span = index.span;
+    cloned->object = as_owned<ast::expr>(std::move(*object));
+    for (const auto &arg : index.args) {
       if (arg.value == nullptr) {
         return too_complex();
       }
@@ -670,6 +716,28 @@ auto fragment_builder::clone_expr(const ast::node &node)
         return nullptr;
       }
       auto arg_value = clone_expr(*arg.value);
+      if (arg_value == nullptr) {
+        return nullptr;
+      }
+      cloned->args.push_back(ast::call_arg{
+          .span = arg.span, .name = arg.name, .value = std::move(arg_value)});
+    }
+    return cloned;
+  }
+  case ast::node_kind::index_expr: {
+    const auto &index = ast::cast<const ast::index_expr>(node);
+    if (index.object == nullptr) {
+      return nullptr;
+    }
+    auto object = clone_expr(*index.object);
+    if (object == nullptr) {
+      return nullptr;
+    }
+    auto cloned = ast::make<ast::index_expr>();
+    cloned->span = index.span;
+    cloned->object = std::move(object);
+    for (const auto &arg : index.args) {
+      auto arg_value = arg.value != nullptr ? clone_expr(*arg.value) : nullptr;
       if (arg_value == nullptr) {
         return nullptr;
       }

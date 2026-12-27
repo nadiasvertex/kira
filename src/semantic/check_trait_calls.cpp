@@ -148,9 +148,7 @@ auto checker::infer_trait_call(const ast::call_expr &call,
   // `conv[int64]`, `pairs[str, int32]`: brackets on the trait.
   auto brackets = explicit_generic_args{};
   const auto *named = field.object.get();
-  const auto *applied = ast::as<const ast::call_expr>(named);
-  if (named->kind == ast::node_kind::index_expr ||
-      (applied != nullptr && applied->bracketed)) {
+  if (named->kind == ast::node_kind::index_expr) {
     named = explicit_generic_callee(*named, brackets);
   }
   auto path = std::vector<std::string>{};
@@ -416,7 +414,7 @@ auto checker::trait_prefix_args(const ast::trait_decl &trait,
       continue;
     }
     auto reported = false;
-    const auto type = explicit_type_argument(arg, &reported);
+    const auto type = explicit_type_argument(arg, &params[i], &reported);
     if (!type.has_value()) {
       if (!reported) {
         error_with_help(

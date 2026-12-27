@@ -471,6 +471,29 @@ struct token {
     }
   }
 
+  /// @brief Returns whether this token can begin a type.
+  [[nodiscard]] constexpr auto can_start_type() const noexcept -> bool {
+    switch (kind) {
+    case token_kind::ident:
+    case token_kind::kw_super:
+    case token_kind::kw_unit:
+    case token_kind::kw_shared:
+    case token_kind::kw_generator:
+    case token_kind::kw_some:
+    case token_kind::kw_array:
+    case token_kind::kw_mut:
+    case token_kind::kw_fn:
+    case token_kind::lparen:
+    case token_kind::lbracket:
+    case token_kind::amp:
+    case token_kind::star:
+    case token_kind::tilde:
+      return true;
+    default:
+      return false;
+    }
+  }
+
   /// @brief Returns whether this token can begin a statement parse.
   ///
   /// Recovery and top-level dispatch depend on this staying permissive enough

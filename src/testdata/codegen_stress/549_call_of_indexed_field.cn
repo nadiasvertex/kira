@@ -1,0 +1,23 @@
+# expect: 42
+module codegen_stress.call_of_indexed_field
+
+# The brackets after a field are an index, whatever is written in them, also
+# before a call.
+
+type holder = { fs: array[fn(int32) -> int32, 2] }
+
+type keeper[A, B] = { fs: list[fn(A) -> B] }
+
+extend[A, B] keeper[A, B]:
+    def run(self, at: usize, a: A) -> B: self.fs[at](a)
+
+def last() -> usize: 1
+
+def main() -> int32:
+    let h = holder { fs: [x => x + 1, x => x * 2] }
+    let i: usize = 0
+    # 11 + 10 + 6
+    let total = h.fs[i](10) + h.fs[i + 1](5) + h.fs[last()](3)
+    let k = keeper { fs: [(x: int32) => x + 4, x => x + 5] }
+    # 5 + 10 = 15
+    return total + k.run(0, 1) + k.run(1, 5)

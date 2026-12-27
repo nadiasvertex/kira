@@ -44,6 +44,7 @@ storage form (lowered, then verified)
 
 - A hand-written lexer and recursive-descent parser produce one AST per file.
 - The lexer synthesizes `INDENT`/`DEDENT`/`NEWLINE` tokens from indentation.
+- Brackets after an expression are one node, `ast::index_expr`, whatever stands before them. The parser cannot tell an index from compile-time arguments, so it keeps what was written: an argument is an expression where it reads as one, and otherwise a type, in an `ast::type_form_expr` (`fn(int32) -> int32`, `*mut int32`). The checker decides, and `ast::type_from_expr` gives the type an expression spells.
 - The parser never stops at the first error; it inserts error nodes and resynchronizes, so later stages see a structurally valid tree.
 
 ### 3. Import folding
@@ -382,11 +383,12 @@ Captures:
 
 ## The test grid
 
-`src/test_grid/` tries each rule of the language in every place it applies. Its tables hold short pieces of Cinder text (`grid.h` describes them), and crossing them generates about seventeen thousand small programs. There are ten tests:
+`src/test_grid/` tries each rule of the language in every place it applies. Its tables hold short pieces of Cinder text (`grid.h` describes them), and crossing them generates about seventeen thousand small programs. There are eleven tests:
 
 - `constructs_test` crosses uses of a value `p` with type states and with positions. A type state is a way for `p` to get its type: an annotation, a literal, a reference parameter, a template, or a statement after the use, among others. A position is a place an expression can stand. Each cell varies two of the three and keeps the third plain. Every use is also tried in every position beside another value that needs a drop.
 - `patterns_test` crosses patterns with the contexts that take one. A pattern that can fail must be rejected where the pattern must always match.
 - `borrows_test` tries names for parts behind a reference. It crosses patterns that copy or borrow a part with the ways to change the matched value while the name is used, and adds elements of a list reached by name, with `at` (a reference) and `index_at` (a copy).
+- `brackets_test` tries arguments in brackets. It crosses the ways to write a type, a number and a type constructor with the kinds of name that take one (functions, methods, types, traits, members of a bound), and the ways to write an index with the places that hold a function to call. It adds brackets that hold the wrong thing for their name.
 - `copies_test` tries what the compiler makes copies of. It crosses pairs of types whose names are spelled alike with the kinds of function that are copied for each type, and bodies of an unrolled `static for` with the kinds of function that can hold one. It also crosses who declares a function (a free function, the blocks of a plain or a generic type, a trait's default) with the kind of its parameter and with the kind of its caller.
 - `projections_test` tries associated types of type parameters. It crosses what an impl sets as its associated type with the ways generic code comes by a `T.item`, and adds what a bound allows and mistakes with both.
 - `temporaries_test` crosses the ways to make a value that owns memory with the places that take one, alone and beside another value that needs a drop.

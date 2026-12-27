@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <format>
 #include <span>
 #include <string>
 #include <string_view>
@@ -2458,6 +2459,58 @@ auto first_let_initializer(const parsed_source &parsed) -> cinder::ast::expr * {
   return let->initializer.get();
 }
 
+/// Brackets are one node after every kind of name, and an argument is a
+/// `type_form_expr` only where no expression has its spelling.
+void test_brackets_after_any_name() {
+  using cinder::ast::node_kind;
+  struct row {
+    const char *written;
+    std::vector<node_kind> args;
+  };
+  for (const auto &[written, args] : std::vector<row>{
+           {"f[int32]", {node_kind::ident_expr}},
+           {"a.f[int32]", {node_kind::ident_expr}},
+           {"a.b.f[i + 0]", {node_kind::binary_expr}},
+           {"a.f[(int32, str), 8]",
+            {node_kind::tuple_expr, node_kind::literal_expr}},
+           {"f[&int32]", {node_kind::unary_expr}},
+           {"a.f[&array[int32, 2]]", {node_kind::type_form_expr}},
+           {"f[fn(int32) -> int32]", {node_kind::type_form_expr}},
+           {"f[*mut int32, 1]",
+            {node_kind::type_form_expr, node_kind::literal_expr}},
+           {"f[g[array[int32, 2]]]", {node_kind::index_expr}},
+       }) {
+    const auto parsed = parse_source(std::format(
+        "module m\n\ndef r() -> unit:\n    let x = {}(1)\n", written));
+    expect(parsed.error_count == 0, parsed.diagnostics);
+    const auto *call = expect_expr<cinder::ast::call_expr>(
+        first_let_initializer(parsed), node_kind::call_expr, "expected a call");
+    const auto *brackets = expect_expr<cinder::ast::index_expr>(
+        call->callee.get(), node_kind::index_expr,
+        "expected brackets before the call");
+    expect(std::ranges::equal(brackets->args, args, {},
+                              [](const auto &arg) { return arg.value->kind; }),
+           std::format("unexpected arguments in `{}`", written));
+  }
+}
+
+void test_missing_types_and_empty_brackets_are_reported() {
+  for (const auto &[line, message] :
+       std::vector<std::pair<const char *, const char *>>{
+           {"f[*mut](1)", "expected a type after `*mut` but found `]`"},
+           {"let x: & = 1", "expected a type after `&` but found `=`"},
+           {"f[array[int32]](1)", "expected `,` but found `]`"},
+           {"f[](1)", "these brackets are empty"},
+           {"a.f[](1)", "these brackets are empty"},
+       }) {
+    const auto parsed = parse_source(
+        std::format("module m\n\ndef r() -> unit:\n    {}\n", line));
+    expect(parsed.diagnostics.contains(message),
+           std::format("expected \"{}\" for `{}`:\n{}", message, line,
+                       parsed.diagnostics));
+  }
+}
+
 /// `a or else b` binds more loosely than `or` and more tightly than `|`, and
 /// groups to the right. The jump forms are accepted as the fallback only.
 auto test_or_else_precedence_and_grouping() -> void {
@@ -2743,9 +2796,12 @@ auto test_parser_reports_bad_interpolation() -> void {
 }
 
 auto main(int argc, char *argv[]) -> int {
-  const std::array<named_test, 63> tests = {{
+  const std::array<named_test, 65> tests = {{
       {.name = "block_with_syntax_errors_ends",
        .fn = test_block_with_syntax_errors_ends},
+      {.name = "brackets_after_any_name", .fn = test_brackets_after_any_name},
+      {.name = "missing_types_and_empty_brackets_are_reported",
+       .fn = test_missing_types_and_empty_brackets_are_reported},
       {.name = "bad_interpolation",
        .fn = test_parser_reports_bad_interpolation},
       {.name = "or_else_precedence_and_grouping",

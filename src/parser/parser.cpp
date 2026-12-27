@@ -1930,7 +1930,7 @@ auto parser::parse_slice_type() -> ast::ptr<ast::slice_type> {
   slice->span = peek().span;
 
   expect(token_kind::lbracket);
-  slice->element = parse_type_expr();
+  slice->element = parse_type_after("`[`");
   expect(token_kind::rbracket);
 
   slice->span.extend_to(previous_span());
@@ -1952,13 +1952,22 @@ auto parser::parse_array_type() -> ast::ptr<ast::array_type> {
   return arr;
 }
 
+auto parser::parse_type_after(std::string_view what)
+    -> ast::ptr<ast::type_expr> {
+  if (auto type = parse_type_expr()) {
+    return type;
+  }
+  emit_unexpected(std::format("a type after {}", what));
+  return ast::make<ast::error_type_expr>(peek().span);
+}
+
 auto parser::parse_ref_type() -> ast::ptr<ast::ref_type> {
   auto ref = ast::make<ast::ref_type>();
   ref->span = peek().span;
 
   expect(token_kind::amp);
   ref->is_mut = match(token_kind::kw_mut);
-  ref->inner = parse_type_expr();
+  ref->inner = parse_type_after(ref->is_mut ? "`&mut`" : "`&`");
 
   ref->span.extend_to(previous_span());
   return ref;
@@ -1970,7 +1979,7 @@ auto parser::parse_ptr_type() -> ast::ptr<ast::ptr_type> {
 
   expect(token_kind::star);
   ptr->is_mut = match(token_kind::kw_mut);
-  ptr->inner = parse_type_expr();
+  ptr->inner = parse_type_after(ptr->is_mut ? "`*mut`" : "`*`");
 
   ptr->span.extend_to(previous_span());
   return ptr;
@@ -1996,7 +2005,7 @@ auto parser::parse_fn_type() -> ast::ptr<ast::fn_type> {
   expect(token_kind::rparen);
 
   if (match(token_kind::arrow)) {
-    fn->return_type = parse_type_expr();
+    fn->return_type = parse_type_after("`->`");
   }
 
   fn->span.extend_to(previous_span());
@@ -2557,23 +2566,6 @@ auto parser::at_static_func_decl() const noexcept -> bool {
     }
   }
   return peek_at(ahead).is(token_kind::kw_def);
-}
-
-auto parser::bracket_group_precedes_call() const noexcept -> bool {
-  auto ahead = uint32_t{0};
-  auto depth = 0;
-  while (peek_at(ahead).is(token_kind::lbracket) || depth > 0) {
-    if (peek_at(ahead).is(token_kind::eof)) {
-      return false;
-    }
-    if (peek_at(ahead).is(token_kind::lbracket)) {
-      ++depth;
-    } else if (peek_at(ahead).is(token_kind::rbracket)) {
-      --depth;
-    }
-    ++ahead;
-  }
-  return peek_at(ahead).is(token_kind::lparen);
 }
 
 auto parser::parse_func_modifiers() -> ast::func_modifiers {
@@ -3548,8 +3540,7 @@ auto parser::make_piped_call(ast::ptr<ast::expr> value,
   piped.value = std::move(value);
 
   if (auto *call = ast::as<ast::call_expr>(stage.get());
-      call != nullptr && !call->bracketed &&
-      call->form == ast::call_form::call) {
+      call != nullptr && call->form == ast::call_form::call) {
     call->span = span;
     call->args.insert(call->args.begin(), std::move(piped));
     return stage;
@@ -4087,8 +4078,8 @@ auto parser::parse_postfix_expr() -> ast::ptr<ast::expr> {
       break;
     }
 
-    if (at(token_kind::lbracket) &&
-        !(peek_at(1).can_start_expr() && !peek_at(1).is(token_kind::rbracket) &&
+    if (at(token_kind::lbracket) && !peek_at(1).is(token_kind::rbracket) &&
+        !((peek_at(1).can_start_expr() || peek_at(1).can_start_type()) &&
           !peek_at(2).is(token_kind::colon))) {
       break;
     }
@@ -4165,45 +4156,6 @@ auto parser::parse_postfix_suffix(ast::ptr<ast::expr> base)
       field->span = base->span.merge(field_tok.span);
       field->object = std::move(base);
       field->field_name = std::string(field_tok.text);
-
-      // `obj.field[...]` is ambiguous: explicit generic method arguments
-      // (`p.echo[int32](n)`) or indexing a field (`h.xs[0]`). A bare name
-      // inside the brackets could be either a type or a value, so no rule
-      // over the bracket contents alone can separate them.
-      //
-      // What does separate them is the token *after* the group. Generic
-      // arguments name the method being called, so a call always follows;
-      // an index stands on its own. So `.name[...](` is type arguments and
-      // `.name[...]` anything else is an index, which is left for the
-      // `lbracket` case below to build on the field this returns.
-      //
-      // This bracket used to be consumed as type arguments unconditionally,
-      // which made indexing a field unparseable — `h.xs[0]` reported
-      // ``expected `]` but found integer literal`` and `h.xs[h.at]`
-      // reported ``qualified type path `h.at` does not resolve``, since an
-      // integer and a field access are not types. Every iterator in
-      // `std.iter` reads `self.src[self.at]`, so this was load-bearing.
-      //
-      // Calling a function stored in a field-held container has the shape
-      // of a method call with type arguments. A number is no type, so
-      // `h.fns[0](x)` is an index; `h.fns[i](x)` reads as type arguments,
-      // and the checker says to write `(h.fns)[i](x)`.
-      if (at(token_kind::lbracket) && !peek_at(1).is(token_kind::int_lit) &&
-          bracket_group_precedes_call()) {
-        advance();
-        while (!at(token_kind::rbracket) && !at_eof()) {
-          auto arg = parse_type_expr();
-          if (arg) {
-            field->generic_args.push_back(std::move(arg));
-          }
-          if (!match(token_kind::comma)) {
-            break;
-          }
-        }
-        expect(token_kind::rbracket);
-        field->span.extend_to(previous_span());
-      }
-
       return field;
     } else if (at(token_kind::lparen)) {
       // `.()` — field via parens (unusual but grammatical).
@@ -4220,71 +4172,23 @@ auto parser::parse_postfix_suffix(ast::ptr<ast::expr> base)
   }
 
   case token_kind::lbracket: {
-    // `name[...]` is ambiguous at parse time: it spells both real indexing
-    // (`values[0]`) and explicit generic instantiation (`identity[int32]`,
-    // `channel[str]`). Real indexing always takes exactly one unnamed key,
-    // so a single unnamed bracket argument is parsed as an `index_expr` and
-    // left to the semantic checker's `infer_index`/`ident_names_callable_decl`,
-    // which knows whether the base names a value or a function/type.
-    // Multiple or named bracket arguments can only be generic instantiation,
-    // since indexing never carries argument names or commas.
-    if (base->kind == ast::node_kind::ident_expr ||
-        base->kind == ast::node_kind::field_expr ||
-        base->kind == ast::node_kind::module_path_expr) {
-      const auto start_span = base->span;
-
-      advance(); // consume `[`
-      auto args = std::vector<ast::call_arg>{};
-      while (!at(token_kind::rbracket) && !at_eof()) {
-        ast::call_arg arg;
-        arg.span = peek().span;
-
-        if (at(token_kind::ident) && peek_at(1).is(token_kind::colon)) {
-          auto name_tok = advance();
-          advance(); // consume `:`
-          arg.name = std::string(name_tok.text);
-          arg.value = parse_expr();
-        } else {
-          arg.value = parse_expr();
-        }
-
-        if (arg.value) {
-          arg.span.extend_to(arg.value->span);
-          args.push_back(std::move(arg));
-        }
-
-        if (!match(token_kind::comma)) {
-          break;
-        }
-      }
-      expect(token_kind::rbracket);
-
-      if (args.size() == 1 && !args.front().name.has_value()) {
-        auto idx = ast::make<ast::index_expr>();
-        idx->span = start_span.merge(previous_span());
-        idx->object = std::move(base);
-        idx->index = std::move(args.front().value);
-        return idx;
-      }
-
-      auto call = ast::make<ast::call_expr>();
-      call->span = start_span;
-      call->callee = std::move(base);
-      call->args = std::move(args);
-      call->bracketed = true;
-      call->span.extend_to(previous_span());
-      return call;
+    // What the brackets hold depends on what `base` names, which only the
+    // checker knows, so every base gets the same node.
+    const auto empty = peek_at(1).is(token_kind::rbracket);
+    auto brackets = ast::make<ast::index_expr>();
+    brackets->span = base->span;
+    brackets->object = std::move(base);
+    brackets->args = parse_bracket_args();
+    brackets->span.extend_to(previous_span());
+    if (empty) {
+      emit(diagnostic(diagnostic_level::error, "these brackets are empty",
+                      file_id_)
+               .with_label(brackets->span, "nothing is written in the brackets")
+               .with_help("Write an index or a compile-time argument in them, "
+                          "like `xs[0]` or `f[int32](x)`, or drop them."));
     }
-
-    advance(); // consume `[`
-    auto index = parse_expr();
-    expect(token_kind::rbracket);
-
-    auto idx = ast::make<ast::index_expr>();
-    idx->span = base->span.merge(previous_span());
-    idx->object = std::move(base);
-    idx->index = std::move(index);
-    return idx;
+    brackets->has_error = brackets->args.empty();
+    return brackets;
   }
 
   case token_kind::lparen: {
@@ -4324,6 +4228,60 @@ auto parser::parse_postfix_suffix(ast::ptr<ast::expr> base)
     // No postfix suffix — return nullptr to signal "done".
     return nullptr;
   }
+}
+
+auto parser::parse_bracket_args() -> std::vector<ast::call_arg> {
+  auto args = std::vector<ast::call_arg>{};
+  expect(token_kind::lbracket);
+  while (!at(token_kind::rbracket) && !at_eof()) {
+    auto arg = ast::call_arg{};
+    arg.span = peek().span;
+    if (at(token_kind::ident) && peek_at(1).is(token_kind::colon)) {
+      arg.name = std::string(advance().text);
+      advance(); // consume `:`
+    }
+    arg.value = parse_bracket_arg();
+    if (arg.value) {
+      arg.span.extend_to(arg.value->span);
+      args.push_back(std::move(arg));
+    }
+    if (!match(token_kind::comma)) {
+      break;
+    }
+  }
+  expect(token_kind::rbracket);
+  return args;
+}
+
+auto parser::parse_bracket_arg() -> ast::ptr<ast::expr> {
+  const auto start = pos_;
+  const auto reported = diag_;
+  const auto reads_whole = [&](const ast::node *read) -> bool {
+    return read != nullptr && diag_.error_count() == reported.error_count() &&
+           at_any(token_kind::comma, token_kind::rbracket);
+  };
+
+  auto value = parse_expr();
+  if (reads_whole(value.get())) {
+    return value;
+  }
+  const auto value_end = pos_;
+  auto value_problems = diag_;
+
+  pos_ = start;
+  diag_ = reported;
+  auto type = parse_type_expr();
+  // When neither reading is right, the one that got further is the likelier
+  // to be what was meant.
+  if (reads_whole(type.get()) || (type != nullptr && pos_ > value_end)) {
+    auto form = ast::make<ast::type_form_expr>();
+    form->span = type->span;
+    form->type = std::move(type);
+    return form;
+  }
+  pos_ = value_end;
+  diag_ = std::move(value_problems);
+  return value;
 }
 
 auto parser::parse_primary_expr() -> ast::ptr<ast::expr> {

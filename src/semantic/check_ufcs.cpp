@@ -173,17 +173,17 @@ auto checker::check_ufcs_call(const ast::call_expr &call,
                               const ast::field_expr &field,
                               const ufcs_candidate &candidate,
                               type_id receiver_type) -> type_id {
-  return check_call(
-      call, call_callee{.form = callee_form::free_function,
-                        .decl = candidate.decl,
-                        .owner = candidate.owner,
-                        .decl_file = candidate.file_id,
-                        .receiver = receiver_use::first_param,
-                        .receiver_expr = field.object.get(),
-                        .self_type = receiver_type,
-                        .explicit_args = method_explicit_generic_args(field),
-                        .callee_node = &field,
-                        .display_name = candidate.decl->name});
+  return check_call(call,
+                    call_callee{.form = callee_form::free_function,
+                                .decl = candidate.decl,
+                                .owner = candidate.owner,
+                                .decl_file = candidate.file_id,
+                                .receiver = receiver_use::first_param,
+                                .receiver_expr = field.object.get(),
+                                .self_type = receiver_type,
+                                .explicit_args = member_explicit_args(call),
+                                .callee_node = &field,
+                                .display_name = candidate.decl->name});
 }
 
 /// `4.id64()` for `def id64(x: int64)`: a number literal receiver is
@@ -690,7 +690,7 @@ auto checker::find_method_callee(const ast::call_expr &call,
                                  const trait_prefix *prefix)
     -> method_callee {
   const auto &entry = session_.types_.entry(object);
-  const auto explicit_args = method_explicit_generic_args(field);
+  const auto explicit_args = member_explicit_args(call);
   // A receiver-style method (`ma.bind(f)`) takes its receiver as its first
   // parameter rather than as `self`.
   const auto callee_of = [&](const method_entry &method) -> call_callee {
@@ -750,11 +750,7 @@ auto checker::find_method_callee(const ast::call_expr &call,
         infer_call_args_loosely(call);
         return k_error_type;
       }
-      if (!field.generic_args.empty()) {
-        return report_brackets_on_fn_field(call, field);
-      }
-      record_expr_type(field, *field_type);
-      return call_value(call, field, *field_type, field.field_name);
+      return call_member_value(call, field, *field_type);
     }
     // Last arm of the ladder: a free function called with method syntax
     // (§3). Reached only after every method lookup above has failed, so a
@@ -1020,22 +1016,18 @@ auto checker::check_conversion_call(const ast::call_expr &call,
 /// The concrete type a static call's receiver names, when that receiver is
 /// written as a generic application (`list[int32].from_iter(...)`).
 ///
-/// The receiver reaches the checker as an *expression*: `gen[int32]`
-/// parses as an index into something named `gen`, and `map[str, int32]` as
-/// a call of `map`, because in expression position that is all the parser
-/// could know. `expr_as_named_type` already rebuilds exactly these shapes,
-/// so the receiver is reinterpreted by the same route an explicit type
-/// argument takes and reaches the same builtins, user types, and imports.
+/// The receiver reaches the checker as an expression, and is read as a type
+/// by the route an explicit type argument takes (`type_written_as`).
 ///
 /// Resolution is deliberately `quiet`, and a head naming a value declines
 /// outright: this runs speculatively on every `<expr>.method(...)` whose
-/// object is an index or a call, and the overwhelming majority of those
-/// are real indexing and real calls. Reporting an undefined *type* for
+/// object has brackets, and most of those are real indexing. Reporting an
+/// undefined *type* for
 /// `values[0].method()` would be nonsense, so anything unresolved simply
 /// leaves the caller on its existing path, diagnostics included.
 auto checker::resolve_applied_type_receiver(const ast::expr &object)
     -> std::optional<type_id> {
-  auto named = expr_as_named_type(object);
+  const auto *named = ast::as<const ast::named_type>(type_written_as(object));
   if (named == nullptr || named->type_args.empty()) {
     return std::nullopt;
   }
@@ -1048,11 +1040,9 @@ auto checker::resolve_applied_type_receiver(const ast::expr &object)
     return std::nullopt;
   }
 
-  const auto &type = *named;
-  session_.synthesized_types_.push_back(std::move(named));
   auto ctx = current_resolve_ctx();
   ctx.quiet = true;
-  const auto resolved = resolve_type(type, ctx);
+  const auto resolved = resolve_type(*named, ctx);
   return session_.types_.is_unknown(resolved) || resolved == k_error_type
              ? std::nullopt
              : std::optional{resolved};
@@ -1083,7 +1073,7 @@ auto checker::static_member_callee(const ast::call_expr &call,
                      .method = &method,
                      .self_type = self_type,
                      .target_name = std::move(target_name),
-                     .explicit_args = method_explicit_generic_args(field),
+                     .explicit_args = member_explicit_args(call),
                      .callee_node = &field,
                      .display_name = std::move(display_name)};
 }
@@ -1118,8 +1108,7 @@ auto checker::find_static_callee(const ast::call_expr &call,
     return method != nullptr && !takes_self(*method) ? method : nullptr;
   };
 
-  if (object.kind == ast::node_kind::index_expr ||
-      object.kind == ast::node_kind::call_expr) {
+  if (object.kind == ast::node_kind::index_expr) {
     // A static call on a generic *application*: `list[int32].from_iter(it)`,
     // `wrap[int32].make(9)`.
     const auto target = resolve_applied_type_receiver(object);
@@ -1131,8 +1120,8 @@ auto checker::find_static_callee(const ast::call_expr &call,
       return callee_for(*method, *target, *target, target_name);
     }
     // A `self` method or a free function named on the type, not on a value,
-    // has no receiver; `report_missing_type_static` says which. A value the
-    // parser also read as an application never gets here:
+    // has no receiver; `report_missing_type_static` says which. An index of a
+    // value never gets here:
     // `resolve_applied_type_receiver` declines a head that names a value.
     report_missing_type_static(field, *target, target_name);
     infer_call_args_loosely(call);
@@ -1263,16 +1252,14 @@ auto checker::infer_qualified_call(const ast::call_expr &call,
                                    const ast::field_expr &field)
     -> std::optional<type_id> {
   const auto &object = *field.object;
-  if (object.kind != ast::node_kind::index_expr &&
-      object.kind != ast::node_kind::call_expr) {
+  if (object.kind != ast::node_kind::index_expr) {
     const auto root = qualified_call_root(object);
     if (!root.has_value()) {
       return std::nullopt;
     }
     if (const auto found = find_path_function(*root, field.field_name)) {
-      // `limits.max[int32]()` carries its brackets on the field (todo 8).
       return check_function_call(call, field, *found,
-                                 method_explicit_generic_args(field));
+                                 member_explicit_args(call));
     }
   }
   auto found = find_static_callee(call, field);
@@ -1487,9 +1474,9 @@ auto checker::infer_explicit_generic_call(const ast::call_expr &call)
     return std::nullopt;
   }
   // A base that names no generic function means the brackets are indexing a
-  // value, not instantiating anything.
+  // value. One that takes no compile-time arguments is reported by the call.
   const auto found = find_function_callee(*base);
-  if (!found.has_value() || !is_generic_template(*found->decl)) {
+  if (!found.has_value()) {
     return std::nullopt;
   }
   return check_function_call(call, *base, *found, explicit_args);
@@ -1555,7 +1542,8 @@ auto checker::infer_layout_query_call(const ast::call_expr &call)
     // same code later with a concrete type. The query is still recorded,
     // with an unknown operand, so that lowering can say something useful
     // if one of these ever does reach it.
-    if (const auto resolved = explicit_type_argument(bracket_args.front())) {
+    if (const auto resolved =
+            explicit_type_argument(bracket_args.front(), /*param=*/nullptr)) {
       operand = *resolved;
     }
   } else if (bracket_args.empty() && call.args.size() == 1 &&
@@ -1637,13 +1625,12 @@ auto checker::infer_uninit_call(const ast::call_expr &call)
   }
 
   const auto element =
-      explicit_type_argument(bracket_args.front()).value_or(k_unknown_type);
+      explicit_type_argument(bracket_args.front(), /*param=*/nullptr)
+          .value_or(k_unknown_type);
   auto count = std::optional<uint64_t>{};
-  if (bracket_args[1].value != nullptr) {
-    if (const auto folded = explicit_value_argument(*bracket_args[1].value);
-        folded.has_value() && *folded >= 0) {
-      count = static_cast<uint64_t>(*folded);
-    }
+  if (const auto folded = explicit_value_argument(*bracket_args[1].value);
+      folded.has_value() && *folded >= 0) {
+    count = static_cast<uint64_t>(*folded);
   }
   if (!count.has_value()) {
     // No definite slot count: leave the type un-sized rather than report.
@@ -1714,7 +1701,8 @@ auto checker::infer_ptr_cast_call(const ast::call_expr &call)
     const auto is_mut = session_.types_.entry(written).is_mut;
     require_machine_context(call.span, "`ptr_cast`");
     const auto target =
-        explicit_type_argument(bracket_args.front()).value_or(k_unknown_type);
+        explicit_type_argument(bracket_args.front(), /*param=*/nullptr)
+            .value_or(k_unknown_type);
     const auto result = session_.types_.ptr_to(target, is_mut);
     if (!session_.types_.is_unknown(target)) {
       session_.ptr_casts_[&call] = result;
@@ -1739,7 +1727,8 @@ auto checker::infer_ptr_cast_call(const ast::call_expr &call)
   // again with one. The template itself is never lowered. Same reasoning
   // as `infer_layout_query_call`'s unresolved-argument case.
   const auto target =
-      explicit_type_argument(bracket_args.front()).value_or(k_unknown_type);
+      explicit_type_argument(bracket_args.front(), /*param=*/nullptr)
+          .value_or(k_unknown_type);
   const auto result = session_.types_.ptr_to(target, operand_entry.is_mut);
   if (!session_.types_.is_unknown(target)) {
     session_.ptr_casts_[&call] = result;
@@ -1864,7 +1853,8 @@ auto checker::infer_implements_call(const ast::call_expr &call)
       t_arg.value->kind != ast::node_kind::ident_expr) {
     // `T.item` where no bound on `T` has an `item`.
     auto reported = false;
-    static_cast<void>(explicit_type_argument(t_arg, &reported));
+    static_cast<void>(
+        explicit_type_argument(t_arg, /*param=*/nullptr, &reported));
     if (reported) {
       return k_error_type;
     }
@@ -1917,8 +1907,9 @@ auto checker::infer_implements_call(const ast::call_expr &call)
   // place of the call (`fold_implements`). A template's answer waits for
   // each instance's type. The term is resolved here, where it is written,
   // so each instance asks about the same trait or concept.
-  if (const auto type =
-          of_param.has_value() ? of_param : explicit_type_argument(t_arg)) {
+  if (const auto type = of_param.has_value() ? of_param
+                                             : explicit_type_argument(
+                                                   t_arg, /*param=*/nullptr)) {
     if (mentions_template_param(*type)) {
       defer_to_instances(call,
                          [this, &call, term = *term,
@@ -1961,9 +1952,8 @@ auto checker::infer_call(const ast::call_expr &call, type_id expected)
 auto checker::called_name_for_diagnostic(const ast::call_expr &call)
     -> std::string {
   if (call.callee != nullptr) {
-    if (call.callee->kind == ast::node_kind::field_expr) {
-      return std::format(
-          "`{}`", ast::cast<const ast::field_expr>(*call.callee).field_name);
+    if (const auto *member = ast::called_member(call)) {
+      return std::format("`{}`", member->field_name);
     }
     if (call.callee->kind == ast::node_kind::ident_expr) {
       return std::format("`{}`",
@@ -2032,23 +2022,17 @@ auto checker::call_value(const ast::call_expr &call, const ast::expr &node,
   return k_error_type;
 }
 
-/// `s.f[int32](x)` for a field `f`. The parser reads brackets between a
-/// member's name and a call as a method's compile-time arguments, which a
-/// field has none of; the writer may have meant to index what it holds.
-auto checker::report_brackets_on_fn_field(const ast::call_expr &call,
-                                          const ast::field_expr &field)
+auto checker::call_member_value(const ast::call_expr &call,
+                                const ast::field_expr &field, type_id type)
     -> type_id {
-  error_with_help(
-      field.span,
-      std::format("`{}` is a field, so it takes no compile-time arguments",
-                  field.field_name),
-      "brackets before a call are read as a method's type arguments",
-      std::format("To call the function the field holds, drop the brackets. "
-                  "To call an element of what it holds, put the field in "
-                  "parentheses first, as in `(value.{})[i](...)`.",
-                  field.field_name));
-  infer_call_args_loosely(call);
-  return k_error_type;
+  if (call.callee.get() == &field) {
+    record_expr_type(field, type);
+    return call_value(call, field, type, field.field_name);
+  }
+  // A value takes no compile-time arguments, so its brackets are an index.
+  return call_value(call, *call.callee,
+                    infer_expr(*call.callee, k_unknown_type),
+                    "this function value");
 }
 
 auto checker::infer_call_unguarded(const ast::call_expr &call, type_id expected)
@@ -2074,15 +2058,11 @@ auto checker::infer_call_unguarded(const ast::call_expr &call, type_id expected)
 
   // A position (`t.0(x)`) names a tuple's element, never a method, so its
   // callee is an ordinary expression.
-  if (const auto *field = ast::as<const ast::field_expr>(call.callee.get());
+  if (const auto *field = ast::called_member(call);
       field != nullptr && !tuple_index_of(field->field_name).has_value()) {
     // `m.held(x)`: a module's `static let` that holds a function.
     if (const auto held = infer_module_static_field(*field)) {
-      if (!field->generic_args.empty()) {
-        return report_brackets_on_fn_field(call, *field);
-      }
-      record_expr_type(*field, *held);
-      return call_value(call, *field, *held, field->field_name);
+      return call_member_value(call, *field, *held);
     }
     return infer_method_call(call, *field);
   }
@@ -2108,8 +2088,7 @@ auto checker::infer_call_unguarded(const ast::call_expr &call, type_id expected)
   // call form below, which would otherwise try to resolve `implements` as
   // a declared function (it isn't one — see `infer_implements_call`'s
   // doc comment) and fail with "cannot find `implements`".
-  if (call.callee->kind == ast::node_kind::index_expr ||
-      call.callee->kind == ast::node_kind::call_expr) {
+  if (call.callee->kind == ast::node_kind::index_expr) {
     if (const auto result = infer_implements_call(call)) {
       return *result;
     }
@@ -2117,8 +2096,7 @@ auto checker::infer_call_unguarded(const ast::call_expr &call, type_id expected)
 
   // `zeros[8]()` / `pair[int32, str](a, b)` / `derive_show[point]()`: the
   // brackets carry the callee's compile-time arguments.
-  if (call.callee->kind == ast::node_kind::index_expr ||
-      call.callee->kind == ast::node_kind::call_expr) {
+  if (call.callee->kind == ast::node_kind::index_expr) {
     if (const auto result = infer_explicit_generic_call(call)) {
       return *result;
     }

@@ -1231,16 +1231,11 @@ auto checker::resolve_bracket_types(call_callee &callee) -> void {
     if (arg.resolved.has_value() || type_params[i].is_value_param) {
       continue;
     }
-    if (arg.type != nullptr) {
-      arg.resolved = resolve_type(*arg.type, quiet_ctx(current_resolve_ctx()));
-    } else if (arg.value != nullptr) {
-      // Only a bracket that reads as a type; anything else is left to
-      // stage 4, which says why it is not one.
-      if (auto named = expr_as_named_type(*arg.value)) {
-        const auto &type = *named;
-        session_.synthesized_types_.push_back(std::move(named));
-        arg.resolved = resolve_type(type, quiet_ctx(current_resolve_ctx()));
-      }
+    // Only a bracket that reads as a type; anything else is left to stage 4,
+    // which says why it is not one.
+    if (const auto *type = type_written_as(*arg.value)) {
+      arg.resolved = resolve_type_for_param(
+          *type, quiet_ctx(current_resolve_ctx()), &type_params[i]);
     }
     if (arg.resolved.has_value() &&
         (session_.types_.is_unknown(*arg.resolved) ||
@@ -2326,20 +2321,10 @@ auto checker::receiver_fills_first_param(const method_entry &method,
 /// `deriving`/prelude-trait-derived method, a callable struct field, or a
 /// builtin-type method — reporting an unknown-method error only for
 /// struct/sum/opaque objects, since builtin methods are best-effort.
-/// The compile-time arguments a method call wrote after the method name
-/// (`b.take[int64](5)`). Unlike the expression-position brackets of
-/// `zeros[8]()`, these are parsed as types outright — the grammar spells
-/// the suffix as a `type_arg_list` — so they need no reinterpretation.
-auto checker::method_explicit_generic_args(const ast::field_expr &field)
+auto checker::member_explicit_args(const ast::call_expr &call)
     -> explicit_generic_args {
   auto args = explicit_generic_args{};
-  args.reserve(field.generic_args.size());
-  for (const auto &arg : field.generic_args) {
-    if (arg != nullptr) {
-      args.push_back(
-          explicit_generic_arg{.type = arg.get(), .span = arg->span});
-    }
-  }
+  explicit_generic_callee(*call.callee, args);
   return args;
 }
 
@@ -2363,7 +2348,7 @@ auto checker::check_method_accepts_generic_args(
       std::format(
           "`{}` is declared without a `[...]` parameter list, so there is "
           "nothing for these brackets to name. Drop them. (To index what "
-          "the call returns, put the brackets after it: `.{}( ... )[i]`.)",
+          "the call returns, put the brackets after it: `{}(...)[i]`.)",
           decl.name, decl.name));
   return false;
 }

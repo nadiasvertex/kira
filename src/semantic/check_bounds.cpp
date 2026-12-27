@@ -1395,16 +1395,13 @@ auto checker::condition_subject(const ast::expr &arg)
         lookup_type_param(ast::cast<const ast::ident_expr>(arg).name);
     return param.has_value() && is_rigid_param(*param) ? param : std::nullopt;
   }
-  auto named = expr_as_named_type(arg);
+  const auto *named = ast::as<const ast::named_type>(type_written_as(arg));
   if (named == nullptr || named->path.size() < 2 || !named->type_args.empty()) {
     return std::nullopt;
   }
   auto ctx = current_resolve_ctx();
   ctx.quiet = true;
-  // Which trait each `.item` names is kept by node (`projection_sites_`).
-  const auto &type = *named;
-  session_.synthesized_types_.push_back(std::move(named));
-  const auto subject = resolve_projection(type, ctx);
+  const auto subject = resolve_projection(*named, ctx);
   return subject.has_value() && is_rigid_param(*subject) ? subject
                                                          : std::nullopt;
 }
@@ -1446,9 +1443,7 @@ auto checker::predicate_narrowing(const ast::call_expr &call)
   }
   auto args = explicit_generic_args{};
   const auto *base = explicit_generic_callee(*call.callee, args);
-  if (base == nullptr || std::ranges::any_of(args, [](const auto &arg) -> bool {
-        return arg.value == nullptr;
-      })) {
+  if (base == nullptr) {
     return std::nullopt;
   }
   // Another function of the same name says nothing about a type.
@@ -1519,7 +1514,6 @@ auto checker::implements_subject_of(const ast::expr &condition)
   if (base == nullptr || base->kind != ast::node_kind::ident_expr ||
       ast::cast<const ast::ident_expr>(*base).name != "implements" ||
       explicit_args.size() != 2 || !call.args.empty() ||
-      explicit_args[0].value == nullptr || explicit_args[1].value == nullptr ||
       explicit_args[1].value->kind != ast::node_kind::ident_expr) {
     return std::nullopt;
   }
@@ -3281,14 +3275,17 @@ auto checker::find_bound_callee(const ast::call_expr &call,
   // The brackets are read here, in the caller's scope: the later stages
   // read the trait's signature with `self` as the bound's parameter, and a
   // `self` written in the brackets is the caller's own type.
-  auto explicit_args = method_explicit_generic_args(field);
+  auto explicit_args = member_explicit_args(call);
   for (size_t i = 0;
        i < explicit_args.size() && i < chosen.method->type_params.size();
        ++i) {
-    if (explicit_args[i].type != nullptr &&
-        !chosen.method->type_params[i].is_value_param) {
+    const auto &param = chosen.method->type_params[i];
+    if (param.is_value_param) {
+      continue;
+    }
+    if (const auto *type = type_written_as(*explicit_args[i].value)) {
       explicit_args[i].resolved =
-          resolve_type(*explicit_args[i].type, current_resolve_ctx());
+          resolve_type_for_param(*type, current_resolve_ctx(), &param);
     }
   }
   return call_callee{

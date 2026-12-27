@@ -364,6 +364,11 @@ auto checker::value_arg_problem_of(const ast::node &node,
     }
     return problem::reported;
   }
+  case ast::node_kind::group_expr: {
+    const auto &group = ast::cast<const ast::group_expr>(node);
+    return group.inner != nullptr ? value_arg_problem_of(*group.inner, ctx)
+                                  : problem::reported;
+  }
   case ast::node_kind::literal_expr:
     if (ast::cast<const ast::literal_expr>(node).lit_kind ==
         token_kind::int_lit) {

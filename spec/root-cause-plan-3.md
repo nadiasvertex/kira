@@ -31,6 +31,8 @@ About 160 small programs and the 25 programs in `src/testdata/known_gaps/` were 
 
 ## Batch A: arguments in brackets
 
+Built 2026-12-27, all five items. The text below describes the state before.
+
 Items 140, 141, 268, 293 and 501. The parser decides whether brackets hold types or values, and it cannot know.
 
 **Cause.** Read: there are two forms, chosen by what stands before the bracket.

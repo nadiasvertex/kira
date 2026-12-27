@@ -2077,9 +2077,7 @@ auto checker::carried_by(const ast::expr &expr) -> carried_values {
   }
   case ast::node_kind::call_expr: {
     const auto &call = ast::cast<const ast::call_expr>(expr);
-    const auto *method = call.callee != nullptr
-                             ? ast::as<const ast::field_expr>(call.callee.get())
-                             : nullptr;
+    const auto *method = ast::called_member(call);
     // Any other function could return a value carrying data it made itself;
     // an `async def` call's task carries its arguments and nothing else.
     if (!session_.async_calls_.contains(&call)) {
@@ -2888,17 +2886,18 @@ auto checker::infer_expr_impl(const ast::expr &expr, type_id expected)
   case ast::node_kind::unary_expr:
     return infer_unary(ast::cast<const ast::unary_expr>(expr), expected);
   case ast::node_kind::call_expr:
-    if (ast::cast<const ast::call_expr>(expr).bracketed) {
-      if (const auto type = infer_bracketed_function(expr, expected)) {
-        return *type;
-      }
-    }
     return infer_call(ast::cast<const ast::call_expr>(expr), expected);
   case ast::node_kind::index_expr:
     if (const auto type = infer_bracketed_function(expr, expected)) {
       return *type;
     }
     return infer_index(ast::cast<const ast::index_expr>(expr));
+  case ast::node_kind::type_form_expr:
+    error_with_help(expr.span, "this is a type, not a value",
+                    "expected a value here",
+                    "A type is given in brackets to a generic function, method "
+                    "or type. An index is a value.");
+    return k_error_type;
   case ast::node_kind::field_expr:
     return infer_field(ast::cast<const ast::field_expr>(expr));
   case ast::node_kind::cast_expr:

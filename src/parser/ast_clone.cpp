@@ -617,13 +617,6 @@ clone_format_count(const std::variant<std::monostate, size_t, ptr<expr>> &slot)
     cloned->span = field.span;
     cloned->object = std::move(*object);
     cloned->field_name = field.field_name;
-    for (const auto &arg : field.generic_args) {
-      auto cloned_arg = clone_type_expr(*arg);
-      if (!cloned_arg.has_value()) {
-        return std::unexpected(cloned_arg.error());
-      }
-      cloned->generic_args.push_back(std::move(*cloned_arg));
-    }
     return ptr<expr>(std::move(cloned));
   }
   case node_kind::index_expr: {
@@ -632,14 +625,25 @@ clone_format_count(const std::variant<std::monostate, size_t, ptr<expr>> &slot)
     if (!object.has_value()) {
       return std::unexpected(object.error());
     }
-    auto idx = clone_optional(index.index);
-    if (!idx.has_value()) {
-      return std::unexpected(idx.error());
+    auto args = clone_call_args(index.args);
+    if (!args.has_value()) {
+      return std::unexpected(args.error());
     }
     auto cloned = make<index_expr>();
     cloned->span = index.span;
     cloned->object = std::move(*object);
-    cloned->index = std::move(*idx);
+    cloned->args = std::move(*args);
+    return ptr<expr>(std::move(cloned));
+  }
+  case node_kind::type_form_expr: {
+    const auto &form = cast<type_form_expr>(e);
+    auto type = clone_optional(form.type);
+    if (!type.has_value()) {
+      return std::unexpected(type.error());
+    }
+    auto cloned = make<type_form_expr>();
+    cloned->span = form.span;
+    cloned->type = std::move(*type);
     return ptr<expr>(std::move(cloned));
   }
   case node_kind::call_expr: {
@@ -656,7 +660,6 @@ clone_format_count(const std::variant<std::monostate, size_t, ptr<expr>> &slot)
     cloned->span = call.span;
     cloned->callee = std::move(*callee);
     cloned->args = std::move(*args);
-    cloned->bracketed = call.bracketed;
     cloned->form = call.form;
     return ptr<expr>(std::move(cloned));
   }
@@ -1364,6 +1367,12 @@ struct map_scope {
 };
 
 } // namespace
+
+auto clone_type(const type_expr &t)
+    -> std::expected<ptr<type_expr>, clone_error> {
+  const auto scope = map_scope{nullptr};
+  return clone_type_expr(t);
+}
 
 /// The public face of the anonymous-namespace cloner above; see the header.
 auto clone_expr(const expr &e, clone_map *map)

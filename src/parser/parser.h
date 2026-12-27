@@ -649,6 +649,9 @@ private:
   [[nodiscard]] auto parse_slice_type() -> ast::ptr<ast::slice_type>;
   /// Parses fixed-length array type syntax.
   [[nodiscard]] auto parse_array_type() -> ast::ptr<ast::array_type>;
+  /// Parses the type `what` has to be followed by, and reports a missing one.
+  [[nodiscard]] auto parse_type_after(std::string_view what)
+      -> ast::ptr<ast::type_expr>;
   /// Parses reference type syntax, including mutability.
   [[nodiscard]] auto parse_ref_type() -> ast::ptr<ast::ref_type>;
   /// Parses raw pointer type syntax, including mutability.
@@ -709,14 +712,6 @@ private:
   /// `cinder-grammar.ebnf` describes (`static` is listed there as an
   /// unrestricted `func_modifier`).
   [[nodiscard]] auto at_static_func_decl() const noexcept -> bool;
-  /// True when the balanced `[...]` group at the cursor is immediately
-  /// followed by `(`.
-  ///
-  /// This is how `obj.field[...]` is split between explicit generic method
-  /// arguments and indexing a field. Both can hold a bare name, so the
-  /// bracket contents cannot decide it; a following call can, because
-  /// generic arguments name the method that is about to be called.
-  [[nodiscard]] auto bracket_group_precedes_call() const noexcept -> bool;
   /// Parses a function parameter list.
   [[nodiscard]] auto parse_param_list() -> std::vector<ast::param>;
   /// Parses one function parameter, including defaults.
@@ -930,6 +925,12 @@ private:
   /// start a postfix suffix.
   [[nodiscard]] auto parse_postfix_suffix(ast::ptr<ast::expr> base)
       -> ast::ptr<ast::expr>;
+
+  /// Parses `[arg, ...]` after an expression.
+  [[nodiscard]] auto parse_bracket_args() -> std::vector<ast::call_arg>;
+  /// Parses one argument in brackets: an expression where it reads as one, and
+  /// otherwise a type, in a `type_form_expr`.
+  [[nodiscard]] auto parse_bracket_arg() -> ast::ptr<ast::expr>;
 
   // ---- Call arguments ----
 

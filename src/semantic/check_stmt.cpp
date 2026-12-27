@@ -63,10 +63,7 @@ auto checker::check_user_index_assignment(const ast::expr &target,
       entry.kind != type_kind::opaque_kind && !bounded) {
     return std::nullopt;
   }
-  const auto key = index.index != nullptr
-                       ? strip_refs(infer_expr(
-                             *index.index, expected_index_key(index, object)))
-                       : k_unknown_type;
+  const auto key = strip_refs(infer_key(index, object));
   // `v[i] op= x` with no `at_mut` for this key reads the element and stores
   // the result, with `index_at` and `set_at`.
   const auto read_and_store = [&](type_id read, type_id stored) -> type_id {
@@ -77,9 +74,8 @@ auto checker::check_user_index_assignment(const ast::expr &target,
     if (!session_.types_.is_unknown(key) && !value_is_copy(key)) {
       const auto shown = session_.types_.display(strip_refs(object));
       error_with_help(
-          index.index->span,
-          std::format("`{}[...]` cannot be changed with this key",
-                      shown),
+          index.key()->span,
+          std::format("`{}[...]` cannot be changed with this key", shown),
           std::format("`{}` may not be `copy`, and the key is used twice",
                       session_.types_.display(key)),
           std::format("The element is read with `index_at` and stored with "
@@ -244,15 +240,11 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
                  index != nullptr && index->object != nullptr &&
                  has_open_shape(session_.node_types_.at(index->object.get()))) {
         // `p[i] = x` calls `index_set` or stores directly by what `p` is.
-        if (index->index != nullptr) {
-          infer_expr(*index->index,
-                     expected_index_key(
-                         *index, session_.node_types_.at(index->object.get())));
-        }
+        infer_key(*index, session_.node_types_.at(index->object.get()));
         assign_when_known(
             stmt,
             open_wait{.subject = session_.node_types_.at(index->object.get())},
-            {index->object.get(), index->index.get()});
+            {index->object.get(), index->key()});
         return;
       } else {
         target_type = infer_expr(*stmt.target, k_unknown_type);

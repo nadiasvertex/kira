@@ -29,10 +29,10 @@ def arguments(t: (fn(int32) -> int32, int32)) -> unit:
 def brackets(t: (fn(int32) -> int32, int32), h: holder, p: point) -> unit:
     t.0[int32](1)
     h.f[int32](1)
-    let i: usize = 0
-    h.fs[i](1)
+    h.fs[int32](1)
+    h.fs[0, 1](1)
     t[0]
-    p.take[8]()
+    p.take[int32]()
 
 def literal() -> unit:
     let n = 3

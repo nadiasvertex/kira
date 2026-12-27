@@ -656,12 +656,11 @@ postfix_expr
 
 postfix_suffix
     = "." IDENT                                    (* field access         *)
-    | "." IDENT "[" type_arg_list "]"             (* generic method       *)
     | "." "(" ")"                                  (* field via parens     *)
-    | "[" expr "]"                                 (* index, OR explicit   *)
-                                                   (* compile-time args on *)
-                                                   (* a free function —    *)
-                                                   (* "f[int32]()". See    *)
+    | "[" type_arg_list "]"                        (* index, OR explicit   *)
+                                                   (* compile-time args,   *)
+                                                   (* "f[int32]()" and     *)
+                                                   (* "p.m[8]()". See      *)
                                                    (* disambiguation 2.    *)
     | "(" [ call_arg_list ] ")"                    (* call                 *)
     | "?" postfix_suffix                           (* try-propagate then   *)
@@ -1048,10 +1047,12 @@ DOC_COMMENT = "#:" { (* any character except newline *) } NEWLINE ;
       names, in this order:
 
         a.  If "base" resolves in the value namespace — a local binding,
-            a parameter, or a static — the brackets are INDEXING. A value
-            shadowing a generic name means the value was meant.
-        b.  Otherwise, if "base" names a type or a generic callable, the
-            brackets are a COMPILE-TIME ARGUMENT LIST.
+            a parameter, or a static — or is a field, the brackets are
+            INDEXING, with one unnamed "expr" in them. A value shadowing a
+            generic name means the value was meant.
+        b.  Otherwise, if "base" names a type or a generic callable (a
+            function or a method, "p.m[8]()"), the brackets are a
+            COMPILE-TIME ARGUMENT LIST.
         c.  Within a compile-time argument list, each argument's meaning
             is fixed by the DECLARATION's parameter in that position, not
             by the argument's own syntax: a "[n: usize]" parameter takes

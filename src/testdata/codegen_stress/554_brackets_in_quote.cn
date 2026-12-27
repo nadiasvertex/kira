@@ -1,0 +1,24 @@
+# expect: 23
+module codegen_stress.brackets_in_quote
+
+# Brackets in quoted code, beside a splice that is resolved while the quote is
+# built. The arguments of a method and an index keep what was written.
+
+type point = { xs: array[int32, 3] }
+
+extend point:
+    def width[T](self, x: T) -> int32: size_of[T]() as int32
+
+static def deep(e: expr) -> expr:
+    return `(v.width[int32](~e) + v.xs[~e])`
+
+static def twice(e: expr) -> expr:
+    return `(0 + ~e + ~e)`
+
+static let first = deep(expr.lit(2))
+static let second = twice(`(v.width[int64](4))`)
+
+def main() -> int32:
+    let v = point { xs: [1, 2, 3] }
+    # 4 + 3, then 8 + 8
+    return ~first + ~second

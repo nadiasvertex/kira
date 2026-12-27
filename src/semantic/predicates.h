@@ -59,6 +59,11 @@ auto linear_poly_of(const ast::node &node, const Leaf &leaf)
                ? std::optional{poly_constant(static_cast<int64_t>(*value))}
                : std::nullopt;
   }
+  case ast::node_kind::group_expr: {
+    const auto &group = dynamic_cast<const ast::group_expr &>(node);
+    return group.inner != nullptr ? linear_poly_of(*group.inner, leaf)
+                                  : std::nullopt;
+  }
   case ast::node_kind::unary_expr: {
     const auto &unary = dynamic_cast<const ast::unary_expr &>(node);
     if (unary.op != ast::unary_op::neg || unary.operand == nullptr) {

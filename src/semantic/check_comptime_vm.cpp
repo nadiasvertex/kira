@@ -441,7 +441,9 @@ auto checker::run_comptime_expr_on_vm(const ast::expr &expr)
   auto what = std::string("compile-time evaluation");
   if (const auto *call = ast::as<const ast::call_expr>(&expr);
       call != nullptr && call->callee != nullptr) {
-    const auto &callee = *call->callee;
+    const auto *brackets = ast::as<const ast::index_expr>(call->callee.get());
+    const auto &callee =
+        brackets != nullptr ? *brackets->object : *call->callee;
     auto name = std::string{};
     if (const auto *ident = ast::as<const ast::ident_expr>(&callee)) {
       name = ident->name;

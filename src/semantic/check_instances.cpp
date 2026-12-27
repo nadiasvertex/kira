@@ -172,166 +172,92 @@ auto checker::substitute_instance(pending_instance &item) -> void {
   }
 }
 
-/// Reads the explicit compile-time arguments out of a call's callee, and
-/// hands back the identifier the callee really names.
-///
-/// The parser can't tell `values[0]` from `zeros[8]` and doesn't try
-/// (`parse_postfix`): a single unnamed bracket argument becomes an
-/// `index_expr`, several become a `call_expr`. Both shapes mean explicit
-/// instantiation when the base turns out to name a generic declaration,
-/// which only the checker knows — so both are unwrapped here.
+/// Reads the compile-time arguments out of `zeros[8]` or `pair[int32, str]`,
+/// and hands back what stands before the brackets. Whether they are arguments
+/// at all, and not an index, depends on what that names, which the caller
+/// looks up. Null for any other expression.
 auto checker::explicit_generic_callee(const ast::expr &callee,
                                       explicit_generic_args &args_out)
     -> const ast::expr * {
-  if (callee.kind == ast::node_kind::index_expr) {
-    const auto &index = ast::cast<const ast::index_expr>(callee);
-    if (index.object == nullptr || index.index == nullptr) {
-      return nullptr;
-    }
-    args_out.push_back(explicit_generic_arg{.value = index.index.get(),
-                                            .span = index.index->span});
-    return index.object.get();
+  const auto *brackets = ast::as<const ast::index_expr>(&callee);
+  if (brackets == nullptr) {
+    return nullptr;
   }
-  if (callee.kind == ast::node_kind::call_expr) {
-    const auto &applied = ast::cast<const ast::call_expr>(callee);
-    if (applied.callee == nullptr) {
-      return nullptr;
+  for (const auto &arg : brackets->args) {
+    if (arg.value == nullptr || arg.name.has_value()) {
+      return nullptr; // The arguments are given in order.
     }
-    for (const auto &arg : applied.args) {
-      if (arg.value == nullptr || arg.name.has_value()) {
-        return nullptr; // a named bracket argument isn't this shape
-      }
-      args_out.push_back(explicit_generic_arg{.value = arg.value.get(),
-                                              .span = arg.value->span});
-    }
-    return applied.callee.get();
+    args_out.push_back(
+        explicit_generic_arg{.value = arg.value.get(), .span = arg.span});
   }
-  return nullptr;
+  return brackets->object.get();
 }
 
-/// Resolves one explicit *type* argument, written as an expression because
-/// that is all the parser could know it might be. Routed back through
-/// `resolve_type` on a synthesized `named_type` rather than resolved by
-/// hand, so an explicit argument reaches exactly the same builtins, user
-/// types, imports, and in-scope parameters an annotation would.
+auto checker::type_written_as(const ast::expr &written)
+    -> const ast::type_expr * {
+  if (const auto known = session_.written_types_.find(&written);
+      known != session_.written_types_.end()) {
+    return known->second;
+  }
+  auto type = ast::type_from_expr(written);
+  const auto *kept = type.get();
+  if (type != nullptr) {
+    session_.synthesized_types_.push_back(std::move(type));
+  }
+  session_.written_types_.emplace(&written, kept);
+  return kept;
+}
+
+auto checker::resolve_type_for_param(const ast::type_expr &type,
+                                     resolve_ctx ctx,
+                                     const ast::type_param *param) -> type_id {
+  if (param == nullptr || param->higher_kinded_arity == 0) {
+    return resolve_type(type, ctx);
+  }
+  ctx.expected_ctor_arity = param->higher_kinded_arity;
+  const auto found = resolve_type(type, ctx);
+  if (found == k_error_type || session_.types_.is_unknown(found) ||
+      session_.types_.entry(found).ctor_arity != 0) {
+    return found;
+  }
+  if (ctx.quiet) {
+    return k_unknown_type;
+  }
+  error_with_help(
+      type.span,
+      std::format("`{}` stands for a type constructor, and `{}` is a type",
+                  param->name, session_.types_.display(found)),
+      "expected a type constructor here",
+      "A type constructor is the name of a generic type without its "
+      "arguments, like `option`.");
+  return k_error_type;
+}
+
+/// Resolves one explicit type argument through `resolve_type`, so it reaches
+/// the same builtins, user types, imports, and in-scope parameters an
+/// annotation would. `param` is the parameter it answers, when there is a
+/// declaration to ask.
 ///
 /// `already_reported`, when given, is set when resolution failed with a
 /// diagnostic (an undefined name), so a caller can skip a second message
 /// at the same span.
 auto checker::explicit_type_argument(const explicit_generic_arg &arg,
+                                     const ast::type_param *param,
                                      bool *already_reported)
     -> std::optional<type_id> {
-  const auto finish = [&](type_id resolved) -> std::optional<type_id> {
-    if (already_reported != nullptr && resolved == k_error_type) {
-      *already_reported = true;
-    }
-    return session_.types_.is_unknown(resolved) || resolved == k_error_type
-               ? std::nullopt
-               : std::optional{resolved};
-  };
+  auto found = k_unknown_type;
   if (arg.resolved.has_value()) {
-    return finish(*arg.resolved);
+    found = *arg.resolved;
+  } else if (const auto *type =
+                 arg.value != nullptr ? type_written_as(*arg.value) : nullptr) {
+    found = resolve_type_for_param(*type, current_resolve_ctx(), param);
   }
-  // Already a type on the way in (`b.take[int64](5)`): nothing to
-  // reinterpret, just resolve it.
-  if (arg.type != nullptr) {
-    return finish(resolve_type(*arg.type, current_resolve_ctx()));
+  if (already_reported != nullptr && found == k_error_type) {
+    *already_reported = true;
   }
-  if (arg.value == nullptr) {
-    return std::nullopt;
-  }
-  auto named = expr_as_named_type(*arg.value);
-  if (named == nullptr) {
-    return std::nullopt;
-  }
-  const auto &type = *named;
-  session_.synthesized_types_.push_back(std::move(named));
-  return finish(resolve_type(type, current_resolve_ctx()));
-}
-
-/// Rewrites an expression that was *meant* as a type into the `named_type`
-/// the parser would have built had it been in type position — `int32` from
-/// an `ident_expr`, `std.list` from a `module_path_expr`, and
-/// `list[int32]` / `map[str, int32]` from the index and application shapes
-/// `parse_postfix` gives one and several bracket arguments.
-///
-/// The grammar already sanctions all of these: `type_arg` admits any
-/// `type_expr` and `named_type` admits a nested `"[" type_arg_list "]"`, so
-/// `list[int32]` is one well-formed type argument by the grammar's own
-/// rules. Only the checker's expression-to-type mapping was narrower, which
-/// is what made nested generic type arguments a defect rather than a
-/// missing feature (§3.2).
-///
-/// Hands back ownership rather than a borrowed pointer, so a nested result
-/// can be parked straight into its parent's `type_args` and the caller
-/// decides what keeps the outermost node alive.
-auto checker::expr_as_named_type(const ast::expr &arg)
-    -> ast::ptr<ast::named_type> {
-  auto named = ast::make<ast::named_type>();
-  named->span = arg.span;
-
-  // Reads one bracket argument into `named`'s own type arguments, failing
-  // the whole rewrite if it isn't itself expressible as a type.
-  const auto take_arg = [&](const ast::expr &inner) -> bool {
-    auto nested = expr_as_named_type(inner);
-    if (nested == nullptr) {
-      return false;
-    }
-    auto slot = ast::type_arg{};
-    slot.span = inner.span;
-    slot.value = std::move(nested);
-    named->type_args.push_back(std::move(slot));
-    return true;
-  };
-
-  switch (arg.kind) {
-  case ast::node_kind::ident_expr:
-    named->path = {ast::cast<const ast::ident_expr>(arg).name};
-    break;
-  case ast::node_kind::module_path_expr:
-    named->path = ast::cast<const ast::module_path_expr>(arg).segments;
-    break;
-  case ast::node_kind::index_expr: {
-    // `list[int32]` — one bracket argument, which the parser spells as an
-    // index because in expression position that is all it could be.
-    const auto &index = ast::cast<const ast::index_expr>(arg);
-    if (index.object == nullptr || index.index == nullptr) {
-      return nullptr;
-    }
-    auto base = expr_as_named_type(*index.object);
-    if (base == nullptr || !base->type_args.empty()) {
-      return nullptr;
-    }
-    named->path = base->path;
-    if (!take_arg(*index.index)) {
-      return nullptr;
-    }
-    break;
-  }
-  case ast::node_kind::call_expr: {
-    // `map[str, int32]` — several bracket arguments, which the parser
-    // spells as an application instead.
-    const auto &applied = ast::cast<const ast::call_expr>(arg);
-    if (applied.callee == nullptr) {
-      return nullptr;
-    }
-    auto base = expr_as_named_type(*applied.callee);
-    if (base == nullptr || !base->type_args.empty()) {
-      return nullptr;
-    }
-    named->path = base->path;
-    for (const auto &inner : applied.args) {
-      if (inner.value == nullptr || inner.name.has_value() ||
-          !take_arg(*inner.value)) {
-        return nullptr;
-      }
-    }
-    break;
-  }
-  default:
-    return nullptr;
-  }
-  return named->path.empty() ? nullptr : std::move(named);
+  return session_.types_.is_unknown(found) || found == k_error_type
+             ? std::nullopt
+             : std::optional{found};
 }
 
 /// Folds one explicit *value* argument down to the constant it denotes.
@@ -477,22 +403,15 @@ auto checker::solve_generic_params(const ast::call_expr &call,
         return std::nullopt;
       }
       if (explicit_arg != nullptr) {
-        // Written in type position (`.m[...]`), where the grammar parses a
-        // `type_arg_list` — a type never folds to a constant, so this
-        // parameter simply cannot be answered in that spelling.
-        if (explicit_arg->value != nullptr &&
-            !explicit_value_kind_fits(*explicit_arg, decl, param,
+        if (!explicit_value_kind_fits(*explicit_arg, decl, param,
                                       *underlying)) {
           return std::nullopt;
         }
-        const auto constant =
-            explicit_arg->value != nullptr
-                ? explicit_value_argument(*explicit_arg->value)
-                : std::optional<int64_t>{};
+        const auto constant = explicit_value_argument(*explicit_arg->value);
         // `climb[n + 1]` inside a body generic over `n`: the argument is
         // written in the caller's own value parameters, a symbolic answer
         // like any other a generic body's call has.
-        if (!constant.has_value() && explicit_arg->value != nullptr) {
+        if (!constant.has_value()) {
           const auto symbolic = resolve_length_arg(
               *explicit_arg->value, quiet_ctx(current_resolve_ctx()));
           if (session_.types_.entry(symbolic).kind ==
@@ -502,7 +421,7 @@ auto checker::solve_generic_params(const ast::call_expr &call,
             continue;
           }
         }
-        if (!constant.has_value() && explicit_arg->value != nullptr) {
+        if (!constant.has_value()) {
           const auto why =
               value_arg_problem_of(*explicit_arg->value, current_resolve_ctx());
           if (why == value_arg_problem::reported) {
@@ -577,7 +496,7 @@ auto checker::solve_generic_params(const ast::call_expr &call,
     if (explicit_arg != nullptr) {
       bool already_reported = false;
       const auto resolved =
-          explicit_type_argument(*explicit_arg, &already_reported);
+          explicit_type_argument(*explicit_arg, &param, &already_reported);
       if (!resolved.has_value()) {
         if (already_reported) {
           return std::nullopt;
@@ -855,7 +774,7 @@ auto checker::explicit_type_bindings(const generic_call_context &generic)
       continue;
     }
     if (const auto resolved =
-            explicit_type_argument((*generic.explicit_args)[i])) {
+            explicit_type_argument((*generic.explicit_args)[i], &param)) {
       bindings.emplace(param_id(param), *resolved);
     }
   }

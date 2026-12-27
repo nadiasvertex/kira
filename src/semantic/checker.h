@@ -771,6 +771,10 @@ private:
     /// `vector<unique_ptr<T>>` only moves the pointer, never the pointee),
     /// same pattern as `session_.synthesized_decls_` above.
     ast::ptr_vec<ast::type_expr> synthesized_types_;
+    /// The type each argument in brackets spells (`type_written_as`), owned by
+    /// `synthesized_types_`. Null for one that spells none.
+    std::unordered_map<const ast::expr *, const ast::type_expr *>
+        written_types_;
 
     /// Splice-node -> resolved-fragment mapping: each `splice_expr` and
     /// `splice_stmt` resolved to the AST fragment it is lowered as. Absent
@@ -2352,22 +2356,13 @@ private:
 
   auto bindings_by_name(const param_subst &bindings) -> type_scope;
 
-  /// One explicit compile-time argument, as the parser managed to write it
-  /// down.
-  ///
-  /// The brackets of `zeros[8]()` sit in expression position, where the
-  /// parser cannot know a type was meant, so they arrive as an `expr` that
-  /// `explicit_type_argument` maps back to a type when the declaration says
-  /// the parameter is one. The brackets of `b.take[int64](5)` sit in a
-  /// method-name suffix, which the grammar spells as a `type_arg_list`
-  /// outright, so those arrive already parsed as a `type_expr`. Exactly one
-  /// of the two is set; a value parameter can only be answered by the first,
-  /// since a type never folds to a constant.
+  /// One explicit compile-time argument, as written. The parameter it answers
+  /// says whether it is a type (`explicit_type_argument`) or a value
+  /// (`explicit_value_argument`).
   struct explicit_generic_arg {
-    const ast::expr *value = nullptr;     ///< Written in expression position.
-    const ast::type_expr *type = nullptr; ///< Written in type position.
-    source_span span{};                     ///< Span of the argument itself.
-    /// `type` already resolved where the call was written. A call through
+    const ast::expr *value = nullptr;
+    source_span span{}; ///< Span of the argument itself.
+    /// The type it names, resolved where the call was written. A call through
     /// a bound solves under the bound's `self` (`find_bound_callee`), and a
     /// `self` in its brackets is still the caller's own.
     std::optional<type_id> resolved{};
@@ -3707,8 +3702,10 @@ private:
   auto call_value(const ast::call_expr &call, const ast::expr &node,
                   type_id type, std::string_view name) -> type_id;
 
-  auto report_brackets_on_fn_field(const ast::call_expr &call,
-                                   const ast::field_expr &field) -> type_id;
+  /// A call of the member `field` that is a value of type `type`, or of the
+  /// element of it that the brackets of `s.fs[i](x)` name.
+  auto call_member_value(const ast::call_expr &call,
+                         const ast::field_expr &field, type_id type) -> type_id;
 
   auto generic_lambda_value(const generic_lambda_use &ident,
                             const value_binding &binding, type_id expected)
@@ -4124,10 +4121,18 @@ private:
       -> const ast::expr *;
 
   auto explicit_type_argument(const explicit_generic_arg &arg,
+                              const ast::type_param *param,
                               bool *already_reported = nullptr)
       -> std::optional<type_id>;
 
-  auto expr_as_named_type(const ast::expr &arg) -> ast::ptr<ast::named_type>;
+  /// What `type`, given in brackets for `param`, resolves to: a type
+  /// constructor when `param` is one (`F[_]`), and a type otherwise.
+  auto resolve_type_for_param(const ast::type_expr &type, resolve_ctx ctx,
+                              const ast::type_param *param) -> type_id;
+
+  /// The type `written` spells, or null. Kept by node, so what is recorded
+  /// about the type is found again.
+  auto type_written_as(const ast::expr &written) -> const ast::type_expr *;
 
   auto explicit_value_kind_fits(const explicit_generic_arg &arg,
                                 const ast::func_decl &decl,
@@ -5283,7 +5288,9 @@ private:
   auto receiver_fills_first_param(const method_entry &method,
                                   const type_entry &instance) -> bool;
 
-  auto method_explicit_generic_args(const ast::field_expr &field)
+  /// The arguments in brackets after the member `call` names: the `8` of
+  /// `p.take[8]()`.
+  auto member_explicit_args(const ast::call_expr &call)
       -> explicit_generic_args;
 
   /// Rejects brackets (`explicit_args`, written at `span`) on a callee
@@ -6088,9 +6095,14 @@ private:
                          type_id key, const std::vector<type_fact> &facts)
       -> std::optional<type_id>;
 
-  auto infer_index(const ast::index_expr &index) -> type_id;
+  /// Whether `written` reads as a type and names one, as `int32` and `&T` do.
+  auto spells_known_type(const ast::expr &written) -> bool;
 
-  auto reads_struct_field(const ast::field_expr &field) -> bool;
+  /// The type of the key in the brackets after a value of type `object`.
+  /// Reports brackets that hold no key.
+  auto infer_key(const ast::index_expr &index, type_id object) -> type_id;
+
+  auto infer_index(const ast::index_expr &index) -> type_id;
 
   // ==========================================================================
   //  check_expr.cpp

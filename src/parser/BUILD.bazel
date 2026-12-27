@@ -28,8 +28,14 @@ cc_library(
 
 cc_library(
     name = "ast_clone",
-    srcs = ["ast_clone.cpp"],
-    hdrs = ["ast_clone.h"],
+    srcs = [
+        "ast_clone.cpp",
+        "type_from_expr.cpp",
+    ],
+    hdrs = [
+        "ast_clone.h",
+        "type_from_expr.h",
+    ],
     deps = [
         ":parser",
     ],

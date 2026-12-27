@@ -27,6 +27,7 @@
 #include "src/intrinsics.h"
 #include "src/parser/ast_clone.h"
 #include "src/parser/text_escape.h"
+#include "src/parser/type_from_expr.h"
 #include "src/semantic/binding_walk.h"
 #include "src/semantic/infer/blame.h"
 #include "src/semantic/infer/infer_ctxt.h"

@@ -1,0 +1,35 @@
+# expect: 63
+module codegen_stress.reference_as_type_argument_of_call
+
+use std.sync.mutex
+use std.sync.channel
+
+# A reference or a pointer as an argument in brackets. `&counter` also reads as
+# a borrow, and `*mut int32` only as a type.
+
+type counter = { id: int64 }
+
+def read[T](x: T, n: int64) -> int64: n
+
+machine def set_through_pointer(n: &mut int32) -> int64:
+    let raw = ptr_cast[int32](n)
+    let pointers = [raw]
+    # A pointer to a pointer, cast to its own type.
+    let first = ptr_cast[*mut int32](pointers.as_ptr())
+    (first[0])[0] = 40
+    return (size_of[*mut int32]() / size_of[usize]()) as int64
+
+def main() -> int64:
+    let t = counter { id: 7 }
+    let m = mutex[&counter].new(&t)
+    let g = m.lock()
+    var n: int32 = 1
+    var total = g.get().id                     # 7
+    total += read[&counter](&t, 5)             # 12
+    total += read[&mut int32](&mut n, 6)       # 18
+    let (tx, rx) = channel[&counter](4)
+    total += read[(tag, int32)]((tag { n: 1 }, 2), 4)  # 22
+    total += set_through_pointer(&mut n)       # 23
+    return total + n as int64                  # 63
+
+type tag = { n: int32 }

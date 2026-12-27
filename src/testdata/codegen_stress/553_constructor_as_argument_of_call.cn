@@ -1,0 +1,33 @@
+# expect: 15
+module codegen_stress.constructor_as_argument_of_call
+
+# A type constructor in the brackets of a call, by name and as a parameter of
+# the caller.
+
+trait makes[F[_]]:
+    def of[A](x: A) -> F[A]
+
+type one[A] = { a: A }
+
+impl makes for one:
+    def of[A](x: A) -> one[A]: one { a: x }
+
+impl makes for option:
+    def of[A](x: A) -> option[A]: @some(x)
+
+def step[F[_]: makes](n: int32) -> F[int32]: F.of(n)
+
+def twice[M[_]: makes](n: int32) -> M[int32]: step[M](n * 2)
+
+type point = { x: int32 }
+
+extend point:
+    def lift[F[_]: makes](self) -> F[int32]: F.of(self.x)
+
+def main() -> int32:
+    let a = step[option](1) or else 0            # 1
+    let b = step[one](2).a                       # 3
+    let c = twice[one](3).a                      # 9
+    let d = twice[option](1) or else 0           # 11
+    let p = point { x: 4 }
+    return a + b + c + d + p.lift[one]().a       # 15

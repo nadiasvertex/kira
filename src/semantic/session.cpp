@@ -1044,6 +1044,7 @@ auto walk_node(const ast::node &node, scope_id active_scope,
   case ast::node_kind::unary_expr:
   case ast::node_kind::call_expr:
   case ast::node_kind::index_expr:
+  case ast::node_kind::type_form_expr:
   case ast::node_kind::field_expr:
   case ast::node_kind::cast_expr:
   case ast::node_kind::try_expr:

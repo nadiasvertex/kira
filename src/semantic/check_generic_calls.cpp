@@ -505,8 +505,7 @@ auto checker::module_member_path(const ast::expr &expr)
   }
   // Before a bracket the parser writes the last part as a field.
   const auto *field = ast::as<const ast::field_expr>(&expr);
-  if (field == nullptr || field->object == nullptr ||
-      !field->generic_args.empty()) {
+  if (field == nullptr || field->object == nullptr) {
     return std::nullopt;
   }
   auto path = qualified_call_root(*field->object);
@@ -588,14 +587,19 @@ auto checker::called_name(const ast::expr &site) -> ast::ptr<ast::expr> {
     owner->segments.assign(path->begin(), path->end() - 1);
     field->object = std::move(owner);
   }
-  for (const auto &arg : brackets) {
-    auto type = arg.value != nullptr ? expr_as_named_type(*arg.value) : nullptr;
-    if (type == nullptr) {
-      return std::move(*ast::clone_expr(site));
-    }
-    field->generic_args.push_back(std::move(type));
+  if (brackets.empty()) {
+    return field;
   }
-  return field;
+  auto applied = ast::make<ast::index_expr>();
+  applied->span = site.span;
+  applied->object = std::move(field);
+  for (const auto &arg : brackets) {
+    applied->args.push_back(
+        ast::call_arg{.span = arg.span,
+                      .name = std::nullopt,
+                      .value = std::move(*ast::clone_expr(*arg.value))});
+  }
+  return applied;
 }
 
 auto checker::make_function_lambda(const ast::expr &site, size_t arity)
@@ -1904,10 +1908,7 @@ auto checker::name_impl_method_instance(const ast::call_expr &call,
   if (found == nullptr) {
     return;
   }
-  const auto *field = call.callee != nullptr &&
-                              call.callee->kind == ast::node_kind::field_expr
-                          ? call.callee.get()
-                          : nullptr;
+  const auto *field = ast::called_member(call);
   const auto callee = call_callee{
       .form = callee_form::member,
       .decl = found->decl,

@@ -164,7 +164,7 @@ The type checker and every rule about calls see the call. It is checked, moves i
 
 A function name used as a value has type `fn(ParamTypes...) -> ReturnType` and may be passed, stored, and called like any other value.
 
-A function held in a tuple, a struct or an array is called where it is held: `t.0(x)`, `s.f(x)`, `fs[i](x)`. The call borrows the function, so it can be called again. Calling a part that is not a function is an error. A method takes precedence over a field of the same name. Brackets between a member's name and a call are read as a method's compile-time arguments, so an element of a field is called as `(s.fs)[i](x)`; with a number as the index, `s.fs[0](x)` works too.
+A function held in a tuple, a struct or an array is called where it is held: `t.0(x)`, `s.f(x)`, `fs[i](x)`. The call borrows the function, so it can be called again. Calling a part that is not a function is an error. A method takes precedence over a field of the same name. Brackets after a field are an index, as in `s.fs[i](x)`, and brackets after a method are its compile-time arguments.
 
 ```cinder
 def apply(f: fn(int32) -> int32, x: int32) -> int32:

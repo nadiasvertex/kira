@@ -3059,7 +3059,7 @@ auto checker::ident_names_callable_decl(const ast::ident_expr &ident) -> bool {
 /// failing to buy it costs nothing.
 auto checker::check_index_in_bounds(const ast::index_expr &index,
                                     type_id object, type_id key) -> void {
-  if (index.index == nullptr || index.object == nullptr ||
+  if (index.key() == nullptr || index.object == nullptr ||
       !session_.types_.is_integer(key)) {
     return;
   }
@@ -3068,7 +3068,7 @@ auto checker::check_index_in_bounds(const ast::index_expr &index,
     return;
   }
   const auto length = slot_poly(session_.types_, entry.args.front());
-  const auto position = solver_poly(*index.index, predicate_subst{});
+  const auto position = solver_poly(*index.key(), predicate_subst{});
   if (!length.has_value() || !position.has_value()) {
     return;
   }
@@ -3079,7 +3079,7 @@ auto checker::check_index_in_bounds(const ast::index_expr &index,
   const auto goal = goal_form{fact_set{constraint{
       .poly = std::move(poly),
       .rel = relation::ge,
-      .label = std::format("{} < {}", describe(*index.index, subst),
+      .label = std::format("{} < {}", describe(*index.key(), subst),
                            length->display()),
   }}};
 
@@ -3094,7 +3094,7 @@ auto checker::check_index_in_bounds(const ast::index_expr &index,
                                goal_label(goal, "the index bound")),
                    file_.file_id_);
     diag.with_label(
-        index.index->span,
+        index.key()->span,
         std::format("indexing a `{}`", session_.types_.display(object)));
     if (const auto known = known_facts_note(goal)) {
       diag.children.emplace_back(diagnostic_level::note, *known,

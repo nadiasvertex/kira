@@ -2555,23 +2555,25 @@ auto test_reports_calls_of_stored_values() -> void {
       "`t.0` is a function value, so its arguments are positional",
       "type mismatch: expected `int32`, found `str`",
       "cannot index a value of type `fn(int32) -> int32`",
-      "`f` is a field, so it takes no compile-time arguments",
-      "as in `(value.fs)[i](...)`.",
+      "it takes no type arguments in brackets",
+      "this is a type, and an index is a value",
+      "an index is one value, and these brackets hold 2",
       "cannot index a value of type `(fn(int32) -> int32, int32)`",
-      "the method `take` cannot be given a number in brackets yet",
+      "`int32` is a type, not a value",
       "`n` is not callable",
       at("16:5"), at("17:5"), at("18:5"), at("19:5"),
       at("20:5"), at("21:5"), at("22:5"), at("25:12"),
       at("26:9"), at("27:9"), at("30:5"), at("31:5"),
-      at("33:5"), at("34:5"), at("35:5"), at("39:5"),
+      at("32:10"), at("33:5"), at("34:5"), at("35:12"),
+      at("39:5"),
   };
   for (const auto &needle : expected) {
     expect_diagnostic(analyzed, needle,
                       "expected the call of a stored value to be reported");
   }
-  if (analyzed.error_count != 16) {
+  if (analyzed.error_count != 17) {
     std::cerr << analyzed.diagnostics << '\n';
-    fail(std::format("expected exactly one error per mistake (16), got {}",
+    fail(std::format("expected exactly one error per mistake (17), got {}",
                      analyzed.error_count));
   }
 }

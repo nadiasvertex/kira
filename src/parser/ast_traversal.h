@@ -68,6 +68,7 @@ namespace cinder::ast {
   case node_kind::postfix_expr:
   case node_kind::call_expr:
   case node_kind::index_expr:
+  case node_kind::type_form_expr:
   case node_kind::field_expr:
   case node_kind::cast_expr:
   case node_kind::try_expr:
@@ -541,13 +542,19 @@ auto for_each_child(N &n, F &&f) -> void
   case node_kind::index_expr:
     if (const auto *t = as<index_expr>(&n)) {
       one(t->object);
-      one(t->index);
+      for (const auto &arg : t->args) {
+        one(arg.value);
+      }
+    }
+    return;
+  case node_kind::type_form_expr:
+    if (const auto *t = as<type_form_expr>(&n)) {
+      one(t->type);
     }
     return;
   case node_kind::field_expr:
     if (const auto *t = as<field_expr>(&n)) {
       one(t->object);
-      all(t->generic_args);
     }
     return;
   case node_kind::cast_expr:
@@ -745,6 +752,18 @@ template <typename N, typename F> auto walk(N &n, F &&visit) -> void {
     return;
   }
   for_each_child(n, [&](auto &child) -> void { walk(child, visit); });
+}
+
+/// The member a call names: the `m` of `x.m(...)` and of `x.m[8](...)`.
+/// Whether the brackets of the second are arguments of a method or an index of
+/// what a field holds depends on what `m` is.
+[[nodiscard]] inline auto called_member(const call_expr &call) noexcept
+    -> const field_expr * {
+  const expr *callee = call.callee.get();
+  if (const auto *brackets = as<const index_expr>(callee)) {
+    callee = brackets->object.get();
+  }
+  return as<const field_expr>(callee);
 }
 
 } // namespace cinder::ast

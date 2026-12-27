@@ -137,6 +137,8 @@ auto kind_name(ast::node_kind kind) -> std::string {
   case k::unary_expr: return "unary_expr";
   case k::call_expr: return "call_expr";
   case k::index_expr: return "index_expr";
+  case k::type_form_expr:
+    return "type_form_expr";
   case k::field_expr: return "field_expr";
   case k::cast_expr: return "cast_expr";
   case k::try_expr: return "try_expr";
@@ -970,9 +972,6 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
     if (field.object == nullptr) {
       return fail("field_expr", "a field access has no object", source.span);
     }
-    if (!field.generic_args.empty()) {
-      return fail("field_expr", "generic method arguments", source.span);
-    }
     CORE_TRY(p, member_place(*field.object, access));
     CORE_CHECK(project_member(src_, p, field.field_name, source.span));
     return p;
@@ -1057,7 +1056,7 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
   }
   case ast::node_kind::index_expr: {
     const auto &index = ast::cast<const ast::index_expr>(source);
-    if (index.object == nullptr || index.index == nullptr) {
+    if (index.object == nullptr || index.key() == nullptr) {
       return fail("index_expr", "an index has no object or key", source.span);
     }
     CORE_TRY(type, type_of(source));
@@ -1066,8 +1065,8 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
           by_mut.has_value()) {
         // A written element is reached through `*at_mut(&mut v, i)`; the
         // receiver is itself a written place.
-        CORE_TRY(called, dispatch_call((*by_mut), *index.object,
-                                       {index.index.get()}, source.span));
+        CORE_TRY(called, dispatch_call((*by_mut), *index.object, {index.key()},
+                                       source.span));
         if (!is_ref(called->type) || !src_.types.entry(called->type).is_mut) {
           return fail("index_expr",
                       std::format("`at_mut` returns `{}`, not a `&mut`",
@@ -1083,13 +1082,12 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
              element_read(index, type,
                           [&](const semantic::resolved_callee &resolved) {
                             return dispatch_call(resolved, *index.object,
-                                                 {index.index.get()},
-                                                 source.span);
+                                                 {index.key()}, source.span);
                           }));
     if (element.has_value()) {
       return *std::move(element);
     }
-    if (const auto *key = strip_groups(index.index.get());
+    if (const auto *key = strip_groups(index.key());
         key != nullptr && key->kind == ast::node_kind::binary_expr &&
         ast::is_range(ast::cast<const ast::binary_expr>(*key).op)) {
       CORE_TRY(view,
@@ -1100,8 +1098,8 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
     CORE_TRY(object, place_of(*index.object, access));
     CORE_TRY(p, read_through(std::move(object), through_of(*index.object),
                              index.object->span));
-    CORE_TRY(key_type, type_of(*index.index));
-    CORE_TRY(subscript, operand_value(*index.index, strip_refs(key_type)));
+    CORE_TRY(key_type, type_of(*index.key()));
+    CORE_TRY(subscript, operand_value(*index.key(), strip_refs(key_type)));
     auto step = make_step(projection::step::element, type);
     step.subscript = std::move(subscript);
     step.in_bounds = src_.proven_in_bounds.contains(&index);
@@ -1657,11 +1655,11 @@ auto body_builder::unary_of(const ast::unary_expr &un) -> result<ptr<expr>> {
               index, is_mut ? &semantic::place_record::at_mut
                             : &semantic::place_record::at_ref);
           found.has_value()) {
-        if (index.object == nullptr || index.index == nullptr) {
+        if (index.object == nullptr || index.key() == nullptr) {
           return fail("index_expr", "an index has no object or key", un.span);
         }
-        CORE_TRY(called, dispatch_call(*found, *index.object,
-                                       {index.index.get()}, un.span));
+        CORE_TRY(called,
+                 dispatch_call(*found, *index.object, {index.key()}, un.span));
         if (is_mut && is_ref(type) &&
             src_.types.entry(type).result == called->type) {
           // A view (the `slice_mut[T]` of a range) is a value, and `&mut`
@@ -1734,7 +1732,7 @@ auto body_builder::element_address(const ast::unary_expr &un, type_id type)
                 un.span);
   }
   const auto &index = ast::cast<const ast::index_expr>(*operand);
-  if (index.object == nullptr || index.index == nullptr) {
+  if (index.object == nullptr || index.key() == nullptr) {
     return fail("index_expr", "an index has no object or key", un.span);
   }
   CORE_TRY(object_type, type_of(*index.object));
@@ -1747,8 +1745,8 @@ auto body_builder::element_address(const ast::unary_expr &un, type_id type)
                 un.span);
   }
   CORE_TRY(base, value_as(*index.object, pointer));
-  CORE_TRY(key_type, type_of(*index.index));
-  CORE_TRY(subscript, operand_value(*index.index, strip_refs(key_type)));
+  CORE_TRY(key_type, type_of(*index.key()));
+  CORE_TRY(subscript, operand_value(*index.key(), strip_refs(key_type)));
   auto args = ptr_vec<expr>{};
   args.push_back(std::move(base));
   args.push_back(std::move(subscript));
@@ -2151,12 +2149,12 @@ auto body_builder::value_of_node(const ast::expr &source)
     if (const auto found =
             index_callee(index, &semantic::place_record::index_at);
         found.has_value() && index.object != nullptr &&
-        index.index != nullptr) {
+        index.key() != nullptr) {
       CORE_TRY(type, type_of(source));
       if (!(index_callee(index, &semantic::place_record::at_ref).has_value() &&
             !is_copy(type))) {
-        CORE_TRY(called, dispatch_call((*found), *index.object,
-                                       {index.index.get()}, source.span));
+        CORE_TRY(called, dispatch_call((*found), *index.object, {index.key()},
+                                       source.span));
         return exactly(std::move(called), type);
       }
     }
@@ -3103,9 +3101,9 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
     return intrinsic_call(name, type, {}, {operand}, call.span);
   }
   const auto resolved = src_.settled(src_.resolved_callees, &call);
-  if (call.callee->kind == ast::node_kind::field_expr &&
-      !resolved.has_value()) {
-    const auto &field = ast::cast<const ast::field_expr>(*call.callee);
+  if (const auto *member = ast::called_member(call);
+      member != nullptr && !resolved.has_value()) {
+    const auto &field = *member;
     if (const auto *object = ast::as<const ast::ident_expr>(field.object.get());
         object != nullptr && object->name == "expr") {
       if (comptime::fragment_builder::is_builder(field.field_name)) {
@@ -3188,7 +3186,7 @@ auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
         src_.types.entry(strip_refs((*callee_type))).kind !=
             type_kind::fn_kind) {
       // A method is found once its receiver's type is told.
-      if (const auto *field = ast::as<const ast::field_expr>(call.callee.get());
+      if (const auto *field = ast::called_member(call);
           field != nullptr && field->object != nullptr) {
         CORE_CHECK(type_of(*field->object));
       }

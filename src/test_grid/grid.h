@@ -116,6 +116,10 @@ fill(std::string_view text,
 /// Literals whose type something else in the statement says: an annotation, a
 /// parameter, another argument, or the bound on one.
 [[nodiscard]] auto literal_cells() -> std::vector<cell>;
+/// Arguments in brackets: each way to write one after each kind of name that
+/// takes one, and an index of each form before a call. Also brackets that hold
+/// the wrong thing.
+[[nodiscard]] auto bracket_cells() -> std::vector<cell>;
 /// Associated types of type parameters: ways to come by a `T.item`, for items
 /// of several types, and what a bound allows. Also mistakes with them.
 [[nodiscard]] auto projection_cells() -> std::vector<cell>;

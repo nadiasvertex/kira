@@ -1286,12 +1286,12 @@ auto checker::try_from_target(const ast::call_expr &call)
   // Rebuild the instantiation's arguments the same way a type annotation
   // would, so `index[n]` here and `index[n]` in a signature are one type.
   auto args = std::vector<type_id>{};
-  if (instantiation != nullptr && instantiation->index != nullptr) {
+  if (instantiation != nullptr && instantiation->key() != nullptr) {
     const auto &params = found->first->type_params;
     if (!params.empty()) {
-      args.push_back(resolve_value_arg(*instantiation->index, params.front(),
+      args.push_back(resolve_value_arg(*instantiation->key(), params.front(),
                                        current_resolve_ctx(),
-                                       instantiation->index->span));
+                                       instantiation->key()->span));
     }
   }
   return make_user_type(*found->first, found->second, std::move(args));
@@ -1493,10 +1493,10 @@ auto checker::build_try_from_fragment(const ast::call_expr &call,
 /// has already typed — re-inferring it there would double-report any
 /// diagnostic inside the key itself.
 auto checker::recorded_key_type(const ast::index_expr &index) -> type_id {
-  if (index.index == nullptr) {
+  if (index.key() == nullptr) {
     return k_unknown_type;
   }
-  const auto it = session_.node_types_.find(index.index.get());
+  const auto it = session_.node_types_.find(index.key());
   return it == session_.node_types_.end() ? k_unknown_type
                                           : strip_refs(it->second);
 }
@@ -1582,7 +1582,7 @@ auto checker::report_index_key(const ast::index_expr &index, type_id target,
           taken, std::format("range[{}]",
                              session_.types_.display(ranged.args.front())));
   error_with_help(
-      index.index != nullptr ? index.index->span : index.span,
+      index.key() != nullptr ? index.key()->span : index.span,
       std::format("cannot index `{}` with `{}`", shown,
                   session_.types_.display(found)),
       std::format("expected an index of type {}", keys),
@@ -1915,7 +1915,7 @@ auto checker::require_index_set_trait(const ast::index_expr &index,
 auto checker::expected_index_key(const ast::index_expr &index, type_id object)
     -> type_id {
   const auto usize = session_.types_.builtin("usize");
-  const auto *binary = ast::as<const ast::binary_expr>(index.index.get());
+  const auto *binary = ast::as<const ast::binary_expr>(index.key());
   const auto ranged =
       binary != nullptr && (binary->op == ast::binary_op::range ||
                             binary->op == ast::binary_op::range_inclusive);
@@ -1958,19 +1958,6 @@ auto checker::expected_index_key(const ast::index_expr &index, type_id object)
              : k_unknown_type;
 }
 
-/// Whether `field`, already checked, reads a field its receiver's struct
-/// declares, rather than naming a method.
-auto checker::reads_struct_field(const ast::field_expr &field) -> bool {
-  const auto found = session_.node_types_.find(field.object.get());
-  if (found == session_.node_types_.end()) {
-    return false;
-  }
-  const auto &receiver =
-      session_.types_.entry(strip_refs(settle(found->second)));
-  return receiver.kind == type_kind::struct_kind &&
-         struct_field_type(receiver, field.field_name).has_value();
-}
-
 /// The bound among `facts` that is the standard `trait` at this key.
 auto checker::index_fact(const std::vector<type_fact> &facts,
                          std::string_view trait, type_id key)
@@ -1991,7 +1978,7 @@ auto checker::report_bound_index_key(const ast::index_expr &index,
   }
   const auto shown = session_.types_.display(object);
   error_with_help(
-      index.index != nullptr ? index.index->span : index.span,
+      index.key() != nullptr ? index.key()->span : index.span,
       std::format("cannot index `{}` with `{}`", shown,
                   session_.types_.display(key)),
       std::format("`{}` is bounded by `{}`", shown, display_fact(bound)),
@@ -2096,6 +2083,51 @@ auto checker::infer_bound_index(const ast::index_expr &index, type_id object,
   return output;
 }
 
+auto checker::spells_known_type(const ast::expr &written) -> bool {
+  if (type_written_as(written) == nullptr) {
+    return false;
+  }
+  auto found = false;
+  ast::walk(written, [&](const ast::node &part) -> bool {
+    if (const auto *name = ast::as<const ast::ident_expr>(&part);
+        name != nullptr && !is_variant_ident(*name)) {
+      found = found || (lookup_value(name->name) == nullptr &&
+                        !find_module_scope_value(name->name).has_value() &&
+                        (is_builtin_scalar_name(name->name) ||
+                         lookup_type_param(name->name).has_value() ||
+                         find_type_decl_by_name(name->name).has_value()));
+    }
+    return !found;
+  });
+  return found || written.kind == ast::node_kind::type_form_expr;
+}
+
+auto checker::infer_key(const ast::index_expr &index, type_id object)
+    -> type_id {
+  const auto *key = index.key();
+  if (key == nullptr) {
+    if (object != k_error_type) {
+      error_with_help(
+          index.span,
+          index.args.size() == 1
+              ? std::string("an index has no name")
+              : std::format("an index is one value, and these brackets hold {}",
+                            index.args.size()),
+          "this value is indexed by what the brackets hold",
+          "Write one value in the brackets, like `xs[0]`.");
+    }
+    return k_error_type;
+  }
+  if (object != k_error_type && spells_known_type(*key)) {
+    error_with_help(key->span, "this is a type, and an index is a value",
+                    "expected a value here",
+                    "The brackets follow a value, so they index it. A value "
+                    "takes no type arguments.");
+    return k_error_type;
+  }
+  return infer_expr(*key, expected_index_key(index, object));
+}
+
 /// Types an indexing expression `object[key]`. Distinguishes generic
 /// instantiation (`size_of[usize]`) from real indexing via
 /// `ident_names_callable_decl`, then, for `array`/`slice`/`str`, requires an
@@ -2116,16 +2148,17 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
     // `derive_show[point]()`) is a type argument, not a value reference —
     // skip ordinary name resolution so it doesn't spuriously report
     // "undefined name".
-    const auto is_type_argument =
-        index.index != nullptr &&
-        index.index->kind == ast::node_kind::ident_expr &&
-        (lookup_type_param(ast::cast<const ast::ident_expr>(*index.index).name)
-             .has_value() ||
-         find_type_decl_by_name(
-             ast::cast<const ast::ident_expr>(*index.index).name)
-             .has_value());
-    if (index.index != nullptr && !is_type_argument) {
-      infer_expr(*index.index, k_unknown_type);
+    const auto is_type_argument = [&](const ast::expr &arg) -> bool {
+      const auto *name = ast::as<const ast::ident_expr>(&arg);
+      return arg.kind == ast::node_kind::type_form_expr ||
+             (name != nullptr &&
+              (lookup_type_param(name->name).has_value() ||
+               find_type_decl_by_name(name->name).has_value()));
+    };
+    for (const auto &arg : index.args) {
+      if (arg.value != nullptr && !is_type_argument(*arg.value)) {
+        infer_expr(*arg.value, k_unknown_type);
+      }
     }
     return k_unknown_type;
   }
@@ -2142,28 +2175,37 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
   record_through(*index.object, object_have);
   const auto object = demand_shape(base_shape(object_have));
   const auto &entry = session_.types_.entry(object);
-  const auto key = index.index != nullptr
-                       ? settle_as_integer(strip_refs(infer_expr(
-                             *index.index, expected_index_key(index, object))))
-                       : k_unknown_type;
+  // Before the key, which may be a type: a function's name takes one.
+  if (entry.kind == type_kind::fn_kind) {
+    error_with_help(
+        index.span,
+        std::format("cannot index a value of type `{}`",
+                    session_.types_.display(object)),
+        "a function has no elements",
+        "To call it, write its arguments in parentheses. A function "
+        "value's type is already settled, so it takes no type "
+        "arguments in brackets.");
+    return k_error_type;
+  }
+  const auto key = settle_as_integer(strip_refs(infer_key(index, object)));
+  if (key == k_error_type) {
+    return k_error_type;
+  }
   // An index written as a literal is a number whatever its width, which is
   // all the check below asks of it.
   const auto key_open = has_open_shape(key) && !leaf_ctxt_.is_open_number(key);
   if (has_open_shape(object) || key_open) {
     return infer_when_known(index, "this element", key_open ? key : object,
                             known_enough::shape,
-                            {index.object.get(), index.index.get()});
-  }
-  if (key == k_error_type) {
-    return k_error_type;
+                            {index.object.get(), index.key()});
   }
   check_index_in_bounds(index, object, key);
   const auto key_is_range = is_range_type(key);
 
-  const auto key_span = index.index != nullptr ? index.index->span : index.span;
+  const auto key_span = index.key() != nullptr ? index.key()->span : index.span;
   // A built-in sequence takes its bounds from the range written in the
   // brackets.
-  const auto *written = ast::as<const ast::binary_expr>(index.index.get());
+  const auto *written = ast::as<const ast::binary_expr>(index.key());
   const auto holds_range = key_is_range && written == nullptr;
   const auto require_integer_key = [&] -> void {
     if (!key_is_range && !session_.types_.is_unknown(key) &&
@@ -2282,31 +2324,6 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
   case type_kind::sum_kind:
   case type_kind::opaque_kind:
     return require_index_trait(index, object, key);
-  case type_kind::fn_kind:
-    // `v.take[8]()`: the parser reads a number in brackets as an index, so a
-    // method's value argument arrives here with the method as the object.
-    if (const auto *field = ast::as<const ast::field_expr>(index.object.get());
-        field != nullptr && field->object != nullptr &&
-        !tuple_index_of(field->field_name).has_value() &&
-        !reads_struct_field(*field)) {
-      error_with_help(
-          index.span,
-          std::format("the method `{}` cannot be given a number in brackets yet",
-                      field->field_name),
-          "a compile-time value argument",
-          "The compiler reads only types in a method call's brackets. Take "
-          "the number as an ordinary parameter, or make this a free function, "
-          "whose brackets can hold one.");
-      return k_error_type;
-    }
-    error_with_help(index.span,
-                    std::format("cannot index a value of type `{}`",
-                                session_.types_.display(object)),
-                    "a function has no elements",
-                    "To call it, write its arguments in parentheses. A function "
-                    "value's type is already settled, so it takes no type "
-                    "arguments in brackets.");
-    return k_error_type;
   case type_kind::tuple_kind:
     error_with_help(index.span,
                     std::format("cannot index a value of type `{}`",
