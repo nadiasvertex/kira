@@ -659,7 +659,8 @@ auto checker::solve_generic_params(const ast::call_expr &call,
       }
     }
     if (found == type_bindings.end() ||
-        session_.types_.is_unknown(found->second)) {
+        (session_.types_.is_unknown(found->second) &&
+         mentions_abstract_type(found->second))) {
       report_unsolved_type_param(call, decl, param);
       return std::nullopt;
     }
@@ -744,7 +745,7 @@ auto checker::solve_from_argument_types(
     auto concrete = param_subst{};
     for (size_t i = 0; i < params.size(); ++i) {
       auto seen = std::unordered_set<type_id>{};
-      if (!session_.types_.is_unknown(arg_types[i]) &&
+      if (!says_nothing(arg_types[i]) &&
           !mentions_type_var(arg_types[i], seen)) {
         match_params(params[i].type, arg_types[i], concrete);
       }
@@ -784,7 +785,7 @@ auto checker::solve_from_argument_types(
   }
   for (size_t i = 0; i < params.size(); ++i) {
     auto seen = std::unordered_set<type_id>{};
-    if (session_.types_.is_unknown(arg_types[i]) ||
+    if (says_nothing(arg_types[i]) ||
         mentions_type_var(arg_types[i], seen)) {
       continue;
     }
@@ -1234,15 +1235,13 @@ auto checker::expected_type_bindings(
     const module_members *owner,
     const std::vector<ast::type_param> *block_params) -> param_subst {
   auto bindings = param_subst{};
-  if (decl.return_type == nullptr) {
-    return bindings;
-  }
   const auto found = session_.call_expected_types_.find(&call);
   if (found == session_.call_expected_types_.end()) {
     return bindings;
   }
   const auto expected = session_.types_.strip_refinement(found->second);
-  if (session_.types_.is_unknown(expected) || expected == k_error_type) {
+  if (says_nothing(expected) ||
+      session_.types_.entry(expected).kind == type_kind::type_var_kind) {
     return bindings;
   }
   // Resolved in the *template's* own terms — `signature_return_type` binds
@@ -1394,14 +1393,18 @@ auto checker::solved_signature(const ast::func_decl &decl,
                               ? declared(*param.type_annotation)
                               : k_unknown_type);
   }
-  auto result = decl.return_type != nullptr
-                    ? declared(*decl.return_type)
-                    : k_unknown_type;
+  auto result = decl.return_type != nullptr ? declared(*decl.return_type)
+                                            : k_unknown_type;
   // An `async def` gives its caller a task (`signature_return_type`).
   if (decl.modifiers.is_async && result != k_unknown_type) {
     result = task_of_declared_result(result);
   }
   file_.file_id_ = saved_signature_file;
+  if (decl.return_type == nullptr) {
+    // The template's body says it once, in the callee's parameters.
+    result = result_under(decl, owner, /*block_params=*/nullptr,
+                          solution_subst(decl.type_params, solution));
+  }
   return {std::move(param_types), result};
 }
 

@@ -1104,6 +1104,10 @@ auto checker::check_out_of_turn(const item_home &home) -> void {
   // asks for another.
   auto saved_facts = std::exchange(scoped_facts_, {});
   auto saved_domains = std::exchange(scoped_domains_, {});
+  // Nor in the instance being made: neither the values of its parameters nor
+  // the calls that asked for it are this item's.
+  auto saved_values = std::exchange(session_.const_param_values_, {});
+  auto saved_sites = std::exchange(session_.instantiation_sites_, {});
   [[maybe_unused]] const auto done =
       in_module_context(*home.owner, home.file, [&] -> bool {
         file_.file_no_prelude_ = input_files_.at(home.file)->no_prelude;
@@ -1114,6 +1118,8 @@ auto checker::check_out_of_turn(const item_home &home) -> void {
       });
   scoped_facts_ = std::move(saved_facts);
   scoped_domains_ = std::move(saved_domains);
+  session_.const_param_values_ = std::move(saved_values);
+  session_.instantiation_sites_ = std::move(saved_sites);
   function_.current_template_ = saved_template;
   swap_body_context(module_level);
   file_.file_no_prelude_ = saved_no_prelude;

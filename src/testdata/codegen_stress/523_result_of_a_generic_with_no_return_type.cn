@@ -1,0 +1,11 @@
+# expect: 4
+module codegen_stress.result_of_a_generic_with_no_return_type
+
+def same[T](x: T): x
+
+def twice(x):
+    let a = same(x)
+    return a
+
+def main() -> int32:
+    return twice(4)

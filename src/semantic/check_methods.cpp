@@ -986,10 +986,9 @@ auto checker::match_params(type_id pattern, type_id concrete,
   // An open leaf is an answer, not a gap: `iterator[U]` against the
   // `iterator[?a]` a literal-element list's iterator implements solves
   // `U := ?a`, which settles when the literal does. `is_unknown` counts a
-  // leaf as unknown, so it is ruled out by kind here.
-  if (pattern == concrete ||
-      (session_.types_.is_unknown(concrete) &&
-       session_.types_.entry(concrete).kind != type_kind::type_var_kind)) {
+  // leaf as unknown, so it is ruled out by kind here. So is `M[int32]` of
+  // the caller's own `M`, which answers a parameter as any type does.
+  if (pattern == concrete || says_nothing(concrete)) {
     return;
   }
   const auto matched = infer::match_pattern(session_.types_, pattern, concrete);
@@ -1013,6 +1012,11 @@ auto checker::match_params(type_id pattern, type_id concrete,
   }
 }
 
+auto checker::says_nothing(type_id id) -> bool {
+  const auto kind = session_.types_.entry(id).kind;
+  return kind == type_kind::unknown_kind || kind == type_kind::error_kind;
+}
+
 /// Whether `id` mentions something still abstract — an unknown, a type
 /// parameter, a parameter application — anywhere in its structure.
 /// `is_unknown` answers the same question shallowly; this recurses, so
@@ -1027,11 +1031,15 @@ auto checker::mentions_abstract_type(type_id id, bool leaves_are_answers)
       session_.types_.entry(id).kind == type_kind::type_var_kind) {
     return false;
   }
-  if (session_.types_.is_unknown(id)) {
-    return true;
-  }
   const auto entry =
       session_.types_.entry(id); // copy: callers may intern after
+  // `M[int32]` of this body's own `M` is as settled as its `T`; one of a
+  // callee's `M` stands for nothing until the call solves it.
+  const auto own_application = entry.kind == type_kind::param_app_kind &&
+                               is_rigid_param(entry.result);
+  if (session_.types_.is_unknown(id) && !own_application) {
+    return true;
+  }
   for (const auto arg : entry.args) {
     if (mentions_abstract_type(arg, leaves_are_answers)) {
       return true;
@@ -1185,24 +1193,17 @@ auto checker::substitute_solved(type_id id, const param_subst &bindings)
                      item.result, poly_substitute(item.value, values));
   }
   if (item.kind == type_kind::param_app_kind) {
+    // The head may be answered with a constructor, or with the caller's own
+    // `N` in `def f[N[_]: monad]`; the arguments are answered either way.
     const auto it = bindings.find(item.result);
-    if (it == bindings.end()) {
-      return id;
-    }
-    const auto ctor = session_.types_.entry(it->second);
-    if (ctor.kind != type_kind::ctor_ref_kind ||
-        ctor.ctor_arity != item.args.size()) {
-      return id;
-    }
     auto args = std::vector<type_id>{};
     args.reserve(item.args.size());
     for (const auto arg : item.args) {
       args.push_back(substitute_solved(arg, bindings));
     }
-    return ctor.decl != nullptr
-               ? session_.types_.user_type(*ctor.decl, ctor.module_name,
-                                           std::move(args))
-               : session_.types_.builtin_generic(ctor.name, std::move(args));
+    return session_.types_
+        .apply(it != bindings.end() ? it->second : item.result, std::move(args))
+        .value_or(id);
   }
 
   auto args = std::vector<type_id>{};

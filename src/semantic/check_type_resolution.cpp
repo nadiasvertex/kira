@@ -1826,9 +1826,8 @@ auto checker::inferred_return_of(const ast::func_decl &decl,
   if (found != inferred_returns_.end()) {
     return found->second;
   }
-  if (owner == nullptr || !decl.type_params.empty() ||
-      decl.modifiers.is_generator || decl.modifiers.is_intrinsic ||
-      decl.has_error ||
+  if (owner == nullptr || decl.modifiers.is_generator ||
+      decl.modifiers.is_intrinsic || decl.has_error ||
       (decl.body_expr == nullptr && decl.body_stmts.empty())) {
     return k_unknown_type;
   }
@@ -1861,42 +1860,48 @@ auto checker::inferred_return_of(const ast::func_decl &decl,
     }
     return slot->second;
   }
+  // Checked at its own module's level: neither the scope of the body that
+  // asked, nor its type parameters or their answers, are this one's.
   const auto *listed = owner->function_of(decl);
-  if (listed == nullptr) {
-    // A method is checked in its block, for what `self` and the block's
-    // parameters are.
-    const auto home = home_of(decl);
-    if (!can_check_out_of_turn(home)) {
-      return k_unknown_type;
-    }
-    early_checked_.insert(&decl);
-    auto *const outer_probe = std::exchange(probe_capture_, nullptr);
-    const auto *const outer_probing = std::exchange(probing_decl_, nullptr);
-    const auto *const outer_only = std::exchange(only_method_, &decl);
-    check_out_of_turn(home);
-    only_method_ = outer_only;
-    probe_capture_ = outer_probe;
-    probing_decl_ = outer_probing;
-    const auto result = inferred_returns_.find(&decl);
-    return result != inferred_returns_.end() ? result->second : k_unknown_type;
+  const auto home = listed != nullptr ? item_home{.item = &decl,
+                                                  .owner = owner,
+                                                  .file = listed->file_id}
+                                      : home_of(decl);
+  if (listed != nullptr ? !input_files_.contains(home.file)
+                        : !can_check_out_of_turn(home)) {
+    return k_unknown_type;
   }
   early_checked_.insert(&decl);
-  const auto saved_module = file_.module_;
-  const auto saved_file = file_.file_id_;
-  const auto saved_self = function_.self_type_;
-  auto *const saved_probe = std::exchange(probe_capture_, nullptr);
-  const auto *const saved_probing = std::exchange(probing_decl_, nullptr);
-  file_.module_ = owner;
-  file_.file_id_ = listed->file_id;
-  function_.self_type_ = k_unknown_type;
-  check_function(decl, /*at_module_scope=*/true);
-  file_.module_ = saved_module;
-  file_.file_id_ = saved_file;
-  function_.self_type_ = saved_self;
-  probe_capture_ = saved_probe;
-  probing_decl_ = saved_probing;
-  const auto done = inferred_returns_.find(&decl);
-  return done != inferred_returns_.end() ? done->second : k_unknown_type;
+  auto *const outer_probe = std::exchange(probe_capture_, nullptr);
+  const auto *const outer_probing = std::exchange(probing_decl_, nullptr);
+  // A method is checked in its block, for what `self` and the block's
+  // parameters are.
+  const auto *const outer_only =
+      std::exchange(only_method_, listed != nullptr ? nullptr : &decl);
+  check_out_of_turn(home);
+  only_method_ = outer_only;
+  probe_capture_ = outer_probe;
+  probing_decl_ = outer_probing;
+  const auto result = inferred_returns_.find(&decl);
+  return result != inferred_returns_.end() ? result->second : k_unknown_type;
+}
+
+auto checker::result_under(const ast::func_decl &decl,
+                           const module_members *owner,
+                           const std::vector<ast::type_param> *block_params,
+                           const param_subst &answers) -> type_id {
+  const auto declared = signature_return_type(decl, owner, block_params);
+  // A call from the callee's own body reads the result as a leaf that the
+  // body's returns answer in its own parameters. That is this call's result
+  // only when it passes those parameters on as they are; at other types
+  // (`f((x, x))` in `f[T](x: T)`) the leaf says nothing about it.
+  if (decl.return_type == nullptr && mentions_type_var(declared) &&
+      std::ranges::any_of(answers, [](const auto &answer) -> bool {
+        return answer.first != answer.second;
+      })) {
+    return k_unknown_type;
+  }
+  return substitute_solved(declared, answers);
 }
 
 /// Resolves a function's declared return type against its own generic

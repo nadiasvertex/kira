@@ -1,0 +1,19 @@
+# expect: 11
+module codegen_stress.recursion_at_other_types
+def same[T](x: T): x
+def grow[T: copy](n: int32, x: T):
+    if n == 0:
+        return n
+    return grow(n - 1, x)
+def deep[T: copy](n: int32, x: T):
+    if n == 0:
+        return x
+    return deep(n - 1, x)
+def twice(x):
+    let a = same(x)
+    return a + a
+def main() -> int32:
+    let c: int64 = twice(4)
+    if c == 8:
+        return twice(4) + grow(3, 1) + deep(2, 3)
+    return 0

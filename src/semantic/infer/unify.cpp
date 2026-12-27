@@ -324,7 +324,10 @@ auto unifier::unify_flex_app(type_id app, type_id other, bool app_is_expected,
                            : std::pair{from_other, from_app};
   };
 
-  if (!is_nominal_application(other_entry)) {
+  // `N[int32]` of a body's own `N` is an application too, with the parameter
+  // itself as its constructor.
+  const auto of_param = other_entry.kind == type_kind::param_app_kind;
+  if (!is_nominal_application(other_entry) && !of_param) {
     // A flex head can only ever equal an application. Against something that
     // is *definitely* not one — `int32`, a tuple, a function — this is a real
     // failure, and ch. 37 is right to call it one.
@@ -346,8 +349,10 @@ auto unifier::unify_flex_app(type_id app, type_id other, bool app_is_expected,
                     app_entry.args.size())));
   }
 
-  const auto ctor = table_->ctor_ref(other_entry.name, other_entry.module_name,
-                                     other_entry.decl, other_entry.args.size());
+  const auto ctor =
+      of_param ? ctx_->zonk(other_entry.result)
+               : table_->ctor_ref(other_entry.name, other_entry.module_name,
+                                  other_entry.decl, other_entry.args.size());
   auto bound = ctx_->bind(head, ctor, why);
   if (!bound.has_value()) {
     const auto [expected_part, found_part] = ordered(head, ctor);

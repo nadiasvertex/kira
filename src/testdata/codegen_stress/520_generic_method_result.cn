@@ -1,0 +1,11 @@
+# expect: 12
+module codegen_stress.generic_method_result
+type wrap[T] = { v: T }
+extend[T] wrap[T]:
+    def swap[U](self, u: U): (u, 1)
+    def both[U](self, u: U): self.swap((u, 5))
+def go(w: &wrap[str]):
+    let p = w.both(7)
+    return p.0.1 + p.0.0
+def main() -> int32:
+    return go(&wrap { v: "a" })

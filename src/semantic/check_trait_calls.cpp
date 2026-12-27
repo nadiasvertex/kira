@@ -10,6 +10,16 @@
 
 namespace cinder::semantic::detail {
 
+namespace {
+
+/// Whether `trait` is over type constructors (`trait monad[M[_]]`).
+[[nodiscard]] auto is_over_constructors(const ast::trait_decl &trait) -> bool {
+  return !trait.type_params.empty() &&
+         trait.type_params.front().higher_kinded_arity > 0;
+}
+
+} // namespace
+
 auto checker::written_args(const ast::call_expr &call) const
     -> std::span<const ast::call_arg> {
   const auto args = std::span<const ast::call_arg>{call.args};
@@ -366,7 +376,7 @@ auto checker::trait_prefix_args(const ast::trait_decl &trait,
                                 std::string_view spelled, source_span span)
     -> std::optional<std::vector<type_id>> {
   const auto &params = trait.type_params;
-  if (!params.empty() && params.front().higher_kinded_arity > 0) {
+  if (is_over_constructors(trait)) {
     error_with_help(
         span,
         std::format("`{}` takes no arguments in a call", spelled),
@@ -428,25 +438,37 @@ auto checker::trait_prefix_args(const ast::trait_decl &trait,
 //  Methods without `self`
 // ==========================================================================
 
+auto checker::trait_subject(const ast::trait_decl &trait) -> type_id {
+  return is_over_constructors(trait) ? param_id(trait.type_params.front())
+                                     : session_.types_.type_param("self");
+}
+
+auto checker::bound_trait_args(const ast::trait_decl &trait, type_id subject,
+                               std::vector<type_id> args)
+    -> std::vector<type_id> {
+  if (is_over_constructors(trait)) {
+    args.assign(1, subject);
+  }
+  return args;
+}
+
 auto checker::trait_terms_of(const ast::trait_decl &trait,
                              const ast::func_decl &method,
                              const std::vector<type_id> &args)
     -> trait_method_terms {
   const auto [owner, file] = trait_home(trait);
-  const auto self = session_.types_.type_param("self");
+  const auto subject = trait_subject(trait);
   const auto callee = call_callee{.form = callee_form::bound_member,
                                   .decl = &method,
                                   .owner = owner,
                                   .decl_file = file,
                                   .trait = &trait,
-                                  .trait_args = args,
-                                  .self_type = self};
+                                  .trait_args =
+                                      bound_trait_args(trait, subject, args),
+                                  .self_type = subject};
   auto sig = bound_callee_signature(callee);
   auto terms = trait_method_terms{};
-  terms.subject = !trait.type_params.empty() &&
-                          trait.type_params.front().higher_kinded_arity > 0
-                      ? param_id(trait.type_params.front())
-                      : self;
+  terms.subject = subject;
   if (method.return_type != nullptr) {
     terms.result = substitute_solved(
         in_bound_scope(callee, /*trait_file=*/true,
@@ -560,14 +582,6 @@ auto checker::infer_trait_static_call(const ast::call_expr &call,
     pattern = strip_refs(pattern);
     concrete = strip_refs(settle(concrete));
     match_params(pattern, concrete, bindings);
-    // `M[A]` against an `N[int32]` whose constructor is itself a parameter.
-    const auto &wanted = session_.types_.entry(pattern);
-    const auto &have = session_.types_.entry(concrete);
-    if (wanted.kind == type_kind::param_app_kind &&
-        have.kind == type_kind::param_app_kind &&
-        wanted.result == terms.subject) {
-      bindings.try_emplace(terms.subject, have.result);
-    }
     // In the trait's own default body, `self` stands for itself.
     if (tells_param(pattern, terms.subject) &&
         tells_param(concrete, terms.subject)) {

@@ -1,0 +1,8 @@
+# expect: 4
+module codegen_stress.async_generic_result
+async def same[T](x: T): x
+async def twice(x):
+    let a = await same(x)
+    return a
+async def main() -> int32:
+    return await twice(4)

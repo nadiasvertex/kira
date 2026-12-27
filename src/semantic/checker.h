@@ -2802,6 +2802,7 @@ private:
   auto note_inferred_return(type_id found, source_span span,
                             const ast::node *site) -> void;
 
+  /// For a generic function, in its own parameters (`result_under`).
   auto inferred_return_of(const ast::func_decl &decl,
                           const module_members *owner) -> type_id;
 
@@ -2837,6 +2838,12 @@ private:
       const ast::func_decl &decl, const module_members *owner,
       const std::vector<ast::type_param> *enclosing_block_params = nullptr)
       -> type_id;
+
+  /// What a call of `decl` gives when its parameters are `answers`, for a
+  /// result written or inferred. `unknown` when the body has not said yet.
+  auto result_under(const ast::func_decl &decl, const module_members *owner,
+                    const std::vector<ast::type_param> *block_params,
+                    const param_subst &answers) -> type_id;
 
   auto fn_type_of(const ast::func_decl &decl, const module_members *owner)
       -> type_id;
@@ -4219,6 +4226,10 @@ private:
 
   auto mentions_rigid_param(type_id id) -> bool;
 
+  /// Whether `id` is `unknown` or an error, and so answers no parameter.
+  /// `is_unknown` also counts a leaf and `M[int32]` for a parameter `M`.
+  auto says_nothing(type_id id) -> bool;
+
   auto open_foreign_params(type_id id) -> type_id;
 
   auto solution_mentions_template_param(const generic_solution &solution)
@@ -4920,6 +4931,17 @@ private:
     /// parameter of a trait over constructors (`monad[M[_]]`'s `M`).
     type_id subject = k_unknown_type;
   };
+  /// The type a trait's method speaks of: `self`, or for a trait over
+  /// constructors, which has no `self`, its first parameter.
+  auto trait_subject(const ast::trait_decl &trait) -> type_id;
+
+  /// The answers to `trait`'s parameters for a call through a bound on
+  /// `subject` whose brackets are `args`. A bound on a trait over
+  /// constructors, `M: monad`, has none: what it answers is `M` itself.
+  static auto bound_trait_args(const ast::trait_decl &trait, type_id subject,
+                               std::vector<type_id> args)
+      -> std::vector<type_id>;
+
   auto trait_terms_of(const ast::trait_decl &trait, const ast::func_decl &method,
                       const std::vector<type_id> &args) -> trait_method_terms;
 

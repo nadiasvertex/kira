@@ -295,6 +295,23 @@ auto type_table::param_app(type_id head, std::vector<type_id> args) -> type_id {
                                            .result = head});
 }
 
+auto type_table::apply(type_id head, std::vector<type_id> args)
+    -> std::optional<type_id> {
+  const auto applied = entry(head); // copy: interning below can push
+  if (applied.ctor_arity == 0 || applied.ctor_arity != args.size()) {
+    return std::nullopt;
+  }
+  if (applied.kind == type_kind::type_param_kind) {
+    return param_app(head, std::move(args));
+  }
+  if (applied.kind != type_kind::ctor_ref_kind) {
+    return std::nullopt;
+  }
+  return applied.decl != nullptr
+             ? user_type(*applied.decl, applied.module_name, std::move(args))
+             : builtin_generic(applied.name, std::move(args));
+}
+
 /// Interns using the underlying type id and the value as the key, so two
 /// const generic arguments are the same type iff they carry the same
 /// literal value of the same underlying type.
@@ -743,7 +760,21 @@ auto type_table::compatible_under(type_id expected, type_id found,
 
 auto type_table::compatible_impl(type_id expected, type_id found,
                                  const value_slot_rule *values) const -> bool {
-  if (expected == found || is_unknown(expected) || is_unknown(found)) {
+  if (expected == found) {
+    return true;
+  }
+  // Two applications of one parameter agree when what they are applied to
+  // does; of two parameters, or of one against a type, nothing is known.
+  if (entry(expected).kind == type_kind::param_app_kind &&
+      entry(found).kind == type_kind::param_app_kind &&
+      entry(expected).result == entry(found).result) {
+    const auto &wanted = entry(expected).args;
+    const auto &have = entry(found).args;
+    return std::ranges::equal(wanted, have, [&](type_id a, type_id b) -> bool {
+      return nested_compatible(a, b, values);
+    });
+  }
+  if (is_unknown(expected) || is_unknown(found)) {
     return true;
   }
 

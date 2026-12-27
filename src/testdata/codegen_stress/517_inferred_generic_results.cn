@@ -1,0 +1,12 @@
+# expect: 8
+module codegen_stress.inferred_generic_results
+def pair[T](x: T): (x, 1)
+def make[T](): list[T].new()
+def main() -> int32:
+    let c: int64 = pair(5).0
+    var xs: list[int32] = make()
+    xs.push(3)
+    let r = pair(4)
+    if c == 5:
+        return r.0 + r.1 + xs[0]
+    return 0

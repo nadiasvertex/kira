@@ -54,17 +54,10 @@ auto substitute_uncached(type_table &types, const type_settler &settle,
   }
   case type_kind::param_app_kind: {
     const auto found = subst.params.find(item.result);
-    if (found == subst.params.end()) {
-      return id;
-    }
-    const auto ctor = types.entry(found->second);
-    if (ctor.kind != type_kind::ctor_ref_kind) {
-      return id;
-    }
-    auto args = each(item.args);
-    return ctor.decl != nullptr
-               ? types.user_type(*ctor.decl, ctor.module_name, std::move(args))
-               : types.builtin_generic(ctor.name, std::move(args));
+    return types
+        .apply(found != subst.params.end() ? found->second : item.result,
+               each(item.args))
+        .value_or(id);
   }
   case type_kind::symbolic_value_kind:
     return types.symbolic_value(item.result,

@@ -275,6 +275,11 @@ public:
   /// the ordinary `option[A]` id and id-equality holds.
   [[nodiscard]] auto param_app(type_id head, std::vector<type_id> args)
       -> type_id;
+  /// `head` applied to `args`: the ordinary type for a constructor
+  /// (`option[int32]`), and a `param_app` for a higher-kinded parameter.
+  /// `nullopt` when `head` is neither, or takes another number of arguments.
+  [[nodiscard]] auto apply(type_id head, std::vector<type_id> args)
+      -> std::optional<type_id>;
   /// Interns a literal compile-time value used as a const generic argument
   /// (e.g. the `3` in `vec[T, 3]`), keyed on `underlying` (the value's
   /// scalar type, e.g. `usize`) and `value` so `vec[T, 3]` and `vec[T, 5]`

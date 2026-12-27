@@ -1,0 +1,18 @@
+# expect: 3
+module codegen_stress.constructor_parameter_call
+trait chain[M[_]]:
+    def pure[A](a: A) -> M[A]
+    def bind[A, B](ma: M[A], f: fn(A) -> M[B]) -> M[B]
+
+impl chain for option:
+    def pure[A](a: A) -> option[A]: @some(a)
+    def bind[A, B](ma: option[A], f: fn(A) -> option[B]) -> option[B]:
+        match ma:
+            @some(x) => f(x)
+            @none => @none
+
+def same[M[_]: chain, A](m: M[A]) -> M[A]: m
+def go[N[_]: chain](m: N[int32]) -> N[int32]:
+    let k = same(m)
+    return k
+def main() -> int32: go(@some(3)) or else 0

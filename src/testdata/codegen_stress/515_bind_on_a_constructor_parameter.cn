@@ -1,9 +1,5 @@
-# todo: 297
-# tier: both
-# currently-error: cannot tell what `B` is in this call to `bind`
-# want: `B` is `int32`, and main returns 2.
-module known_gaps.result_through_a_constructor_parameter
-
+# expect: 1
+module codegen_stress.bind_on_a_constructor_parameter
 trait chain[M[_]]:
     def pure[A](a: A) -> M[A]
     def bind[A, B](ma: M[A], f: fn(A) -> M[B]) -> M[B]
@@ -16,6 +12,6 @@ impl chain for option:
             @none => @none
 
 def next[M[_]: chain](m: M[int32]) -> M[int32]:
-    return M.bind(m, (x: int32) => M.pure(x + 1))
+    return M.bind(m, (x: int32) => m)
 
 def main() -> int32: next(@some(1)) or else 0

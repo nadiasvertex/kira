@@ -1,0 +1,24 @@
+# expect: 5
+module codegen_stress.constructor_parameter_pure
+trait base[M[_]]:
+    def pure[A](a: A) -> M[A]
+trait chain[M[_]] requires base[M]:
+    def bind[A, B](ma: M[A], f: fn(A) -> M[B]) -> M[B]
+impl base for option:
+    def pure[A](a: A) -> option[A]: @some(a)
+impl chain for option:
+    def bind[A, B](ma: option[A], f: fn(A) -> option[B]) -> option[B]:
+        match ma:
+            @some(x) => f(x)
+            @none => @none
+impl base for list:
+    def pure[A](a: A) -> list[A]: [a]
+def next[N[_]: chain](m: N[int32]) -> N[bool]:
+    return N.bind(N.bind(m, (x: int32) => N.pure((x + 1, "a"))), (p: (int32, str)) => N.pure(p.0 == 2 and p.1 == "a"))
+def one[N[_]: base, T](x: T) -> N[N[T]]: N.pure(N.pure(x))
+def main() -> int32:
+    let o: option[option[int32]] = one(5)
+    let l: list[list[str]] = one("abc")
+    if next(@some(1)) or else false:
+        return (o or else @some(9)) or else 0
+    return 0

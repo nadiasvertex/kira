@@ -398,7 +398,8 @@ auto checker::core_bound_of(type_id subject, const ast::trait_decl *trait,
                        .subject = subject,
                        .trait = trait,
                        .concept_decl = nullptr,
-                       .args = std::move(args),
+                       .args = bound_trait_args(*trait, subject,
+                                                std::move(args)),
                        .members = {},
                        .spelled = std::move(spelled)};
   }
@@ -3046,6 +3047,11 @@ auto checker::instantiate_solved_call(const ast::call_expr &call,
   } else if (const auto found = inferred_returns_.find(instance);
              found != inferred_returns_.end()) {
     result = found->second;
+  } else if (const auto known =
+                 result_under(decl, owner, /*block_params=*/nullptr,
+                              solution_subst(decl.type_params, *solution));
+             known != k_unknown_type && !mentions_type_var(known)) {
+    result = known;
   } else {
     result = leaf_ctxt_.fresh_type(
         std::format("the result of this call to `{}`", decl.name),
@@ -3291,7 +3297,8 @@ auto checker::find_bound_callee(const ast::call_expr &call,
       .owner = owner,
       .decl_file = owner_file,
       .trait = chosen.trait,
-      .trait_args = chosen.fact.args,
+      .trait_args =
+          bound_trait_args(*chosen.trait, receiver, chosen.fact.args),
       .receiver = static_call ? receiver_use::none : receiver_use::self_param,
       .receiver_expr = receiver_node,
       .self_type = receiver,

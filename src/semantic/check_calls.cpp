@@ -1480,7 +1480,7 @@ auto checker::name_call(const ast::call_expr &call, const call_callee &callee,
   // restated under the solution: `-> wrap[T]` from `wrap[int32].new(v)` is a
   // `wrap[int32]`.
   auto subst = sig.seed;
-  if (member && solution.has_value()) {
+  if (solution.has_value()) {
     for (const auto &[id, type] : solution_subst(decl.type_params, *solution)) {
       subst.insert_or_assign(id, type);
     }
@@ -1495,11 +1495,9 @@ auto checker::name_call(const ast::call_expr &call, const call_callee &callee,
   // A generic callee reaching here unsolved (and said why): its own
   // parameters in the result stand for nothing, and must not surface in
   // the caller as a second, confusing mismatch against `T`.
-  const auto result = open_foreign_params(substitute_solved(
-      signature_return_type(decl, owner,
-                            member ? callee.method->block_type_params
-                                   : nullptr),
-      subst));
+  const auto result = open_foreign_params(
+      result_under(decl, owner,
+                   member ? callee.method->block_type_params : nullptr, subst));
   file_.file_id_ = saved_signature_file;
 
   if (member && sig.generic) {
