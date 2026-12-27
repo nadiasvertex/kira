@@ -205,39 +205,39 @@ auto body_builder::checked_construction(ptr<expr> value)
   return ptr<expr>(std::move(made));
 }
 
-auto body_builder::written_invariant(const place &target) const
-    -> const ast::expr * {
-  if (target.path.empty() ||
-      target.path.back().kind != projection::step::field) {
-    return nullptr;
-  }
-  return invariant_of(target.path.size() >= 2
-                          ? target.path[target.path.size() - 2].type
-                          : target.root.type);
+auto body_builder::type_after(const place &p, std::size_t steps) -> type_id {
+  return steps == 0 ? p.root.type : p.path[steps - 1].type;
 }
 
-auto body_builder::field_write_checks_into(const place &target,
-                                           source_span span,
-                                           ptr_vec<stmt> &out)
+auto body_builder::inside_invariant(const place &p, bool whole) const -> bool {
+  for (auto steps = p.path.size() + (whole ? 1 : 0); steps-- > 0;) {
+    if (invariant_of(type_after(p, steps)) != nullptr) {
+      return true;
+    }
+  }
+  const auto *receiver = accessor_receiver(p);
+  return receiver != nullptr && inside_invariant(*receiver, /*whole=*/true);
+}
+
+auto body_builder::invariant_checks_into(std::vector<place> objects,
+                                         source_span span, ptr_vec<stmt> &out)
     -> result<void> {
-  const auto *invariant = written_invariant(target);
-  if (invariant == nullptr) {
-    return {};
+  for (auto &object : objects) {
+    const auto *invariant = invariant_of(object.type());
+    // `self` is a shared borrow of the object, as lowering binds it.
+    auto lent =
+        make_node<borrow>(span, src_.types.ref_to(object.type(), false));
+    lent->of = std::move(object);
+    push_scope();
+    auto checked = make_node<block>(span, unit_type());
+    auto self = invariant_check_of(*invariant, std::move(lent), span,
+                                   checked->statements);
+    pop_scope();
+    if (!self.has_value()) {
+      return std::unexpected(self.error());
+    }
+    out.push_back(expr_stmt_of(std::move(checked), span));
   }
-  auto object = pure_copy(target);
-  object.path.pop_back();
-  // `self` is a shared borrow of the object written, as lowering binds it.
-  auto lent = make_node<borrow>(span, src_.types.ref_to(object.type(), false));
-  lent->of = std::move(object);
-  push_scope();
-  auto checked = make_node<block>(span, unit_type());
-  auto self = invariant_check_of(*invariant, std::move(lent), span,
-                                 checked->statements);
-  pop_scope();
-  if (!self.has_value()) {
-    return std::unexpected(self.error());
-  }
-  out.push_back(expr_stmt_of(std::move(checked), span));
   return {};
 }
 

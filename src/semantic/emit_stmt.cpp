@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <ranges>
 #include <string>
 #include <utility>
@@ -370,21 +371,31 @@ auto body_builder::bind_operand(ptr<expr> &operand, bool locals_change,
                    span);
 }
 
+auto body_builder::accessor_receiver(const place &p) -> place * {
+  if (p.root.kind != place_root::origin::temporary || !p.root.accessor) {
+    return nullptr;
+  }
+  auto &receiver = *static_cast<call &>(*p.root.value).args.front();
+  switch (receiver.kind) {
+  case node_kind::borrow:
+    return &static_cast<borrow &>(receiver).of;
+  case node_kind::use:
+    return &static_cast<use &>(receiver).from;
+  default:
+    return nullptr;
+  }
+}
+
 auto body_builder::bind_impure_parts(place &target, bool locals_change,
                                      source_span span, ptr_vec<stmt> &out)
     -> void {
   if (target.root.kind == place_root::origin::temporary) {
     if (target.root.accessor) {
       auto &args = static_cast<call &>(*target.root.value).args;
-      auto &receiver = args.front();
-      if (receiver->kind == node_kind::borrow) {
-        bind_impure_parts(static_cast<borrow &>(*receiver).of, locals_change,
-                          span, out);
-      } else if (receiver->kind == node_kind::use) {
-        bind_impure_parts(static_cast<use &>(*receiver).from, locals_change,
-                          span, out);
+      if (auto *receiver = accessor_receiver(target)) {
+        bind_impure_parts(*receiver, locals_change, span, out);
       } else {
-        bind_operand(receiver, locals_change, out);
+        bind_operand(args.front(), locals_change, out);
       }
       for (auto &key : args | std::views::drop(1)) {
         bind_operand(key, locals_change, out);
@@ -420,11 +431,14 @@ auto body_builder::bind_root(place &target, source_span span,
   target.path.insert(target.path.begin(), std::move(step));
 }
 
-auto body_builder::fix_target(place &target, ptr<expr> &value,
-                              source_span span, ptr_vec<stmt> &out) -> void {
+auto body_builder::fix_target(place &target, bool whole, ptr<expr> &value,
+                              source_span span, ptr_vec<stmt> &out)
+    -> std::vector<place> {
   bind_impure_parts(target, !changes_nothing(value.get()), span, out);
+  auto checked = std::vector<place>{};
   if (target.root.kind != place_root::origin::temporary) {
-    return;
+    bind_accessors(target, whole, span, out, checked);
+    return checked;
   }
   // The value may read what the accessor borrows mutably (`ps[0].x =
   // ps[1].x`), or move the element it would reach (`ps[0].x = grow(&mut
@@ -435,17 +449,43 @@ auto body_builder::fix_target(place &target, ptr<expr> &value,
         bind_part("<assigned value>", std::move(value), value_span, out),
         value_span);
   }
-  bind_root(target, span, out);
+  bind_accessors(target, whole, span, out, checked);
+  return checked;
+}
+
+auto body_builder::bind_accessors(place &target, bool whole, source_span span,
+                                  ptr_vec<stmt> &out,
+                                  std::vector<place> &checked) -> void {
+  // The places that hold the receiver are copied before the accessor's call,
+  // which has the receiver in it, moves into its `let`.
+  auto outside = std::vector<place>{};
+  if (auto *receiver = accessor_receiver(target);
+      receiver != nullptr && inside_invariant(*receiver, /*whole=*/true)) {
+    bind_accessors(*receiver, /*whole=*/true, span, out, outside);
+  }
+  if (target.root.kind == place_root::origin::temporary) {
+    bind_root(target, span, out);
+  }
+  for (auto steps = target.path.size() + (whole ? 1 : 0); steps-- > 0;) {
+    if (invariant_of(type_after(target, steps)) != nullptr) {
+      checked.push_back(pure_copy(target, steps));
+    }
+  }
+  std::ranges::move(outside, std::back_inserter(checked));
 }
 
 auto body_builder::pure_copy(const place &p) -> place {
+  return pure_copy(p, p.path.size());
+}
+
+auto body_builder::pure_copy(const place &p, std::size_t steps) -> place {
   auto copy = place{};
   copy.root.kind = p.root.kind;
   copy.root.symbol = p.root.symbol;
   copy.root.name = p.root.name;
   copy.root.module = p.root.module;
   copy.root.type = p.root.type;
-  for (const auto &step : p.path) {
+  for (const auto &step : p.path | std::views::take(steps)) {
     auto next = projection{};
     next.kind = step.kind;
     next.type = step.type;
@@ -486,15 +526,7 @@ auto body_builder::assign_into(const ast::assign_stmt &assign,
       if (index.object == nullptr || index.index == nullptr) {
         return fail("index_expr", "no object or key", assign.span);
       }
-      if (compound) {
-        return compound_index_set_into(assign, index, *found, out);
-      }
-      CORE_TRY(called,
-               dispatch_call(*found, *index.object,
-                             {index.index.get(), assign.value.get()},
-                             assign.span));
-      out.push_back(expr_stmt_of(std::move(called), assign.span));
-      return {};
+      return index_set_into(assign, index, *found, out);
     }
   }
   CORE_TRY(target, place_of(*assign.target, place_access::mutate));
@@ -513,15 +545,11 @@ auto body_builder::assign_into(const ast::assign_stmt &assign,
   // Checking an invariant, reading the old value and dropping it each name
   // the target again. An accessor's borrow must not be held while the value
   // is evaluated, whether or not the target is named again.
-  const auto checked = written_invariant(target) != nullptr;
-  if (compound || checked || replaces_owned(target) ||
+  auto checked = std::vector<place>{};
+  if (compound || inside_invariant(target, /*whole=*/false) || replaces_owned(target) ||
       (target.root.kind == place_root::origin::temporary &&
        !changes_nothing(value.get()))) {
-    fix_target(target, value, assign.span, out);
-  }
-  auto checks = ptr_vec<stmt>{};
-  if (checked) {
-    CORE_CHECK(field_write_checks_into(target, assign.span, checks));
+    checked = fix_target(target, /*whole=*/false, value, assign.span, out);
   }
   if (apply.has_value()) {
     made->compound = !apply->method.has_value();
@@ -532,10 +560,7 @@ auto body_builder::assign_into(const ast::assign_stmt &assign,
   made->target = std::move(target);
   made->value = std::move(value);
   out.push_back(std::move(made));
-  for (auto &check : checks) {
-    out.push_back(std::move(check));
-  }
-  return {};
+  return invariant_checks_into(std::move(checked), assign.span, out);
 }
 
 auto body_builder::compound_operation_of(const ast::assign_stmt &assign,
@@ -602,12 +627,13 @@ auto body_builder::compound_value(const ast::assign_stmt &assign,
                  operation.type);
 }
 
-auto body_builder::compound_index_set_into(
-    const ast::assign_stmt &assign, const ast::index_expr &index,
-    const semantic::resolved_callee &set_at, ptr_vec<stmt> &out)
-    -> result<void> {
+auto body_builder::index_set_into(const ast::assign_stmt &assign,
+                                  const ast::index_expr &index,
+                                  const semantic::resolved_callee &set_at,
+                                  ptr_vec<stmt> &out) -> result<void> {
   // `v[i] op= x` is `v.set_at(i, v[i] op x)`, with `v`'s place and `i`
   // evaluated once.
+  const auto compound = assign.op != ast::assign_op::assign;
   CORE_TRY(type, type_of(index));
   CORE_TRY(store, callee_of(set_at, assign.span));
   const auto params = src_.types.entry(store.signature).args;
@@ -619,12 +645,24 @@ auto body_builder::compound_index_set_into(
   CORE_TRY(object, place_of(*index.object, place_access::mutate));
   CORE_TRY(lending, lending_at(*index.object));
   CORE_TRY(key, argument(*index.index, params[1], std::nullopt));
-  CORE_TRY(operation, compound_operation_of(assign, type));
-  auto operand = std::move(operation.operand);
-  const auto locals_change = !changes_nothing(operand.get());
-  bind_impure_parts(object, locals_change, assign.span, out);
-  bind_operand(key, locals_change, out);
-  fix_target(object, operand, assign.span, out);
+  auto operation = std::optional<compound_operation>{};
+  auto operand = ptr<expr>{};
+  if (compound) {
+    CORE_TRY(applied, compound_operation_of(assign, type));
+    operand = std::move(applied.operand);
+    operation = std::move(applied);
+  } else {
+    CORE_TRY(assigned, argument(*assign.value, params[2], std::nullopt));
+    operand = std::move(assigned);
+  }
+  const auto named_again = compound || inside_invariant(object, /*whole=*/true);
+  auto checked = std::vector<place>{};
+  if (named_again) {
+    const auto locals_change = !changes_nothing(operand.get());
+    bind_impure_parts(object, locals_change, assign.span, out);
+    bind_operand(key, locals_change, out);
+    checked = fix_target(object, /*whole=*/true, operand, assign.span, out);
+  }
   const auto read = [&](const semantic::resolved_callee &resolved)
       -> result<ptr<expr>> {
     CORE_TRY(target, callee_of(resolved, index.span));
@@ -644,29 +682,38 @@ auto body_builder::compound_index_set_into(
     called->key = key_of(&index);
     return called;
   };
-  CORE_TRY(current, element_read(index, type, read));
-  if (!current.has_value()) {
-    return fail("missing record: places",
-                "an element changed through `set_at` with no way to read it",
-                index.span);
+  auto value = std::move(operand);
+  if (operation.has_value()) {
+    CORE_TRY(current, element_read(index, type, read));
+    if (!current.has_value()) {
+      return fail("missing record: places",
+                  "an element changed through `set_at` with no way to read it",
+                  index.span);
+    }
+    CORE_TRY(changed, compound_value(assign, *std::move(operation),
+                                     *std::move(current), std::move(value)));
+    value = std::move(changed);
   }
-  CORE_TRY(value, compound_value(assign, std::move(operation),
-                                 *std::move(current), std::move(operand)));
-  // The new value is complete before `set_at` borrows the collection.
-  auto stored = use_of(
-      bind_part("<assigned value>", std::move(value), assign.span, out),
-      assign.span);
+  if (named_again) {
+    // The new value is complete before `set_at` borrows the collection.
+    value = use_of(
+        bind_part("<assigned value>", std::move(value), assign.span, out),
+        assign.span);
+  }
   auto args = ptr_vec<expr>{};
   CORE_TRY(receiver, lend_place(std::move(object), lending, params[0],
                                 index.object->span));
+  if (receiver->key == node_key::none && receiver->kind == node_kind::borrow) {
+    receiver->key = key_of(index.object.get());
+  }
   args.push_back(std::move(receiver));
   args.push_back(std::move(key));
-  CORE_TRY(passed, exactly(std::move(stored), params[2]));
+  CORE_TRY(passed, exactly(std::move(value), params[2]));
   args.push_back(std::move(passed));
   out.push_back(expr_stmt_of(
       direct_call(std::move(store), std::move(args), assign.span),
       assign.span));
-  return {};
+  return invariant_checks_into(std::move(checked), assign.span, out);
 }
 
 auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)

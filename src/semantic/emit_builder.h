@@ -522,11 +522,12 @@ public:
                                     compound_operation operation,
                                     place current, ptr<expr> operand)
       -> result<ptr<expr>>;
-  /// `v[i] op= x` on a type with an `index_set` impl and no `index_mut` one.
-  auto compound_index_set_into(const ast::assign_stmt &assign,
-                               const ast::index_expr &index,
-                               const semantic::resolved_callee &set_at,
-                               ptr_vec<stmt> &out) -> result<void>;
+  /// `v[i] = x`, or `v[i] op= x` on a type with no `index_mut` impl, through
+  /// `set_at`.
+  auto index_set_into(const ast::assign_stmt &assign,
+                      const ast::index_expr &index,
+                      const semantic::resolved_callee &set_at,
+                      ptr_vec<stmt> &out) -> result<void>;
   /// Whether `source` gives one value however often it is evaluated: a
   /// literal, or a read of a local that never changes.
   [[nodiscard]] auto is_fixed(const expr &source) const -> bool;
@@ -543,17 +544,27 @@ public:
   /// bound, and the call is left as the root.
   auto bind_impure_parts(place &target, bool locals_change, source_span span,
                          ptr_vec<stmt> &out) -> void;
+  /// The place an accessor's call lends or passes on, which holds what it
+  /// reaches. Null when `p` does not start at an accessor.
+  [[nodiscard]] static auto accessor_receiver(const place &p) -> place *;
   auto bind_root(place &target, source_span span, ptr_vec<stmt> &out) -> void;
   /// Whether writing `target` may drop the value it holds. What a raw pointer
   /// points at is not dropped by a write.
   [[nodiscard]] auto replaces_owned(const place &target) const -> bool;
   /// Makes `target` a place that can be named again (`pure_copy`) and that is
-  /// evaluated once: its parts, then `value`, then its accessor.
-  auto fix_target(place &target, ptr<expr> &value, source_span span,
-                  ptr_vec<stmt> &out) -> void;
+  /// evaluated once: its parts, then `value`, then its accessors. Gives the
+  /// places `target` is inside whose types have an invariant, innermost
+  /// first, so that no borrow by an accessor is used after what it borrows.
+  [[nodiscard]] auto fix_target(place &target, bool whole, ptr<expr> &value,
+                                source_span span, ptr_vec<stmt> &out)
+      -> std::vector<place>;
+  auto bind_accessors(place &target, bool whole, source_span span,
+                      ptr_vec<stmt> &out, std::vector<place> &checked) -> void;
   /// A copy of `p`, whose root is not a temporary and whose subscripts are
   /// literals or locals (`fix_target`).
   [[nodiscard]] auto pure_copy(const place &p) -> place;
+  /// The same, of what `p`'s first `steps` steps reach.
+  [[nodiscard]] auto pure_copy(const place &p, std::size_t steps) -> place;
   /// Whether `let` needs a `match` (a destructuring pattern or an `else`).
   [[nodiscard]] static auto is_pattern_let(const ast::node &node) -> bool;
 
@@ -784,15 +795,17 @@ public:
   /// `value`, checked against its type's invariant when it has one:
   /// `{ let self = value; <check>; self }`.
   [[nodiscard]] auto checked_construction(ptr<expr> value) -> result<ptr<expr>>;
-  /// The invariant a write to `target` may break, when it is a field of a
-  /// type that has one. Null otherwise.
-  [[nodiscard]] auto written_invariant(const place &target) const
-      -> const ast::expr *;
-  /// After a write to `target`: when it is a field of a type with an
-  /// invariant, the check of that invariant against a borrow of the object.
-  /// `target` can be named again (`fix_target`).
-  auto field_write_checks_into(const place &target, source_span span,
-                               ptr_vec<stmt> &out) -> result<void>;
+  /// The type `p` has after its first `steps` steps.
+  [[nodiscard]] static auto type_after(const place &p, std::size_t steps)
+      -> type_id;
+  /// Whether `p` is a part of a value whose type has an invariant, however
+  /// deep: a value the path goes through, or one an accessor starts from.
+  /// `whole` counts `p` itself, for a place whose own parts are written.
+  [[nodiscard]] auto inside_invariant(const place &p, bool whole) const -> bool;
+  /// The check of each object's invariant against a borrow of it, after a
+  /// write inside them (`fix_target`).
+  auto invariant_checks_into(std::vector<place> objects, source_span span,
+                             ptr_vec<stmt> &out) -> result<void>;
 
   // ---- node keys (emit_stmt.cpp) ------------------------------------------
   /// The key of the core node built for AST node `source` (`node::key`);

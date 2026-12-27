@@ -1,0 +1,17 @@
+# expect-panic: invariant violated
+module codegen_stress.broken_invariant_through_a_list_element
+
+# A write of a list's element, a call of `set_at`, checks the invariant of the
+# value that holds the list.
+
+type inner = { x: int32, tag: list[int32] }
+type cell = { v: int32 }
+type outer = { a: inner, xs: list[int32], cells: list[cell], pair: (int32, array[int32, 2]) }
+    invariant self.a.x < 10 and self.xs[0] < 10 and self.cells[0].v < 10 and self.pair.1[0] < 10
+
+def make() -> outer: outer { a: inner { x: 1, tag: [1] }, xs: [1, 2], cells: [cell { v: 1 }, cell { v: 2 }], pair: (1, [1, 2]) }
+
+def main() -> int32:
+    var o = make()
+    o.xs[0] = 50
+    return 3

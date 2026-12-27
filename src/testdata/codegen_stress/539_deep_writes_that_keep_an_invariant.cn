@@ -1,0 +1,40 @@
+# expect: 3526
+# max-live-blocks: 0
+module codegen_stress.deep_writes_that_keep_an_invariant
+
+# Writes inside a value with an `invariant` that hold it. The index is
+# evaluated once, the value may read the collection written, and the checks
+# free nothing and leave nothing.
+
+type inner = { x: int32, tag: list[int32] }
+type cell = { v: int32 }
+type outer = { a: inner, xs: list[int32], cells: list[cell], pair: (int32, array[int32, 2]) }
+    invariant self.a.x < 10 and self.xs[0] < 10 and self.cells[0].v < 10 and self.pair.1[0] < 10
+
+def make() -> outer: outer { a: inner { x: 1, tag: [1] }, xs: [1, 2], cells: [cell { v: 1 }, cell { v: 2 }], pair: (1, [1, 2]) }
+
+type top = { o: outer, limit: int32 }
+    invariant self.o.a.x <= self.limit
+
+def next(n: &mut usize) -> usize:
+    *n += 1
+    return *n - 1
+
+def last(xs: &list[int32]) -> int32: xs[xs.len() - 1]
+
+def main() -> int32:
+    var t = top { o: make(), limit: 9 }
+    var n: usize = 0
+    t.o.a.x = 5
+    t.o.a.x += 3                                # 8
+    t.o.a.tag = [6, 7]
+    t.o.xs[next(&mut n)] = last(&t.o.xs) + 1    # xs = 3, 2; n = 1
+    t.o.xs[next(&mut n)] += 40                  # xs = 3, 42; n = 2
+    t.o.cells[next(&mut n) - 2].v = 5           # n = 3
+    t.o.cells[1] = cell { v: 70 }
+    t.o.pair.1[next(&mut n) - 3] *= 9           # pair.1 = 9, 2; n = 4
+    var ts = [make(), make()]
+    ts[1].cells[0].v = ts[0].cells[1].v + 1     # 3
+    let o = &t.o
+    # 800 + 7 + 300 + 42 + 500 + 70 + 1800 + 4 + 3
+    return o.a.x * 100 + o.a.tag[1] + o.xs[0] * 100 + o.xs[1] + o.cells[0].v * 100 + o.cells[1].v + o.pair.1[0] * 200 + n as int32 + ts[1].cells[0].v
