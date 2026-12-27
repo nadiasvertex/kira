@@ -1547,6 +1547,49 @@ auto test_accepts_all_paths_returning() -> void {
                    analyzed.diagnostics);
 }
 
+auto expect_reports(std::string_view source,
+                    const std::vector<std::string_view> &parts) -> void {
+  const auto analyzed =
+      analyze_sources({{.path = "probe.cn", .text = std::string(source)}});
+  expect(analyzed.error_count > 0,
+         std::format("expected an error for:\n{}", source));
+  for (const auto part : parts) {
+    expect(analyzed.diagnostics.find(part) != std::string::npos,
+           std::format("expected \"{}\" in:\n{}", part, analyzed.diagnostics));
+  }
+}
+
+auto test_reports_impl_method_stricter_than_its_trait() -> void {
+  // No call, so no instance would find it.
+  expect_reports("module probe\n"
+                 "trait shape:\n"
+                 "    def pick[U](self, u: U) -> int64\n"
+                 "type w = { n: int64 }\n"
+                 "impl shape for w:\n"
+                 "    def pick[U: copy](self, u: U) -> int64: self.n\n"
+                 "def main() -> int64: 3\n",
+                 {"method `pick` needs `U: copy`, but trait `shape` does not "
+                  "ask for it"});
+}
+
+auto test_reports_private_types_and_traits_from_outside() -> void {
+  expect_reports("module probe\n"
+                 "module lib:\n"
+                 "    trait hidden:\n"
+                 "        def peek(self) -> int32\n"
+                 "    type held = { pub n: int32 }\n"
+                 "def get[T: lib.hidden](x: &T) -> int32: x.peek()\n"
+                 "def main() -> int32: 0\n",
+                 {"the trait `hidden` is private"});
+  expect_reports("module probe\n"
+                 "module lib:\n"
+                 "    type held = { pub n: int32 }\n"
+                 "def main() -> int32:\n"
+                 "    let x = lib.held { n: 3 }\n"
+                 "    return 0\n",
+                 {"the type `held` is private"});
+}
+
 auto test_impl_method_takes_priority_over_extend() -> void {
   const auto analyzed =
       analyze_test_data_file("accept_impl_method_priority_over_extend.cn");
@@ -9069,6 +9112,10 @@ auto main() -> int {
          test_ordering_variants_are_prelude_reachable},
         {"test_reports_extend_on_unapplied_generic",
          test_reports_extend_on_unapplied_generic},
+        {"test_reports_impl_method_stricter_than_its_trait",
+         test_reports_impl_method_stricter_than_its_trait},
+        {"test_reports_private_types_and_traits_from_outside",
+         test_reports_private_types_and_traits_from_outside},
         {"test_impl_method_takes_priority_over_extend",
          test_impl_method_takes_priority_over_extend},
         {"test_reports_raw_pointer_outside_machine",

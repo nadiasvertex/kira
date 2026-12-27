@@ -25,13 +25,18 @@ Waiting for the scheduler to go idle also waits for every hold taken from outsid
 
 In the code: `scheduler::wait_idle` in `src/runtime/scheduler.cpp` checks `outside_holds`; `reactor.cpp` is the only user of `hold`/`unhold`.
 A refined type meets a bound its base meets, and has the methods of the base's impls, unless it has its own. A trait with a method returning `self`, or an associated type with a default (`type output = self`), is not inherited: the base's impl would make a value nothing has checked against the predicate.
+Each trait default is also built once as a template over `self`, read only by the ownership check, so a double move is reported even in a trait with no impl. In these bodies a call through a bound is taken to store nothing, and to borrow nothing when the impl picks the result type. Every impl's copy still gets the full check.
 
 ## Tried and ruled out
 Looking for a late free among kept results, and reading the code for it. Neither found it. A real leak was ruled out by recounting 200 ms after the failure: the count was back to zero.
 Inheriting every base trait. `T: add` with `T` a `digit` would return a `digit` outside its range.
+The usual conservative assumptions about calls through a bound: they reject the standard reader's read-to-end default and several corpus programs.
 
 ## Watch out
 A rare "left 1 heap blocks allocated" in the corpus failed about once in 1500 runs, so a few repeats prove nothing. Run the one program thousands of times with more jobs than cores (`--test_env=CINDER_CORPUS_FILTER=... --test_sharding_strategy=disabled --runs_per_test=3000 --local_test_jobs=48`), and print a backtrace from the free that runs after idle.
 This also refuses `clone` for a refined type, although cloning could not break the predicate. A signature cannot tell that apart.
 
 In the code: `checker::makes_self` and `satisfies_trait` in `src/semantic/check_bounds.cpp`; the method fallback is in `checker::resolve_method`.
+A default that cannot be built as a template (for example one using `self + self`) is skipped without a message.
+
+In the code: `plan_scope::trait_defaults` in `src/semantic/emit_program.cpp`, `graph_context::trait_default` in `src/core/ownership.cpp`.

@@ -163,6 +163,7 @@ auto checker::infer_trait_call(const ast::call_expr &call,
   if (!found.has_value()) {
     return std::nullopt;
   }
+  check_path_visible(path, field.object->span);
   const auto &trait = *found->ref.decl;
   const ast::func_decl *method = nullptr;
   for (const auto &item : trait.items) {

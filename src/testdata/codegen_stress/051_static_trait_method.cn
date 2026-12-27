@@ -44,7 +44,7 @@ impl iterator[int32] for counter:
 
 # The declaration that used to be unparseable.
 trait from_iter[T]:
-    static def from_iter[I](it: I) -> self
+    static def from_iter[I](it: I) -> self where I: iterator[T]
 
 type total_box = { value: int32 }
 type count_box = { value: int32 }

@@ -1,0 +1,7 @@
+module main
+
+trait eater:
+    def eat(self: self) -> int32
+    def bad(self: self) -> int32: self.eat() + self.eat()
+
+def main() -> int32: 3

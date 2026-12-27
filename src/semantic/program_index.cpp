@@ -284,6 +284,18 @@ auto module_members::declares(const std::string &name) const -> bool {
          statics.contains(name);
 }
 
+auto module_members::shows(const std::string &name, std::string_view module,
+                           file_id_type file) const -> bool {
+  const auto in = [&](const auto &table) -> bool {
+    const auto found = table.find(name);
+    return found != table.end() &&
+           is_visible_from(found->second.decl->visibility, module_name,
+                           found->second.file_id, module, file);
+  };
+  return in(types) || in(traits) || in(concepts) || in(signatures) ||
+         in(statics);
+}
+
 /// Exact-match lookup in the `modules` map.
 auto program_index::find_module(std::string_view module_name) const
     -> const module_members * {

@@ -35,6 +35,69 @@ auto mark_file_has_error(std::vector<bool> &file_has_errors,
   file_has_errors[file_id] = true;
 }
 
+} // namespace
+
+/// Whether some declaration of `name` in `owner` may be named by code in
+/// `module_name` and `file_id`. A type and a function may share a name, and
+/// one that is visible is enough. True when `owner` has no such name.
+auto names_visible_member(const semantic_resolution_index &index,
+                          std::string_view owner, std::string_view name,
+                          std::string_view module_name, file_id_type file_id)
+    -> bool {
+  const auto *scope = find_module_scope(index, owner);
+  if (scope == nullptr) {
+    return true;
+  }
+  auto declared = false;
+  for (const auto id : scope->symbols) {
+    const auto *symbol = find_semantic_symbol(index.session, id);
+    if (symbol == nullptr || symbol->name != name) {
+      continue;
+    }
+    // A function is checked where it is used, by the rule that also knows an
+    // `intrinsic def` (`checker::check_function_visible`).
+    if (symbol->kind == semantic_symbol_kind::function_symbol ||
+        is_visible_from(symbol->visibility, owner, symbol->location.file_id,
+                        module_name, file_id)) {
+      return true;
+    }
+    declared = true;
+  }
+  return !declared;
+}
+
+/// Reports `symbol`, which `owner` declares without `pub`, named from a
+/// module that does not see it.
+auto emit_private_name(const semantic_symbol &symbol, std::string_view owner,
+                       source_location location, diagnostic_bag &diag,
+                       std::vector<bool> &file_has_errors) -> void {
+  const auto in_file = symbol.visibility == ast::visibility::file;
+  auto hidden = diagnostic(
+      diagnostic_level::error,
+      std::format("the {} `{}` is private to {}", symbol.kind_name, symbol.name,
+                  in_file ? std::string("the file that declares it")
+                          : std::format("module `{}`", owner)),
+      location.file_id);
+  hidden.with_label(location.span,
+                    std::format("this {} is not `pub`", symbol.kind_name));
+  hidden.children.push_back(
+      diagnostic(diagnostic_level::note,
+                 std::format("`{}` is declared here", symbol.name),
+                 symbol.location.file_id)
+          .with_label(symbol.location.span,
+                      in_file ? "`file`: only this file can name it"
+                              : "no `pub`: only its own module, and the "
+                                "modules inside that one, can name it"));
+  hidden.with_help(std::format(
+      "To let other modules name it, write `pub` in front of the "
+      "declaration of `{}`. Otherwise use something of `{}` that is `pub`.",
+      symbol.name, owner));
+  diag.emit(hidden);
+  mark_file_has_error(file_has_errors, location.file_id);
+}
+
+namespace {
+
 /// Emits the "import does not resolve in this session" diagnostic, noting
 /// the nearest declared module when one exists.
 auto emit_unresolved_import(const module_session_index &index,
@@ -868,6 +931,23 @@ auto emit_non_type_qualified_path(std::string_view path_text,
   mark_file_has_error(file_has_errors, location.file_id);
 }
 
+/// Reports what `resolution` found if code in `module_name` may not name it.
+auto report_private_target(const qualified_path_resolution &resolution,
+                           const module_graph &graph,
+                           std::string_view module_name,
+                           source_location location, diagnostic_bag &diag,
+                           std::vector<bool> &file_has_errors) -> bool {
+  if (resolution.symbol == nullptr ||
+      names_visible_member(graph.semantic, resolution.containing_module_name,
+                           resolution.symbol->name, module_name,
+                           location.file_id)) {
+    return false;
+  }
+  emit_private_name(*resolution.symbol, resolution.containing_module_name,
+                    location, diag, file_has_errors);
+  return true;
+}
+
 /// Resolves the qualified path of a named type (when it qualifies, see
 /// `should_validate_named_type_path`) and reports an invalid `super`, an
 /// unresolved path, or a target that is not a type.
@@ -911,8 +991,10 @@ auto validate_named_type_path(const ast::named_type &named,
       !can_resolve_named_type(resolution.symbol->kind)) {
     emit_non_type_qualified_path(path_text, location, resolution, diag,
                                  file_has_errors);
+    return;
   }
-  return;
+  report_private_target(resolution, graph, context.module_name, location, diag,
+                        file_has_errors);
 }
 
 /// Walks the tree under `node` looking for qualified type paths worth
@@ -1158,9 +1240,17 @@ auto validate_import(const import_binding &binding,
     return false;
   }
   const auto parent_name = join_strings(parent, ".");
-  if (find_module_scope_symbol(graph.semantic, parent_name, member) !=
-      nullptr) {
-    return true;
+  if (const auto *symbol =
+          find_module_scope_symbol(graph.semantic, parent_name, member)) {
+    if (names_visible_member(graph.semantic, parent_name, member,
+                             import_record.importer_module_name,
+                             import_record.file_id)) {
+      return true;
+    }
+    emit_private_name(*symbol, parent_name,
+                      {.file_id = import_record.file_id, .span = binding.span},
+                      diag, file_has_errors);
+    return false;
   }
   emit_missing_import_member(graph.session, graph.semantic, import_record,
                              parent_name, member, binding.span, diag,
@@ -2072,7 +2162,8 @@ auto validate_module_reference(const ast::module_path_expr &path,
                                    diag, file_has_errors);
     return false;
   }
-  return true;
+  return !report_private_target(resolution, graph, module_name, location, diag,
+                                file_has_errors);
 }
 
 /// Runs `validate_node_list` over each input file's top-level items,

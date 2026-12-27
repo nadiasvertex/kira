@@ -7,10 +7,10 @@ module codegen_stress.operator_of_generic_impl_in_template
 type wrap[T] = { v: T }
 impl[T: neg] neg for wrap[T]:
     type output = wrap[T]
-    def neg(self) -> wrap[T] where T: copy: wrap { v: -self.v }
+    def neg(self) -> wrap[T]: wrap { v: -self.v }
 impl[T: add] add for wrap[T]:
     type output = wrap[T]
-    def add(self, other: wrap[T]) -> wrap[T] where T: copy: wrap { v: self.v + other.v }
+    def add(self, other: wrap[T]) -> wrap[T]: wrap { v: self.v + other.v }
 
 def flip[T: neg + copy](w: wrap[T]) -> wrap[T]: -w
 def join[T: add + copy](a: wrap[T], b: wrap[T]) -> wrap[T]: a + b

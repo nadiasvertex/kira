@@ -171,6 +171,11 @@ struct module_members {
   /// Every function of the module, in no useful order.
   [[nodiscard]] auto all_functions() const -> std::vector<func_decl_ref>;
 
+  /// Whether code in `module` and `file` sees a declaration of `name` here
+  /// that is not a function.
+  [[nodiscard]] auto shows(const std::string &name, std::string_view module,
+                           file_id_type file) const -> bool;
+
   /// Whether the module itself declares `name`, other than as a submodule.
   [[nodiscard]] auto declares(const std::string &name) const -> bool;
 };

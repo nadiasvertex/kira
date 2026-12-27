@@ -2946,6 +2946,20 @@ private:
               param.result = 0;
             }
           }
+          if (context_.trait_default) {
+            // What an impl stores where an argument points is in the check of
+            // that impl's own copy of the body, and so is what a result borrows
+            // when the impl chooses its type.
+            out->stores.clear();
+            const auto &made = facts_.types().entry(found->second.signature);
+            if (kind_of(made.result) != type_kind::ref_kind &&
+                mentions_params(made.result)) {
+              for (auto &param : out->params) {
+                param.result = 0;
+              }
+            }
+            return *std::move(out);
+          }
           add_cell_stores(c, *out);
           add_self_stores(c, 0, *out);
           return *std::move(out);
@@ -4438,6 +4452,8 @@ struct unit {
   /// Its diagnostics are reported: its module is not skipped, and its file
   /// has no errors yet.
   bool report = false;
+  /// A trait's default body, which every impl's copy is checked again for.
+  bool trait_default = false;
 };
 
 /// Adds what `from` lets reach anything to `into`.
@@ -4621,7 +4637,8 @@ private:
     auto context = graph_context{
         .summaries = &table, .consulted = {}, .lambdas = {},
         .ensure = [this](const ast::func_decl *decl) { ensure(decl); },
-        .signature_summaries = &signature_summaries};
+        .signature_summaries = &signature_summaries,
+        .trait_default = u.trait_default};
     const auto graphs = ownership_graphs(*u.fn, facts_, &context);
     active_[at] = false;
     for (const auto *callee : context.consulted) {
@@ -4926,7 +4943,14 @@ auto check_ownership(emitted_program &program,
   // The `static def`s are checked with the run-time functions: a `str` one
   // returns must not borrow what its body drops, wherever the body runs.
   auto checked_modules = std::vector<module *>{};
-  for (const auto *list : {&program.modules, &program.compile_time_modules}) {
+  auto default_modules = std::set<const module *>{};
+  for (const auto &module : program.trait_default_modules) {
+    default_modules.insert(module.get());
+  }
+  // A trait's default bodies go first, so that a mistake in one is reported
+  // for the trait and not for the types that use it.
+  for (const auto *list : {&program.trait_default_modules, &program.modules,
+                           &program.compile_time_modules}) {
     for (const auto &module : *list) {
       checked_modules.push_back(module.get());
     }
@@ -4953,7 +4977,8 @@ auto check_ownership(emitted_program &program,
       }
       units.push_back(unit{.fn = held.get(),
                            .file = file,
-                           .report = report && !per_instance(*held)});
+                           .report = report && !per_instance(*held),
+                           .trait_default = default_modules.contains(module)});
     }
   }
   static_cast<void>(share_capture_modes(checked_modules, facts));
@@ -4997,7 +5022,8 @@ auto check_ownership(emitted_program &program,
       }
       auto context = graph_context{.summaries = &inference.table,
                                    .consulted = {}, .lambdas = {},
-                                   .ensure = {}};
+                                   .ensure = {},
+                                   .trait_default = units[i].trait_default};
       static_cast<void>(ownership_graphs(*units[i].fn, facts, &context));
       if (move_escaping_captures(inference.outcomes[i].escaping, context)) {
         changed.push_back(i);

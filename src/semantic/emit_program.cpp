@@ -114,6 +114,16 @@ enum class template_kind : std::uint8_t {
   implicit,
 };
 
+/// Which functions of a program a `module_planner` enumerates.
+enum class plan_scope : std::uint8_t {
+  run_time,
+  /// The module-level `static def`s and their instances, which run on the
+  /// compile-time VM.
+  compile_time,
+  /// The default bodies of traits, as templates over `self`.
+  trait_defaults,
+};
+
 /// One function the module will hold, before its body is built.
 struct planned_function {
   const ast::func_decl *decl = nullptr;
@@ -122,6 +132,8 @@ struct planned_function {
   template_kind generic = template_kind::none;
   /// The enclosing generic `impl`/`extend` block's parameters.
   const std::vector<ast::type_param> *block_params = nullptr;
+  /// A trait's default body, whose first type parameter is `self`.
+  bool over_self = false;
 };
 
 /// An `intrinsic def` a module declares, before its signature is built.
@@ -149,15 +161,19 @@ struct module_plan {
 /// VM, which the ownership check reads but run-time lowering never sees.
 class module_planner {
 public:
-  module_planner(const emit_source &source, bool compile_time)
-      : src_(source), compile_time_(compile_time) {}
+  module_planner(const emit_source &source, plan_scope scope)
+      : src_(source), scope_(scope) {}
 
   auto plan_items(const std::vector<ast::ptr<ast::node>> &items,
                   module_plan &plan) const -> void {
     auto &out = plan.functions;
     auto &statics = plan.statics;
-    if (compile_time_) {
+    if (scope_ == plan_scope::compile_time) {
       plan_compile_time_items(items, plan);
+      return;
+    }
+    if (scope_ == plan_scope::trait_defaults) {
+      plan_trait_defaults(items, plan);
       return;
     }
     for (const auto &item : items) {
@@ -219,7 +235,10 @@ public:
   auto plan_synthesized(const std::string &module_name,
                         module_plan &plan) const -> void {
     auto &out = plan.functions;
-    if (compile_time_) {
+    if (scope_ == plan_scope::trait_defaults) {
+      return;
+    }
+    if (scope_ == plan_scope::compile_time) {
       // The instances of a generic `static def`, each run on its own.
       for (const auto &instance : src_.const_generic_instances) {
         if (instance.owner_module == module_name && instance.decl != nullptr &&
@@ -275,6 +294,29 @@ private:
     }
   }
 
+  /// The methods with a body of each trait of `items`.
+  auto plan_trait_defaults(const std::vector<ast::ptr<ast::node>> &items,
+                           module_plan &plan) const -> void {
+    for (const auto &item : items) {
+      const auto *trait = ast::as<const ast::trait_decl>(item.get());
+      if (trait == nullptr || trait->has_error) {
+        continue;
+      }
+      for (const auto &member : trait->items) {
+        const auto *decl = ast::as<const ast::func_decl>(member.get());
+        if (decl == nullptr || decl->has_error || decl->modifiers.is_static ||
+            decl->modifiers.is_intrinsic ||
+            (decl->body_expr == nullptr && decl->body_stmts.empty())) {
+          continue;
+        }
+        auto made = planned(*decl, std::format("{}::{}", trait->name, decl->name),
+                            &trait->type_params);
+        made.over_self = true;
+        plan.functions.push_back(std::move(made));
+      }
+    }
+  }
+
   /// The methods of an `impl`/`extend` block named `target`. A block with
   /// type parameters makes every method a template.
   auto plan_block(const std::vector<ast::ptr<ast::node>> &items,
@@ -322,16 +364,17 @@ private:
   }
 
   const emit_source &src_;
-  bool compile_time_ = false;
+  plan_scope scope_ = plan_scope::run_time;
 };
 
 class program_emitter {
 public:
   program_emitter(const emit_source &source, bool contract_checks,
-                  bool compile_time = false,
+                  plan_scope scope = plan_scope::run_time,
                   std::map<std::string, module> *cache = nullptr)
-      : src_(source), planner_(source, compile_time), cache_(cache),
-        contract_checks_(contract_checks), compile_time_(compile_time) {}
+      : src_(source), planner_(source, scope), cache_(cache),
+        contract_checks_(contract_checks),
+        compile_time_(scope == plan_scope::compile_time) {}
   program_emitter(const program_emitter &) = delete;
   auto operator=(const program_emitter &) -> program_emitter & = delete;
   program_emitter(program_emitter &&) = delete;
@@ -416,6 +459,10 @@ public:
       case template_kind::declared:
         templates_.insert_or_assign(
             planned.decl, declared_params(*planned.decl, planned.block_params));
+        if (planned.over_self) {
+          auto &params = templates_.at(planned.decl);
+          params.insert(params.begin(), src_.types.type_param("self"));
+        }
         break;
       case template_kind::implicit:
         templates_.insert_or_assign(planned.decl,
@@ -699,13 +746,21 @@ auto emit_program(const emit_source &source,
   // built cannot have run at compile time either, so its gap is not
   // reported.
   auto compile_time = program_emitter(
-      source, options.contract_checks, /*compile_time=*/true,
+      source, options.contract_checks, plan_scope::compile_time,
       options.contract_checks ? compile_time_cache : nullptr);
   plan(compile_time);
   compile_time.build_all();
   auto built = compile_time.take();
   result.compile_time_modules = std::move(built.modules);
   result.compile_time_gaps = std::move(built.gaps);
+  // A trait's default bodies as the trait's author wrote them. A gap in one
+  // is reported for the copy an impl makes of it, which has to be built.
+  auto defaults = program_emitter(source, options.contract_checks,
+                                  plan_scope::trait_defaults);
+  plan(defaults);
+  defaults.build_all();
+  auto checked = defaults.take();
+  result.trait_default_modules = std::move(checked.modules);
   return result;
 }
 

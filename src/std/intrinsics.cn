@@ -77,7 +77,7 @@ intrinsic def rt_panic(msg: str) -> never
 ####################
 
 #: Raw Unix uname() structure.
-type uname_raw = {
+pub type uname_raw = {
     pub sysname: string,
     pub nodename: string,
     pub release: string,
@@ -86,7 +86,7 @@ type uname_raw = {
 }
 
 #: Raw Windows version information structure.
-type winver_raw = {
+pub type winver_raw = {
     pub major: uint32,
     pub minor: uint32,
     pub build: uint32,
@@ -95,7 +95,7 @@ type winver_raw = {
 }
 
 #: Raw macOS version information structure.
-type macver_raw = {
+pub type macver_raw = {
     pub release: string,
     pub version: string,
     pub dev_stage: string,

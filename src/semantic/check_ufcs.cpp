@@ -1151,6 +1151,7 @@ auto checker::find_static_callee(const ast::call_expr &call,
     if (!found_type.has_value()) {
       return std::monostate{};
     }
+    check_path_visible(*root_path, object.span);
     const auto type =
         make_user_type(*found_type->first, found_type->second, {});
     if (const auto *method = find_method(session_.types_.entry(type), fn_name);

@@ -150,6 +150,7 @@ auto checker::check_struct_literal(const ast::struct_expr &expr,
       const auto &path =
           ast::cast<const ast::module_path_expr>(*expr.type_name);
       if (const auto found = find_type_decl_by_path(path.segments)) {
+        check_path_visible(path.segments, expr.type_name->span);
         target = resolve_struct_literal_head(
             *found->first, found->second, expr.type_args, expr.type_name->span);
       } else {

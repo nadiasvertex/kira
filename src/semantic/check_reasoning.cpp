@@ -284,6 +284,7 @@ auto checker::emit_undefined_type(const ast::named_type &named,
                  std::format("undefined type `{}`", name), file_.file_id_);
   diag.with_label(named.span, "not found in this scope");
   note_submodule_import(diag, name);
+  note_private_in_wildcard(diag, name);
   if (const auto suggestion = best_suggestion(name, type_name_candidates())) {
     diag.with_help(std::format("did you mean `{}`?", *suggestion));
   } else {
@@ -970,6 +971,11 @@ auto checker::resolve_named_type(const ast::named_type &named,
 
   if (named.path.size() > 1) {
     if (const auto found = find_type_decl_by_path(named.path)) {
+      // The path pass checks every other type path; it does not read the
+      // body of a parameterized module.
+      if (!ctx.quiet && !check_path_visible(named.path, named.span)) {
+        return k_error_type;
+      }
       return instantiate_user_type(*found->first, found->second, named, ctx);
     }
     return names_trait_or_concept(named) ? unresolved_trait_name(named, ctx)

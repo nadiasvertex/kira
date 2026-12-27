@@ -64,6 +64,18 @@ auto validate_import(const import_binding &binding,
                      const module_graph &graph, diagnostic_bag &diag,
                      std::vector<bool> &file_has_errors) -> bool;
 
+/// Whether some declaration of `name` in `owner` may be named by code in
+/// `module_name` and `file_id`; true when `owner` declares none.
+auto names_visible_member(const semantic_resolution_index &index,
+                          std::string_view owner, std::string_view name,
+                          std::string_view module_name, file_id_type file_id)
+    -> bool;
+
+/// Reports the use at `location` of `symbol`, which `owner` keeps private.
+auto emit_private_name(const semantic_symbol &symbol, std::string_view owner,
+                       source_location location, diagnostic_bag &diag,
+                       std::vector<bool> &file_has_errors) -> void;
+
 /// Validates one `use`: its path starts at a root module of the session or
 /// with `super`, and each name it brings in is a module visible to the
 /// importer, or a declaration or a `pub use` of the module the rest of the

@@ -43,7 +43,7 @@ pub trait into_iterator[T]:
 
 ```cinder
 pub trait from_iter[T]:
-    static def from_iter[I](it: I) -> self
+    static def from_iter[I](it: I) -> self where I: iterator[T]
 ```
 
 - Implement this to make a type a valid target of `collect`. `it: I` is drained (moved) to build `self`.

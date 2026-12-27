@@ -534,6 +534,28 @@ auto checker::note_submodule_import(diagnostic &diag,
   }
 }
 
+auto checker::note_private_in_wildcard(diagnostic &diag,
+                                       std::string_view name) const -> void {
+  const auto key = std::string(name);
+  for (const auto *binding : imports_in_scope()) {
+    const auto *source =
+        binding->is_wildcard
+            ? index_.find_module(join_strings(binding->path, "."))
+            : nullptr;
+    if (source != nullptr && source->declares(key) &&
+        !source->shows(key, scope_path(), file_.file_id_)) {
+      diag.children.push_back(
+          diagnostic(diagnostic_level::note,
+                     std::format("`{0}` declares `{1}` without `pub`, so `use "
+                                 "{0}.*` does not bring it in",
+                                 source->module_name, name),
+                     file_.file_id_)
+              .with_label(binding->span, "brings in what is `pub`"));
+      return;
+    }
+  }
+}
+
 /// The import that brings in something originally named `name` under a
 /// different local name (`use util as u`, `use a.{b as c}`), for the
 /// undefined-name diagnostic to point at.
@@ -646,6 +668,7 @@ auto checker::emit_undefined_name(source_span span, std::string_view name)
                  std::format("undefined name `{}`", name), file_.file_id_);
   diag.with_label(span, "not found in this scope");
   note_submodule_import(diag, name);
+  note_private_in_wildcard(diag, name);
   if (const auto *renamed = find_renamed_import(name)) {
     diag.with_help(std::format(
         "This file imports `{}` under the name `{}`, and a renamed import "

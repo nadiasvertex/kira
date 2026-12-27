@@ -758,6 +758,43 @@ auto checker::check_field_visible(const type_entry &instance,
   return false;
 }
 
+auto checker::check_name_visible(const module_members *owner,
+                                 const std::string &name, source_span span)
+    -> bool {
+  if (owner == nullptr || session_.semantic_index_ == nullptr) {
+    return true;
+  }
+  const auto &index = *session_.semantic_index_;
+  const auto sees = [&](std::string_view module) -> bool {
+    return names_visible_member(index, owner->module_name, name, module,
+                                file_.file_id_);
+  };
+  if (sees(file_.module_name_) || sees(visibility_module())) {
+    return true;
+  }
+  auto found = diagnostic_bag{};
+  emit_private_name(
+      *find_module_scope_symbol(index, owner->module_name, name),
+      owner->module_name,
+      source_location{.file_id = file_.file_id_, .span = span}, found,
+      file_has_errors_);
+  for (const auto &hidden : found.diagnostics()) {
+    emit_diag(hidden);
+  }
+  mark_error();
+  return false;
+}
+
+auto checker::check_path_visible(const std::vector<std::string> &path,
+                                 source_span span) -> bool {
+  for (const auto &[owner, member] : readings_of_path(path)) {
+    if (owner->declares(member)) {
+      return check_name_visible(owner, member, span);
+    }
+  }
+  return true;
+}
+
 auto checker::check_function_visible(const ast::func_decl &decl,
                                      const std::string &module_name,
                                      file_id_type decl_file, source_span span)

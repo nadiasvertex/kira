@@ -1767,6 +1767,11 @@ private:
   [[nodiscard]] auto imports_in_scope() const
       -> const std::vector<const import_binding *> &;
 
+  /// Adds to `diag`, about the unknown `name`, that a module imported with
+  /// `*` declares it without `pub`.
+  auto note_private_in_wildcard(diagnostic &diag, std::string_view name) const
+      -> void;
+
   /// Brings the names of a `use` inside a function into scope, up to the end
   /// of the block it is in, after checking it.
   auto check_local_use(const ast::use_decl &use) -> void;
@@ -2678,6 +2683,14 @@ private:
   auto check_field_visible(const type_entry &instance, std::string_view name,
                            source_span span) -> bool;
   auto sees_privates_of(std::string_view module_name) const -> bool;
+  /// Reports `name`, a type, trait, concept or `static` of `owner` written in
+  /// the code being checked, when that code does not see it. The rule is the
+  /// one of `check_function_visible`.
+  auto check_name_visible(const module_members *owner, const std::string &name,
+                          source_span span) -> bool;
+  /// The same for what a dotted path names.
+  auto check_path_visible(const std::vector<std::string> &path,
+                          source_span span) -> bool;
   /// Reports a call of `decl`, declared in `module_name` and the file
   /// `decl_file`, that the code being checked may not name, and returns
   /// whether it may. The rule is the field rule: `pub` anywhere, `file` in
@@ -6698,6 +6711,19 @@ private:
 
   static auto passing_mode(const ast::type_expr *type) -> std::string_view;
 
+  /// Reports a method that takes another number of types in brackets than its
+  /// trait declares.
+  auto report_impl_type_params(const ast::func_decl &fn,
+                               const ast::func_decl &declared,
+                               std::string_view trait_name) -> void;
+
+  /// Reports the first bound `fn`, a method of an impl of `trait`, puts on a type that
+  /// the bounds of `declared`, the trait's method, do not promise.
+  auto check_impl_method_bounds(const ast::func_decl &fn,
+                                const ast::func_decl &declared,
+                                const ast::trait_decl &trait,
+                                const std::vector<type_id> &trait_args) -> void;
+
   auto check_impl_signatures(const ast::impl_decl &impl,
                              const ast::trait_decl &trait,
                              const module_members *trait_owner,
@@ -7125,6 +7151,12 @@ auto checker::look_up_name(std::string_view name, const module_members *home,
     }
     if (auto found =
             look_in(*source, binding->is_wildcard ? key : binding->leaf_name)) {
+      // A wildcard brings in what its module exports. A private function is
+      // left to `check_function_visible`, which says why it cannot be called.
+      if (binding->is_wildcard && !source->functions.contains(key) &&
+          !source->shows(key, scope_path(), file_.file_id_)) {
+        continue;
+      }
       return found;
     }
   }
@@ -7196,7 +7228,10 @@ auto checker::find_in_prelude(member_table<Ref> table,
     if (const auto *source = index_.find_module(module_name)) {
       const auto &members = source->*table;
       if (const auto found = members.find(std::string(name));
-          found != members.end()) {
+          found != members.end() &&
+          is_visible_from(found->second.decl->visibility, source->module_name,
+                          found->second.file_id, file_.module_name_,
+                          file_.file_id_)) {
         return scope_match<Ref>{.ref = found->second, .owner = source};
       }
     }

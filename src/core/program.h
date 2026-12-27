@@ -78,6 +78,9 @@ struct emitted_program {
   /// from the compile-time cache, the rest are emitted at the end. Only the
   /// ownership check reads them; lowering never does.
   std::vector<ptr<module>> compile_time_modules;
+  /// The default bodies of traits, with `self` a type parameter. Only the
+  /// ownership check reads them: what runs is each impl's copy.
+  std::vector<ptr<module>> trait_default_modules;
   /// Why a `static def` could not be built. Not reported: one the emitter
   /// cannot build never ran at compile time either.
   std::vector<emission_gap> compile_time_gaps;

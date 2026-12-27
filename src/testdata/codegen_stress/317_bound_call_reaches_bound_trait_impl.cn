@@ -18,7 +18,7 @@ trait iterator[T]:
     def next(mut self) -> option[T]
 
 trait from_iter[T]:
-    static def from_iter[I](it: I) -> self
+    static def from_iter[I](it: I) -> self where I: iterator[T]
 
 impl[T] from_iter[T] for list[T]:
     static def from_iter[I](it: I) -> list[T] where I: iterator[T]:

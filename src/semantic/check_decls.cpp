@@ -3,6 +3,20 @@
 
 namespace cinder::semantic::detail {
 
+namespace {
+
+/// Whether `decl` has a parameter other than `self` with no written type.
+auto leaves_type_open(const ast::func_decl &decl) -> bool {
+  return std::ranges::any_of(
+      decl.params | std::views::drop(
+                        declared_receiver(decl) == receiver_mode::none ? 0 : 1),
+      [](const ast::param &param) -> bool {
+        return param.type_annotation == nullptr;
+      });
+}
+
+} // namespace
+
 // ==========================================================================
 //  Declarations
 // ==========================================================================
@@ -1395,8 +1409,8 @@ auto checker::passing_mode(const ast::type_expr *type) -> std::string_view {
 ///
 /// Runs with `function_.self_type_` and `function_.self_assoc_types_` bound to
 /// the impl. Full types are compared only when both sides resolve to known
-/// types and neither method has its own type parameters; otherwise only the
-/// passing mode is compared.
+/// types, with the method's own type parameters matched by position; otherwise
+/// only the passing mode is compared.
 auto checker::check_impl_signatures(const ast::impl_decl &impl,
                                     const ast::trait_decl &trait,
                                     const module_members *trait_owner,
@@ -1427,12 +1441,12 @@ auto checker::check_impl_signatures(const ast::impl_decl &impl,
       }
     }
   }
-  const auto trait_ctx = resolve_ctx{.module = trait_owner,
-                                     .param_bindings = &trait_bindings,
+  const auto trait_scope = resolve_ctx{.module = trait_owner,
+                                       .param_bindings = nullptr,
                                      .use_type_param_stack = false,
                                      .quiet = true};
-  auto impl_ctx = current_resolve_ctx();
-  impl_ctx.quiet = true;
+  auto own_scope = current_resolve_ctx();
+  own_scope.quiet = true;
   const auto known = [&](type_id type) -> bool {
     return !mentions_unknown(type);
   };
@@ -1464,8 +1478,38 @@ auto checker::check_impl_signatures(const ast::impl_decl &impl,
     if (declared == nullptr || declared->params.size() != fn.params.size()) {
       continue;
     }
-    const auto compare_types = trait_args_known && fn.type_params.empty() &&
-                               declared->type_params.empty();
+    // An unannotated parameter may stand for one of the trait's brackets
+    // (chapter 4), so only a method that writes every type is counted.
+    const auto same_params =
+        fn.type_params.size() == declared->type_params.size() &&
+        std::ranges::equal(fn.type_params, declared->type_params, {},
+                           &ast::type_param::higher_kinded_arity,
+                           &ast::type_param::higher_kinded_arity);
+    if (!same_params && !leaves_type_open(fn) && !leaves_type_open(*declared)) {
+      report_impl_type_params(fn, *declared, trait_name);
+      continue;
+    }
+    // The trait's `U` is the impl's parameter in the same place, whatever
+    // its name.
+    auto trait_types = trait_bindings;
+    auto own_types = type_scope{};
+    for (size_t i = 0; same_params && i < fn.type_params.size(); ++i) {
+      const auto id = param_id(fn.type_params[i]);
+      trait_types.insert_or_assign(declared->type_params[i].name, id);
+      own_types.insert_or_assign(fn.type_params[i].name, id);
+    }
+    auto trait_ctx = trait_scope;
+    trait_ctx.param_bindings = &trait_types;
+    auto impl_ctx = own_scope;
+    impl_ctx.param_bindings = &own_types;
+    const auto compare_types = trait_args_known && same_params;
+    if (compare_types) {
+      auto args = std::vector<type_id>{};
+      for (const auto &param : trait.type_params) {
+        args.push_back(trait_bindings.at(param.name));
+      }
+      check_impl_method_bounds(fn, *declared, trait, args);
+    }
 
     for (size_t i = 0; i < fn.params.size(); ++i) {
       const auto &param = fn.params[i];
@@ -1599,6 +1643,147 @@ auto checker::check_impl_signatures(const ast::impl_decl &impl,
       }
     }
   }
+}
+
+auto checker::report_impl_type_params(const ast::func_decl &fn,
+                                      const ast::func_decl &declared,
+                                      std::string_view trait_name) -> void {
+  auto brackets = std::string{};
+  for (const auto &param : declared.type_params) {
+    brackets += (brackets.empty() ? "" : ", ") + param.name;
+  }
+  const auto count = [](size_t n) -> std::string {
+    return n == 0 ? std::string("no type parameters")
+                  : std::format("{} type parameter{}", n, n == 1 ? "" : "s");
+  };
+  error_with_help(
+      fn.span,
+      std::format("method `{}` has {}, but trait `{}` declares it with {}",
+                  fn.name, count(fn.type_params.size()), trait_name,
+                  count(declared.type_params.size())),
+      "type parameters differ from the trait",
+      brackets.empty()
+          ? std::format("Write `def {}` without brackets, as the trait does.",
+                        fn.name)
+          : std::format("Write `def {}[{}]`, as the trait does. Code that "
+                        "calls `{}` through the trait chooses these types, so "
+                        "the method has to work for every one of them.",
+                        fn.name, brackets, fn.name));
+}
+
+auto checker::check_impl_method_bounds(const ast::func_decl &fn,
+                                       const ast::func_decl &declared,
+                                       const ast::trait_decl &trait,
+                                       const std::vector<type_id> &trait_args)
+    -> void {
+  const auto bounded = [](const ast::type_param &param) -> bool {
+    return param.bound_or_type != nullptr;
+  };
+  if (std::ranges::none_of(fn.type_params, bounded) &&
+      fn.where_constraints.empty()) {
+    return;
+  }
+  // What a call through a bound knows: the impl's own bounds, and what the
+  // trait's method says of its parameters, read with the impl's arguments.
+  // Said of the trait's own parameters, and only while this method is
+  // compared with it.
+  const auto saved_facts = declared_facts_;
+  const auto saved_domains = declared_domains_;
+  const auto saved_copy = copy_type_params_;
+  const auto saved_noted = assoc_bounds_noted_;
+  auto own = type_scope{};
+  for (size_t i = 0; i < fn.type_params.size(); ++i) {
+    const auto id = param_id(declared.type_params[i]);
+    own.insert_or_assign(fn.type_params[i].name, id);
+    declared_facts_.erase(id);
+    declared_domains_.erase(id);
+    copy_type_params_.erase(id);
+  }
+  // In scope, so that the bounds are asked of them as of any parameter of the
+  // code being checked (`is_rigid_param`), under the names the impl uses.
+  function_.type_params_.push_back(std::move(own));
+  in_trait_bounds(
+      trait, function_.self_type_, trait_args,
+      [&](const resolve_ctx &ctx) -> bool {
+        auto bindings = *ctx.param_bindings;
+        for (const auto &param : declared.type_params) {
+          bindings.insert_or_assign(param.name, param_id(param));
+        }
+        auto in = ctx;
+        in.param_bindings = &bindings;
+        for (const auto &param : declared.type_params) {
+          if (param.bound_or_type != nullptr &&
+              (!param.is_value_param ||
+               names_trait_or_concept(*param.bound_or_type))) {
+            add_bound_facts(param_id(param), *param.bound_or_type, in);
+          }
+        }
+        for (const auto &constraint : declared.where_constraints) {
+          if (constraint.subject != nullptr &&
+              constraint.bound_or_type != nullptr) {
+            const auto subject = resolve_type(*constraint.subject, in);
+            if (is_rigid_param(subject)) {
+              add_bound_facts(subject, *constraint.bound_or_type, in);
+            }
+          }
+        }
+        return true;
+      });
+  auto ctx = current_resolve_ctx();
+  ctx.quiet = true;
+  const auto check = [&](type_id subject, const std::string &spelled,
+                         const ast::type_expr &bound) -> bool {
+    const auto missing = bound_holds(subject, bound, ctx);
+    if (missing.empty()) {
+      return true;
+    }
+    auto diag = diagnostic(
+        diagnostic_level::error,
+        std::format("method `{}` needs `{}: {}`, but trait `{}` does not ask "
+                    "for it",
+                    fn.name, spelled, missing.front(), trait.name),
+        file_.file_id_);
+    diag.with_label(bound.span, "stricter than the trait");
+    diag.children.push_back(
+        diagnostic(diagnostic_level::note,
+                   std::format("the trait declares `{}` here", fn.name),
+                   trait_home(trait).second)
+            .with_label(declared.span, "callers through the trait see this"));
+    diag.with_note(std::format(
+        "code with a bound `T: {0}` calls `{1}` by what the trait says, with "
+        "any type the trait allows, so every impl has to accept them all",
+        trait.name, fn.name));
+    diag.with_help(std::format(
+        "Remove `{}` here and write the body without it, or add the bound to "
+        "`{}` in trait `{}`, so that every caller has to meet it.",
+        missing.front(), fn.name, trait.name));
+    emit_diag(diag);
+    mark_error();
+    return false;
+  };
+  auto held = true;
+  for (size_t i = 0; held && i < fn.type_params.size(); ++i) {
+    const auto &param = fn.type_params[i];
+    if (param.bound_or_type != nullptr &&
+        (!param.is_value_param ||
+         names_trait_or_concept(*param.bound_or_type))) {
+      held = check(param_id(declared.type_params[i]), param.name,
+                   *param.bound_or_type);
+    }
+  }
+  for (const auto &constraint : fn.where_constraints) {
+    if (held && constraint.subject != nullptr &&
+        constraint.bound_or_type != nullptr) {
+      const auto subject = resolve_type(*constraint.subject, ctx);
+      held = check(subject, session_.types_.display(subject),
+                   *constraint.bound_or_type);
+    }
+  }
+  function_.type_params_.pop_back();
+  declared_facts_ = saved_facts;
+  declared_domains_ = saved_domains;
+  copy_type_params_ = saved_copy;
+  assoc_bounds_noted_ = saved_noted;
 }
 
 auto checker::require_trait_result(const ast::func_decl &fn) -> void {

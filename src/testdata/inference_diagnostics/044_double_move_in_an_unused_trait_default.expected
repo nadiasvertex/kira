@@ -1,0 +1,11 @@
+error: use of moved value `self`
+  --> 044_double_move_in_an_unused_trait_default.cn:5:48
+    5 |     def bad(self: self) -> int32: self.eat() + self.eat()
+      |                                                ^^^^ `self` used here after being moved
+  --> 044_double_move_in_an_unused_trait_default.cn:5:35
+    5 |     def bad(self: self) -> int32: self.eat() + self.eat()
+      |                                   ^^^^ `eat` takes ownership of `self` here
+  note: `self` is a `self`, and a type parameter's values move unless it is bounded by `copy`: `self` could be a type that owns something, such as a `list`
+  note: a move inside a loop, or in only one branch of an `if` or `match`, still counts: the use is rejected if any path to it has already moved the value
+  help: `eat` takes `self` by value, so nothing is left in `self` after the call. Do what you need with `self` first, or, if `eat` only reads or changes the value, declare it with `self` or `mut self`
+

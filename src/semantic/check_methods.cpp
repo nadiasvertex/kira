@@ -2804,6 +2804,7 @@ auto checker::infer_module_path(const ast::module_path_expr &path,
   // codegen with "only a two-segment `value.field` path is lowered".
   if (const auto found =
           find_by_path(&module_members::statics, path.segments)) {
+    check_path_visible(path.segments, path.span);
     const auto type = static_binding_type(*found->ref.decl, found->owner);
     record_static_read(path, *found->ref.decl, {}, type, found->owner);
     return type;
@@ -2858,6 +2859,7 @@ auto checker::infer_module_static_projection(const ast::module_path_expr &path)
   if (!found.has_value() || found->first_field == path.segments.size()) {
     return k_unknown_type;
   }
+  check_name_visible(found->owner, found->decl->name, path.span);
   auto type = static_binding_type(*found->decl, found->owner);
   for (auto i = found->first_field; i < path.segments.size(); ++i) {
     type = field_access_type(type, path.segments[i], path.span);

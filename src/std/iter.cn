@@ -65,7 +65,7 @@ pub trait from_iter[T]:
     #:   it: the iterator to drain (moved).
     #: Returns:
     #:   the collected value.
-    static def from_iter[I](it: I) -> self
+    static def from_iter[I](it: I) -> self where I: iterator[T]
 
 #: Collects an iterator into any collection that implements `from_iter`.
 #:

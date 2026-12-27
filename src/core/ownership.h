@@ -46,6 +46,10 @@ struct graph_context {
   /// The types asked about so far, and whether dropping a value of each may
   /// read through a borrow it holds.
   std::unordered_map<type_id, bool> drop_reads{};
+  /// The body is a trait's own default body. Each impl's copy is checked on
+  /// its own, so this reports only what is wrong whatever the impl does: a
+  /// call through a bound is taken to store nothing.
+  bool trait_default = false;
 };
 
 /// The graphs of `fn`: its body first, then one per lambda or task body

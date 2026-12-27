@@ -159,11 +159,11 @@ def emit_kv_table(out, name, mapping):
     # `_LEN` constant lets unicode.cn form `&NAME_KEY[0..NAME_LEN]`
     # directly instead.
     keys = sorted(mapping.keys())
-    out.write(f"static {name}_LEN: usize = {len(keys)}\n\n")
-    out.write(f"static {name}_KEY: array[uint32, {len(keys)}] = [\n    ")
+    out.write(f"pub static {name}_LEN: usize = {len(keys)}\n\n")
+    out.write(f"pub static {name}_KEY: array[uint32, {len(keys)}] = [\n    ")
     out.write(", ".join(f"0x{k:X}" for k in keys))
     out.write("\n]\n\n")
-    out.write(f"static {name}_VAL: array[uint32, {len(keys)}] = [\n    ")
+    out.write(f"pub static {name}_VAL: array[uint32, {len(keys)}] = [\n    ")
     out.write(", ".join(f"0x{mapping[k]:X}" for k in keys))
     out.write("\n]\n\n")
 
@@ -175,26 +175,26 @@ def emit_multi_table_4(out, name, mapping):
     keys = sorted(mapping.keys())
     for k in keys:
         assert len(mapping[k]) <= 4, (k, mapping[k])
-    out.write(f"static {name}_LEN: usize = {len(keys)}\n\n")
-    out.write(f"static {name}_KEY: array[uint32, {len(keys)}] = [\n    ")
+    out.write(f"pub static {name}_LEN: usize = {len(keys)}\n\n")
+    out.write(f"pub static {name}_KEY: array[uint32, {len(keys)}] = [\n    ")
     out.write(", ".join(f"0x{k:X}" for k in keys))
     out.write("\n]\n\n")
-    out.write(f"static {name}_COUNT: array[uint8, {len(keys)}] = [\n    ")
+    out.write(f"pub static {name}_COUNT: array[uint8, {len(keys)}] = [\n    ")
     out.write(", ".join(str(len(mapping[k])) for k in keys))
     out.write("\n]\n\n")
     for i in range(4):
-        out.write(f"static {name}_CP{i}: array[uint32, {len(keys)}] = [\n    ")
+        out.write(f"pub static {name}_CP{i}: array[uint32, {len(keys)}] = [\n    ")
         out.write(", ".join(
             f"0x{(mapping[k][i] if i < len(mapping[k]) else 0):X}" for k in keys))
         out.write("\n]\n\n")
 
 
 def emit_range_table(out, name, ranges):
-    out.write(f"static {name}_LEN: usize = {len(ranges)}\n\n")
-    out.write(f"static {name}_LO: array[uint32, {len(ranges)}] = [\n    ")
+    out.write(f"pub static {name}_LEN: usize = {len(ranges)}\n\n")
+    out.write(f"pub static {name}_LO: array[uint32, {len(ranges)}] = [\n    ")
     out.write(", ".join(f"0x{lo:X}" for lo, _ in ranges))
     out.write("\n]\n\n")
-    out.write(f"static {name}_HI: array[uint32, {len(ranges)}] = [\n    ")
+    out.write(f"pub static {name}_HI: array[uint32, {len(ranges)}] = [\n    ")
     out.write(", ".join(f"0x{hi:X}" for _, hi in ranges))
     out.write("\n]\n\n")
 

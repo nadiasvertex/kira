@@ -17,7 +17,7 @@ trait deref:
 trait hash:
     def digest(self) -> int32
 
-trait conv[A, B]:
+trait conv[A: copy, B]:
     def conv(self, a: A) -> B
     def twice(self, a: A) -> (B, B): (self.conv(a), self.conv(a))
 
