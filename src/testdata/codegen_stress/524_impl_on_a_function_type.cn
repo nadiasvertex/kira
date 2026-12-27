@@ -1,0 +1,20 @@
+# expect: 6020707
+module codegen_stress.impl_on_a_function_type
+
+trait eats:
+    def eat(self, n: int32) -> int32
+
+impl eats for fn(int32) -> int32:
+    def eat(self, n: int32) -> int32: self(n)
+
+impl[A: copy] eats for fn(A, A) -> A:
+    def eat(self, n: int32) -> int32: n * 10
+
+def inc(x: int32) -> int32: x + 1
+def add2(x: int64, y: int64) -> int64: x + y
+def through[T: eats](x: T) -> int32: x.eat(6)
+
+def main() -> int32:
+    let f: fn(int32) -> int32 = inc
+    let g: fn(int64, int64) -> int64 = add2
+    return f.eat(6) + through(f) * 100 + g.eat(2) * 1000 + through(g) * 100000

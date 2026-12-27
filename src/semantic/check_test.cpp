@@ -1601,6 +1601,13 @@ auto test_reports_private_types_and_traits_from_outside() -> void {
                  "    let f = probe.lib.hidden\n"
                  "    return f()\n",
                  {"`hidden` is private to module `probe.lib`"});
+  expect_reports("module probe\n"
+                 "trait shape:\n"
+                 "    def id(self) -> int32\n"
+                 "def main() -> int32:\n"
+                 "    let f = shape.id\n"
+                 "    return 0\n",
+                 {"`shape.id` is a trait's method, which is not a value"});
 }
 
 auto test_impl_method_takes_priority_over_extend() -> void {

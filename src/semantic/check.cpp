@@ -815,11 +815,28 @@ auto checker::resolve_item_splices(
 /// them. The AST is the driver's, owned mutably; this is the one place the
 /// checker writes to it, and only this flag, which parsing could not decide.
 auto checker::settle_bounded_params(
-    const std::vector<ast::ptr<ast::node>> &items) -> void {
+    const std::vector<ast::ptr<ast::node>> &items,
+    std::vector<std::string> local) -> void {
+  // A parameterized module is no module of the program's, so its own traits
+  // and concepts are found among its items.
+  for (const auto &item : items) {
+    if (const auto *trait = ast::as<const ast::trait_decl>(item.get())) {
+      local.push_back(trait->name);
+    } else if (const auto *named =
+                   ast::as<const ast::concept_decl>(item.get())) {
+      local.push_back(named->name);
+    }
+  }
+  const auto is_local = [&](const ast::type_expr &bound) -> bool {
+    const auto *named = ast::as<const ast::named_type>(&bound);
+    return named != nullptr && named->path.size() == 1 &&
+           std::ranges::contains(local, named->path.front());
+  };
   const auto settle = [&](const std::vector<ast::type_param> &params) -> void {
     for (const auto &param : params) {
       if (param.is_value_param && param.bound_or_type != nullptr &&
-          names_trait_or_concept(*param.bound_or_type)) {
+          (names_trait_or_concept(*param.bound_or_type) ||
+           is_local(*param.bound_or_type))) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
         const_cast<ast::type_param &>(param).is_value_param = false;
       }
@@ -836,19 +853,19 @@ auto checker::settle_bounded_params(
     case ast::node_kind::impl_decl: {
       const auto &impl = ast::cast<const ast::impl_decl>(*item);
       settle(impl.type_params);
-      settle_bounded_params(impl.items);
+      settle_bounded_params(impl.items, local);
       break;
     }
     case ast::node_kind::extend_decl: {
       const auto &extend = ast::cast<const ast::extend_decl>(*item);
       settle(extend.type_params);
-      settle_bounded_params(extend.items);
+      settle_bounded_params(extend.items, local);
       break;
     }
     case ast::node_kind::trait_decl: {
       const auto &trait = ast::cast<const ast::trait_decl>(*item);
       settle(trait.type_params);
-      settle_bounded_params(trait.items);
+      settle_bounded_params(trait.items, local);
       break;
     }
     case ast::node_kind::type_decl:
@@ -859,7 +876,8 @@ auto checker::settle_bounded_params(
       const auto *inner =
           index_.find_module(append_module_name(file_.module_name_, sub.name));
       const auto scope = declaring_scope(*this, inner, std::nullopt);
-      settle_bounded_params(sub.items);
+      settle_bounded_params(
+          sub.items, sub.is_functor() ? local : std::vector<std::string>{});
       break;
     }
     default:

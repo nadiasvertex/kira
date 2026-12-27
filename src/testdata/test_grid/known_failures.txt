@@ -19,4 +19,3 @@
 257 rejected pattern/negative_wide/match_implicit
 
 # A method from an impl for a function type.
-278 rejected state/call/receiver

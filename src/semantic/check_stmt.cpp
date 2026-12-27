@@ -104,6 +104,39 @@ auto checker::assign_when_known(const ast::assign_stmt &stmt,
                    [this, &stmt]() -> void { check_assignment(stmt); });
 }
 
+auto checker::writes_through_a_part(const ast::expr &target) -> bool {
+  const auto points_elsewhere = [this](type_id type) -> bool {
+    const auto kind = session_.types_.entry(settle(type)).kind;
+    return kind == type_kind::ref_kind || kind == type_kind::ptr_kind;
+  };
+  const ast::expr *object = nullptr;
+  if (const auto *field = ast::as<const ast::field_expr>(&target)) {
+    object = field->object.get();
+  } else if (const auto *index = ast::as<const ast::index_expr>(&target)) {
+    object = index->object.get();
+  } else if (const auto *path = ast::as<const ast::module_path_expr>(&target)) {
+    // `h.p.n` is one node: follow its fields from the binding at its root.
+    const auto *binding = lookup_value(path->segments.front());
+    auto type = binding != nullptr ? settle(binding->type) : k_unknown_type;
+    for (size_t i = 1; i < path->segments.size(); ++i) {
+      if (points_elsewhere(type)) {
+        return true;
+      }
+      const auto entry = session_.types_.entry(type);
+      type = struct_field_type(entry, path->segments[i])
+                 .value_or(k_unknown_type);
+    }
+    return false;
+  }
+  if (object == nullptr) {
+    return false;
+  }
+  const auto found = session_.node_types_.find(object);
+  return (found != session_.node_types_.end() &&
+          points_elsewhere(found->second)) ||
+         writes_through_a_part(*object);
+}
+
 auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
   auto target_type = k_unknown_type;
 
@@ -225,7 +258,8 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
                                : type_kind::unknown_kind;
         const auto writes_through_indirection =
             binding_kind == type_kind::ref_kind ||
-            binding_kind == type_kind::ptr_kind;
+            binding_kind == type_kind::ptr_kind ||
+            writes_through_a_part(*stmt.target);
         if (binding != nullptr &&
             binding->origin == binding_origin::let_binding &&
             !writes_through_indirection) {

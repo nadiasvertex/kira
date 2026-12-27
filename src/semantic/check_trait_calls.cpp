@@ -819,6 +819,18 @@ auto checker::report_not_a_trait_method(const ast::trait_decl &trait,
       names.push_back(method->name);
     }
   }
+  if (std::ranges::contains(names, member)) {
+    error_with_help(
+        span,
+        std::format("`{}.{}` is a trait's method, which is not a value", spelled,
+                    member),
+        "can be called, but not stored or passed on",
+        std::format("Which impl runs is decided by the arguments of a call. "
+                    "Pass a lambda that makes the call, such as "
+                    "`x => {}.{}(x)`.",
+                    spelled, member));
+    return;
+  }
   const auto suggestion = best_suggestion(member, names);
   error_with_help(
       span, std::format("trait `{}` has no method `{}`", spelled, member),

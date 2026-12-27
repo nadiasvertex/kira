@@ -6562,6 +6562,10 @@ private:
   auto check_user_index_assignment(const ast::expr &target, bool compound)
       -> std::optional<type_id>;
 
+  /// Whether a write to `target` passes through a reference or raw pointer
+  /// held in one of its parts, so that it changes what that points at.
+  auto writes_through_a_part(const ast::expr &target) -> bool;
+
   auto check_assignment(const ast::assign_stmt &stmt) -> void;
 
   /// Checks `stmt` again once what its target waits for is known. `parts`
@@ -7108,8 +7112,8 @@ private:
                             file_id_type owner_file) -> void;
 
 public:
-  auto settle_bounded_params(const std::vector<ast::ptr<ast::node>> &items)
-      -> void;
+  auto settle_bounded_params(const std::vector<ast::ptr<ast::node>> &items,
+                             std::vector<std::string> local = {}) -> void;
 
   auto run_impl(const std::vector<parsed_module> &inputs) -> void;
 };

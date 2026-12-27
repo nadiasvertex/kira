@@ -1,0 +1,18 @@
+# expect: 1075
+module codegen_stress.writes_through_a_pointer_in_a_let
+
+type cell = { n: int32 }
+type holder = { p: *mut int32 }
+type rholder = { r: &mut cell, a: &mut array[int32, 2] }
+
+machine def main() -> int32:
+    var xs = [1, 2]
+    var c = cell { n: 1 }
+    var ys: array[int32, 2] = [1, 2]
+    let h = holder { p: xs.as_mut_ptr() }
+    h.p[0] = 5
+    let g = rholder { r: &mut c, a: &mut ys }
+    g.r.n = 7
+    g.a[1] = 9
+    g.a[1] += 1
+    return xs[0] + c.n * 10 + ys[1] * 100

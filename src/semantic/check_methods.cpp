@@ -444,7 +444,8 @@ auto checker::register_impl_methods(
   const auto is_structural_target =
       target_entry.kind == type_kind::tuple_kind ||
       target_entry.kind == type_kind::array_kind ||
-      target_entry.kind == type_kind::ptr_kind;
+      target_entry.kind == type_kind::ptr_kind ||
+      target_entry.kind == type_kind::fn_kind;
   // An impl for a parameter (`impl[T] named for T`) serves every type its
   // bounds admit, so no type's own table can list it.
   const auto is_blanket = is_blanket_target(target) && trait_decl != nullptr;
@@ -1471,8 +1472,7 @@ auto checker::type_has_member(type_id type, std::string_view name) -> bool {
   case type_kind::builtin_generic_kind:
     return resolve_method(entry, type, name).found();
   case type_kind::fn_kind:
-    return resolve_method(entry, type, name).origin ==
-           method_origin::builtin_extend;
+    return resolve_method(entry, type, name).found();
   default:
     return true;
   }
@@ -2556,7 +2556,7 @@ auto checker::field_access_type(type_id object, std::string_view name,
     // the builtin arm, which knows no methods on `fn` types and returned
     // `unknown` without a word, so the mistake type-checked.
     if (const auto found = resolve_method(entry, stripped, name);
-        found.origin == method_origin::builtin_extend) {
+        found.found()) {
       return fn_type_of(*found.method->decl, found.method->owner);
     }
     error_with_help(
