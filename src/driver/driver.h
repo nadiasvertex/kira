@@ -28,6 +28,7 @@ struct cli_config {
                          ///< nothing synthesized ever touches the file
                          ///< system — concurrent compiles can't observe
                          ///< each other's half-written or differing copies.
+  std::string test_runner_source{}; ///< Key of the `--test` runner, if any.
   std::optional<unsigned>
       stdlib_boundary{}; ///< Number of user-provided
                        ///< sources before `inject_stdlib_prelude` appended

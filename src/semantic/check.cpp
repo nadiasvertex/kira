@@ -987,6 +987,7 @@ auto checker::run_impl(const std::vector<parsed_module> &inputs) -> void {
     file_.module_name_ = join_strings(input.ast_file->module_decl->path, ".");
     file_.module_ = index_.find_module(file_.module_name_);
     file_.file_no_prelude_ = input.ast_file->no_prelude;
+    file_.sees_private_functions_ = input.ast_file->sees_private_functions;
     check_file(*input.ast_file);
     // Per file rather than once at the end. The instances this file asked
     // for are checked before the next file starts, which keeps a

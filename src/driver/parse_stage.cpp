@@ -57,6 +57,9 @@ auto parse_sources(const cli_config &cfg, source_manager &sources,
     auto parser_instance =
         parser(std::move(tokens), file->id(), session_diagnostics);
     auto ast_file = parser_instance.parse_file();
+    if (ast_file != nullptr) {
+      ast_file->sees_private_functions = source_arg == cfg.test_runner_source;
+    }
 
     if (session_diagnostics.error_count() > errors_before) {
       file_has_errors[*file_id] = true;

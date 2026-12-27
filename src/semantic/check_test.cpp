@@ -1594,6 +1594,13 @@ auto test_reports_private_types_and_traits_from_outside() -> void {
                  "    pub use probe.lib.held as shown\n"
                  "def main() -> int32: 0\n",
                  {"`pub use` cannot offer the type `held`, which is not `pub`"});
+  expect_reports("module probe\n"
+                 "module lib:\n"
+                 "    def hidden() -> int32: 1\n"
+                 "def main() -> int32:\n"
+                 "    let f = probe.lib.hidden\n"
+                 "    return f()\n",
+                 {"`hidden` is private to module `probe.lib`"});
 }
 
 auto test_impl_method_takes_priority_over_extend() -> void {

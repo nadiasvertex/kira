@@ -642,6 +642,16 @@ auto checker::infer_function_value(const ast::expr &site,
                                    const ast::func_decl &decl,
                                    const module_members *owner,
                                    type_id expected) -> type_id {
+  // A function named as a value can be called by whoever gets it, so naming
+  // it takes what calling it does.
+  if (owner != nullptr && !file_.sees_private_functions_) {
+    if (const auto found = owner->functions.find(decl.name);
+        found != owner->functions.end() && found->second.decl == &decl &&
+        !check_function_visible(decl, owner->module_name, found->second.file_id,
+                                site.span)) {
+      return k_error_type;
+    }
+  }
   if (!needs_lambda(decl) ||
       session_.comptime_only_functions_.contains(&decl)) {
     record_fn_value_reference(

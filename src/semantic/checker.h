@@ -1029,6 +1029,7 @@ private:
     source_context file_id_{};
 
     bool file_no_prelude_ = false;
+    bool sees_private_functions_ = false; ///< `ast::file`'s flag.
   } file_;
 
   /// One module parameter of a functor bound to its argument module during

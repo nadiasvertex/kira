@@ -357,6 +357,7 @@ auto discover_and_inject_test_runner(cli_config &cfg)
   // compile each other's runner.
   const auto runner_name = std::string("<generated>/test-runner.cn");
   cfg.generated_sources.insert_or_assign(runner_name, source);
+  cfg.test_runner_source = runner_name;
 
   if (cfg.stdlib_boundary.has_value()) {
     cfg.sources.insert(cfg.sources.begin() +

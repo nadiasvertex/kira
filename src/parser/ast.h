@@ -1799,6 +1799,9 @@ struct module_decl : node {
 struct file : node {
   ptr<module_decl> module_decl; ///< Optional explicit module declaration.
   bool no_prelude = false; ///< Whether implicit prelude imports are disabled.
+  /// Set on the `--test` runner the compiler writes, which names test
+  /// functions whether or not they are `pub`.
+  bool sees_private_functions = false;
   std::vector<ptr<node>> items; ///< Top-level items in source order.
 
   file() : node(node_kind::file_node) {}
