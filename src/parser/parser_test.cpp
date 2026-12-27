@@ -140,6 +140,16 @@ auto test_contract_clauses_may_be_indented() -> void {
          "expected the error to ask for the `:`: " + missing.diagnostics);
 }
 
+/// A keyword used as a method's name is one error, not a cascade.
+auto test_keyword_method_name_is_one_error() -> void {
+  const auto parsed =
+      parse_source("module m\n\ntrait sized_thing:\n"
+                   "    def unit(self) -> int32\n"
+                   "    def other(self) -> int32\n");
+  expect(parsed.error_count == 1,
+         "expected exactly one error for a keyword method name");
+}
+
 /// A keyword in the `module` line (`module deriving`) left an empty path
 /// segment behind with the declaration unmarked, and every later pass keyed
 /// the file on a module named "" — the compiler crashed with no message
@@ -2732,7 +2742,7 @@ auto test_parser_reports_bad_interpolation() -> void {
 }
 
 auto main(int argc, char *argv[]) -> int {
-  const std::array<named_test, 62> tests = {{
+  const std::array<named_test, 63> tests = {{
       {.name = "block_with_syntax_errors_ends",
        .fn = test_block_with_syntax_errors_ends},
       {.name = "bad_interpolation",
@@ -2743,6 +2753,8 @@ auto main(int argc, char *argv[]) -> int {
       {.name = "bitwise_or_and_pipe", .fn = test_bitwise_or_and_pipe},
       {.name = "open_ranges", .fn = test_open_ranges},
       {.name = "membership_forms", .fn = test_membership_forms},
+      {.name = "keyword_method_name",
+       .fn = test_keyword_method_name_is_one_error},
       {.name = "keyword_module_name",
        .fn = test_keyword_module_name_is_a_diagnosed_error},
       {.name = "static_for_inline_as_value",

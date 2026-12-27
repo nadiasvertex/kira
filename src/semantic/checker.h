@@ -4664,6 +4664,8 @@ private:
                                      std::string_view op_name, type_id operand)
       -> void;
 
+  /// The type of an operator on the open operand `open`.
+  [[nodiscard]] auto open_operator_result(type_id open) -> type_id;
   auto defer_open_arithmetic(const ast::binary_expr &binary, type_id open)
       -> type_id;
 
@@ -4911,6 +4913,9 @@ private:
   /// Whether `pattern` has `param` where matching it against a type says what
   /// `param` is. `T.item` does not say what `T` is.
   auto tells_param(type_id pattern, type_id param) -> bool;
+
+  /// Whether a method of `trait` can give back a `self` of its own making.
+  auto makes_self(const ast::trait_decl &trait) -> bool;
 
   /// Whether the signature of `trait`'s method `name` says which type's it is.
   auto signature_names_self(const ast::trait_decl &trait, std::string_view name)

@@ -1,0 +1,9 @@
+# expect: 3
+module codegen_stress.await_main_of_submodule
+
+module inner:
+    pub async def main() -> int32:
+        return 3
+
+async def main() -> int32:
+    return await inner.main()

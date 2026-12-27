@@ -92,6 +92,7 @@ A refinement declaration mints a `refinement_kind` type table entry: a base type
 ### Widening and narrowing
 
 - **Widening is free.** A `positive` is usable wherever its base `int32` is: the refinement is a compile-time fact about the value, not a different representation. Arithmetic on a `positive` operates on `int32` and produces `int32` — refinements do not propagate through operators.
+- **A refined type has its base's traits.** A `positive` meets a bound `T: ord` and has the methods of `int32`'s impls, unless it has its own. A trait that can hand back a new `self` (a method that returns `self`, or an associated type with a default such as `add`'s `type output = self`) is not inherited, because nothing would check the new value against the predicate.
 - **Narrowing is an obligation.** Using an `int32` (or a differently-refined `int32`) where a `positive` is expected raises a proof obligation: `predicate[self := <the expression>]` must follow from the facts in scope. Provable ⇒ silently accepted. Unprovable ⇒ a diagnostic naming the goal, the available facts, and both ways out (below).
 
 Layout never sees a refinement: HIR resolves `refinement_kind` to its base before lowering, so a `positive` is an `int32` in every backend. The single exception is `try_from` (below), whose predicate compiles to an ordinary runtime expression.

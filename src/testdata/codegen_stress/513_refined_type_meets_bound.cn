@@ -1,0 +1,25 @@
+# expect: 603
+module codegen_stress.refined_type_has_its_bases_traits
+
+type digit = int32 where self in 0..10
+
+trait scored:
+    def score(self) -> int32
+
+impl scored for int32:
+    def score(self) -> int32:
+        return self * 100
+
+def lt[T: ord](a: &T, b: &T) -> bool: *a < *b
+def same[T: eq](a: T, b: T) -> bool: a == b
+def rate[T: scored](x: T) -> int32: x.score()
+
+def main() -> int32:
+    let d: digit = 3
+    let e: digit = 3
+    var total = rate(d) + d.score()
+    if lt(&d, &5):
+        total = total + 1
+    if same(d, e):
+        total = total + 2
+    return total

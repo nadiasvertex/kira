@@ -2079,6 +2079,25 @@ auto checker::structural_missing_element(type_id subject,
 /// Whether `subject` implements `trait[args]` where a call needs it to:
 /// through its own bounds if it is the caller's type parameter, through an
 /// `impl` (or being a builtin number) if it is concrete.
+auto checker::makes_self(const ast::trait_decl &trait) -> bool {
+  for (const auto &item : trait.items) {
+    if (const auto *assoc =
+            ast::as<const ast::associated_type_decl_node>(item.get())) {
+      // `type output = self`
+      if (assoc->value.default_type != nullptr) {
+        return true;
+      }
+    } else if (const auto *method =
+                   ast::as<const ast::func_decl>(item.get())) {
+      const auto terms = trait_terms_of(trait, *method, {});
+      if (tells_param(terms.result, terms.subject)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 auto checker::satisfies_trait(type_id subject, const ast::trait_decl &trait,
                               const std::vector<type_id> &args) -> bool {
   // `send` and `share` are derived from a type's parts (ch. 18), so a type
@@ -2125,6 +2144,14 @@ auto checker::satisfies_trait(type_id subject, const ast::trait_decl &trait,
     // An impl for every type serves this one too; its own bounds are among
     // what `impls_for` checks.
     return has_impl(stripped, &trait, args);
+  }
+  // A refined type has the traits of its base, as its operators do, unless
+  // the trait can hand out a new `self`: the base's impl would make one that
+  // nothing has checked against the predicate.
+  if (session_.types_.entry(stripped).kind == type_kind::refinement_kind &&
+      impls_for(stripped, &trait, args).empty() && !makes_self(trait)) {
+    return satisfies_trait(session_.types_.strip_refinement(stripped), trait,
+                           args);
   }
   // A bound fixes each associated type that has a default to that default
   // (`bound_assoc_type`), so a type whose impl sets it otherwise does not

@@ -575,11 +575,27 @@ auto checker::report_non_numeric_arithmetic(const ast::binary_expr &binary,
 /// which also wires the dispatch (`str + str` reaches `str::add`). A
 /// literal's leaf never reaches the second case: its default is a number,
 /// and a non-number meeting it is refused where they meet.
+auto checker::open_operator_result(type_id open) -> type_id {
+  // An operand that is only a leaf (`a + 2`) settles to the result's own
+  // type. A declared type with open arguments (`held[?]`) may have an impl
+  // whose `output` is something else, so its result waits for the operator.
+  if (session_.types_.entry(base_shape(open)).decl == nullptr) {
+    return open;
+  }
+  return leaf_ctxt_.fresh_type(
+      "the result of an operator",
+      source_location{.file_id = file_.file_id_,
+                      .span = source_span::dummy()});
+}
+
 auto checker::defer_open_arithmetic(const ast::binary_expr &binary,
                                     type_id open) -> type_id {
+  const auto result = open_operator_result(open);
+  const auto binds = result == open ? std::vector<type_id>{}
+                                    : std::vector<type_id>{result};
   defer_method_call(
       std::format("the `{}` operator", ast::binary_op_name(binary.op)), open,
-      std::vector<type_id>{}, [this, &binary](type_id settled) -> void {
+      binds, [this, &binary, open, result](type_id settled) -> void {
         const auto operand = base_shape(settled);
         if (mentions_type_param(operand)) {
           defer_operator_dispatch(binary, operand, operator_kind::arithmetic);
@@ -592,8 +608,11 @@ auto checker::defer_open_arithmetic(const ast::binary_expr &binary,
         const auto op_name = ast::binary_op_name(binary.op);
         const auto trait_name = ast::overload_trait_of(binary.op);
         if (!trait_name.empty()) {
-          (void)require_operand_trait(binary, operand, trait_name, op_name,
-                                      /*wire_dispatch=*/true);
+          const auto output = require_operand_trait(
+              binary, operand, trait_name, op_name, /*wire_dispatch=*/true);
+          if (result != open && output != k_unknown_type) {
+            solve_leaves(output, result);
+          }
           return;
         }
         error(binary.span,
@@ -609,7 +628,7 @@ auto checker::defer_open_arithmetic(const ast::binary_expr &binary,
                    binary.span);
     pending_method_calls_.back().accounted = true;
   }
-  return open;
+  return result;
 }
 
 /// A template's operator whose implementation depends on its parameters —
@@ -1706,9 +1725,12 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
       // The operator is chosen once the operand settles: the builtin one for
       // a number, an impl's `neg` otherwise. In a probed body it implies
       // `neg` on the operand.
+      const auto result = open_operator_result(stripped);
+      const auto binds = result == stripped ? std::vector<type_id>{}
+                                            : std::vector<type_id>{result};
       defer_method_call(
-          "unary `-`", stripped, std::vector<type_id>{},
-          [this, &unary](type_id settled) -> void {
+          "unary `-`", stripped, binds,
+          [this, &unary, stripped, result](type_id settled) -> void {
             const auto target = strip_refs(base_shape(settled));
             if (mentions_type_param(target)) {
               defer_neg_dispatch(unary, target);
@@ -1717,14 +1739,17 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
             if (session_.types_.is_unknown(target)) {
               return;
             }
-            (void)check_neg_operand(unary, target);
+            const auto output = check_neg_operand(unary, target);
+            if (result != stripped && output != k_unknown_type) {
+              solve_leaves(output, result);
+            }
           });
       if (probing_decl_ != nullptr) {
         note_probe_use(stripped, standard_trait("neg"), "unary `-`",
                        unary.span);
         pending_method_calls_.back().accounted = true;
       }
-      return stripped;
+      return result;
     }
     if (session_.types_.entry(stripped).kind == type_kind::type_param_kind) {
       if (domain_all(stripped, [&](type_id m) -> bool {

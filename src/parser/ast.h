@@ -1667,6 +1667,9 @@ struct func_decl : node {
       visibility::def;      ///< Declared visibility of the function.
   func_modifiers modifiers; ///< Semantic modifiers attached to the declaration.
   std::string name;         ///< Function name.
+  /// Declared directly in an inline module, so a `main` here is not the
+  /// program's entry point.
+  bool in_sub_module = false;
   std::vector<type_param>
       type_params;            ///< Generic parameters in declaration order.
   std::vector<param> params;  ///< Call parameters in declaration order.

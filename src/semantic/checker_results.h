@@ -366,7 +366,8 @@ struct interp_dispatch {
 /// Whether `decl` is the entry `main`. An `async` one is called by the
 /// runtime and not awaited, so it keeps the type its body returns.
 [[nodiscard]] inline auto is_entry_main(const ast::func_decl &decl) -> bool {
-  return decl.name == "main" && decl.params.empty() && decl.type_params.empty();
+  return decl.name == "main" && !decl.in_sub_module && decl.params.empty() &&
+         decl.type_params.empty();
 }
 
 /// The task an `async def` call or a task block (`async:`, `on(ctx):`)

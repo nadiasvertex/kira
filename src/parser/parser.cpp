@@ -1190,6 +1190,9 @@ auto parser::parse_sub_module_decl(ast::visibility vis)
 
         auto item = parse_top_level_item();
         if (item) {
+          if (item->kind == ast::node_kind::func_decl) {
+            ast::cast<ast::func_decl>(*item).in_sub_module = true;
+          }
           decl->items.push_back(std::move(item));
         } else {
           synchronize();
@@ -2664,6 +2667,12 @@ auto parser::parse_func_decl(ast::visibility vis, ast::func_modifiers mods,
     name_tok = advance();
   } else {
     name_tok = expect(token_kind::ident);
+    // A keyword where the name goes is taken as the name, so that the rest
+    // of the declaration reads normally and the one mistake is one error.
+    if (peek().is_keyword() && (peek_at(1).kind == token_kind::lparen ||
+                                peek_at(1).kind == token_kind::lbracket)) {
+      name_tok = advance();
+    }
   }
   decl->name = std::string(name_tok.text);
 

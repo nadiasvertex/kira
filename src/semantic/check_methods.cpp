@@ -899,6 +899,10 @@ auto checker::resolve_method(const type_entry &instance, type_id id,
   if (found.found() && !blanket) {
     return found;
   }
+  // A refined type with no method of its own has its base's.
+  if (!found.found() && instance.kind == type_kind::refinement_kind) {
+    return resolve_method(session_.types_.strip_refinement(id), name, accepts);
+  }
   // Nothing provides `name` for this receiver. If the receiver is a
   // concrete instantiation of a generic `deriving` type, this is the point
   // at which that instantiation's methods get derived — lazily, because no

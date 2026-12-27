@@ -1,0 +1,21 @@
+# expect: 16
+module codegen_stress.open_operand_of_an_operator_with_its_own_output
+
+type held[A] = { a: A }
+
+impl add for held[int32]:
+    type output = int32
+    def add(self, other: held[int32]) -> int32:
+        return self.a + other.a
+
+impl neg for held[int32]:
+    type output = int32
+    def neg(self) -> int32:
+        return 0 - self.a
+
+def main() -> int32:
+    let h = held { a: 20 }
+    let x = h + held { a: 1 }
+    let i = held { a: 5 }
+    let y = -i
+    return x + y

@@ -422,6 +422,7 @@ auto fragment_builder::materialize(const ast::node &node,
     auto cloned = ast::make<ast::func_decl>();
     cloned->span = fn.span;
     cloned->visibility = fn.visibility;
+    cloned->in_sub_module = fn.in_sub_module;
     cloned->modifiers.is_pure = fn.modifiers.is_pure;
     cloned->modifiers.is_async = fn.modifiers.is_async;
     cloned->modifiers.is_machine = fn.modifiers.is_machine;

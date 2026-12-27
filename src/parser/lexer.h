@@ -74,6 +74,8 @@ public:
     indent_stack_.clear();
     indent_stack_.push_back(0);
     bracket_depth_ = 0;
+    bracketed_blocks_.clear();
+    line_indent_ = 0;
     at_line_start_ = true;
     at_quote_open_ = false;
     quote_wrapper_indent_marks_.clear();
@@ -377,6 +379,7 @@ private:
       emit(token_kind::lparen, start);
       return;
     case ')':
+      close_blocks_at_bracket(start);
       if (bracket_depth_ == 0 && !quote_wrapper_indent_marks_.empty()) {
         // Closes the innermost open quote-wrapper. `bracket_depth_ == 0`
         // means every ordinary bracket opened *inside* the wrapper (an
@@ -411,6 +414,7 @@ private:
       emit(token_kind::lbracket, start);
       return;
     case ']':
+      close_blocks_at_bracket(start);
       if (bracket_depth_ > 0) {
         --bracket_depth_;
       }
@@ -421,6 +425,7 @@ private:
       emit(token_kind::lbrace, start);
       return;
     case '}':
+      close_blocks_at_bracket(start);
       if (bracket_depth_ > 0) {
         --bracket_depth_;
       }
@@ -745,6 +750,14 @@ private:
     }
 
     at_line_start_ = false;
+    line_indent_ = indent;
+
+    // A line indented no further than the one that opened a block inside
+    // brackets ends that block.
+    while (!bracketed_blocks_.empty() && bracket_depth_ == 0 &&
+           indent <= bracketed_blocks_.back().opener_indent) {
+      close_bracketed_block(line_begin);
+    }
 
     // Inside brackets, indentation is not significant.
     if (bracket_depth_ > 0) {
@@ -806,6 +819,17 @@ private:
     // A new physical line begins: the next content token is at its head.
     at_line_head_ = true;
 
+    // A `:` that opens a block brings back line structure for the block, so
+    // that its statements end where their lines do.
+    if (bracket_depth_ > 0 && line_opens_block()) {
+      bracketed_blocks_.push_back(
+          bracketed_block{.bracket_depth = bracket_depth_,
+                          .indents = indent_stack_.size(),
+                          .quote_wrappers = quote_wrapper_indent_marks_.size(),
+                          .opener_indent = line_indent_});
+      bracket_depth_ = 0;
+    }
+
     // Inside brackets, newlines are suppressed.
     if (bracket_depth_ > 0) {
       // Don't emit anything — just continue.
@@ -816,6 +840,74 @@ private:
     // Emit a NEWLINE token and mark that the next thing is a line start.
     emit(token_kind::newline, start);
     at_line_start_ = true;
+  }
+
+  /// Whether the tokens so far end in the `:` of a block construct (`async:`,
+  /// `match x:`, `on(ctx):`) written since the innermost open bracket or
+  /// comma. A `:` of anything else, such as a field's, opens no block.
+  [[nodiscard]] auto line_opens_block() const -> bool {
+    if (tokens_.empty() || tokens_.back().kind != token_kind::colon) {
+      return false;
+    }
+    auto nested = 0;
+    for (auto it = tokens_.rbegin() + 1; it != tokens_.rend(); ++it) {
+      switch (it->kind) {
+      case token_kind::rparen:
+      case token_kind::rbracket:
+      case token_kind::rbrace:
+        ++nested;
+        break;
+      case token_kind::lparen:
+      case token_kind::lbracket:
+      case token_kind::lbrace:
+        if (nested-- == 0) {
+          return false;
+        }
+        break;
+      case token_kind::comma:
+        if (nested == 0) {
+          return false;
+        }
+        break;
+      case token_kind::kw_async:
+      case token_kind::kw_on:
+      case token_kind::kw_crew:
+      case token_kind::kw_match:
+      case token_kind::kw_if:
+      case token_kind::kw_elif:
+      case token_kind::kw_else:
+      case token_kind::kw_for:
+      case token_kind::kw_while:
+        if (nested == 0) {
+          return true;
+        }
+        break;
+      default:
+        break;
+      }
+    }
+    return false;
+  }
+
+  /// Ends the innermost block opened inside brackets: closes its indentation
+  /// levels and goes back to ignoring line structure.
+  void close_bracketed_block(byte_offset at) {
+    const auto block = bracketed_blocks_.back();
+    bracketed_blocks_.pop_back();
+    while (indent_stack_.size() > block.indents) {
+      indent_stack_.pop_back();
+      emit_synthetic(token_kind::dedent, span_from(at));
+    }
+    bracket_depth_ = block.bracket_depth;
+  }
+
+  /// Ends a block that the closing bracket just read is outside of.
+  void close_blocks_at_bracket(byte_offset at) {
+    while (bracket_depth_ == 0 && !bracketed_blocks_.empty() &&
+           bracketed_blocks_.back().quote_wrappers ==
+               quote_wrapper_indent_marks_.size()) {
+      close_bracketed_block(at);
+    }
   }
 
   /// @brief Skips spaces, tabs, and carriage returns within a logical line.
@@ -1393,6 +1485,15 @@ private:
   /// Number of currently open brackets (parens, square brackets, braces).
   /// While > 0, NEWLINE / INDENT / DEDENT are suppressed.
   int bracket_depth_ = 0;
+  /// A block opened inside brackets, and the state to return to when it ends.
+  struct bracketed_block {
+    int bracket_depth;
+    size_t indents;
+    size_t quote_wrappers;
+    uint32_t opener_indent;
+  };
+  std::vector<bracketed_block> bracketed_blocks_;
+  uint32_t line_indent_ = 0; ///< Indentation of the current physical line.
 
   /// True right after emitting a `` ` `` token, until the very next
   /// character is examined — see the `` ` `` case's doc comment.
