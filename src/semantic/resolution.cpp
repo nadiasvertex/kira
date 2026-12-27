@@ -98,6 +98,44 @@ auto emit_private_name(const semantic_symbol &symbol, std::string_view owner,
 
 namespace {
 
+/// Whether some declaration of `name` in `owner` is `pub`.
+auto declares_pub_member(const semantic_resolution_index &index,
+                         std::string_view owner, std::string_view name)
+    -> bool {
+  const auto *scope = find_module_scope(index, owner);
+  return scope != nullptr &&
+         std::ranges::any_of(scope->symbols, [&](const symbol_id id) -> bool {
+           const auto *symbol = find_semantic_symbol(index.session, id);
+           return symbol != nullptr && symbol->name == name &&
+                  symbol->visibility == ast::visibility::pub;
+         });
+}
+
+/// Reports a `pub use` of a declaration that is not `pub`.
+auto emit_private_reexport(const semantic_symbol &symbol,
+                           std::string_view owner, source_location location,
+                           diagnostic_bag &diag,
+                           std::vector<bool> &file_has_errors) -> void {
+  auto refused = diagnostic(
+      diagnostic_level::error,
+      std::format("`pub use` cannot offer the {} `{}`, which is not `pub`",
+                  symbol.kind_name, symbol.name),
+      location.file_id);
+  refused.with_label(location.span,
+                     "this offers the name to every module that imports it");
+  refused.children.push_back(
+      diagnostic(diagnostic_level::note,
+                 std::format("`{}` is declared here", symbol.name),
+                 symbol.location.file_id)
+          .with_label(symbol.location.span, "no `pub`"));
+  refused.with_help(std::format(
+      "Write `pub` in front of the declaration of `{}` in `{}`, or write "
+      "`use` without `pub` to use the name here only.",
+      symbol.name, owner));
+  diag.emit(refused);
+  mark_file_has_error(file_has_errors, location.file_id);
+}
+
 /// Emits the "import does not resolve in this session" diagnostic, noting
 /// the nearest declared module when one exists.
 auto emit_unresolved_import(const module_session_index &index,
@@ -1245,7 +1283,17 @@ auto validate_import(const import_binding &binding,
     if (names_visible_member(graph.semantic, parent_name, member,
                              import_record.importer_module_name,
                              import_record.file_id)) {
-      return true;
+      // `pub use` offers the name to everyone, which only a `pub`
+      // declaration allows.
+      if (import_record.decl->visibility != ast::visibility::pub ||
+          declares_pub_member(graph.semantic, parent_name, member)) {
+        return true;
+      }
+      emit_private_reexport(*symbol, parent_name,
+                            {.file_id = import_record.file_id,
+                             .span = binding.span},
+                            diag, file_has_errors);
+      return false;
     }
     emit_private_name(*symbol, parent_name,
                       {.file_id = import_record.file_id, .span = binding.span},

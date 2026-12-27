@@ -123,7 +123,7 @@ pub use my_app.geometry.{ point, shape }
 pub use my_app.transform.rotate
 ```
 
-Importers of `my_app` now see `point`, `shape`, and `rotate` directly, and `my_app.point` names the type where a path is written. A re-export may rename (`pub use my_app.geometry.point as pt`), be a wildcard, or name a module or another re-export. The name means the declaration itself, so a type re-exported by two modules is one type. A re-exported name may come from a submodule that importers cannot see. The standard library prelude itself is built this way: several `std.*` modules are re-exported into every file implicitly (`k_prelude_reexport_modules` in `src/semantic/check.cpp`).
+Importers of `my_app` now see `point`, `shape`, and `rotate` directly, and `my_app.point` names the type where a path is written. A re-export may rename (`pub use my_app.geometry.point as pt`), be a wildcard, or name a module or another re-export. The name means the declaration itself, so a type re-exported by two modules is one type. A re-exported name may come from a submodule that importers cannot see. The standard library prelude itself is built this way: several `std.*` modules are re-exported into every file implicitly (`k_prelude_reexport_modules` in `src/semantic/check.cpp`). Only a `pub` declaration can be re-exported: `pub use` of any other name is an error, while a plain `use` of it works wherever the name is visible.
 
 ## Visible Modules
 
