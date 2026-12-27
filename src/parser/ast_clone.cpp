@@ -320,6 +320,7 @@ template <typename T>
     }
     auto cloned = make<tuple_pattern>();
     cloned->span = tuple.span;
+    cloned->from_loop_names = tuple.from_loop_names;
     cloned->elements = std::move(*elements);
     return ptr<pattern>(std::move(cloned));
   }

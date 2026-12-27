@@ -48,7 +48,8 @@ static auto make_error_node(source_span span, std::string desc = "")
 // ==========================================================================
 
 auto parser::expect_newline() -> bool {
-  if (match(token_kind::newline)) {
+  // A one-line block inside the statement may have taken the new line.
+  if (match(token_kind::newline) || previous().is(token_kind::newline)) {
     return true;
   }
 
@@ -3026,20 +3027,20 @@ void parser::parse_static_for_header(ast::static_decl &decl) {
   decl.for_patterns = parse_for_vars();
   expect_with_context(token_kind::kw_in, "in `static for ... in ...`");
   {
-    auto saved_allow_lambda = allow_lambda_expr_;
+    auto saved_forbidden_from = lambdas_forbidden_from_;
     auto saved_allow_trailing_if = allow_trailing_if_expr_;
-    allow_lambda_expr_ = false;
+    lambdas_forbidden_from_ = pos_;
     allow_trailing_if_expr_ = false;
     decl.for_iterable = parse_expr();
-    allow_lambda_expr_ = saved_allow_lambda;
+    lambdas_forbidden_from_ = saved_forbidden_from;
     allow_trailing_if_expr_ = saved_allow_trailing_if;
   }
 
   if (match(token_kind::kw_if)) {
-    auto saved_allow_lambda = allow_lambda_expr_;
-    allow_lambda_expr_ = false;
+    auto saved_forbidden_from = lambdas_forbidden_from_;
+    lambdas_forbidden_from_ = pos_;
     decl.for_guard = parse_expr();
-    allow_lambda_expr_ = saved_allow_lambda;
+    lambdas_forbidden_from_ = saved_forbidden_from;
   }
 }
 
@@ -3322,15 +3323,15 @@ auto parser::parse_for_stmt() -> ast::ptr<ast::for_stmt> {
   auto start = peek().span;
 
   expect(token_kind::kw_for);
-  stmt->patterns = parse_for_vars();
+  stmt->patterns = as_one_pattern(parse_for_vars());
   expect_with_context(token_kind::kw_in, "in `for ... in ...`");
   {
-    auto saved_allow_lambda = allow_lambda_expr_;
+    auto saved_forbidden_from = lambdas_forbidden_from_;
     auto saved_allow_trailing_if = allow_trailing_if_expr_;
-    allow_lambda_expr_ = false;
+    lambdas_forbidden_from_ = pos_;
     allow_trailing_if_expr_ = false;
     stmt->iterable = parse_expr();
-    allow_lambda_expr_ = saved_allow_lambda;
+    lambdas_forbidden_from_ = saved_forbidden_from;
     allow_trailing_if_expr_ = saved_allow_trailing_if;
   }
 
@@ -4755,7 +4756,7 @@ auto parser::parse_ident_or_path_expr() -> ast::ptr<ast::expr> {
   // Check if this looks like a lambda: `ident => ...`, or the same with a
   // declared result, `ident -> type => ...`. An `->` here can only be a
   // lambda's return type; every other use of it sits in type position.
-  if (allow_lambda_expr_ && (peek_at(1).is(token_kind::fat_arrow) ||
+  if (lambdas_allowed() && (peek_at(1).is(token_kind::fat_arrow) ||
                              peek_at(1).is(token_kind::arrow))) {
     return parse_lambda_expr();
   }
@@ -5061,7 +5062,7 @@ auto parser::parse_brace_expr() -> ast::ptr<ast::expr> {
 }
 
 auto parser::at_lambda_param_list() const noexcept -> bool {
-  if (!allow_lambda_expr_ || !at(token_kind::lparen)) {
+  if (!lambdas_allowed() || !at(token_kind::lparen)) {
     return false;
   }
 
@@ -5102,7 +5103,7 @@ auto parser::at_lambda_param_list() const noexcept -> bool {
 }
 
 auto parser::at_capture_list() const noexcept -> bool {
-  if (!allow_lambda_expr_ || !at(token_kind::lbracket)) {
+  if (!lambdas_allowed() || !at(token_kind::lbracket)) {
     return false;
   }
 
@@ -5371,10 +5372,10 @@ auto parser::parse_match_arm() -> ast::match_arm {
   // A lambda is not allowed at the top of the guard: the `=>` that follows it
   // belongs to the arm, not to a lambda arrow.
   if (match(token_kind::kw_if)) {
-    auto saved_allow_lambda = allow_lambda_expr_;
-    allow_lambda_expr_ = false;
+    auto saved_forbidden_from = lambdas_forbidden_from_;
+    lambdas_forbidden_from_ = pos_;
     arm.guard = parse_expr();
-    allow_lambda_expr_ = saved_allow_lambda;
+    lambdas_forbidden_from_ = saved_forbidden_from;
   }
 
   // `=>` introduces the arm body.
@@ -5588,12 +5589,12 @@ auto parser::parse_for_expr() -> ast::ptr<ast::for_expr> {
     }
     expect_with_context(token_kind::kw_in, "in `for ... in ...`");
     {
-      auto saved_allow_lambda = allow_lambda_expr_;
+      auto saved_forbidden_from = lambdas_forbidden_from_;
       auto saved_allow_trailing_if = allow_trailing_if_expr_;
-      allow_lambda_expr_ = false;
+      lambdas_forbidden_from_ = pos_;
       allow_trailing_if_expr_ = false;
       clause.iterable = parse_expr();
-      allow_lambda_expr_ = saved_allow_lambda;
+      lambdas_forbidden_from_ = saved_forbidden_from;
       allow_trailing_if_expr_ = saved_allow_trailing_if;
     }
     if (!clause.iterable) {
@@ -5609,15 +5610,15 @@ auto parser::parse_for_expr() -> ast::ptr<ast::for_expr> {
 
   if (match(token_kind::kw_if)) {
     auto saved_pos = pos_;
-    auto saved_allow_lambda = allow_lambda_expr_;
-    allow_lambda_expr_ = false;
+    auto saved_forbidden_from = lambdas_forbidden_from_;
+    lambdas_forbidden_from_ = pos_;
     fexpr->guard = parse_expr();
-    allow_lambda_expr_ = saved_allow_lambda;
+    lambdas_forbidden_from_ = saved_forbidden_from;
     if (!at(token_kind::fat_arrow)) {
       pos_ = saved_pos;
-      allow_lambda_expr_ = false;
+      lambdas_forbidden_from_ = pos_;
       fexpr->guard = parse_cmp_expr();
-      allow_lambda_expr_ = saved_allow_lambda;
+      lambdas_forbidden_from_ = saved_forbidden_from;
     }
     if (!fexpr->guard) {
       emit(diagnostic(diagnostic_level::error,
@@ -5694,19 +5695,11 @@ auto parser::parse_async_expr() -> ast::ptr<ast::async_expr> {
     }
     expect_block_end("async");
   } else {
-    while (!at_any(token_kind::rparen, token_kind::rbracket, token_kind::rbrace,
-                   token_kind::comma, token_kind::eof, token_kind::dedent)) {
-      auto stmt = parse_stmt();
-      if (stmt) {
-        aexpr->body.push_back(std::move(stmt));
-      } else {
-        synchronize();
-        break;
-      }
-      if (at_any(token_kind::rparen, token_kind::rbracket, token_kind::rbrace,
-                 token_kind::comma, token_kind::eof, token_kind::dedent)) {
-        break;
-      }
+    // The one-line form holds one statement, as other one-line blocks do.
+    if (auto stmt = parse_stmt()) {
+      aexpr->body.push_back(std::move(stmt));
+    } else {
+      synchronize();
     }
   }
 
@@ -6772,6 +6765,49 @@ auto parser::parse_for_vars() -> std::vector<ast::ptr<ast::pattern>> {
   }
 
   return patterns;
+}
+
+auto parser::as_one_pattern(std::vector<ast::ptr<ast::pattern>> names)
+    -> std::vector<ast::ptr<ast::pattern>> {
+  // `for k, v` is `for (k, v)`, so the one pattern rule covers both.
+  if (names.size() < 2 ||
+      std::ranges::any_of(names, [](const auto &name) -> bool {
+        return name == nullptr;
+      })) {
+    return names;
+  }
+  auto tuple = ast::make<ast::tuple_pattern>();
+  tuple->span = names.front()->span.merge(names.back()->span);
+  tuple->from_loop_names = true;
+  tuple->elements = std::move(names);
+  auto one = std::vector<ast::ptr<ast::pattern>>{};
+  one.push_back(std::move(tuple));
+  return one;
+}
+
+auto parser::lambdas_allowed() const -> bool {
+  if (!lambdas_forbidden_from_.has_value()) {
+    return true;
+  }
+  // Inside brackets opened since, a `=>` can only be a lambda's.
+  auto open = 0;
+  for (auto at = *lambdas_forbidden_from_; at < pos_; ++at) {
+    switch (tokens_[at].kind) {
+    case token_kind::lparen:
+    case token_kind::lbracket:
+    case token_kind::lbrace:
+      ++open;
+      break;
+    case token_kind::rparen:
+    case token_kind::rbracket:
+    case token_kind::rbrace:
+      --open;
+      break;
+    default:
+      break;
+    }
+  }
+  return open > 0;
 }
 
 // ==========================================================================

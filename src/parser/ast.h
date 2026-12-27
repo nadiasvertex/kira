@@ -1192,6 +1192,8 @@ struct constructor_pattern : pattern {
 /// Tuple: `(a, b, c)`
 struct tuple_pattern : pattern {
   std::vector<ptr<pattern>> elements; ///< Element patterns in tuple order.
+  /// Written without parentheses, as `for k, v in pairs`.
+  bool from_loop_names = false;
 
   tuple_pattern() : pattern(node_kind::tuple_pattern) {}
 };

@@ -589,7 +589,8 @@ auto test_parser_preserves_function_signature_and_control_flow() -> void {
   auto *for_stmt = expect_node<cinder::ast::for_stmt>(
       drive_decl->body_stmts[3].get(), cinder::ast::node_kind::for_stmt,
       "expected for statement");
-  expect(for_stmt->patterns.size() == 2, "expected two for-loop patterns");
+  expect(for_stmt->patterns.size() == 1,
+         "expected two loop names to make one tuple pattern");
   expect(for_stmt->guard != nullptr, "expected for-loop guard");
   expect(for_stmt->body.size() == 1, "expected single for-loop body statement");
 

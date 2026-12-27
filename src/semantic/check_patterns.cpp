@@ -863,6 +863,11 @@ auto checker::pattern_parts(const ast::pattern &pattern, type_id subject)
   // pattern can take one apart: `F` could be any constructor.
   const auto shape = session_.types_.strip_refinement(subject);
   const auto entry = session_.types_.entry(shape);
+  // A `for` head's names are reported as names, not as a pattern.
+  if (const auto *tuple = ast::as<const ast::tuple_pattern>(&pattern);
+      tuple != nullptr && tuple->from_loop_names) {
+    return loop_element_parts(pattern.span, count, shape);
+  }
   if (session_.types_.is_unknown(shape) &&
       entry.kind != type_kind::param_app_kind) {
     return std::vector<type_id>(count, k_unknown_type);

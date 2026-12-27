@@ -1027,12 +1027,15 @@ private:
 
   /// Some contexts, like guarded `for` expressions, need `=>` to act as a
   /// delimiter rather than starting a lambda.
-  bool allow_lambda_expr_{true}; ///< Context flag that suppresses lambda
-                                 ///< parsing when `=>` is a delimiter.
+  /// Makes one tuple pattern of the several names of a `for` head.
+  static auto as_one_pattern(std::vector<ast::ptr<ast::pattern>> names)
+      -> std::vector<ast::ptr<ast::pattern>>;
 
-  /// Inside a `pre`/`post` condition (`parse_contract_clause`), the keyword
-  /// `return` names the returned value rather than starting a return
-  /// statement — see `parse_primary_expr`.
+  /// Set in a `for` head, a guard and the like, where a `=>` outside brackets
+  /// is not a lambda's: the token where that began.
+  std::optional<uint32_t> lambdas_forbidden_from_;
+  /// Whether a lambda may start at the current token.
+  [[nodiscard]] auto lambdas_allowed() const -> bool;
   bool contract_return_allowed_{false};
 
   /// Some contexts, like `for ... in expr if guard`, need `if` to delimit the

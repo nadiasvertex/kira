@@ -1,8 +1,5 @@
-# todo: 143
-# tier: both
-# currently-error: expected `)` but found `:`
-# want: main returns 7.
-module known_gaps.lambda_in_for_head
+# expect: 7
+module codegen_stress.lambda_in_for_head
 
 def ap(g: fn(int32) -> int32) -> int32:
     return g(1)

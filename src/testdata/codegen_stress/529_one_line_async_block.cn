@@ -1,0 +1,7 @@
+# expect: 8
+module codegen_stress.one_line_async_block
+
+async def main() -> int32:
+    let f = async: 5
+    let t = 3
+    return (await f) + t

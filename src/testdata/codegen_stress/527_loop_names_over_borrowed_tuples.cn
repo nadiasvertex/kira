@@ -1,0 +1,9 @@
+# expect: 1
+module codegen_stress.loop_names_over_borrowed_tuples
+
+def main() -> int32:
+    let xs: list[(int32, int32)] = [(1, 2)]
+    var t = 0
+    for a, b in &xs:
+        t += a
+    return t
