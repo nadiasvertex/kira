@@ -62,11 +62,9 @@ auto checker::required_args(const trait_prefix &prefix, type_id type)
   written.args = prefix.named_args;
   written.named = nullptr;
   auto required = std::vector<type_fact>{};
-  if (session_.types_.entry(type).kind == type_kind::type_param_kind) {
-    for (const auto &fact : facts_of(type)) {
-      if (prefix_admits(written, type, fact.trait, fact.args)) {
-        add_fact_closure(*fact.trait, fact.args, required);
-      }
+  for (const auto &fact : facts_of(type)) {
+    if (prefix_admits(written, type, fact.trait, fact.args)) {
+      add_fact_closure(*fact.trait, fact.args, required);
     }
   }
   for (const auto &match : impls_for(type, written.trait, written.args)) {
@@ -790,6 +788,7 @@ auto checker::report_missing_prefix_impl(source_span span, type_id type,
 }
 
 auto checker::report_missing_prefix_bound(const ast::field_expr &field,
+                                          type_id receiver,
                                           const std::string &receiver_name,
                                           const trait_prefix &prefix) -> void {
   const auto &trait = prefix.written_trait();
@@ -802,9 +801,11 @@ auto checker::report_missing_prefix_bound(const ast::field_expr &field,
       std::format("`{}` is not known to implement `{}`", receiver_name,
                   wanted),
       "not one of its bounds",
-      std::format("`{0}` is a type parameter here, so it has only what its "
-                  "bounds promise. Add the bound: `{0}: {1}`.",
-                  receiver_name, wanted));
+      promise_help(receiver, wanted)
+          .value_or(std::format(
+              "`{0}` is a type parameter here, so it has only what its "
+              "bounds promise. Add the bound: `{0}: {1}`.",
+              receiver_name, wanted)));
 }
 
 auto checker::report_not_a_trait_method(const ast::trait_decl &trait,

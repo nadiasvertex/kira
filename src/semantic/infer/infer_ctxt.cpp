@@ -442,11 +442,6 @@ auto infer_ctxt::open_vars(type_id id) -> std::vector<type_id> {
 
 /// Rebuilds one level through the table's constructors, with children
 /// already zonked.
-///
-/// `existential_kind` is deliberately returned untouched: it is *nominal* —
-/// minted fresh per `some Trait` written in source and never interned — so
-/// rebuilding one would mint a second, distinct type for the same
-/// declaration.
 auto infer_ctxt::rebuild(type_id id) -> type_id {
   const auto &entry = table_->entry(id);
   auto zonk_args = [&] -> std::vector<type_id> {
@@ -467,8 +462,10 @@ auto infer_ctxt::rebuild(type_id id) -> type_id {
   case type_kind::type_var_kind:
   case type_kind::const_value_kind:
   case type_kind::const_variant_kind:
-  case type_kind::existential_kind:
     return id;
+  case type_kind::existential_kind:
+    return table_->map_existential(
+        id, [this](type_id arg) -> type_id { return zonk(arg); });
   case type_kind::symbolic_value_kind: {
     // A polynomial's unknowns are *named*, so substituting into one means
     // looking each name up in the store and asking what it was solved to.

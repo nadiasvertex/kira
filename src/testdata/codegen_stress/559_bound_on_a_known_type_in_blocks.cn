@@ -1,0 +1,38 @@
+# expect: 1
+module codegen_stress.bound_on_a_known_type_in_blocks
+
+# A bound on a known type reaches a method, an impl block, a method the trait
+# gives, one without `self`, a concept, a trait named in the call, and a value
+# behind a handle.
+
+use std.shared.shared
+type b[T] = { v: T }
+trait tr:
+    def get(self) -> int32
+    def twice(self) -> int32: self.get() * 2
+    def zero() -> int32
+impl tr for b[int32]:
+    def get(self) -> int32: self.v
+    def zero() -> int32: 100
+impl tr for b[str]:
+    def get(self) -> int32: 40
+    def zero() -> int32: 200
+def g[U: tr](x: &U) -> int32: x.twice()
+concept gettable[X]:
+    X: tr
+type holder[T] = { inner: b[T] }
+extend[T] holder[T]:
+    def go(self) -> int32 where b[T]: tr: self.inner.get() + g(&self.inner) + self.inner.zero()
+    def via(self) -> int32 where b[T]: gettable: self.inner.get()
+trait outer:
+    def run(self) -> int32
+impl[T] outer for holder[T] where b[T]: tr:
+    def run(self) -> int32: tr.get(self.inner) + 1
+def sh[T](x: &shared[b[T]]) -> int32 where b[T]: tr: x.get()
+def main() -> int32:
+    let h = holder { inner: b { v: int32(3) } }
+    let k = holder { inner: b { v: "s" } }
+    let all = "{h.go()} {k.go()} {h.via()} {k.via()} {h.run()} {k.run()} {sh(&shared.new(b { v: "q" }))}"
+    if all == "109 320 3 40 4 41 40":
+        return 1
+    return 0

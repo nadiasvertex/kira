@@ -38,7 +38,7 @@ trait monad[M[_]] requires functor[M]:
     def bind[A, B](ma: M[A], f: fn(A) -> M[B]) -> M[B]
 ```
 
-Method signatures may apply the trait's constructor parameter; method-local generic parameters (`[A, B]`) interact with it normally. Trait-default bodies type-check under an abstract `F`, using only operations the trait's own surface and `requires` bounds justify. `requires functor[M]` where `M` is higher-kinded makes `functor[M]`'s methods available wherever `monad[M]` is in scope, via the same implied-bounds mechanism kind-`*` traits use. Associated types inside a higher-kinded trait are not supported.
+Method signatures may apply the trait's constructor parameter; method-local generic parameters (`[A, B]`) interact with it normally. Trait-default bodies type-check under an abstract `F`, using only operations the trait's own surface and `requires` bounds justify; a default calls the trait's other methods on the parameter, as in `F.pure(a)`. `requires functor[M]` where `M` is higher-kinded makes `functor[M]`'s methods available wherever `monad[M]` is in scope, via the same implied-bounds mechanism kind-`*` traits use. Associated types inside a higher-kinded trait are not supported.
 
 ### Impls for constructors
 

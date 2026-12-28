@@ -168,7 +168,8 @@ auto checker::check_assoc_bounds(const ast::impl_decl &impl,
 /// about `subject`. A concept contributes the trait bounds in its body, read
 /// with its own parameter standing for `subject`.
 auto checker::add_bound_facts(type_id subject, const ast::type_expr &bound,
-                              const resolve_ctx &ctx) -> void {
+                              const resolve_ctx &ctx, fact_reach reach)
+    -> void {
   for (const auto *term : bound_terms(bound)) {
     if (term->kind != ast::node_kind::named_type) {
       continue;
@@ -178,13 +179,16 @@ auto checker::add_bound_facts(type_id subject, const ast::type_expr &bound,
       continue;
     }
     if (names_copy(named)) {
-      copy_type_params_.insert(subject);
+      // Whether a type copies is one answer for the whole program, so a
+      // bound in one declaration can give it for a parameter alone.
+      if (session_.types_.entry(subject).kind == type_kind::type_param_kind) {
+        copy_type_params_.insert(subject);
+      }
       continue;
     }
     if (const auto trait = find_trait_decl(named.path)) {
-      add_fact_closure(*trait->ref.decl,
-                       resolve_type_args(named.type_args, ctx),
-                       declared_facts_[subject]);
+      add_facts(subject, *trait->ref.decl,
+                resolve_type_args(named.type_args, ctx), reach);
       continue;
     }
     const auto concept_ref = find_concept_decl(named.path);
@@ -192,14 +196,33 @@ auto checker::add_bound_facts(type_id subject, const ast::type_expr &bound,
       continue;
     }
     add_concept_facts(subject, *concept_ref->decl,
-                      resolve_type_args(named.type_args, ctx));
+                      resolve_type_args(named.type_args, ctx), reach);
+  }
+}
+
+auto checker::add_facts(type_id subject, const ast::trait_decl &trait,
+                        std::vector<type_id> args, fact_reach reach) -> void {
+  auto facts = std::vector<type_fact>{};
+  add_fact_closure(trait, std::move(args), facts);
+  if (reach == fact_reach::declaration) {
+    scoped_facts_.emplace_back(subject, std::move(facts));
+    return;
+  }
+  auto &known = declared_facts_[subject];
+  for (auto &fact : facts) {
+    if (!std::ranges::contains(known, fact)) {
+      known.push_back(std::move(fact));
+    }
   }
 }
 
 auto checker::add_concept_facts(type_id subject,
                                 const ast::concept_decl &concept_decl,
-                                const std::vector<type_id> &args) -> void {
-  if (const auto members = concept_category(concept_decl)) {
+                                const std::vector<type_id> &args,
+                                fact_reach reach) -> void {
+  if (const auto members = concept_category(concept_decl);
+      members.has_value() &&
+      session_.types_.entry(subject).kind == type_kind::type_param_kind) {
     // A category's members are builtin scalars, so a parameter bounded
     // by one copies (ch. 14, Copy and move).
     if (std::ranges::all_of(*members, [this](type_id member) -> bool {
@@ -241,9 +264,10 @@ auto checker::add_concept_facts(type_id subject,
         continue;
       }
       const auto constrained = resolve_type(*constraint.subject, concept_ctx);
-      if (session_.types_.entry(constrained).kind ==
-          type_kind::type_param_kind) {
-        add_bound_facts(constrained, *constraint_bound, concept_ctx);
+      if (constrained == subject ||
+          session_.types_.entry(constrained).kind ==
+              type_kind::type_param_kind) {
+        add_bound_facts(constrained, *constraint_bound, concept_ctx, reach);
       }
     }
   });
@@ -256,7 +280,8 @@ auto checker::add_core_bound_facts(const core::bound &bound) -> void {
     return;
   case core::bound::form::trait:
     if (bound.trait != nullptr) {
-      add_fact_closure(*bound.trait, bound.args, declared_facts_[bound.subject]);
+      add_facts(bound.subject, *bound.trait, bound.args,
+                fact_reach::everywhere);
     }
     return;
   case core::bound::form::concept_:
@@ -285,10 +310,11 @@ auto checker::names_trait_or_concept(const ast::type_expr &bound) -> bool {
          });
 }
 
-/// Records the facts a declaration states about its own parameters: their
-/// inline bounds, and its `where` clause. Called once the parameters are on
-/// the stack. In an instance the parameters are concrete and have nothing
-/// to record; a bound there is a fact about a type, not an assumption.
+/// Records the facts a declaration states: the inline bounds of its
+/// parameters, and its `where` clause, whatever type a bound there is on.
+/// Called once the parameters are on the stack, with a `declaration_facts`
+/// in place. An instance records nothing: its template's body was checked
+/// against the bounds, and the call that made it checked that they hold.
 auto checker::record_declared_facts(
     const std::vector<ast::type_param> &params,
     const std::vector<ast::where_constraint> *where_constraints) -> void {
@@ -296,6 +322,13 @@ auto checker::record_declared_facts(
   ctx.quiet = true;
   const auto rigid = [&](type_id id) -> bool {
     return session_.types_.entry(id).kind == type_kind::type_param_kind;
+  };
+  const auto in_template = in_abstract_type_param_scope();
+  const auto mentions_own = [&](type_id id) -> bool {
+    return std::ranges::any_of(params, [&](const ast::type_param &param) {
+      const auto own = lookup_type_param(param.name);
+      return own.has_value() && rigid(*own) && mentions(id, *own);
+    });
   };
   // The same bounds as satisfaction terms, for the core (`declared_bounds_`).
   auto bounds = std::vector<core::bound>{};
@@ -335,11 +368,27 @@ auto checker::record_declared_facts(
       if ((named != nullptr && named->path.size() > 1) != of_projections) {
         continue;
       }
-      const auto subject = resolve_type(*constraint.subject, ctx);
-      if (rigid(subject)) {
-        add_bound_facts(subject, *constraint.bound_or_type, ctx);
-        add_terms(subject, *constraint.bound_or_type);
+      const auto written = resolve_type(*constraint.subject, ctx);
+      // A method's bound on its block's parameter holds in that method alone.
+      const auto reach = mentions_own(strip_refs(written))
+                             ? fact_reach::everywhere
+                             : fact_reach::declaration;
+      if (rigid(written)) {
+        add_bound_facts(written, *constraint.bound_or_type, ctx, reach);
+        add_terms(written, *constraint.bound_or_type);
+        continue;
       }
+      // A reference has the traits of what it refers to (`satisfies_trait`),
+      // so the bound is on that.
+      const auto subject = strip_refs(written);
+      if (!in_template || needs_explicit_deref(written) ||
+          subject == k_error_type ||
+          (session_.types_.is_unknown(subject) &&
+           session_.types_.entry(subject).kind != type_kind::param_app_kind)) {
+        continue;
+      }
+      add_bound_facts(subject, *constraint.bound_or_type, ctx, reach);
+      add_terms(subject, *constraint.bound_or_type);
     }
   }
   // An instance's parameters are concrete and record nothing, so they never
@@ -911,9 +960,11 @@ auto checker::concurrency_offender(type_id id, bool need_share,
   switch (entry.kind) {
   case type_kind::ptr_kind:
     return concurrency_offense{.type = stripped, .need_share = need_share};
+  case type_kind::existential_kind:
   case type_kind::type_param_kind: {
     // A generic body is checked once for every instance, so a type
-    // parameter crosses only when its bound says each of its types may.
+    // parameter crosses only when its bound says each of its types may. A
+    // `some show` crosses when it promises to.
     for (const auto &fact : facts_of(stripped)) {
       if (const auto shares = concurrency_trait(*fact.trait);
           shares.has_value() && (*shares || !need_share)) {
@@ -1024,6 +1075,11 @@ auto checker::require_sendable(type_id type, source_span span,
   const auto headline = std::format("`{}` cannot be {} another task",
                                     session_.types_.display(type),
                                     need_share ? "shared with" : "sent to");
+  if (const auto help = promise_help(
+          offender->type, offender->need_share ? "share" : "send")) {
+    error_with_help(span, headline, std::string(what), *help);
+    return;
+  }
   if (offending.kind == type_kind::type_param_kind) {
     const auto param = session_.types_.display(offender->type);
     error_with_help(
@@ -1172,13 +1228,21 @@ auto checker::arm_result(const std::vector<ast::ptr<ast::node>> &body,
 
 /// Whether `id` is a type parameter of the code being checked, as opposed
 /// to a callee's parameter showing through its signature — only the former
-/// has facts and a domain here.
+/// has facts and a domain here. A `some show` is like one: a type of its own,
+/// known by its bound.
 auto checker::is_rigid_param(type_id id) -> bool {
+  if (session_.types_.entry(id).kind == type_kind::existential_kind) {
+    return true;
+  }
   if (session_.types_.entry(id).kind != type_kind::type_param_kind) {
     return false;
   }
   if (session_.types_.entry(id).trait != nullptr) {
-    return is_rigid_param(session_.types_.entry(id).result);
+    // An associated type: of a parameter, or of a type a bound here is on.
+    const auto subject = session_.types_.entry(id).result;
+    return is_rigid_param(subject) ||
+           (!only_bounds_say(subject) &&
+            decided_by_bound(subject, session_.types_.entry(id).trait));
   }
   return std::ranges::any_of(function_.type_params_,
                              [&](const auto &scope) -> bool {
@@ -1664,30 +1728,96 @@ auto checker::domain_facts(const type_domain &domain)
   return facts;
 }
 
-/// Everything known about the type parameter `param`.
-auto checker::facts_of(type_id param) -> std::vector<type_fact> {
+/// What the bounds in scope say about `type`. This is asked before any impl:
+/// a bound comes first in the code it covers.
+auto checker::facts_of(type_id type) -> std::vector<type_fact> {
   auto facts = std::vector<type_fact>{};
-  if (const auto it = declared_facts_.find(param);
+  if (const auto it = declared_facts_.find(type);
       it != declared_facts_.end()) {
     facts = it->second;
   }
-  for (const auto &[subject, scoped] : scoped_facts_) {
-    if (subject == param) {
-      facts.insert(facts.end(), scoped.begin(), scoped.end());
-    }
-  }
-  if (const auto domain = domain_of(param)) {
-    for (const auto &fact : domain_facts(*domain)) {
-      const auto known =
-          std::ranges::any_of(facts, [&](const type_fact &have) -> bool {
-            return have.trait == fact.trait && have.args == fact.args;
-          });
-      if (!known) {
+  const auto add = [&](const std::vector<type_fact> &more) -> void {
+    for (const auto &fact : more) {
+      if (!std::ranges::contains(facts, fact)) {
         facts.push_back(fact);
       }
     }
+  };
+  // `some show` promises `show`, what `show` requires, and no more.
+  const auto promised = session_.types_.entry(type).existential_bound;
+  for (const auto &required : promised) {
+    if (required.trait != nullptr) {
+      add_fact_closure(*required.trait, required.trait_args, facts);
+    }
+  }
+  for (const auto &[subject, scoped] : scoped_facts_) {
+    if (subject == type) {
+      add(scoped);
+    }
+  }
+  if (const auto domain = domain_of(type)) {
+    add(domain_facts(*domain));
   }
   return facts;
+}
+
+auto checker::fact_on(type_id type, const ast::trait_decl *trait)
+    -> std::optional<type_fact> {
+  if (trait == nullptr) {
+    return std::nullopt;
+  }
+  auto facts = facts_of(strip_refs(settle(type)));
+  const auto found = std::ranges::find(facts, trait, &type_fact::trait);
+  return found != facts.end() ? std::optional{std::move(*found)} : std::nullopt;
+}
+
+auto checker::only_bounds_say(type_id type) const -> bool {
+  const auto kind = session_.types_.entry(type).kind;
+  return kind == type_kind::type_param_kind ||
+         kind == type_kind::existential_kind;
+}
+
+auto checker::decided_by_bound(type_id type, const ast::trait_decl *trait)
+    -> bool {
+  if (only_bounds_say(type)) {
+    return true;
+  }
+  // The builtin scalars have their operators and formats without an impl.
+  if (session_.types_.entry(type).kind == type_kind::builtin_kind) {
+    return false;
+  }
+  const auto fact = fact_on(type, trait);
+  return fact.has_value() &&
+         (mentions_template_param(type) ||
+          std::ranges::any_of(fact->args, [&](type_id arg) -> bool {
+            return mentions_template_param(arg);
+          }));
+}
+
+auto checker::loop_decided_by_bound(type_id type) -> bool {
+  return decided_by_bound(type, standard_trait("iterator")) ||
+         decided_by_bound(type, standard_trait("into_iterator"));
+}
+
+auto checker::index_decided_by_bound(type_id object, std::string_view trait,
+                                     type_id key) -> bool {
+  if (only_bounds_say(object)) {
+    return true;
+  }
+  const auto facts = facts_of(object);
+  return decided_by_bound(object, standard_trait(trait)) &&
+         index_fact(facts, trait, key) != nullptr;
+}
+
+auto checker::bound_provides(type_id type, std::string_view name,
+                             const trait_prefix *prefix) -> bool {
+  const auto subject = strip_refs(settle(type));
+  return std::ranges::any_of(
+      facts_of(subject), [&](const type_fact &fact) -> bool {
+        return (prefix == nullptr ||
+                prefix_admits(*prefix, subject, fact.trait, fact.args)) &&
+               trait_declares_method(*fact.trait, name);
+      });
 }
 
 /// Recursively resolves a type-position AST node to an interned `type_id`,
@@ -1802,27 +1932,14 @@ auto checker::resolve_type(const ast::type_expr &type, const resolve_ctx &ctx)
   }
 }
 
-/// Resolves `some Bound` (`existential_type`) to a fresh, nominal
-/// `existential_kind` type — one per AST node, memoized in
-/// `cache_.existential_types_` so every caller resolving the same node (a
-/// function's own return-type resolution plus every external call site's
-/// `signature_return_type` view of it) agrees on the same id. Only legal
-/// in a function's return-type position (`ctx.existential_allowed`);
-/// anywhere else this reports "not allowed here" and returns
-/// `k_unknown_type`, unless `ctx.quiet` (an external, best-effort view
-/// that shouldn't double-report a diagnostic the declaration's own check
-/// already reports).
+/// Resolves `some Bound` in a function's return type (`ctx.returned_by`) to
+/// the `existential_kind` type for the answers `ctx` gives the function's
+/// parameters. The function's own check and every call read the same node, so
+/// they agree on the type. Anywhere else it is an error, reported unless
+/// `ctx.quiet`.
 ///
-/// `ctx.is_generator_return` takes a completely separate path: a
-/// `generator def`'s `some iterator[T]` must resolve straight to the
-/// concrete `generator[T]` for *every* caller (this function's own body
-/// check and every external call site's `signature_return_type` view
-/// alike, since both call through here on the same AST node) — never the
-/// general opaque wrapper, which only `check_function`'s own local
-/// `function_.return_type_` could see, not a caller resolving a call's type
-/// elsewhere. Generator semantics predate, and stay fully independent of,
-/// the general existential mechanism below; this is exactly the old,
-/// pre-generalization behavior, preserved verbatim under this flag.
+/// A `generator def`'s `some iterator[T]` is `generator[T]` for its body and
+/// its callers alike (`ctx.is_generator_return`).
 auto checker::resolve_existential_type(const ast::existential_type &ety,
                                        const resolve_ctx &ctx) -> type_id {
   if (!ctx.existential_allowed) {
@@ -1853,12 +1970,7 @@ auto checker::resolve_existential_type(const ast::existential_type &ety,
     const auto item = args.empty() ? k_unknown_type : args.front();
     return session_.types_.builtin_generic("generator", {item});
   }
-  if (const auto found = cache_.existential_types_.find(&ety);
-      found != cache_.existential_types_.end()) {
-    return found->second;
-  }
   auto bound = std::vector<bound_trait_ref>{};
-  auto display_name = std::string("some ");
   for (const auto &term : ety.value.terms) {
     if (term.type == nullptr || term.type->kind != ast::node_kind::named_type) {
       continue;
@@ -1877,29 +1989,193 @@ auto checker::resolve_existential_type(const ast::existential_type &ety,
           "`some Trait` requires a real `trait` declaration in scope.");
     }
     auto args = resolve_type_args(named.type_args, ctx);
-    if (!bound.empty()) {
-      display_name += " + ";
-    }
-    display_name += trait_name;
-    if (!args.empty()) {
-      display_name += '[';
-      for (size_t i = 0; i < args.size(); ++i) {
-        if (i != 0) {
-          display_name += ", ";
-        }
-        display_name += session_.types_.display(args[i]);
-      }
-      display_name += ']';
-    }
     bound.push_back(
         bound_trait_ref{.trait_name = trait_name,
                         .trait = trait.has_value() ? trait->ref.decl : nullptr,
                         .trait_args = std::move(args)});
   }
-  const auto id = session_.types_.fresh_existential(std::move(display_name),
-                                                    std::move(bound));
-  cache_.existential_types_.emplace(&ety, id);
-  return id;
+  const auto original = cache_.existential_originals_.find(&ety);
+  const auto &written = original != cache_.existential_originals_.end()
+                            ? *original->second
+                            : ety;
+  cache_.existential_sources_.try_emplace(
+      &written, cache_state::existential_source{
+                    .decl = ctx.returned_by,
+                    .block = ctx.returned_block,
+                    .owner = ctx.module});
+  // One type for each set of answers to the function's parameters.
+  auto args = std::vector<type_id>{};
+  const auto add = [&](const std::vector<ast::type_param> &params) -> void {
+    for (const auto &param : params) {
+      if (param.name.empty()) {
+        continue;
+      }
+      auto answer = std::optional<type_id>{};
+      if (ctx.param_bindings != nullptr) {
+        if (const auto it = ctx.param_bindings->find(param.name);
+            it != ctx.param_bindings->end()) {
+          answer = it->second;
+        }
+      }
+      if (!answer.has_value() && ctx.use_type_param_stack) {
+        answer = lookup_type_param(param.name);
+      }
+      args.push_back(answer.value_or(param_id(param)));
+    }
+  };
+  if (ctx.returned_block != nullptr) {
+    add(*ctx.returned_block);
+  }
+  if (ctx.returned_by != nullptr) {
+    add(ctx.returned_by->type_params);
+  }
+  return session_.types_.existential(&written, std::move(bound),
+                                     std::move(args));
+}
+
+auto checker::hidden_type(type_id existential) -> type_id {
+  const auto entry = session_.types_.entry(existential); // copy: may intern
+  if (!session_.types_.is_unknown(entry.result)) {
+    return settle(entry.result);
+  }
+  const auto found = cache_.existential_sources_.find(entry.written);
+  if (found == cache_.existential_sources_.end()) {
+    return k_unknown_type;
+  }
+  if (found->second.hidden == k_unknown_type && found->second.decl != nullptr) {
+    (void)check_body_early(*found->second.decl, found->second.owner);
+  }
+  const auto source = cache_.existential_sources_.at(entry.written);
+  if (source.hidden == k_unknown_type) {
+    return k_unknown_type;
+  }
+  auto params = std::vector<type_id>{};
+  for (const auto *list : {source.block, &source.decl->type_params}) {
+    if (list == nullptr) {
+      continue;
+    }
+    for (const auto &param : *list) {
+      if (!param.name.empty()) {
+        params.push_back(param_id(param));
+      }
+    }
+  }
+  auto answers = param_subst{};
+  for (size_t i = 0; i < params.size() && i < entry.args.size(); ++i) {
+    answers.emplace(params[i], entry.args[i]);
+  }
+  return substitute_solved(settle(source.hidden), answers);
+}
+
+auto checker::mentions_existential(type_id id) -> bool {
+  if (cache_.existential_sources_.empty()) {
+    return false;
+  }
+  const auto &entry = session_.types_.entry(id);
+  return entry.kind == type_kind::existential_kind ||
+         (entry.result != k_unknown_type &&
+          mentions_existential(entry.result)) ||
+         std::ranges::any_of(entry.args, [this](type_id arg) -> bool {
+           return mentions_existential(arg);
+         });
+}
+
+auto checker::writes_existential(type_id id,
+                                 const ast::existential_type *written)
+    -> bool {
+  const auto &entry = session_.types_.entry(id);
+  if (entry.kind == type_kind::existential_kind) {
+    return entry.written == written;
+  }
+  return (entry.result != k_unknown_type &&
+          writes_existential(entry.result, written)) ||
+         std::ranges::any_of(entry.args, [&](type_id arg) -> bool {
+           return writes_existential(arg, written);
+         });
+}
+
+auto checker::reveal(type_id id) -> type_id {
+  if (!mentions_existential(id)) {
+    return id;
+  }
+  auto subst = instance_subst{};
+  const auto collect = [&](auto &self, type_id at) -> void {
+    const auto entry = session_.types_.entry(at); // copy: may intern
+    if (entry.kind == type_kind::existential_kind) {
+      if (subst.params.contains(at)) {
+        return;
+      }
+      subst.params.emplace(at, at);
+      // A chain this long is of a type that contains itself at ever larger
+      // arguments, which `record_hidden_type` reports.
+      constexpr auto longest = std::size_t{64};
+      if (std::ranges::contains(revealing_, at) ||
+          revealing_.size() >= longest) {
+        return;
+      }
+      const auto hidden = hidden_type(at);
+      if (!session_.types_.is_unknown(hidden)) {
+        revealing_.push_back(at);
+        subst.params.insert_or_assign(at, reveal(hidden));
+        revealing_.pop_back();
+      }
+      return;
+    }
+    if (entry.result != k_unknown_type) {
+      self(self, entry.result);
+    }
+    for (const auto arg : entry.args) {
+      self(self, arg);
+    }
+  };
+  collect(collect, settle(id));
+  return substitute_type(id, subst);
+}
+
+auto checker::with_revealed(type_id type, std::function<void(type_id)> use)
+    -> void {
+  const auto revealed = reveal(type);
+  if (!mentions_existential(revealed)) {
+    use(revealed);
+    return;
+  }
+  pending_reveals_.push_back(
+      pending_reveal{.type = type,
+                     .use = std::move(use),
+                     .file = file_.file_id_,
+                     .module = file_.module_,
+                     .current_template = function_.current_template_});
+}
+
+auto checker::promise_help(type_id subject, std::string_view wanted)
+    -> std::optional<std::string> {
+  const auto &entry = session_.types_.entry(strip_refs(settle(subject)));
+  if (entry.kind != type_kind::existential_kind) {
+    return std::nullopt;
+  }
+  return std::format("The function that returns this says only that it is "
+                     "`{0}`, so that is all its callers can rely on. If they "
+                     "need `{1}`, declare the function to return `{0} + {1}`.",
+                     entry.name, wanted);
+}
+
+auto checker::flush_revealed() -> void {
+  const auto file = file_.file_id_;
+  const auto *module = file_.module_;
+  const auto *current_template = function_.current_template_;
+  for (const auto &item : std::exchange(pending_reveals_, {})) {
+    // One still hidden is of a function whose error is reported.
+    const auto revealed = reveal(item.type);
+    if (!mentions_existential(revealed)) {
+      file_.file_id_ = item.file;
+      file_.module_ = item.module;
+      function_.current_template_ = item.current_template;
+      item.use(revealed);
+    }
+  }
+  file_.file_id_ = file;
+  file_.module_ = module;
+  function_.current_template_ = current_template;
 }
 
 /// A quoted `` `(int32)` `` or `` `(std.foo.bar)` `` classifies as an
@@ -2071,9 +2347,6 @@ auto checker::structural_missing_element(type_id subject,
   return structural_unmet_help(entry, unmet->first, unmet->second);
 }
 
-/// Whether `subject` implements `trait[args]` where a call needs it to:
-/// through its own bounds if it is the caller's type parameter, through an
-/// `impl` (or being a builtin number) if it is concrete.
 auto checker::makes_self(const ast::trait_decl &trait) -> bool {
   for (const auto &item : trait.items) {
     if (const auto *assoc =
@@ -2093,6 +2366,8 @@ auto checker::makes_self(const ast::trait_decl &trait) -> bool {
   return false;
 }
 
+/// Whether `subject` implements `trait[args]` where a call needs it to:
+/// through a bound in scope, or through an `impl` (or being a builtin number).
 auto checker::satisfies_trait(type_id subject, const ast::trait_decl &trait,
                               const std::vector<type_id> &args) -> bool {
   // `send` and `share` are derived from a type's parts (ch. 18), so a type
@@ -2130,12 +2405,12 @@ auto checker::satisfies_trait(type_id subject, const ast::trait_decl &trait,
     }
     return true;
   };
-  if (is_rigid_param(stripped)) {
-    for (const auto &fact : facts_of(stripped)) {
-      if (fact.trait == &trait && args_agree(fact.args)) {
-        return true;
-      }
+  for (const auto &fact : facts_of(stripped)) {
+    if (fact.trait == &trait && args_agree(fact.args)) {
+      return true;
     }
+  }
+  if (is_rigid_param(stripped)) {
     // An impl for every type serves this one too; its own bounds are among
     // what `impls_for` checks.
     return has_impl(stripped, &trait, args);
@@ -2246,14 +2521,19 @@ auto checker::project(type_id subject, const ast::trait_decl &trait,
   if (session_.types_.is_unknown(stripped) || stripped == k_error_type) {
     return stripped;
   }
-  if (kind == type_kind::type_param_kind) {
+  if (decided_by_bound(stripped, &trait)) {
     if (const auto fixed = by_default(); fixed != k_unknown_type) {
       return fixed;
     }
+  }
+  const auto of_bound = [&] -> type_id {
     const auto projected =
         session_.types_.projection(stripped, trait, args, assoc);
     note_assoc_bound(projected);
     return projected;
+  };
+  if (only_bounds_say(stripped)) {
+    return of_bound();
   }
   if (const auto set = impl_assoc_types(stripped, trait, args)) {
     for (const auto &[name, type] : *set) {
@@ -2262,7 +2542,8 @@ auto checker::project(type_id subject, const ast::trait_decl &trait,
       }
     }
   }
-  return by_default();
+  // No impl is known, but a bound says there is one.
+  return decided_by_bound(stripped, &trait) ? of_bound() : by_default();
 }
 
 /// The first associated type of `trait` with a default that the impl for
@@ -2484,20 +2765,6 @@ auto checker::bound_holds(type_id subject, const ast::type_expr &bound,
 /// hold — at the call, which is the line that chose the type. False when
 /// one failed: no instance of a function whose bounds do not hold is made.
 ///
-namespace {
-
-/// How a `where` clause's subject is named in a diagnostic: as written when
-/// it is a name (`T`, `T.item`), and nothing otherwise.
-auto where_subject_spelling(const ast::type_expr &subject) -> std::string {
-  if (subject.kind != ast::node_kind::named_type) {
-    return {};
-  }
-  const auto &named = ast::cast<const ast::named_type>(subject);
-  return join_strings(named.path, ".");
-}
-
-} // namespace
-
 /// `fixed` carries the parameters a method inherits from its generic block
 /// (`K` in `extend[K] pair[K]`), solved from the receiver or the target: a
 /// method's own `where K: ord` is about them, and so is a bound the block
@@ -2505,6 +2772,22 @@ auto where_subject_spelling(const ast::type_expr &subject) -> std::string {
 /// an impl block's `where` clause). All are checked here like any other
 /// bound. `block_only` checks the block's
 /// bounds alone, for a call whose own solution is still open.
+auto checker::where_subject_spelling(
+    const ast::type_expr &subject, const ast::func_decl &decl,
+    const std::vector<ast::type_param> *block_params,
+    const module_members *home) -> std::string {
+  if (const auto *named = ast::as<const ast::named_type>(&subject);
+      named != nullptr && named->type_args.empty()) {
+    return join_strings(named->path, ".");
+  }
+  const auto params = generic_param_bindings(decl, block_params);
+  return session_.types_.display(
+      resolve_type(subject, resolve_ctx{.module = home,
+                                        .param_bindings = &params,
+                                        .use_type_param_stack = false,
+                                        .quiet = true}));
+}
+
 auto checker::check_call_bounds(const ast::call_expr &call,
                                 const ast::func_decl &decl,
                                 const module_members *owner,
@@ -2543,9 +2826,9 @@ auto checker::check_call_bounds(const ast::call_expr &call,
                                      .param_bindings = &bindings,
                                      .use_type_param_stack = false,
                                      .quiet = true};
-  const auto check = [&](const std::string &param_name, type_id subject,
-                         const ast::type_expr &bound, const resolve_ctx &in,
-                         bool on_block) -> void {
+  const auto check_param = [&](const std::string &param_name, type_id subject,
+                               const ast::type_expr &bound,
+                               const resolve_ctx &in, bool on_block) -> void {
     if (failed.has_value()) {
       return;
     }
@@ -2558,6 +2841,18 @@ auto checker::check_call_bounds(const ast::call_expr &call,
                        .on_block = on_block,
                        .assoc_help =
                            bound_assoc_override_help(subject, bound, in)};
+    }
+  };
+  const auto check = [&](const ast::type_expr &written,
+                         const module_members *home, type_id subject,
+                         const ast::type_expr &bound, const resolve_ctx &in,
+                         bool on_block) -> void {
+    const auto had = failed.has_value();
+    check_param({}, subject, bound, in, on_block);
+    if (!had && failed.has_value()) {
+      failed->param = where_subject_spelling(
+          written, decl, block != nullptr ? block->block_type_params : nullptr,
+          home);
     }
   };
   // The block's bounds first: they are what the receiver's type has to meet
@@ -2574,8 +2869,8 @@ auto checker::check_call_bounds(const ast::call_expr &call,
           const auto solved_to = fixed->find(param.name);
           if (solved_to != fixed->end() &&
               !session_.types_.is_unknown(solved_to->second)) {
-            check(param.name, solved_to->second, *param.bound_or_type,
-                  block_ctx, /*on_block=*/true);
+            check_param(param.name, solved_to->second, *param.bound_or_type,
+                        block_ctx, /*on_block=*/true);
           }
         }
       }
@@ -2589,7 +2884,7 @@ auto checker::check_call_bounds(const ast::call_expr &call,
           if (session_.types_.is_unknown(subject)) {
             continue;
           }
-          check(where_subject_spelling(*constraint.subject), subject,
+          check(*constraint.subject, block_module, subject,
                 *constraint.bound_or_type, block_ctx, /*on_block=*/true);
         }
       }
@@ -2607,8 +2902,8 @@ auto checker::check_call_bounds(const ast::call_expr &call,
       }
       const auto solved_to = solution.type_slots.find(param.name);
       if (solved_to != solution.type_slots.end()) {
-        check(param.name, solved_to->second, *param.bound_or_type, ctx,
-              /*on_block=*/false);
+        check_param(param.name, solved_to->second, *param.bound_or_type, ctx,
+                    /*on_block=*/false);
       }
     }
     for (const auto &constraint : decl.where_constraints) {
@@ -2617,8 +2912,8 @@ auto checker::check_call_bounds(const ast::call_expr &call,
         continue;
       }
       const auto subject = resolve_type(*constraint.subject, ctx);
-      check(where_subject_spelling(*constraint.subject), subject,
-            *constraint.bound_or_type, ctx, /*on_block=*/false);
+      check(*constraint.subject, owner, subject, *constraint.bound_or_type,
+            ctx, /*on_block=*/false);
     }
   });
   const auto item = solution.type_slots.find("T");
@@ -2647,7 +2942,8 @@ auto checker::check_call_bounds(const ast::call_expr &call,
   }
   // The caller's own parameter often shares the callee's spelling (`T` for
   // `T`), so it is named as *this function's* `T` to keep the two apart.
-  const auto rigid_subject = is_rigid_param(strip_refs(failed->subject));
+  const auto rigid_subject = is_rigid_param(strip_refs(failed->subject)) &&
+                             !promise_help(failed->subject, "").has_value();
   auto diag = diagnostic(
       diagnostic_level::error,
       rigid_subject
@@ -2661,6 +2957,8 @@ auto checker::check_call_bounds(const ast::call_expr &call,
                   rigid_subject
                       ? std::format("`{}`'s `{}` is this function's `{}` here",
                                     decl.name, failed->param, subject_name)
+                  : subject_name == failed->param
+                      ? std::format("this call needs `{}`", joined)
                       : std::format("`{}` is `{}` in this call", failed->param,
                                     subject_name));
   // When the reader never wrote `int32` as a type argument, say where it
@@ -2686,7 +2984,12 @@ auto checker::check_call_bounds(const ast::call_expr &call,
           .with_label(failed->bound_span, "the bound"));
   if (failed->assoc_help.has_value()) {
     diag.with_help(*failed->assoc_help);
-  } else if (is_rigid_param(strip_refs(failed->subject))) {
+  } else if (const auto help =
+                 failed->missing.front() == "copy"
+                     ? std::nullopt
+                     : promise_help(failed->subject, failed->missing.front())) {
+    diag.with_help(*help);
+  } else if (rigid_subject) {
     diag.with_help(std::format(
         "`{}` is a type parameter here, so it only has the bounds written "
         "on it. Add the same bound — `where {}: {}` — and pass the "
@@ -3000,7 +3303,8 @@ auto checker::instantiate_solved_call(const ast::call_expr &call,
                                .param_bindings = &bindings,
                                .use_type_param_stack = false,
                                .quiet = true,
-                               .existential_allowed = true};
+                               .existential_allowed = true,
+                               .returned_by = &decl};
   // Under the *declaring* file, not the caller's: these type expressions
   // were written in `decl`'s file and name what that file has in scope. A
   // return type naming a struct the callee's module imported
@@ -3188,7 +3492,8 @@ auto checker::report_non_numeric_value_param(const ast::call_expr &call,
 ///
 /// `static_call` is `T.zero()`: a static member reached through the
 /// parameter itself, which the bound supplies the same way — only a method
-/// without `self` qualifies, and every argument is written.
+/// without `self` qualifies, and every argument is written. A call on a value
+/// reaches such a method too, when no bound has one of the name with `self`.
 auto checker::find_bound_callee(const ast::call_expr &call,
                                 const ast::field_expr &field, type_id receiver,
                                 const ast::expr *receiver_node,
@@ -3199,6 +3504,7 @@ auto checker::find_bound_callee(const ast::call_expr &call,
     type_fact fact;
     const ast::trait_decl *trait = nullptr;
     const ast::func_decl *method = nullptr;
+    bool takes_self = false;
   };
   const auto facts = facts_of(receiver);
   auto providers = std::vector<provider>{};
@@ -3214,13 +3520,17 @@ auto checker::find_bound_callee(const ast::call_expr &call,
       const auto &member = ast::cast<const ast::func_decl>(*item);
       const auto takes_self = !member.params.empty() &&
                               param_name_of(member.params.front()) == "self";
-      if (member.name == field.field_name && takes_self != static_call) {
-        providers.push_back(
-            provider{.fact = fact,
-                     .trait = trait,
-                     .method = &ast::cast<const ast::func_decl>(*item)});
+      if (member.name == field.field_name && !(takes_self && static_call)) {
+        providers.push_back(provider{.fact = fact,
+                                     .trait = trait,
+                                     .method = &member,
+                                     .takes_self = takes_self});
       }
     }
+  }
+  if (std::ranges::any_of(providers, &provider::takes_self)) {
+    std::erase_if(providers,
+                  [](const provider &one) { return !one.takes_self; });
   }
 
   // A call of the standard `drop` is refused, so it is no way out of an
@@ -3232,7 +3542,8 @@ auto checker::find_bound_callee(const ast::call_expr &call,
   const auto receiver_name = session_.types_.display(receiver);
   if (providers.empty()) {
     if (prefix != nullptr) {
-      report_missing_prefix_bound(field, receiver_name, *prefix);
+      report_missing_prefix_bound(field, receiver, receiver_name,
+                                  *prefix);
     } else {
       report_unbound_method(field, receiver, receiver_name, facts,
                             static_call);
@@ -3296,8 +3607,9 @@ auto checker::find_bound_callee(const ast::call_expr &call,
       .trait = chosen.trait,
       .trait_args =
           bound_trait_args(*chosen.trait, receiver, chosen.fact.args),
-      .receiver = static_call ? receiver_use::none : receiver_use::self_param,
-      .receiver_expr = receiver_node,
+      .receiver = chosen.takes_self ? receiver_use::self_param
+                                    : receiver_use::none,
+      .receiver_expr = chosen.takes_self ? receiver_node : nullptr,
       .self_type = receiver,
       .target_name = receiver_name,
       .explicit_args = std::move(explicit_args),
@@ -3398,6 +3710,11 @@ auto checker::report_unbound_method(const ast::field_expr &field,
   std::ranges::sort(offering, {}, &offer::spelled);
   if (const auto short_of = blanket_shortfall(receiver, field.field_name)) {
     diag.with_help(*short_of);
+  } else if (const auto help =
+                 offering.empty()
+                     ? std::nullopt
+                     : promise_help(receiver, offering.front().spelled)) {
+    diag.with_help(*help);
   } else if (offering.size() == 1) {
     const auto &only = offering.front();
     const auto replace =
@@ -3424,6 +3741,9 @@ auto checker::report_unbound_method(const ast::field_expr &field,
         offering.front().spelled));
   } else if (names_drop) {
     diag.with_help(std::string(k_end_value_early_help));
+  } else if (promise_help(receiver, "").has_value()) {
+    diag.with_help(
+        std::format("No trait declares a method `{}`.", field.field_name));
   } else {
     diag.with_help(std::format(
         "No trait declares a method `{}`. Declare one that does, bound "
@@ -3498,7 +3818,7 @@ auto checker::require_bound_operator(source_span span, type_id subject,
     }
   }
   const auto builtin_has_it = trait_name != "eq";
-  diag.with_help(std::format(
+  diag.with_help(promise_help(subject, trait_name).value_or(std::format(
       "An operator on a type parameter is a call to its trait's method, so "
       "the trait has to be among the parameter's bounds. Add `where {}: "
       "{}`, and every caller must then pass a type that implements it{}.",
@@ -3513,7 +3833,7 @@ auto checker::require_bound_operator(source_span span, type_id subject,
                         subject_name, subject_name, subject_name)
           : std::format(" — or, if `{}` is only ever a builtin number, "
                         "`where {}: numeric`",
-                        subject_name, subject_name)));
+                        subject_name, subject_name))));
   emit_diag(diag);
   mark_error();
   return std::nullopt;
@@ -3586,18 +3906,17 @@ auto checker::bound_assoc_type(const type_fact &fact, type_id subject,
   return k_unknown_type;
 }
 
-/// `a + b` (and the other arithmetic operators) where an operand's type is
-/// a type parameter. The operator is its trait's method, `def add(self,
-/// other: self) -> self.output`, so the parameter needs the trait, the two
+/// `a + b` (and the other arithmetic operators) where a bound decides what
+/// an operand's type can do. The operator is its trait's method, `def add(self,
+/// other: self) -> self.output`, so the type needs the trait, the two
 /// operands must be the same type, and the result is the bound's `output`.
 auto checker::check_bound_arithmetic(const ast::binary_expr &binary,
                                      type_id lhs, type_id rhs) -> type_id {
-  const auto rigid_lhs =
-      session_.types_.entry(lhs).kind == type_kind::type_param_kind;
-  const auto subject = rigid_lhs ? lhs : rhs;
-  const auto other = rigid_lhs ? rhs : lhs;
   const auto op_name = ast::binary_op_name(binary.op);
   const auto trait_name = ast::overload_trait_of(binary.op);
+  const auto rigid_lhs = decided_by_bound(lhs, standard_trait(trait_name));
+  const auto subject = rigid_lhs ? lhs : rhs;
+  const auto other = rigid_lhs ? rhs : lhs;
   const auto subject_name = session_.types_.display(subject);
   // Every type a numeric domain allows has the builtin operator, and its
   // result is the operand type — no trait needed.
@@ -3646,10 +3965,15 @@ auto checker::check_bound_arithmetic(const ast::binary_expr &binary,
   if (rigid_lhs) {
     record_bound_operator(binary, subject, *fact, trait_name);
   }
+  if (mentions_existential(subject)) {
+    with_revealed(subject, [this, &binary](type_id operand) -> void {
+      name_operator(binary, operand, operator_kind::arithmetic);
+    });
+  }
   return output;
 }
 
-/// Inside a template, an operator on a type parameter that a trait bound
+/// Inside a template, an operator on a type that a trait bound
 /// allows (`a + b` with `T: add`, `a == b` with `T: eq`, `a < b` with `T:
 /// ord`) is a call to the trait's method through the bound, as `x.add(y)`
 /// would be (`name_bound_call`): the template records it, so it builds and
@@ -3677,15 +4001,17 @@ auto checker::record_bound_operator(const ast::binary_expr &binary,
 }
 
 /// The record of a call of the method `method_name` of `fact`'s trait on a
-/// value of the template parameter `subject`, through the bound (a
+/// value of the type `subject`, through the bound (a
 /// `trait_method` callee in the template's core); none outside a template,
 /// or when the trait has no such method with a declared signature.
 auto checker::bound_method_call(type_id subject, const type_fact &fact,
                                 std::string_view method_name,
                                 const ast::expr *receiver)
     -> std::optional<resolved_callee> {
+  // What a `some show` hides is known, so its uses name the method itself
+  // (`with_revealed`).
   if (function_.current_template_ == nullptr || fact.trait == nullptr ||
-      !mentions_template_param(subject)) {
+      mentions_existential(subject)) {
     return std::nullopt;
   }
   const ast::func_decl *method = nullptr;

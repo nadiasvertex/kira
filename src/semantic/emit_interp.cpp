@@ -241,7 +241,7 @@ auto body_builder::interpolation_of(const ast::interpolated_string_expr &node)
                                .impl_target_type = dispatch.impl_target_type,
                                .receiver = seg.value.get(),
                                .trait = nullptr,
-                               .template_args = {},
+                               .template_args = dispatch.template_args,
                                .bound = dispatch.bound},
                            *seg.value, {}, seg.value->span));
       rendered = std::move(called);

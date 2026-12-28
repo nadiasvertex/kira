@@ -1,0 +1,29 @@
+# bar: AT BAR. What a function returning `some A` may not do: return a type
+# without `A`, a type that contains itself, or one that depends on a parameter
+# with no written type, and put the `some A` inside another type.
+# A method that returns one cannot be called through a bound yet.
+module infer_diag.existential_return_types
+
+type d = { n: int32 }
+
+def lacks() -> some eq + show: d { n: 1 }
+
+def other_output() -> some add: "a"
+
+def endless(n: int32) -> some show:
+    if n > 0:
+        return [endless(n - 1)]
+    return [endless(n)]
+
+def unwritten(x) -> some show: x
+
+def inside() -> (some show, int32): (int32(1), 2)
+
+trait labelled:
+    def label(self) -> some show: "l"
+
+def through_bound[T: labelled](x: &T) -> string: "{x.label()}"
+
+def main() -> int32:
+    println("{unwritten(int32(1))}")
+    0

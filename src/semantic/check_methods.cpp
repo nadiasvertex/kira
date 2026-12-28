@@ -1071,6 +1071,12 @@ auto checker::mentions_abstract_type(type_id id, bool leaves_are_answers)
 auto checker::mentions_template_param(type_id id) -> bool {
   const auto entry =
       session_.types_.entry(id); // copy: callers may intern after
+  if (entry.trait != nullptr) { // an associated type, as abstract as its parts
+    return mentions_template_param(entry.result) ||
+           std::ranges::any_of(entry.args, [this](type_id arg) -> bool {
+             return mentions_template_param(arg);
+           });
+  }
   if (entry.kind == type_kind::type_param_kind ||
       entry.kind == type_kind::param_app_kind ||
       entry.kind == type_kind::symbolic_value_kind) {
@@ -1096,7 +1102,9 @@ auto checker::mentions(type_id id, type_id part) -> bool {
     return true;
   }
   const auto &entry = session_.types_.entry(id);
-  return (entry.result != k_unknown_type && mentions(entry.result, part)) ||
+  return (entry.result != k_unknown_type &&
+          entry.kind != type_kind::existential_kind &&
+          mentions(entry.result, part)) ||
          std::ranges::any_of(entry.args, [&](type_id arg) -> bool {
            return mentions(arg, part);
          });
@@ -1105,6 +1113,12 @@ auto checker::mentions(type_id id, type_id part) -> bool {
 auto checker::mentions_type_param(type_id id) -> bool {
   const auto entry =
       session_.types_.entry(id); // copy: callers may intern after
+  if (entry.trait != nullptr) { // an associated type, as abstract as its parts
+    return mentions_type_param(entry.result) ||
+           std::ranges::any_of(entry.args, [this](type_id arg) -> bool {
+             return mentions_type_param(arg);
+           });
+  }
   if (entry.kind == type_kind::type_param_kind ||
       entry.kind == type_kind::param_app_kind) {
     return true;
@@ -1172,6 +1186,11 @@ auto checker::substitute_solved(type_id id, const param_subst &bindings)
     return subject == item.result && args == item.args
                ? id
                : project(subject, *item.trait, args, item.assoc);
+  }
+  if (item.kind == type_kind::existential_kind) {
+    return session_.types_.map_existential(id, [&](type_id arg) -> type_id {
+      return substitute_solved(arg, bindings);
+    });
   }
   if (item.kind == type_kind::symbolic_value_kind) {
     // A value parameter lives inside a polynomial, not as a slot of its
@@ -1623,8 +1642,9 @@ auto checker::deref_chain(const ast::expr &receiver, type_id object,
                           const trait_prefix *prefix)
     -> std::optional<std::pair<std::vector<deref_step>, type_id>> {
   const auto has_member = [&](type_id type) -> bool {
-    return prefix != nullptr ? has_prefixed_method(type, *prefix)
-                             : type_has_member(type, name);
+    return bound_provides(type, name, prefix) ||
+           (prefix != nullptr ? has_prefixed_method(type, *prefix)
+                              : type_has_member(type, name));
   };
   // Deep enough for a handle to a handle; a cycle of `deref` impls stops
   // here rather than looping.
@@ -2878,8 +2898,17 @@ auto checker::infer_module_static_projection(const ast::module_path_expr &path)
 /// caller's context.
 auto checker::default_trait_params(const method_self &self) -> type_scope {
   auto params = type_scope{};
-  if (!self.is_default || self.trait == nullptr ||
-      self.trait_args.size() != self.trait->type_params.size()) {
+  if (!self.is_default || self.trait == nullptr) {
+    return params;
+  }
+  // An impl of a trait over constructors names its constructor after `for`,
+  // and gives the trait no arguments.
+  if (!self.trait->type_params.empty() &&
+      self.trait->type_params.front().higher_kinded_arity > 0) {
+    params.emplace(self.trait->type_params.front().name, self.type);
+    return params;
+  }
+  if (self.trait_args.size() != self.trait->type_params.size()) {
     return params;
   }
   for (size_t i = 0; i < self.trait_args.size(); ++i) {

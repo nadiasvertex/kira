@@ -1,0 +1,25 @@
+# expect: 22
+module codegen_stress.higher_kinded_default_uses_trait
+
+# A default of a trait over constructors calls the trait's other methods on its
+# parameter.
+
+type w[T] = { v: T }
+trait mk[F[_]]:
+    def pure2[A](a: A) -> F[A]
+    def pair[A: copy](a: A) -> F[(A, A)]: F.pure2((a, a))
+impl mk for option:
+    def pure2[A](a: A) -> option[A]: @some(a)
+impl mk for w:
+    def pure2[A](a: A) -> w[A]: w { v: a }
+def g[M[_]: mk](a: int32, keep: fn(M[(int32, int32)]) -> int32) -> int32: keep(M.pair(a))
+def main() -> int32:
+    let (a, b) = w.pair(5).v
+    one() + g[option](3, x => (match x:
+        @some((c, d)) => c + d
+        @none => 0)) + a + b
+
+def one() -> int32:
+    match option.pair(3):
+        @some((a, b)) => a + b
+        @none => 0

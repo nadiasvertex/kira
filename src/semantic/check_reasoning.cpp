@@ -845,6 +845,7 @@ auto checker::record_projection_sites(
   auto type_slots = std::exchange(session_.type_param_slots_, {});
   auto const_slots = std::exchange(session_.const_param_slots_, {});
   auto values = std::exchange(session_.const_param_values_, {});
+  const auto own_facts = declaration_facts{*this};
   if (block != nullptr) {
     push_type_params(*block);
     record_declared_facts(*block, block_where);
@@ -1839,10 +1840,16 @@ auto checker::infer_bound_index_mut(const ast::index_expr &index,
     record_operand_lending(*index.object, object);
     defer_to_instances(
         index, [this, &index, object, key](instance_subst &subst) -> void {
-          const auto target = strip_refs(substitute_type(object, subst));
+          const auto target =
+              strip_refs(reveal(substitute_type(object, subst)));
           record_index_mut_dispatch(*clone_of(subst, &index), target,
                                     substitute_type(key, subst));
         });
+    if (mentions_existential(object)) {
+      with_revealed(object, [this, &index, key](type_id hidden) -> void {
+        (void)require_index_mut_trait(index, hidden, reveal(key));
+      });
+    }
     return mutable_index_type(object, *fact->trait, key);
   }
   const auto other = std::ranges::find_if(facts, [&](const type_fact &held) {
@@ -2016,10 +2023,16 @@ auto checker::infer_bound_index_set(const ast::index_expr &index,
   record_operand_lending(*index.object, object);
   defer_to_instances(
       index, [this, &index, object, key](instance_subst &subst) -> void {
-        const auto target = strip_refs(substitute_type(object, subst));
+        const auto target =
+            strip_refs(reveal(substitute_type(object, subst)));
         (void)require_index_set_trait(*clone_of(subst, &index), target,
                                       substitute_type(key, subst));
       });
+  if (mentions_existential(object)) {
+    with_revealed(object, [this, &index, key](type_id hidden) -> void {
+      (void)require_index_set_trait(index, hidden, reveal(key));
+    });
+  }
   return project(object, *fact->trait, fact->args, "output");
 }
 
@@ -2051,10 +2064,15 @@ auto checker::infer_bound_index(const ast::index_expr &index, type_id object,
         index.span,
         std::format("cannot read `{}[...]` out of `{}`", shown, shown),
         std::format("`{}` may not be `copy`", session_.types_.display(output)),
-        std::format("Say that the element is copied, with `where "
-                    "{}.output: copy`, or bound `{}` by `index_ref[{}]` to "
-                    "borrow the element.",
-                    shown, shown, session_.types_.display(key)));
+        promise_help(object, "")
+                .has_value()
+            ? std::string("The function that returns this does not say what "
+                          "its elements are. Declare the function to return "
+                          "the collection's own type.")
+            : std::format("Say that the element is copied, with `where "
+                          "{}.output: copy`, or bound `{}` by `index_ref[{}]` "
+                          "to borrow the element.",
+                          shown, shown, session_.types_.display(key)));
     return k_error_type;
   }
   if (auto record = bound_method_call(object, *by_value, "index_at",
@@ -2076,10 +2094,16 @@ auto checker::infer_bound_index(const ast::index_expr &index, type_id object,
   record_operand_lending(*index.object, object);
   defer_to_instances(
       index, [this, &index, object, key](instance_subst &subst) -> void {
-        const auto target = strip_refs(substitute_type(object, subst));
+        const auto target =
+            strip_refs(reveal(substitute_type(object, subst)));
         (void)require_index_trait(*clone_of(subst, &index), target,
                                   substitute_type(key, subst));
       });
+  if (mentions_existential(object)) {
+    with_revealed(object, [this, &index, key](type_id hidden) -> void {
+      (void)require_index_trait(index, hidden, reveal(key));
+    });
+  }
   return output;
 }
 
@@ -2241,6 +2265,20 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
                                       "usize]`."));
   };
 
+  // A bound comes before the type's own indexing. Without `index_ref` a bound
+  // can only copy the element out; the type's own impl may do better.
+  if (!only_bounds_say(object) && index_decided_by_bound(object, "index", key)) {
+    const auto facts = facts_of(object);
+    const auto *fact = index_fact(facts, "index", key);
+    if (index_fact(facts, "index_ref", key) != nullptr ||
+        value_is_copy(project(object, *fact->trait, fact->args, "output")) ||
+        !has_impl(object, standard_trait("index_ref"))) {
+      if (const auto element = infer_bound_index(index, object, key, facts)) {
+        return *element;
+      }
+    }
+  }
+
   switch (entry.kind) {
   // `p[i]` on a raw `*T`/`*mut T`: the pointer *is* the data block, so
   // this is a bare load at `p + i * size_of[T]()` with no length to check
@@ -2331,6 +2369,7 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
                     "a tuple's elements can have different types",
                     "Select an element by its position, like `.0`.");
     return k_error_type;
+  case type_kind::existential_kind:
   case type_kind::type_param_kind: {
     const auto facts = facts_of(object);
     if (!is_rigid_param(object)) {
@@ -2346,10 +2385,12 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
                    file_.file_id_);
     diag.with_label(index.span, "no bound allows an index");
     diag.with_note(facts_note(shown, facts));
-    diag.with_help(std::format("Take the collection itself, such as a "
-                               "`&list[{}]`, or bound `{}` by the trait "
-                               "`index`.",
-                               shown, shown));
+    diag.with_help(
+        promise_help(object, "index")
+            .value_or(std::format("Take the collection itself, such as a "
+                                  "`&list[{}]`, or bound `{}` by the trait "
+                                  "`index`.",
+                                  shown, shown)));
     emit_diag(diag);
     mark_error();
     return k_error_type;

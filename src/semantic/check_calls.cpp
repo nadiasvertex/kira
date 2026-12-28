@@ -1261,7 +1261,8 @@ auto checker::instance_callee(const call_callee &tmpl, instance_subst &subst)
     return callee;
   }
   callee.self_type = substitute_type(tmpl.self_type, subst);
-  if (mentions_type_param(callee.self_type)) {
+  if (mentions_type_param(callee.self_type) &&
+      function_.current_template_ == nullptr) {
     return std::nullopt;
   }
   // A static (`list[T].new()`) and a receiver-style method keep the member
@@ -1596,6 +1597,17 @@ auto checker::name_bound_call(const ast::call_expr &call,
         return signature_return_type(decl, callee.owner,
                                      &callee.trait->type_params);
       });
+  auto returns_some = false;
+  if (decl.return_type != nullptr && !decl.modifiers.is_generator) {
+    ast::walk(*decl.return_type, [&](const ast::node &part) -> bool {
+      returns_some = returns_some || part.kind == ast::node_kind::existential_type;
+      return !returns_some;
+    });
+  }
+  if (returns_some) {
+    report_unbuilt(core::unbuilt::some_result_through_bound, call.span);
+    return k_error_type;
+  }
   if (decl.return_type == nullptr) {
     // Inferred from the default's body, so in the trait's own terms.
     returned = substitute_solved(returned, bound_bindings(callee));
@@ -1614,6 +1626,19 @@ auto checker::name_bound_call(const ast::call_expr &call,
   if (solution.has_value() && !solution->bounds_hold) {
     return result;
   }
+  if (mentions_existential(callee.self_type)) {
+    with_revealed(
+        callee.self_type,
+        [this, &call, callee, solution](type_id hidden) -> void {
+          auto named = callee;
+          named.self_type = hidden;
+          for (auto &arg : named.trait_args) {
+            arg = reveal(arg);
+          }
+          name_revealed_call(call, named, solution.value_or(generic_solution{}));
+        });
+    return result;
+  }
   if (auto record = bound_call_record(
           callee, template_call_args(callee, param_subst{},
                                      solution.value_or(generic_solution{})))) {
@@ -1630,6 +1655,43 @@ auto checker::name_bound_call(const ast::call_expr &call,
   // be, so each instance names its own.
   defer_call(call, callee, std::nullopt);
   return result;
+}
+
+/// Names the call of a `some Trait` value's method: `callee` is the call
+/// through the bound, with the type behind the `some` as its `self_type`.
+auto checker::name_revealed_call(const ast::call_expr &call,
+                                 const call_callee &callee,
+                                 const generic_solution &solution) -> void {
+  auto unchanged = instance_subst{};
+  if (function_.current_template_ == nullptr ||
+      !mentions_template_param(callee.self_type)) {
+    replay_call(call, callee, std::nullopt, unchanged);
+    return;
+  }
+  // `make(x)` in a template is a `wrap[T]`, so each instance names its own
+  // method, as for any receiver written in the template's parameters.
+  if (only_bounds_say(strip_refs(callee.self_type))) {
+    if (auto record = bound_call_record(
+            callee, template_call_args(callee, param_subst{}, solution))) {
+      session_.resolved_callees_[&call] = std::move(*record);
+    }
+  } else if (const auto member = instance_callee(callee, unchanged)) {
+    session_.resolved_callees_[&call] =
+        resolved_callee{.decl = member->decl,
+                        .owner_module = member->owner->module_name,
+                        .impl_target_type = member->target_name,
+                        .receiver = member->receiver_expr,
+                        .trait = member->method->trait_decl};
+    auto block = param_subst{};
+    if (member->method->block_type_params != nullptr) {
+      match_params(member->method->impl_target_pattern,
+                   strip_refs(member->self_type), block);
+      solve_impl_value_params(*member->method, strip_refs(member->self_type),
+                              block);
+    }
+    record_template_call_args(call, *member, block, solution);
+  }
+  defer_call(call, callee, std::nullopt);
 }
 
 auto checker::bound_call_record(const call_callee &callee,
@@ -1957,6 +2019,14 @@ auto checker::check_call(const ast::call_expr &call, const call_callee &found)
   // whose solution is concrete names its instance there, template or not;
   // one whose receiver or arguments are still open (`xs.iter()` on a
   // `list[?a]` a later statement will pin) names it once they settle.
+  // What a function that is not generic requires of a type it names holds
+  // for every call or for none, but the call is where it is needed.
+  if (!sig.generic && callee.form != callee_form::bound_member &&
+      !decl.where_constraints.empty() &&
+      !check_call_bounds(call, decl, owner, callee.decl_file,
+                         generic_solution{}, nullptr, callee.method)) {
+    return k_error_type;
+  }
   const auto solution = solve_call_callee(call, callee, sig, solved);
   return name_call(call, callee, sig, solution);
 }

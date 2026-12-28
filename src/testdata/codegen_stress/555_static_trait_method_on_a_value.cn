@@ -1,0 +1,20 @@
+# expect: 12
+module codegen_stress.static_trait_method_on_a_value
+
+# A trait method without `self` is called through `self` in a default, and on a
+# value of a type parameter.
+
+type w = { n: int32 }
+
+trait zeroed:
+    def zero() -> int32
+    def both(self) -> int32: self.zero()
+
+impl zeroed for w:
+    def zero() -> int32: 4
+
+def f[T: zeroed](x: &T) -> int32: x.zero()
+
+def main() -> int32:
+    let v = w { n: 1 }
+    return v.both() + f(&v) + v.zero()

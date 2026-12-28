@@ -636,7 +636,9 @@ auto checker::defer_open_arithmetic(const ast::binary_expr &binary,
 /// `money` — wired by each instance for its own operand type.
 auto checker::defer_operator_dispatch(const ast::binary_expr &binary,
                                       type_id lhs, operator_kind kind) -> void {
-  if (function_.current_template_ == nullptr || !mentions_template_param(lhs)) {
+  // What a `some add` hides is deferred, not the `some add` (`name_operator`).
+  if (function_.current_template_ == nullptr ||
+      !mentions_template_param(lhs) || mentions_existential(lhs)) {
     return;
   }
   defer_to_instances(
@@ -667,27 +669,50 @@ auto checker::defer_operator_dispatch(const ast::binary_expr &binary,
                           shown));
           return;
         }
-        switch (kind) {
-        case operator_kind::arithmetic: {
-          const auto trait_name = ast::overload_trait_of(clone.op);
-          if (!session_.types_.is_numeric(operand) && !trait_name.empty()) {
-            (void)require_operand_trait(clone, operand, trait_name, op_name,
-                                        /*wire_dispatch=*/true);
-          }
-          return;
-        }
-        case operator_kind::equality:
-          (void)require_operand_trait(clone, operand, "eq", op_name,
-                                      /*wire_dispatch=*/true);
-          wire_str_equality_dispatch(clone, operand);
-          return;
-        case operator_kind::ordering:
-          (void)require_operand_trait(clone, operand, "ord", op_name,
-                                      /*wire_dispatch=*/false);
-          wire_ord_dispatch(clone, operand);
-          return;
-        }
+        wire_operator(clone, operand, kind);
       });
+}
+
+auto checker::wire_operator(const ast::binary_expr &binary, type_id operand,
+                            operator_kind kind) -> void {
+  const auto op_name = ast::binary_op_name(binary.op);
+  switch (kind) {
+  case operator_kind::arithmetic: {
+    const auto trait_name = ast::overload_trait_of(binary.op);
+    if (!session_.types_.is_numeric(operand) && !trait_name.empty()) {
+      (void)require_operand_trait(binary, operand, trait_name, op_name,
+                                  /*wire_dispatch=*/true);
+    }
+    return;
+  }
+  case operator_kind::equality:
+    (void)require_operand_trait(binary, operand, "eq", op_name,
+                                /*wire_dispatch=*/true);
+    wire_str_equality_dispatch(binary, operand);
+    return;
+  case operator_kind::ordering:
+    (void)require_operand_trait(binary, operand, "ord", op_name,
+                                /*wire_dispatch=*/false);
+    wire_ord_dispatch(binary, operand);
+    return;
+  }
+}
+
+auto checker::name_operator(const ast::binary_expr &binary, type_id operand,
+                            operator_kind kind) -> void {
+  defer_operator_dispatch(binary, operand, kind);
+  if (only_bounds_say(operand)) {
+    const auto name = kind == operator_kind::arithmetic
+                          ? ast::overload_trait_of(binary.op)
+                      : kind == operator_kind::equality ? "eq"
+                                                        : "ord";
+    if (const auto fact = fact_on(operand, standard_trait(name))) {
+      record_bound_operator(binary, operand, *fact,
+                            kind == operator_kind::ordering ? "cmp" : name);
+    }
+    return;
+  }
+  wire_operator(binary, base_shape(operand), kind);
 }
 
 auto checker::infer_arithmetic(const ast::binary_expr &binary, type_id expected)
@@ -764,10 +789,9 @@ auto checker::infer_arithmetic(const ast::binary_expr &binary, type_id expected)
   }
 
   defer_operator_dispatch(binary, lhs_final, operator_kind::arithmetic);
-  // An operand whose type is a type parameter is justified by its bounds,
-  // here, rather than waiting for an instance to find out (phase 9).
-  if (session_.types_.entry(lhs_final).kind == type_kind::type_param_kind ||
-      session_.types_.entry(rhs).kind == type_kind::type_param_kind) {
+  // An operand whose type a bound is on is justified by the bound, here, rather than waiting for an instance to find out (phase 9).
+  if (const auto *trait = standard_trait(ast::overload_trait_of(binary.op));
+      decided_by_bound(lhs_final, trait) || decided_by_bound(rhs, trait)) {
     return check_bound_arithmetic(binary, lhs_final, rhs);
   }
   if (session_.types_.is_unknown(lhs_final) ||
@@ -874,10 +898,9 @@ auto checker::infer_comparison(const ast::binary_expr &binary, bool is_equality)
   defer_operator_dispatch(binary, lhs,
                           is_equality ? operator_kind::equality
                                       : operator_kind::ordering);
-  const auto rigid_lhs =
-      session_.types_.entry(lhs).kind == type_kind::type_param_kind;
-  if (rigid_lhs ||
-      session_.types_.entry(rhs).kind == type_kind::type_param_kind) {
+  const auto *compares = standard_trait(is_equality ? "eq" : "ord");
+  const auto rigid_lhs = decided_by_bound(lhs, compares);
+  if (rigid_lhs || decided_by_bound(rhs, compares)) {
     const auto subject = rigid_lhs ? lhs : rhs;
     const auto other = rigid_lhs ? rhs : lhs;
     const auto op_name = ast::binary_op_name(binary.op);
@@ -896,6 +919,14 @@ auto checker::infer_comparison(const ast::binary_expr &binary, bool is_equality)
       if (rigid_lhs && (session_.types_.is_unknown(other) || other == subject)) {
         record_bound_operator(binary, subject, *fact,
                               is_equality ? "eq" : "cmp");
+        if (mentions_existential(subject)) {
+          with_revealed(
+              subject, [this, &binary, is_equality](type_id operand) -> void {
+                name_operator(binary, operand,
+                              is_equality ? operator_kind::equality
+                                          : operator_kind::ordering);
+              });
+        }
       }
     }
     if (!session_.types_.is_unknown(other) && other != subject) {
@@ -1641,6 +1672,19 @@ auto checker::defer_neg_dispatch(const ast::unary_expr &unary, type_id operand)
       });
 }
 
+auto checker::borrow_decided_by_bound(const ast::index_expr &index) -> bool {
+  const auto object = strip_refs(infer_expr(*index.object, k_unknown_type));
+  if (only_bounds_say(object)) {
+    return is_rigid_param(object);
+  }
+  if (facts_of(object).empty()) {
+    return false;
+  }
+  const auto key = strip_refs(infer_key(index, object));
+  return index_decided_by_bound(object, "index_mut", key) ||
+         index_decided_by_bound(object, "index_view_mut", key);
+}
+
 auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
     -> type_id {
   // `-<number literal>` is checked as a unit rather than inferring the
@@ -1682,7 +1726,7 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
   if (const auto *index = ast::as<const ast::index_expr>(unary.operand.get());
       unary.op == ast::unary_op::addr_of_mut && index != nullptr &&
       index->object != nullptr &&
-      is_rigid_param(strip_refs(infer_expr(*index->object, k_unknown_type)))) {
+      borrow_decided_by_bound(*index)) {
     // The operand is not read: the element is borrowed through the bound,
     // whether or not it is `copy`.
     const auto object = strip_refs(infer_expr(*index->object, k_unknown_type));
@@ -1747,7 +1791,7 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
       }
       return result;
     }
-    if (session_.types_.entry(stripped).kind == type_kind::type_param_kind) {
+    if (decided_by_bound(stripped, standard_trait("neg"))) {
       if (domain_all(stripped, [&](type_id m) -> bool {
             return session_.types_.is_float(m) ||
                    is_signed_integer_name(session_.types_.entry(m).name);
@@ -1766,7 +1810,14 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
         session_.operator_dispatches_[&unary] = *std::move(record);
         record_operand_lending(*unary.operand, stripped);
       }
-      defer_neg_dispatch(unary, stripped);
+      if (mentions_existential(stripped)) {
+        with_revealed(stripped, [this, &unary](type_id operand) -> void {
+          defer_neg_dispatch(unary, operand);
+          (void)check_neg_operand(unary, operand);
+        });
+      } else {
+        defer_neg_dispatch(unary, stripped);
+      }
       const auto output = bound_assoc_type(*fact, stripped, "output");
       return output == k_unknown_type ? stripped : output;
     }

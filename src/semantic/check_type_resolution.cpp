@@ -923,6 +923,12 @@ auto checker::type_carries_borrow(type_id id,
       !visited.insert(id).second) {
     return false;
   }
+  if (session_.types_.entry(id).kind == type_kind::existential_kind) {
+    const auto hidden = hidden_type(id);
+    return session_.types_.is_unknown(hidden) ||
+           type_carries_borrow(hidden, visited, params_bear, mutable_only,
+                               known);
+  }
   const auto &e = session_.types_.entry(id);
   if (e.kind == type_kind::type_param_kind) {
     // A parameter bounded by a category (`T: numeric`) is one of the builtin
@@ -1865,6 +1871,19 @@ auto checker::inferred_return_of(const ast::func_decl &decl,
     }
     return slot->second;
   }
+  if (!check_body_early(decl, owner)) {
+    return k_unknown_type;
+  }
+  const auto result = inferred_returns_.find(&decl);
+  return result != inferred_returns_.end() ? result->second : k_unknown_type;
+}
+
+auto checker::check_body_early(const ast::func_decl &decl,
+                               const module_members *owner) -> bool {
+  if (owner == nullptr || bodies_in_progress_.contains(&decl) ||
+      early_checked_.contains(&decl)) {
+    return false;
+  }
   // Checked at its own module's level: neither the scope of the body that
   // asked, nor its type parameters or their answers, are this one's.
   const auto *listed = owner->function_of(decl);
@@ -1874,7 +1893,7 @@ auto checker::inferred_return_of(const ast::func_decl &decl,
                                       : home_of(decl);
   if (listed != nullptr ? !input_files_.contains(home.file)
                         : !can_check_out_of_turn(home)) {
-    return k_unknown_type;
+    return false;
   }
   early_checked_.insert(&decl);
   auto *const outer_probe = std::exchange(probe_capture_, nullptr);
@@ -1887,8 +1906,7 @@ auto checker::inferred_return_of(const ast::func_decl &decl,
   only_method_ = outer_only;
   probe_capture_ = outer_probe;
   probing_decl_ = outer_probing;
-  const auto result = inferred_returns_.find(&decl);
-  return result != inferred_returns_.end() ? result->second : k_unknown_type;
+  return true;
 }
 
 auto checker::result_under(const ast::func_decl &decl,
@@ -1925,6 +1943,8 @@ auto checker::signature_return_type(
                   .use_type_param_stack = false,
                   .quiet = true,
                   .existential_allowed = true,
+                  .returned_by = &decl,
+                  .returned_block = enclosing_block_params,
                   .is_generator_return = decl.modifiers.is_generator};
   const auto declared = in_declaring_context(decl, [&] -> type_id {
     return resolve_type(*decl.return_type, ctx);

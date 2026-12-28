@@ -53,6 +53,8 @@ Also reproduced and not in the list: `f[array[int32, 2]](...)` is a parse error,
 
 ## Batch B: bounds on types that are not parameters
 
+Built 2026-12-28, all four items. The text below describes the state before. Follow-ups are items 512 to 518.
+
 Items 275, 281, 282 and 324. What a bound promises is stored as facts about a type parameter. Other types that have a promise are dropped, or handled by code of their own.
 
 **Cause.** Read, with one place for each item:

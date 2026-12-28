@@ -1,0 +1,30 @@
+# bar: AT BAR. A `some named` value can do what `named` promises and nothing
+# else, even where the type behind it could. The help says to promise more.
+module infer_diag.existential_promises_only_its_bound
+
+trait named:
+    def nm(self) -> int32
+
+impl named for int32:
+    def nm(self) -> int32: self
+
+def make() -> some named: int32(7)
+
+def crosses[T: send](x: T) -> int32: 1
+
+def copies[T: copy](x: T) -> int32: 1
+
+def main() -> int32:
+    let x = make()
+    x.nope()
+    println("{x}")
+    let sum = make() + make()
+    let same = x == x
+    let first = x[0]
+    for k in make():
+        println("a")
+    copies(x)
+    crosses(make())
+    show.show(&x)
+    let n: int32 = make()
+    0

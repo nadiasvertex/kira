@@ -57,6 +57,11 @@ auto describe(unbuilt feature) -> unbuilt_feature {
     return {.what = "an index that is a range held in a variable",
             .help = "Write the range in the brackets, like "
                     "`xs[r.start..r.end]`."};
+  case unbuilt::some_result_through_bound:
+    return {.what = "a call through a bound of a method that returns "
+                    "`some`",
+            .help = "Each impl may hide another type. Declare the result as "
+                    "an associated type of the trait, with a bound on it."};
   case unbuilt::static_expression:
     return {.what = "a `static` expression in a function",
             .help = "Write the value as a `static let` at the top of the file, "

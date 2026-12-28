@@ -1,0 +1,38 @@
+error: no method `get` on type `b[T]`
+  --> 045_bound_on_a_known_type.cn:17:36
+   17 | def without[T](x: &b[T]) -> int32: x.get()
+      |                                    ^^^^^ method not found
+  note: `b` provides the methods `get`
+
+error: no method `nope` on type `b[T]`
+  --> 045_bound_on_a_known_type.cn:19:54
+   19 | def wrong_name[T](x: &b[T]) -> int32 where b[T]: tr: x.nope()
+      |                                                      ^^^^^^ method not found
+  note: `b` provides the methods `get`
+
+error: no method `get` on type `g`
+  --> 045_bound_on_a_known_type.cn:21:40
+   21 | def plain(x: &g) -> int32 where g: tr: x.get()
+      |                                        ^^^^^ method not found
+  help: Add the method in an `extend g:` block, or implement a trait that provides it.
+
+error: `f` needs `b[T]: tr`, and `b[str]` does not satisfy it
+  --> 045_bound_on_a_known_type.cn:23:22
+   23 | def main() -> int32: f(&b { v: "a" }) + plain(&g { n: 1 })
+      |                      ^^^^^^^^^^^^^^^^ `b[T]` is `b[str]` in this call
+  note: `f`'s bound on `b[T]` is declared here
+    --> 045_bound_on_a_known_type.cn:15:41
+     15 | def f[T](x: &b[T]) -> int32 where b[T]: tr: x.get()
+        |                                         ^^ the bound
+  help: Pass a type that implements `tr`, or implement it for `b[str]` — `impl tr for b[str]:`.
+
+error: `plain` needs `g: tr`, and `g` does not satisfy it
+  --> 045_bound_on_a_known_type.cn:23:41
+   23 | def main() -> int32: f(&b { v: "a" }) + plain(&g { n: 1 })
+      |                                         ^^^^^^^^^^^^^^^^^^ this call needs `tr`
+  note: `plain`'s bound on `g` is declared here
+    --> 045_bound_on_a_known_type.cn:21:36
+     21 | def plain(x: &g) -> int32 where g: tr: x.get()
+        |                                    ^^ the bound
+  help: Pass a type that implements `tr`, or implement it for `g` — `impl tr for g:`.
+

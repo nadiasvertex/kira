@@ -43,6 +43,8 @@ trait sized:
     def default_size() -> int32: 1
 ```
 
+A method without `self` can be called on the type (`point.default_size()`, `T.default_size()`) or on a value of it (`p.default_size()`, and `self.default_size()` in a default). The value only says which type is meant. This holds for a value of a known type and of a type parameter.
+
 ## Associated Types
 
 A trait can declare a type that each `impl` chooses. Inside the trait and its impls it is written `self.item`:

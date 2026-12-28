@@ -1,0 +1,73 @@
+# expect: 7
+module codegen_stress.existential_drops
+
+# The value behind a `some A` is dropped where the `some A` ends, also inside a
+# list and a struct. A function returning one may call itself or one checked
+# after it.
+
+type noted = { n: int32, seen: &mut list[int32] }
+
+trait named:
+    def nm(self) -> int32
+
+impl named for noted:
+    def nm(self) -> int32: self.n
+
+impl drop for noted:
+    def drop(mut self):
+        let n = self.n
+        self.seen.push(n)
+
+type hold[T] = { v: T }
+
+extend[T: named] hold[T]:
+    def get(self) -> int32: self.v.nm()
+
+def mk(n: int32, seen: &mut list[int32]) -> some named: noted { n: n, seen: seen }
+
+def take[T: named](x: T) -> int32: x.nm()
+
+type plain = { n: int32 }
+
+impl named for plain:
+    def nm(self) -> int32: self.n
+
+def even(n: int32) -> some named:
+    if n > 0:
+        return plain { n: odd(n - 1).nm() + 1 }
+    plain { n: 100 }
+
+def odd(n: int32) -> some named:
+    if n > 0:
+        return plain { n: even(n - 1).nm() + 1 }
+    plain { n: 200 }
+
+# A call of the function itself gives the same type, so it may be returned.
+def last(n: int32) -> some named:
+    if n > 0:
+        return last(n - 1)
+    plain { n: 8 }
+
+def main() -> int32:
+    var seen: list[int32] = []
+    var score = 0
+    if take(mk(3, &mut seen)) == 3:
+        score += 1
+    if seen.len() == 1:
+        score += 1
+    if true:
+        let h = hold { v: mk(4, &mut seen) }
+        if h.get() == 4:
+            score += 1
+    if seen.len() == 2:
+        score += 1
+    if true:
+        var xs = [mk(5, &mut seen)]
+        xs.len()
+    if seen.len() == 3:
+        score += 1
+    if even(3).nm() == 203:
+        score += 1
+    if last(3).nm() == 8:
+        score += 1
+    return score

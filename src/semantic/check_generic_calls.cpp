@@ -198,6 +198,16 @@ auto checker::find_or_check_generic_instance(
   }
 
   copy_projection_sites(*pairs);
+  if (decl.return_type != nullptr) {
+    ast::walk(*decl.return_type, [&](const ast::node &part) -> bool {
+      if (const auto *written = ast::as<const ast::existential_type>(&part)) {
+        cache_.existential_originals_.emplace(
+            static_cast<const ast::existential_type *>(pairs->at(written)),
+            written);
+      }
+      return true;
+    });
+  }
   const auto *instance = cloned->get();
   (*cloned)->name = function_name(
       *instance, owner != nullptr ? std::string_view(owner->module_name) : "",
@@ -375,6 +385,7 @@ auto checker::defer_method_call(std::string_view name, type_id receiver_type,
                           .file = file_.file_id_,
                           .module = file_.module_,
                           .current_template = function_.current_template_,
+                          .scoped_facts = scoped_facts_,
                           .sites = session_.instantiation_sites_,
                           .probe = probing_decl_});
   auto watches = std::vector<type_id>{};
@@ -1272,6 +1283,8 @@ auto checker::resolve_deferred_method_call(pending_method_call &deferred)
   file_.module_ = deferred.module;
   const auto *saved_current_template =
       std::exchange(function_.current_template_, deferred.current_template);
+  auto saved_facts =
+      std::exchange(scoped_facts_, std::move(deferred.scoped_facts));
   auto saved_sites =
       std::exchange(session_.instantiation_sites_, std::move(deferred.sites));
 
@@ -1281,6 +1294,7 @@ auto checker::resolve_deferred_method_call(pending_method_call &deferred)
   const auto finish = std::move(deferred.finish);
   finish(settled);
 
+  scoped_facts_ = std::move(saved_facts);
   session_.instantiation_sites_ = std::move(saved_sites);
   function_.current_template_ = saved_current_template;
   file_.file_id_ = saved_file;
@@ -2452,6 +2466,7 @@ auto checker::flush_unchecked_templates() -> void {
 }
 
 auto checker::flush_pending_instances() -> void {
+  flush_revealed();
   auto maker = instance_maker{*this};
   instances_.flush_walks(maker);
 }
@@ -2482,6 +2497,7 @@ auto checker::with_instance_context(pending_instance item, Body body) -> void {
   auto saved_sites = std::move(session_.instantiation_sites_);
   const auto saved_template =
       std::exchange(function_.current_template_, nullptr);
+  auto saved_facts = std::exchange(scoped_facts_, {});
 
   session_.enclosing_block_type_params_ = item.block_type_params;
   file_.module_ = item.owner;
@@ -2538,6 +2554,7 @@ auto checker::with_instance_context(pending_instance item, Body body) -> void {
   function_.default_of_ = saved_default;
   function_.self_assoc_types_ = std::move(saved_assoc);
   function_.current_template_ = saved_template;
+  scoped_facts_ = std::move(saved_facts);
   session_.instantiation_sites_ = std::move(saved_sites);
   function_.type_params_ = std::move(saved_type_params);
   function_.self_type_ = saved_self_type;

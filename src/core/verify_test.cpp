@@ -805,8 +805,8 @@ auto test_t2_erased() -> void {
   const auto refined = t.refinement_of(nullptr, "pos", "m", w.i32, {}, nullptr);
   bad(let_of_type(w, refined), "T2", "a refinement");
   bad(let_of_type(w, t.builtin_generic("list", {refined})), "T2", "a refinement inside `list`");
-  bad(let_of_type(w, t.fresh_existential("some x", {})), "T2", "an existential");
-  bad(let_of_type(w, t.tuple_of({w.i32, t.fresh_existential("some y", {})})), "T2",
+  bad(let_of_type(w, t.existential(nullptr, {}, {})), "T2", "an existential");
+  bad(let_of_type(w, t.tuple_of({w.i32, t.existential(nullptr, {}, {})})), "T2",
       "an existential inside a tuple");
   bad(let_of_type(w, t.ctor_ref("option", "", nullptr, 1)), "T2", "an unapplied constructor");
   bad(let_of_type(w, t.ref_to(t.ctor_ref("list", "", nullptr, 1), true)), "T2",

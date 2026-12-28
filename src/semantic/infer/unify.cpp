@@ -245,9 +245,8 @@ auto unifier::step(type_id expected, type_id found, cause_id why,
   case type_kind::builtin_kind:
   case type_kind::type_param_kind:
   case type_kind::ctor_ref_kind:
-  case type_kind::existential_kind:
-    // Leaves, all interned (or, for an existential, deliberately nominal):
-    // equal ids were handled above, so reaching here is a real mismatch.
+    // Leaves, all interned: equal ids were handled above, so reaching here
+    // is a real mismatch.
     return std::unexpected(refuse(
         unify_failure::mismatch, left, right, root_expected, root_found, why,
         std::format("expected `{}`, found `{}`", table_->display(left),
@@ -261,6 +260,14 @@ auto unifier::step(type_id expected, type_id found, cause_id why,
           unify_failure::mismatch, left, right, root_expected, root_found, why,
           std::format("`{}` and `{}` are different types", left_entry.name,
                       right_entry.name)));
+    }
+    return unify_args();
+  case type_kind::existential_kind:
+    if (left_entry.written != right_entry.written) {
+      return std::unexpected(refuse(
+          unify_failure::mismatch, left, right, root_expected, root_found, why,
+          std::format("each `{}` in a return type is a type of its own",
+                      left_entry.name)));
     }
     return unify_args();
   case type_kind::tuple_kind:

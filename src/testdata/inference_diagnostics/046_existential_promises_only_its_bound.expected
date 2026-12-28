@@ -1,0 +1,71 @@
+error: no method `nope` on `some named`
+  --> 046_existential_promises_only_its_bound.cn:19:5
+   19 |     x.nope()
+      |     ^^^^^^ not provided by any bound
+  note: `some named` is only known to implement `named`
+  help: No trait declares a method `nope`.
+
+error: `some named` does not support the requested formatting
+  --> 046_existential_promises_only_its_bound.cn:20:15
+   20 |     println("{x}")
+      |               ^ `some named` does not implement a required trait
+  help: The function that returns this says only that it is `some named`, so that is all its callers can rely on. If they need `show`, declare the function to return `some named + show`.
+
+error: `+` on `some named` needs `some named` to implement `add`
+  --> 046_existential_promises_only_its_bound.cn:21:15
+   21 |     let sum = make() + make()
+      |               ^^^^^^^^^^^^^^^ not provided by any bound
+  note: `some named` is only known to implement `named`
+  help: The function that returns this says only that it is `some named`, so that is all its callers can rely on. If they need `add`, declare the function to return `some named + add`.
+
+error: `==` on `some named` needs `some named` to implement `eq`
+  --> 046_existential_promises_only_its_bound.cn:22:16
+   22 |     let same = x == x
+      |                ^^^^^^ not provided by any bound
+  note: `some named` is only known to implement `named`
+  help: The function that returns this says only that it is `some named`, so that is all its callers can rely on. If they need `eq`, declare the function to return `some named + eq`.
+
+error: cannot index a value of type `some named`
+  --> 046_existential_promises_only_its_bound.cn:23:17
+   23 |     let first = x[0]
+      |                 ^^^^ no bound allows an index
+  note: `some named` is only known to implement `named`
+  help: The function that returns this says only that it is `some named`, so that is all its callers can rely on. If they need `index`, declare the function to return `some named + index`.
+
+error: cannot iterate over a value of type `some named`
+  --> 046_existential_promises_only_its_bound.cn:24:14
+   24 |     for k in make():
+      |              ^^^^^^ not an iterable value
+  help: Iterate over a collection or a range such as `0..10`. A type of your own can be iterated over when it implements `into_iterator` or `iterator` from `std.iter`.
+
+error: `copies` needs `T: copy`, and `some named` does not satisfy it
+  --> 046_existential_promises_only_its_bound.cn:26:5
+   26 |     copies(x)
+      |     ^^^^^^^^^ `T` is `some named` in this call
+  note: `copies`'s bound on `T` is declared here
+    --> 046_existential_promises_only_its_bound.cn:15:15
+     15 | def copies[T: copy](x: T) -> int32: 1
+        |               ^^^^ the bound
+  help: Only the builtin scalars, `str`, `&T`, raw pointers, and the read-only views `slice[T]` and `cell[T]` are `copy`, with the sums and ranges made of them, and no `impl` can make `some named` one. Lend it instead (`&x` makes `T` a `&some named`), or take the `copy` bound off `T` so its values move.
+
+error: `crosses` needs `T: send`, and `some named` does not satisfy it
+  --> 046_existential_promises_only_its_bound.cn:27:5
+   27 |     crosses(make())
+      |     ^^^^^^^^^^^^^^^ `T` is `some named` in this call
+  note: `crosses`'s bound on `T` is declared here
+    --> 046_existential_promises_only_its_bound.cn:13:16
+     13 | def crosses[T: send](x: T) -> int32: 1
+        |                ^^^^ the bound
+  help: The function that returns this says only that it is `some named`, so that is all its callers can rely on. If they need `send`, declare the function to return `some named + send`.
+
+error: `some named` is not known to implement `show`
+  --> 046_existential_promises_only_its_bound.cn:28:5
+   28 |     show.show(&x)
+      |     ^^^^^^^^^ not one of its bounds
+  help: The function that returns this says only that it is `some named`, so that is all its callers can rely on. If they need `show`, declare the function to return `some named + show`.
+
+error: type mismatch: expected `int32`, found `some named`
+  --> 046_existential_promises_only_its_bound.cn:29:20
+   29 |     let n: int32 = make()
+      |                    ^^^^^^ expected `int32` from the annotation
+

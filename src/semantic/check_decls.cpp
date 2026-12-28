@@ -418,6 +418,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
   };
   note_projections(decl, session_.enclosing_block_type_params_);
   push_type_params(decl.type_params);
+  const auto own_facts = declaration_facts{*this};
   record_declared_facts(decl.type_params, &decl.where_constraints);
   // Every call inside a comptime-only `static def`'s own body (template or
   // instantiated clone alike — see `session_.comptime_only_functions_`'s doc
@@ -568,10 +569,25 @@ auto checker::check_function_impl(const ast::func_decl &decl,
   function_.inferred_return_ = k_unknown_type;
   auto return_ctx = declared_resolve_ctx();
   return_ctx.existential_allowed = true;
+  return_ctx.returned_by = &decl;
+  return_ctx.returned_block = session_.enclosing_block_type_params_;
   return_ctx.is_generator_return = decl.modifiers.is_generator;
   function_.return_type_ = function_.return_annotated_
                                ? resolve_type(*decl.return_type, return_ctx)
                                : k_unknown_type;
+  if (session_.types_.entry(function_.return_type_).kind !=
+          type_kind::existential_kind &&
+      mentions_existential(function_.return_type_)) {
+    error_with_help(
+        decl.return_type->span,
+        std::format("`some` cannot be inside another type in what `{}` returns",
+                    decl.name),
+        std::format("this is `{}`",
+                    session_.types_.display(function_.return_type_)),
+        "`some Trait` hides the type of the whole result, which the compiler "
+        "reads off the function's body. Name the type of this part instead.");
+    function_.return_type_ = k_error_type;
+  }
   if (decl.return_type != nullptr) {
     // Same rationale as the parameter loop above: a declared return type
     // is resolved from a `type_expr`, not an expression, so it needs its
@@ -717,9 +733,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
                                            : k_unknown_type);
     const auto found = infer_expr(*decl.body_expr, expected_for_body);
     if (function_.checking_existential_return_) {
-      function_.existential_underlying_ =
-          join_branch_type(function_.existential_underlying_, found,
-                           decl.body_expr->span, "existential return");
+      join_hidden_type(found, decl.body_expr->span);
       function_.existential_returns_.push_back(decl.body_expr.get());
     } else if (function_.return_annotated_) {
       type_mismatch(decl.body_expr->span, function_.return_type_, found,
@@ -747,11 +761,9 @@ auto checker::check_function_impl(const ast::func_decl &decl,
     }
     if (function_.checking_existential_return_) {
       if (!session_.types_.is_unit(tail) && !session_.types_.is_unknown(tail)) {
-        function_.existential_underlying_ = join_branch_type(
-            function_.existential_underlying_, tail,
-            decl.body_stmts.back() != nullptr ? decl.body_stmts.back()->span
-                                              : decl.span,
-            "existential return");
+        join_hidden_type(tail, decl.body_stmts.back() != nullptr
+                                   ? decl.body_stmts.back()->span
+                                   : decl.span);
       }
     } else if (function_.return_annotated_ &&
                !session_.types_.is_unit(function_.return_type_) &&
@@ -783,7 +795,19 @@ auto checker::check_function_impl(const ast::func_decl &decl,
   }
 
   if (function_.checking_existential_return_) {
-    if (session_.types_.is_unknown(function_.existential_underlying_)) {
+    const auto open = settle(function_.existential_underlying_);
+    const auto unanswered =
+        open != k_unknown_type && open != k_error_type &&
+        session_.types_.is_unknown(open) &&
+        answers_missing(decl,
+                        type_entry{session_.types_.entry(existential_return_id)},
+                        open);
+    // A literal's type has to be settled here: the body is checked once, so
+    // nothing later can choose it.
+    const auto underlying = unanswered ? k_error_type : demand(open);
+    if (unanswered) {
+      // Reported.
+    } else if (session_.types_.is_unknown(underlying)) {
       error_with_help(
           decl.span,
           std::format("could not infer a concrete return type for `{}`",
@@ -795,7 +819,6 @@ auto checker::check_function_impl(const ast::func_decl &decl,
     } else {
       // Each return point gives the underlying type, converted to it as
       // the branches of a conditional are.
-      const auto underlying = settle(function_.existential_underlying_);
       for (const auto *value : function_.existential_returns_) {
         if (const auto found = session_.node_types_.find(value);
             found != session_.node_types_.end()) {
@@ -803,29 +826,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
         }
       }
       record_tail_conversions(decl.body_stmts, underlying);
-      auto &existential_entry =
-          session_.types_.mutable_entry(existential_return_id);
-      if (session_.types_.is_unknown(existential_entry.result)) {
-        existential_entry.result = function_.existential_underlying_;
-        for (const auto &required : existential_entry.existential_bound) {
-          if (!has_impl(function_.existential_underlying_, required.trait,
-                        required.trait_args)) {
-            error_with_help(
-                decl.return_type->span,
-                std::format(
-                    "`{}` does not implement `{}`",
-                    session_.types_.display(function_.existential_underlying_),
-                    required.trait_name),
-                "existential bound not satisfied",
-                std::format("Add `impl {} for {}: ...` providing the trait's "
-                            "methods, or return a type that already implements "
-                            "it.",
-                            required.trait_name,
-                            session_.types_.display(
-                                function_.existential_underlying_)));
-          }
-        }
-      }
+      record_hidden_type(decl, existential_return_id, underlying);
     }
   }
 
@@ -915,6 +916,116 @@ auto checker::check_function_impl(const ast::func_decl &decl,
   if (!at_module_scope && !decl.name.empty()) {
     bind_value(decl.name, fn_type_of(decl, file_.module_),
                binding_origin::let_binding, decl.span);
+  }
+}
+
+/// Adds the type of one returned value to what the function's `some Trait`
+/// hides. A call of the function itself gives the same type, so it adds
+/// nothing.
+auto checker::join_hidden_type(type_id found, source_span span) -> void {
+  if (settle(found) == function_.return_type_) {
+    return;
+  }
+  function_.existential_underlying_ = join_branch_type(
+      function_.existential_underlying_, found, span, "existential return");
+}
+
+/// Reports a `some Trait` whose type depends on a parameter that `decl` writes
+/// no type for. Such a parameter is not one of the answers the type is made
+/// for.
+auto checker::answers_missing(const ast::func_decl &decl,
+                              const type_entry &existential, type_id underlying)
+    -> bool {
+  auto answered = param_subst{};
+  for (const auto arg : existential.args) {
+    answered.emplace(arg, session_.types_.builtin("unit"));
+  }
+  const auto unwritten =
+      std::ranges::find_if(decl.params, [&](const ast::param &param) -> bool {
+        return param.type_annotation == nullptr && param_name_of(param) != "self";
+      });
+  const auto left = substitute_solved(underlying, answered);
+  if (unwritten != decl.params.end() &&
+      (mentions_type_param(left) || mentions_type_var(left))) {
+    error_with_help(
+        unwritten->span,
+        std::format("the type `{}` returns depends on `{}`, which has no "
+                    "written type",
+                    decl.name, param_name_of(*unwritten)),
+        "write this parameter's type",
+        std::format("`{0}` stands for one type for each type the parameters "
+                    "are written with. Give the parameter a type of its own: "
+                    "`def {1}[T: ...]({2}: T) -> {0}`.",
+                    existential.name, decl.name, param_name_of(*unwritten)));
+    return true;
+  }
+  return false;
+}
+
+/// Records that the `some Trait` that `decl` returns is `underlying`, and
+/// checks that it is what the bound promises.
+auto checker::record_hidden_type(const ast::func_decl &decl,
+                                 type_id existential, type_id underlying)
+    -> void {
+  if (underlying == k_error_type) {
+    return;
+  }
+  const auto entry = session_.types_.entry(existential); // copy: may intern
+  if (answers_missing(decl, entry, underlying)) {
+    return;
+  }
+  // Seen through the types other functions hide, so that two functions whose
+  // results hold each other's are found too.
+  if (writes_existential(reveal(underlying), entry.written)) {
+    error_with_help(
+        decl.return_type->span,
+        std::format("the type `{}` returns contains itself", decl.name),
+        std::format("this stands for `{}`", session_.types_.display(underlying)),
+        "Each call of the function gives a value of one and the same type, so "
+        "a value that holds the result of another call would be of a type "
+        "without end. Return a type you name, which can hold itself in a "
+        "`list`.");
+    return;
+  }
+  if (!session_.types_.is_unknown(entry.result) && entry.result != underlying) {
+    error_with_help(
+        decl.return_type->span,
+        std::format("`{}` returns a different type for different arguments",
+                    decl.name),
+        std::format("`{}` in one call and `{}` in another",
+                    session_.types_.display(entry.result),
+                    session_.types_.display(underlying)),
+        std::format("`{}` is one type for all calls with the same type "
+                    "arguments. Write the types of the parameters, using a "
+                    "type parameter for the one that varies.",
+                    entry.name));
+    return;
+  }
+  session_.types_.mutable_entry(existential).result = underlying;
+  if (const auto source = cache_.existential_sources_.find(entry.written);
+      source != cache_.existential_sources_.end() &&
+      source->second.decl == &decl) {
+    source->second.hidden = underlying;
+  }
+  for (const auto &required : entry.existential_bound) {
+    if (required.trait == nullptr) {
+      continue;
+    }
+    if (satisfies_trait(underlying, *required.trait, required.trait_args)) {
+      continue;
+    }
+    const auto help = assoc_override_help(underlying, *required.trait,
+                                          required.trait_args);
+    error_with_help(
+        decl.return_type->span,
+        std::format("`{}` does not implement `{}`{}",
+                    session_.types_.display(underlying), required.trait_name,
+                    help.has_value() ? " as the bound promises" : ""),
+        "existential bound not satisfied",
+        help.value_or(std::format(
+            "Add `impl {} for {}: ...` providing the trait's methods, or "
+            "return a type that already implements it.",
+            required.trait_name, session_.types_.display(underlying))));
   }
 }
 
@@ -1128,6 +1239,7 @@ auto checker::report_impl_header(const ast::impl_decl &decl,
 auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
   const auto *const only = std::exchange(only_method_, nullptr);
   push_type_params(decl.type_params);
+  const auto own_facts = declaration_facts{*this};
   record_declared_facts(decl.type_params, &decl.where_constraints);
 
   // The trait resolves first: its parameter's *kind* directs how the
@@ -2009,6 +2121,7 @@ auto checker::check_trait_decl(const ast::trait_decl &decl) -> void {
   const auto saved_assoc = function_.self_assoc_types_;
   function_.self_type_ = session_.types_.type_param("self");
   function_.self_assoc_types_.clear();
+  const auto own_facts = declaration_facts{*this};
   record_declared_facts(decl.type_params, nullptr);
   // Inside its own body a trait's `self` implements the trait itself, at
   // its own parameters — which is what lets a default method call its
@@ -2021,6 +2134,14 @@ auto checker::check_trait_decl(const ast::trait_decl &decl) -> void {
   auto self_facts = std::vector<type_fact>{};
   add_fact_closure(decl, self_args, self_facts);
   scoped_facts_.emplace_back(function_.self_type_, std::move(self_facts));
+  if (const auto subject = trait_subject(decl);
+      subject != function_.self_type_) {
+    // What implements it is a constructor, so `F` has its static methods.
+    // A bound on a constructor is written without arguments (`M: monad`).
+    auto constructor_facts = std::vector<type_fact>{};
+    add_fact_closure(decl, {}, constructor_facts);
+    scoped_facts_.emplace_back(subject, std::move(constructor_facts));
+  }
 
   if (decl.requires_bound.has_value()) {
     for (const auto &term : decl.requires_bound->terms) {
@@ -2061,7 +2182,6 @@ auto checker::check_trait_decl(const ast::trait_decl &decl) -> void {
   }
   session_.enclosing_block_type_params_ = saved_block_type_params;
 
-  scoped_facts_.pop_back();
   function_.self_type_ = saved_self;
   function_.self_assoc_types_ = saved_assoc;
   pop_type_params();

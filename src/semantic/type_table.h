@@ -105,19 +105,13 @@ struct bound_trait_ref {
 /// generic arguments for `builtin_generic_kind`/`struct_kind`/`sum_kind`, and
 /// `result` holds the referenced/pointed-to/array-element type for
 /// `ref_kind`/`ptr_kind`/`array_kind` but the return type for `fn_kind`.
-/// `existential_kind` reuses `result` too, for its concrete backing type
-/// (`k_unknown_type` until `check_function` finishes checking the declaring
-/// function's body and backfills it via `mutable_entry`; see
-/// `checker::resolve_existential_type`/`check_function`, `check.cpp`) and
-/// uses the dedicated `existential_bound` field for its trait requirements
-/// — a value of this kind is a *nominal* fiction, minted fresh (never
-/// structurally interned) once per `some Trait[Args]` written in source, so
-/// two occurrences with identical bounds are still distinct types, exactly
-/// like Rust's `-> impl Trait`. Lowering unwraps every `existential_kind`
-/// type back to its `result` before HIR ever sees it (`hir::lowerer::
-/// resolve_opaque`) — opacity is purely a checker-level view enforced by
-/// restricting which operations `infer_method_call` allows on a receiver of
-/// this kind, not a distinct runtime representation.
+/// `existential_kind` is one `some Trait[Args]` as `written` in a function's
+/// return type, at `args`, the answers for the function's type parameters.
+/// Two `some show` written in two places are two types. What the type can do
+/// is `existential_bound`, and `result` is the hidden type behind it, which is
+/// `k_unknown_type` until the function's body is checked. The checker reads
+/// the hidden type only to name what a use calls (`checker::reveal`), and the
+/// emitter settles every type to the one it hides.
 struct type_entry {
   type_kind kind = type_kind::unknown_kind;
   std::string name{};                     ///< Builtin/user/parameter name.
@@ -147,6 +141,7 @@ struct type_entry {
   const ast::trait_decl *trait = nullptr;
   std::string assoc{};
   std::vector<bound_trait_ref> existential_bound{}; ///< `existential_kind` only.
+  const ast::existential_type *written = nullptr;   ///< `existential_kind` only.
   /// The value of a `const_value_kind` / `symbolic_value_kind` slot, always
   /// in canonical form — constant for the former, open for the latter. One
   /// field rather than two so every consumer (compatibility, display,
@@ -326,15 +321,15 @@ public:
   /// `k_unknown_type` everywhere (`is_unknown`, `compatible`, `display`), so
   /// a var that escapes unresolved is harmless rather than a false positive.
   [[nodiscard]] auto fresh_type_var() -> type_id;
-  /// Mints a fresh, never-interned `existential_kind` type for one
-  /// `some Trait[Args] + Other` written in source — like `fresh_type_var`,
-  /// always pushes a new entry rather than consulting `interned_`, since two
-  /// syntactically-identical existential types at different declarations
-  /// must stay distinct (see `type_entry`'s doc comment). `result` (the
-  /// eventual concrete backing type) starts as `k_unknown_type`; the caller
-  /// backfills it later via `mutable_entry` once it's known.
-  [[nodiscard]] auto fresh_existential(std::string display_name,
-                                       std::vector<bound_trait_ref> bound)
+  /// The type `some Trait[Args] + Other`, written at `written`, stands for
+  /// when the parameters of the function that returns it are `args`. `bound`
+  /// is what it promises at those arguments.
+  [[nodiscard]] auto existential(const ast::existential_type *written,
+                                 std::vector<bound_trait_ref> bound,
+                                 std::vector<type_id> args) -> type_id;
+  /// The existential `id` with `map` applied to each of its arguments.
+  [[nodiscard]] auto
+  map_existential(type_id id, const std::function<type_id(type_id)> &map)
       -> type_id;
 
   /// Looks up the data behind `id`; returns the `unknown` entry for an

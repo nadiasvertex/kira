@@ -361,6 +361,9 @@ struct interp_dispatch {
   /// bound (`T: debug`): `decl` is the trait's method, called through this
   /// bound. An instance's replay records the impl's method instead.
   std::optional<bound_call> bound;
+  /// The arguments of `decl`'s template in a template's segment of a generic
+  /// type (`w[T]`), as in `resolved_callee`.
+  std::vector<type_id> template_args{};
 };
 
 /// Whether `decl` is the entry `main`. An `async` one is called by the

@@ -126,7 +126,9 @@ auto checker::instance_subst_for(const pending_instance &item)
   }
   for (const auto &[name, id] : abstract->second) {
     if (const auto found = instance_answer(item, name); found.has_value()) {
-      subst.params.emplace(id, *found);
+      // A `some show` the caller passes is, in the copy made for it, the type
+      // behind it.
+      subst.params.emplace(id, reveal(*found));
       const auto &entry = session_.types_.entry(*found);
       if (entry.kind == type_kind::const_value_kind) {
         subst.values.emplace(value_var(id), entry.value);
@@ -1299,7 +1301,8 @@ auto checker::solved_signature(const ast::func_decl &decl,
                                .param_bindings = &bindings,
                                .use_type_param_stack = false,
                                .quiet = true,
-                               .existential_allowed = true};
+                               .existential_allowed = true,
+                               .returned_by = &decl};
   const auto saved_signature_file = file_.file_id_;
   file_.file_id_ = decl_file;
   const auto declared = [&](const ast::type_expr &type) -> type_id {

@@ -59,6 +59,11 @@ auto substitute_uncached(type_table &types, const type_settler &settle,
                each(item.args))
         .value_or(id);
   }
+  case type_kind::existential_kind:
+    if (const auto found = subst.params.find(id); found != subst.params.end()) {
+      return found->second; // what it hides (`checker::reveal`)
+    }
+    return types.map_existential(id, one);
   case type_kind::symbolic_value_kind:
     return types.symbolic_value(item.result,
                                 poly_substitute(item.value, subst.values));
@@ -289,6 +294,7 @@ auto copy_template_records(const template_record_tables &tables,
                dispatch.decl = nullptr;
                dispatch.owner_module.clear();
              }
+             dispatch.template_args.clear();
              dispatch.value_type = type(dispatch.value_type);
              dispatch.helper = callee(dispatch.helper);
              for (auto &argument : dispatch.helper_args) {

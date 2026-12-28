@@ -57,13 +57,24 @@ auto checker::check_user_index_assignment(const ast::expr &target,
   const auto object =
       demand_shape(base_shape(infer_expr(*index.object, k_unknown_type)));
   const auto &entry = session_.types_.entry(object);
-  const auto bounded = is_rigid_param(object);
+  const auto rigid = is_rigid_param(object);
   if (entry.kind != type_kind::struct_kind &&
       entry.kind != type_kind::sum_kind &&
-      entry.kind != type_kind::opaque_kind && !bounded) {
+      entry.kind != type_kind::opaque_kind && !rigid &&
+      facts_of(object).empty()) {
     return std::nullopt;
   }
   const auto key = strip_refs(infer_key(index, object));
+  const auto bounded =
+      rigid ||
+      (compound ? index_decided_by_bound(object, "index_mut", key) ||
+                      index_decided_by_bound(object, "index_view_mut", key)
+                : index_decided_by_bound(object, "index_set", key));
+  if (!bounded && entry.kind != type_kind::struct_kind &&
+      entry.kind != type_kind::sum_kind &&
+      entry.kind != type_kind::opaque_kind) {
+    return std::nullopt;
+  }
   // `v[i] op= x` with no `at_mut` for this key reads the element and stores
   // the result, with `index_at` and `set_at`.
   const auto read_and_store = [&](type_id read, type_id stored) -> type_id {
@@ -446,54 +457,60 @@ auto checker::check_compound_dispatch(const ast::assign_stmt &stmt,
     report();
     return;
   }
-  // A template's target is still written in its parameters; each instance
-  // dispatches its own.
-  if (mentions_template_param(target) || mentions_template_param(value)) {
-    if (function_.current_template_ != nullptr) {
-      // A type parameter's operator is checked once against its bounds, as
-      // `+` is (`check_bound_arithmetic`).
-      if (session_.types_.entry(target).kind == type_kind::type_param_kind) {
-        const auto op_text = std::format("{}=", ast::binary_op_name(*op));
-        const auto fact =
-            require_bound_operator(stmt.span, target, trait_name, op_text);
-        if (!fact.has_value()) {
-          return;
-        }
-        const auto value_operand = strip_refs(settle(value));
-        if (!session_.types_.is_unknown(value_operand) &&
-            value_operand != k_error_type && value_operand != target) {
-          type_mismatch(stmt.value->span, target, value,
-                        std::format("from the `{}` target", trait_name),
-                        stmt.value.get());
-          return;
-        }
-        if (bound_assoc_type(*fact, target, "output") != target) {
-          error(stmt.span,
-                std::format("the bound `{}: {}` does not say that `{}` gives "
-                            "a `{}`, so the result cannot be assigned back",
-                            session_.types_.display(target),
-                            display_fact(*fact), op_text,
-                            session_.types_.display(target)),
-                "the result is not the target's type");
-          return;
-        }
-        // The template calls the trait's method through the bound; each
-        // instance's replay records its impl's method instead.
-        if (auto record = bound_method_call(target, *fact, trait_name,
-                                            stmt.target.get())) {
-          session_.compound_dispatches_[&stmt] = *std::move(record);
-          record_operand_lending(*stmt.target, target);
-          record_operand_lending(*stmt.value, target);
-        }
-      }
-      defer_to_instances(
-          stmt, [this, &stmt, target, value](instance_subst &subst) -> void {
-            check_compound_dispatch(
-                ast::cast<const ast::assign_stmt>(*clone_of(subst, &stmt)),
-                substitute_type(target, subst), substitute_type(value, subst));
-          });
+  // An operator a bound decides is checked once against it, as `+` is
+  // (`check_bound_arithmetic`).
+  if (decided_by_bound(target, standard_trait(trait_name))) {
+    const auto op_text = std::format("{}=", ast::binary_op_name(*op));
+    const auto fact =
+        require_bound_operator(stmt.span, target, trait_name, op_text);
+    if (!fact.has_value()) {
       return;
     }
+    const auto value_operand = strip_refs(settle(value));
+    if (!session_.types_.is_unknown(value_operand) &&
+        value_operand != k_error_type && value_operand != target) {
+      type_mismatch(stmt.value->span, target, value,
+                    std::format("from the `{}` target", trait_name),
+                    stmt.value.get());
+      return;
+    }
+    if (bound_assoc_type(*fact, target, "output") != target) {
+      error(stmt.span,
+            std::format("the bound `{}: {}` does not say that `{}` gives "
+                        "a `{}`, so the result cannot be assigned back",
+                        session_.types_.display(target),
+                        display_fact(*fact), op_text,
+                        session_.types_.display(target)),
+            "the result is not the target's type");
+      return;
+    }
+    // The template calls the trait's method through the bound; each
+    // instance's replay records its impl's method instead.
+    if (auto record = bound_method_call(target, *fact, trait_name,
+                                        stmt.target.get())) {
+      session_.compound_dispatches_[&stmt] = *std::move(record);
+      record_operand_lending(*stmt.target, target);
+      record_operand_lending(*stmt.value, target);
+    }
+    if (mentions_existential(target)) {
+      with_revealed(target, [this, &stmt](type_id hidden) -> void {
+        check_compound_dispatch(stmt, hidden, hidden);
+      });
+      return;
+    }
+  }
+  // A template's target is still written in its parameters; each instance
+  // dispatches its own.
+  if (function_.current_template_ != nullptr &&
+      (mentions_template_param(target) || mentions_template_param(value))) {
+    defer_to_instances(
+        stmt, [this, &stmt, target, value](instance_subst &subst) -> void {
+          check_compound_dispatch(
+              ast::cast<const ast::assign_stmt>(*clone_of(subst, &stmt)),
+              reveal(substitute_type(target, subst)),
+              reveal(substitute_type(value, subst)));
+        });
+    return;
   }
   // A `string` operand is the `str` it lends, as for `+`.
   const auto operand = session_.types_.is_owned_string(target)
@@ -772,10 +789,7 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
                                           : function_.return_type_;
       const auto found = infer_expr(*stmt.value, expected_for_value);
       if (function_.checking_existential_return_) {
-        function_.existential_underlying_ =
-            join_branch_type(function_.existential_underlying_,
-                             type_past_arm(*stmt.value, found),
-                             stmt.value->span, "existential return");
+        join_hidden_type(type_past_arm(*stmt.value, found), stmt.value->span);
         function_.existential_returns_.push_back(stmt.value.get());
       } else if (function_.inferring_return_) {
         note_inferred_return(type_past_arm(*stmt.value, found),

@@ -209,13 +209,10 @@ auto body_builder::settle(type_id type, source_span span) -> result<type_id> {
   if (type == k_unknown_type || type == k_error_type) {
     return unsettled({}, span);
   }
-  auto settled = type;
+  auto settled = src_.settle(type);
   if (!implicit_leaves_.params.empty()) {
     settled = semantic::detail::substitute_type(src_.types, src_.settle_type,
                                         implicit_leaves_, settled);
-  }
-  if (src_.types.entry(settled).kind == type_kind::existential_kind) {
-    settled = src_.types.entry(settled).result;
   }
   settled = src_.types.erase_refinements(settled);
   // Every type the core may not hold, at any depth (verifier T1, T2), and

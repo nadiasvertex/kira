@@ -247,7 +247,7 @@ auto type_table::projection(type_id subject, const ast::trait_decl &trait,
                             std::vector<type_id> args, std::string_view assoc)
     -> type_id {
   auto key = projection_key(subject, trait, args, assoc);
-  auto name = std::format("{}.{}", entry(subject).name, assoc);
+  auto name = std::format("{}.{}", display(subject), assoc);
   return intern(std::move(key), type_entry{.kind = type_kind::type_param_kind,
                                            .name = std::move(name),
                                            .args = std::move(args),
@@ -392,17 +392,45 @@ auto type_table::fresh_type_var() -> type_id {
   return id;
 }
 
-/// Always pushes a new entry rather than consulting `interned_` — see
-/// `type_entry`'s doc comment on why existential types are nominal, not
-/// structural.
-auto type_table::fresh_existential(std::string display_name,
-                                   std::vector<bound_trait_ref> bound)
+/// Interned on the node that writes it, so `some show` in two return types is
+/// two types.
+auto type_table::existential(const ast::existential_type *written,
+                             std::vector<bound_trait_ref> bound,
+                             std::vector<type_id> args) -> type_id {
+  auto key = std::format("some:{}", static_cast<const void *>(written));
+  for (const auto arg : args) {
+    key += std::format(",{}", arg);
+  }
+  auto name = std::string("some ");
+  for (const auto &required : bound) {
+    name += (&required == &bound.front() ? "" : " + ") + required.trait_name;
+    for (const auto arg : required.trait_args) {
+      name += (arg == required.trait_args.front() ? "[" : ", ") + display(arg);
+    }
+    name += required.trait_args.empty() ? "" : "]";
+  }
+  return intern(std::move(key),
+                type_entry{.kind = type_kind::existential_kind,
+                           .name = std::move(name),
+                           .args = std::move(args),
+                           .existential_bound = std::move(bound),
+                           .written = written});
+}
+
+auto type_table::map_existential(type_id id,
+                                 const std::function<type_id(type_id)> &map)
     -> type_id {
-  const auto id = static_cast<type_id>(entries_.size());
-  entries_.push_back(type_entry{.kind = type_kind::existential_kind,
-                                .name = std::move(display_name),
-                                .existential_bound = std::move(bound)});
-  return id;
+  if (entry(id).args.empty()) {
+    return id;
+  }
+  auto item = entry(id); // copy: mapping can intern
+  std::ranges::transform(item.args, item.args.begin(), map);
+  for (auto &required : item.existential_bound) {
+    std::ranges::transform(required.trait_args, required.trait_args.begin(),
+                           map);
+  }
+  return existential(item.written, std::move(item.existential_bound),
+                     std::move(item.args));
 }
 
 /// Bounds-checks `id`, falling back to the `unknown` entry rather than
@@ -845,6 +873,12 @@ auto type_table::compatible_impl(type_id expected, type_id found,
     }
     return true;
   }
+  case type_kind::existential_kind:
+    return expected_entry.written == found_entry.written &&
+           std::ranges::equal(expected_entry.args, found_entry.args,
+                              [&](type_id a, type_id b) -> bool {
+                                return nested_compatible(a, b, values);
+                              });
   case type_kind::tuple_kind: {
     if (expected_entry.args.size() != found_entry.args.size() ||
         !nested_compatible(expected_entry.result, found_entry.result,
@@ -964,7 +998,7 @@ auto same_type_when(const type_table &types,
       one.module_name != other.module_name || one.decl != other.decl ||
       one.is_mut != other.is_mut || one.array_size != other.array_size ||
       one.ctor_arity != other.ctor_arity || one.predicate != other.predicate ||
-      !one.existential_bound.empty() || !other.existential_bound.empty() ||
+      one.written != other.written ||
       (one.args.empty() && one.result == k_unknown_type)) {
     return false;
   }

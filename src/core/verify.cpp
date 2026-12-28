@@ -1162,11 +1162,16 @@ private:
   // ------------------------------------------------------------------------
 
   /// Whether `id` is a generic parameter of the function being checked, or
-  /// an associated type of one.
+  /// an associated type of one, or of a type written in them that a bound is
+  /// on (`list[T].iter`).
   [[nodiscard]] auto is_own_param(type_id id) const -> bool {
+    const auto projected = entry(id).trait != nullptr;
     for (int depth = 0; entry(id).trait != nullptr && depth < k_max_type_depth;
          ++depth) {
       id = entry(id).result;
+    }
+    if (projected && entry(id).kind != type_kind::type_param_kind) {
+      return !problems_of(id).at(2);
     }
     return generic_params_.contains(id);
   }
@@ -1440,14 +1445,18 @@ private:
 
   /// Adds what `b`, written under `env`, lets the function being checked
   /// assume: a trait fact (with what the trait `requires`), a `copy`
-  /// parameter, or a concept's constraints. A bound whose subject is not a
-  /// parameter of the function assumes nothing.
+  /// parameter, or a concept's constraints. `copy` and a category say
+  /// something about a parameter alone.
   auto assume(const bound &b, const view_env *env, int depth = 0) -> void {
     if (depth > k_max_bound_depth) {
       return;
     }
     const auto subject = closed({b.subject, env});
-    if (!subject || entry(*subject).kind != type_kind::type_param_kind) {
+    if (!subject) {
+      return;
+    }
+    if (entry(*subject).kind != type_kind::type_param_kind &&
+        (b.kind == bound::form::copy || b.kind == bound::form::category)) {
       return;
     }
     switch (b.kind) {
@@ -1567,13 +1576,14 @@ private:
       }
       subject = resolve(referent);
     }
-    if (const auto id = closed(subject); id && is_own_param(*id)) {
-      const auto by_fact = std::ranges::any_of(bound_facts_, [&](const bound_fact &f) {
-        return f.subject == *id && f.trait == trait && args_agree(args, f.args);
-      });
-      if (by_fact) {
-        return true;
-      }
+    const auto id = closed(subject);
+    const auto by_fact = id && std::ranges::any_of(bound_facts_, [&](const bound_fact &f) {
+      return f.subject == *id && f.trait == trait && args_agree(args, f.args);
+    });
+    if (by_fact) {
+      return true;
+    }
+    if (id && is_own_param(*id)) {
       // A parameter limited to builtin types has what every one of them has.
       if (const auto domain = domains_.find(*id); domain != domains_.end()) {
         return std::ranges::all_of(domain->second, [&](type_id member) {
@@ -3460,10 +3470,10 @@ private:
     projection_envs_.clear();
     bounds_apply_ = !f.checked_per_instance;
     for (const auto &b : f.bounds) {
-      if (!is_own_param(b.subject)) {
+      if (problems_of(b.subject).at(2)) {
         report("T3", f.span,
-               std::format("a bound is given for `{}`, which this function does not list in "
-                           "`generic_params`",
+               std::format("a bound is given for `{}`, whose parameters this function does not "
+                           "list in `generic_params`",
                            show(b.subject)));
         continue;
       }

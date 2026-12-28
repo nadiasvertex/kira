@@ -1,0 +1,43 @@
+error: `d` does not implement `eq`
+  --> 047_existential_return_types.cn:9:16
+    9 | def lacks() -> some eq + show: d { n: 1 }
+      |                ^^^^^^^^^^^^^^ existential bound not satisfied
+  help: Add `impl eq for d: ...` providing the trait's methods, or return a type that already implements it.
+
+error: `d` does not implement `show`
+  --> 047_existential_return_types.cn:9:16
+    9 | def lacks() -> some eq + show: d { n: 1 }
+      |                ^^^^^^^^^^^^^^ existential bound not satisfied
+  help: Add `impl show for d: ...` providing the trait's methods, or return a type that already implements it.
+
+error: `str` does not implement `add` as the bound promises
+  --> 047_existential_return_types.cn:11:23
+   11 | def other_output() -> some add: "a"
+      |                       ^^^^^^^^ existential bound not satisfied
+  help: `str` implements `add`, but its `output` is `string`. A bound on `add` fixes `output` to `str`, so code written against the bound expects a `str`. Call the operation on `str` directly, or write the function for `str` with an annotated parameter.
+
+error: the type `endless` returns contains itself
+  --> 047_existential_return_types.cn:13:26
+   13 | def endless(n: int32) -> some show:
+      |                          ^^^^^^^^^ this stands for `list[some show]`
+  help: Each call of the function gives a value of one and the same type, so a value that holds the result of another call would be of a type without end. Return a type you name, which can hold itself in a `list`.
+
+error: `some` cannot be inside another type in what `inside` returns
+  --> 047_existential_return_types.cn:20:17
+   20 | def inside() -> (some show, int32): (int32(1), 2)
+      |                 ^^^^^^^^^^^^^^^^^^ this is `(some show, int32)`
+  help: `some Trait` hides the type of the whole result, which the compiler reads off the function's body. Name the type of this part instead.
+
+error: a call through a bound of a method that returns `some` is not supported yet
+  --> 047_existential_return_types.cn:25:52
+   25 | def through_bound[T: labelled](x: &T) -> string: "{x.label()}"
+      |                                                    ^^^^^^^^^ not supported yet
+  note: this is a gap in the compiler, not a mistake in your program
+  help: Each impl may hide another type. Declare the result as an associated type of the trait, with a bound on it.
+
+error: the type `unwritten` returns depends on `x`, which has no written type
+  --> 047_existential_return_types.cn:18:15
+   18 | def unwritten(x) -> some show: x
+      |               ^ write this parameter's type
+  help: `some show` stands for one type for each type the parameters are written with. Give the parameter a type of its own: `def unwritten[T: ...](x: T) -> some show`.
+

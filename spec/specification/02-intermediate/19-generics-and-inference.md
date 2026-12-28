@@ -28,6 +28,17 @@ def inspect[T: show + eq](a: T, b: T) -> unit:
         println("{a.show()} != {b.show()}")
 ```
 
+A `where` bound can also be on a type that is not a parameter, such as `b[T]`, `(T, T)` or a struct of the program:
+
+```cinder
+def total[T](x: &b[T]) -> int32 where b[T]: measured: x.measure()
+```
+
+- In the body, such a bound decides what the type does, before the impls of the type. Calls, operators, indexing, loops and interpolation that the trait covers go through the bound.
+- Each call checks the bound, for its own arguments. This also holds in a function without type parameters: `def f(x: &g) -> int32 where g: measured` can be called only when `g` implements `measured`.
+- The bound holds in the declaration that writes it, and not in the rest of the block.
+- `copy` is not supported on such a type yet: `where option[T]: copy` is checked at the call and does not let the body copy the value (todo 514).
+
 ## Inference Order
 
 For each type parameter, the checker tries these sources in order and stops at the first that answers. A parameter already bound by an earlier source is never revisited by a later one.

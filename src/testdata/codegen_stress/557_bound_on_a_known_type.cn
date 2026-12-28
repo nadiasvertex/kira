@@ -1,0 +1,49 @@
+# expect: 5
+module codegen_stress.bound_on_a_known_type
+
+# A `where` bound on a type that is not a parameter answers for calls,
+# comparisons, interpolation and loops in the body.
+
+trait takes[X]:
+    def take(self, v: X) -> int32
+type g = { n: int32 }
+impl takes[int32] for g:
+    def take(self, v: int32) -> int32: self.n + v
+impl takes[str] for g:
+    def take(self, v: str) -> int32: self.n + 100
+def f[T](x: &g, t: T) -> int32 where g: takes[T]: x.take(t)
+type b[T] = { v: T }
+trait tr:
+    def get(self) -> int32
+impl tr for b[int32]:
+    def get(self) -> int32: self.v
+impl tr for b[str]:
+    def get(self) -> int32: 40
+def got_of[T](x: &b[T]) -> int32 where b[T]: tr: x.get()
+def same[T](x: (T, T), y: (T, T)) -> bool where (T, T): eq: x == y
+def opt[T](x: option[T], y: option[T]) -> bool where option[T]: eq: x == y
+def sh[T](x: &b[T]) -> string where b[T]: show: "{*x}"
+impl show for b[int32]:
+    def show(self) -> string: "b{32}"
+def lst[T](xs: list[T]) -> int32 where list[T]: into_iterator[int32]:
+    var s = 0
+    for x in xs:
+        s += x
+    return s
+
+def main() -> int32:
+    let v = g { n: 1 }
+    let taken = f(&v, int32(5)) + f(&v, "a")
+    let got = got_of(&b { v: int32(2) }) + got_of(&b { v: "x" })
+    var r = 0
+    if taken == 107:
+        r += 1
+    if got == 42:
+        r += 1
+    if same((1, 2), (1, 2)) and opt(@some("a"), @some("a")):
+        r += 1
+    if sh(&b { v: int32(1) }) == "b32":
+        r += 1
+    if lst([1, 2, 3]) == 6:
+        r += 1
+    return r

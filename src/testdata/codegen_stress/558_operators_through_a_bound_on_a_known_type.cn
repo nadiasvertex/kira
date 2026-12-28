@@ -1,0 +1,35 @@
+# expect: 5
+module codegen_stress.operators_through_a_bound_on_a_known_type
+
+# Operators whose operands have a type a `where` bound is on.
+
+type b[T] = { v: T }
+impl add for b[int32]:
+    def add(self, other: self) -> self: b { v: self.v + other.v }
+impl neg for b[int32]:
+    def neg(self) -> self: b { v: -self.v }
+impl eq for b[int32]:
+    def eq(self, other: &self) -> bool: self.v == other.v
+impl ord for b[int32]:
+    def cmp(self, other: &self) -> ordering: self.v.cmp(&other.v)
+def f[T](x: b[T], y: b[T]) -> b[T] where b[T]: add: x + y
+def g[T](x: b[T]) -> b[T] where b[T]: neg: -x
+def h[T](x: &b[T], y: &b[T]) -> bool where b[T]: eq: x == y
+def k[T](x: &b[T], y: &b[T]) -> bool where b[T]: ord: x < y
+def m[T](x: b[T], y: b[T]) -> b[T] where b[T]: add:
+    var z = x
+    z += y
+    return z
+def main() -> int32:
+    var r = 0
+    if f(b { v: 1 }, b { v: 2 }).v == 3:
+        r += 1
+    if g(b { v: 10 }).v == -10:
+        r += 1
+    if h(&b { v: 1 }, &b { v: 1 }):
+        r += 1
+    if k(&b { v: 1 }, &b { v: 2 }):
+        r += 1
+    if m(b { v: 100 }, b { v: 100 }).v == 200:
+        r += 1
+    return r

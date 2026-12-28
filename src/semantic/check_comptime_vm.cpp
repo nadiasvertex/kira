@@ -522,7 +522,7 @@ const auto k_compile_time =
 } // namespace
 
 auto checker::lowering_type(type_id id) -> type_id {
-  return session_.types_.erase_refinements(settle(id));
+  return session_.types_.erase_refinements(reveal(settle(id)));
 }
 
 auto checker::comptime_type(type_id id) -> type_id {

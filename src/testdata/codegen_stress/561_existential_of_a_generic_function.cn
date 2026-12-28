@@ -1,0 +1,49 @@
+# expect: 3
+module codegen_stress.existential_of_a_generic_function
+
+# What a `some A` hides may be written in the parameters of the function that
+# returns it. Its uses in a template are named in each instance.
+
+trait one:
+    def v(self) -> int32
+    def bump(mut self) -> unit
+    def many[U: show](self, u: U) -> string: "{u}{self.v()}"
+type z = { n: int32 }
+impl one for z:
+    def v(self) -> int32: self.n
+    def bump(mut self) -> unit:
+        self.n += 1
+type w[T] = { x: T }
+impl[T: one] one for w[T]:
+    def v(self) -> int32: self.x.v() + 10
+    def bump(mut self) -> unit: self.x.bump()
+impl[T: show] show for w[T]:
+    def show(self) -> string: "w<{self.x}>"
+impl show for z:
+    def show(self) -> string: "z{self.n}"
+def wrap[T: one](x: T) -> some one: w { x: x }
+def same[T: eq + show + ord](x: T) -> some eq + ord + show: x
+def shw[T: show](x: T) -> some show: w { x: x }
+def items[T: copy](x: &list[T]) -> some iterator[&T]: iter(x)
+def f[T: one](x: T) -> string:
+    var a = wrap(x)
+    a.bump()
+    "{a.many("k")}"
+def g[T: eq + ord + show](x: T, y: T) -> string:
+    let a = same(x)
+    let b = same(y)
+    "{a == b} {a < b} {a} {shw(b)}"
+def h[T: copy + show](x: &list[T]) -> string:
+    var s = "".to_string()
+    for i in items(x):
+        s = "{s}{*i},"
+    s
+def main() -> int32:
+    var score = 0
+    if "{f(z { n: 1 })} {f(w { x: z { n: 1 } })}" == "k12 k22":
+        score += 1
+    if "{g(int32(1), int32(2))} {g("a", "a")} {g("q".to_string(), "p".to_string())}" == "false true 1 w<2> true false a w<a> false false q w<p>":
+        score += 1
+    if "{h(&[1, 2])} {h(&["a"])}" == "1,2, a,":
+        score += 1
+    return score

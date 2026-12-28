@@ -1,0 +1,39 @@
+# expect: 3
+module codegen_stress.existential_iterators
+
+# A loop over a `some iterator`, and a method that returns `some show`.
+
+trait box_of:
+    type item
+    def open(self) -> self.item
+type b = { v: int32 }
+impl box_of for b:
+    type item = int32
+    def open(self) -> int32: self.v
+def mk() -> some box_of: b { v: 9 }
+def evens(n: int32) -> some iterator[int32]:
+    (0..n).into_iter().filter(x => *x % 2 == 0)
+def many() -> some into_iterator[int32]: [1, 2, 3]
+def at() -> some index[usize]: [1, 2, 3]
+type p[T] = { v: T }
+extend[T: show] p[T]:
+    def shown(self) -> some show: "<{self.v}>"
+    def pair[U: show](self, u: U) -> some show: "<{self.v} {u}>"
+def idf[T](x: T) -> T: x
+def main() -> int32:
+    var score = 0
+    let o = mk().open()
+    let o2 = idf(o)
+    var t = 0
+    for x in evens(10):
+        t += x
+    for x in many():
+        t += x
+    if "{t}" == "26":
+        score += 1
+    if "{p { v: 1 }.shown()} {p { v: "s" }.shown()} {p { v: 1 }.pair("k")}" == "<1> <s> <1 k>":
+        score += 1
+    var e = evens(5)
+    if "{e.next() or else 9} {1}" == "0 1":
+        score += 1
+    return score

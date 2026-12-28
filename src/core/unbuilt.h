@@ -23,6 +23,7 @@ enum class unbuilt : std::uint8_t {
   owned_array_iteration,
   owned_array_task_result,
   range_value_index,
+  some_result_through_bound,
   static_expression,
   static_function_value,
   static_if_declaration,

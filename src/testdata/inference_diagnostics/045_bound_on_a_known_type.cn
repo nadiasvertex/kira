@@ -1,0 +1,23 @@
+# bar: AT BAR. A `where` bound on a type that is not a parameter is what the
+# body relies on, and a call that does not meet it is reported at the call.
+module infer_diag.bound_on_a_known_type
+
+type b[T] = { v: T }
+
+type g = { n: int32 }
+
+trait tr:
+    def get(self) -> int32
+
+impl tr for b[int32]:
+    def get(self) -> int32: self.v
+
+def f[T](x: &b[T]) -> int32 where b[T]: tr: x.get()
+
+def without[T](x: &b[T]) -> int32: x.get()
+
+def wrong_name[T](x: &b[T]) -> int32 where b[T]: tr: x.nope()
+
+def plain(x: &g) -> int32 where g: tr: x.get()
+
+def main() -> int32: f(&b { v: "a" }) + plain(&g { n: 1 })

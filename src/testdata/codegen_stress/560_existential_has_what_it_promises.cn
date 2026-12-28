@@ -1,0 +1,36 @@
+# expect: 4
+module codegen_stress.existential_has_what_it_promises
+
+# A `some A` value has the methods, operators and formats of `A` and of what `A`
+# requires, and meets a bound on `A`.
+
+trait sa:
+    def a(self) -> int32
+trait sb requires sa:
+    def b(self) -> int32: self.a() + 1
+impl sa for int32:
+    def a(self) -> int32: self
+impl sb for int32:
+    def b(self) -> int32: self.a() + 1
+def mk(n: int32) -> some sb: n
+def num(n: int32) -> some add + neg + eq + ord + show: n
+def gen[T: sa](x: &T) -> int32: x.a() * 10
+def both[T: add + show](x: T, y: T) -> string: "{x + y}"
+def shs() -> some show: "txt".to_string()
+def main() -> int32:
+    var score = 0
+    let m = mk(4)
+    if "{m.b()} {m.a()} {gen(&m)}" == "5 4 40":
+        score += 1
+    var x = num(5)
+    let y = num(7)
+    if "{x} {y:>4} {-num(3)} {x == y} {x < y} {num(1) + num(2)}" == "5    7 -3 false true 3":
+        score += 1
+    x += num(10)
+    if "{x} {both(num(1), num(2))}" == "15 3":
+        score += 1
+    let r = &x
+    let q = &y
+    if "{*r == *q} {*r < *q} {r.eq(q)} {shs()}" == "false false false txt":
+        score += 1
+    return score

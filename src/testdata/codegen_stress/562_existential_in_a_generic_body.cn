@@ -1,0 +1,52 @@
+# expect: 5
+module codegen_stress.existential_in_a_generic_body
+
+# `some A` in a template, inside other values, and as a loop's iterable.
+
+type mm = { d: array[int32, 3] }
+impl index[usize] for mm:
+    type output = int32
+    def index_at(self, i: usize) -> int32: self.d[i]
+def q() -> some index[usize]: mm { d: [1, 2, 3] }
+trait one:
+    def v(self) -> int32
+type z = { n: int32 }
+impl one for z:
+    def v(self) -> int32: self.n
+def pick[T: one](x: T, y: T) -> T: x
+def make[A: one, B: one](a: A, b: B) -> some one: pair2 { a: a, b: b }
+type pair2[A, B] = { a: A, b: B }
+impl[A: one, B: one] one for pair2[A, B]:
+    def v(self) -> int32: self.a.v() * 10 + self.b.v()
+impl one for int32:
+    def v(self) -> int32: self
+def nest(n: int32) -> some one: make(n, make(n + 1, z { n: n + 2 }))
+def tmpl[T: one](x: T) -> int32:
+    let m = make(x, z { n: 1 })
+    let k = make(m, int32(3))
+    k.v()
+def boxit() -> some one: z { n: 6 }
+type wrapper = { items: list[int32] }
+extend wrapper:
+    def each(self) -> some iterator[&int32]: self.items.iter()
+def eq2[T: eq](x: T) -> some eq: x
+def main() -> int32:
+    var score = 0
+    if "{nest(1).v()} {tmpl(int32(5))} {pick(boxit(), boxit()).v()}" == "33 513 6":
+        score += 1
+    let w = wrapper { items: [1, 2, 3] }
+    var t = 0
+    for x in w.each():
+        t += *x
+    if "{t}" == "6":
+        score += 1
+    if "{eq2(int32(1)) == eq2(int32(1))} {eq2("a") == eq2("b")}" == "true false":
+        score += 1
+    var fs = [boxit()]
+    fs.push(boxit())
+    if "{fs.len()} {fs[0].v()} {one.v(&fs[1])}" == "2 6 6":
+        score += 1
+    if "{show.show(&num())}" == "4":
+        score += 1
+    return score
+def num() -> some show: int32(4)

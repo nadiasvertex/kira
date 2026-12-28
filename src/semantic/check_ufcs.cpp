@@ -259,7 +259,7 @@ auto checker::try_ufcs_call(const ast::call_expr &call,
   // Nothing is lost by declining: a method on a `T` is what its bounds
   // promise (`find_bound_callee`), and each instance names the
   // concrete method its template's call reaches.
-  if (session_.types_.entry(receiver_type).kind == type_kind::type_param_kind) {
+  if (only_bounds_say(receiver_type)) {
     return std::nullopt;
   }
   const auto candidates = collect_ufcs_candidates(field.field_name);
@@ -559,6 +559,9 @@ auto checker::infer_receiver_call(const ast::call_expr &call,
                                   const ast::expr &receiver,
                                   const trait_prefix *prefix) -> type_id {
   const auto provides = [&](type_id type) -> bool {
+    if (bound_provides(type, field.field_name, prefix)) {
+      return true;
+    }
     return prefix != nullptr ? has_prefixed_method(type, *prefix)
                              : resolve_method(type, field.field_name).found();
   };
@@ -627,9 +630,12 @@ auto checker::infer_receiver_call(const ast::call_expr &call,
     object = session_.types_.builtin("str");
   }
   const auto &entry = session_.types_.entry(object);
-  if (entry.kind == type_kind::type_param_kind &&
-      !only_blanket_provides(object, field.field_name, /*takes_self=*/true,
-                             prefix)) {
+  // A bound that has the method comes before the type's own impls. A type
+  // that only its bounds are known of has nothing else but blanket impls.
+  if (only_bounds_say(object)
+          ? !only_blanket_provides(object, field.field_name,
+                                   /*takes_self=*/true, prefix)
+          : bound_provides(object, field.field_name, prefix)) {
     const auto bound =
         find_bound_callee(call, field, object, &receiver, prefix);
     return bound.has_value() ? check_call(call, *bound) : k_error_type;
@@ -665,15 +671,7 @@ auto checker::infer_receiver_call(const ast::call_expr &call,
   auto found = find_method_callee(call, field, receiver, object, handle,
                                   via_deref.has_value(), prefix);
   if (const auto *callee = std::get_if<call_callee>(&found)) {
-    const auto result = check_call(call, *callee);
-    // A method that hands back the receiver's own concrete type (e.g. a
-    // builder-style trait method returning `Self`) stays opaque to the
-    // caller, exactly like the value that produced it.
-    if (callee->opaque_result &&
-        session_.types_.compatible(callee->self_type, result)) {
-      return object;
-    }
-    return result;
+    return check_call(call, *callee);
   }
   if (const auto *answered = std::get_if<type_id>(&found)) {
     return *answered;
@@ -702,7 +700,7 @@ auto checker::find_method_callee(const ast::call_expr &call,
     }
     return callee;
   };
-  if (prefix != nullptr && entry.kind != type_kind::existential_kind) {
+  if (prefix != nullptr) {
     const auto *named = prefixed_method(object, *prefix, field.field_name);
     if (named == nullptr) {
       report_missing_prefix_impl(receiver.span, object, *prefix);
@@ -798,56 +796,6 @@ auto checker::find_method_callee(const ast::call_expr &call,
     }
     emit_diag(diag);
     mark_error();
-    infer_call_args_loosely(call);
-    return k_error_type;
-  }
-  case type_kind::existential_kind: {
-    // Only the bound traits' own methods are callable on an existential
-    // receiver — the concrete underlying type (`entry.result`) is a
-    // checker-internal detail, not something the caller may otherwise
-    // touch. Dispatch itself is ordinary static `find_method` against the
-    // underlying type once the name is confirmed to belong to the bound.
-    const auto promises = [&](const bound_trait_ref &required) -> bool {
-      return required.trait != nullptr &&
-             (prefix == nullptr ||
-              prefix_admits(*prefix, object, required.trait,
-                            required.trait_args)) &&
-             trait_declares_method(*required.trait, field.field_name);
-    };
-    const auto in_bound =
-        std::ranges::any_of(entry.existential_bound, promises);
-    if (!in_bound) {
-      error_with_help(field.span,
-                      std::format("no method `{}` on the existential type `{}`",
-                                  field.field_name, entry.name),
-                      "method not in bound",
-                      std::format("`{}` only exposes {}.", entry.name,
-                                  existential_bound_names(entry)));
-      infer_call_args_loosely(call);
-      return k_error_type;
-    }
-    // The impl of the bound's own trait and arguments: the type behind it
-    // may have others the bound does not promise.
-    const auto &underlying = session_.types_.entry(entry.result);
-    const auto promised =
-        std::ranges::find_if(entry.existential_bound, promises);
-    if (const auto *method =
-            trait_method(entry.result, promised->trait, promised->trait_args,
-                         field.field_name)) {
-      auto callee = method_call_callee(*method, field, &receiver, entry.result,
-                                       std::string(underlying.name),
-                                       explicit_args);
-      callee.opaque_result = true;
-      return callee;
-    }
-    error_with_help(
-        field.span,
-        std::format("`{}` provides `{}` but no concrete implementation "
-                    "was found",
-                    entry.name, field.field_name),
-        "method not implemented",
-        "This is likely a trait default that hasn't been given a body — "
-        "check the `impl` providing this trait for the underlying type.");
     infer_call_args_loosely(call);
     return k_error_type;
   }

@@ -1154,6 +1154,20 @@ auto checker::resolve_loop_iterable(const ast::expr &iterable_expr,
     return k_error_type;
   }
   auto route = iterator_loop_dispatch{};
+  if (const auto element =
+          only_bounds_say(iterable) && mentions_existential(iterable)
+              ? bound_loop_element(iterable)
+              : std::nullopt;
+      element.has_value()) {
+    with_revealed(iterable, [this, &iterable_expr,
+                             &site](type_id hidden) -> void {
+      defer_loop_route(iterable_expr, site, hidden);
+      auto routed = iterator_loop_dispatch{};
+      (void)resolve_loop_route(iterable_expr, hidden, &site, routed);
+      record_loop_route(site, std::move(routed));
+    });
+    return *element;
+  }
   if (!mentions_type_var(iterable)) {
     defer_loop_route(iterable_expr, site, iterable);
     const auto element =
@@ -1354,7 +1368,7 @@ auto checker::defer_loop_route(const ast::expr &iterable_expr,
   defer_to_instances(
       site,
       [this, &iterable_expr, &site, iterable](instance_subst &subst) -> void {
-        const auto concrete = substitute_type(iterable, subst);
+        const auto concrete = reveal(substitute_type(iterable, subst));
         if (mentions_template_param(concrete)) {
           return;
         }
@@ -1378,6 +1392,23 @@ auto checker::resolve_loop_route(const ast::expr &iterable_expr,
                                  type_id iterable, const ast::node *site,
                                  iterator_loop_dispatch &out) -> type_id {
   auto element = element_type_of(iterable, iterable_expr.span);
+
+  // A bound on the iterable's type comes before the type's own impls.
+  if (mentions_existential(strip_refs(iterable)) &&
+      only_bounds_say(strip_refs(iterable)) && strip_refs(iterable) != iterable) {
+    // The bound says how the value itself is iterated over, not a borrow.
+    return k_unknown_type;
+  }
+  if (!only_bounds_say(iterable) && loop_decided_by_bound(iterable)) {
+    element = bound_loop_element(iterable).value_or(element);
+    if (site != nullptr) {
+      bound_loop_route(iterable, element, out);
+      if (out.adapter_decl != nullptr) {
+        record_lending(iterable_expr, iterable, /*lends_str=*/false);
+      }
+    }
+    return element;
+  }
 
   // A bare `&`/`&mut` as the *whole* iterable (`for x in &v`) asks for
   // the non-consuming `iter`/`iter_mut` route, tried before anything
@@ -1505,7 +1536,7 @@ auto checker::bound_loop_route(type_id param, type_id element,
 }
 
 auto checker::bound_loop_element(type_id param) -> std::optional<type_id> {
-  if (session_.types_.entry(param).kind != type_kind::type_param_kind) {
+  if (!loop_decided_by_bound(param)) {
     return std::nullopt;
   }
   for (const auto &fact : facts_of(param)) {
@@ -3210,7 +3241,7 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
     if (mentions_template_param(value_type)) {
       defer_to_instances(
           *seg.value, [this, &seg, value_type](instance_subst &subst) -> void {
-            const auto concrete = substitute_type(value_type, subst);
+            const auto concrete = reveal(substitute_type(value_type, subst));
             if (!mentions_type_param(concrete)) {
               finish_interp_segment(seg, concrete,
                                     clone_of(subst, seg.value.get()));
@@ -3226,7 +3257,7 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
   // `string` lent as its `str`.
   if (const auto found = session_.node_types_.find(value_key);
       found != session_.node_types_.end()) {
-    record_conversion(*value_key, value_type, settle(found->second));
+    record_conversion(*value_key, value_type, reveal(found->second));
   }
   const char type_char = (seg.has_spec && seg.spec.type_char.has_value())
                              ? *seg.spec.type_char
@@ -3274,10 +3305,10 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
     // Formatting means the standard trait, not a module's own trait of the
     // same name.
     const auto *trait = standard_trait(trait_name);
-    // A value whose type is the body's own parameter formats as its bounds
+    // A value whose type a bound is on formats as its bounds
     // allow (phase 9): through the trait if `T` has it, or the builtin way
     // if every type `T` can be here is a builtin that formats so.
-    if (is_rigid_param(value_type)) {
+    if (is_rigid_param(value_type) || decided_by_bound(value_type, trait)) {
       const auto facts = facts_of(value_type);
       if (const auto fact = std::ranges::find_if(
               facts,
@@ -3325,6 +3356,9 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
               *seg.value, *method, value_entry, value_type)) {
         dispatch.decl = instance;
         dispatch.impl_target_type.clear();
+      } else {
+        dispatch.template_args =
+            dispatch_template_args(*method, value_type, generic_solution{});
       }
     }
     return true;
@@ -3445,11 +3479,13 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
       diag.with_note(same_name_trait_note(*other, "interpolation"));
     }
     diag.with_help(
-        std::format("`{}` supports {} — implement `{} for {}` yourself "
-                    "if you want this style to mean something specific",
-                    session_.types_.display(value_type), describe_supported(),
-                    trait_hint.empty() ? "show" : trait_hint,
-                    session_.types_.display(value_type)));
+        promise_help(value_type, trait_hint.empty() ? "show" : trait_hint)
+            .value_or(std::format(
+                "`{}` supports {} — implement `{} for {}` yourself "
+                "if you want this style to mean something specific",
+                session_.types_.display(value_type), describe_supported(),
+                trait_hint.empty() ? "show" : trait_hint,
+                session_.types_.display(value_type))));
     emit_diag(diag);
     mark_error();
     return;
@@ -3457,6 +3493,13 @@ auto checker::finish_interp_segment(const ast::interp_segment &seg,
 
   if (dispatch.kind == interp_dispatch::kind_t::trait_method) {
     record_operand_lending(*value_key, value_type);
+  }
+  if (only_bounds_say(value_type) && mentions_existential(value_type)) {
+    with_revealed(value_type, [this, &seg, value_key](type_id hidden) -> void {
+      finish_interp_segment(
+          seg, hidden, value_key == seg.value.get() ? nullptr : value_key);
+    });
+    return;
   }
   name_interp_helper(dispatch);
   session_.interp_dispatches_[value_key] = dispatch;

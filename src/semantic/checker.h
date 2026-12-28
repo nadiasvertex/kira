@@ -1497,14 +1497,20 @@ private:
     /// by `ensure_derived_instance_impls` for a generic `deriving` type.
     method_tables method_tables_;
 
-    /// Memoizes `resolve_existential_type`'s minted `existential_kind` id per
-    /// AST node, so the many independent `resolve_type` calls that can all
-    /// reach the same `some Trait[Args]` node (a function's own return-type
-    /// resolution in `check_function`, plus every external caller's view of
-    /// it via `signature_return_type`) agree on one id instead of each
-    /// minting a fresh, structurally-identical-but-distinct existential type.
-    std::unordered_map<const ast::existential_type *, type_id>
-        existential_types_;
+    /// The function whose return type writes a `some Trait[Args]`, and the
+    /// type its body gives, in terms of the function's own parameters.
+    struct existential_source {
+      const ast::func_decl *decl = nullptr;
+      const std::vector<ast::type_param> *block = nullptr;
+      const module_members *owner = nullptr;
+      type_id hidden = k_unknown_type;
+    };
+    std::unordered_map<const ast::existential_type *, existential_source>
+        existential_sources_;
+    /// The `some` a generic instance's copy of a return type was made from.
+    std::unordered_map<const ast::existential_type *,
+                       const ast::existential_type *>
+        existential_originals_;
   } cache_;
 
   // ==========================================================================
@@ -1840,6 +1846,11 @@ private:
     /// there is no monomorphization to give it meaning anywhere else (see
     /// the existential-type-system plan's scope notes).
     bool existential_allowed = false;
+    /// The function whose return type is read when `existential_allowed`, and
+    /// the parameters of the block it is in: what a `some` there may mean
+    /// depends on their answers.
+    const ast::func_decl *returned_by = nullptr;
+    const std::vector<ast::type_param> *returned_block = nullptr;
     /// Set where a bound belongs (`T: show`, an impl's trait). A trait named
     /// anywhere else is an error, since a trait is not a type.
     bool names_bound = false;
@@ -1885,8 +1896,7 @@ private:
                               const resolve_ctx &ctx) -> bool;
 
   // ==========================================================================
-  //  Facts about type parameters (ch. 19, Bounded Generics,
-  //  rule 1)
+  //  Facts about types (ch. 19, Bounded Generics, rule 1)
   //
   //  What a generic body may rely on about `T` is exactly what its
   //  declaration says: `T`'s own bounds, its `where` bounds, everything those
@@ -1896,27 +1906,34 @@ private:
   //  inside whatever called it.
   // ==========================================================================
 
-  /// One fact: the parameter implements `trait[args]`. The declaration is
+  struct trait_prefix;
+
+  /// One fact: the type implements `trait[args]`. The declaration is
   /// resolved where the bound was written, not looked up again by name where
   /// it is used — two modules may each declare an `iterator`, and the one a
   /// bound means is the one its own module sees.
   struct type_fact {
     const ast::trait_decl *trait = nullptr;
     std::vector<type_id> args;
+
+    auto operator==(const type_fact &) const -> bool = default;
   };
 
-  /// Declared facts, keyed by the parameter's own `type_id`.
+  /// Declared facts, keyed by the subject's `type_id`: a parameter, or a type
+  /// that mentions one (`list[T]`).
   ///
   /// Not scoped: a parameter is keyed on the declaration that introduced it
   /// (`type_table::type_param`), so its facts are the same wherever it
   /// appears — including in a nested generic that reads its enclosing
-  /// block's `T`.
+  /// block's `T`. A subject that is the same type outside the declaration
+  /// goes in `scoped_facts_`.
   std::unordered_map<type_id, std::vector<type_fact>> declared_facts_;
 
   /// Facts that hold only in part of a program, innermost last. `self` inside
-  /// a trait body is the case that needs it today: it is one by-name
-  /// `type_param` shared by every trait, so what it implements depends on
-  /// which trait is being checked.
+  /// a trait body is one by-name `type_param` shared by every trait, so what
+  /// it implements depends on which trait is being checked. A `where` bound
+  /// on a type the declaration has no parameter in (`where g: takes[T]`) says
+  /// something about `g` in that declaration alone.
   std::vector<std::pair<type_id, std::vector<type_fact>>> scoped_facts_;
 
   // ==========================================================================
@@ -1960,13 +1977,47 @@ private:
                           const ast::trait_decl &trait, type_id target,
                           const std::vector<type_id> &args) -> void;
 
+  /// Takes back, on leaving a declaration, the facts it added to
+  /// `scoped_facts_`.
+  class declaration_facts {
+  public:
+    explicit declaration_facts(checker &owner)
+        : owner_(owner), outer_(owner.scoped_facts_.size()) {}
+    declaration_facts(const declaration_facts &) = delete;
+    auto operator=(const declaration_facts &) -> declaration_facts & = delete;
+    declaration_facts(declaration_facts &&) = delete;
+    auto operator=(declaration_facts &&) -> declaration_facts & = delete;
+    ~declaration_facts() {
+      auto &facts = owner_.scoped_facts_;
+      if (facts.size() > outer_) {
+        facts.erase(facts.begin() + static_cast<std::ptrdiff_t>(outer_),
+                    facts.end());
+      }
+    }
+
+  private:
+    checker &owner_;
+    std::size_t outer_;
+  };
+
+  /// How far the facts a bound states reach.
+  enum class fact_reach : std::uint8_t {
+    everywhere,  ///< Into `declared_facts_`.
+    declaration, ///< Into `scoped_facts_`, until the declaration is left.
+  };
+
   auto add_bound_facts(type_id subject, const ast::type_expr &bound,
-                       const resolve_ctx &ctx) -> void;
+                       const resolve_ctx &ctx,
+                       fact_reach reach = fact_reach::everywhere) -> void;
+
+  auto add_facts(type_id subject, const ast::trait_decl &trait,
+                 std::vector<type_id> args, fact_reach reach) -> void;
 
   /// Records what the concept `concept_decl[args]` says about `subject`:
   /// a category's domain, and the trait bounds in the concept's body.
   auto add_concept_facts(type_id subject, const ast::concept_decl &concept_decl,
-                         const std::vector<type_id> &args) -> void;
+                         const std::vector<type_id> &args,
+                         fact_reach reach = fact_reach::everywhere) -> void;
 
   /// Records what an already resolved `bound` says about its subject.
   auto add_core_bound_facts(const core::bound &bound) -> void;
@@ -2251,10 +2302,75 @@ private:
 
   auto domain_facts(const type_domain &domain) -> std::vector<type_fact>;
 
-  auto facts_of(type_id param) -> std::vector<type_fact>;
+  auto facts_of(type_id type) -> std::vector<type_fact>;
+
+  /// The bound on `type` that names `trait`, at any arguments.
+  auto fact_on(type_id type, const ast::trait_decl *trait)
+      -> std::optional<type_fact>;
+
+  /// Whether nothing but its bounds is known about `type`.
+  [[nodiscard]] auto only_bounds_say(type_id type) const -> bool;
+
+  /// Whether a use of `trait` on `type` is decided by a bound and not by an
+  /// impl: always for a type only its bounds are known of, and for any other
+  /// type where a bound in scope names the trait and each instance can have
+  /// its own impl. Without a bound that answers, such a use is an error.
+  auto decided_by_bound(type_id type, const ast::trait_decl *trait) -> bool;
+
+  /// Whether `&mut object[key]` is a call through a bound.
+  auto borrow_decided_by_bound(const ast::index_expr &index) -> bool;
+
+  /// Whether a bound in scope says what a loop over `type` yields.
+  auto loop_decided_by_bound(type_id type) -> bool;
+
+  /// Whether the bound `trait` at `key` decides an index of `object`.
+  auto index_decided_by_bound(type_id object, std::string_view trait,
+                              type_id key) -> bool;
+
+  /// Whether a bound on `type` provides a method `name` that `prefix` admits.
+  auto bound_provides(type_id type, std::string_view name,
+                      const trait_prefix *prefix) -> bool;
 
   auto resolve_type(const ast::type_expr &type, const resolve_ctx &ctx)
       -> type_id;
+
+  /// `id` with every `some Trait` in it replaced by the type behind it, which
+  /// checks the function that returns it if that has not happened yet. One
+  /// whose function is still being checked stays as it is.
+  auto reveal(type_id id) -> type_id;
+
+  auto hidden_type(type_id existential) -> type_id;
+
+  auto mentions_existential(type_id id) -> bool;
+
+  /// Whether `id` holds the `some Trait` written at `written`, at any
+  /// arguments.
+  auto writes_existential(type_id id, const ast::existential_type *written)
+      -> bool;
+
+  /// Runs `use` with what `type` hides, now or once the functions being
+  /// checked have said it. What a value of a `some Trait` type does is typed
+  /// by its bound; `use` names what it calls.
+  auto with_revealed(type_id type, std::function<void(type_id)> use) -> void;
+
+  auto flush_revealed() -> void;
+
+  /// The help for a use of a `some Trait` value that needs `wanted`, which its
+  /// type does not promise; nothing for any other type.
+  auto promise_help(type_id subject, std::string_view wanted)
+      -> std::optional<std::string>;
+
+  /// The types `reveal` is reading, so that one that contains itself stops.
+  std::vector<type_id> revealing_;
+
+  struct pending_reveal {
+    type_id type = k_unknown_type;
+    std::function<void(type_id)> use;
+    source_context file{};
+    const module_members *module = nullptr;
+    const ast::func_decl *current_template = nullptr;
+  };
+  std::vector<pending_reveal> pending_reveals_;
 
   auto resolve_existential_type(const ast::existential_type &ety,
                                 const resolve_ctx &ctx) -> type_id;
@@ -2799,6 +2915,12 @@ private:
                             const ast::node *site) -> void;
 
   /// For a generic function, in its own parameters (`result_under`).
+  /// Checks the body of `decl` ahead of its turn, for what a signature
+  /// cannot say of its result. False when it is being checked, was already, or
+  /// cannot be checked.
+  auto check_body_early(const ast::func_decl &decl, const module_members *owner)
+      -> bool;
+
   auto inferred_return_of(const ast::func_decl &decl,
                           const module_members *owner) -> type_id;
 
@@ -2913,9 +3035,6 @@ private:
     /// answers its `fn` type. Run once the arguments that have a type of
     /// their own are checked, so the body sees what its parameters are.
     std::function<type_id()> check_body{};
-    bool opaque_result = false;             ///< Existential receiver: a result
-                                            ///< equal to the hidden type is
-                                            ///< reported as the existential.
   };
 
   /// The callee's signature as this call sees it, before solving.
@@ -3000,6 +3119,9 @@ private:
 
   /// Stage 5 for a `bound_member`: the result under the solution, and the
   /// callee left to each instance, which names the impl's method.
+  auto name_revealed_call(const ast::call_expr &call, const call_callee &callee,
+                          const generic_solution &solution) -> void;
+
   auto name_bound_call(const ast::call_expr &call, const call_callee &callee,
                        const call_signature &sig,
                        const std::optional<generic_solution> &solution)
@@ -3438,6 +3560,9 @@ private:
     source_context file{};
     const module_members *module = nullptr;
     const ast::func_decl *current_template = nullptr;
+    /// What the bounds in scope at the call say of types that are not
+    /// parameters.
+    std::vector<std::pair<type_id, std::vector<type_fact>>> scoped_facts;
     /// The uses that asked for the copy this call stands in, so an error the
     /// re-run finds still names them (`with_instantiation_notes`).
     std::vector<instantiation_frame> sites;
@@ -4356,6 +4481,13 @@ private:
   auto bound_holds(type_id subject, const ast::type_expr &bound,
                    const resolve_ctx &ctx) -> std::vector<std::string>;
 
+  /// How a `where` clause's subject is named in a diagnostic: as written when
+  /// it is a name (`T`, `T.item`), and as the type it is otherwise.
+  auto where_subject_spelling(const ast::type_expr &subject,
+                              const ast::func_decl &decl,
+                              const std::vector<ast::type_param> *block_params,
+                              const module_members *home) -> std::string;
+
   auto check_call_bounds(
       const ast::call_expr &call, const ast::func_decl &decl,
       const module_members *owner, file_id_type decl_file,
@@ -4701,6 +4833,16 @@ private:
 
   enum class operator_kind : uint8_t { arithmetic, equality, ordering };
 
+  /// Records what `binary` calls on operands of type `operand`, whose impls
+  /// are known to allow it.
+  auto wire_operator(const ast::binary_expr &binary, type_id operand,
+                     operator_kind kind) -> void;
+
+  /// `wire_operator`, and each instance's own when `operand` is written in a
+  /// template's parameters.
+  auto name_operator(const ast::binary_expr &binary, type_id operand,
+                     operator_kind kind) -> void;
+
   auto defer_operator_dispatch(const ast::binary_expr &binary, type_id lhs,
                                operator_kind kind) -> void;
 
@@ -5029,6 +5171,7 @@ private:
   auto report_missing_prefix_impl(source_span span, type_id type,
                                   const trait_prefix &prefix) -> void;
   auto report_missing_prefix_bound(const ast::field_expr &field,
+                                   type_id receiver,
                                    const std::string &receiver_name,
                                    const trait_prefix &prefix) -> void;
   auto report_not_a_trait_method(const ast::trait_decl &trait,
@@ -6653,6 +6796,15 @@ private:
   std::vector<param_probe> param_probes_;
 
   auto finish_param_probes() -> void;
+
+  auto join_hidden_type(type_id found, source_span span) -> void;
+
+  auto answers_missing(const ast::func_decl &decl,
+                       const type_entry &existential, type_id underlying)
+      -> bool;
+
+  auto record_hidden_type(const ast::func_decl &decl, type_id existential,
+                          type_id underlying) -> void;
 
   auto check_function_impl(const ast::func_decl &decl, bool at_module_scope)
       -> void;
