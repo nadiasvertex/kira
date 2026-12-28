@@ -1,0 +1,74 @@
+# expect: 12
+module codegen_stress.generic_call_on_a_late_type
+
+# A generic call waits for an argument whose type a later statement settles, also
+# where only a compile-time number or a bound reads that type.
+
+use std.iter.iterator
+
+type bx[T] = { v: T }
+type once = { left: int32 }
+
+extend[U] bx[U]:
+    def join[T: copy](self, o: &bx[T]) -> T: o.v
+
+impl iterator[int32] for once:
+    def next(mut self) -> option[int32]:
+        if self.left == 0:
+            return @none
+        self.left -= 1
+        return @some(self.left)
+
+def take[T: copy](x: &bx[T]) -> T: x.v
+def take_first[T: copy](x: &(bx[T], int32)) -> T: x.0.v
+def total[T: copy, n: usize](x: &array[T, n]) -> usize: n
+def size[n: usize](x: &array[int32, n]) -> usize: n
+
+def count[I, T](it: I) -> int32 where I: iterator[T]:
+    var steps = it
+    var n = 0
+    while let @some(_) = steps.next():
+        n += 1
+    return n
+
+def through_a_struct() -> int64:
+    var x = @none
+    var r: int64 = 0
+    let k = bx { v: 1 }
+    for i in 0..2:
+        if let @some(p) = x:
+            r = take(&p) + k.join(&p)
+        x = @some(bx { v: 1 })
+    return r
+
+def through_a_tuple() -> int64:
+    var x = @none
+    var r: int64 = 0
+    for i in 0..2:
+        if let @some(p) = x:
+            let q = (p, int32(1))
+            r = take_first(&q)
+        x = @some(bx { v: 3 })
+    return r
+
+def through_a_length() -> usize:
+    var x = @none
+    var r: usize = 0
+    for i in 0..2:
+        if let @some(p) = x:
+            r = total(&p) + size(&p)
+        let a: array[int32, 2] = [1, 2]
+        x = @some(a)
+    return r
+
+def through_a_bound() -> int32:
+    var x = @none
+    var r = 0
+    for i in 0..2:
+        if let @some(p) = x:
+            r = count(p)
+        x = @some(once { left: 3 })
+    return r
+
+def main() -> int32:
+    return int32(through_a_struct()) + int32(through_a_tuple()) + int32(through_a_length()) + through_a_bound()

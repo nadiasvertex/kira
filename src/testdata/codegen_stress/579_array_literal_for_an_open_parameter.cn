@@ -1,0 +1,50 @@
+# expect: 127
+module codegen_stress.array_literal_for_an_open_parameter
+
+# An array literal given to a parameter with no written type takes its type from
+# what the call's result is used as, or from the body. With neither it is a `list`.
+
+type bx[T] = { v: T }
+
+def id(x): x
+def pair(x, y): (x, y)
+def len_of(x): x.len()
+def pick(x, c: bool): if c: [1, 2] else: x
+def equal(x): [1, 2] == x
+def first(x, y): if x == y: x else: y
+
+def generic[T: copy](a: array[T, 2], c: bool) -> array[T, 2]:
+    let r = if c: [a[0], a[0]] else: a
+    return r
+
+def main() -> int32:
+    var r = 0
+    let c: array[int32, 2] = id([1, 2])
+    let d = id([1, 2, 3])
+    let e: list[int64] = id([3000000000])
+    if c[1] == 2 and d.len() == 3 and e[0] == 3000000000:
+        r += 1
+    let count: usize = len_of([1, 2, 3])
+    let j: (array[int64, 1], list[int32]) = pair([1], [2])
+    if j.0[0] == 1 and j.1.len() == 1 and count == 3:
+        r += 2
+    let g = x => x
+    let k: array[int32, 2] = g([1, 2])
+    if k[1] == 2 and g([1, 2, 3]).len() == 3:
+        r += 4
+    let wide: array[int64, 2] = [5, 6]
+    let w: int64 = pick(wide, true)[1]
+    let l: list[int32] = [5, 6, 7]
+    if w == 2 and pick(l, false).len() == 3:
+        r += 8
+    let t: bx[array[int32, 2]] = bx { v: [1, 2] }
+    if equal(t.v) and bx { v: [1, 2] }.v.len() == 2:
+        r += 16
+    let m: array[int32, 2] = [7, 8]
+    if generic(m, true)[1] == 7:
+        r += 32
+    let n: array[int32, 2] = [7, 8]
+    let f: array[int32, 2] = first([1, 2], n)
+    if f[0] == 7:
+        r += 64
+    return r

@@ -58,7 +58,8 @@ One rule covers both forms deliberately. "A literal with a constant repeat count
 A literal is asked for as an array by the place it is written in:
 
 - the type written for a binding, a field, a parameter or a result;
-- in a call of a generic function, what the rest of the call says of its type parameter: another argument, a type in brackets, or the type the result has to be.
+- in a call of a generic function, what the rest of the call says of its type parameter: another argument, a type in brackets, or the type the result has to be. A parameter with no written type counts as one, and so does the value a function is called on with a dot;
+- what stands beside it and has to have the same type: the other operand of a comparison or of `in`, the other elements of a collection, or the other branches of an `if` or `match`. The order does not matter.
 
 ```cinder
 def pick[T](a: T, b: T) -> T: b
@@ -66,9 +67,14 @@ def pick[T](a: T, b: T) -> T: b
 let a: array[int32, 2] = [1, 2]
 let b = pick(a, [3, 4])                   # array[int32, 2], like `a`
 let c: array[int32, 2] = pick([1, 2], [3, 4])
+let same = [1, 2] == a                    # compares two arrays
+let rows = [[5, 6], a]                    # list[array[int32, 2]]
+let row = if same: [7, 8] else: c         # array[int32, 2]
 ```
 
-A later use does not count. A name bound to a literal with no type is a `list`, also when the name is then used where an array is needed. The use is an error, and the message asks for the type where the name is bound:
+A `&` before the literal passes on what its place asks for, so `f(&[9, 1])` gives a `&array[int32, 2]` to a function that takes one.
+
+A later use does not count: what a literal makes is decided by the end of its statement. A name bound to a literal with no type is a `list`, also when the name is then used where an array is needed. The use is an error, and the message asks for the type where the name is bound:
 
 ```cinder
 def first(xs: array[int32, 2]) -> int32: xs[0]

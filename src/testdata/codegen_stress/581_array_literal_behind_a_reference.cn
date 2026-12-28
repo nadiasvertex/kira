@@ -1,0 +1,11 @@
+# expect: 12
+module codegen_stress.array_literal_behind_a_reference
+
+# `&` before an array literal passes on the type its place asks for.
+
+def head(row: &array[int32, 2]) -> int32: row[0]
+def set_head(row: &mut array[int32, 2]) -> int32:
+    row[0] = 3
+    return row[0]
+
+def main() -> int32: head(&[9, 1]) + set_head(&mut [1, 2])

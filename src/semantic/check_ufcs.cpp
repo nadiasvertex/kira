@@ -236,6 +236,45 @@ auto checker::pin_literal_receiver_by_ufcs(const ast::field_expr &field,
   return true;
 }
 
+auto checker::literal_receiver_type(const ast::call_expr &call,
+                                    const ast::field_expr &field,
+                                    const ast::expr &receiver) -> type_id {
+  if (replayed_exprs_.contains(&receiver) ||
+      typed_by(receiver) != type_source::place) {
+    return k_unknown_type;
+  }
+  const auto candidates = collect_ufcs_candidates(field.field_name);
+  if (candidates.size() != 1 ||
+      has_unannotated_params(*candidates.front().decl) ||
+      resolve_method(resolve_list_type(k_unknown_type), field.field_name)
+          .found()) {
+    return k_unknown_type;
+  }
+  const auto &callee = candidates.front();
+  const auto params =
+      signature_params(*callee.decl, callee.owner, /*skip_self=*/false);
+  if (params.empty()) {
+    return k_unknown_type;
+  }
+  auto said = param_subst{};
+  for (size_t i = 0; i < call.args.size() && i + 1 < params.size(); ++i) {
+    const auto &arg = call.args[i];
+    if (arg.name.has_value() || arg.value == nullptr ||
+        typed_by(*arg.value) != type_source::itself ||
+        takes_type_from_use(*arg.value) ||
+        !mentions_type_param(params[i + 1].type)) {
+      continue;
+    }
+    const auto have = infer_expr(*arg.value, k_unknown_type);
+    replayed_exprs_.insert_or_assign(arg.value.get(), have);
+    match_params(params[i + 1].type, have, said);
+  }
+  said.merge(expected_type_bindings(call, *callee.decl, callee.owner, nullptr));
+  const auto wanted =
+      open_foreign_params(substitute_solved(params.front().type, said));
+  return literal_takes_type(receiver, wanted) ? wanted : k_unknown_type;
+}
+
 /// The fourth and last arm of the method-call ladder. Returns `nullopt`
 /// when no free function of this name is visible at all, leaving the
 /// caller to report its own not-found error; otherwise this call is UFCS's
@@ -572,7 +611,14 @@ auto checker::infer_receiver_call(const ast::call_expr &call,
   // Settled, so a receiver whose leaf an earlier statement solved (the
   // result of a call that waited, read back through its binding) is looked
   // up as what it now is.
-  const auto receiver_type = infer_expr(receiver, k_unknown_type);
+  auto receiver_type =
+      infer_expr(receiver, prefix == nullptr
+                               ? literal_receiver_type(call, field, receiver)
+                               : k_unknown_type);
+  if (has_open_shape(receiver_type)) {
+    // An array literal is not waited on: nothing but the call would settle it.
+    receiver_type = settle_array_literals(receiver_type);
+  }
   auto object = strip_refs(settle(receiver_type));
   if (prefix == nullptr && pin_literal_receiver_by_ufcs(field, object)) {
     object = strip_refs(settle(object));

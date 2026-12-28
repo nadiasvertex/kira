@@ -686,7 +686,11 @@ auto checker::solve_from_argument_types(
         continue;
       }
       const auto expected = substitute_solved(params[i].type, concrete);
-      if (!mentions_type_param(expected)) {
+      // An argument of an open shape would become an `array[int32, n]` with
+      // the callee's own `n`, which then answers nothing.
+      const auto captures_value = is_open_value(strip_refs(arg_types[i])) &&
+                                  mentions_foreign_value(expected);
+      if (!mentions_type_param(expected) && !captures_value) {
         solve_leaves(expected, arg_types[i]);
         arg_types[i] = settle(arg_types[i]);
       }
@@ -1387,6 +1391,22 @@ auto checker::open_foreign_params(type_id id) -> type_id {
   };
   collect(collect, id);
   return substitute_solved(id, foreign);
+}
+
+auto checker::mentions_foreign_value(type_id id) -> bool {
+  const auto entry = session_.types_.entry(id); // copy: lookups may intern
+  if (std::ranges::any_of(entry.value.terms, [&](const auto &term) -> bool {
+        const auto param = poly_var_identity(term.var);
+        return param.has_value() && !is_rigid_param(*param);
+      })) {
+    return true;
+  }
+  return std::ranges::any_of(entry.args,
+                             [&](type_id arg) -> bool {
+                               return mentions_foreign_value(arg);
+                             }) ||
+         (entry.result != id && entry.result != k_unknown_type &&
+          mentions_foreign_value(entry.result));
 }
 
 /// Whether any type a call solved to is written in the body's own

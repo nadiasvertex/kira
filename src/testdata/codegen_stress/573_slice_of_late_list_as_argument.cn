@@ -1,0 +1,12 @@
+# expect: 3
+module codegen_stress.slice_of_late_list_as_argument
+
+use std.algo.sorted
+
+def main() -> int32:
+    var x = @none
+    for i in 0..2:
+        if let @some(p) = x:
+            return sorted(&p[0..2])[0]
+        x = @some([4, 3])
+    return 99

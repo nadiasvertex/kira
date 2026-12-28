@@ -45,7 +45,9 @@ checker::checker(program_index &index, diagnostic_bag &diag,
         // failure aborts the whole flush, and every later literal that
         // would have taken `int32` is left open by the one that could
         // not: one leaf's refusal became every leaf's.
-        (void)leaf_ctxt_.bind(leaf, candidate, infer::k_no_cause);
+        if (leaf_ctxt_.bind(leaf, candidate, infer::k_no_cause)) {
+          defaulted_leaves_.insert(leaf);
+        }
         return {.outcome = infer::obligation_outcome::discharged};
       });
 }

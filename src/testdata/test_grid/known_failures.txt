@@ -6,16 +6,4 @@
 # only shrink: delete a line when its cell passes. A new failure is a bug to
 # fix, or needs an open item in `spec/todo.md` before it is added here.
 
-# A slice or an iterator of a value whose type is settled later, given to a
-# generic function.
-256 rejected state/use_in_function/late_assign
-256 rejected state/use_in_function/late_push
-256 rejected state/use_renamed_in_function/late_assign
-256 rejected state/use_renamed_in_function/late_push
-256 rejected state/use_module_in_function/late_assign
-256 rejected state/use_module_in_function/late_push
-
-# A literal pattern too large for `int32`, on an unannotated parameter.
-257 rejected pattern/negative_wide/match_implicit
-
 # A method from an impl for a function type.

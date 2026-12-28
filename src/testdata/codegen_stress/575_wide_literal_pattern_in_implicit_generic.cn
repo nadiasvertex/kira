@@ -1,0 +1,11 @@
+# expect: 5
+module codegen_stress.wide_literal_pattern_in_implicit_generic
+
+def of(x):
+    return match x:
+        3000000000 => 5
+        _ => 9
+
+def main() -> int32:
+    let v: int64 = 3000000000
+    return of(v)

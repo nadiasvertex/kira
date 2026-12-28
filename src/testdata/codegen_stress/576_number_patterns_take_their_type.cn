@@ -1,0 +1,43 @@
+# expect: 42
+module codegen_stress.number_patterns_take_their_type
+
+# An integer in a pattern takes the type of the value it matches, which may be the
+# type of an unannotated parameter or one a later statement gives.
+
+def in_tuple(y):
+    return match y:
+        (3000000000, 1) => 1
+        _ => 0
+
+def equal(y): y == (3000000000, 1)
+
+def in_range(x):
+    return match x:
+        3 | (7) => 1
+        -5 => 2
+        10..=20 => 4
+        1000..=5000000000 => 8
+        _ => 0
+
+# Nothing calls it, so no type is there to hold the numbers to.
+def not_called(x):
+    return match x:
+        3000000000 => 1
+        0..=5000000000 => 2
+        _ => 3
+
+def later() -> int32:
+    let n = 5000000000
+    let r = match n:
+        1 => 1
+        5000000000 => 16
+        _ => 3
+    let c: int64 = n
+    return if c == 5000000000: r else: 0
+
+def main() -> int32:
+    let v: int64 = 3000000000
+    let f: float64 = 12.0
+    let small: int64 = -5
+    let same = if equal((v, 1)): 11 else: 0
+    return in_tuple((v, 1)) + in_range(v) + in_range(f) + in_range(small) + later() + same

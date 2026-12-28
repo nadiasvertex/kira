@@ -1,0 +1,66 @@
+# expect: 1023
+module codegen_stress.array_literal_takes_the_type_beside_it
+
+# An array literal is an array where the other operand, element or branch is one,
+# in either order.
+
+def same[T: eq](x: &T, y: &T) -> bool: *x == *y
+
+def branch(c: bool) -> array[int32, 2]:
+    let a: array[int32, 2] = [5, 6]
+    let g = if c: [1, 2] else: a
+    return g
+
+def nested(c: bool, d: bool) -> array[int32, 2]:
+    let a: array[int32, 2] = [5, 6]
+    let g = if c: (if d: [1, 2] else: [4, 3]) else: a
+    return g
+
+def arm(n: int32) -> array[int32, 2]:
+    let a: array[int32, 2] = [5, 6]
+    let g = match n:
+        1 => [1, 2]
+        2 => a
+        _ => [7, 8]
+    return g
+
+# The branches are the value the function returns.
+def tail(c: bool, d: bool, a: array[int32, 2]):
+    if c:
+        if d:
+            [1, 2]
+        else:
+            [4, 3]
+    else:
+        a
+
+def main() -> int32:
+    let a: array[int32, 2] = [5, 6]
+    var r = 0
+    if [5, 6] == a and a == [5, 6]:
+        r += 1
+    let p: (array[int32, 2], int32) = ([5, 6], 1)
+    if ([5, 6], 1) == p:
+        r += 2
+    let q: array[int32, 2] = [5, 6]
+    let o = @some(q)
+    if @some([5, 6]) == o:
+        r += 4
+    if same(&[5, 6], &a):
+        r += 8
+    if a in [[5, 6]] and not ([6, 5] in [a]):
+        r += 16
+    let b: array[int32, 2] = [3, 4]
+    let g = [[1, 2], b]
+    let h: &array[int32, 2] = &g[0]
+    if h[1] + g[1][0] == 5:
+        r += 32
+    if branch(true)[1] == 2 and branch(false)[1] == 6:
+        r += 64
+    if nested(true, false)[0] == 4 and nested(false, true)[0] == 5:
+        r += 128
+    if arm(1)[0] == 1 and arm(2)[0] == 5 and arm(3)[0] == 7:
+        r += 256
+    if tail(true, false, [0, 0])[0] == 4 and tail(false, false, [9, 0])[0] == 9:
+        r += 512
+    return r

@@ -16,7 +16,7 @@ About 160 small programs and the 25 programs in `src/testdata/known_gaps/` were 
 | --- | --- | --- | --- |
 | A. Arguments in brackets | 140, 141, 268, 293, 501 | medium | low to medium |
 | B. Bounds on types that are not parameters | 275, 281, 282, 324 | medium to large | medium |
-| C. Types decided before what is beside them | 256, 285, 294 | medium | medium to high |
+| C. Types decided before what is beside them | 256, 257, 285, 294 | medium | medium to high |
 | D. Places used twice | 212, part of 208 | small to medium | low to medium |
 | E. Static values | 92, 461, 462; and 204, 215, 218 | medium, in two halves | low to medium |
 | F. Statement heads | 130, 143, 230 | small | low |
@@ -81,6 +81,12 @@ A bound on a known type needs one rule: the bound comes first in the body, and t
 **Later work it helps.** Item 110 needs bounds on projections and on elements, which this makes regular, but it also needs a larger signature. Item 380 is related and separate: `predicate_narrowing` (`check_bounds.cpp:1466`) accepts only a builtin scalar as the other type.
 
 ## Batch C: types decided before what is beside them
+
+Built 2026-12-28: items 256, 257, 285 and 294, and item 522, which had the cause of 285. The text below describes the state before. Follow-ups are items 523 and 524. Three findings differ from the text:
+
+- **256.** Waiting was not enough. Open arguments were also matched against types that held a hole or the callee's own value parameter, and a parameter that only a bound reads off an argument did not wait.
+- **285.** Call arguments keep an order of their own, because a lambda argument has to come after the others. `or else` was left as it is (item 524). An array literal for an unannotated parameter needed a wait with `list` as its default. The wait ends with the statement, so a later use still never makes a literal an array.
+- **294.** The receiver did wait. The call's result and arguments were not tied to it, so the default applied when they were compared.
 
 Items 256, 285 and 294. The checker has an operation that waits for a type, `check_when_known`. Three kinds of construct do not use it, or fix a literal's type before they reach the part that would settle it.
 

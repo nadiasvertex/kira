@@ -334,6 +334,39 @@ auto checker::is_wrong_pattern(const ast::pattern &pattern) const -> bool {
   return wrong;
 }
 
+namespace {
+
+/// Whether `pattern` can match a value of any number type: an integer, or a
+/// range between integers. A group and a `|` ask nothing themselves; their
+/// parts are checked on their own.
+auto fits_every_number(const ast::pattern &pattern) -> bool {
+  const auto is_integer = [](const ast::ptr<ast::expr> &end) -> bool {
+    if (end == nullptr) {
+      return true;
+    }
+    const auto *sign = ast::as<const ast::unary_expr>(end.get());
+    const auto *literal = ast::as<const ast::literal_expr>(
+        sign != nullptr ? sign->operand.get() : end.get());
+    return literal != nullptr && literal->lit_kind == token_kind::int_lit;
+  };
+  switch (pattern.kind) {
+  case ast::node_kind::group_pattern:
+  case ast::node_kind::or_pattern:
+    return true;
+  case ast::node_kind::literal_pattern:
+    return ast::cast<const ast::literal_pattern>(pattern).lit_kind ==
+           token_kind::int_lit;
+  case ast::node_kind::range_pattern: {
+    const auto &range = ast::cast<const ast::range_pattern>(pattern);
+    return is_integer(range.start) && is_integer(range.end);
+  }
+  default:
+    return false;
+  }
+}
+
+} // namespace
+
 auto checker::check_pattern_form(const ast::pattern &pattern,
                                  type_id raw_subject) -> void {
   if (pattern.kind == ast::node_kind::ref_pattern) {
@@ -368,11 +401,13 @@ auto checker::check_pattern_form(const ast::pattern &pattern,
   };
   // A structural pattern has to know the shape it destructures, so it is a
   // point of demand; a binding or wildcard names the value whatever it is
-  // and leaves the type open for a later use to say.
-  const auto subject = pattern.kind == ast::node_kind::binding_pattern ||
-                               pattern.kind == ast::node_kind::wildcard_pattern
-                           ? raw_subject
-                           : demand_shape(raw_subject);
+  // and leaves the type open for a later use to say. So does an integer on a
+  // subject that is known to be a number, as `n == 3` does.
+  const auto leaves_open =
+      pattern.kind == ast::node_kind::binding_pattern ||
+      pattern.kind == ast::node_kind::wildcard_pattern ||
+      (fits_every_number(pattern) && is_number_literal_leaf(raw_subject));
+  const auto subject = leaves_open ? raw_subject : demand_shape(raw_subject);
   const auto stripped = strip_refs(subject);
   // Every pattern kind below matches against `stripped` — recording it
   // uniformly here (rather than in each branch) is what lets a later
@@ -1636,7 +1671,7 @@ auto checker::check_match_exhaustiveness(
     }
     rows.push_back(coverage_row{pattern});
   }
-  if (mentions_open_value(subject)) {
+  if (mentions_type_var(settle(subject))) {
     defer_coverage("this `match`", subject,
                    [this, span, &arms](type_id settled) -> void {
                      check_match_exhaustiveness(settled, span, arms);
@@ -1731,7 +1766,7 @@ auto checker::require_irrefutable(const ast::pattern &pattern, type_id subject,
   if (coverage_head(&pattern) == nullptr || is_wrong_pattern(pattern)) {
     return;
   }
-  if (mentions_open_value(subject)) {
+  if (mentions_type_var(settle(subject))) {
     defer_coverage("this pattern", subject,
                    [this, &pattern, position](type_id settled) -> void {
                      require_irrefutable(pattern, settled, position);
@@ -1812,31 +1847,40 @@ auto checker::check_match(const ast::expr *subject,
     record_through(*subject, raw_subject_type);
   }
 
+  auto values = std::vector<const ast::node *>{};
+  for (const auto &arm : arms) {
+    values.push_back(arm.body_expr != nullptr  ? arm.body_expr.get()
+                     : !arm.body_stmts.empty() ? arm.body_stmts.back().get()
+                                               : nullptr);
+  }
+  const auto found = check_alike(
+      values, expected, part_hint::literals,
+      [&](size_t part, type_id wanted) -> type_id {
+        const auto &arm = arms[part];
+        push_scope();
+        if (arm.pattern != nullptr) {
+          check_owning_pattern(ast::cast<const ast::pattern>(*arm.pattern),
+                               raw_subject_type, subject_type,
+                               binding_origin::pattern_binding);
+        }
+        if (arm.guard != nullptr) {
+          require_bool(*arm.guard, "a match guard");
+        }
+        const auto type = arm.body_expr != nullptr
+                              ? infer_expr(*arm.body_expr, wanted)
+                              : check_body_nodes(arm.body_stmts, wanted);
+        pop_scope();
+        return type;
+      });
   auto result = expected;
   auto from_branch = false;
-  for (const auto &arm : arms) {
-    push_scope();
-    if (arm.pattern != nullptr) {
-      check_owning_pattern(ast::cast<const ast::pattern>(*arm.pattern),
-                           raw_subject_type, subject_type,
-                           binding_origin::pattern_binding);
-    }
-    if (arm.guard != nullptr) {
-      require_bool(*arm.guard, "a match guard");
-    }
-    type_id arm_type;
-    source_span body_span;
-    if (arm.body_expr != nullptr) {
-      arm_type = infer_expr(*arm.body_expr, expected);
-      body_span = arm.body_expr->span;
-    } else {
-      arm_type = check_body_nodes(arm.body_stmts, expected);
-      body_span = arm.span;
-    }
-    result = join_branch_type(result, arm_type, body_span, "`match`",
-                              from_branch);
-    from_branch = from_branch || branch_produces_value(arm_type);
-    pop_scope();
+  for (size_t part = 0; part < arms.size(); ++part) {
+    const auto &arm = arms[part];
+    result = join_branch_type(
+        result, found[part],
+        arm.body_expr != nullptr ? arm.body_expr->span : arm.span, "`match`",
+        from_branch);
+    from_branch = from_branch || branch_produces_value(found[part]);
   }
 
   check_match_exhaustiveness(subject_type,

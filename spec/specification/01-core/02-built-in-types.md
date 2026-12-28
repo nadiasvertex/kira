@@ -27,7 +27,7 @@ never                                           # the uninhabited/bottom type
 
 ## Numeric literal defaulting
 
-A numeric literal's type is resolved from context: `let b: int64 = 42` types `42` as `int64`. The context may come later: a literal bound to a name with no type takes the type that a later use of the name needs. The first use that needs a particular type decides it. An integer literal can be of any numeric type, and a decimal literal of any floating-point type. With no surrounding constraint, an integer literal defaults to `int32` and a decimal literal to `float64`. A literal that cannot fit the type required by context is a compile error, diagnosed at the literal, not deferred to a runtime failure.
+A numeric literal's type is resolved from context: `let b: int64 = 42` types `42` as `int64`. The context may come later: a literal bound to a name with no type takes the type that a later use of the name needs. The first use that needs a particular type decides it. An integer literal can be of any numeric type, and a decimal literal of any floating-point type. A number that a trait method is called on, as in `let e: int64 = 3.add(4)`, and an integer in a pattern take their type in the same way. With no surrounding constraint, an integer literal defaults to `int32` and a decimal literal to `float64`. A literal that cannot fit the type required by context is a compile error, diagnosed at the literal, not deferred to a runtime failure.
 
 ```cinder
 let a = 42          # int32 by default

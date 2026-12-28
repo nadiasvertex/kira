@@ -1,0 +1,30 @@
+# expect: 63
+module codegen_stress.number_receiver_takes_its_type
+
+# A number a trait method is called on takes its type from the other arguments and
+# from what the result is used as, as an operand of `+` does.
+
+use std.traits.{add}
+
+def main() -> int32:
+    var r = 0
+    let e: int64 = 3.add(4)
+    if e == 7:
+        r += 1
+    let b: int64 = 3000000000
+    if 3.add(b) == b + 3:
+        r += 2
+    let a = 3
+    let g: int64 = a.add(4)
+    if g == 7:
+        r += 4
+    let p: int64 = add.add(3000000000, 4)
+    if p == 3000000004:
+        r += 8
+    let x = 1.5
+    let f: float32 = x.add(2.0)
+    if f == 3.5:
+        r += 16
+    if "{3.add(4)}" == "7":
+        r += 32
+    return r

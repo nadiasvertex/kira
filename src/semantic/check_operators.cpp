@@ -146,7 +146,8 @@ auto checker::open_number_literal(const ast::literal_expr &lit,
       .file = file_.file_id_,
       .domains = probing_decl_ == nullptr && probe_capture_ == nullptr
                      ? std::optional{scoped_domains_}
-                     : std::nullopt});
+                     : std::nullopt,
+      .probed = probing_decl_ != nullptr});
   leaf_queue_.add(infer::obligation{
       .kind = infer::obligation_kind::defaulting,
       .watches = {leaf},
@@ -853,17 +854,24 @@ auto checker::infer_comparison(const ast::binary_expr &binary, bool is_equality)
   // `index[n]` compares against a `usize` without ceremony, and the trait
   // lookup below (`ord`/`eq`) is asked of `usize`, which is what actually
   // implements it.
-  const auto raw_lhs = binary.lhs != nullptr
-                           ? infer_expr(*binary.lhs, k_unknown_type)
-                           : k_unknown_type;
   // A `string` compares as the `str` it lends (ch. 7).
   const auto as_view = [this](type_id t) -> type_id {
     return session_.types_.is_owned_string(t) ? session_.types_.builtin("str")
                                               : t;
   };
+  const auto operands = std::vector<const ast::node *>{binary.lhs.get(),
+                                                       binary.rhs.get()};
+  const auto raw = check_alike(
+      operands, k_unknown_type, part_hint::all,
+      [&](size_t part, type_id wanted) -> type_id {
+        const auto &operand = part == 0 ? binary.lhs : binary.rhs;
+        return operand != nullptr
+                   ? infer_expr(*operand, as_view(base_shape(wanted)))
+                   : k_unknown_type;
+      });
+  const auto raw_lhs = raw[0];
+  const auto raw_rhs = raw[1];
   auto lhs = as_view(base_shape(raw_lhs));
-  const auto raw_rhs =
-      binary.rhs != nullptr ? infer_expr(*binary.rhs, lhs) : k_unknown_type;
   auto rhs = as_view(base_shape(raw_rhs));
   // The operands are one type (`i == 7` says `7` is whatever `i` is), so
   // their leaves are tied now. A later use that solves `i` then solves the
@@ -1268,6 +1276,9 @@ auto checker::infer_membership(const ast::call_expr &call) -> type_id {
                     "Compile with the standard library.");
     return k_error_type;
   }
+  if (call.form == ast::call_form::membership) {
+    type_membership_literal(call);
+  }
   const auto result =
       check_function_call(call, *call.callee,
                           callable_lookup{.decl = found->second.decl,
@@ -1276,6 +1287,48 @@ auto checker::infer_membership(const ast::call_expr &call) -> type_id {
                           /*explicit_args=*/{});
   return result == k_error_type ? k_error_type
                                 : session_.types_.builtin("bool");
+}
+
+auto checker::type_membership_literal(const ast::call_expr &call) -> void {
+  if (call.args.size() != 2) {
+    return;
+  }
+  const auto &item = *call.args[0].value;
+  const auto &container = *call.args[1].value;
+  const auto check = [&](const ast::expr &operand, type_id expected) -> type_id {
+    const auto type = infer_expr(operand, expected);
+    replayed_exprs_.insert_or_assign(&operand, type);
+    return type;
+  };
+  // A container written here says what it holds when one of its elements does.
+  const auto elements_typed_by = [&]() -> type_source {
+    const auto *written = ungrouped(container);
+    if (const auto *lent = ast::as<const ast::unary_expr>(written);
+        lent != nullptr && lent->operand != nullptr) {
+      written = ungrouped(*lent->operand);
+    }
+    const auto *array = ast::as<const ast::array_expr>(written);
+    if (array == nullptr || array->elements.empty()) {
+      return typed_by(container);
+    }
+    return std::ranges::min(array->elements |
+                            std::views::transform([](const auto &element) {
+                              return typed_by(*element);
+                            }));
+  };
+  const auto by_item = typed_by(item);
+  const auto by_container = elements_typed_by();
+  if (by_item < by_container) {
+    const auto wanted = resolve_list_type(strip_refs(check(item, k_unknown_type)));
+    if (literal_takes_type(container, wanted)) {
+      (void)check(container, wanted);
+    }
+  } else if (by_container < by_item) {
+    const auto wanted = list_element_type(check(container, k_unknown_type));
+    if (literal_takes_type(item, wanted)) {
+      (void)check(item, wanted);
+    }
+  }
 }
 
 /// An operand of `in` whose type is `found` where the others say it is
@@ -1748,9 +1801,11 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
   }
   const auto operand =
       unary.operand != nullptr
-          ? infer_expr(*unary.operand, unary.op == ast::unary_op::neg
-                                           ? expected
-                                           : k_unknown_type)
+          ? infer_expr(*unary.operand,
+                       unary.op == ast::unary_op::neg ? expected
+                       : literal_takes_type(unary, expected)
+                           ? strip_refs(settle(expected))
+                           : k_unknown_type)
           : k_unknown_type;
   if (operand == k_error_type) {
     return k_error_type; // Its own report is enough.

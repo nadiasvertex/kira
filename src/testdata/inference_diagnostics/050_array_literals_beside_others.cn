@@ -1,0 +1,34 @@
+# bar: AT BAR. An array literal takes its type from what stands beside it, so a
+# mistake in the literal is reported against that type, and a name bound to one is
+# a `list`.
+module infer_diag.array_literals_beside_others
+
+def id(x): x
+
+def branches(c: bool) -> unit:
+    let g = if c: [1, 2] else: 5
+
+def too_long(c: bool) -> unit:
+    let a: array[int32, 2] = [5, 6]
+    let g = if c: [1, 2, 3] else: a
+
+def wrong_elements() -> unit:
+    let a: array[int32, 2] = [5, 6]
+    let g = [["x", "y"], a]
+
+def compared(a: array[int32, 2]) -> bool: [1, "s"] == a
+
+def bound_first(a: array[int32, 2]) -> bool:
+    let g = [5, 6]
+    return a == g
+
+def bound_through_a_call() -> unit:
+    let g = id([5, 6])
+    let h: array[int32, 2] = g
+
+def pushed_first(a: array[int32, 2]) -> unit:
+    var rows = []
+    rows.push([5, 6])
+    rows.push(a)
+
+def wrong_argument() -> str: id([1, 2])

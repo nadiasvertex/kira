@@ -430,6 +430,7 @@ auto checker::run_implicit_rechecks() -> void {
       const auto literal_begin = pending_leaf_literals_.size();
       const auto call_begin = pending_method_calls_.size();
       const auto param_begin = open_lambda_params_.size();
+      const auto value_begin = pending_leaf_values_.size();
       check_function_impl(*decl, recheck.at_module_scope);
       probe_capture_ = nullptr;
 
@@ -473,6 +474,9 @@ auto checker::run_implicit_rechecks() -> void {
         for (auto i = call_begin; i < pending_method_calls_.size(); ++i) {
           pending_method_calls_[i].finish = [](type_id) -> void {};
         }
+        // Checking the body can have emptied the queue.
+        pending_leaf_values_.resize(
+            std::min(value_begin, pending_leaf_values_.size()));
       } else {
         if (failed && tracing()) {
           std::fprintf(stderr,

@@ -1208,6 +1208,7 @@ auto checker::defer_open_receiver_call(const ast::call_expr &call,
   const auto result = leaf_ctxt_.fresh_type(
       std::format("the result of this call to `{}`", field.field_name),
       source_location{.file_id = file_.file_id_, .span = call.span});
+  tie_number_receiver(call, field.field_name, prefix, receiver, result);
   // The re-run solves the result leaf and whatever the parameters say
   // about the arguments; a lambda argument is checked afresh and may solve
   // anything it captures.
@@ -1245,6 +1246,67 @@ auto checker::defer_open_receiver_call(const ast::call_expr &call,
     }
   }
   return result;
+}
+
+auto checker::tie_number_receiver(const ast::call_expr &call,
+                                  std::string_view name,
+                                  const trait_prefix *prefix, type_id receiver,
+                                  type_id result) -> void {
+  if (!leaf_ctxt_.is_open_number(receiver)) {
+    return;
+  }
+  const auto args = written_args(call);
+  // Whether the result, and each argument, is of the receiver's own type in
+  // every number's version of the method.
+  auto tied_result = true;
+  auto tied_args = std::vector<bool>(args.size(), true);
+  auto declared = false;
+  const auto numbers = category_members(
+      leaf_ctxt_.is_open_float(receiver) ? "float" : "numeric");
+  for (const auto number : numbers.value_or(std::vector<type_id>{})) {
+    const auto *method = prefix != nullptr
+                             ? prefixed_method(number, *prefix, name)
+                             : resolve_method(number, name).method;
+    if (method == nullptr || method->decl->params.empty() ||
+        param_name_of(method->decl->params.front()) != "self") {
+      continue;
+    }
+    if (prefix == nullptr &&
+        method_lookup()
+                .trait_methods(session_.types_.entry(number), number, name)
+                .size() > 1) {
+      return; // Which of several is meant is for the arguments to say.
+    }
+    declared = true;
+    const auto own = method->impl_target_pattern;
+    const auto params = signature_params(*method->decl, method->owner,
+                                         /*skip_self=*/true,
+                                         method->block_type_params);
+    tied_result = tied_result && method->decl->return_type != nullptr &&
+                  signature_return_type(*method->decl, method->owner,
+                                        method->block_type_params) == own;
+    for (size_t i = 0; i < args.size(); ++i) {
+      const auto param = args[i].name.has_value()
+                             ? std::ranges::find(params, *args[i].name,
+                                                 &fn_param_info::name)
+                             : params.begin() + static_cast<std::ptrdiff_t>(
+                                                    std::min(i, params.size()));
+      tied_args[i] = tied_args[i] && param != params.end() &&
+                     strip_refs(param->type) == own;
+    }
+  }
+  if (!declared) {
+    return;
+  }
+  for (size_t i = 0; i < args.size(); ++i) {
+    const auto found = session_.node_types_.find(args[i].value.get());
+    if (tied_args[i] && found != session_.node_types_.end()) {
+      solve_leaves(receiver, strip_refs(settle(found->second)));
+    }
+  }
+  if (tied_result) {
+    solve_leaves(receiver, result);
+  }
 }
 
 /// Registers the resolvers. Lazy because they close over `this`.
@@ -2254,6 +2316,13 @@ auto checker::flush_leaf_values() -> void {
   pending.swap(pending_leaf_values_);
   const auto saved_file = file_.file_id_;
   for (const auto &value : pending) {
+    // In a function with unannotated parameters this pass only finds out what
+    // the body needs. A literal nothing gave a type may have the type of a
+    // parameter, which each instance knows.
+    if (value.probed &&
+        defaulted_leaves_.contains(leaf_ctxt_.find(value.leaf))) {
+      continue;
+    }
     file_.file_id_ = value.file;
     const auto type = strip_refs(leaf_ctxt_.zonk(value.leaf));
     if (session_.types_.entry(type).kind == type_kind::type_param_kind) {

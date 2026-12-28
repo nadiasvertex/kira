@@ -1,0 +1,23 @@
+# expect: 15
+module codegen_stress.array_literal_as_receiver
+
+# A function called with a dot on an array literal types the literal as it does
+# when the literal is its first argument.
+
+def wrap[T](x: T) -> option[T]: @some(x)
+def same[T: eq](x: T, y: T) -> bool: x == y
+def second(x: &array[int32, 2]) -> int32: x[1]
+
+def main() -> int32:
+    var r = 0
+    let c: option[array[int32, 2]] = [1, 2].wrap()
+    if let @some(v) = c:
+        r += v[1] - 1
+    if let @some(xs) = [1, 2, 3].wrap():
+        r += if xs.len() == 3: 2 else: 0
+    let a: array[int32, 2] = [5, 6]
+    if [5, 6].same(a):
+        r += 4
+    if [4, 8].second() == 8 and [1, 2].len() == 2:
+        r += 8
+    return r

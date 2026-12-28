@@ -212,6 +212,13 @@ auto checker::check_call_args_against(
   // `hint` types the argument without being checked against: a literal
   // takes a bracketed `int64` from it, and a disagreement with the brackets
   // is left to `check_args_against_solution`, which says which bracket.
+  const auto takes_parameter = [&](type_id wanted) -> bool {
+    return generic != nullptr && generic->decl != nullptr &&
+           std::ranges::any_of(generic->decl->type_params,
+                               [&](const ast::type_param &param) -> bool {
+                                 return names_parameter(wanted, param);
+                               });
+  };
   const auto check_argument = [&](const pending_argument &item,
                                   const param_subst &bindings,
                                   const param_subst &hint) -> void {
@@ -231,11 +238,28 @@ auto checker::check_call_args_against(
     if (found == k_unknown_type || found == k_error_type) {
       excuse_open_lambda_params(expected);
     }
-    // `g` in `apply((1, 2), g)`, where nothing has said what `g` is: the
-    // opened type would answer it with holes. The other arguments
-    // answer it (`solve_from_argument_types`).
-    if (declared != expected && is_open_value(found)) {
+    // `g` in `apply((1, 2), g)`, or `&g`, where nothing has said what `g`
+    // is: the opened type would answer it with holes. The other arguments
+    // answer it (`solve_from_argument_types`), or the call waits for it
+    // (`argument_to_wait_for`).
+    if ((declared != expected || takes_parameter(declared)) &&
+        is_open_value(strip_refs(found))) {
       return;
+    }
+    // An open part of the argument (`p` in `(p, 1)`) takes the parameter's
+    // structure with a variable for each `T`, since a hole in it could never
+    // be solved.
+    if (declared != expected && mentions_open_value(found)) {
+      auto open = param_subst{};
+      for (const auto &[param, hole] : opened) {
+        open.emplace(param, leaf_ctxt_.fresh_type(
+                                std::format("`{}` in this call",
+                                            session_.types_.display(param)),
+                                source_location{.file_id = file_.file_id_,
+                                                .span = item.value->span}));
+      }
+      solve_leaves(open_foreign_params(substitute_solved(declared, open)),
+                   found);
     }
     // Checked against the opened type; reported, if it fails even so,
     // against the callee's own spelling (`vec[T, n + 1]`, not `vec[_, ...]`),
@@ -624,6 +648,79 @@ auto checker::check_call_arguments(const ast::call_expr &call,
                                ? callee.receiver_expr
                                : nullptr);
   return solved;
+}
+
+auto checker::names_parameter(type_id type, const ast::type_param &param)
+    -> bool {
+  const auto id = param_id(param);
+  const auto other = param.is_value_param
+                         ? session_.types_.const_value(
+                               session_.types_.usize_type(), uint64_t{0})
+                         : k_error_type;
+  return substitute_solved(type, {{id, other}}) != type;
+}
+
+auto checker::argument_to_wait_for(const ast::call_expr &call,
+                                   const call_callee &callee,
+                                   const call_signature &sig,
+                                   const value_bindings &solved)
+    -> std::optional<type_id> {
+  const auto mapping = session_.call_argument_mappings_.find(&call);
+  if (!sig.generic || leaf_ctxt_.meta_count() == 0 ||
+      has_unannotated_params(*callee.decl) ||
+      mapping == session_.call_argument_mappings_.end()) {
+    return std::nullopt;
+  }
+  const auto &args = mapping->second.args_by_param;
+  auto open = std::vector<std::pair<size_t, type_id>>{};
+  for (size_t i = 0; i < args.size(); ++i) {
+    const auto type = args[i] != nullptr ? session_.node_types_.find(args[i])
+                                         : session_.node_types_.end();
+    if (type == session_.node_types_.end() ||
+        !is_open_value(strip_refs(settle(type->second))) ||
+        !open_lambda_params_at(settle(type->second)).empty()) {
+      continue;
+    }
+    open.emplace_back(i, settle(type->second));
+  }
+  if (open.empty()) {
+    return std::nullopt;
+  }
+  // What the rest of the call answers does not wait for the argument, which
+  // then learns its own type from the parameter.
+  auto seed = sig.seed;
+  for (const auto &[id, type] : sig.receiver_bindings) {
+    seed.try_emplace(id, type);
+  }
+  auto known = preliminary_type_bindings(
+      call, sig.params,
+      generic_call_context{.decl = callee.decl,
+                           .owner = callee.owner,
+                           .explicit_args = &callee.explicit_args,
+                           .ufcs_receiver = nullptr,
+                           .seed = &seed});
+  known.merge(expected_type_bindings(
+      call, *callee.decl, callee.owner,
+      callee.method != nullptr ? callee.method->block_type_params : nullptr));
+  auto unanswered = std::vector<const ast::type_param *>{};
+  std::ranges::copy_if(
+      sig.generic_params, std::back_inserter(unanswered),
+      [&](const ast::type_param *param) -> bool {
+        return param->is_value_param
+                   ? !solved.contains(value_var(param_id(*param)))
+                   : !known.contains(param_id(*param));
+      });
+  // A parameter can depend on an argument through a bound alone: `T` in
+  // `count[I, T](it: I) where I: iterator[T]`.
+  for (const auto &[i, type] : open) {
+    const auto wanted = sig.params[i].type;
+    if (std::ranges::any_of(unanswered, [&](const auto *param) -> bool {
+          return names_parameter(wanted, *param) || !param->is_value_param;
+        })) {
+      return type;
+    }
+  }
+  return std::nullopt;
 }
 
 auto checker::check_fn_value_arguments(const ast::call_expr &call,
@@ -1955,6 +2052,20 @@ auto checker::check_call(const ast::call_expr &call, const call_callee &found)
   // the receiver now is.
   for (auto &slot : sig.seed) {
     slot.second = settle(slot.second);
+  }
+  if (const auto open = argument_to_wait_for(call, callee, sig, solved)) {
+    if (errors_emitted_ != call_error_floors_.back()) {
+      return k_error_type; // The call is wrong whatever the argument is.
+    }
+    auto parts = std::vector<const ast::expr *>{};
+    if (callee.receiver_expr != nullptr) {
+      parts.push_back(callee.receiver_expr);
+    }
+    for (const auto &arg : written_args(call)) {
+      parts.push_back(arg.value.get());
+    }
+    return infer_when_known(call, std::format("this call to `{}`", decl.name),
+                            *open, known_enough::shape, parts);
   }
 
   if (callee.form == callee_form::member && has_unannotated_params(decl)) {

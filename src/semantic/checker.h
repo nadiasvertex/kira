@@ -3184,6 +3184,18 @@ private:
                             call_callee &callee, call_signature &sig)
       -> value_bindings;
 
+  /// The type of an argument the call has to wait for: its parameter has a
+  /// structure to match (`xs: &list[T]`), nothing says yet what kind of type
+  /// the argument is, and nothing else in the call answers `T`.
+  auto argument_to_wait_for(const ast::call_expr &call,
+                            const call_callee &callee,
+                            const call_signature &sig,
+                            const value_bindings &solved)
+      -> std::optional<type_id>;
+
+  /// Whether `type` is written with the compile-time parameter `param`.
+  auto names_parameter(type_id type, const ast::type_param &param) -> bool;
+
   /// Stage 3 for a `fn_value`: positional arguments only, against the
   /// parameter types the `fn` type lists.
   auto check_fn_value_arguments(const ast::call_expr &call,
@@ -3705,9 +3717,14 @@ private:
     /// may turn out to have. Unset in a function with unannotated
     /// parameters: its bounds come from its literals.
     std::optional<std::vector<std::pair<type_id, type_domain>>> domains{};
+    /// Found while a function's unannotated parameters were being probed.
+    bool probed = false;
   };
 
   std::vector<pending_leaf_literal_value> pending_leaf_values_;
+
+  /// The leaves that got their default because nothing said what they are.
+  std::unordered_set<type_id> defaulted_leaves_;
 
   /// How many copies of generic functions, each asked for by the one before,
   /// lead to the code being checked. It bounds a template that asks for a new
@@ -3949,6 +3966,14 @@ private:
                                 const ast::expr &receiver_node,
                                 const trait_prefix *prefix)
       -> std::optional<type_id>;
+
+  /// Says what a method called on a number literal tells about it before the
+  /// literal has a type. Where every number's version of the method takes or
+  /// gives the receiver's own type (`add`, `max`), the argument or `result`
+  /// is one number with the receiver, so either can say which it is.
+  auto tie_number_receiver(const ast::call_expr &call, std::string_view name,
+                           const trait_prefix *prefix, type_id receiver,
+                           type_id result) -> void;
 
   /// What a deferred call's receiver and arguments answer with while it is
   /// re-run; see `defer_open_receiver_call`.
@@ -4462,6 +4487,10 @@ private:
   auto says_nothing(type_id id) -> bool;
 
   auto open_foreign_params(type_id id) -> type_id;
+
+  /// Whether `id` mentions a value parameter that is not the body's own, which
+  /// at a call is the callee's.
+  auto mentions_foreign_value(type_id id) -> bool;
 
   auto solution_mentions_template_param(const generic_solution &solution)
       -> bool;
@@ -5038,6 +5067,11 @@ private:
 
   auto require_quote_value(type_id raw_found, source_span span,
                            std::string_view context) -> void;
+
+  /// Types an operand of `in` that holds an array literal by the other one:
+  /// `a in [[5, 6]]` looks for an array among arrays, and so does
+  /// `[5, 6] in rows`.
+  auto type_membership_literal(const ast::call_expr &call) -> void;
 
   auto report_old_pipe(const ast::binary_expr &binary, type_id rhs) -> bool;
   auto infer_membership(const ast::call_expr &call) -> type_id;
@@ -5683,6 +5717,14 @@ private:
   auto check_ufcs_call(const ast::call_expr &call, const ast::field_expr &field,
                        const ufcs_candidate &candidate, type_id receiver_type)
       -> type_id;
+
+  /// What an array literal is expected to be where a function is called on it
+  /// with a dot: `[1, 2].wrap()` is `wrap([1, 2])`, so the other arguments and
+  /// the type wanted of the call say it. `unknown` when they do not, or when
+  /// the name is a method of `list`.
+  auto literal_receiver_type(const ast::call_expr &call,
+                             const ast::field_expr &field,
+                             const ast::expr &receiver) -> type_id;
 
   auto pin_literal_receiver_by_ufcs(const ast::field_expr &field,
                                     type_id receiver) -> bool;
@@ -6549,6 +6591,10 @@ private:
   /// than jumping away or failing to type.
   [[nodiscard]] auto branch_produces_value(type_id found) const -> bool;
 
+  auto check_if_branches(const std::vector<ast::if_branch> &branches,
+                         const ast::ptr_vec<ast::node> &else_body,
+                         source_span span, type_id expected) -> type_id;
+
   auto infer_if_expr(const ast::if_expr &expr, type_id expected) -> type_id;
 
   auto resolve_loop_iterable(const ast::expr &iterable_expr,
@@ -6762,13 +6808,66 @@ private:
                                type_id expected, type_id found) -> bool;
 
   /// Whether an array literal is written in `expr`, outside any lambda.
-  [[nodiscard]] static auto holds_array_literal(const ast::expr &expr) -> bool;
+  [[nodiscard]] static auto holds_array_literal(const ast::node &written)
+      -> bool;
+
+  /// `expr` without the parentheses around it.
+  [[nodiscard]] static auto ungrouped(const ast::expr &expr)
+      -> const ast::expr *;
+
+  /// Types an array literal whose place has a type nothing has said yet, such
+  /// as the argument for the unannotated `x` of `def id(x): x`. The literal
+  /// waits for `place`, and is a `list` if nothing in its statement says.
+  auto infer_open_array(const ast::array_expr &array, type_id place) -> type_id;
+
+  /// The types such literals wait for.
+  std::vector<type_id> open_array_places_;
+
+  /// Makes a `list` of each array literal in a value of `type` that still
+  /// waits: a name bound without a type is what is written, whatever follows.
+  auto settle_array_literals(type_id type) -> type_id;
+
+  /// The same for each literal of a statement that has ended, so that a later
+  /// one never decides what it makes. `outer` are the places that were open
+  /// before the statement.
+  auto settle_statement_literals(const std::vector<type_id> &outer) -> void;
+
+  /// Makes a `list` of the literal that waits for `place`, unless each call of
+  /// the function or lambda around it says what `place` is.
+  auto default_array_literal(type_id place) -> void;
+
+  /// Where the type of a value comes from, in the order values that must have
+  /// one type are checked in.
+  enum class type_source : uint8_t {
+    itself, ///< What is written says it.
+    both,   ///< Part of it is an array literal.
+    place,  ///< It is an array literal, whose place says what it makes.
+  };
+  /// `value` is an expression, or a statement that ends a block.
+  [[nodiscard]] static auto typed_by(const ast::node &value) -> type_source;
+
+  /// What `check_alike` tells each part it is expected to be.
+  enum class part_hint : uint8_t {
+    all,      ///< What the parts before it are.
+    literals, ///< That only where it says what an array literal makes.
+  };
+  /// Checks the parts of a group that must have one type: the operands of a
+  /// comparison, the branches of an `if` or `match`, the elements of an array
+  /// literal. A part that holds an array literal is checked after the parts
+  /// that have a type of their own, and against that type, so the order they
+  /// are written in does not matter. `check` types one part, given its number
+  /// and the type expected of it. Answers the type of each part, for the
+  /// caller to compare in the order written.
+  auto check_alike(const std::vector<const ast::node *> &values,
+                   type_id expected, part_hint hint,
+                   const std::function<type_id(size_t, type_id)> &check)
+      -> std::vector<type_id>;
 
   /// Whether an array literal that can be the value of `expr`, or a part of
   /// it, is of another collection than a `list` when `expr` is expected to be
   /// a `wanted`. False as well when `wanted` does not fit what is written, so
   /// that the mismatch is reported where the types meet.
-  auto literal_takes_type(const ast::expr &expr, type_id wanted) -> bool;
+  auto literal_takes_type(const ast::node &expr, type_id wanted) -> bool;
 
   /// Whether `type` is, or mentions, a collection other than `list` that an
   /// array literal can make.

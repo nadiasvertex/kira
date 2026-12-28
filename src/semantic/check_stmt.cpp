@@ -626,7 +626,8 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
       }
     }
     const auto binding_type =
-        stmt.type_annotation != nullptr ? declared : found;
+        stmt.type_annotation != nullptr ? declared
+                                        : settle_array_literals(found);
     if (!stmt.else_body.empty()) {
       const auto tail = check_body_nodes(stmt.else_body, k_unknown_type);
       require_leaving(stmt.else_body, tail);
@@ -744,7 +745,8 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
       }
     }
     const auto binding_type =
-        stmt.type_annotation != nullptr ? declared : found;
+        stmt.type_annotation != nullptr ? declared
+                                        : settle_array_literals(found);
     // `var` has no pattern node to key against, so key on the statement
     // itself — a later pass (the move checker) needs this binding's type
     // and node_types is keyed generically by `const ast::node *`.
@@ -856,47 +858,10 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
     // only ever passes a real `expected_tail` to the *last* item), this
     // still ends up `unit` exactly like before.
     const auto &stmt = ast::cast<const ast::if_stmt>(node);
-    auto result = expected_tail;
-    auto from_branch = false;
-    for (const auto &branch : stmt.branches) {
-      push_scope();
-      check_if_branch_header(branch);
-      // Path conditions, exactly as in `infer_if_expr` — see the section
-      // comment on `assume_condition`.
-      auto assumed = fact_scope(function_.facts_);
-      for (const auto &earlier : stmt.branches) {
-        if (&earlier == &branch) {
-          break;
-        }
-        assume_condition(earlier.condition.get(), /*negated=*/true);
-      }
-      assume_condition(branch.condition.get(), /*negated=*/false);
-      if (branch.let_pattern != nullptr && branch.let_expr == nullptr) {
-        check_pattern(ast::cast<const ast::pattern>(*branch.let_pattern),
-                      k_unknown_type);
-      }
-      const auto branch_type = check_body_nodes(branch.body, expected_tail);
-      pop_scope();
-      result =
-          join_branch_type(result, branch_type,
-                           branch.body.empty() || branch.body.back() == nullptr
-                               ? branch.span
-                               : branch.body.back()->span,
-                           "`if`", from_branch);
-      from_branch = from_branch || branch_produces_value(branch_type);
-    }
-    if (!stmt.else_body.empty()) {
-      auto refuted = fact_scope(function_.facts_);
-      for (const auto &branch : stmt.branches) {
-        assume_condition(branch.condition.get(), /*negated=*/true);
-      }
-      const auto else_type = check_body_nodes(stmt.else_body, expected_tail);
-      result = join_branch_type(result, else_type,
-                                stmt.else_body.back() != nullptr
-                                    ? stmt.else_body.back()->span
-                                    : stmt.span,
-                                "`if`", from_branch);
-    } else if (session_.types_.entry(result).name == "never") {
+    auto result = check_if_branches(stmt.branches, stmt.else_body, stmt.span,
+                                    expected_tail);
+    if (stmt.else_body.empty() &&
+        session_.types_.entry(result).name == "never") {
       // No `else`: the untaken path always exists and is implicitly
       // `unit` — an `if` whose only branch(es) purely diverge (`return`/
       // `panic`/...) must not make the whole construct register as
