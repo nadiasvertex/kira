@@ -1,0 +1,89 @@
+# expect: 988
+module codegen_stress.operand_that_does_not_return
+
+# An operand whose type is `never` leaves the path. The operands before it run
+# and are dropped, and the operation it belongs to does not.
+
+type noted = { n: int32, seen: &mut list[int32] }
+impl drop for noted:
+    def drop(mut self):
+        let n = self.n
+        self.seen.push(n)
+
+type two = { left: noted, right: int32 }
+def todo() -> never: panic("not written yet")
+def mk(n: int32, seen: &mut list[int32]) -> noted: noted { n: n, seen: seen }
+def take(x: noted, n: int32) -> int32: x.n + n
+def add(a: int32, b: int32) -> int32: a + b
+def same[T](a: T, b: T) -> T: b
+
+# Each way to leave drops the first operand once.
+def call(k: int32, seen: &mut list[int32]) -> int32:
+    return take(mk(1, seen), match k:
+        1 => return 5
+        2 => return 6
+        _ => todo())
+
+def field(k: int32, seen: &mut list[int32]) -> int32:
+    let t = two { left: mk(2, seen), right: match k:
+        1 => return 5
+        _ => return 6 }
+    return 0
+
+# `continue` and `break` leave from inside the argument.
+def looped(seen: &mut list[int32]) -> int32:
+    var c = 0
+    for i in 0..5:
+        c += take(mk(10 + i, seen), match i:
+            1 => continue
+            3 => break
+            _ => i)
+    return c
+
+# The value assigned over is not dropped by an assignment that never runs.
+def assigned(k: int32, seen: &mut list[int32]) -> int32:
+    var held = mk(20, seen)
+    held = match k:
+        1 => return 7
+        _ => return 8
+    return 0
+
+# `q` is moved only on a path that does not go on, so it is still there after.
+def kept(k: int32) -> int32:
+    let q = [k, 2]
+    if k > 5:
+        add(q.into_iter().count() as int32, todo())
+    return q[0]
+
+def ending(k: int32) -> int32:
+    let f = (x: int32) => add(x, todo())
+    if k > 5:
+        return f(k) + same(todo(), 1) + same(1, todo())
+    if k > 6 and todo():
+        return 1
+    if k > 7:
+        while todo():
+            add(1, 2)
+    return match k:
+        x if k > 8 and todo() => x
+        _ => 3
+
+generator def counted(n: int32) -> some iterator[int32]:
+    yield n
+    if n > 4:
+        yield add(1, todo())
+    yield n + 1
+
+def main() -> int32:
+    var seen: list[int32] = []
+    var t = call(1, &mut seen) + call(2, &mut seen)
+    t += field(1, &mut seen) + field(2, &mut seen)
+    t += looped(&mut seen)
+    t += assigned(1, &mut seen) + assigned(2, &mut seen)
+    t += kept(1) + ending(1)
+    for x in counted(2):
+        t += x
+    var order = 0
+    for n in &seen:
+        order = (order * 3 + *n) % 5000
+    return order + t

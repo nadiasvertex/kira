@@ -5026,6 +5026,8 @@ private:
                                      std::string_view op_name, type_id operand)
       -> void;
 
+  auto read_as_other(type_id &lhs, type_id &rhs) const -> void;
+
   /// The type of an operator on the open operand `open`.
   [[nodiscard]] auto open_operator_result(type_id open) -> type_id;
   auto defer_open_arithmetic(const ast::binary_expr &binary, type_id open)
@@ -6587,6 +6589,9 @@ private:
   auto join_branch_type(type_id current, type_id found, source_span span,
                         std::string_view construct,
                         bool current_from_branch = true) -> type_id;
+  /// The type of a part of a literal whose place asks for `wanted`. A part
+  /// that does not return has the type asked for.
+  [[nodiscard]] auto part_type(type_id found, type_id wanted) -> type_id;
   /// Whether a branch typed `found` produced a value for the join, rather
   /// than jumping away or failing to type.
   [[nodiscard]] auto branch_produces_value(type_id found) const -> bool;

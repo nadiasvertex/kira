@@ -653,6 +653,11 @@ auto type_table::is_numeric(type_id id) const -> bool {
 }
 
 /// See the header for semantics.
+auto type_table::is_never(type_id id) const -> bool {
+  const auto &item = entry(strip_refinement(id));
+  return item.kind == type_kind::builtin_kind && item.name == "never";
+}
+
 auto type_table::is_unit(type_id id) const -> bool {
   const auto &item = entry(strip_refinement(id));
   return item.kind == type_kind::builtin_kind && item.name == "unit";

@@ -391,7 +391,8 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
     // `x += y` is `x = x + y`: the operands must agree exactly as they do
     // for `+`, since numbers never convert implicitly.
     if (overloaded) {
-      check_compound_dispatch(stmt, stripped, found);
+      check_compound_dispatch(
+          stmt, stripped, session_.types_.is_never(found) ? stripped : found);
     } else if (stmt.op == ast::assign_op::assign || numeric_target) {
       type_mismatch(stmt.value->span, stripped, found,
                     "from the assignment target", stmt.value.get());

@@ -1,0 +1,20 @@
+# expect-panic: index out of bounds
+module codegen_stress.operands_before_one_that_does_not_return
+
+# The operands before the one that does not return are evaluated: `leave` reads
+# out of bounds when `note` has run, and stops with another reason otherwise.
+
+def note(seen: &mut list[int32]) -> int32:
+    seen.push(1)
+    return 1
+
+def leave(seen: &list[int32]) -> never:
+    let one: array[int32, 1] = [1]
+    let k = one[seen.len()]
+    panic("the first operand did not run")
+
+def add(a: int32, b: int32) -> int32: panic("the call ran")
+
+def main() -> int32:
+    var seen: list[int32] = []
+    return add(note(&mut seen), leave(&seen))

@@ -1,0 +1,30 @@
+# expect: 4085
+module codegen_stress.leaving_a_list_being_made
+
+# A part of a comprehension or of `[value; count]` leaves the function while the
+# list is being made. What the list holds by then is dropped.
+
+def unless(n: int32, m: int32) -> option[int32]: if n == m: @none else: @some(n)
+def two_unless(n: int32) -> option[usize]: if n == 2: @none else: @some(2)
+
+def made(n: int32) -> int32:
+    let t = for i in 0..4 => [unless(i, n) or else return 70]
+    return t[3][0] + 100
+
+def nested(n: int32) -> int32:
+    let t = for i in 0..3 => (for j in 0..3 => [unless(i * 10 + j, n) or else return 71])
+    return t[2][2][0]
+
+def counted(n: int32) -> int32:
+    let t: list[int32] = [3; two_unless(n) or else return 7]
+    return t[1]
+
+def filled(n: int32, k: usize) -> int32:
+    let t: list[list[int32]] = [[unless(n, 2) or else return 8]; k]
+    return t[1][0]
+
+def main() -> int32:
+    var t = made(2) + made(9) * 10
+    t += nested(11) + nested(90) * 100
+    t += counted(2) * 10 + counted(1)
+    return t + filled(2, 2) * 80 + filled(1, 2)

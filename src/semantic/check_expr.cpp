@@ -2970,9 +2970,11 @@ auto checker::infer_expr_impl(const ast::expr &expr, type_id expected)
                   i < expected_entry.args.size()
               ? expected_entry.args[i]
               : k_unknown_type;
-      elements.push_back(tuple.elements[i] != nullptr
-                             ? infer_expr(*tuple.elements[i], element_expected)
-                             : k_unknown_type);
+      elements.push_back(
+          tuple.elements[i] != nullptr
+              ? part_type(infer_expr(*tuple.elements[i], element_expected),
+                          element_expected)
+              : k_unknown_type);
     }
     return session_.types_.tuple_of(std::move(elements));
   }
@@ -4407,6 +4409,11 @@ auto checker::check_alike(
   return found;
 }
 
+auto checker::part_type(type_id found, type_id wanted) -> type_id {
+  return session_.types_.is_never(found) && !says_nothing(wanted) ? wanted
+                                                                  : found;
+}
+
 auto checker::literal_takes_type(const ast::node &expr, type_id wanted)
     -> bool {
   const auto shape = strip_refs(settle(wanted));
@@ -4522,7 +4529,7 @@ auto checker::check_fill_count(const ast::expr &count) -> void {
       strip_refs(infer_expr(count, session_.types_.builtin("usize")));
   const auto usize = session_.types_.usize_type();
   if (found == usize || session_.types_.is_unknown(found) ||
-      found == k_error_type) {
+      found == k_error_type || session_.types_.is_never(found)) {
     return;
   }
   error_with_help(
@@ -4744,7 +4751,9 @@ auto checker::infer_array(const ast::array_expr &array, type_id expected)
   }
 
   if (array.fill_value != nullptr) {
-    const auto element = infer_expr(*array.fill_value, element_expected);
+    const auto element =
+        part_type(infer_expr(*array.fill_value, element_expected),
+                  element_expected);
     auto count = std::optional<uint64_t>{};
     if (array.fill_count != nullptr) {
       check_fill_count(*array.fill_count);
@@ -4820,7 +4829,7 @@ auto checker::infer_array(const ast::array_expr &array, type_id expected)
     // A leaf element is not "nothing known yet": it is a variable the
     // remaining elements must agree with, so it is kept and unified with
     // rather than replaced by the last element's own.
-    if (says_nothing(element)) {
+    if (says_nothing(element) || session_.types_.is_never(element)) {
       element = types[part];
     } else {
       type_mismatch(items[part]->span, element, types[part],

@@ -1933,40 +1933,40 @@ function codegen_stress.elaboration_snapshot_gaps.comprehend
         %0 squares: list[int32] is_mut=no binding_origin=k3
         block : list[int32] origin=k4 continues=no
           let origin=k5 continues=no
-            %1 <comprehension result>: list[int32] is_mut=yes binding_origin=-
-            call : list[int32] origin=k6 continues=no
+            %1 <comprehension result>: list[int32] is_mut=yes binding_origin=k6
+            call : list[int32] origin=k7 continues=no
               context_origin=-
               callee form=function name=list::new$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::new$list_int32_ instance_of=new
                 generic_args=[int32]
                 signature=fn() -> list[int32] receiver=none
-          expr_stmt origin=k7 continues=no
+          expr_stmt origin=k8 continues=no
             block : unit origin=- continues=no
-              expr_stmt origin=k8 continues=no
-                block : unit origin=k9 continues=no
-                  let origin=k10 continues=no
-                    %2 <for iterator>: countdown is_mut=yes binding_origin=k9
-                    struct_init : countdown origin=k11 continues=no
+              expr_stmt origin=k9 continues=no
+                block : unit origin=k10 continues=no
+                  let origin=k11 continues=no
+                    %2 <for iterator>: countdown is_mut=yes binding_origin=k10
+                    struct_init : countdown origin=k12 continues=no
                       field_names=[remaining] field_indices=[0] repeat=-
                       element
-                        literal : int32 origin=k12 continues=no
+                        literal : int32 origin=k13 continues=no
                           token=integer literal spelling=5
-                  while origin=k13 continues=no
+                  while origin=k14 continues=no
                     condition none
                     body
                       block : unit origin=- continues=no
-                        expr_stmt origin=k14 continues=no
+                        expr_stmt origin=k15 continues=no
                           match : unit origin=- continues=no
                             form=for_next subject_origin=- subject_derefs=0 tail_statement=no
                             subject
                               place root=temporary symbol=- name= module= type=option[int32]
                                 root_value
-                                  call : option[int32] origin=k15 continues=no
+                                  call : option[int32] origin=k16 continues=no
                                     context_origin=-
                                     callee form=function name=countdown::next owner_module=codegen_stress.elaboration_snapshot_gaps impl_target=countdown trait_name= decl=next instance_of=null
                                       generic_args=[]
                                       signature=fn(&mut countdown) -> option[int32] receiver=exclusive
                                     arg
-                                      borrow : &mut countdown origin=k16 continues=no
+                                      borrow : &mut countdown origin=k17 continues=no
                                         is_mut=yes inserted=yes two_phase=yes
                                         place root=local symbol=%2 name=<for iterator> module= type=countdown
                             arm origin=-
@@ -1974,31 +1974,31 @@ function codegen_stress.elaboration_snapshot_gaps.comprehend
                               alternative
                                 test variant subject_type=option[int32] high_inclusive=no variant_index=0 field_indices=[] origin=-
                                   disjoint=yes leaves=none named_fields=[]
-                                  test any subject_type=int32 high_inclusive=no variant_index=0 field_indices=[] origin=k17
+                                  test any subject_type=int32 high_inclusive=no variant_index=0 field_indices=[] origin=k18
                                     disjoint=yes leaves=none named_fields=[]
-                                binding %3 n: int32 mode=copy writable=no origin=k17
+                                binding %3 n: int32 mode=copy writable=no origin=k18
                                   step variant_payload name=some index=0 type=int32 in_bounds=no
                               body
-                                block : unit origin=k13 continues=no
-                                  expr_stmt origin=k18 continues=no
-                                    call : unit origin=k19 continues=no
+                                block : unit origin=k14 continues=no
+                                  expr_stmt origin=k19 continues=no
+                                    call : unit origin=k20 continues=no
                                       context_origin=-
                                       callee form=function name=list::push$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::push$list_int32_ instance_of=push
                                         generic_args=[int32]
                                         signature=fn(&mut list[int32], int32) -> unit receiver=exclusive
                                       arg
-                                        borrow : &mut list[int32] origin=k20 continues=no
+                                        borrow : &mut list[int32] origin=k21 continues=no
                                           is_mut=yes inserted=yes two_phase=yes
                                           place root=local symbol=%1 name=<comprehension result> module= type=list[int32]
                                       arg
-                                        primitive : int32 origin=k21 continues=no
+                                        primitive : int32 origin=k22 continues=no
                                           binary=* unary=-
                                           operand
-                                            use : int32 origin=k22 continues=no
+                                            use : int32 origin=k23 continues=no
                                               mode=copy
                                               place root=local symbol=%3 name=n module= type=int32
                                           operand
-                                            use : int32 origin=k23 continues=no
+                                            use : int32 origin=k24 continues=no
                                               mode=copy
                                               place root=local symbol=%3 name=n module= type=int32
                             arm origin=-
@@ -2008,46 +2008,46 @@ function codegen_stress.elaboration_snapshot_gaps.comprehend
                                   disjoint=yes leaves=none named_fields=[]
                               body
                                 block : unit origin=- continues=no
-                                  break origin=k24 continues=no
+                                  break origin=k25 continues=no
                                     suspension=-
           result
-            use : list[int32] origin=k25 continues=no
+            use : list[int32] origin=k26 continues=no
               mode=move
               place root=local symbol=%1 name=<comprehension result> module= type=list[int32]
-      let origin=k26 continues=no
-        %4 total: int32 is_mut=yes binding_origin=k26
-        literal : int32 origin=k27 continues=no
+      let origin=k27 continues=no
+        %4 total: int32 is_mut=yes binding_origin=k27
+        literal : int32 origin=k28 continues=no
           token=integer literal spelling=0
-      expr_stmt origin=k28 continues=no
-        block : unit origin=k29 continues=no
-          let origin=k30 continues=no
-            %5 <for iterator>: list_into_iter[int32] is_mut=yes binding_origin=k29
-            call : list_into_iter[int32] origin=k31 continues=no
+      expr_stmt origin=k29 continues=no
+        block : unit origin=k30 continues=no
+          let origin=k31 continues=no
+            %5 <for iterator>: list_into_iter[int32] is_mut=yes binding_origin=k30
+            call : list_into_iter[int32] origin=k32 continues=no
               context_origin=-
               callee form=function name=list::into_iter$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::into_iter$list_int32_ instance_of=into_iter
                 generic_args=[int32]
                 signature=fn(list[int32]) -> list_into_iter[int32] receiver=consuming
               arg
-                use : list[int32] origin=k32 continues=no
+                use : list[int32] origin=k33 continues=no
                   mode=move
                   place root=local symbol=%0 name=squares module= type=list[int32]
-          while origin=k28 continues=no
+          while origin=k29 continues=no
             condition none
             body
               block : unit origin=- continues=no
-                expr_stmt origin=k33 continues=no
+                expr_stmt origin=k34 continues=no
                   match : unit origin=- continues=no
                     form=for_next subject_origin=- subject_derefs=0 tail_statement=no
                     subject
                       place root=temporary symbol=- name= module= type=option[int32]
                         root_value
-                          call : option[int32] origin=k34 continues=no
+                          call : option[int32] origin=k35 continues=no
                             context_origin=-
                             callee form=function name=list_into_iter::next$list_into_iter_int32_ owner_module=std.list impl_target= trait_name= decl=list_into_iter::next$list_into_iter_int32_ instance_of=next
                               generic_args=[int32]
                               signature=fn(&mut list_into_iter[int32]) -> option[int32] receiver=exclusive
                             arg
-                              borrow : &mut list_into_iter[int32] origin=k35 continues=no
+                              borrow : &mut list_into_iter[int32] origin=k36 continues=no
                                 is_mut=yes inserted=yes two_phase=yes
                                 place root=local symbol=%5 name=<for iterator> module= type=list_into_iter[int32]
                     arm origin=-
@@ -2055,24 +2055,24 @@ function codegen_stress.elaboration_snapshot_gaps.comprehend
                       alternative
                         test variant subject_type=option[int32] high_inclusive=no variant_index=0 field_indices=[] origin=-
                           disjoint=yes leaves=none named_fields=[]
-                          test any subject_type=int32 high_inclusive=no variant_index=0 field_indices=[] origin=k36
+                          test any subject_type=int32 high_inclusive=no variant_index=0 field_indices=[] origin=k37
                             disjoint=yes leaves=none named_fields=[]
-                        binding %6 s: int32 mode=copy writable=no origin=k36
+                        binding %6 s: int32 mode=copy writable=no origin=k37
                           step variant_payload name=some index=0 type=int32 in_bounds=no
                       body
-                        block : unit origin=k37 continues=no
-                          assign origin=k38 continues=no
+                        block : unit origin=k38 continues=no
+                          assign origin=k39 continues=no
                             compound=no
                             target
                               place root=local symbol=%4 name=total module= type=int32
-                            primitive : int32 origin=k39 continues=no
+                            primitive : int32 origin=k40 continues=no
                               binary=+ unary=-
                               operand
-                                use : int32 origin=k40 continues=no
+                                use : int32 origin=k41 continues=no
                                   mode=copy
                                   place root=local symbol=%4 name=total module= type=int32
                               operand
-                                use : int32 origin=k41 continues=no
+                                use : int32 origin=k42 continues=no
                                   mode=copy
                                   place root=local symbol=%6 name=s module= type=int32
                     arm origin=-
@@ -2082,14 +2082,14 @@ function codegen_stress.elaboration_snapshot_gaps.comprehend
                           disjoint=yes leaves=none named_fields=[]
                       body
                         block : unit origin=- continues=no
-                          break origin=k42 continues=no
+                          break origin=k43 continues=no
                             suspension=-
-      return origin=k43 continues=no
+      return origin=k44 continues=no
         suspension=-
-        use : int32 origin=k44 continues=no
+        use : int32 origin=k45 continues=no
           mode=copy
           place root=local symbol=%4 name=total module= type=int32
-  parameters_scope=k45
+  parameters_scope=k46
 function codegen_stress.elaboration_snapshot_gaps.convert
   declared_name=convert decl=set instance_of=null
   generic_params=[]
@@ -2587,101 +2587,101 @@ function codegen_stress.elaboration_snapshot_gaps.runtime_fill
         %1 filled: list[int32] is_mut=no binding_origin=k4
         block : list[int32] origin=k5 continues=no
           let origin=k6 continues=no
-            %2 <fill result>: list[int32] is_mut=yes binding_origin=-
-            call : list[int32] origin=k7 continues=no
+            %2 <fill result>: list[int32] is_mut=yes binding_origin=k7
+            call : list[int32] origin=k8 continues=no
               context_origin=-
               callee form=function name=list::new$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::new$list_int32_ instance_of=new
                 generic_args=[int32]
                 signature=fn() -> list[int32] receiver=none
-          let origin=k8 continues=no
+          let origin=k9 continues=no
             %3 <fill count>: usize is_mut=no binding_origin=-
-            use : usize origin=k9 continues=no
+            use : usize origin=k10 continues=no
               mode=copy
               place root=local symbol=%0 name=n module= type=usize
-          let origin=k10 continues=no
+          let origin=k11 continues=no
             %4 <fill index>: usize is_mut=yes binding_origin=-
             literal : usize origin=- continues=no
               token=integer literal spelling=0
           while origin=- continues=no
             condition
-              primitive : bool origin=k11 continues=no
+              primitive : bool origin=k12 continues=no
                 binary=< unary=-
                 operand
-                  use : usize origin=k12 continues=no
+                  use : usize origin=k13 continues=no
                     mode=copy
                     place root=local symbol=%4 name=<fill index> module= type=usize
                 operand
-                  use : usize origin=k13 continues=no
+                  use : usize origin=k14 continues=no
                     mode=copy
                     place root=local symbol=%3 name=<fill count> module= type=usize
             body
               block : unit origin=- continues=no
-                expr_stmt origin=k14 continues=no
-                  call : unit origin=k15 continues=no
+                expr_stmt origin=k15 continues=no
+                  call : unit origin=k16 continues=no
                     context_origin=-
                     callee form=function name=list::push$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::push$list_int32_ instance_of=push
                       generic_args=[int32]
                       signature=fn(&mut list[int32], int32) -> unit receiver=exclusive
                     arg
-                      borrow : &mut list[int32] origin=k16 continues=no
+                      borrow : &mut list[int32] origin=k17 continues=no
                         is_mut=yes inserted=yes two_phase=yes
                         place root=local symbol=%2 name=<fill result> module= type=list[int32]
                     arg
-                      literal : int32 origin=k17 continues=no
+                      literal : int32 origin=k18 continues=no
                         token=integer literal spelling=7
             step
               block : unit origin=- continues=no
-                assign origin=k18 continues=no
+                assign origin=k19 continues=no
                   compound=no
                   target
                     place root=local symbol=%4 name=<fill index> module= type=usize
-                  primitive : usize origin=k19 continues=no
+                  primitive : usize origin=k20 continues=no
                     binary=+ unary=-
                     operand
-                      use : usize origin=k20 continues=no
+                      use : usize origin=k21 continues=no
                         mode=copy
                         place root=local symbol=%4 name=<fill index> module= type=usize
                     operand
                       literal : usize origin=- continues=no
                         token=integer literal spelling=1
           result
-            use : list[int32] origin=k21 continues=no
+            use : list[int32] origin=k22 continues=no
               mode=move
               place root=local symbol=%2 name=<fill result> module= type=list[int32]
-      let origin=k22 continues=no
-        %5 total: int32 is_mut=yes binding_origin=k22
-        literal : int32 origin=k23 continues=no
+      let origin=k23 continues=no
+        %5 total: int32 is_mut=yes binding_origin=k23
+        literal : int32 origin=k24 continues=no
           token=integer literal spelling=0
-      expr_stmt origin=k24 continues=no
-        block : unit origin=k25 continues=no
-          let origin=k26 continues=no
-            %6 <for iterator>: list_into_iter[int32] is_mut=yes binding_origin=k25
-            call : list_into_iter[int32] origin=k27 continues=no
+      expr_stmt origin=k25 continues=no
+        block : unit origin=k26 continues=no
+          let origin=k27 continues=no
+            %6 <for iterator>: list_into_iter[int32] is_mut=yes binding_origin=k26
+            call : list_into_iter[int32] origin=k28 continues=no
               context_origin=-
               callee form=function name=list::into_iter$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::into_iter$list_int32_ instance_of=into_iter
                 generic_args=[int32]
                 signature=fn(list[int32]) -> list_into_iter[int32] receiver=consuming
               arg
-                use : list[int32] origin=k28 continues=no
+                use : list[int32] origin=k29 continues=no
                   mode=move
                   place root=local symbol=%1 name=filled module= type=list[int32]
-          while origin=k24 continues=no
+          while origin=k25 continues=no
             condition none
             body
               block : unit origin=- continues=no
-                expr_stmt origin=k29 continues=no
+                expr_stmt origin=k30 continues=no
                   match : unit origin=- continues=no
                     form=for_next subject_origin=- subject_derefs=0 tail_statement=no
                     subject
                       place root=temporary symbol=- name= module= type=option[int32]
                         root_value
-                          call : option[int32] origin=k30 continues=no
+                          call : option[int32] origin=k31 continues=no
                             context_origin=-
                             callee form=function name=list_into_iter::next$list_into_iter_int32_ owner_module=std.list impl_target= trait_name= decl=list_into_iter::next$list_into_iter_int32_ instance_of=next
                               generic_args=[int32]
                               signature=fn(&mut list_into_iter[int32]) -> option[int32] receiver=exclusive
                             arg
-                              borrow : &mut list_into_iter[int32] origin=k31 continues=no
+                              borrow : &mut list_into_iter[int32] origin=k32 continues=no
                                 is_mut=yes inserted=yes two_phase=yes
                                 place root=local symbol=%6 name=<for iterator> module= type=list_into_iter[int32]
                     arm origin=-
@@ -2689,24 +2689,24 @@ function codegen_stress.elaboration_snapshot_gaps.runtime_fill
                       alternative
                         test variant subject_type=option[int32] high_inclusive=no variant_index=0 field_indices=[] origin=-
                           disjoint=yes leaves=none named_fields=[]
-                          test any subject_type=int32 high_inclusive=no variant_index=0 field_indices=[] origin=k32
+                          test any subject_type=int32 high_inclusive=no variant_index=0 field_indices=[] origin=k33
                             disjoint=yes leaves=none named_fields=[]
-                        binding %7 v: int32 mode=copy writable=no origin=k32
+                        binding %7 v: int32 mode=copy writable=no origin=k33
                           step variant_payload name=some index=0 type=int32 in_bounds=no
                       body
-                        block : unit origin=k33 continues=no
-                          assign origin=k34 continues=no
+                        block : unit origin=k34 continues=no
+                          assign origin=k35 continues=no
                             compound=no
                             target
                               place root=local symbol=%5 name=total module= type=int32
-                            primitive : int32 origin=k35 continues=no
+                            primitive : int32 origin=k36 continues=no
                               binary=+ unary=-
                               operand
-                                use : int32 origin=k36 continues=no
+                                use : int32 origin=k37 continues=no
                                   mode=copy
                                   place root=local symbol=%5 name=total module= type=int32
                               operand
-                                use : int32 origin=k37 continues=no
+                                use : int32 origin=k38 continues=no
                                   mode=copy
                                   place root=local symbol=%7 name=v module= type=int32
                     arm origin=-
@@ -2716,14 +2716,14 @@ function codegen_stress.elaboration_snapshot_gaps.runtime_fill
                           disjoint=yes leaves=none named_fields=[]
                       body
                         block : unit origin=- continues=no
-                          break origin=k38 continues=no
+                          break origin=k39 continues=no
                             suspension=-
-      return origin=k39 continues=no
+      return origin=k40 continues=no
         suspension=-
-        use : int32 origin=k40 continues=no
+        use : int32 origin=k41 continues=no
           mode=copy
           place root=local symbol=%5 name=total module= type=int32
-  parameters_scope=k41
+  parameters_scope=k42
 function codegen_stress.elaboration_snapshot_gaps.through_value
   declared_name=through_value decl=set instance_of=null
   generic_params=[]
@@ -17360,44 +17360,44 @@ function semantic_stress.collections_and_lambdas.run
         %7 squares: list[int32] is_mut=no binding_origin=k44
         block : list[int32] origin=k45 continues=no
           let origin=k46 continues=no
-            %8 <comprehension result>: list[int32] is_mut=yes binding_origin=-
-            call : list[int32] origin=k47 continues=no
+            %8 <comprehension result>: list[int32] is_mut=yes binding_origin=k47
+            call : list[int32] origin=k48 continues=no
               context_origin=-
               callee form=function name=list::new$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::new$list_int32_ instance_of=new
                 generic_args=[int32]
                 signature=fn() -> list[int32] receiver=none
-          expr_stmt origin=k48 continues=no
+          expr_stmt origin=k49 continues=no
             block : unit origin=- continues=no
-              expr_stmt origin=k49 continues=no
-                block : unit origin=k50 continues=no
-                  let origin=k51 continues=no
+              expr_stmt origin=k50 continues=no
+                block : unit origin=k51 continues=no
+                  let origin=k52 continues=no
                     %9 <for start>: int32 is_mut=no binding_origin=-
-                    literal : int32 origin=k52 continues=no
+                    literal : int32 origin=k53 continues=no
                       token=integer literal spelling=0
-                  let origin=k53 continues=no
+                  let origin=k54 continues=no
                     %10 <for end>: int32 is_mut=no binding_origin=-
-                    literal : int32 origin=k54 continues=no
+                    literal : int32 origin=k55 continues=no
                       token=integer literal spelling=5
-                  let origin=k55 continues=no
+                  let origin=k56 continues=no
                     %11 <for index>: int32 is_mut=yes binding_origin=-
-                    use : int32 origin=k56 continues=no
+                    use : int32 origin=k57 continues=no
                       mode=copy
                       place root=local symbol=%9 name=<for start> module= type=int32
-                  while origin=k57 continues=no
+                  while origin=k58 continues=no
                     condition
-                      primitive : bool origin=k58 continues=no
+                      primitive : bool origin=k59 continues=no
                         binary=< unary=-
                         operand
-                          use : int32 origin=k59 continues=no
+                          use : int32 origin=k60 continues=no
                             mode=copy
                             place root=local symbol=%11 name=<for index> module= type=int32
                         operand
-                          use : int32 origin=k60 continues=no
+                          use : int32 origin=k61 continues=no
                             mode=copy
                             place root=local symbol=%10 name=<for end> module= type=int32
                     body
                       block : unit origin=- continues=no
-                        expr_stmt origin=k61 continues=no
+                        expr_stmt origin=k62 continues=no
                           match : unit origin=- continues=no
                             form=for_element subject_origin=- subject_derefs=0 tail_statement=no
                             subject
@@ -17405,119 +17405,119 @@ function semantic_stress.collections_and_lambdas.run
                             arm origin=-
                               disjoint=yes
                               alternative
-                                test any subject_type=int32 high_inclusive=no variant_index=0 field_indices=[] origin=k62
+                                test any subject_type=int32 high_inclusive=no variant_index=0 field_indices=[] origin=k63
                                   disjoint=yes leaves=none named_fields=[]
-                                binding %12 x: int32 mode=copy writable=no origin=k62
+                                binding %12 x: int32 mode=copy writable=no origin=k63
                               body
-                                block : unit origin=k57 continues=no
-                                  expr_stmt origin=k63 continues=no
-                                    call : unit origin=k64 continues=no
+                                block : unit origin=k58 continues=no
+                                  expr_stmt origin=k64 continues=no
+                                    call : unit origin=k65 continues=no
                                       context_origin=-
                                       callee form=function name=list::push$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::push$list_int32_ instance_of=push
                                         generic_args=[int32]
                                         signature=fn(&mut list[int32], int32) -> unit receiver=exclusive
                                       arg
-                                        borrow : &mut list[int32] origin=k65 continues=no
+                                        borrow : &mut list[int32] origin=k66 continues=no
                                           is_mut=yes inserted=yes two_phase=yes
                                           place root=local symbol=%8 name=<comprehension result> module= type=list[int32]
                                       arg
-                                        primitive : int32 origin=k66 continues=no
+                                        primitive : int32 origin=k67 continues=no
                                           binary=* unary=-
-                                          operand
-                                            use : int32 origin=k67 continues=no
-                                              mode=copy
-                                              place root=local symbol=%12 name=x module= type=int32
                                           operand
                                             use : int32 origin=k68 continues=no
                                               mode=copy
                                               place root=local symbol=%12 name=x module= type=int32
+                                          operand
+                                            use : int32 origin=k69 continues=no
+                                              mode=copy
+                                              place root=local symbol=%12 name=x module= type=int32
                     step
                       block : unit origin=- continues=no
-                        assign origin=k69 continues=no
+                        assign origin=k70 continues=no
                           compound=no
                           target
                             place root=local symbol=%11 name=<for index> module= type=int32
-                          primitive : int32 origin=k70 continues=no
+                          primitive : int32 origin=k71 continues=no
                             binary=+ unary=-
                             operand
-                              use : int32 origin=k71 continues=no
+                              use : int32 origin=k72 continues=no
                                 mode=copy
                                 place root=local symbol=%11 name=<for index> module= type=int32
                             operand
                               literal : int32 origin=- continues=no
                                 token=integer literal spelling=1
           result
-            use : list[int32] origin=k72 continues=no
+            use : list[int32] origin=k73 continues=no
               mode=move
               place root=local symbol=%8 name=<comprehension result> module= type=list[int32]
-      while origin=k73 continues=no
+      while origin=k74 continues=no
         condition
-          primitive : bool origin=k74 continues=no
+          primitive : bool origin=k75 continues=no
             binary=> unary=-
             operand
-              use : int32 origin=k75 continues=no
+              use : int32 origin=k76 continues=no
                 mode=copy
                 place root=local symbol=%4 name=total module= type=int32
             operand
-              literal : int32 origin=k76 continues=no
+              literal : int32 origin=k77 continues=no
                 token=integer literal spelling=0
         body
-          block : unit origin=k77 continues=no
-            assign origin=k78 continues=no
+          block : unit origin=k78 continues=no
+            assign origin=k79 continues=no
               compound=yes
               target
                 place root=local symbol=%4 name=total module= type=int32
-              primitive : int32 origin=k79 continues=no
+              primitive : int32 origin=k80 continues=no
                 binary=- unary=-
                 operand
-                  use : int32 origin=k80 continues=no
+                  use : int32 origin=k81 continues=no
                     mode=copy
                     place root=local symbol=%4 name=total module= type=int32
                 operand
-                  literal : int32 origin=k81 continues=no
+                  literal : int32 origin=k82 continues=no
                     token=integer literal spelling=1
-      expr_stmt origin=k82 continues=no
-        call : unit origin=k83 continues=no
+      expr_stmt origin=k83 continues=no
+        call : unit origin=k84 continues=no
           context_origin=-
           callee form=function name=println owner_module=std.console impl_target= trait_name= decl=println instance_of=null
             generic_args=[]
             signature=fn(str) -> unit receiver=none
           arg
-            use : str origin=k84 continues=no
+            use : str origin=k85 continues=no
               mode=copy
               place root=temporary symbol=- name= module= type=str
                 root_value
-                  call : str origin=k85 continues=no
+                  call : str origin=k86 continues=no
                     context_origin=-
                     callee form=function name=string::as_str owner_module=std.string impl_target=string trait_name= decl=as_str instance_of=null
                       generic_args=[]
                       signature=fn(&string) -> str receiver=shared
                     arg
-                      borrow : &string origin=k86 continues=no
+                      borrow : &string origin=k87 continues=no
                         is_mut=no inserted=yes two_phase=no
                         place root=temporary symbol=- name= module= type=string
                           root_value
-                            call : string origin=k87 continues=no
+                            call : string origin=k88 continues=no
                               context_origin=-
                               callee form=function name=fmt_show_i64 owner_module=std.fmt impl_target= trait_name= decl=fmt_show_i64 instance_of=null
                                 generic_args=[]
                                 signature=fn(int64, format_spec) -> string receiver=none
                               arg
-                                cast : int64 origin=k88 continues=no
-                                  use : int32 origin=k89 continues=no
+                                cast : int64 origin=k89 continues=no
+                                  use : int32 origin=k90 continues=no
                                     mode=copy
                                     place root=local symbol=%4 name=total module= type=int32
                               arg
-                                struct_init : format_spec origin=k90 continues=no
+                                struct_init : format_spec origin=k91 continues=no
                                   field_names=[fill, align, sign, alternate, zero_pad, width, precision] field_indices=[0, 1, 2, 3, 4, 5, 6] repeat=-
                                   element
                                     literal : char origin=- continues=no
                                       token=character literal spelling=' '
                                   element
-                                    variant_init : option[align_mode] origin=k91 continues=no
+                                    variant_init : option[align_mode] origin=k92 continues=no
                                       variant=none index=1
                                   element
-                                    variant_init : sign_mode origin=k92 continues=no
+                                    variant_init : sign_mode origin=k93 continues=no
                                       variant=negative_only index=1
                                   element
                                     literal : bool origin=- continues=no
@@ -17526,12 +17526,12 @@ function semantic_stress.collections_and_lambdas.run
                                     literal : bool origin=- continues=no
                                       token=`false` spelling=false
                                   element
-                                    variant_init : option[usize] origin=k93 continues=no
-                                      variant=none index=1
-                                  element
                                     variant_init : option[usize] origin=k94 continues=no
                                       variant=none index=1
-  parameters_scope=k95
+                                  element
+                                    variant_init : option[usize] origin=k95 continues=no
+                                      variant=none index=1
+  parameters_scope=k96
 module std.algo file=yes
 function std.algo.all
   declared_name=all decl=set instance_of=null

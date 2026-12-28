@@ -676,6 +676,7 @@ auto checker::solve_from_argument_types(
     for (size_t i = 0; i < params.size(); ++i) {
       auto seen = std::unordered_set<type_id>{};
       if (!says_nothing(arg_types[i]) &&
+          !session_.types_.is_never(arg_types[i]) &&
           !mentions_type_var(arg_types[i], seen)) {
         match_params(params[i].type, arg_types[i], concrete);
       }
@@ -719,7 +720,7 @@ auto checker::solve_from_argument_types(
   }
   for (size_t i = 0; i < params.size(); ++i) {
     auto seen = std::unordered_set<type_id>{};
-    if (says_nothing(arg_types[i]) ||
+    if (says_nothing(arg_types[i]) || session_.types_.is_never(arg_types[i]) ||
         mentions_type_var(arg_types[i], seen)) {
       continue;
     }
@@ -743,6 +744,15 @@ auto checker::solve_from_argument_types(
           infer::match_pattern(session_.types_, params[i].type, arg_types[i]);
       for (const auto &[param, solved] : matched.bindings) {
         bindings.try_emplace(param, solved);
+      }
+    }
+  }
+  // An argument that does not return fits whatever the others say, so it
+  // answers only a parameter that no other argument does.
+  if (bind_open || !open_leaf) {
+    for (size_t i = 0; i < params.size(); ++i) {
+      if (session_.types_.is_never(arg_types[i])) {
+        match_params(params[i].type, arg_types[i], bindings);
       }
     }
   }

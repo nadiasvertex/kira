@@ -121,6 +121,8 @@
 ///       a function with `generic_params`. Lowering cannot call a template.
 ///
 /// Expressions
+///   A rule that gives the type of an operand holds for one that does not
+///   diverge. One that does diverge gives no value, so its type is not checked.
 ///   E1  A literal's type fits its token: an integer or float type for a
 ///       number, `bool`, `str`, `char`, or `unit`. A type parameter with a
 ///       domain (`function::domains`) fits when every member does; E2 and E3

@@ -412,6 +412,15 @@ private:
     }
   }
 
+  /// `expect_type` for the value of an operand. One that diverges has none, so
+  /// its type is not compared (`nodes.h`, `expr`).
+  auto expect_value(std::string_view rule, source_span span, const expr &operand, type_id expected,
+                    std::string_view what) -> void {
+    if (!diverges(types_, &operand)) {
+      expect_type(rule, span, operand.type, expected, what);
+    }
+  }
+
   /// Whether `a` and `b` are one type under the enclosing `static_if` arms: a
   /// parameter whose domain holds one type is that type (E6).
   [[nodiscard]] auto same_here(type_id a, type_id b) const -> bool {
@@ -870,7 +879,7 @@ private:
       report("P2", span, "an element step has no subscript");
     } else {
       check_expr(*step.subscript);
-      if (!is_integer(step.subscript->type)) {
+      if (!is_integer(step.subscript->type) && !diverges(types_, step.subscript.get())) {
         report("P2", span,
                std::format("an element subscript has type `{}`, which is not an integer",
                            show(step.subscript->type)));
@@ -2205,7 +2214,8 @@ private:
         return;
       }
       check_expr(*operand);
-      if (!all_members(operand->type, [&](type_id m) { return is_scalar(m); }) &&
+      if (!diverges(types_, operand.get()) &&
+          !all_members(operand->type, [&](type_id m) { return is_scalar(m); }) &&
           !is_raw_pointer(operand->type)) {
         report("E2", operand->span,
                std::format("a primitive operand has type `{}`, which is not a builtin scalar or "
@@ -2219,8 +2229,14 @@ private:
              std::format("a primitive has {} operands, expected {}", p.operands.size(), arity));
       return;
     }
-    const auto a = p.operands[0]->type;
-    const auto b = arity == 2 ? p.operands[1]->type : a;
+    // An operand that diverges fits beside any other, so it is read as having
+    // the type of the one beside it.
+    const auto beside = [&](std::size_t at) {
+      const auto other = arity - 1 - at;
+      return p.operands[diverges(types_, p.operands[at].get()) ? other : at]->type;
+    };
+    const auto a = beside(0);
+    const auto b = arity == 2 ? beside(1) : a;
     if (is_raw_pointer(a) && p.binary != ast::binary_op::eq_eq &&
         p.binary != ast::binary_op::bang_eq) {
       report("E2", p.span, "raw pointers have only `==` and `!=`");
@@ -2567,8 +2583,7 @@ private:
       report("F0", i.span, "an `if` has no condition");
     } else {
       check_expr(*i.condition);
-      expect_type("E6", i.condition->span, i.condition->type, types_.bool_type(),
-                  "an `if` condition");
+      expect_value("E6", i.condition->span, *i.condition, types_.bool_type(), "an `if` condition");
     }
     if (i.then_branch == nullptr) {
       report("F0", i.span, "an `if` has no then branch");
@@ -3092,7 +3107,7 @@ private:
       }
       if (arm.guard != nullptr) {
         check_expr(*arm.guard);
-        expect_type("E9", arm.guard->span, arm.guard->type, types_.bool_type(), "a match guard");
+        expect_value("E9", arm.guard->span, *arm.guard, types_.bool_type(), "a match guard");
       }
       if (arm.body == nullptr) {
         report("F0", arm.span, "a match arm has no body");
@@ -3239,7 +3254,7 @@ private:
       return;
     }
     check_expr(*c.condition);
-    expect_type("S5", c.span, c.condition->type, types_.bool_type(), "a contract check's condition");
+    expect_value("S5", c.span, *c.condition, types_.bool_type(), "a contract check's condition");
   }
 
   auto check_let(const let &l) -> void {
@@ -3280,8 +3295,7 @@ private:
   auto check_while(const while_loop &w) -> void {
     if (w.condition != nullptr) {
       check_expr(*w.condition);
-      expect_type("S3", w.condition->span, w.condition->type, types_.bool_type(),
-                  "a loop condition");
+      expect_value("S3", w.condition->span, *w.condition, types_.bool_type(), "a loop condition");
     }
     ++frame_.loops;
     if (w.body == nullptr) {

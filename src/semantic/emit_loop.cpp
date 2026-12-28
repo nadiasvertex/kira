@@ -273,7 +273,11 @@ auto body_builder::loop_of(const ast::expr &iterable,
           return fail("for_stmt", "a range has no start", span);
         }
         CORE_TRY(start_type, type_of(*range.lhs));
-        const auto bound_type = strip_refs(start_type);
+        auto bound_type = strip_refs(start_type);
+        if (src_.types.is_never(bound_type) && range.rhs != nullptr) {
+          CORE_TRY(end_type, type_of(*range.rhs));
+          bound_type = strip_refs(end_type);
+        }
         CORE_TRY(start, operand_value(*range.lhs, bound_type));
         auto end_let = ptr<let>{};
         auto end = ptr<expr>{};
@@ -692,6 +696,8 @@ auto body_builder::comprehension_of(const ast::for_expr &comprehension)
     CORE_TRY(fresh, list_builder_call(dispatch.new_callee, {}, span));
     auto acc = let_of("<comprehension result>", fresh->type, true,
                       std::move(fresh), span);
+    // The drop schedule names it here when a part leaves the function.
+    acc->binding_key = key_of(&comprehension.yield_expr);
     // The innermost body pushes the yield; each clause wraps the next.
     std::function<result<ptr<block>>(std::size_t)> clause_body =
         [&](std::size_t index) -> result<ptr<block>> {
@@ -780,6 +786,8 @@ auto body_builder::runtime_fill_of(const ast::array_expr &array,
     CORE_TRY(fresh, list_builder_call(dispatch.new_callee, {}, span));
     auto acc =
         let_of("<fill result>", fresh->type, true, std::move(fresh), span);
+    // The drop schedule names it here when a part leaves the function.
+    acc->binding_key = key_of(&array.fill_value);
     CORE_TRY(count, value_as(*array.fill_count, usize));
     auto count_let = let_of("<fill count>", usize, false, std::move(count), span);
     auto index_let =

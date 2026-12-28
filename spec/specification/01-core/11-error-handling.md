@@ -133,6 +133,21 @@ let x = opt or else panic("opt is none")   # panics if opt is none
 panic("should never reach here")
 ```
 
+### An operand that does not return
+
+A call of a function whose result type is `never`, such as `panic(...)`, may stand wherever a value of a known type is wanted. It may be an argument, an element of a literal, a struct field, a payload, an index, a bound of a range, the value of an assignment or of `+=`, one operand of a binary operator, or a condition. The same holds for an `if` or `match` whose branches all leave. The operands before it are evaluated, and it is evaluated. The operation it belongs to does not run. When the path leaves with `return`, `break` or `continue`, the values the earlier operands own are dropped.
+
+```cinder
+def todo() -> never: panic("not written yet")
+let n = area(width, todo())     # `width` is read, `area` is not called
+if ready and todo():            # `never` is accepted as a condition
+    start()
+```
+
+An operand that does not return takes its type from its place: a parameter, or the operand beside it. Where nothing says a type, it is an error. This covers a unary `-` or `not`, an `as` conversion, a piece of an interpolation, the right side of `in`, and an operator with `never` on both sides. For a generic call, the other arguments decide the type parameter first.
+
+### What a panic does
+
 A panic terminates the program. It prints `panic: <message>` on stderr and
 exits with status 101 — the same message and the same status whichever
 backend ran the program, and whether the panic came from `panic()` in Cinder

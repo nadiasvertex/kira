@@ -2211,10 +2211,14 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
         "arguments in brackets.");
     return k_error_type;
   }
-  const auto key = settle_as_integer(strip_refs(infer_key(index, object)));
-  if (key == k_error_type) {
+  const auto found_key =
+      settle_as_integer(strip_refs(infer_key(index, object)));
+  if (found_key == k_error_type) {
     return k_error_type;
   }
+  const auto key = session_.types_.is_never(found_key)
+                       ? session_.types_.usize_type()
+                       : found_key;
   // An index written as a literal is a number whatever its width, which is
   // all the check below asks of it.
   const auto key_open = has_open_shape(key) && !leaf_ctxt_.is_open_number(key);

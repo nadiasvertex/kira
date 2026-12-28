@@ -1124,9 +1124,14 @@ auto body_builder::conversion_at(const ast::node &site) const
   return src_.settled(src_.conversions, &site);
 }
 
+auto body_builder::fits_as_is(const expr &value, type_id need) const -> bool {
+  return need == k_unknown_type || same_here(value.type, need) ||
+         src_.types.is_never(value.type);
+}
+
 auto body_builder::convert(ptr<expr> value, type_id need,
                            const ast::node &site) -> result<ptr<expr>> {
-  if (value == nullptr || same_here(value->type, need) || need == k_unknown_type) {
+  if (value == nullptr || fits_as_is(*value, need)) {
     return value;
   }
   const auto record = conversion_at(site);
@@ -1145,6 +1150,9 @@ auto body_builder::apply_conversion(ptr<expr> value, type_id need,
     -> result<ptr<expr>> {
   using semantic::conversion_kind;
   const auto have = value->type;
+  if (src_.types.is_never(have)) {
+    return value;
+  }
   const auto span = value->span;
   const auto &need_entry = src_.types.entry(need);
   // A reference to `value`'s type, lent from its place.
@@ -1171,10 +1179,7 @@ auto body_builder::apply_conversion(ptr<expr> value, type_id need,
     out = std::move(value);
     break;
   case conversion_kind::never:
-    if (src_.types.entry(have).name != "never") {
-      break;
-    }
-    return value;
+    break;
   case conversion_kind::lend_str: {
     CORE_TRY(lent, lent_str_place(place_from_value(std::move(value)),
                                   semantic::reference_depth(src_.types, have),
@@ -1236,7 +1241,7 @@ auto body_builder::apply_conversion(ptr<expr> value, type_id need,
 
 auto body_builder::exactly(ptr<expr> value, type_id need)
     -> result<ptr<expr>> {
-  if (value == nullptr || same_here(value->type, need) || need == k_unknown_type) {
+  if (value == nullptr || fits_as_is(*value, need)) {
     return value;
   }
   return fail("implicit conversion",
@@ -1685,6 +1690,10 @@ auto body_builder::unary_of(const ast::unary_expr &un) -> result<ptr<expr>> {
   case ast::unary_op::addr_of:
   case ast::unary_op::addr_of_mut: {
     const auto is_mut = un.op == ast::unary_op::addr_of_mut;
+    if (const auto operand = src_.settled(src_.node_types, un.operand.get());
+        operand.has_value() && src_.types.is_never(*operand)) {
+      return value_of(*un.operand); // Nothing to lend.
+    }
     if (un.operand->kind == ast::node_kind::index_expr) {
       const auto &index = ast::cast<const ast::index_expr>(*un.operand);
       if (const auto found = index_callee(
@@ -2734,7 +2743,7 @@ auto body_builder::argument_of(const ast::expr &arg, type_id param,
     -> result<ptr<expr>> {
   const auto value_argument = [&]() -> result<ptr<expr>> {
     CORE_TRY(value, value_of(arg));
-    if (same_here(value->type, param)) {
+    if (fits_as_is(*value, param)) {
       return value;
     }
     const auto record = conversion_at(arg);
@@ -2764,6 +2773,11 @@ auto body_builder::argument_of(const ast::expr &arg, type_id param,
     if (op == ast::unary_op::addr_of || op == ast::unary_op::addr_of_mut) {
       return value_argument();
     }
+  }
+  // One that does not return has no place to lend.
+  if (const auto type = src_.settled(src_.node_types, &arg);
+      type.has_value() && src_.types.is_never(*type)) {
+    return value_of(arg);
   }
   CORE_TRY(p, place_of(arg, mode == semantic::param_passing::mut_ref
                                 ? place_access::mutate
@@ -2848,6 +2862,10 @@ auto body_builder::operand_argument(const ast::expr &operand, type_id param)
 
 auto body_builder::operand_argument_of(const ast::expr &operand,
                                        type_id param) -> result<ptr<expr>> {
+  if (const auto type = src_.settled(src_.node_types, &operand);
+      type.has_value() && src_.types.is_never(*type)) {
+    return value_of(operand);
+  }
   CORE_TRY(record, lending_at(operand));
   const auto derefs = static_cast<std::size_t>(record.derefs);
   const auto &param_entry = src_.types.entry(param);

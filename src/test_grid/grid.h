@@ -109,6 +109,9 @@ fill(std::string_view text,
 /// Values that own something, from each way to make one, in each place that
 /// takes one, alone and beside another value that needs a drop.
 [[nodiscard]] auto temporary_cells() -> std::vector<cell>;
+/// Operands that do not return, in each place that takes one, in a function and
+/// in a task. Also places where such an operand is a mistake.
+[[nodiscard]] auto operand_cells() -> std::vector<cell>;
 /// What the compiler makes copies of: a generic function for each type, and the
 /// body of an unrolled loop for each iteration. Also functions and methods of
 /// each kind of block, with each kind of parameter, from each kind of caller.

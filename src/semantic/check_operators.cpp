@@ -716,6 +716,16 @@ auto checker::name_operator(const ast::binary_expr &binary, type_id operand,
   wire_operator(binary, base_shape(operand), kind);
 }
 
+/// An operand that does not return fits beside any other: the operator is
+/// checked as if it had the type of the other one. Two of them say no type.
+auto checker::read_as_other(type_id &lhs, type_id &rhs) const -> void {
+  if (session_.types_.is_never(rhs)) {
+    rhs = lhs;
+  } else if (session_.types_.is_never(lhs)) {
+    lhs = rhs;
+  }
+}
+
 auto checker::infer_arithmetic(const ast::binary_expr &binary, type_id expected)
     -> type_id {
   // Operands participate as their *base* type: a `positive` is an `int32`
@@ -765,6 +775,7 @@ auto checker::infer_arithmetic(const ast::binary_expr &binary, type_id expected)
     lhs_settled = leaf_ctxt_.zonk(lhs_settled);
     rhs = leaf_ctxt_.zonk(rhs);
   }
+  read_as_other(lhs_settled, rhs);
   // A `string` operand is the `str` it lends: `str`'s `add` joins them.
   const auto lhs_final = session_.types_.is_owned_string(lhs_settled)
                              ? session_.types_.builtin("str")
@@ -881,6 +892,7 @@ auto checker::infer_comparison(const ast::binary_expr &binary, bool is_equality)
     lhs = leaf_ctxt_.zonk(lhs);
     rhs = leaf_ctxt_.zonk(rhs);
   }
+  read_as_other(lhs, rhs);
   const auto bool_type = session_.types_.builtin("bool");
   if (has_open_shape(lhs)) {
     note_probe_use(lhs, standard_trait(is_equality ? "eq" : "ord"),
@@ -1079,12 +1091,14 @@ auto checker::record_binary_lendings(const ast::binary_expr &binary,
 
 /// Infers `expr` expecting `bool` and reports an error if it isn't —
 /// Cinder has no truthiness, so every condition must be an explicit `bool`.
+/// A condition that does not return, like `panic("no")`, is accepted: `never`
+/// stands wherever a value is wanted.
 auto checker::require_bool(const ast::expr &expr, std::string_view context,
                            bool suggest_or_else) -> void {
   const auto found =
       settle_as_bool(infer_expr(expr, session_.types_.builtin("bool")));
   if (!session_.types_.is_unknown(found) &&
-      !session_.types_.is_boolean(found)) {
+      !session_.types_.is_boolean(found) && !session_.types_.is_never(found)) {
     const auto &entry = session_.types_.entry(found);
     const auto is_wrapper = entry.kind == type_kind::builtin_generic_kind &&
                             (entry.name == "option" || entry.name == "result");
@@ -1503,6 +1517,7 @@ auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
       lhs = settle(lhs);
       rhs = settle(rhs);
     }
+    read_as_other(lhs, rhs);
     lhs = settle_as_integer(lhs);
     rhs = settle_as_integer(rhs);
     for (const auto operand : {lhs, rhs}) {
@@ -1582,6 +1597,7 @@ auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
     }
     lhs = settle(lhs);
     rhs = settle(rhs);
+    read_as_other(lhs, rhs);
     if (!check_range_bounds(binary, lhs, rhs)) {
       return k_error_type;
     }

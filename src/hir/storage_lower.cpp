@@ -231,7 +231,9 @@ public:
                     !always_leaves(stmt)
                 ? as<hir_expr_stmt>(stmt).expr.get()
                 : nullptr;
-        if (auto ok = tail != nullptr ? lower_return_value(*tail, stmt.span)
+        if (auto ok = tail != nullptr ? to_the_end([&] {
+              return lower_return_value(*tail, stmt.span);
+            })
                                       : lower_stmt(stmt);
             !ok.has_value()) {
           return std::unexpected(ok.error());
@@ -688,10 +690,11 @@ private:
                 hir_node_kind::hir_local_ref) {
           // The stores end their own temporaries; those of the enclosing
           // expression outlive them, as for any value block.
-          if (auto ok = in_region(
+          if (auto ok = value_region(
                   operand->span,
                   [&]() -> result {
-                    for (size_t i = 0; i + 1 < stmts.size(); ++i) {
+                    for (size_t i = 0; i + 1 < stmts.size() && !terminated_;
+                         ++i) {
                       if (auto stored = lower_stmt(*stmts[i]);
                           !stored.has_value()) {
                         return stored;
@@ -1270,13 +1273,46 @@ private:
   // ------------------------------------------------------------------
 
   /// Initializes the uninitialized `dest` with the value of `expr`.
+  ///
+  /// Every operand is built here, so this is where one that does not produce a
+  /// value is noticed: a call that does not return (`panic`), or an expression
+  /// whose every branch leaves. What came before it has run, and what it is an
+  /// operand of never does, so `path_ended` is returned through the lowering
+  /// of that operation, which stops as it does for an error. The statement or
+  /// region the operation is part of takes it (`to_the_end`).
   [[nodiscard]] auto lower_into(const hir_expr &expr, const place &dest)
       -> result {
-    if (is_never(expr.type) && !is_never(dest.type)) {
-      // A branch that ends in a call that does not return (`panic`) never
-      // writes the value the other branches do.
-      return lower_discarded(expr);
+    auto ok = is_never(expr.type)
+                  ? in_region(expr.span, [&] { return lower_discarded(expr); })
+                  : build_into(expr, dest);
+    return ok.has_value() && terminated_ ? path_ended(expr.span) : ok;
+  }
+
+  [[nodiscard]] static auto path_ended(const source_span &span)
+      -> lower_failure {
+    return std::unexpected(storage_lower_error{
+        .kind = storage_lower_error_kind::path_ended,
+        .span = span,
+        .message = "an operand that does not return"});
+  }
+
+  /// Runs `body`, which lowers a statement or a region. If an operand in it
+  /// ended the path, that is as far as it goes: `terminated_` is set and
+  /// nothing after it is built.
+  template <typename F> [[nodiscard]] auto to_the_end(F &&body) -> result {
+    const auto built = partials_.size();
+    auto ok = body();
+    if (!ok.has_value() &&
+        ok.error().kind == storage_lower_error_kind::path_ended) {
+      forget_built(built);
+      return {};
     }
+    return ok;
+  }
+
+  /// Builds the value of `expr`, which has one, in `dest`.
+  [[nodiscard]] auto build_into(const hir_expr &expr, const place &dest)
+      -> result {
     switch (expr.kind) {
     case hir_node_kind::hir_literal:
       return lower_literal(as<hir_literal>(expr), dest);
@@ -1744,8 +1780,8 @@ private:
   [[nodiscard]] auto lower_short_circuit(const hir_binary &binary,
                                          const place &dest) -> result {
     const auto is_and = binary.op == ast::binary_op::logical_and;
-    auto left = in_region(binary.lhs->span,
-                          [&] { return lower_into(*binary.lhs, dest); });
+    auto left = value_region(binary.lhs->span,
+                             [&] { return lower_into(*binary.lhs, dest); });
     if (!left.has_value()) {
       return left;
     }
@@ -2094,9 +2130,7 @@ private:
   /// Whether `id` is `never`: an expression of that type does not produce a
   /// value, because evaluating it does not return.
   [[nodiscard]] auto is_never(type_id id) const -> bool {
-    const auto &entry = types().entry(types().strip_refinement(id));
-    return entry.kind == semantic::type_kind::builtin_kind &&
-           entry.name == "never";
+    return types().is_never(id);
   }
 
   /// A `unit` type id, for a function the lowering synthesizes.
@@ -3089,6 +3123,10 @@ private:
   // ------------------------------------------------------------------
 
   [[nodiscard]] auto lower_stmt(const hir_node &node) -> result {
+    return to_the_end([&] { return lower_whole_stmt(node); });
+  }
+
+  [[nodiscard]] auto lower_whole_stmt(const hir_node &node) -> result {
     switch (node.kind) {
     case hir_node_kind::hir_let:
       return lower_let(as<hir_let>(node));
@@ -3288,13 +3326,17 @@ private:
                                     std::nullopt);
     }
     const auto temp = new_temp(expr.type, expr.span);
-    if (auto ok = lower_into(expr, whole(temp)); !ok.has_value()) {
+    if (auto ok = build_into(expr, whole(temp)); !ok.has_value()) {
       return ok;
     }
     if (is_never(expr.type)) {
       // The call did not return, so nothing after it runs: not the end of
       // the statement's temporaries, and not the rest of the path.
-      emit(storage_op{.kind = op_kind::unreachable}, expr.span);
+      // Reading a `never` that something holds (the parameter of an instance
+      // made for `never`) ends it too: no path gets there.
+      auto end = storage_op{.kind = op_kind::unreachable};
+      end.covered = expr.kind != hir_node_kind::hir_call;
+      emit(std::move(end), expr.span);
       terminated_ = true;
       return {};
     }
@@ -3317,7 +3359,7 @@ private:
     pending_.clear();
     outer_pending_.push_back(
         outer_temps{.temps = &saved, .frames = frames_.size()});
-    auto ok = body();
+    auto ok = to_the_end(body);
     if (ok.has_value() && !terminated_) {
       ok = flush_pending(span);
     }
@@ -3325,6 +3367,14 @@ private:
     outer_pending_.pop_back();
     pending_ = std::move(saved);
     return ok;
+  }
+
+  /// `in_region` for a part of an operand: if the path ended in it, so did
+  /// the operand.
+  template <typename F>
+  [[nodiscard]] auto value_region(const source_span &span, F &&body) -> result {
+    auto ok = in_region(span, std::forward<F>(body));
+    return ok.has_value() && terminated_ ? path_ended(span) : ok;
   }
 
   auto kill(storage_id id, const source_span &span) -> void {
@@ -3474,10 +3524,21 @@ private:
       if (!ok.has_value()) {
         return ok;
       }
+      if (terminated_) {
+        return abandon_loop(loop.span);
+      }
       frames_.back().reached = true;
     }
 
     return finish_loop(*loop.body, loop.step.get(), loop.span);
+  }
+
+  /// Closes a loop whose head does not return: there is no body to reach.
+  [[nodiscard]] auto abandon_loop(const source_span &span) -> result {
+    emit(storage_op{.kind = op_kind::loop_end}, span);
+    frames_.pop_back();
+    scopes_.pop_back();
+    return {};
   }
 
   /// The body of a loop whose head has been emitted: the block that
@@ -3611,7 +3672,7 @@ private:
     const auto slot = new_slot(storage_class::frame_local, subject.type, "",
                                k_invalid_symbol_id, span, false);
     auto built =
-        in_region(span, [&] { return lower_into(subject, whole(slot)); });
+        value_region(span, [&] { return lower_into(subject, whole(slot)); });
     if (!built.has_value()) {
       return std::unexpected(built.error());
     }
@@ -4207,7 +4268,7 @@ private:
         }
         return {};
       });
-      return ok.has_value() ? hit() : ok;
+      return ok.has_value() && !terminated_ ? hit() : ok;
     });
   }
 
@@ -4436,6 +4497,9 @@ private:
     });
     if (!head.has_value()) {
       return head;
+    }
+    if (terminated_) {
+      return abandon_loop(loop.span);
     }
     return finish_loop(*loop.body, nullptr, loop.span);
   }
@@ -4736,9 +4800,6 @@ private:
           !ok.has_value()) {
         return ok;
       }
-      if (terminated_) {
-        return {}; // the value does not return
-      }
       if (auto ended = flush_pending(span); !ended.has_value()) {
         return ended;
       }
@@ -4750,24 +4811,15 @@ private:
       if (auto ok = lower_into(expr, whole(temp)); !ok.has_value()) {
         return ok;
       }
-      if (terminated_) {
-        return {};
-      }
       if (auto ended = flush_pending(span); !ended.has_value()) {
         return ended;
       }
       emit_return(std::nullopt, span);
       return {};
     }
-    if (is_never(expr.type)) {
-      return lower_discarded(expr);
-    }
     auto value = lower_operand(expr, false);
     if (!value.has_value()) {
       return std::unexpected(value.error());
-    }
-    if (terminated_) {
-      return {};
     }
     // A `*mut T` returned as a `*T` is the same address, retyped.
     const auto is_raw_pointer = [this](type_id id) -> bool {

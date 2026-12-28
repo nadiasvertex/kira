@@ -3419,7 +3419,13 @@ private:
       // A task waits here, and may be cancelled while it does.
       cancel_point(c.key);
     }
-    return compound_result(c, result);
+    auto returned = compound_result(c, result);
+    if (facts_.types().is_never(c.type)) {
+      // The call does not return, so what it moved, and what the operation it
+      // is an operand of would move, is moved on no path that goes on.
+      start_unreachable();
+    }
+    return returned;
   }
 
   /// The result of `c` holds a handle to a lock, channel or watch, which the

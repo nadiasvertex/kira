@@ -1,8 +1,8 @@
 # Root causes of the remaining open items, fourth pass
 
-Status: proposal, 2026-12-28. Follows `spec/root-cause-plan-3.md`.
+Status: 2026-12-28. The decisions are made and batch G is built. Follows `spec/root-cause-plan-3.md`.
 
-`spec/todo.md` has 52 open items. Four are batch C of plan 3, which was built after this analysis in commit `d23bd09f`, together with item 522. Of the other 48, 19 fall into eight batches, one (522) belongs with batch C, and 28 stand alone or are features. The batches are small: most hold two to four items, and most fixes are a few days or less. Three findings change priorities. A `never` value used as an operand is an internal compiler error in ordinary code, so item 504 is much wider than filed. A `mut self` method on any builtin scalar loses its writes without a message. A generic function whose template cannot be built is not checked for ownership at all, so invalid generic code is accepted. The recommended order is `never` values, patterns on borrowed values, receivers, `copy` bounds, unbuilt templates, then mutable ranges. Eight decisions are listed near the end; the one on 519 is made.
+When this was written, `spec/todo.md` had 52 open items. Four are batch C of plan 3, which was built after this analysis in commit `d23bd09f`, together with item 522. Of the other 48, 19 fall into eight batches, one (522) belongs with batch C, and 28 stand alone or are features. The batches are small: most hold two to four items, and most fixes are a few days or less. Three findings change priorities. A `never` value used as an operand is an internal compiler error in ordinary code, so item 504 is much wider than filed. A `mut self` method on any builtin scalar loses its writes without a message. A generic function whose template cannot be built is not checked for ownership at all, so invalid generic code is accepted. The recommended order is `never` values, patterns on borrowed values, receivers, `copy` bounds, unbuilt templates, then mutable ranges. Eight decisions are listed near the end; the one on 519 is made.
 
 ## Method and limits
 
@@ -35,6 +35,15 @@ Batches A, B, D, E and F of plan 3 are built, and C was built after this analysi
 - **Legality after the checker** (plan 1) has several new internal errors, in items 504, 508, 509, 510, 513 and 520. Three have the same outer form: the storage verifier rejects code that an earlier stage should have reported or built.
 
 ## Batch G: `never` as an operand
+
+Built 2026-12-28. The text below describes the state before. Four findings differ from it:
+
+- The fault was in four stages, not only in storage lowering. The checker refused `1 + panic("x")`, an array index and a range bound with an ordinary error. The emitter had no conversion record for many operands. The core verifier compared their types. Storage lowering then built the rest of the operation.
+- Storage lowering now has one rule. An operand that does not return ends the operation around it, in the way an error does, up to the end of the statement or branch.
+- A `never` operand is checked at the type its place asks for. Where nothing says a type, as for a unary operator, a cast or two `never` operands, it stays an error.
+- The ownership check counted a value as moved after a call that does not return, as in `if c: take(q, stop())` followed by a use of `q`. It now ends the path there.
+
+The grid `operands` crosses the operand positions with the kinds of `never` operand, in a function and in a task.
 
 Item 504. Lowering has no general rule for an expression whose operand does not return.
 
@@ -188,20 +197,20 @@ These have causes of their own.
 
 ## Decisions needed
 
-1. **517**: is a scalar `mut self` a borrow, as for other types? Recommended: yes. Remove the sentence in chapter 14, require `*self = n`, and refuse the call on a `let`.
-2. **512**: is the value before a method without `self` evaluated? Recommended: yes, and then dropped.
-3. **514**: what does `where option[T]: copy` mean? Recommended: for a sum or a range it means that the parts it depends on are `copy`. For a type that never copies, such as a tuple, it is an error at the bound.
-4. **515**: does a `some A` value move when the hidden type is `copy`? Recommended: yes, unless the bound promises `copy`. This matches the decision on 324.
-5. **516**: may `some` stand inside brackets? Recommended: no. Report it everywhere with the message that `(some show, int32)` gets.
-6. **518**: may a trait's method return `some`? Recommended: not for now. Report it at the declaration, and name an associated type as the alternative.
+1. **517**: is a scalar `mut self` a borrow, as for other types? Decided 2026-12-28: a `mut self` of a scalar type is a borrow, as for other types. The sentence in chapter 14 is removed, the method writes `*self = n`, and the call on a `let` is refused.
+2. **512**: is the value before a method without `self` evaluated? Decided 2026-12-28: the value before a method without `self` is evaluated and then dropped.
+3. **514**: what does `where option[T]: copy` mean? Decided 2026-12-28: `where option[T]: copy` on a sum or a range means that the parts it depends on are `copy`. For a type that never copies, such as a tuple, it is an error at the bound.
+4. **515**: does a `some A` value move when the hidden type is `copy`? Decided 2026-12-28: a `some A` value moves, unless the bound promises `copy`.
+5. **516**: may `some` stand inside brackets? Decided 2026-12-28: `some` may not stand inside brackets. It is reported everywhere with the message that `(some show, int32)` gets.
+6. **518**: may a trait's method return `some`? Decided 2026-12-28: a trait's method may not return `some` for now. It is reported at the declaration, and the message names an associated type as the alternative.
 7. **519**: may a header call a function? Decided 2026-12-28: a header may call a function, so that types may use compile-time calls everywhere. Headers that need no call are read first, then the others. A call that needs an impl from a header not yet read is an error, so the order in a file does not change the result.
-8. **504**: is a `never` value accepted wherever a value is? `if panic("x"):` and `c and panic("x")` are refused today with "expected `bool`". Recommended: accept both, since `never` fits every other place that expects a type. A unary operator on it can stay an error.
+8. **504**: is a `never` value accepted wherever a value is? `if panic("x"):` and `c and panic("x")` are refused today with "expected `bool`". Decided 2026-12-28: `never` is accepted as a condition and as an operand. A unary operator on it stays an error. Built with batch G.
 
 ## Recommended order
 
 Compiler errors in ordinary code and wrong results come first. Batches G and H are mostly in `src/hir` and `src/core`, away from the checker.
 
-1. **Batch G** (504). It is the most likely to be met.
+1. **Batch G** (504). Built 2026-12-28.
 2. **Batch H** (509, 510), then the rule for names of `copy` parts.
 3. **Batch I** (517, 512). These give wrong results without a message.
 4. **Batch J** (513, 514, 515).
@@ -212,4 +221,4 @@ Compiler errors in ordinary code and wrong results come first. Batches G and H a
 9. **Batch M**: 460, and 518 if it is to be built.
 10. Other features as wanted.
 
-The grids need four new axes, matching what was found: a `never` operand in every operand position; a pattern subject that is `&mut` or holds a reference, with a write; a scalar as the owner of a `mut self` method; and an invalid body beside each construct that can leave a template unbuilt.
+The grids need four new axes, matching what was found: a `never` operand in every operand position (added with batch G); a pattern subject that is `&mut` or holds a reference, with a write; a scalar as the owner of a `mut self` method; and an invalid body beside each construct that can leave a template unbuilt.

@@ -438,6 +438,8 @@ public:
   [[nodiscard]] auto is_numeric(type_id id) const -> bool;
   /// Whether `id` is the builtin `unit`.
   [[nodiscard]] auto is_unit(type_id id) const -> bool;
+  /// Whether `id` is `never`, the type of what does not return.
+  [[nodiscard]] auto is_never(type_id id) const -> bool;
   /// Whether `id` is a collection view — `slice[T]`/`mut slice[T]`, the
   /// borrowing values allowed to outlive a call. `str` is a view too, but
   /// not of elements: `bears_as_view` covers both.

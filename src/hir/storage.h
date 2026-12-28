@@ -292,8 +292,8 @@ enum class op_kind : uint8_t {
   return_value,        ///< Leaves the function; see `value`.
   unreachable,         ///< Never runs: the operation before it (a call that
                        ///< returns `never`) does not return, or the patterns
-                       ///< before it take every value (`covered`). Ends the
-                       ///< path.
+                       ///< before it take every value, or it would read a
+                       ///< value of type `never` (`covered`). Ends the path.
   check,               ///< Panics, naming `contract`, unless `condition` (a
                        ///< `bool`) is true.
   // Structured control flow. The markers nest like brackets in the flat
@@ -367,7 +367,8 @@ struct storage_op {
   check_kind contract = check_kind::precondition;
   // unreachable
   /// The patterns tested before it take every value, which rule M1 of the
-  /// core verifier showed.
+  /// core verifier showed, or a value of type `never` was read, which no path
+  /// can have made.
   bool covered = false;
   // exit
   size_t depth = 0;

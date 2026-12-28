@@ -266,6 +266,9 @@ public:
   /// referent. `need` is the operand's type with its references removed.
   [[nodiscard]] auto operand_value(const ast::expr &source, type_id need)
       -> result<ptr<expr>>;
+  /// Whether `value` stands where a `need` is wanted with no conversion: it is
+  /// one, or it does not return and so has no value to convert.
+  [[nodiscard]] auto fits_as_is(const expr &value, type_id need) const -> bool;
   /// `value` made a `need` by the conversion the checker recorded at
   /// `site`. Types that differ with no record are an internal error: the
   /// emitter never decides a conversion itself.

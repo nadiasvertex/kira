@@ -25,6 +25,10 @@ enum class storage_lower_error_kind : uint8_t {
   /// The function's frame storage is over the limit (see `plan_frame`). The
   /// message names the largest contributors, and `span` is the largest one's.
   frame_too_large,
+  /// Not an error: evaluating an operand left the path, so the operation it
+  /// belongs to is not built. Lowering a statement or a region ends it
+  /// (`function_lowerer::to_the_end`), and no caller of a lowering sees it.
+  path_ended,
 };
 
 struct storage_lower_error {
