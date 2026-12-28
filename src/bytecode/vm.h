@@ -11,6 +11,7 @@
 #include "src/bytecode/chunk.h"
 #include "src/bytecode/panic.h"
 #include "src/bytecode/value.h"
+#include "src/runtime/aligned_buffer.h"
 
 namespace cinder::bytecode {
 
@@ -41,6 +42,9 @@ struct run_limits {
   /// What performs `op_host_call`. Without one, the instruction fails: the
   /// operation exists only while compiling.
   const host_fn *host = nullptr;
+  /// Receives the entry call's frame storage when it returns, so that a host
+  /// can read a result that points into it.
+  runtime::aligned_buffer *entry_storage = nullptr;
 };
 
 /// One active call when a hosted run failed.

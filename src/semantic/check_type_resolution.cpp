@@ -117,29 +117,263 @@ auto checker::name_poly(std::string_view name, const resolve_ctx &ctx)
 
 /// Builds the canonical polynomial denoted by a compile-time value
 /// expression, or `nullopt` when the expression falls outside the linear
-/// fragment (`m * n`, `n / 2`, a call, a field access — see the design doc
-/// §2.1 and §4.4). A bare name arrives here as a `named_type` rather than
+/// fragment (`m * n`, `n / 2` — see the design doc §2.1 and §4.4) or has no
+/// value. A bare name arrives here as a `named_type` rather than
 /// an `ident_expr`, because `vec[T, n]`'s `n` parses as a type before the
 /// parser has any way to know the slot wants a value; both spellings are
 /// accepted.
-auto checker::value_poly(const ast::node &node, const resolve_ctx &ctx)
-    -> std::optional<linear_poly> {
+auto checker::value_poly(const ast::node &node, const resolve_ctx &ctx,
+                         type_id declared) -> std::optional<linear_poly> {
   return linear_poly_of(
       node, [&](const ast::node &leaf) -> std::optional<linear_poly> {
-        switch (leaf.kind) {
-        case ast::node_kind::ident_expr:
-          return name_poly(ast::cast<const ast::ident_expr>(leaf).name, ctx);
-        case ast::node_kind::named_type: {
-          const auto &named = ast::cast<const ast::named_type>(leaf);
-          if (named.path.size() != 1 || !named.type_args.empty()) {
-            return std::nullopt;
-          }
-          return name_poly(named.path.front(), ctx);
+        const auto name = value_arg_name(leaf);
+        if (name.has_value() && lookup_value_binding(*name, ctx).has_value()) {
+          return name_poly(*name, ctx);
         }
-        default:
+        const auto value = constant_in_type(leaf, ctx, declared);
+        if (!value.has_value()) {
           return std::nullopt;
         }
+        if (value->kind == comptime::value_kind::boolean) {
+          return poly_constant(value->boolean ? 1 : 0);
+        }
+        if (value->kind != comptime::value_kind::integer) {
+          return std::nullopt;
+        }
+        return poly_constant(static_cast<int64_t>(value->integer));
       });
+}
+
+namespace {
+
+/// The names `node` is made of, when it is a name or a dotted path.
+auto dotted_name(const ast::node &node) -> std::vector<std::string> {
+  switch (node.kind) {
+  case ast::node_kind::ident_expr:
+    return {ast::cast<const ast::ident_expr>(node).name};
+  case ast::node_kind::module_path_expr:
+    return ast::cast<const ast::module_path_expr>(node).segments;
+  case ast::node_kind::named_type: {
+    const auto &named = ast::cast<const ast::named_type>(node);
+    return named.type_args.empty() ? named.path : std::vector<std::string>{};
+  }
+  default:
+    return {};
+  }
+}
+
+} // namespace
+
+auto checker::open_name_in(const ast::node &node, const resolve_ctx &ctx)
+    -> open_name {
+  auto found = open_name::none;
+  ast::walk(node, [&](const ast::node &part) -> bool {
+    const auto path = dotted_name(part);
+    if (path.empty() || found == open_name::local) {
+      return found != open_name::local;
+    }
+    // The locals in scope are those of the type's own function only where
+    // its parameters are: a declaration elsewhere is read without either.
+    if (ctx.use_type_param_stack && is_local_name(path.front()) &&
+        !lookup_value_binding(path.front(), ctx).has_value()) {
+      found = open_name::local;
+    } else if (lookup_value_binding(path.front(), ctx).has_value()) {
+      found = open_name::parameter;
+    }
+    return true;
+  });
+  return found;
+}
+
+auto checker::names_static(const std::vector<std::string> &path) -> bool {
+  if (path.size() > 1 &&
+      (find_by_path(&module_members::statics, path).has_value() ||
+       find_module_static_prefix(path).has_value())) {
+    return true;
+  }
+  const auto value = find_module_scope_value(path.front());
+  return value.has_value() && value->static_binding != nullptr &&
+         (path.size() == 1 || dotted_root_is_value(path.front()));
+}
+
+auto checker::file_holding(const ast::node &node, const module_members &module)
+    -> file_id_type {
+  auto files = std::vector<std::pair<file_id_type, const ast::file *>>{};
+  for (const auto &[id, file] : input_files_) {
+    if (file->module_decl == nullptr) {
+      continue;
+    }
+    const auto name = join_strings(file->module_decl->path, ".");
+    const auto &wanted = module.functor_owner.empty() ? module.module_name
+                                                      : module.functor_owner;
+    if (wanted == name || wanted.starts_with(name + ".")) {
+      files.emplace_back(id, file);
+    }
+  }
+  if (files.size() < 2) {
+    return files.empty() ? file_id_type{file_.file_id_} : files.front().first;
+  }
+  for (const auto &[id, file] : files) {
+    auto inside = false;
+    for (const auto &item : file->items) {
+      if (item == nullptr || inside) {
+        continue;
+      }
+      ast::walk(*item, [&](const ast::node &part) -> bool {
+        inside = inside || &part == &node;
+        return !inside;
+      });
+    }
+    if (inside) {
+      return id;
+    }
+  }
+  return files.front().first;
+}
+
+auto checker::early_constant(const ast::node &node, int depth)
+    -> std::optional<int64_t> {
+  const auto poly = linear_poly_of(
+      node, [&](const ast::node &leaf) -> std::optional<linear_poly> {
+        const auto path = dotted_name(leaf);
+        if (path.empty() || depth > 64) {
+          return std::nullopt;
+        }
+        const ast::static_decl *decl = nullptr;
+        const module_members *owner = nullptr;
+        if (path.size() == 1) {
+          if (const auto value = find_module_scope_value(path.front())) {
+            decl = value->static_binding;
+            owner = value->owner;
+          }
+        } else if (const auto found =
+                       find_by_path(&module_members::statics, path)) {
+          decl = found->ref.decl;
+          owner = found->owner;
+        }
+        if (decl == nullptr || decl->initializer == nullptr ||
+            owner == nullptr) {
+          return std::nullopt;
+        }
+        const auto value = in_module_context(
+            *owner, static_file(*decl, owner), [&] -> std::optional<int64_t> {
+              return early_constant(*decl->initializer, depth + 1);
+            });
+        return value.has_value() ? std::optional{poly_constant(*value)}
+                                 : std::nullopt;
+      });
+  return poly.has_value() && poly->is_constant() ? std::optional{poly->constant}
+                                                 : std::nullopt;
+}
+
+auto checker::constant_in_type(const ast::node &node, const resolve_ctx &ctx,
+                               type_id declared)
+    -> std::optional<comptime::value> {
+  if (const auto known = cache_.type_constants_.find(&node);
+      known != cache_.type_constants_.end()) {
+    if (!known->second.has_value()) {
+      mark_error();
+    }
+    return known->second;
+  }
+  if (ctx.module != nullptr && ctx.module != file_.module_) {
+    return in_module_context(
+        *ctx.module, file_holding(node, *ctx.module),
+        [&] -> std::optional<comptime::value> {
+          return constant_in_type(node, ctx, declared);
+        });
+  }
+  if (node.kind == ast::node_kind::literal_expr ||
+      open_name_in(node, ctx) != open_name::none) {
+    return std::nullopt;
+  }
+  const auto path = dotted_name(node);
+  if (!path.empty() && !names_static(path)) {
+    return std::nullopt;
+  }
+  if (!bodies_phase_) {
+    if (const auto early = early_constant(node)) {
+      return comptime::value::make_int(*early);
+    }
+    ++cache_.missing_constants_;
+    return std::nullopt;
+  }
+  if (is_being_evaluated(node)) {
+    if (cache_.surveying_types_) {
+      ++cache_.missing_constants_;
+      return std::nullopt;
+    }
+    report_cycle(node, node.span, file_.file_id_);
+    return std::nullopt;
+  }
+  const auto *written = ast::as<const ast::expr>(&node);
+  if (!path.empty() && written == nullptr) {
+    auto made = ast::ptr<ast::expr>{};
+    if (path.size() == 1) {
+      auto ident = ast::make<ast::ident_expr>();
+      ident->name = path.front();
+      made = std::move(ident);
+    } else {
+      auto dotted = ast::make<ast::module_path_expr>();
+      dotted->segments = path;
+      made = std::move(dotted);
+    }
+    made->span = node.span;
+    written = made.get();
+    cache_.names_in_types_.push_back(std::move(made));
+  }
+  if (written == nullptr) {
+    return std::nullopt;
+  }
+  auto result = std::optional<comptime::value>{};
+  out_of_turn([&] -> void {
+    const auto guard = evaluation_guard(*this, node, file_.file_id_);
+    const auto errors_before = errors_emitted_;
+    const auto found = strip_refs(as_comptime_expr(
+        [&] -> type_id { return infer_expr(*written, declared); }));
+    if (errors_emitted_ != errors_before) {
+      return;
+    }
+    if (declared != k_unknown_type && found != declared &&
+        session_.types_.is_integer(found) &&
+        session_.types_.is_integer(declared)) {
+      const auto wanted = session_.types_.display(declared);
+      error_with_help(
+          node.span,
+          std::format("a `{}` belongs here, and this is `{}`", wanted,
+                      session_.types_.display(found)),
+          std::format("not a `{}`", wanted),
+          path.empty()
+              ? std::format("Convert it: `(...) as {}`.", wanted)
+              : std::format("Give `{0}` the type `{1}` where it is declared, "
+                            "or convert it here: `{0} as {1}`.",
+                            join_strings(path, "."), wanted));
+    } else if (declared != k_unknown_type) {
+      type_mismatch(node.span, declared, found, "for this value", written);
+    }
+    if (errors_emitted_ != errors_before ||
+        cache_.type_constants_.contains(&node)) {
+      return;
+    }
+    comptime_eval_.set_file(file_.file_id_);
+    auto value = comptime_eval_.evaluate(*written);
+    if (value.is_error()) {
+      return;
+    }
+    if (value.kind == comptime::value_kind::integer &&
+        (value.integer > std::numeric_limits<int64_t>::max() ||
+         value.integer < std::numeric_limits<int64_t>::min())) {
+      error_with_help(node.span, "this number is too large for a type",
+                      "does not fit in 64 bits", "Use a smaller number.");
+      return;
+    }
+    result = std::move(value);
+  });
+  if (!result.has_value()) {
+    mark_error();
+  }
+  cache_.type_constants_.insert_or_assign(&node, result);
+  return result;
 }
 
 /// The bare name a value-argument node spells, if it is one — the `open` in
@@ -187,7 +421,23 @@ auto checker::resolve_value_arg(const ast::node &node,
   const auto &declared_entry = session_.types_.entry(declared);
   if (declared_entry.kind == type_kind::sum_kind &&
       declared_entry.decl != nullptr) {
-    const auto name = value_arg_name(node);
+    const auto &sum =
+        ast::cast<const ast::sum_type_def>(*declared_entry.decl->definition);
+    const auto variant_named = [&](std::string_view wanted) -> bool {
+      return std::ranges::contains(sum.body.variants, wanted,
+                                   &ast::sum_variant::name);
+    };
+    auto name = value_arg_name(node);
+    if (!name.has_value() || !variant_named(*name)) {
+      const auto value = constant_in_type(node, ctx, declared);
+      if (value.has_value() &&
+          value->kind == comptime::value_kind::variant_instance &&
+          value->elements.empty()) {
+        name = value->variant_tag;
+      } else if (cache_.type_constants_.contains(&node) && !value.has_value()) {
+        return k_error_type;
+      }
+    }
     if (!name.has_value()) {
       if (!ctx.quiet) {
         error_with_help(span,
@@ -199,13 +449,9 @@ auto checker::resolve_value_arg(const ast::node &node,
       }
       return k_error_type;
     }
-    const auto &sum =
-        ast::cast<const ast::sum_type_def>(*declared_entry.decl->definition);
-    for (const auto &variant : sum.body.variants) {
-      if (variant.name == *name) {
-        return session_.types_.const_variant(*declared_entry.decl,
-                                             declared_entry.module_name, *name);
-      }
+    if (variant_named(*name)) {
+      return session_.types_.const_variant(*declared_entry.decl,
+                                           declared_entry.module_name, *name);
     }
     if (!ctx.quiet) {
       auto names = std::vector<std::string>{};
@@ -231,7 +477,7 @@ auto checker::resolve_value_arg(const ast::node &node,
     return resolve_bool_value_arg(node, param, ctx, span);
   }
 
-  if (!value_poly(node, ctx).has_value()) {
+  if (!value_poly(node, ctx, declared).has_value()) {
     if (is_bool_literal(node) && session_.types_.is_integer(declared)) {
       if (!ctx.quiet) {
         auto diag = diagnostic(
@@ -255,10 +501,10 @@ auto checker::resolve_value_arg(const ast::node &node,
 /// match every length.
 auto checker::value_slot_of(const ast::node &node, type_id declared,
                             const resolve_ctx &ctx) -> type_id {
-  const auto poly = value_poly(node, ctx);
+  const auto poly = value_poly(node, ctx, declared);
   if (!poly.has_value()) {
     if (!ctx.quiet) {
-      report_value_arg(node, ctx);
+      report_value_arg(node, ctx, declared);
     }
     return k_error_type;
   }
@@ -288,28 +534,33 @@ auto checker::name_in_value_arg(const std::vector<std::string> &path,
       name_poly(name, ctx).has_value()) {
     return value_arg_problem::none;
   }
-  if (lookup_value(path.front()) != nullptr) {
+  if (ctx.use_type_param_stack && is_local_name(path.front())) {
     error_with_help(span,
                     std::format("the value of `{}` is not known at compile "
                                 "time",
                                 name),
                     "a type cannot depend on it",
-                    "Write a number here, or a value parameter such as the "
-                    "`n` of `def f[n: usize]`.");
+                    "Write a number here, the name of a `static let`, or a "
+                    "value parameter such as the `n` of `def f[n: usize]`.");
     return value_arg_problem::reported;
   }
-  const auto is_constant =
-      path.size() == 1
-          ? find_module_scope_value(name).has_value()
-          : find_by_path(&module_members::statics, path).has_value();
-  if (is_constant) {
-    return value_arg_problem::computed;
+  if (names_static(path)) {
+    return bodies_phase_ ? value_arg_problem::reported
+                         : value_arg_problem::too_early;
   }
   if (slot.has_value() || (path.size() == 1 && is_type_like_name(name))) {
     error_with_help(span, std::format("`{}` is a type, not a value", name),
                     "expected a number here",
                     "This position takes a whole number, such as an array's "
                     "length, or a value parameter.");
+    return value_arg_problem::reported;
+  }
+  if (find_module_scope_value(path.front()).has_value() ||
+      find_by_path(&module_members::functions, path).has_value()) {
+    error_with_help(span, std::format("`{}` is a function, not a number", name),
+                    "expected a number here",
+                    std::format("Call it to use what it returns: `{}()`.",
+                                name));
     return value_arg_problem::reported;
   }
   emit_undefined_name(span, name);
@@ -319,11 +570,14 @@ auto checker::name_in_value_arg(const std::vector<std::string> &path,
 /// Why `value_poly` refuses `node`. A part that is wrong by itself is
 /// reported here, at that part.
 auto checker::value_arg_problem_of(const ast::node &node,
-                                   const resolve_ctx &ctx)
+                                   const resolve_ctx &ctx, type_id declared)
     -> value_arg_problem {
   using problem = value_arg_problem;
-  if (value_poly(node, ctx).has_value()) {
+  if (value_poly(node, ctx, declared).has_value()) {
     return problem::none;
+  }
+  if (cache_.type_constants_.contains(&node)) {
+    return problem::reported;
   }
   switch (node.kind) {
   case ast::node_kind::ident_expr:
@@ -341,32 +595,30 @@ auto checker::value_arg_problem_of(const ast::node &node,
     if (binary.lhs == nullptr || binary.rhs == nullptr) {
       return problem::reported;
     }
-    const auto left = value_arg_problem_of(*binary.lhs, ctx);
-    const auto right = value_arg_problem_of(*binary.rhs, ctx);
+    const auto left = value_arg_problem_of(*binary.lhs, ctx, declared);
+    const auto right = value_arg_problem_of(*binary.rhs, ctx, declared);
     if (left != problem::none) {
       return left;
     }
     if (right != problem::none) {
       return right;
     }
-    const auto closed = [&](const ast::node &side) -> bool {
-      const auto poly = value_poly(side, ctx);
-      return poly.has_value() && poly->is_constant();
-    };
-    return closed(*binary.lhs) && closed(*binary.rhs) ? problem::computed
-                                                      : problem::open;
+    return !bodies_phase_ && open_name_in(node, ctx) == open_name::none
+               ? problem::too_early
+               : problem::open;
   }
   case ast::node_kind::unary_expr: {
     const auto &unary = ast::cast<const ast::unary_expr>(node);
     if (unary.operand != nullptr) {
-      const auto inner = value_arg_problem_of(*unary.operand, ctx);
-      return inner == problem::none ? problem::computed : inner;
+      const auto inner = value_arg_problem_of(*unary.operand, ctx, declared);
+      return inner == problem::none ? problem::open : inner;
     }
     return problem::reported;
   }
   case ast::node_kind::group_expr: {
     const auto &group = ast::cast<const ast::group_expr>(node);
-    return group.inner != nullptr ? value_arg_problem_of(*group.inner, ctx)
+    return group.inner != nullptr ? value_arg_problem_of(*group.inner, ctx,
+                                                         declared)
                                   : problem::reported;
   }
   case ast::node_kind::literal_expr:
@@ -379,21 +631,32 @@ auto checker::value_arg_problem_of(const ast::node &node,
     break;
   case ast::node_kind::call_expr:
   case ast::node_kind::field_expr:
+  case ast::node_kind::index_expr:
+  case ast::node_kind::cast_expr:
+  case ast::node_kind::module_path_expr:
   case ast::node_kind::if_expr:
   case ast::node_kind::match_expr: {
-    // A run-time value in it can never be computed here. A name the
-    // expression binds itself (a lambda's parameter) is not in scope yet.
-    auto found = problem::computed;
+    if (const auto path = dotted_name(node); !path.empty()) {
+      return name_in_value_arg(path, node.span, ctx);
+    }
+    const auto open = open_name_in(node, ctx);
+    if (open == open_name::parameter) {
+      return problem::open;
+    }
+    if (open == open_name::none) {
+      return problem::too_early;
+    }
+    // A run-time value in it can never be computed here.
+    auto found = problem::too_early;
     ast::walk(node, [&](const ast::node &part) -> bool {
-      const auto *ident = ast::as<const ast::ident_expr>(&part);
-      if (ident != nullptr && found == problem::computed &&
-          lookup_value(ident->name) != nullptr) {
-        const auto why = name_in_value_arg({ident->name}, part.span, ctx);
-        found = why == problem::reported ? why : found;
+      const auto path = dotted_name(part);
+      if (!path.empty() && found == problem::too_early &&
+          is_local_name(path.front())) {
+        found = name_in_value_arg({path.front()}, part.span, ctx);
       }
-      return found == problem::computed;
+      return found == problem::too_early;
     });
-    return found;
+    return problem::reported;
   }
   default:
     break;
@@ -406,11 +669,11 @@ auto checker::value_arg_problem_of(const ast::node &node,
 }
 
 /// Reports a value in a type that `value_poly` cannot read.
-auto checker::report_value_arg(const ast::node &node, const resolve_ctx &ctx)
-    -> void {
-  switch (value_arg_problem_of(node, ctx)) {
-  case value_arg_problem::computed:
-    report_unbuilt(core::unbuilt::computed_value_in_type, file_.file_id_,
+auto checker::report_value_arg(const ast::node &node, const resolve_ctx &ctx,
+                               type_id declared) -> void {
+  switch (value_arg_problem_of(node, ctx, declared)) {
+  case value_arg_problem::too_early:
+    report_unbuilt(core::unbuilt::early_value_in_type, file_.file_id_,
                    node.span);
     mark_error();
     return;
@@ -419,8 +682,8 @@ auto checker::report_value_arg(const ast::node &node, const resolve_ctx &ctx)
         node.span, "a type cannot hold this arithmetic on value parameters",
         "not a sum of parameters",
         "In a type, a value parameter can be added, subtracted, or "
-        "multiplied by a number. Take the result as another value parameter "
-        "instead.");
+        "multiplied by a number, and it cannot be passed to a call. Take the "
+        "result as another value parameter instead.");
     return;
   case value_arg_problem::none:
   case value_arg_problem::reported:
@@ -450,8 +713,8 @@ auto checker::require_type_arg(type_id found, const ast::node &node,
   return k_error_type;
 }
 
-/// A `bool` value argument is `true`, `false`, or the name of a value in
-/// scope (a `bool` value parameter). It is interned as the closed value 1 or
+/// A `bool` value argument is `true`, `false`, the name of a `bool` value
+/// parameter, or a constant to work out. It is interned as the closed value 1 or
 /// 0, so `conn[true]` and `conn[false]` are two types and compare by the
 /// same value rule as a `usize` index. Arithmetic has no meaning here, so
 /// anything else is an error rather than an unknown slot that would match
@@ -467,9 +730,16 @@ auto checker::resolve_bool_value_arg(const ast::node &node,
         bool_type, literal.lit_kind == token_kind::kw_true ? 1 : 0);
   }
   if (value_arg_name(node).has_value()) {
-    if (const auto poly = value_poly(node, ctx)) {
+    if (const auto poly = value_poly(node, ctx, bool_type)) {
       return session_.types_.symbolic_value(bool_type, *poly);
     }
+  } else if (const auto value = constant_in_type(node, ctx, bool_type);
+             value.has_value() &&
+             value->kind == comptime::value_kind::boolean) {
+    return session_.types_.const_value(bool_type, value->boolean ? 1 : 0);
+  }
+  if (cache_.type_constants_.contains(&node)) {
+    return k_error_type;
   }
   if (!ctx.quiet) {
     auto diag = diagnostic(
@@ -603,6 +873,13 @@ auto checker::resolve_type_args(const std::vector<ast::type_arg> &type_args,
     }
   }
   return args;
+}
+
+auto checker::resolve_trait_args(const ast::trait_decl &trait,
+                                 const ast::named_type &named,
+                                 const resolve_ctx &ctx)
+    -> std::vector<type_id> {
+  return resolve_type_args(named.type_args, ctx, &trait.type_params);
 }
 
 // ==========================================================================
@@ -1519,7 +1796,9 @@ auto checker::resolve_drop_plans_from(std::size_t first) -> void {
       continue;
     }
     auto visiting = std::unordered_set<type_id>{};
-    if (auto plan = resolve_drop_plan(id, visiting); plan.has_value()) {
+    const auto missing_before = cache_.missing_constants_;
+    if (auto plan = resolve_drop_plan(id, visiting);
+        plan.has_value() && cache_.missing_constants_ == missing_before) {
       session_.drop_plans_.emplace(id, std::move(*plan));
     }
   }
@@ -1551,6 +1830,7 @@ auto checker::compute_open_aggregate_shapes() -> aggregate_shapes {
 
 auto checker::add_aggregate_shapes(aggregate_shapes &shapes, bool settled_only,
                                    bool open) -> void {
+  const auto surveying = std::exchange(cache_.surveying_types_, true);
   for (std::size_t raw = 0; raw < session_.types_.count(); ++raw) {
     const auto id = static_cast<type_id>(raw);
     if (shapes.contains(id)) {
@@ -1569,6 +1849,7 @@ auto checker::add_aggregate_shapes(aggregate_shapes &shapes, bool settled_only,
       continue;
     }
     auto shape = aggregate_shape{};
+    const auto missing_before = cache_.missing_constants_;
     if (is_prelude_sum) {
       const auto settled = [&](type_id arg) -> type_id {
         return lowering_type(arg);
@@ -1623,8 +1904,11 @@ auto checker::add_aggregate_shapes(aggregate_shapes &shapes, bool settled_only,
         continue;
       }
     }
-    shapes.emplace(id, std::move(shape));
+    if (cache_.missing_constants_ == missing_before) {
+      shapes.emplace(id, std::move(shape));
+    }
   }
+  cache_.surveying_types_ = surveying;
 }
 
 // ==========================================================================

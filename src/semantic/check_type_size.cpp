@@ -529,6 +529,7 @@ auto checker::member_type(const type_entry &instance,
     return k_error_type;
   }
   const auto first_new = session_.types_.count();
+  const auto missing_before = cache_.missing_constants_;
   const auto type = settle(resolve_type(written, ctx));
   for (auto made = first_new; made < session_.types_.count(); ++made) {
     member_chains_.emplace(static_cast<type_id>(made), chain);
@@ -543,6 +544,7 @@ auto checker::member_type(const type_entry &instance,
   if (nesting_of(type) <= deepest_member_) {
     if (id != k_unknown_type && type != k_unknown_type &&
         type != k_error_type && !mentions_type_var(type) &&
+        cache_.missing_constants_ == missing_before &&
         std::ranges::none_of(instance.args, [&](type_id arg) -> bool {
           return mentions_type_var(settle(arg));
         })) {

@@ -16,10 +16,6 @@ auto describe(unbuilt feature) -> unbuilt_feature {
     return {.what = "an `async generator def`",
             .help = "Make the function a `generator def` that does not "
                     "`await`, or an `async def` that returns a list."};
-  case unbuilt::computed_value_in_type:
-    return {.what = "a value in a type that has to be computed",
-            .help = "Write the number itself. A `static` cannot be named here "
-                    "yet, and neither can a call."};
   case unbuilt::conditional_wait:
     return {.what = "waiting for a task in a part of a statement "
                     "that may not run",
@@ -32,6 +28,11 @@ auto describe(unbuilt feature) -> unbuilt_feature {
                     "`static if` or a splice",
             .help = "Bind the value to one name, and read its parts "
                     "from that."};
+  case unbuilt::early_value_in_type:
+    return {.what = "a value that has to be computed in the first line of an "
+                    "`impl` or an `extend`",
+            .help = "Write a number, or the name of a `static let` that is "
+                    "made of numbers."};
   case unbuilt::float128:
     return {.what = "`float128`", .help = "Use `float64`."};
   case unbuilt::generic_default:
@@ -62,26 +63,18 @@ auto describe(unbuilt feature) -> unbuilt_feature {
                     "`some`",
             .help = "Each impl may hide another type. Declare the result as "
                     "an associated type of the trait, with a bound on it."};
-  case unbuilt::static_expression:
-    return {.what = "a `static` expression in a function",
-            .help = "Write the value as a `static let` at the top of the file, "
-                    "and use its name."};
   case unbuilt::static_if_declaration:
     return {.what = "a declaration inside a `static if` at the top level",
             .help = "Move the declaration out of the `static if`. To choose "
                     "between two values, write the `static if` in a "
                     "function."};
-  case unbuilt::static_function_value:
-    return {.what = "a lambda inside a list, an array or a variant that a "
-                    "`static let` holds",
-            .help = "Write the lambda as a named function and name it "
-                    "there."};
   case unbuilt::static_reference_read:
     return {.what = "reading this `static let` while the program runs",
             .help = "Run-time code reads a static made of numbers, booleans, "
-                    "strings, arrays, lists, tuples, structs and variants. "
-                    "Read any other from compile-time code, or make it a "
-                    "`let` in the function."};
+                    "strings, functions, arrays, lists, tuples, structs, "
+                    "variants and `&` references to those. Read any other "
+                    "from compile-time code, or make it a `let` in the "
+                    "function."};
   case unbuilt::too_many_alternatives:
     return {.what = "a pattern whose `|`s combine into this many alternatives",
             .help = "Split it into several arms, or match the inner value in "

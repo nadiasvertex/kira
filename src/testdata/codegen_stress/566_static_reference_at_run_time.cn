@@ -1,0 +1,38 @@
+# expect: 158
+module codegen_stress.static_reference_at_run_time
+
+# A reference in a static points at a value of its own that lasts as long as the
+# program, also inside a struct, a list or a variant, and through another one.
+
+use std.string.string
+type node = { v: int32, next: &int32 }
+type deep = { name: string, at: &node }
+static let inner: int32 = 41
+static let made: &string = &"text{1}"
+static let d: deep = deep { name: "n{2}", at: &node { v: 5, next: &inner } }
+static let rs: list[&int32] = [&1, &2, &inner]
+static let maybe: option[&int32] = @some(&9)
+static let rows: &list[list[int32]] = &[[1, 2], [3]]
+type loud = { v: list[int32] }
+impl drop for loud:
+    def drop(mut self) -> unit:
+        self.v[0] = 99
+static def make() -> loud: loud { v: [5, 6] }
+# The value `held` points at lasts as long as the program: it is not dropped.
+static let held: &loud = &make()
+static let seven: &int32 = &7
+def second() -> &int32: rs[1]
+def main() -> int32:
+    var t = *d.at.next + d.at.v
+    if *made != "text1" or d.name != "n2":
+        return 1
+    for r in &rs:
+        t += **r
+    t += *second()
+    t += match maybe:
+        @some(x) => *x
+        @none => 100
+    t += rows[0][1] + rows.len() as int32
+    let copy = d
+    t += *copy.at.next
+    return t + held.v[0] + *seven

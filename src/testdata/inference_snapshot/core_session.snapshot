@@ -13497,13 +13497,13 @@ function codegen_stress.static_for_copies_capture_apart.main
               token=integer literal spelling=10
   parameters_scope=k125
 static codegen_stress.static_for_copies_capture_apart.static$ks$31 type=list[int32]
-  call : list[int32] origin=- continues=no
+  call : list[int32] origin=k1 continues=no
     context_origin=-
     callee form=function name=list::from_array$2$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::from_array$2$list_int32_ instance_of=from_array
       generic_args=[int32, 2]
       signature=fn(array[int32, 2]) -> list[int32] receiver=none
     arg
-      array_init : array[int32, 2] origin=- continues=no
+      array_init : array[int32, 2] origin=k2 continues=no
         field_names=[] field_indices=[] repeat=-
         element
           literal : int32 origin=- continues=no
@@ -13512,22 +13512,22 @@ static codegen_stress.static_for_copies_capture_apart.static$ks$31 type=list[int
           literal : int32 origin=- continues=no
             token=integer literal spelling=3
 static codegen_stress.static_for_copies_capture_apart.static$rows$30 type=list[list[int32]]
-  call : list[list[int32]] origin=- continues=no
+  call : list[list[int32]] origin=k1 continues=no
     context_origin=-
     callee form=function name=list::from_array$2$list_list_int32__ owner_module=std.list impl_target= trait_name= decl=list::from_array$2$list_list_int32__ instance_of=from_array
       generic_args=[list[int32], 2]
       signature=fn(array[list[int32], 2]) -> list[list[int32]] receiver=none
     arg
-      array_init : array[list[int32], 2] origin=- continues=no
+      array_init : array[list[int32], 2] origin=k2 continues=no
         field_names=[] field_indices=[] repeat=-
         element
-          call : list[int32] origin=- continues=no
+          call : list[int32] origin=k3 continues=no
             context_origin=-
             callee form=function name=list::from_array$3$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::from_array$3$list_int32_ instance_of=from_array
               generic_args=[int32, 3]
               signature=fn(array[int32, 3]) -> list[int32] receiver=none
             arg
-              array_init : array[int32, 3] origin=- continues=no
+              array_init : array[int32, 3] origin=k4 continues=no
                 field_names=[] field_indices=[] repeat=-
                 element
                   literal : int32 origin=- continues=no
@@ -13539,13 +13539,13 @@ static codegen_stress.static_for_copies_capture_apart.static$rows$30 type=list[l
                   literal : int32 origin=- continues=no
                     token=integer literal spelling=3
         element
-          call : list[int32] origin=- continues=no
+          call : list[int32] origin=k5 continues=no
             context_origin=-
             callee form=function name=list::from_array$2$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::from_array$2$list_int32_ instance_of=from_array
               generic_args=[int32, 2]
               signature=fn(array[int32, 2]) -> list[int32] receiver=none
             arg
-              array_init : array[int32, 2] origin=- continues=no
+              array_init : array[int32, 2] origin=k6 continues=no
                 field_names=[] field_indices=[] repeat=-
                 element
                   literal : int32 origin=- continues=no
@@ -14849,25 +14849,25 @@ function codegen_stress.static_for_copies_drop_apart.size
                     place root=local symbol=%2 name=w module= type=int32
   parameters_scope=k16
 static codegen_stress.static_for_copies_drop_apart.static$bags$28 type=list[bag]
-  call : list[bag] origin=- continues=no
+  call : list[bag] origin=k1 continues=no
     context_origin=-
     callee form=function name=list::from_array$2$list_bag_ owner_module=std.list impl_target= trait_name= decl=list::from_array$2$list_bag_ instance_of=from_array
       generic_args=[bag, 2]
       signature=fn(array[bag, 2]) -> list[bag] receiver=none
     arg
-      array_init : array[bag, 2] origin=- continues=no
+      array_init : array[bag, 2] origin=k2 continues=no
         field_names=[] field_indices=[] repeat=-
         element
-          struct_init : bag origin=- continues=no
+          struct_init : bag origin=k3 continues=no
             field_names=[xs, n] field_indices=[0, 1] repeat=-
             element
-              call : list[int32] origin=- continues=no
+              call : list[int32] origin=k4 continues=no
                 context_origin=-
                 callee form=function name=list::from_array$1$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::from_array$1$list_int32_ instance_of=from_array
                   generic_args=[int32, 1]
                   signature=fn(array[int32, 1]) -> list[int32] receiver=none
                 arg
-                  array_init : array[int32, 1] origin=- continues=no
+                  array_init : array[int32, 1] origin=k5 continues=no
                     field_names=[] field_indices=[] repeat=-
                     element
                       literal : int32 origin=- continues=no
@@ -14876,16 +14876,16 @@ static codegen_stress.static_for_copies_drop_apart.static$bags$28 type=list[bag]
               literal : int32 origin=- continues=no
                 token=integer literal spelling=1
         element
-          struct_init : bag origin=- continues=no
+          struct_init : bag origin=k6 continues=no
             field_names=[xs, n] field_indices=[0, 1] repeat=-
             element
-              call : list[int32] origin=- continues=no
+              call : list[int32] origin=k7 continues=no
                 context_origin=-
                 callee form=function name=list::from_array$7$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::from_array$7$list_int32_ instance_of=from_array
                   generic_args=[int32, 7]
                   signature=fn(array[int32, 7]) -> list[int32] receiver=none
                 arg
-                  array_init : array[int32, 7] origin=- continues=no
+                  array_init : array[int32, 7] origin=k8 continues=no
                     field_names=[] field_indices=[] repeat=-
                     element
                       literal : int32 origin=- continues=no
@@ -14912,13 +14912,13 @@ static codegen_stress.static_for_copies_drop_apart.static$bags$28 type=list[bag]
               literal : int32 origin=- continues=no
                 token=integer literal spelling=2
 static codegen_stress.static_for_copies_drop_apart.static$ks$27 type=list[int32]
-  call : list[int32] origin=- continues=no
+  call : list[int32] origin=k1 continues=no
     context_origin=-
     callee form=function name=list::from_array$3$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::from_array$3$list_int32_ instance_of=from_array
       generic_args=[int32, 3]
       signature=fn(array[int32, 3]) -> list[int32] receiver=none
     arg
-      array_init : array[int32, 3] origin=- continues=no
+      array_init : array[int32, 3] origin=k2 continues=no
         field_names=[] field_indices=[] repeat=-
         element
           literal : int32 origin=- continues=no
@@ -14930,22 +14930,22 @@ static codegen_stress.static_for_copies_drop_apart.static$ks$27 type=list[int32]
           literal : int32 origin=- continues=no
             token=integer literal spelling=3
 static codegen_stress.static_for_copies_drop_apart.static$rows$26 type=list[list[int32]]
-  call : list[list[int32]] origin=- continues=no
+  call : list[list[int32]] origin=k1 continues=no
     context_origin=-
     callee form=function name=list::from_array$3$list_list_int32__ owner_module=std.list impl_target= trait_name= decl=list::from_array$3$list_list_int32__ instance_of=from_array
       generic_args=[list[int32], 3]
       signature=fn(array[list[int32], 3]) -> list[list[int32]] receiver=none
     arg
-      array_init : array[list[int32], 3] origin=- continues=no
+      array_init : array[list[int32], 3] origin=k2 continues=no
         field_names=[] field_indices=[] repeat=-
         element
-          call : list[int32] origin=- continues=no
+          call : list[int32] origin=k3 continues=no
             context_origin=-
             callee form=function name=list::from_array$3$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::from_array$3$list_int32_ instance_of=from_array
               generic_args=[int32, 3]
               signature=fn(array[int32, 3]) -> list[int32] receiver=none
             arg
-              array_init : array[int32, 3] origin=- continues=no
+              array_init : array[int32, 3] origin=k4 continues=no
                 field_names=[] field_indices=[] repeat=-
                 element
                   literal : int32 origin=- continues=no
@@ -14957,13 +14957,13 @@ static codegen_stress.static_for_copies_drop_apart.static$rows$26 type=list[list
                   literal : int32 origin=- continues=no
                     token=integer literal spelling=3
         element
-          call : list[int32] origin=- continues=no
+          call : list[int32] origin=k5 continues=no
             context_origin=-
             callee form=function name=list::from_array$2$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::from_array$2$list_int32_ instance_of=from_array
               generic_args=[int32, 2]
               signature=fn(array[int32, 2]) -> list[int32] receiver=none
             arg
-              array_init : array[int32, 2] origin=- continues=no
+              array_init : array[int32, 2] origin=k6 continues=no
                 field_names=[] field_indices=[] repeat=-
                 element
                   literal : int32 origin=- continues=no
@@ -14972,37 +14972,37 @@ static codegen_stress.static_for_copies_drop_apart.static$rows$26 type=list[list
                   literal : int32 origin=- continues=no
                     token=integer literal spelling=5
         element
-          call : list[int32] origin=- continues=no
+          call : list[int32] origin=k7 continues=no
             context_origin=-
             callee form=function name=list::from_array$1$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::from_array$1$list_int32_ instance_of=from_array
               generic_args=[int32, 1]
               signature=fn(array[int32, 1]) -> list[int32] receiver=none
             arg
-              array_init : array[int32, 1] origin=- continues=no
+              array_init : array[int32, 1] origin=k8 continues=no
                 field_names=[] field_indices=[] repeat=-
                 element
                   literal : int32 origin=- continues=no
                     token=integer literal spelling=6
 static codegen_stress.static_for_copies_drop_apart.static$shapes$29 type=list[shape]
-  call : list[shape] origin=- continues=no
+  call : list[shape] origin=k1 continues=no
     context_origin=-
     callee form=function name=list::from_array$2$list_shape_ owner_module=std.list impl_target= trait_name= decl=list::from_array$2$list_shape_ instance_of=from_array
       generic_args=[shape, 2]
       signature=fn(array[shape, 2]) -> list[shape] receiver=none
     arg
-      array_init : array[shape, 2] origin=- continues=no
+      array_init : array[shape, 2] origin=k2 continues=no
         field_names=[] field_indices=[] repeat=-
         element
-          variant_init : shape origin=- continues=no
+          variant_init : shape origin=k3 continues=no
             variant=circle index=0
             payload
-              call : list[int32] origin=- continues=no
+              call : list[int32] origin=k4 continues=no
                 context_origin=-
                 callee form=function name=list::from_array$2$list_int32_ owner_module=std.list impl_target= trait_name= decl=list::from_array$2$list_int32_ instance_of=from_array
                   generic_args=[int32, 2]
                   signature=fn(array[int32, 2]) -> list[int32] receiver=none
                 arg
-                  array_init : array[int32, 2] origin=- continues=no
+                  array_init : array[int32, 2] origin=k5 continues=no
                     field_names=[] field_indices=[] repeat=-
                     element
                       literal : int32 origin=- continues=no
@@ -15011,7 +15011,7 @@ static codegen_stress.static_for_copies_drop_apart.static$shapes$29 type=list[sh
                       literal : int32 origin=- continues=no
                         token=integer literal spelling=1
         element
-          variant_init : shape origin=- continues=no
+          variant_init : shape origin=k6 continues=no
             variant=square index=1
             payload
               literal : int32 origin=- continues=no
@@ -74767,7 +74767,7 @@ function std.unicode.to_uppercase
   parameters_scope=k40
 module std.unicode_tables file=yes
 static std.unicode_tables.static$CASED_HI$1 type=array[uint32, 147]
-  array_init : array[uint32, 147] origin=- continues=no
+  array_init : array[uint32, 147] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
@@ -75211,7 +75211,7 @@ static std.unicode_tables.static$CASED_HI$1 type=array[uint32, 147]
       literal : uint32 origin=- continues=no
         token=integer literal spelling=125251
 static std.unicode_tables.static$CASED_LO$0 type=array[uint32, 147]
-  array_init : array[uint32, 147] origin=- continues=no
+  array_init : array[uint32, 147] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
@@ -75655,7 +75655,7 @@ static std.unicode_tables.static$CASED_LO$0 type=array[uint32, 147]
       literal : uint32 origin=- continues=no
         token=integer literal spelling=125184
 static std.unicode_tables.static$CASE_IGNORABLE_HI$3 type=array[uint32, 376]
-  array_init : array[uint32, 376] origin=- continues=no
+  array_init : array[uint32, 376] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
@@ -76786,7 +76786,7 @@ static std.unicode_tables.static$CASE_IGNORABLE_HI$3 type=array[uint32, 376]
       literal : uint32 origin=- continues=no
         token=integer literal spelling=917999
 static std.unicode_tables.static$CASE_IGNORABLE_LO$2 type=array[uint32, 376]
-  array_init : array[uint32, 376] origin=- continues=no
+  array_init : array[uint32, 376] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
@@ -77917,7 +77917,7 @@ static std.unicode_tables.static$CASE_IGNORABLE_LO$2 type=array[uint32, 376]
       literal : uint32 origin=- continues=no
         token=integer literal spelling=917760
 static std.unicode_tables.static$FOLD_COUNT$21 type=array[uint8, 1585]
-  array_init : array[uint8, 1585] origin=- continues=no
+  array_init : array[uint8, 1585] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint8 origin=- continues=no
@@ -82675,7 +82675,7 @@ static std.unicode_tables.static$FOLD_COUNT$21 type=array[uint8, 1585]
       literal : uint8 origin=- continues=no
         token=integer literal spelling=1
 static std.unicode_tables.static$FOLD_CP0$22 type=array[uint32, 1585]
-  array_init : array[uint32, 1585] origin=- continues=no
+  array_init : array[uint32, 1585] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
@@ -87433,7 +87433,7 @@ static std.unicode_tables.static$FOLD_CP0$22 type=array[uint32, 1585]
       literal : uint32 origin=- continues=no
         token=integer literal spelling=125251
 static std.unicode_tables.static$FOLD_CP1$23 type=array[uint32, 1585]
-  array_init : array[uint32, 1585] origin=- continues=no
+  array_init : array[uint32, 1585] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
@@ -92191,7 +92191,7 @@ static std.unicode_tables.static$FOLD_CP1$23 type=array[uint32, 1585]
       literal : uint32 origin=- continues=no
         token=integer literal spelling=0
 static std.unicode_tables.static$FOLD_CP2$24 type=array[uint32, 1585]
-  array_init : array[uint32, 1585] origin=- continues=no
+  array_init : array[uint32, 1585] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
@@ -96949,7 +96949,7 @@ static std.unicode_tables.static$FOLD_CP2$24 type=array[uint32, 1585]
       literal : uint32 origin=- continues=no
         token=integer literal spelling=0
 static std.unicode_tables.static$FOLD_CP3$25 type=array[uint32, 1585]
-  array_init : array[uint32, 1585] origin=- continues=no
+  array_init : array[uint32, 1585] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
@@ -101707,7 +101707,7 @@ static std.unicode_tables.static$FOLD_CP3$25 type=array[uint32, 1585]
       literal : uint32 origin=- continues=no
         token=integer literal spelling=0
 static std.unicode_tables.static$FOLD_KEY$20 type=array[uint32, 1585]
-  array_init : array[uint32, 1585] origin=- continues=no
+  array_init : array[uint32, 1585] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
@@ -106465,43 +106465,43 @@ static std.unicode_tables.static$FOLD_KEY$20 type=array[uint32, 1585]
       literal : uint32 origin=- continues=no
         token=integer literal spelling=125217
 static std.unicode_tables.static$LOWER_FULL_COUNT$13 type=array[uint8, 1]
-  array_init : array[uint8, 1] origin=- continues=no
+  array_init : array[uint8, 1] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint8 origin=- continues=no
         token=integer literal spelling=2
 static std.unicode_tables.static$LOWER_FULL_CP0$14 type=array[uint32, 1]
-  array_init : array[uint32, 1] origin=- continues=no
+  array_init : array[uint32, 1] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
         token=integer literal spelling=105
 static std.unicode_tables.static$LOWER_FULL_CP1$15 type=array[uint32, 1]
-  array_init : array[uint32, 1] origin=- continues=no
+  array_init : array[uint32, 1] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
         token=integer literal spelling=775
 static std.unicode_tables.static$LOWER_FULL_CP2$16 type=array[uint32, 1]
-  array_init : array[uint32, 1] origin=- continues=no
+  array_init : array[uint32, 1] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
         token=integer literal spelling=0
 static std.unicode_tables.static$LOWER_FULL_CP3$17 type=array[uint32, 1]
-  array_init : array[uint32, 1] origin=- continues=no
+  array_init : array[uint32, 1] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
         token=integer literal spelling=0
 static std.unicode_tables.static$LOWER_FULL_KEY$12 type=array[uint32, 1]
-  array_init : array[uint32, 1] origin=- continues=no
+  array_init : array[uint32, 1] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
         token=integer literal spelling=304
 static std.unicode_tables.static$SIMPLE_LOWER_KEY$18 type=array[uint32, 1488]
-  array_init : array[uint32, 1488] origin=- continues=no
+  array_init : array[uint32, 1488] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
@@ -110968,7 +110968,7 @@ static std.unicode_tables.static$SIMPLE_LOWER_KEY$18 type=array[uint32, 1488]
       literal : uint32 origin=- continues=no
         token=integer literal spelling=125217
 static std.unicode_tables.static$SIMPLE_LOWER_VAL$19 type=array[uint32, 1488]
-  array_init : array[uint32, 1488] origin=- continues=no
+  array_init : array[uint32, 1488] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
@@ -115435,7 +115435,7 @@ static std.unicode_tables.static$SIMPLE_LOWER_VAL$19 type=array[uint32, 1488]
       literal : uint32 origin=- continues=no
         token=integer literal spelling=125251
 static std.unicode_tables.static$SIMPLE_UPPER_KEY$10 type=array[uint32, 1505]
-  array_init : array[uint32, 1505] origin=- continues=no
+  array_init : array[uint32, 1505] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
@@ -119953,7 +119953,7 @@ static std.unicode_tables.static$SIMPLE_UPPER_KEY$10 type=array[uint32, 1505]
       literal : uint32 origin=- continues=no
         token=integer literal spelling=125251
 static std.unicode_tables.static$SIMPLE_UPPER_VAL$11 type=array[uint32, 1505]
-  array_init : array[uint32, 1505] origin=- continues=no
+  array_init : array[uint32, 1505] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
@@ -124471,7 +124471,7 @@ static std.unicode_tables.static$SIMPLE_UPPER_VAL$11 type=array[uint32, 1505]
       literal : uint32 origin=- continues=no
         token=integer literal spelling=125217
 static std.unicode_tables.static$UPPER_FULL_COUNT$5 type=array[uint8, 102]
-  array_init : array[uint8, 102] origin=- continues=no
+  array_init : array[uint8, 102] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint8 origin=- continues=no
@@ -124780,7 +124780,7 @@ static std.unicode_tables.static$UPPER_FULL_COUNT$5 type=array[uint8, 102]
       literal : uint8 origin=- continues=no
         token=integer literal spelling=2
 static std.unicode_tables.static$UPPER_FULL_CP0$6 type=array[uint32, 102]
-  array_init : array[uint32, 102] origin=- continues=no
+  array_init : array[uint32, 102] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
@@ -125089,7 +125089,7 @@ static std.unicode_tables.static$UPPER_FULL_CP0$6 type=array[uint32, 102]
       literal : uint32 origin=- continues=no
         token=integer literal spelling=1348
 static std.unicode_tables.static$UPPER_FULL_CP1$7 type=array[uint32, 102]
-  array_init : array[uint32, 102] origin=- continues=no
+  array_init : array[uint32, 102] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
@@ -125398,7 +125398,7 @@ static std.unicode_tables.static$UPPER_FULL_CP1$7 type=array[uint32, 102]
       literal : uint32 origin=- continues=no
         token=integer literal spelling=1341
 static std.unicode_tables.static$UPPER_FULL_CP2$8 type=array[uint32, 102]
-  array_init : array[uint32, 102] origin=- continues=no
+  array_init : array[uint32, 102] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
@@ -125707,7 +125707,7 @@ static std.unicode_tables.static$UPPER_FULL_CP2$8 type=array[uint32, 102]
       literal : uint32 origin=- continues=no
         token=integer literal spelling=0
 static std.unicode_tables.static$UPPER_FULL_CP3$9 type=array[uint32, 102]
-  array_init : array[uint32, 102] origin=- continues=no
+  array_init : array[uint32, 102] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no
@@ -126016,7 +126016,7 @@ static std.unicode_tables.static$UPPER_FULL_CP3$9 type=array[uint32, 102]
       literal : uint32 origin=- continues=no
         token=integer literal spelling=0
 static std.unicode_tables.static$UPPER_FULL_KEY$4 type=array[uint32, 102]
-  array_init : array[uint32, 102] origin=- continues=no
+  array_init : array[uint32, 102] origin=k1 continues=no
     field_names=[] field_indices=[] repeat=-
     element
       literal : uint32 origin=- continues=no

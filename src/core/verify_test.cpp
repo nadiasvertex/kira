@@ -718,6 +718,12 @@ auto make_fn(std::string name, std::vector<param> params, tid ret, ptr<block> bo
   return f;
 }
 
+/// `static_global::init` for `value`.
+auto init_of(ptr<expr> value) -> ptr<function> {
+  const auto type = value != nullptr ? value->type : k_unknown_type;
+  return make_fn("init", {}, type, blk(type, {}, std::move(value)));
+}
+
 /// A function over the standard parameters.
 auto std_fn(const world &w, tid ret, ptr_vec<stmt> statements, ptr<expr> result = nullptr)
     -> ptr<function> {
@@ -735,12 +741,13 @@ auto verify_all(world &w, std::vector<ptr<function>> functions,
     m.functions.push_back(std::move(f));
   }
   m.statics.push_back(
-      static_global{.name = "g", .module = "m", .type = w.i32, .value = ilit(w.i32)});
+      static_global{.name = "g", .module = "m", .type = w.i32, .init = init_of(ilit(w.i32))});
   m.statics.push_back(static_global{
       .name = "gp",
       .module = "m",
       .type = w.pair,
-      .value = agg(node_kind::struct_init, w.pair, E(ilit(w.i32), blit(w)), {"a", "b"})});
+      .init = init_of(
+          agg(node_kind::struct_init, w.pair, E(ilit(w.i32), blit(w)), {"a", "b"}))});
   for (auto &s : statics) {
     m.statics.push_back(std::move(s));
   }
@@ -3570,7 +3577,7 @@ auto test_f4_statics() -> void {
   auto w = world{};
   const auto run = [&](tid type, ptr<expr> value) {
     auto statics = std::vector<static_global>{};
-    statics.push_back(static_global{.name = "s", .module = "m", .type = type, .value = std::move(value)});
+    statics.push_back(static_global{.name = "s", .module = "m", .type = type, .init = init_of(std::move(value))});
     return verify_all(w, {}, std::move(statics));
   };
   ok(run(w.i32, num(w)), "a static built from a literal");
@@ -3593,7 +3600,12 @@ auto test_f4_statics() -> void {
       "a static built from an operator");
   bad(run(w.i32, cast_to(w.i32, num(w))), {"F4"}, "a static built from a cast");
   bad(run(w.i32, blk(w.i32, S(), num(w))), "F4", "a static whose value is a block");
-  bad(run(w.ref_i32, borrow_of(w, global_pl("m", "g", w.i32))), "F4", "a static whose value is a borrow");
+  ok(run(w.ref_i32, borrow_of(w, global_pl("m", "g", w.i32))),
+     "a static that points at another static");
+  bad(run(w.ref_i32, borrow_of(w, with(global_pl("m", "gp", w.pair), field_step(w.i32, "a", 0)))), "F4",
+      "a static that points into another static");
+  ok(run(w.fn_i32, lambda_of(w, {prm(w.fresh(), w.i32)}, {}, w.i32, blk(w.i32, S(), num(w)))),
+     "a static that holds a lambda");
   bad(run(w.pair, agg(node_kind::struct_init, w.pair,
                       E(prim_bin(ast::binary_op::add, w.i32, num(w), num(w)), blit(w)), {"a", "b"})),
       "F4", "a static whose construction holds an operator");

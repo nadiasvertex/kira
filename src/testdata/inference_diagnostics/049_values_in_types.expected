@@ -1,0 +1,39 @@
+error: a `usize` belongs here, and this is `int32`
+  --> 049_values_in_types.cn:11:30
+   11 | def of_type(xs: array[int32, small]) -> int32: 0
+      |                              ^^^^^ not a `usize`
+  help: Give `small` the type `usize` where it is declared, or convert it here: `small as usize`.
+
+error: `get` is a function, not a number
+  --> 049_values_in_types.cn:13:34
+   13 | def of_function(xs: array[int32, get]) -> int32: 0
+      |                                  ^^^ expected a number here
+  help: Call it to use what it returns: `get()`.
+
+error: compile-time call to `boom` failed: it divided by zero
+  --> 049_values_in_types.cn:15:33
+   15 | def of_failure(xs: array[int32, boom()]) -> int32: 0
+      |                                 ^^^^^^ evaluated at compile time here
+  note: it failed here, in `boom`
+    --> 049_values_in_types.cn:9:22
+      9 | def boom() -> usize: 1 / (get() - 3)
+        |                      ^^^^^^^^^^^^^^^ failed here
+
+error: a type cannot hold this arithmetic on value parameters
+  --> 049_values_in_types.cn:17:45
+   17 | def of_parameter[n: usize](xs: array[int32, twice(n)]) -> int32: 0
+      |                                             ^^^^^^^^ not a sum of parameters
+  help: In a type, a value parameter can be added, subtracted, or multiplied by a number, and it cannot be passed to a call. Take the result as another value parameter instead.
+
+error: the value of `m` is not known at compile time
+  --> 049_values_in_types.cn:22:32
+   22 |     let xs: array[int32, twice(m)] = [1]
+      |                                ^ a type cannot depend on it
+  help: Write a number here, the name of a `static let`, or a value parameter such as the `n` of `def f[n: usize]`.
+
+error: a `static` expression cannot use `m`, whose value is known only when the program runs
+  --> 049_values_in_types.cn:23:19
+   23 |     return static m as int32 + 1
+      |                   ^ not known while compiling
+  help: Its value is worked out once, while the program is compiled. It can use numbers, `static let`s, and functions given such values. Without `static`, this is worked out each time it runs.
+

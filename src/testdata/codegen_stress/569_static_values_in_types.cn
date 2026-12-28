@@ -1,0 +1,47 @@
+# expect: 192
+module codegen_stress.static_values_in_types
+
+# The name of a static, or a call, gives a value in a type: a length, a number, a
+# `bool` or a variant.
+
+type conn = @open | @closed
+static let start = @open
+static let yes: bool = true
+static let k: usize = 2
+static let j: usize = k + 1
+static let wide = 3
+type cfg = { size: usize, name: str }
+static let c = cfg { size: 2, name: "x" }
+def two() -> usize: 2
+type sock[s: conn] = { fd: int32 }
+type flag[b: bool] = { v: int32 }
+type grid = array[int32, two()]
+type tree = @leaf(array[int32, two()]) | @none_here
+trait area:
+    def area(self) -> int32
+impl area for array[int32, j]:
+    def area(self) -> int32: self[0] * 100
+extend array[int32, k]:
+    def first(self) -> int32: self[0]
+type h = { data: array[int32, two()] }
+impl area for h:
+    def area(self) -> int32: self.data[1]
+def take(g: &grid, xs: array[int32, two()]) -> array[int32, k]: [g[0] + xs[0], 1]
+def len[n: usize](xs: &array[int32, n]) -> usize: n
+def show(s: sock[start]) -> int32: s.fd
+def shadowed(a: &array[int32, k]) -> int32: a[1]
+def main() -> int32:
+    let g: grid = [1, 2]
+    let r = take(&g, [3, 4])
+    let s = sock[open] { fd: 5 }
+    let f: flag[yes] = flag[true] { v: 6 }
+    let x: array[int32, c.size] = [7, 8]
+    let y: array[int32, wide as usize] = [1, 2, 3]
+    let z: array[int32, 7 / 2] = [1, 2, 3]
+    let t = @leaf([4, 5])
+    let q = match t:
+        @leaf(p) => p[1]
+        @none_here => 0
+    let e = h { data: [0, 9] }
+    let k = 40
+    return r[0] + show(s) + f.v + x[1] + y.area() + r.first() + e.area() + q + shadowed(&x) + len(&z) as int32 + k

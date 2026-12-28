@@ -1,0 +1,22 @@
+# expect: 25
+module codegen_stress.static_read_by_a_function_its_value_needs
+
+# Checking `a` checks the `extend` block of `make`, where `other` reads `a`: that
+# read waits until `a` is known. `later` reads a static written after it, also
+# past a parameter with the name of one.
+
+static let a: int32 = p.make()
+
+type p = { x: int32 }
+
+extend p:
+    def make() -> int32: 5
+    def other(self) -> int32: self.x + a
+
+def later(b: int32) -> int32: c + b
+static let c: int32 = b + 1
+static let b: int32 = 10
+
+def main() -> int32:
+    let v = p { x: 2 }
+    return v.other() + later(7)

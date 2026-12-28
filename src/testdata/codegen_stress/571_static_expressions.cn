@@ -1,0 +1,51 @@
+# expect: 145
+module codegen_stress.static_expressions
+
+# `static e` in a function is worked out while the program is compiled. It can use
+# statics, functions, a value parameter, a `let` with a known value and the
+# variable of a `static for`.
+
+use std.string.string
+
+static let width: int32 = 21
+static def fact(n: int32) -> int32: if n < 2: 1 else: n * fact(n - 1)
+def plain(n: int32) -> int32: n + 1
+def square(n: int32) -> int32: n * n
+
+type pair = { x: int32, s: string }
+
+def make() -> pair: pair { x: 3, s: "ab{1}" }
+def in_template[T: show](x: T) -> int32: static fact(4)
+def doubled[n: usize]() -> usize: static n * 2
+
+def in_loop[T](x: T) -> int32:
+    var t = 0
+    static for i in 1..4:
+        t += static square(i) + 1
+    return t
+
+def names[T]() -> usize:
+    var t: usize = 0
+    static for f in T.fields():
+        t += static f.name.len()
+    return t
+
+def yielded(k: int32) -> list[int32]:
+    static for i in 0..3 => k + static i * 5
+
+def main() -> int32:
+    let q = 4
+    let t = static (fact(3), plain(1))
+    let v = static make()
+    let l = static [1, 2, 3]
+    let f: float64 = static 2.5 * 2.0
+    let o = static @some(q)
+    let m: int64 = static 5
+    let add = static ((x: int32) => x + 1)
+    let adds = static [plain, plain]
+    let inner = match o:
+        @some(z) => z
+        @none => 0
+    let sums = static width * 2 + in_template("a") + doubled[3]() as int32 + in_loop("s")
+    let parts = t.0 + t.1 + v.x + v.s.len() as int32 + l[2] + f as int32 + inner + m as int32
+    return sums + parts + names[pair]() as int32 + yielded(1)[2] + add(1) + adds[1](1) + (static q * 2)

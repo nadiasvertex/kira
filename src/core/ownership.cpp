@@ -5252,6 +5252,13 @@ auto check_ownership(emitted_program &program,
                            .report = report && !per_instance(*held),
                            .trait_default = default_modules.contains(module)});
     }
+    // A lambda that a static holds has a body to check.
+    for (const auto &global : module->statics) {
+      if (global.value() != nullptr) {
+        units.push_back(
+            unit{.fn = global.init.get(), .file = file, .report = report});
+      }
+    }
   }
   static_cast<void>(share_capture_modes(checked_modules, facts));
   // A template cannot see that a type parameter stands for a handle to a
@@ -5371,6 +5378,11 @@ auto check_ownership(emitted_program &program,
       for (const auto &module : *list) {
         for (const auto &held : module->functions) {
           check_borrow_ends(*held, facts, &table);
+        }
+        for (const auto &global : module->statics) {
+          if (global.init != nullptr) {
+            check_borrow_ends(*global.init, facts, &table);
+          }
         }
       }
     }

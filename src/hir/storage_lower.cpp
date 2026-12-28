@@ -135,6 +135,8 @@ struct body_shape {
   /// The statics this function builds in their own storage: those of the
   /// module that are not constant data.
   const std::vector<const hir_static_global *> *statics = nullptr;
+  /// `hir_function::keeps_temporaries`.
+  bool keeps_temporaries = false;
 };
 
 /// The closure bodies and drop glue that lowering one function produced.
@@ -155,7 +157,8 @@ struct closure_sink {
                     .return_type = function.return_type,
                     .body = function.body.get(),
                     .span = function.span,
-                    .coroutine = function.is_coroutine()};
+                    .coroutine = function.is_coroutine(),
+                    .keeps_temporaries = function.keeps_temporaries};
 }
 
 class function_lowerer {
@@ -176,6 +179,7 @@ public:
       return refuse(fn_.span, "a task body needs suspension-aware storage");
     }
     out_.name = fn_.name;
+    out_.keeps_temporaries = fn_.keeps_temporaries;
     auto param_types = std::vector<type_id>{};
     for (const auto &param : *fn_.params) {
       param_types.push_back(param.type);

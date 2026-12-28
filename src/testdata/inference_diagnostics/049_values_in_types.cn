@@ -1,0 +1,23 @@
+# bar: AT BAR. A static or a call gives a value in a type when it has the type the
+# parameter asks for and is known while compiling.
+module infer_diag.values_in_types
+
+static let small: int32 = 3
+
+def get() -> usize: 3
+
+def boom() -> usize: 1 / (get() - 3)
+
+def of_type(xs: array[int32, small]) -> int32: 0
+
+def of_function(xs: array[int32, get]) -> int32: 0
+
+def of_failure(xs: array[int32, boom()]) -> int32: 0
+
+def of_parameter[n: usize](xs: array[int32, twice(n)]) -> int32: 0
+
+def twice(n: usize) -> usize: n * 2
+
+def of_local(m: usize) -> int32:
+    let xs: array[int32, twice(m)] = [1]
+    return static m as int32 + 1

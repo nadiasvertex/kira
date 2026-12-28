@@ -267,7 +267,7 @@ auto checker::explicit_type_argument(const explicit_generic_arg &arg,
 /// instance was compiled with — which is what lets a template forward its
 /// own value parameter (`f[n + 1]()` inside an instance where `n` is 3
 /// instantiates `f[4]`).
-auto checker::explicit_value_argument(const ast::expr &arg)
+auto checker::fixed_value_argument(const ast::expr &arg)
     -> std::optional<int64_t> {
   if (const auto *literal = ast::as<const ast::literal_expr>(&arg);
       literal != nullptr && (literal->lit_kind == token_kind::kw_true ||
@@ -279,6 +279,19 @@ auto checker::explicit_value_argument(const ast::expr &arg)
     subst.values.emplace(name, poly_constant(value));
   }
   const auto poly = solver_poly(arg, subst);
+  return poly.has_value() && poly->is_constant() ? std::optional{poly->constant}
+                                                 : std::nullopt;
+}
+
+/// `fixed_value_argument`, or the value of the statics and calls in `arg`,
+/// worked out as a value of the parameter's type `declared`.
+auto checker::explicit_value_argument(const ast::expr &arg, type_id declared)
+    -> std::optional<int64_t> {
+  if (const auto fixed = fixed_value_argument(arg)) {
+    return fixed;
+  }
+  const auto poly =
+      value_poly(arg, quiet_ctx(current_resolve_ctx()), declared);
   return poly.has_value() && poly->is_constant() ? std::optional{poly->constant}
                                                  : std::nullopt;
 }
@@ -409,7 +422,8 @@ auto checker::solve_generic_params(const ast::call_expr &call,
                                       *underlying)) {
           return std::nullopt;
         }
-        const auto constant = explicit_value_argument(*explicit_arg->value);
+        const auto constant = 
+            explicit_value_argument(*explicit_arg->value, *underlying);
         // `climb[n + 1]` inside a body generic over `n`: the argument is
         // written in the caller's own value parameters, a symbolic answer
         // like any other a generic body's call has.
@@ -425,14 +439,9 @@ auto checker::solve_generic_params(const ast::call_expr &call,
         }
         if (!constant.has_value()) {
           const auto why =
-              value_arg_problem_of(*explicit_arg->value, current_resolve_ctx());
+              value_arg_problem_of(*explicit_arg->value,
+                                   current_resolve_ctx(), *underlying);
           if (why == value_arg_problem::reported) {
-            return std::nullopt;
-          }
-          if (why == value_arg_problem::computed) {
-            report_unbuilt(core::unbuilt::computed_value_in_type,
-                           file_.file_id_, explicit_arg->span);
-            mark_error();
             return std::nullopt;
           }
         }

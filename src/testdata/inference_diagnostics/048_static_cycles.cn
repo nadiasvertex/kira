@@ -1,0 +1,10 @@
+# bar: AT BAR. A static whose value needs itself is reported once, with each step
+# of the way back: through another static, and through a type.
+module infer_diag.static_cycles
+
+static let a = b
+static let b = c + 1
+static let c = a
+
+static let xs: array[int32, size] = [1]
+static let size: usize = xs.len()

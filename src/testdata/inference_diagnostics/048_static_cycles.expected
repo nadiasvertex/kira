@@ -1,0 +1,28 @@
+error: the value of `a` depends on itself
+  --> 048_static_cycles.cn:5:16
+    5 | static let a = b
+      |                ^ this needs `b`
+  note: `b` needs `c`
+    --> 048_static_cycles.cn:6:16
+      6 | static let b = c + 1
+        |                ^^^^^ this needs `c`
+  note: `c` needs `a`
+    --> 048_static_cycles.cn:7:16
+      7 | static let c = a
+        |                ^ this needs `a`
+  help: Every value has to be known before the ones that use it. Write one of them without the others.
+
+error: the value of `xs` depends on itself
+  --> 048_static_cycles.cn:9:37
+    9 | static let xs: array[int32, size] = [1]
+      |                                     ^^^ this needs the value in this type
+  note: the value in this type needs `size`
+    --> 048_static_cycles.cn:9:29
+      9 | static let xs: array[int32, size] = [1]
+        |                             ^^^^ this needs `size`
+  note: `size` needs `xs`
+    --> 048_static_cycles.cn:10:26
+     10 | static let size: usize = xs.len()
+        |                          ^^^^^^^^ this needs `xs`
+  help: Every value has to be known before the ones that use it. Write one of them without the others.
+

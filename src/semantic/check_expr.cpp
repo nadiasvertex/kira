@@ -3185,7 +3185,7 @@ auto checker::infer_expr_impl(const ast::expr &expr, type_id expected)
   }
   case ast::node_kind::static_expr: {
     const auto &inner = ast::cast<const ast::static_expr>(expr);
-    return inner.operand != nullptr ? infer_expr(*inner.operand, expected)
+    return inner.operand != nullptr ? infer_static_expr(inner, expected)
                                     : k_unknown_type;
   }
   case ast::node_kind::module_path_expr:
@@ -3768,7 +3768,7 @@ auto checker::fill_count_of(const ast::array_expr &array)
       return parse_integer_literal(lit.value);
     }
   }
-  if (const auto folded = explicit_value_argument(*array.fill_count);
+  if (const auto folded = fixed_value_argument(*array.fill_count);
       folded.has_value() && *folded >= 0) {
     return static_cast<uint64_t>(*folded);
   }
@@ -4494,7 +4494,11 @@ auto checker::infer_array(const ast::array_expr &array, type_id expected)
         if (lit.lit_kind == token_kind::int_lit) {
           count = parse_integer_literal(lit.value);
         }
-      } else if (const auto folded = explicit_value_argument(*array.fill_count);
+      } else if (const auto folded =
+                     expected_is_array
+                         ? explicit_value_argument(*array.fill_count,
+                                                   session_.types_.usize_type())
+                         : fixed_value_argument(*array.fill_count);
                  folded.has_value() && *folded >= 0) {
         // Inside a monomorphized instance the count may be a value
         // parameter (`[0; n]` in a `def zeros[n: usize]`), which is a
@@ -4528,9 +4532,14 @@ auto checker::infer_array(const ast::array_expr &array, type_id expected)
     // parameter, which is a length in its own right.
     if (!count.has_value() && array.fill_count != nullptr) {
       if (const auto poly =
-              value_poly(*array.fill_count, current_resolve_ctx())) {
+              value_poly(*array.fill_count, quiet_ctx(current_resolve_ctx()),
+                         session_.types_.usize_type())) {
         length =
             session_.types_.symbolic_value(session_.types_.usize_type(), *poly);
+      } else if (expected_is_array) {
+        report_value_arg(*array.fill_count, current_resolve_ctx(),
+                         session_.types_.usize_type());
+        return k_error_type;
       }
     }
     return array_with_length(element, length);

@@ -45,11 +45,13 @@ auto checker::explicit_value_bindings(const generic_call_context *generic)
     }
     // The same readings `solve_generic_params` gives it: a constant, or a
     // polynomial in the caller's own value parameters (`climb[n + 1]`).
+    const auto declared =
+        value_param_underlying(param, generic->owner).value_or(k_unknown_type);
     auto poly = std::optional<linear_poly>{};
-    if (const auto constant = explicit_value_argument(*value)) {
+    if (const auto constant = explicit_value_argument(*value, declared)) {
       poly = poly_constant(*constant);
     } else {
-      poly = value_poly(*value, quiet_ctx(current_resolve_ctx()));
+      poly = value_poly(*value, quiet_ctx(current_resolve_ctx()), declared);
     }
     if (poly.has_value()) {
       bindings.emplace(value_var(param_id(param)), *poly);

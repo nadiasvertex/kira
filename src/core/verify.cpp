@@ -3510,7 +3510,8 @@ private:
   }
 
   /// F4: the first node of a static's value that is not a literal, the name
-  /// of a function, an aggregate or variant construction, or a call.
+  /// of a function, a lambda without captures, an aggregate or variant
+  /// construction, a call, or a shared borrow of a whole static.
   [[nodiscard]] static auto non_constant_part(const expr &e) -> const expr * {
     const auto first_of = [](const ptr_vec<expr> &parts) -> const expr * {
       for (const auto &part : parts) {
@@ -3527,6 +3528,18 @@ private:
     case node_kind::literal:
     case node_kind::function_ref:
       return nullptr;
+    case node_kind::lambda: {
+      const auto *made = as<lambda>(e);
+      return made == nullptr || !made->captures.empty() ? &e : nullptr;
+    }
+    case node_kind::borrow: {
+      const auto *lent = as<borrow>(e);
+      return lent == nullptr || lent->is_mut ||
+                     lent->of.root.kind != place_root::origin::global ||
+                     !lent->of.path.empty()
+                 ? &e
+                 : nullptr;
+    }
     case node_kind::tuple_init:
     case node_kind::array_init:
     case node_kind::struct_init: {
@@ -3563,19 +3576,21 @@ private:
     env_.clear();
     frame_ = body_frame{};
     check_type(s.type, {}, std::format("static `{}`", s.name));
-    if (s.value == nullptr) {
+    const auto *value = s.value();
+    if (value == nullptr) {
       report("F4", {}, std::format("static `{}` has no value", s.name));
       return;
     }
-    check_expr(*s.value);
-    if (!diverges(types_, s.value.get())) {
-      expect_type("F4", s.value->span, s.value->type, s.type,
+    check_expr(*value);
+    if (!diverges(types_, value)) {
+      expect_type("F4", value->span, value->type, s.type,
                   std::format("the value of static `{}`", s.name));
     }
-    if (const auto *bad = non_constant_part(*s.value)) {
+    if (const auto *bad = non_constant_part(*value)) {
       report("F4", bad->span,
              std::format("the value of static `{}` contains a node that is not a literal, "
-                         "function name, construction or call",
+                         "function name, lambda without captures, construction, call or "
+                         "borrow of a static",
                          s.name));
     }
   }

@@ -180,6 +180,8 @@ struct value_binding {
   /// has no type of its own, and each use checks a copy of this lambda —
   /// see `instantiate_generic_lambda`.
   const ast::lambda_expr *generic_lambda = nullptr;
+  /// What an immutable `let` was given, when it names all of that value.
+  const ast::expr *initializer = nullptr;
   /// Whether an array literal said what this is, with no type written: the
   /// literal is a `list` then, however the name is used.
   bool untyped_array_literal = false;
@@ -848,8 +850,7 @@ private:
     /// `record_const_param_reference`.
     std::unordered_map<const ast::node *, reified_value> static_values_;
 
-    /// The top-level statics stored once as globals (arrays and collections),
-    /// by declaration. Populated by `reify_static_global`. Moved into
+    /// The top-level statics stored once as globals, by declaration. Populated by `reify_static_global`. Moved into
     /// `checker_output` by `finish`.
     std::unordered_map<const ast::static_decl *,
                        static_global_def>
@@ -860,6 +861,11 @@ private:
     /// where the checker could not resolve it (an un-instantiated template).
     /// Populated by `check_static_decl`'s `conditional_compilation` case.
     std::unordered_map<const ast::static_decl *, bool> static_if_taken_branch_;
+
+    /// Owns the declarations of the globals that references in static values
+    /// point at (`static_global_def::referent`). Moved into `checker_output`
+    /// by `finish`.
+    ast::ptr_vec<ast::static_decl> static_referents_;
 
     /// Every reference to a reified static global, mapped to the global's
     /// name. Populated by `record_static_read`.
@@ -1423,6 +1429,11 @@ private:
     std::unordered_map<const ast::call_expr *, static_for_call>
         static_for_calls_;
 
+    /// A `static` expression in a block `static for`'s body, with its type:
+    /// it is run once per iteration, as a call in `static_for_calls_` is.
+    std::unordered_map<const ast::static_expr *, type_id>
+        static_for_exprs_;
+
     /// The inline `static for`s whose yield is being checked, innermost last,
     /// each with the index of the scope holding its loop bindings.
     std::vector<std::pair<const ast::static_decl *, size_t>> static_for_yields_;
@@ -1431,7 +1442,62 @@ private:
     /// to be checked as a block's statement (`check_body_node`).
     type_id static_for_expected_element_ = k_unknown_type;
 
-    std::unordered_set<const ast::static_decl *> statics_in_progress_;
+    /// One value being worked out: a `static let` (its type or its
+    /// initializer), or a value written in a type.
+    struct evaluation {
+      const ast::node *subject = nullptr;
+      file_id_type file;
+    };
+
+    /// What is being worked out right now, outermost first. A subject asked
+    /// for again while it is here needs its own value (`report_cycle`).
+    std::vector<evaluation> evaluating_;
+
+    /// The static whose value is being written into the program, whose module
+    /// owns the globals its references point at.
+    struct static_home {
+      std::string name;
+      std::string module;
+    };
+    std::optional<static_home> static_home_;
+    /// The global each part of a static that a reference points at is stored
+    /// as, by its place in `static_binding_values_` and its type.
+    std::map<std::pair<const comptime::value *, type_id>, std::string>
+        static_referent_names_;
+    /// The operand of the `&` being checked.
+    const ast::expr *borrowed_operand_ = nullptr;
+
+    /// A read of a `static let` in a function that is checked while the
+    /// static is worked out. The function may not be what the static needs (a
+    /// method beside the one it calls), so the read is recorded when the value
+    /// is known (`finish_static_reads`), and is a cycle only when the code
+    /// that holds it is run before (`report_early_read`).
+    struct early_read {
+      const ast::expr *reference = nullptr;
+      std::vector<std::string> path{};
+      type_id type = k_unknown_type;
+      const module_members *owner = nullptr;
+      const module_members *module = nullptr;
+      file_id_type file;
+    };
+    std::unordered_map<const ast::static_decl *, std::vector<early_read>>
+        early_reads_;
+
+    /// The value of each closed expression written in a type
+    /// (`constant_in_type`); `nullopt` when it has none, which was reported.
+    std::unordered_map<const ast::node *, std::optional<comptime::value>>
+        type_constants_;
+
+    /// How often a value in a type was asked for and is not known yet. What
+    /// is worked out from a type meanwhile is not kept when this has moved.
+    std::size_t missing_constants_ = 0;
+
+    /// Set while a table of facts about every type is filled in, which must
+    /// not count as needing a value that is being worked out.
+    bool surveying_types_ = false;
+
+    /// The names in types, as the expressions they are evaluated as.
+    ast::ptr_vec<ast::expr> names_in_types_;
 
     /// Unannotated `static let` bindings checked ahead of file order by
     /// `check_static_binding_early`, so file order does not check them again.
@@ -1450,10 +1516,6 @@ private:
     /// `ensure_static_binding_evaluated`), so lowering never sees a reference
     /// to a binding that has no value.
     std::unordered_set<const ast::static_decl *> failed_static_bindings_;
-
-    /// `static` bindings whose initializer `ensure_static_binding_evaluated`
-    /// is evaluating right now — its cycle guard.
-    std::unordered_set<const ast::static_decl *> static_bindings_evaluating_;
 
     /// Every module-level function's declaring module and file, plus each
     /// monomorphized instance's (its template's) — see `function_owner`.
@@ -2391,8 +2453,37 @@ private:
   auto name_poly(std::string_view name, const resolve_ctx &ctx)
       -> std::optional<linear_poly>;
 
-  auto value_poly(const ast::node &node, const resolve_ctx &ctx)
-      -> std::optional<linear_poly>;
+  /// The polynomial a value of type `declared` written in a type denotes. A
+  /// part of it that names no value parameter is worked out
+  /// (`constant_in_type`).
+  auto value_poly(const ast::node &node, const resolve_ctx &ctx,
+                  type_id declared) -> std::optional<linear_poly>;
+
+  /// The value of `node`, written in a type where a `declared` belongs: the
+  /// name of a `static let` or a part of one, a call that can run at compile
+  /// time, or any other expression of those. `nullopt` when it has none: it
+  /// reads a parameter or a local, it names something else
+  /// (`value_arg_problem_of` says what), or its evaluation failed, which is
+  /// reported here.
+  auto constant_in_type(const ast::node &node, const resolve_ctx &ctx,
+                        type_id declared) -> std::optional<comptime::value>;
+
+  /// The value of `node` before function bodies can be checked, when only
+  /// numbers, statics made of numbers, and arithmetic on them have one.
+  auto early_constant(const ast::node &node, int depth = 0)
+      -> std::optional<int64_t>;
+
+  /// Which of the names in an expression in a type stop it from having one
+  /// value: a parameter in scope, or a local of the function around it.
+  enum class open_name : std::uint8_t { none, parameter, local };
+  auto open_name_in(const ast::node &node, const resolve_ctx &ctx) -> open_name;
+
+  /// Whether the dotted `path` is a `static let`, or a part of one.
+  auto names_static(const std::vector<std::string> &path) -> bool;
+
+  /// The file `node` is written in, a file of `module`.
+  auto file_holding(const ast::node &node, const module_members &module)
+      -> file_id_type;
 
   auto value_arg_name(const ast::node &node) -> std::optional<std::string>;
 
@@ -2410,19 +2501,20 @@ private:
 
   /// How a value written in a type falls outside what a type can hold.
   enum class value_arg_problem : std::uint8_t {
-    none,     ///< Nothing is wrong with this part of it.
-    computed, ///< A `static` or a call: a constant, but one to compute.
-    open,     ///< Arithmetic on value parameters that is not linear.
-    reported, ///< The user has been told.
+    none,      ///< Nothing is wrong with this part of it.
+    too_early, ///< It has a value, but not before bodies are checked.
+    open,      ///< Arithmetic on value parameters that is not linear.
+    reported,  ///< The user has been told.
   };
 
-  auto value_arg_problem_of(const ast::node &node, const resolve_ctx &ctx)
-      -> value_arg_problem;
+  auto value_arg_problem_of(const ast::node &node, const resolve_ctx &ctx,
+                            type_id declared) -> value_arg_problem;
 
   auto name_in_value_arg(const std::vector<std::string> &path, source_span span,
                          const resolve_ctx &ctx) -> value_arg_problem;
 
-  auto report_value_arg(const ast::node &node, const resolve_ctx &ctx) -> void;
+  auto report_value_arg(const ast::node &node, const resolve_ctx &ctx,
+                        type_id declared) -> void;
 
   auto require_type_arg(type_id found, const ast::node &node,
                         const resolve_ctx &ctx) -> type_id;
@@ -2439,6 +2531,12 @@ private:
                     const resolve_ctx &ctx,
                     const std::vector<ast::type_param> *decl_params = nullptr,
                     bool takes_types = false) -> std::vector<type_id>;
+
+  /// The arguments `named` gives `trait`: each is read as the parameter it
+  /// answers says, a value or a type.
+  auto resolve_trait_args(const ast::trait_decl &trait,
+                          const ast::named_type &named, const resolve_ctx &ctx)
+      -> std::vector<type_id>;
 
   // ==========================================================================
   //  Reasoning — building facts and goals from source
@@ -4263,7 +4361,9 @@ private:
                                 const ast::func_decl &decl,
                                 const ast::type_param &param,
                                 type_id underlying) -> bool;
-  auto explicit_value_argument(const ast::expr &arg) -> std::optional<int64_t>;
+  auto fixed_value_argument(const ast::expr &arg) -> std::optional<int64_t>;
+  auto explicit_value_argument(const ast::expr &arg, type_id declared)
+      -> std::optional<int64_t>;
 
   auto value_param_underlying(const ast::type_param &param,
                               const module_members *owner)
@@ -4652,6 +4752,49 @@ private:
   auto check_static_binding_early(const ast::static_decl &decl,
                                   const module_members *owner) -> void;
 
+  /// Where `decl` is declared, given the module that may hold it.
+  [[nodiscard]] auto static_file(const ast::static_decl &decl,
+                                 const module_members *owner) const
+      -> file_id_type;
+
+  /// Notes that `subject` is being worked out until the guard goes.
+  class evaluation_guard {
+  public:
+    evaluation_guard(checker &owner, const ast::node &subject,
+                     file_id_type file)
+        : owner_(owner) {
+      owner_.cache_.evaluating_.push_back({.subject = &subject, .file = file});
+    }
+    evaluation_guard(const evaluation_guard &) = delete;
+    auto operator=(const evaluation_guard &) -> evaluation_guard & = delete;
+    evaluation_guard(evaluation_guard &&) = delete;
+    auto operator=(evaluation_guard &&) -> evaluation_guard & = delete;
+    ~evaluation_guard() { owner_.cache_.evaluating_.pop_back(); }
+
+  private:
+    checker &owner_;
+  };
+
+  [[nodiscard]] auto is_being_evaluated(const ast::node &subject) const -> bool;
+
+  /// Reports that `subject`, which is being worked out, needs its own value,
+  /// naming everything on the way. `read`, in `read_file`, is where it is
+  /// asked for again. Each of them has no value from here on.
+  auto report_cycle(const ast::node &subject, source_span read,
+                    file_id_type read_file) -> void;
+
+  /// Runs `decl`'s initializer, already checked, unless its value is known.
+  auto evaluate_static_binding(const ast::static_decl &decl,
+                               const module_members *owner)
+      -> const comptime::value *;
+
+  /// Records the reads of `decl` that were waiting for its value.
+  auto finish_static_reads(const ast::static_decl &decl) -> void;
+
+  /// Reports the first read inside `code` of a `static` that is still being
+  /// worked out, if there is one: `code` is to run now, and cannot.
+  auto report_early_read(const ast::node &code) -> bool;
+
   /// Whether a value of `type` owns a function somewhere inside it. `seen`
   /// holds the types already looked at.
   /// Calls `visit` with each function in `value`: an `ast::func_decl` or an
@@ -4680,9 +4823,10 @@ private:
 
   /// Records `reference`, a read of the part `path` of the `static` `decl`
   /// (the whole static when `path` is empty), typed `type`. This is the one
-  /// rule for reading a static: the read is the value of that part
-  /// (`static_values`), except that a whole static holding an array or a
-  /// collection is read from its global (`static_global_refs`).
+  /// rule for reading a static. A read that borrows uses the static's global
+  /// (`static_global_refs`, `static_part_paths`), and one that takes a value
+  /// builds it again (`static_values`, or the global's own record). A number,
+  /// a `str` or a function has a global only when `&` is written on it.
   auto record_static_read(const ast::expr &reference,
                           const ast::static_decl &decl,
                           std::span<const std::string> path, type_id type,
@@ -4697,6 +4841,11 @@ private:
                            std::string_view owner_module)
       -> std::optional<std::string>;
 
+  /// The global that a reference to `value`, a `type`, points at. Made once for
+  /// each part of a static that holds one.
+  auto static_referent(const comptime::value &value, type_id type,
+                       source_span span) -> std::optional<reified_value>;
+
   /// Which static values may be built. A read of a whole static builds its
   /// value at the read only when it is a scalar, a `str`, or a struct of
   /// those (`inline_only`); any other static is stored once as a global
@@ -4705,13 +4854,35 @@ private:
   enum class reify_mode : uint8_t { any, inline_only };
 
   /// `value` as a static value of `type`; `nullopt` when some part has no
-  /// run-time form at its type (a closure, quoted syntax, a type).
+  /// run-time form at its type (a closure, quoted syntax, a type). A
+  /// reference has one only in a `static let`, whose global it needs
+  /// (`cache_.static_home_`).
   auto reify_value(const comptime::value &value, type_id type, source_span span,
                    reify_mode mode = reify_mode::any)
       -> std::optional<reified_value>;
 
   auto record_const_param_reference(const ast::ident_expr &ident, type_id type)
       -> void;
+
+  /// A `static` expression: its operand's value, worked out now and written
+  /// into the program in its place.
+  auto infer_static_expr(const ast::static_expr &expr, type_id expected)
+      -> type_id;
+
+  /// The first name in `expr` whose value is known only when the program runs:
+  /// a parameter, a `var`, or a `let` made from one. A name `expr` binds
+  /// itself is not one.
+  auto run_time_name_in(const ast::expr &expr, int depth = 0)
+      -> std::optional<std::pair<std::string, source_span>>;
+
+  /// Whether the value of `expr` can depend on a generic parameter in scope:
+  /// it names one, also in a type or through a `let` it reads.
+  auto names_generic_param(const ast::expr &expr, int depth = 0) -> bool;
+
+  /// Runs `expr` and gives its value; `nullopt` when it has none that a
+  /// program can hold, which is reported.
+  auto static_expr_value(const ast::static_expr &expr, type_id type)
+      -> std::optional<reified_value>;
 
   /// Runs `call`, a call to the `static def` `decl` whose arguments are
   /// known, and returns its result as a static value; `nullopt` when an
@@ -5884,6 +6055,65 @@ private:
     return result;
   }
 
+  /// `body` run apart from the code being checked: what it checks is no part
+  /// of the template, the instance, the compile-time expression, the loop or
+  /// the probe that asked for it.
+  template <typename F> auto out_of_turn(F &&body) -> void {
+    // Inheriting the template would defer the instance-only decisions of
+    // `body` (such as `deref` steps) to instances that are never made (todo
+    // item 63).
+    const auto *saved_template =
+        std::exchange(function_.current_template_, nullptr);
+    auto saved_values = std::exchange(session_.const_param_values_, {});
+    auto saved_sites = std::exchange(session_.instantiation_sites_, {});
+    const auto saved_depth = std::exchange(comptime_expr_depth_, 0);
+    const auto saved_blocks =
+        std::exchange(function_.static_for_block_depth_, 0);
+    const auto saved_only =
+        std::exchange(function_.in_comptime_only_function_, false);
+    auto *const saved_probe = std::exchange(probe_capture_, nullptr);
+    const auto *const saved_probing = std::exchange(probing_decl_, nullptr);
+    const auto saved_silent = comptime_eval_.set_silent(false);
+    const auto saved_survey = std::exchange(cache_.surveying_types_, false);
+    std::forward<F>(body)();
+    cache_.surveying_types_ = saved_survey;
+    comptime_eval_.set_silent(saved_silent);
+    probing_decl_ = saved_probing;
+    probe_capture_ = saved_probe;
+    function_.in_comptime_only_function_ = saved_only;
+    function_.static_for_block_depth_ = saved_blocks;
+    comptime_expr_depth_ = saved_depth;
+    session_.instantiation_sites_ = std::move(saved_sites);
+    session_.const_param_values_ = std::move(saved_values);
+    function_.current_template_ = saved_template;
+  }
+
+  /// `out_of_turn`, for a module-level declaration of `owner` in `file`:
+  /// nothing of the body being checked is in scope.
+  template <typename F>
+  auto at_module_level(const module_members &owner, file_id_type file,
+                       F &&body) -> void {
+    auto module_level = body_context{};
+    swap_body_context(module_level);
+    const auto saved_no_prelude = file_.file_no_prelude_;
+    if (const auto input = input_files_.find(file);
+        input != input_files_.end()) {
+      file_.file_no_prelude_ = input->second->no_prelude;
+    }
+    out_of_turn([&] -> void {
+      // `in_module_context` returns its body's result, so the body needs one.
+      [[maybe_unused]] const auto done =
+          in_module_context(owner, file, [&] -> bool {
+            push_scope();
+            std::forward<F>(body)();
+            pop_scope();
+            return true;
+          });
+    });
+    file_.file_no_prelude_ = saved_no_prelude;
+    swap_body_context(module_level);
+  }
+
   /// `body` run where `decl` was written. The types of a signature name what
   /// is in scope at the declaration (`super.item`, a functor's `DB.conn`),
   /// wherever the caller is. A declaration with no recorded home, such as a
@@ -7030,6 +7260,14 @@ private:
     std::function<const ast::node *(const ast::node *)> clone;
     std::function<type_id(type_id)> substitute;
   };
+
+  /// Runs each `static` expression in `written`, part of the body or the yield
+  /// of a `static for` as it is in the template, under one iteration's
+  /// bindings, which the evaluator holds. False when one has no value, which
+  /// is reported.
+  auto fold_static_exprs(const static_for_unrolling &unrolling,
+                         const ast::node &written,
+                         static_for_iteration &iteration) -> bool;
 
   auto static_for_node_type(const static_for_unrolling &unrolling,
                             const ast::node *node) -> type_id;

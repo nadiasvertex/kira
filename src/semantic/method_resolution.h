@@ -38,6 +38,9 @@ struct impl_record {
   type_id target = k_unknown_type;
   std::vector<type_id> args{};
   enum class stage : uint8_t { unread, reading, read } header = stage::unread;
+  /// Whether the header holds a value that only compile-time code can work
+  /// out, which cannot run yet when headers are read.
+  bool needs_early_value = false;
 };
 
 struct method_entry {

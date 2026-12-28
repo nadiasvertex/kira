@@ -661,6 +661,12 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
         // invalidate what assignment breaks.)
         if (!binding.is_mut) {
           assume_binding(binding.name, binding_type);
+          if (!function_.scopes_.empty()) {
+            if (const auto it = function_.scopes_.back().find(binding.name);
+                it != function_.scopes_.back().end()) {
+              it->second.initializer = stmt.initializer.get();
+            }
+          }
           // `let n = T.name()`: a later `static if n == "int8"` narrows
           // `T` exactly as `static if T.name() == "int8"` would.
           if (stmt.initializer != nullptr) {

@@ -1,0 +1,49 @@
+# expect: 222
+module codegen_stress.static_values_in_brackets_and_generics
+
+# A static or a call as the count of a fill, as an explicit argument of a generic
+# function or type, in a template, in a bound, and in the first line of an `impl`.
+
+static let k: usize = 3
+static let two: usize = 2
+static def size() -> usize: 4
+def plain(n: usize) -> usize: n * 2
+
+type buf = { data: array[int32, k], more: array[int32, plain(2)] }
+type sized[n: usize] = { v: array[int32, n] }
+
+trait area[m: usize]:
+    def area(self) -> int32
+
+impl area[two] for sized[two]:
+    def area(self) -> int32: self.v[1]
+
+impl area[two + 1] for sized[two]:
+    def area(self) -> int32: self.v[0]
+
+def area_two[T: area[two]](x: &T) -> int32: x.area()
+def area_three[T: area[3]](x: &T) -> int32: x.area()
+
+def sum(xs: &array[int32, k + 1]) -> int32:
+    var t = 0
+    for i in 0..4:
+        t += xs[i]
+    return t
+
+def count[n: usize]() -> usize: n
+def forward[n: usize]() -> usize: count[n + k]()
+def fill[T: copy](x: T) -> array[T, k]: [x; k]
+def in_template[T: copy](x: T) -> usize:
+    let xs: array[T, k + 1] = [x; k + 1]
+    return count[k]() + xs.len()
+
+def main() -> int32:
+    let a: array[int32, k] = [1, 2, 3]
+    let b: array[int32, size()] = [1, 2, 3, 4]
+    let c: sized[k * 2 / 3] = sized { v: [7, 8] }
+    let e = buf { data: [1, 1, 1], more: [2, 2, 2, 2] }
+    let s = sized[2] { v: [5, 6] }
+    let many: list[int32] = [0; k]
+    let first = a[2] + sum(&b) + c.v[1] + e.data[0] + e.more[3]
+    let counts = count[k + size()]() + forward[2]() + in_template("s")
+    return first + (counts + many.len()) as int32 + fill(5)[2] + area_two(&s) * 28 + area_three(&s) - 2

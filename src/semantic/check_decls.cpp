@@ -1337,7 +1337,9 @@ auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
           ast::as<const ast::named_type>(decl.trait_type.get())) {
     auto ctx = current_resolve_ctx();
     ctx.quiet = true;
-    trait_args = resolve_type_args(named->type_args, ctx);
+    trait_args = trait_decl != nullptr
+                     ? resolve_trait_args(*trait_decl, *named, ctx)
+                     : resolve_type_args(named->type_args, ctx);
   }
   // An impl whose header cannot be read was reported there.
   const auto readable = trait_decl != nullptr && hk_param == nullptr &&
@@ -2069,7 +2071,9 @@ auto checker::check_impl_members(const ast::impl_decl &impl,
       if (header.args.size() == trait.type_params.size()) {
         needed = in_trait_bounds(
             trait, header.target, header.args, [&](const resolve_ctx &ctx) {
-              return resolve_type_args(named.type_args, ctx);
+              return declared.has_value()
+                         ? resolve_trait_args(*declared->ref.decl, named, ctx)
+                         : resolve_type_args(named.type_args, ctx);
             });
       }
       const auto *required_trait =
@@ -3271,7 +3275,13 @@ auto checker::validate_extend_methods() -> void {
     auto methods = std::map<std::pair<std::string, std::string>,
                             std::vector<method_record>>{};
     for (const auto &ext : members.extends) {
+      const auto missing_before = cache_.missing_constants_;
       const auto target = strip_refs(resolve_extend_target(ext));
+      if (cache_.missing_constants_ != missing_before) {
+        report_unbuilt(core::unbuilt::early_value_in_type, ext.file_id,
+                       ext.decl->for_type->span);
+        continue;
+      }
       if (ext.decl->has_error || session_.types_.is_unknown(target)) {
         continue;
       }
@@ -3399,7 +3409,16 @@ auto checker::record_impl_coherence(const impl_ref &impl) -> void {
   auto *record = members != nullptr && !impl.decl->has_error
                      ? add_impl_record(*members, impl)
                      : nullptr;
-  if (record == nullptr || !read_impl_header(*record) ||
+  const auto readable = record != nullptr && read_impl_header(*record);
+  if (record != nullptr && record->needs_early_value) {
+    report_unbuilt(core::unbuilt::early_value_in_type, impl.file_id,
+                   impl.decl->for_type != nullptr
+                       ? impl.decl->trait_type->span.merge(
+                             impl.decl->for_type->span)
+                       : impl.decl->trait_type->span);
+    return;
+  }
+  if (!readable ||
       (session_.types_.is_unknown(record->target) &&
        !is_blanket_target(record->target))) {
     return; // an inherent impl, or one whose header is reported elsewhere

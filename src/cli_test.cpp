@@ -575,9 +575,9 @@ auto test_compile_sources_lowers_module_to_hir() -> void {
          "expected the summary to report the lowering outcome");
 }
 
-/// Verify that a feature the compiler does not build yet (here, a `static`
-/// expression in a function) is an error of an ordinary compile, with no
-/// metadata and nothing lowered, and not only of a run.
+/// Verify that a feature the compiler does not build yet (here,
+/// `float128`) is an error of an ordinary compile, with no metadata and
+/// nothing lowered, and not only of a run.
 auto test_compile_sources_reports_unbuilt_feature() -> void {
   auto temp = make_temp_dir();
   auto source_path = temp.path / "sample_loop.cn";
@@ -595,9 +595,8 @@ auto test_compile_sources_reports_unbuilt_feature() -> void {
 
   auto report = cinder::driver::compile_sources(cfg, false);
   expect(report.has_value(), "expected compile driver to return a report");
-  expect(report->error_count == 1, "expected the `static` to be an error");
-  expect(report->diagnostics.contains(
-             "a `static` expression in a function is not supported yet"),
+  expect(report->error_count == 1, "expected the type to be an error");
+  expect(report->diagnostics.contains("`float128` is not supported yet"),
          "expected the unbuilt feature named");
   expect(report->modules.empty(), "expected no metadata artifacts on failure");
 }
@@ -3342,6 +3341,72 @@ auto test_cross_module_function_used_as_a_value() -> void {
 #endif
 }
 
+/// The statics of one module read from another, in every way a static can be
+/// asked for: borrowed whole and in part, called, followed through a reference,
+/// and as a length in a type of either module or in a `static` expression. The
+/// computed value is checked on both tiers.
+auto test_statics_of_another_module() -> void {
+  auto temp = make_temp_dir();
+  auto lib_path = temp.path / "lib.cn";
+  auto main_path = temp.path / "main.cn";
+  auto metadata_dir = temp.path / "meta";
+  auto output_path = temp.path / "statics_bin";
+
+  write_file(lib_path,
+             read_program("statics_of_another_module_1.cn"));
+  write_file(main_path,
+             read_program("statics_of_another_module_2.cn"));
+
+  cinder::driver::cli_config run_cfg{
+      .program_name = "cinder",
+      .sources = {main_path.string(), lib_path.string()},
+      .metadata_dir = metadata_dir.string(),
+      .show_help = false,
+      .run = true,
+      .run_function = "main",
+  };
+
+  cinder::driver::inject_stdlib_prelude(run_cfg);
+  auto run_report = cinder::driver::compile_sources(run_cfg, false);
+  expect(run_report.has_value(), "expected compile driver to return a report");
+  expect(run_report->error_count == 0,
+         "expected the statics of another module to compile cleanly: " +
+             run_report->diagnostics);
+  expect(run_report->run.has_value(), "expected a run outcome to be recorded");
+  expect(run_report->run->succeeded,
+         "expected `main` to run without panicking");
+  expect(run_report->run->exit_code == 159,
+         std::format("expected 159 from the bytecode VM, got {}",
+                     run_report->run->exit_code));
+
+  cinder::driver::cli_config build_cfg{
+      .program_name = "cinder",
+      .sources = {main_path.string(), lib_path.string()},
+      .metadata_dir = metadata_dir.string(),
+      .show_help = false,
+      .build = true,
+      .build_function = "main",
+      .build_output = output_path.string(),
+  };
+
+  cinder::driver::inject_stdlib_prelude(build_cfg);
+  auto build_report = cinder::driver::compile_sources(build_cfg, false);
+  expect(build_report.has_value(),
+         "expected compile driver to return a build report");
+  expect(build_report->build.has_value(),
+         "expected a build outcome to be recorded");
+  expect(build_report->build->succeeded,
+         std::format("expected `--build` to link successfully: {}",
+                     build_report->build->message));
+
+  const auto exit_status = std::system(output_path.string().c_str());
+  expect(exit_status != -1, "expected the linked executable to launch");
+#ifdef WEXITSTATUS
+  expect(WEXITSTATUS(exit_status) == 159,
+         "expected the LLVM tier to agree with the VM: 159");
+#endif
+}
+
 /// The *module-qualified* spelling of the same thing: `inner.target` named
 /// as a plain value through a whole-module import (`use outer.inner`) rather
 /// than a member import that brings the bare name into scope. (Spelled out
@@ -5779,6 +5844,7 @@ auto main() -> int {
       {"test_file_functions_of_one_name", test_file_functions_of_one_name},
       {"test_cross_module_function_used_as_a_value",
        test_cross_module_function_used_as_a_value},
+      {"test_statics_of_another_module", test_statics_of_another_module},
       {"test_module_qualified_function_used_as_a_value",
        test_module_qualified_function_used_as_a_value},
       {"test_build_at_o2_still_links_and_runs_correctly",

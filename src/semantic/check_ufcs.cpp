@@ -1576,7 +1576,8 @@ auto checker::infer_uninit_call(const ast::call_expr &call)
       explicit_type_argument(bracket_args.front(), /*param=*/nullptr)
           .value_or(k_unknown_type);
   auto count = std::optional<uint64_t>{};
-  if (const auto folded = explicit_value_argument(*bracket_args[1].value);
+  if (const auto folded = explicit_value_argument(*bracket_args[1].value,
+                                                  session_.types_.usize_type());
       folded.has_value() && *folded >= 0) {
     count = static_cast<uint64_t>(*folded);
   }

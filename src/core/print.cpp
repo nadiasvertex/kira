@@ -239,8 +239,8 @@ public:
     handles_.clear();
     next_key_ = 1;
     line(0, "static {}.{} type={}", s.module, s.name, type(s.type));
-    if (s.value) {
-      node_text(*s.value, 1);
+    if (const auto *value = s.value(); value != nullptr) {
+      node_text(*value, 1);
     }
     return stable(std::move(out_));
   }

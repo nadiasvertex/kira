@@ -80,7 +80,8 @@ auto checker::add_fact_closure(const ast::trait_decl &trait,
         in_scope_of(home, file, [&] { return find_trait_decl(named.path); });
     if (required.has_value()) {
       add_fact_closure(*required->ref.decl,
-                       resolve_type_args(named.type_args, ctx), out);
+                       resolve_trait_args(*required->ref.decl, named, ctx),
+                       out);
     }
   }
 }
@@ -188,7 +189,7 @@ auto checker::add_bound_facts(type_id subject, const ast::type_expr &bound,
     }
     if (const auto trait = find_trait_decl(named.path)) {
       add_facts(subject, *trait->ref.decl,
-                resolve_type_args(named.type_args, ctx), reach);
+                resolve_trait_args(*trait->ref.decl, named, ctx), reach);
       continue;
     }
     const auto concept_ref = find_concept_decl(named.path);
@@ -415,7 +416,7 @@ auto checker::core_bound_term(type_id subject, const ast::named_type &named,
   }
   if (const auto trait = find_trait_decl(named.path)) {
     return core_bound_of(subject, trait->ref.decl, nullptr,
-                         resolve_type_args(named.type_args, ctx));
+                         resolve_trait_args(*trait->ref.decl, named, ctx));
   }
   const auto concept_ref = find_concept_decl(named.path);
   if (!concept_ref.has_value() || concept_ref->decl == nullptr) {
@@ -1988,7 +1989,9 @@ auto checker::resolve_existential_type(const ast::existential_type &ety,
           "unknown trait in existential bound",
           "`some Trait` requires a real `trait` declaration in scope.");
     }
-    auto args = resolve_type_args(named.type_args, ctx);
+    auto args = trait.has_value()
+                    ? resolve_trait_args(*trait->ref.decl, named, ctx)
+                    : resolve_type_args(named.type_args, ctx);
     bound.push_back(
         bound_trait_ref{.trait_name = trait_name,
                         .trait = trait.has_value() ? trait->ref.decl : nullptr,
@@ -2700,8 +2703,8 @@ auto checker::resolve_satisfaction_term(const ast::named_type &named,
   }
   if (const auto trait = find_trait_decl(named.path)) {
     return satisfaction_term{.trait = trait->ref.decl,
-                             .trait_args =
-                                 resolve_type_args(named.type_args, ctx)};
+                             .trait_args = resolve_trait_args(
+                                 *trait->ref.decl, named, ctx)};
   }
   if (const auto concept_ref = find_concept_decl(named.path);
       concept_ref.has_value() && concept_ref->decl != nullptr) {

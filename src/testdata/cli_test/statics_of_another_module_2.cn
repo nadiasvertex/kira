@@ -1,0 +1,16 @@
+module app.main
+use app.lib
+use std.string.string
+use app.lib.{p, size, grid, inner}
+def lend() -> &string: &lib.p.label
+def main() -> int32:
+    let a = &lib.p
+    let b = &p
+    let c: grid = grid { v: [1, 2, 3], w: [4, 5, 6] }
+    let d: array[int32, lib.size] = [1; size]
+    let e: array[int32, lib.width()] = [1; lib.width()]
+    let t = inner.two { v: [7, 8] }
+    let u: array[int32, inner.k] = [1, 2]
+    let w = &inner.deep[0]
+    let z = static lib.width() * 2
+    return lend().len() as int32 + a.n + b.label.len() as int32 + c.w[2] + d[2] + e[2] + t.v[1] + u[1] + w.len() as int32 + z as int32 + lib.fs[0](1) + lib.held.n + lib.g("s") as int32 + lib.held.label.len() as int32

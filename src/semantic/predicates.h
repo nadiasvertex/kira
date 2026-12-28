@@ -43,8 +43,8 @@ auto parse_integer_literal(std::string_view text) -> std::optional<uint64_t>;
 /// `nullopt` when it falls outside the linear fragment. This owns the
 /// arithmetic every caller shares: integer literals, negation, `+`, `-`, and
 /// multiplication where one side is closed. `leaf` answers every other node
-/// (names, atoms, and so on); returning `nullopt` from it puts that node
-/// outside the fragment.
+/// (names, atoms, other operators); returning `nullopt` from it puts that
+/// node outside the fragment.
 template <typename Leaf>
 auto linear_poly_of(const ast::node &node, const Leaf &leaf)
     -> std::optional<linear_poly> {
@@ -67,7 +67,7 @@ auto linear_poly_of(const ast::node &node, const Leaf &leaf)
   case ast::node_kind::unary_expr: {
     const auto &unary = dynamic_cast<const ast::unary_expr &>(node);
     if (unary.op != ast::unary_op::neg || unary.operand == nullptr) {
-      return std::nullopt;
+      return leaf(node);
     }
     const auto operand = linear_poly_of(*unary.operand, leaf);
     return operand.has_value() ? std::optional{poly_negate(*operand)}
@@ -77,6 +77,10 @@ auto linear_poly_of(const ast::node &node, const Leaf &leaf)
     const auto &binary = dynamic_cast<const ast::binary_expr &>(node);
     if (binary.lhs == nullptr || binary.rhs == nullptr) {
       return std::nullopt;
+    }
+    if (binary.op != ast::binary_op::add && binary.op != ast::binary_op::sub &&
+        binary.op != ast::binary_op::mul) {
+      return leaf(node);
     }
     const auto left = linear_poly_of(*binary.lhs, leaf);
     const auto right = linear_poly_of(*binary.rhs, leaf);

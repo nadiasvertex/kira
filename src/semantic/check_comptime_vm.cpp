@@ -751,6 +751,10 @@ auto checker::prepare_for_comptime(const ast::func_decl &decl)
   default_leaves_of(decl);
   finish_open_results_of(decl);
   default_leaves_of(decl);
+  if (report_early_read(decl)) {
+    return std::unexpected(
+        std::string("it reads a value that is still being worked out"));
+  }
   return {};
 }
 
@@ -839,6 +843,9 @@ auto checker::emit_expression_for_comptime(const comptime_expression &expr,
     return not_ready("there is no expression");
   }
   default_leaves_of(*expr.expr);
+  if (report_early_read(*expr.expr)) {
+    return not_ready("it reads a value that is still being worked out");
+  }
   refresh_comptime_facts();
   add_aggregate_shapes(comptime_.shapes, /*settled_only=*/true);
   const auto frame = emission_frame(comptime_.problem, comptime_.signature_depth);
@@ -889,22 +896,24 @@ auto checker::emit_static_for_comptime(std::string_view name)
   auto def = session_.static_global_defs_.at(decl);
   source.settle_in_place(def);
   comptime_.static_globals.insert_or_assign(decl, def);
-  auto value = core::build_static_value(source, def.value, {});
-  if (!value.has_value()) {
-    return refused(value.error());
-  }
-  refresh_comptime_facts();
   const auto owner = session_.static_global_owners_.find(def.name);
   auto module_name = owner != session_.static_global_owners_.end()
                          ? owner->second
                          : std::string{};
+  auto init = core::build_static_value(
+      source, def, module_name, {},
+      core::emit_options{.contract_checks = true, .compile_time = true});
+  if (!init.has_value()) {
+    return refused(init.error());
+  }
+  refresh_comptime_facts();
   auto &module = comptime_.modules[module_name];
   module.name = module_name;
-  const auto type = (*value)->type;
+  const auto type = (*init)->return_type;
   module.statics.push_back(core::static_global{.name = def.name,
                                                .module = module_name,
                                                .type = type,
-                                               .value = std::move(*value)});
+                                               .init = std::move(*init)});
   return &module.statics.back();
 }
 
@@ -957,6 +966,8 @@ auto checker::refresh_comptime_facts() -> void {
   if (comptime_.derived_type_count == session_.types_.count()) {
     return;
   }
+  const auto surveying = std::exchange(cache_.surveying_types_, true);
+  const auto missing_before = cache_.missing_constants_;
   // Computing these interns types, so loop until the table stops growing.
   while (comptime_.derived_type_count != session_.types_.count()) {
     const auto first = comptime_.derived_type_count;
@@ -1003,6 +1014,11 @@ auto checker::refresh_comptime_facts() -> void {
       }
     }
   }
+  // A type with a value still being worked out is looked at again.
+  if (cache_.missing_constants_ != missing_before) {
+    comptime_.derived_type_count = 0;
+  }
+  cache_.surveying_types_ = surveying;
 }
 
 auto checker::comptime_facts() -> core::program_facts {
@@ -1093,38 +1109,9 @@ auto checker::check_out_of_turn(const item_home &home) -> void {
     return;
   }
   const auto saved_item = std::exchange(checking_item_early_, item);
-  const auto saved_no_prelude = file_.file_no_prelude_;
-  auto module_level = body_context{};
-  swap_body_context(module_level);
-  // A module-level item is never part of the template whose compile-time
-  // code asked for it. Inheriting that template would defer the item's
-  // instance-only decisions (such as `deref` steps) to instances that are
-  // never made (todo item 63).
-  const auto *saved_template = std::exchange(function_.current_template_, nullptr);
-  // Nor is it in the bodies that narrow a type parameter around the code that
-  // asked: `self` would have the facts of a trait twice when one default
-  // asks for another.
-  auto saved_facts = std::exchange(scoped_facts_, {});
-  auto saved_domains = std::exchange(scoped_domains_, {});
-  // Nor in the instance being made: neither the values of its parameters nor
-  // the calls that asked for it are this item's.
-  auto saved_values = std::exchange(session_.const_param_values_, {});
-  auto saved_sites = std::exchange(session_.instantiation_sites_, {});
-  [[maybe_unused]] const auto done =
-      in_module_context(*home.owner, home.file, [&] -> bool {
-        file_.file_no_prelude_ = input_files_.at(home.file)->no_prelude;
-        push_scope();
-        check_item(*item, /*at_module_scope=*/true);
-        pop_scope();
-        return true;
-      });
-  scoped_facts_ = std::move(saved_facts);
-  scoped_domains_ = std::move(saved_domains);
-  session_.const_param_values_ = std::move(saved_values);
-  session_.instantiation_sites_ = std::move(saved_sites);
-  function_.current_template_ = saved_template;
-  swap_body_context(module_level);
-  file_.file_no_prelude_ = saved_no_prelude;
+  at_module_level(*home.owner, home.file, [&] -> void {
+    check_item(*item, /*at_module_scope=*/true);
+  });
   checking_item_early_ = saved_item;
 }
 

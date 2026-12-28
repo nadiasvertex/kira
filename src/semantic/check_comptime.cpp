@@ -352,6 +352,13 @@ auto checker::unroll_static_for_inline(
       }
       return k_error_type;
     }
+    comptime_eval_.push_locals(scope);
+    const auto folded =
+        fold_static_exprs(unrolling, *unrolling.written.for_yield, iteration);
+    comptime_eval_.pop_locals();
+    if (!folded) {
+      return k_error_type;
+    }
     unrolled.push_back(std::move(iteration));
   }
   const auto list_type = resolve_list_type(element);
@@ -904,6 +911,12 @@ auto checker::static_for_block_iterations(
         return std::nullopt;
       }
     }
+    for (const auto &node : unrolling.written.for_body) {
+      if (node != nullptr && !fold_static_exprs(unrolling, *node, iteration)) {
+        comptime_eval_.pop_locals();
+        return std::nullopt;
+      }
+    }
     for (std::size_t k = 0; k < inner.size(); ++k) {
       const auto *nested = inner[k];
       const auto &written_nested =
@@ -936,37 +949,38 @@ auto checker::check_static_decl(const ast::static_decl &decl, bool in_body)
     if (cache_.early_checked_static_bindings_.contains(&decl)) {
       return;
     }
-    auto declared = k_unknown_type;
-    if (decl.type_annotation != nullptr) {
-      declared = resolve_type(*decl.type_annotation, current_resolve_ctx());
-    }
-    auto found = k_unknown_type;
-    if (decl.initializer != nullptr) {
-      // A reference to this binding from its own initializer is a cycle,
-      // not a reason to check it again on demand.
-      cache_.statics_in_progress_.insert(&decl);
-      found = as_comptime_expr(
-          [&] { return infer_expr(*decl.initializer, declared); });
-      cache_.statics_in_progress_.erase(&decl);
-      // An unannotated binding's type is whatever its initializer settles
-      // to, and every reader needs that type rather than the initializer's
-      // still-open literal leaves (`[1, 2, 3]` is `array[int32, 3]`).
-      if (decl.type_annotation == nullptr) {
-        found = demand(found);
-      }
+    {
+      const auto guard = evaluation_guard(*this, decl, file_.file_id_);
+      auto declared = k_unknown_type;
       if (decl.type_annotation != nullptr) {
-        type_mismatch(decl.initializer->span, declared, found,
-                      "from the annotation", decl.initializer.get());
+        declared = resolve_type(*decl.type_annotation, current_resolve_ctx());
+        cache_.static_types_.insert_or_assign(&decl, declared);
+      }
+      auto found = k_unknown_type;
+      if (decl.initializer != nullptr) {
+        found = as_comptime_expr(
+            [&] { return infer_expr(*decl.initializer, declared); });
+        // An unannotated binding's type is whatever its initializer settles
+        // to, and every reader needs that type rather than the initializer's
+        // still-open literal leaves (`[1, 2, 3]` is `array[int32, 3]`).
+        if (decl.type_annotation == nullptr) {
+          found = demand(found);
+        } else {
+          type_mismatch(decl.initializer->span, declared, found,
+                        "from the annotation", decl.initializer.get());
+        }
+      }
+      // Known before the initializer runs: a function it calls may use the
+      // binding's type. One in a cycle has no type.
+      if (decl.type_annotation == nullptr) {
+        cache_.static_types_.emplace(&decl, found);
+      }
+      if (decl.initializer != nullptr && !decl.initializer->has_error &&
+          !decl.name.empty()) {
+        evaluate_static_binding(decl, nullptr);
       }
     }
-    cache_.static_types_.insert_or_assign(
-        &decl, decl.type_annotation != nullptr ? declared : found);
-    // A forward reference from an earlier-checked `static let` (or an
-    // ordinary expression that reached this name first — see
-    // `resolve_ident`) may already have resolved this binding lazily;
-    // `ensure_static_binding_evaluated` skips re-evaluating (and
-    // potentially re-diagnosing) it in that case.
-    ensure_static_binding_evaluated(decl);
+    finish_static_reads(decl);
     return;
   }
   case ast::static_decl_kind::assertion:

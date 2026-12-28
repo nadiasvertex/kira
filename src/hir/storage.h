@@ -415,6 +415,9 @@ struct storage_function {
   /// data: their `global` slots start
   /// unwritten and it writes each one once. Every other function reads them.
   bool static_init = false;
+  /// `hir_function::keeps_temporaries`: what its slots hold at the return
+  /// needs no drop there.
+  bool keeps_temporaries = false;
   std::vector<storage_op> ops;
 
   [[nodiscard]] auto slot(storage_id id) const -> const storage_slot & {

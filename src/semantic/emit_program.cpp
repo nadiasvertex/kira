@@ -5,6 +5,7 @@
 #include <format>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -269,9 +270,31 @@ public:
         plan_impl(*splice.impl, true, plan);
       }
     }
+    plan_referents(module_name, plan);
   }
 
 private:
+  /// The globals that references in the statics of `module_name` point at,
+  /// which no item declares. A global that is built when the program starts
+  /// can hold the address only of one built before it, so they come first.
+  auto plan_referents(const std::string &module_name, module_plan &plan) const
+      -> void {
+    auto found = std::vector<std::pair<std::size_t, const ast::static_decl *>>{};
+    for (const auto &[decl, def] : src_.static_global_defs) {
+      if (!def.referent.has_value()) {
+        continue;
+      }
+      if (const auto owner = src_.static_global_owners.find(def.name);
+          owner != src_.static_global_owners.end() &&
+          owner->second == module_name) {
+        found.emplace_back(*def.referent, decl);
+      }
+    }
+    std::ranges::sort(found);
+    const auto decls = found | std::views::values;
+    plan.statics.insert(plan.statics.begin(), decls.begin(), decls.end());
+  }
+
   /// The module-level `static def`s of `items`: a generic one as its
   /// template, which is checked once like any other.
   auto plan_compile_time_items(const std::vector<ast::ptr<ast::node>> &items,
@@ -513,16 +536,19 @@ public:
     for (const auto *decl : plan.statics) {
       auto def = src_.static_global_defs.at(decl);
       src_.settle_in_place(def);
-      auto value = build_static_value(src_, def.value, decl->span);
-      if (!value.has_value()) {
-        report(plan, def.name, value.error(), false,
+      auto init = build_static_value(
+          src_, def, built->name, decl->span,
+          emit_options{.contract_checks = contract_checks_,
+                       .compile_time = compile_time_});
+      if (!init.has_value()) {
+        report(plan, def.name, init.error(), false,
                emission_gap::item_kind::static_global);
         continue;
       }
       built->statics.push_back(static_global{.name = def.name,
                                              .module = built->name,
-                                             .type = (*value)->type,
-                                             .value = std::move(*value)});
+                                             .type = (*init)->return_type,
+                                             .init = std::move(*init)});
     }
     for (const auto &planned : plan.intrinsics) {
       auto params = declared_params(*planned.decl, planned.block_params);

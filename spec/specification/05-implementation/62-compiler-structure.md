@@ -276,9 +276,9 @@ Sums that owe drops:
 
 ### Statics
 
-- A static whose value is a scalar, a `str`, or a struct of those has no storage: its value is built at each read. Any other static that run-time code can read is a `global` slot, and its module lists it in `storage_module::globals`.
+- A static whose value is a scalar, a `str` or a function has no storage unless `&` is written on it: its value is built at each read. Any other static that run-time code can read is a `global` slot, and its module lists it in `storage_module::globals`.
 - A static made only of literals, arrays, tuples, structs and variants is constant: `static_data.{h,cpp}` turns it into pieces, each a literal at a byte offset, and the backends store its bytes as data. Each backend decodes the literals itself.
-- A static that owns memory (a collection), or that has a `str` in a packed struct, is not constant. A module with such statics gets a function named `static init` (`k_static_init_name`, which no source function can be named) that builds them; a program runs each module's static init once, in module order, before anything else.
+- A static that owns memory (a collection), that has a `str` in a packed struct, or that holds a function or a reference, is not constant. A module with such statics gets a function named `static init` (`k_static_init_name`, which no source function can be named) that builds them; a program runs each module's static init once, in module order, before anything else.
 - The verifier lets only the static init write a `global` slot, which starts unwritten there and must be complete at its return; elsewhere it starts written and nothing moves out of it. It also checks that the pieces of a constant static stay inside its layout and do not overlap.
 
 ### Return value optimization (NRVO)

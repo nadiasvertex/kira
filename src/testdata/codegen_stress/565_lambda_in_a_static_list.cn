@@ -1,0 +1,54 @@
+# expect: 131
+module codegen_stress.lambda_in_a_static_list
+
+# A static can hold lambdas anywhere in its value: in a list, an array, a struct,
+# a variant or an option. Each is called where it is held, read as a value, and
+# called while the program is compiled (`folded`).
+
+use std.string.string
+type op = { name: string, run: fn(int32) -> int32 }
+type choice = @plain(fn(int32) -> int32) | @none_of
+def triple(x: int32) -> int32: x * 3
+def sum_to(x: int32) -> int32:
+    var t = 0
+    for i in 0..x:
+        t += i
+    return t
+static let base: int32 = 10
+static let steps = [(x: int32) => x + 1, (x: int32) => x * base, triple]
+static let ops: list[op] = [op { name: "a{1}", run: (x: int32) => x - 1 }, op { name: "bb{2}", run: triple }]
+static let one: op = op { name: "one{1}", run: (x: int32) => x + 100 }
+static let c: choice = @plain((x: int32) => x + 7)
+static let arr: array[fn(int32) -> int32, 2] = [(x: int32) => x, (x: int32) => -x]
+static let texts: list[fn(string) -> string] = [(s: string) => s + "!", (s: string) => "<{s}>"]
+static let nested: option[list[fn(int32) -> int32]] = @some([(x: int32) => sum_to(x)])
+static let folded: int32 = steps[1](4)
+def first() -> &fn(int32) -> int32: &steps[0]
+def run_all(fs: list[fn(int32) -> int32], x: int32) -> int32:
+    var t = x
+    for f in &fs:
+        t = f(t)
+    return t
+def main() -> int32:
+    var total = steps[0](4) + steps[1](2) + steps[2](1)
+    for o in &ops:
+        total += (o.run)(5) + o.name.len() as int32
+    total += (one.run)(1)
+    let kept = &one
+    total += (kept.run)(1)
+    total += match c:
+        @plain(f) => f(1)
+        @none_of => 1000
+    total += arr[1](3) + arr[0](4)
+    var s: string = "x{0}"
+    for t in &texts:
+        s = t(s)
+    if s != "<x0!>":
+        return 1
+    total += match &nested:
+        @some(fs) => fs[0](4)
+        @none => 1000
+    total += folded + (first())(1)
+    let mine = steps
+    total += run_all(mine, 1) + run_all(steps, 1)
+    return total - 300

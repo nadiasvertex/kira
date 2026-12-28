@@ -1,0 +1,52 @@
+# expect: 90
+module codegen_stress.borrowed_and_owned_reads_of_a_static
+
+# A borrow of a static, or of a part of one, reads its global, so it can outlive
+# the statement and be returned. A read that takes the value builds a new one:
+# each is dropped by its owner, and the global's text is never freed.
+
+use std.string.string
+type named = { label: string, n: int32 }
+static def make() -> named:
+    return named { label: "ab{1}", n: 4 }
+static let p: named = make()
+static let t: (string, int32) = ("x{2}y", 5)
+static let whole: string = "hello{3}"
+static let op: option[string] = @some("deep{4}")
+static let word: str = "hello"
+static let count: int32 = 3
+def count_of() -> &int32: &count
+def longer() -> &string: &whole
+def label_of() -> &string: &p.label
+def eat(s: string) -> int32: s.len() as int32
+def eat_all(x: named) -> int32: x.label.len() as int32 + x.n
+def main() -> int32:
+    let r = &p
+    let w = &whole
+    let q = &t.0
+    var total = r.label.len() as int32 + r.n
+    total += w.len() as int32
+    total += q.len() as int32
+    total += longer().len() as int32 + label_of().len() as int32
+    # Reads that take a value build one of their own.
+    total += eat(whole) + eat(p.label) + eat_all(p) + eat(t.0)
+    total += eat(whole) + eat(p.label) + eat_all(p) + eat(t.0)
+    let { label, n } = p
+    total += label.len() as int32
+    total += match p:
+        { label, n } => label.len() as int32
+    total += match op:
+        @some(s) => eat(s)
+        @none => 1000
+    total += match op:
+        @some(s) => eat(s)
+        @none => 1000
+    if whole != "hello3":
+        return 1
+    if r.label != "ab1":
+        return 2
+    if r.label != "ab1" or *w != "hello3" or *q != "x2y" or *longer() != "hello3":
+        return 3
+    let c = &count
+    let s = &word
+    return total + *c + *count_of() + s.len() as int32

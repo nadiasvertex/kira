@@ -46,6 +46,21 @@ This is what makes type identity work: `m + n` and `n + m` canonicalize to the s
 
 Only `+`, `-`, unary `-`, and multiplication **by a literal** build a polynomial. Open expressions such as `m * n`, `n / 2`, `n % 4`, and calls with unresolved value parameters are outside this fragment and are rejected at the type argument. Closed expressions, including function calls, are evaluated first and may supply a constant even when their syntax is outside the symbolic fragment. Evaluation failure is a compile error.
 
+**Statics and calls.** A closed value may be the name of a `static let`, a part of one, or a call that can run at compile time. This holds for a length, a numeric, `bool` or variant argument, and the count of a `[v; n]` fill that makes an `array`.
+
+```cinder
+static let width: usize = 3
+def twice(n: usize) -> usize: n * 2
+
+type grid = {cells: array[int32, twice(width)]}
+
+def first(row: &array[int32, width + 1]) -> int32: row[0]
+```
+
+- The value must have the type the parameter asks for. `static let k = 3` is an `int32`, so it is not an array length; declare it as a `usize`, or write `k as usize` in the type.
+- A call cannot take a value parameter (`twice(n)`), and a local `let` cannot be named in a type.
+- A value in a type that needs the type itself is a cycle, reported like one between statics ([`static` bindings](31-compile-time-execution.md#static-bindings)).
+
 An unsupported expression must never become a wildcard that unifies with an arbitrary length or state. An error-recovery type may suppress follow-on diagnostics only after an error has been reported; it cannot establish type compatibility or permit code generation. An inference variable is distinct from an error-recovery type and must be solved before an instance requiring its value is generated.
 
 ### Value-slot compatibility and inference
@@ -240,7 +255,7 @@ Substantially implemented, ahead of `spec/dependent-types-implementation-plan.md
 
 - **Symbolic const generics** — canonical polynomials are implemented in `src/semantic/linear_poly.{h,cpp}`. `infer::solve_value_equation` (`src/semantic/infer/value_solver.cpp`) distinguishes flexible from rigid variables, solves a single flexible variable, and leaves multiple flexible variables underdetermined rather than guessing. `value_solver_test.cpp` exercises constant and symbolic solutions, divisibility failures, and rigid parameters. This is not a complete nonnegative-integer satisfiability procedure.
 - **Value-slot equality.** Where a value meets a declared type, `checker::value_slots_hold` compares value slots with the enclosing generic declaration's value parameters held rigid, so `arr[n]` is not accepted as an `arr[4]` and `conn[o]` is not accepted as a `conn[true]`. Before, compatibility treated every variable as solvable, and the instance failed in lowering. A `bool` argument resolves in `checker::resolve_bool_value_arg`, and an unsupported one is an error.
-- **Arguments the reasoning cannot hold.** `checker::resolve_value_arg` (`src/semantic/check_type_resolution.cpp`) reports an argument that is not a value: a type, an undefined name, a run-time variable, a number that is negative or too large, and arithmetic outside the linear fragment. An argument that has to be computed, such as a call or the name of a `static let`, is reported as not supported yet.
+- **Arguments the reasoning cannot hold.** `checker::resolve_value_arg` (`src/semantic/check_type_resolution.cpp`) reports an argument that is not a value: a type, an undefined name, a run-time variable, a number that is negative or too large, and arithmetic outside the linear fragment. An argument that names a static or calls a function is evaluated by `checker::constant_in_type`, which also checks that its type is the parameter's. In the first line of an `impl` or an `extend`, a static made of literals works, and a call is reported as not supported yet (todo 519).
 - **Remaining conformance gaps.** The value solver rejects a negative constant solution for an unsigned parameter but permits a symbolic solution such as `n := m - 1` without proving its domain, leaving it to instantiation; the normative rule requires the domain obligation to be established in the generic context. End-to-end rejection of every unresolved value obligation is not established by the solver's unit tests.
 - **Refinement types as real types** — `refinement_kind` type entries, `resolve_type`'s `ast::node_kind::refinement_type` case (`check.cpp:1847`), widening/narrowing, and predicate substitution (`refinement_subst`, `check.cpp:2862`) are implemented, not the erase-to-base no-op the implementation plan describes.
 - **The reasoning solver** — `src/semantic/reason.{h,cpp}` implements the fragment described above (`relation`, `constraint`, `proof_result` in `reason.h`), exercised by `src/semantic/reason_test.cpp`.

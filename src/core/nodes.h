@@ -872,7 +872,16 @@ struct static_global {
   std::string name;
   std::string module;
   type_id type = k_unknown_type;
-  ptr<expr> value;
+  /// Gives the value: a function of no parameters whose body is one
+  /// expression. A lambda in it has a body, which is checked and lowered like
+  /// that of any other function's.
+  ptr<function> init;
+
+  /// The expression; null when there is none.
+  [[nodiscard]] auto value() const -> const expr * {
+    return init != nullptr && init->body != nullptr ? init->body->result.get()
+                                                    : nullptr;
+  }
 };
 
 /// An `intrinsic def`: a function the runtime supplies. An `intrinsic` callee

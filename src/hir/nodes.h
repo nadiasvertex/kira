@@ -1154,6 +1154,10 @@ struct hir_function : hir_item {
   /// behind an `on` block). `lower_module` moves them into the module's
   /// function list, dropping a name that is already there.
   std::vector<std::unique_ptr<hir_function>> nested;
+  /// A compile-time expression whose value has a reference in it: the value
+  /// can point at the expression's temporaries, so nothing drops them. The
+  /// compile-time VM keeps their storage until it has read the value.
+  bool keeps_temporaries = false;
 
   /// True for any function whose body is a state machine rather than a plain
   /// call. Passes that must leave such bodies alone (inlining, tail calls,

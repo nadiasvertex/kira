@@ -1206,6 +1206,10 @@ auto body_builder::reified(const semantic::reified_value &value,
       lit->token = value.leaf.boolean ? token_kind::kw_true : token_kind::kw_false;
       lit->spelling = value.leaf.boolean ? "true" : "false";
       break;
+    case comptime::value_kind::unit:
+      lit->token = token_kind::kw_unit;
+      lit->spelling = "unit";
+      break;
     default:
       lit->token = token_kind::string_lit;
       lit->spelling = encode_string_literal(value.leaf.string);
@@ -1259,6 +1263,14 @@ auto body_builder::reified(const semantic::reified_value &value,
     made->variant_index = index;
     made->payload = std::move(parts);
     return ptr<expr>(std::move(made));
+  }
+  case shape::reference: {
+    auto lent = make_node<borrow>(span, type);
+    lent->of.root.kind = place_root::origin::global;
+    lent->of.root.name = value.names.front();
+    lent->of.root.module = value.names.back();
+    lent->of.root.type = src_.types.entry(type).result;
+    return ptr<expr>(std::move(lent));
   }
   case shape::collection:
     break;
@@ -1408,10 +1420,36 @@ auto build_intrinsic_signature(const emit_source &source,
 }
 
 auto build_static_value(const emit_source &source,
-                        const semantic::reified_value &value, source_span span)
-    -> result<ptr<expr>> {
+                        const semantic::static_global_def &def,
+                        std::string module, source_span span,
+                        const emit_options &options) -> result<ptr<function>> {
   auto builder = body_builder(source);
-  return builder.reified(value, span);
+  builder.contract_checks_ = options.contract_checks;
+  builder.compile_time_ = options.compile_time;
+  CORE_TRY(type, builder.settle(def.type, span));
+  auto made = make_node<function>();
+  made->name = def.name;
+  made->module = std::move(module);
+  builder.module_name_ = made->module;
+  made->span = span;
+  made->declared_name = made->name;
+  made->return_type = type;
+  made->body_type = type;
+  made->compile_time = options.compile_time;
+  made->key = builder.key_of(made.get());
+  builder.body_type_ = type;
+  builder.push_scope();
+  auto value = builder.reified(def.value, span);
+  builder.pop_scope();
+  if (!value.has_value()) {
+    return std::unexpected(value.error());
+  }
+  auto body = make_node<block>(span, type);
+  body->result = std::move(*value);
+  made->body = std::move(body);
+  made->has_captures = builder.has_captures_;
+  CORE_CHECK(builder.finish(*made));
+  return made;
 }
 
 } // namespace cinder::core

@@ -147,7 +147,7 @@ const auto k_forms = std::vector<form>{
     {"float_range_loop", "for v in 0.0..1.0: # mistake\n    break"},
     {"closed_range_for_a_range", "let r: range[int32] = 0..=1 # mistake"},
     {"float128", "let r: float128 = 1.0 # unbuilt"},
-    {"static_expression", "let r = static 1 + 2 # unbuilt"},
+    {"static_expression", "let r = static x + 1 # mistake"},
     {"undefined_root", "let r = zz.value # mistake"},
     {"let_else_goes_on",
      "let o: option[int32] = @some(1)\nlet @some(v) = o else:\n"
@@ -250,15 +250,19 @@ const auto k_declarations = std::vector<form>{
      "async generator def f() -> some iterator[int32]: # unbuilt\n"
      "    yield 3\n"},
     {"static_lambda_in_list",
-     "static let f = [(x: int32) => x + 1] # unbuilt\n"},
+     "static let f: list[fn(int32) -> int32] = [(x: int32) => \"a\"] "
+     "# mistake\n"},
     {"static_holds_static_function",
      "static def g() -> int32: 5\n"
      "static let f: fn() -> int32 = g # mistake\n"},
     {"static_function_captures",
      "static def g(n: int32) -> fn() -> int32: () => n\n"
      "static let f = (g(1), 1) # mistake\n"},
-    {"static_reference", "static let n: int32 = 3\nstatic let r: &int32 = &n\n"
-                         "def f() -> int32:\n    return *r # unbuilt\n"},
+    {"static_reference", "static let n: int32 = 3\nstatic let r: &int32 = \"a\" # "
+                         "mistake\ndef f() -> int32:\n    return *r\n"},
+    {"static_mutable_reference",
+     "static let r: &mut int32 = &mut 7\n"
+     "def f() -> int32:\n    return *r # unbuilt\n"},
     {"yield_in_let", "generator def f() -> some iterator[int32]:\n    let x = "
                      "yield 3 # mistake\n"},
     {"await_on_right", "async def f(x: int32) -> bool:\n"
@@ -272,10 +276,23 @@ const auto k_declarations = std::vector<form>{
      "    let a: array[int32, n] = [v] # mistake\n    return 1\n"},
     {"length_product",
      "def f[n: usize](v: array[int32, n * n]) -> int32: 1 # mistake\n"},
-    {"length_static", "static let k: usize = 1\n"
-                      "def f(v: array[int32, k]) -> int32: 1 # unbuilt\n"},
-    {"length_call", "def k() -> usize: 1\n"
-                    "def f(v: array[int32, k()]) -> int32: 1 # unbuilt\n"},
+    {"length_static_of_other_type",
+     "static let k: int32 = 1\n"
+     "def f(v: array[int32, k]) -> int32: 1 # mistake\n"},
+    {"length_function", "def k() -> usize: 1\n"
+                        "def f(v: array[int32, k]) -> int32: 1 # mistake\n"},
+    {"length_call_on_parameter",
+     "def k(n: usize) -> usize: n\n"
+     "def f[n: usize](v: array[int32, k(n)]) -> int32: 1 # mistake\n"},
+    {"length_call_in_extend",
+     "def k() -> usize: 1\nextend array[int32, k()]: # unbuilt\n"
+     "    def one(self) -> int32: 1\n"},
+    {"static_cycle", "static let a = b # mistake\nstatic let b = a\n"},
+    {"static_cycle_through_function",
+     "static let a: int32 = g() # mistake\ndef g() -> int32: a + 1\n"},
+    {"static_cycle_through_type",
+     "static let a: array[int32, b] = [1] # mistake\n"
+     "static let b: usize = a.len()\n"},
     {"value_as_type", "def f(v: list[3]) -> int32: 1 # mistake\n"},
     {"call_argument_negative", "def g[n: usize]() -> usize: n\n"
                                "def f() -> usize: g[-1]() # mistake\n"},

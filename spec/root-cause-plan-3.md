@@ -125,6 +125,8 @@ The other two parts of 208, loops over such arrays and task results that hold on
 
 ## Batch E: static values
 
+Built 2026-12-28, all six items. The text below describes the state before. Follow-ups are items 519 to 522.
+
 Items 92, 461 and 462 concern what a global can hold. Items 204, 215 and 218 concern where a static's value can be asked for. The halves are independent.
 
 **What a global can hold.** Read: a compile-time value becomes a tree (`reified_value`), and a second test decides whether that tree may be stored as a global (`plain`, in `checker::record_static_read`, `src/semantic/check_scopes.cpp:1229`). An owned `string` is refused there because it is made by a call. A lambda is refused because a global has no place for its body, and a reference because the tree has no form for it. A static that is refused is built again at each read, so a borrow of it is a borrow of a temporary.

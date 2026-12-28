@@ -94,7 +94,9 @@ struct core_program_lowering {
 
 /// The value of a reified `static let` (`core::static_global::value`) as the
 /// global the backends initialize once before running anything.
-[[nodiscard]] auto lower_core_static(const core::static_global &global)
+[[nodiscard]] auto lower_core_static(const core::static_global &global,
+                                     const core::program_facts &facts,
+                                     const lowering_options &options = {})
     -> std::expected<hir_static_global, unsupported>;
 
 /// A whole program lowered: the core the checker emitted, and its HIR.

@@ -127,10 +127,12 @@ build_expression_function(const emit_source &source,
                                 std::map<std::string, module> *compile_time_cache)
     -> emitted_program;
 
-/// Builds a reified `static let`'s value.
+/// Builds the function that gives a global's value (`static_global::init`).
 [[nodiscard]] auto build_static_value(const emit_source &source,
-                                      const semantic::reified_value &value,
-                                      source_span span) -> result<ptr<expr>>;
+                                      const semantic::static_global_def &def,
+                                      std::string module, source_span span,
+                                      const emit_options &options)
+    -> result<ptr<function>>;
 
 /// What a place is built for. A part of a user collection, `v[i]`, is
 /// reached through `index_at`/`at_ref` when it is read and through `at_mut`
@@ -402,6 +404,9 @@ public:
   [[nodiscard]] auto static_part_place(const ast::expr &ref,
                                        const std::vector<std::string> &steps)
       -> result<place>;
+  /// The value of the part `from` of a static's global, built again; null when
+  /// `from` goes through more than fields and tuple elements.
+  auto static_part_value(const place &from, source_span span) -> ptr<expr>;
   [[nodiscard]] auto static_global_value(const std::string &name,
                                          source_span span) -> result<ptr<expr>>;
   // ---- compile-time syntax (emit_expr.cpp) -------------------------------

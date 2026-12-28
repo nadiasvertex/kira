@@ -94,7 +94,8 @@ struct resolved_callee {
 /// only entry). A `collection` is built by handing an array of `parts` to
 /// `from_array`: `conversion` is the synthesized literal whose
 /// `array_literal_conversions` entry (`core::emit_source`) names that
-/// constructor.
+/// constructor. A `reference` points at a value of its own, stored as the
+/// global `names` gives: its name, then the module that owns it.
 struct reified_value {
   enum class shape : uint8_t {
     scalar,
@@ -102,7 +103,8 @@ struct reified_value {
     tuple,
     collection,
     structure,
-    variant
+    variant,
+    reference
   };
   shape kind = shape::scalar;
   type_id type = 0;
@@ -153,11 +155,11 @@ struct drop_plan {
   std::uint64_t length = 0;
 };
 
-/// One top-level `static let` stored as a global because its value is not
-/// a scalar, a `str` or a struct of those, the values built at each read
-/// instead (`static_values`). `value` is its compile-time
-/// value with every part typed
-/// (see `reified_value`). `hir::lower_module_items` looks a module's own
+/// One value of the program stored once as a global: a top-level `static let`
+/// that some read borrows, or the value a reference in one points at. Its text
+/// and collections belong to the global, so nothing frees them: a read that
+/// takes a value builds it again. `value` is its compile-time value with every
+/// part typed (see `reified_value`). `hir::lower_module_items` looks a module's own
 /// `static_decl` items up here (by declaration pointer) and lowers a
 /// matching entry into an `hir_static_global`; `name` is unique across the
 /// whole program, so every backend can key one flat global table by it
@@ -167,6 +169,10 @@ struct static_global_def {
   std::string name;
   type_id type;
   reified_value value;
+  /// Set when a reference points at it, so that its declaration is not in the
+  /// source: how many such globals were made before it. One is made after
+  /// those that its own value points at.
+  std::optional<std::size_t> referent{};
 };
 
 /// A copy of a generic lambda. A lambda bound by `let f = (x) => ...` with

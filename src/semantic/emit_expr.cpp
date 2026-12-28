@@ -610,6 +610,11 @@ auto body_builder::lookup(const std::string &name)
 
 auto body_builder::use_of(place from, source_span span) -> ptr<expr> {
   const auto type = from.type();
+  if (from.root.kind == place_root::origin::global && !is_copy(type)) {
+    if (auto fresh = static_part_value(from, span); fresh != nullptr) {
+      return fresh;
+    }
+  }
   auto read = make_node<use>(span, type);
   read->how = is_copy(type) ? use::mode::copy : use::mode::move;
   read->from = std::move(from);
@@ -1357,6 +1362,9 @@ auto body_builder::static_part_place(const ast::expr &ref,
     p.root.module = *owner;
     p.root.type = type;
     for (const auto &step : steps) {
+      while (is_ref(p.type())) {
+        add_deref(p);
+      }
       CORE_CHECK(project_member(src_, p, step, ref.span));
     }
     return p;
@@ -1377,6 +1385,37 @@ auto body_builder::static_global_value(const std::string &name,
   }
   return fail("missing record: static_global_defs",
               std::format("no value for `{}`", name), span);
+}
+
+auto body_builder::static_part_value(const place &from, source_span span)
+    -> ptr<expr> {
+  for (const auto &[decl, def] : src_.static_global_defs) {
+    if (def.name != from.root.name) {
+      continue;
+    }
+    const auto *part = &def.value;
+    for (const auto &step : from.path) {
+      using shape = semantic::reified_value::shape;
+      auto index = step.index;
+      if (step.kind == projection::step::field &&
+          part->kind == shape::structure) {
+        index = static_cast<std::size_t>(
+            std::ranges::find(part->names, step.name) - part->names.begin());
+      } else if (step.kind != projection::step::tuple_element ||
+                 part->kind != shape::tuple) {
+        return nullptr;
+      }
+      if (index >= part->parts.size()) {
+        return nullptr;
+      }
+      part = &part->parts[index];
+    }
+    auto value = *part;
+    src_.settle_in_place(value);
+    auto built = reified(value, span);
+    return built.has_value() ? std::move(*built) : nullptr;
+  }
+  return nullptr;
 }
 
 auto body_builder::static_fragment_of(const ast::expr &ref)
@@ -2217,8 +2256,18 @@ auto body_builder::value_of_node(const ast::expr &source)
     return or_else_of(ast::cast<const ast::or_else_expr>(source));
   case ast::node_kind::quote_expr:
     return quote_of(ast::cast<const ast::quote_expr>(source));
-  case ast::node_kind::static_expr:
-    return fail_unbuilt(unbuilt::static_expression, source.span);
+  case ast::node_kind::static_expr: {
+    if (auto value = static_value(source)) {
+      return std::move(*value);
+    }
+    // Compile-time code runs the operand where it stands.
+    const auto &inner = ast::cast<const ast::static_expr>(source);
+    if (compile_time_ && inner.operand != nullptr) {
+      return value_of(*inner.operand);
+    }
+    return fail("missing record: static_values",
+                "a `static` expression with no value", source.span);
+  }
   default:
     return fail(kind_name(source.kind), "an expression with no core form",
                 source.span);

@@ -95,6 +95,7 @@ auto checker::read_impl_header(impl_record &record) -> bool {
     return false;
   }
   record.header = impl_record::stage::reading;
+  const auto missing_before = cache_.missing_constants_;
   record.target = strip_refs(resolve_impl_target(record.ref));
   if (const auto *named =
           ast::as<const ast::named_type>(record.ref.decl->trait_type.get())) {
@@ -111,9 +112,12 @@ auto checker::read_impl_header(impl_record &record) -> bool {
     const auto scope =
         declaring_scope(*this, record.module, record.ref.file_id);
     const auto saved_self = std::exchange(function_.self_type_, record.target);
-    record.args = resolve_type_args(named->type_args, ctx);
+    record.args = record.trait != nullptr
+                      ? resolve_trait_args(*record.trait, *named, ctx)
+                      : resolve_type_args(named->type_args, ctx);
     function_.self_type_ = saved_self;
   }
+  record.needs_early_value = cache_.missing_constants_ != missing_before;
   record.header = impl_record::stage::read;
   return true;
 }

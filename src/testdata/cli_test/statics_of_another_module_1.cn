@@ -1,0 +1,18 @@
+module app.lib
+use std.string.string
+pub type named = { pub label: string, pub n: int32 }
+pub def make() -> named: named { label: "lib{1}", n: 4 }
+pub static let p: named = make()
+pub static let size: usize = width()
+pub def width() -> usize: 3
+pub static let fs = [(x: int32) => x + helper(), (x: int32) => x * 2]
+def helper() -> int32: 100
+pub static let held: &named = &named { label: "h{1}", n: 9 }
+pub type grid = { pub v: array[int32, size], pub w: array[int32, width()] }
+pub def g[T](x: T) -> usize:
+    let r = &p
+    return r.label.len() + static width() + fs.len()
+pub module inner:
+    pub static let deep: list[string] = ["d{1}"]
+    pub static let k: usize = 2
+    pub type two = { pub v: array[int32, k] }

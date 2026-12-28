@@ -1,0 +1,24 @@
+# expect: 40
+# max-allocations: 0
+module codegen_stress.borrowed_static_text_allocates_nothing
+
+# The text of a static is built once. Borrowing it does not build it again.
+
+use std.string.string
+
+type named = { label: string, n: int32 }
+
+static def make() -> named:
+    return named { label: "ab{1}", n: 4 }
+
+static let p: named = make()
+static let words: list[string] = ["one{1}", "three{3}"]
+
+def main() -> int32:
+    var total = 0
+    for i in 0..2:
+        let r = &p
+        let w = &words[1]
+        total += r.label.len() as int32 + p.n + w.len() as int32
+        total += p.label.len() as int32 + words[0].len() as int32
+    return total

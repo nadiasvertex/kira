@@ -614,6 +614,9 @@ struct checker_output {
   ast::ptr_vec<ast::type_expr> synthesized_types{};
   ast::ptr_vec<ast::node> synthesized_fragments{};
   ast::ptr_vec<ast::expr> static_conversion_literals{};
+  /// Keeps the declarations of the globals that references in static values
+  /// point at alive: they are keys of `static_global_defs`.
+  ast::ptr_vec<ast::static_decl> static_referents{};
 };
 
 } // namespace cinder::semantic

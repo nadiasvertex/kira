@@ -17,108 +17,6 @@ namespace cinder::hir {
 
 namespace {
 
-/// A reified static's value (`build_static_value` in the emitter):
-/// literals, aggregates, variants, and the `from_array` call that makes a
-/// collection.
-auto static_value(const core::expr &value)
-    -> std::expected<ptr<hir_expr>, unsupported> {
-  const auto parts = [&](const ptr_vec<core::expr> &from)
-      -> std::expected<ptr_vec<hir_expr>, unsupported> {
-    auto out = ptr_vec<hir_expr>{};
-    out.reserve(from.size());
-    for (const auto &part : from) {
-      auto lowered = static_value(*part);
-      if (!lowered.has_value()) {
-        return std::unexpected(lowered.error());
-      }
-      out.push_back(std::move(*lowered));
-    }
-    return out;
-  };
-  const auto span = value.span;
-  switch (value.kind) {
-  case core::node_kind::literal: {
-    const auto &lit = static_cast<const core::literal &>(value);
-    return ptr<hir_expr>(
-        hir::make<hir_literal>(span, value.type, lit.token, lit.spelling));
-  }
-  case core::node_kind::array_init:
-  case core::node_kind::tuple_init:
-  case core::node_kind::struct_init: {
-    const auto &init = static_cast<const core::aggregate_init &>(value);
-    auto elements = parts(init.elements);
-    if (!elements.has_value()) {
-      return std::unexpected(elements.error());
-    }
-    if (value.kind == core::node_kind::array_init) {
-      if (init.repeat.has_value()) {
-        break;
-      }
-      return ptr<hir_expr>(hir::make<hir_array_init>(
-          span, value.type, std::move(*elements), nullptr, nullptr));
-    }
-    if (value.kind == core::node_kind::tuple_init) {
-      return ptr<hir_expr>(
-          hir::make<hir_tuple>(span, value.type, std::move(*elements)));
-    }
-    if (init.field_names.size() != elements->size()) {
-      break;
-    }
-    auto fields = std::vector<hir_struct_init_field>{};
-    for (std::size_t i = 0; i < elements->size(); ++i) {
-      fields.push_back(hir_struct_init_field{
-          .name = init.field_names[i],
-          .value = std::move((*elements)[i]),
-          .declared = init.elements[i]->type});
-    }
-    return ptr<hir_expr>(
-        hir::make<hir_struct_init>(span, value.type, std::move(fields)));
-  }
-  case core::node_kind::variant_init: {
-    const auto &init = static_cast<const core::variant_init &>(value);
-    auto payload = parts(init.payload);
-    if (!payload.has_value()) {
-      return std::unexpected(payload.error());
-    }
-    return ptr<hir_expr>(hir::make<hir_variant_init>(
-        span, value.type, init.variant, std::move(*payload)));
-  }
-  case core::node_kind::call: {
-    // `T::from_array([...])`, named by the callee's bare name with no
-    // symbol: a static's initializer is no function's body.
-    const auto &made = static_cast<const core::call &>(value);
-    if (made.target.kind != core::callee::form::function ||
-        made.args.size() != 1 ||
-        made.args.front()->kind != core::node_kind::array_init) {
-      break;
-    }
-    auto args = parts(made.args);
-    if (!args.has_value()) {
-      return std::unexpected(args.error());
-    }
-    auto call = hir::make<hir_call>(
-        span, value.type,
-        hir::make<hir_local_ref>(span, k_unknown_type, k_invalid_symbol_id,
-                                 made.target.name, made.target.owner_module),
-        std::move(*args));
-    call->target = made.target.decl;
-    call->target_signature = made.target.signature;
-    call->self_receiver = made.target.receiver != core::receiver_mode::none;
-    return ptr<hir_expr>(std::move(call));
-  }
-  case core::node_kind::function_ref: {
-    const auto &named = static_cast<const core::function_ref &>(value).target;
-    return ptr<hir_expr>(hir::make<hir_local_ref>(
-        span, value.type, k_invalid_symbol_id, named.name, named.owner_module));
-  }
-  default:
-    break;
-  }
-  return std::unexpected(unsupported{
-      .kind = std::format("static value {}", core_kind_name(value.kind)),
-      .span = span});
-}
-
 /// Moves the functions lowering made inside `functions` (task blocks, see
 /// `hir_function::nested`) into the list.
 auto hoist_nested(ptr_vec<hir_function> &functions) -> void {
@@ -131,18 +29,37 @@ auto hoist_nested(ptr_vec<hir_function> &functions) -> void {
 
 } // namespace
 
-auto lower_core_static(const core::static_global &global)
+auto lower_core_static(const core::static_global &global,
+                       const core::program_facts &facts,
+                       const lowering_options &options)
     -> std::expected<hir_static_global, unsupported> {
-  if (global.value == nullptr) {
+  if (global.value() == nullptr) {
     return std::unexpected(unsupported{.kind = "static with no value",
                                        .span = source_span::dummy()});
   }
-  auto value = static_value(*global.value);
-  if (!value.has_value()) {
-    return std::unexpected(value.error());
+  const auto refused = [&](std::string why) {
+    return std::unexpected(unsupported{.kind = std::move(why),
+                                       .span = global.init->span});
+  };
+  auto lowerer = core_lowerer(facts, options, global.module, global.module);
+  auto made = lowerer.expression_function(*global.init);
+  if (!made.has_value()) {
+    return std::unexpected(made.error());
+  }
+  // The value is all there is: nothing in it waits to be dropped, and the
+  // global keeps it.
+  auto &stmts = (*made)->body->stmts;
+  if (stmts.size() != 1 ||
+      stmts.front()->kind != hir_node_kind::hir_expr_stmt) {
+    return refused("static value with a drop");
+  }
+  if (!(*made)->nested.empty()) {
+    return refused("static value with a task block");
   }
   return hir_static_global{
-      .name = global.name, .type = global.type, .value = std::move(*value)};
+      .name = global.name,
+      .type = global.type,
+      .value = std::move(static_cast<hir_expr_stmt &>(*stmts.front()).expr)};
 }
 
 auto lower_core_program(const core_lowering_input &input,
@@ -198,7 +115,7 @@ auto lower_core_program(const core_lowering_input &input,
     }
     auto statics = std::vector<hir_static_global>{};
     for (const auto &global : module->statics) {
-      auto lowered = lower_core_static(global);
+      auto lowered = lower_core_static(global, facts, options);
       if (!lowered.has_value()) {
         fail(global.name, lowered.error().kind, lowered.error().span,
              lowered.error().kind);

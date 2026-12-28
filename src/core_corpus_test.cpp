@@ -74,6 +74,11 @@ constexpr auto k_allowed_template_gaps = std::array{
         "(`T.fields()`) has no iterations until `T` is known; it is "
         "elaborated and ownership-checked per instance"},
     allowed_template_gap{
+        "missing record: static_values",
+        "a `static` expression whose value depends on a generic parameter "
+        "(`static n * 2`) has no value until the parameter is known; its "
+        "function is elaborated and ownership-checked per instance"},
+    allowed_template_gap{
         "implicit generic (checked per instance): ",
         "an implicit generic whose body uses a parameter in a way no bound "
         "describes (a field read, an index, a loop, a method no one trait "

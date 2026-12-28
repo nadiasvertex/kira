@@ -893,9 +893,7 @@ auto checker::emit_undefined_variant(source_span span, std::string_view name,
   mark_error();
 }
 
-/// Resolves and caches a `static` binding's type, guarding against an
-/// initializer cycle (`static a = b` / `static b = a`) by returning
-/// `unknown` if the declaration is already being resolved.
+/// Resolves and caches a `static` binding's type.
 ///
 /// An unannotated binding's type is its initializer's, so a reference
 /// reached before the declaration itself is checked (an earlier function,
@@ -907,29 +905,43 @@ auto checker::static_binding_type(const ast::static_decl &decl,
       it != cache_.static_types_.end()) {
     return it->second;
   }
+  if (is_being_evaluated(decl)) {
+    // The type is what is being worked out: with it known, the lookup above
+    // answers.
+    report_cycle(decl, decl.span, static_file(decl, owner));
+    return k_error_type;
+  }
   if (decl.type_annotation == nullptr && decl.initializer != nullptr &&
-      !decl.initializer->has_error &&
-      !cache_.statics_in_progress_.contains(&decl)) {
+      !decl.initializer->has_error) {
     check_static_binding_early(decl, owner);
     if (const auto it = cache_.static_types_.find(&decl);
         it != cache_.static_types_.end()) {
       return it->second;
     }
   }
-  if (!cache_.statics_in_progress_.insert(&decl).second) {
-    return k_unknown_type; // initializer cycle
-  }
   auto type = k_unknown_type;
   if (decl.type_annotation != nullptr) {
+    const auto guard =
+        evaluation_guard(*this, decl, static_file(decl, owner));
     type = resolve_type(*decl.type_annotation,
                         resolve_ctx{.module = owner,
                                     .param_bindings = nullptr,
                                     .use_type_param_stack = false,
                                     .quiet = true});
   }
-  cache_.statics_in_progress_.erase(&decl);
-  cache_.static_types_.emplace(&decl, type);
-  return type;
+  return cache_.static_types_.emplace(&decl, type).first->second;
+}
+
+auto checker::static_file(const ast::static_decl &decl,
+                          const module_members *owner) const -> file_id_type {
+  const auto *declaring = owner != nullptr ? owner : file_.module_;
+  if (declaring == nullptr) {
+    return file_.file_id_;
+  }
+  const auto listed = declaring->statics.find(decl.name);
+  return listed != declaring->statics.end() && listed->second.decl == &decl
+             ? listed->second.file_id
+             : file_.file_id_;
 }
 
 /// Checks an unannotated `static let` ahead of its place in file order, as
@@ -938,44 +950,101 @@ auto checker::static_binding_type(const ast::static_decl &decl,
 /// it when file order reaches it.
 auto checker::check_static_binding_early(const ast::static_decl &decl,
                                          const module_members *owner) -> void {
-  const auto &declaring = owner != nullptr ? *owner : *file_.module_;
-  const auto listed = declaring.statics.find(decl.name);
-  const auto file =
-      listed != declaring.statics.end() && listed->second.decl == &decl
-          ? listed->second.file_id
-          : file_.file_id_;
-  auto module_level = body_context{};
-  swap_body_context(module_level);
-  // `in_module_context` returns its body's result, so the body needs one.
-  [[maybe_unused]] const auto checked =
-      in_module_context(declaring, file, [&] -> bool {
-        push_scope();
-        check_static_decl(decl);
-        pop_scope();
-        return true;
-      });
-  swap_body_context(module_level);
+  at_module_level(owner != nullptr ? *owner : *file_.module_,
+                  static_file(decl, owner),
+                  [&] -> void { check_static_decl(decl); });
   cache_.early_checked_static_bindings_.insert(&decl);
 }
 
-/// Ensures `decl`'s compile-time value is evaluated and bound in
-/// `comptime_eval_`, then returns it — or `nullptr` if there's no
-/// initializer, it already failed to check, or evaluation itself
-/// failed. Skips re-evaluating (and potentially re-diagnosing) an
-/// initializer a forward reference already resolved, exactly like
-/// `check_static_decl`'s own `binding` case (which is in fact one of
-/// this helper's two callers, refactored to share it) — `resolve_ident`
-/// is the other, since a name's *first* reference in file-checking
-/// order might be an ordinary expression far from the `static let`'s
-/// own declaration, and every reference needs the same confluent,
-/// order-independent evaluation the rest of this compile-time subsystem
-/// already guarantees.
+auto checker::is_being_evaluated(const ast::node &subject) const -> bool {
+  return std::ranges::contains(cache_.evaluating_, &subject,
+                               &cache_state::evaluation::subject);
+}
+
+auto checker::report_cycle(const ast::node &subject, source_span read,
+                           file_id_type read_file) -> void {
+  const auto &all = cache_.evaluating_;
+  const auto first = std::ranges::find(all, &subject,
+                                       &cache_state::evaluation::subject);
+  const auto cycle = std::vector<cache_state::evaluation>(first, all.end());
+  if (cycle.empty()) {
+    return;
+  }
+  const auto name = [](const cache_state::evaluation &step) -> std::string {
+    const auto *decl = ast::as<const ast::static_decl>(step.subject);
+    return decl != nullptr ? std::format("`{}`", decl->name)
+                           : std::string("the value in this type");
+  };
+  const auto place = [](const cache_state::evaluation &step) -> source_span {
+    const auto *decl = ast::as<const ast::static_decl>(step.subject);
+    return decl != nullptr && decl->initializer != nullptr
+               ? decl->initializer->span
+               : step.subject->span;
+  };
+  const auto needs = [&](std::size_t at) -> std::string {
+    if (cycle.size() == 1 && cycle.front().subject->kind !=
+                                 ast::node_kind::static_decl) {
+      return "itself";
+    }
+    return name(cycle[(at + 1) % cycle.size()]);
+  };
+  auto diag = diagnostic(
+      diagnostic_level::error,
+      ast::as<const ast::static_decl>(&subject) != nullptr
+          ? std::format("the value of {} depends on itself", name(cycle[0]))
+          : std::string("the value in this type depends on itself"),
+      cycle.front().file);
+  diag.with_label(place(cycle.front()), std::format("this needs {}", needs(0)));
+  for (std::size_t at = 1; at < cycle.size(); ++at) {
+    diag.children.push_back(
+        diagnostic(diagnostic_level::note,
+                   std::format("{} needs {}", name(cycle[at]), needs(at)),
+                   cycle[at].file)
+            .with_label(place(cycle[at]),
+                        std::format("this needs {}", needs(at))));
+  }
+  // A function the last one calls reads it.
+  const auto within = place(cycle.back());
+  if (read_file != cycle.back().file || read.start < within.start ||
+      read.end > within.end) {
+    if (ast::as<const ast::static_decl>(&subject) == nullptr ||
+        read != subject.span) {
+      diag.children.push_back(
+          diagnostic(diagnostic_level::note,
+                     std::format("{} is asked for here", name(cycle[0])),
+                     read_file)
+              .with_label(read, "while it is being worked out"));
+    }
+  }
+  diag.with_help("Every value has to be known before the ones that use it. "
+                 "Write one of them without the others.");
+  emit_diag(diag);
+  for (const auto &step : cycle) {
+    if (static_cast<size_t>(step.file) < file_has_errors_.size()) {
+      file_has_errors_[step.file] = true;
+    }
+    if (const auto *decl = ast::as<const ast::static_decl>(step.subject)) {
+      cache_.static_binding_values_.insert_or_assign(decl, std::nullopt);
+      cache_.failed_static_bindings_.insert(decl);
+      cache_.static_types_.emplace(decl, k_error_type);
+    } else {
+      cache_.type_constants_.insert_or_assign(step.subject, std::nullopt);
+    }
+  }
+  mark_error();
+}
+
+/// Ensures `decl`'s compile-time value is evaluated, then returns it — or
+/// `nullptr` if there's no initializer, it already failed to check, or
+/// evaluation itself failed. Skips re-evaluating (and potentially
+/// re-diagnosing) an initializer a forward reference already resolved: a
+/// name's *first* reference in file-checking order might be an ordinary
+/// expression far from the `static let`'s own declaration, and every
+/// reference needs the same confluent, order-independent evaluation the
+/// rest of this compile-time subsystem already guarantees.
 ///
 /// `owner` is the module declaring `decl` when that may not be the module
-/// being checked. The initializer is evaluated in *its* module's context —
-/// module, file, and imports — so a dotted name inside it
-/// (`classify_dotted_root`) reads the way it would at the declaration, not
-/// at whichever reference happened to reach it first.
+/// being checked.
 auto checker::ensure_static_binding_evaluated(const ast::static_decl &decl,
                                               const module_members *owner)
     -> const comptime::value * {
@@ -983,58 +1052,53 @@ auto checker::ensure_static_binding_evaluated(const ast::static_decl &decl,
       decl.name.empty()) {
     return nullptr;
   }
-  // Memoized per *declaration*, never by bare name: a parent module and
-  // an inline submodule may each declare `static limit`. Compile-time
-  // code reaches this through the checker's own name lookup
-  // (`read_bare_name_for_comptime`, `read_dotted_path_for_comptime`).
+  // The initializer runs on the VM, which lowers it from what checking it
+  // recorded, so a reference reached before file order checks the
+  // declaration checks it now. Checking it evaluates it too.
+  if (!cache_.static_binding_values_.contains(&decl)) {
+    if (is_being_evaluated(decl)) {
+      return nullptr;
+    }
+    if (bodies_phase_ &&
+        !session_.node_types_.contains(decl.initializer.get()) &&
+        !cache_.early_checked_static_bindings_.contains(&decl)) {
+      check_static_binding_early(decl, owner);
+    }
+  }
+  return evaluate_static_binding(decl, owner);
+}
+
+/// Memoized per *declaration*, never by bare name: a parent module and an
+/// inline submodule may each declare `static limit`.
+///
+/// The initializer is evaluated in the context of the module declaring it —
+/// module, file, and imports — so a dotted name inside it
+/// (`classify_dotted_root`) reads the way it would at the declaration, not
+/// at whichever reference happened to reach it first.
+auto checker::evaluate_static_binding(const ast::static_decl &decl,
+                                      const module_members *owner)
+    -> const comptime::value * {
   if (const auto it = cache_.static_binding_values_.find(&decl);
       it != cache_.static_binding_values_.end()) {
+    // A failed initializer was reported in its own file; the file reading
+    // it must not be lowered either.
     if (cache_.failed_static_bindings_.contains(&decl)) {
       mark_error();
     }
     return it->second.has_value() ? &*it->second : nullptr;
-  }
-  // The initializer runs on the VM, which lowers it from what checking it
-  // recorded, so a reference reached before file order checks the
-  // declaration checks it now. Checking it evaluates it too.
-  if (bodies_phase_ && !session_.node_types_.contains(decl.initializer.get()) &&
-      !cache_.statics_in_progress_.contains(&decl) &&
-      !cache_.early_checked_static_bindings_.contains(&decl) &&
-      !cache_.static_bindings_evaluating_.contains(&decl)) {
-    check_static_binding_early(decl, owner);
-    if (const auto it = cache_.static_binding_values_.find(&decl);
-        it != cache_.static_binding_values_.end()) {
-      // A failed initializer was reported in its own file; the file reading
-      // it must not be lowered either.
-      if (cache_.failed_static_bindings_.contains(&decl)) {
-        mark_error();
-      }
-      return it->second.has_value() ? &*it->second : nullptr;
-    }
-  }
-  // A dotted path reaches this through the checker rather than the
-  // evaluator's own by-name cycle guard (`resolve_pending_static`), so a
-  // self-referential `static a = a.x` needs a guard here too.
-  if (!cache_.static_bindings_evaluating_.insert(&decl).second) {
-    return nullptr;
   }
   const auto errors_before = diag_.error_count();
   const auto evaluated = [&] -> comptime::value {
     if (owner == nullptr || owner == file_.module_) {
       return comptime_eval_.evaluate(*decl.initializer);
     }
-    const auto listed = owner->statics.find(decl.name);
     return in_module_context(
-        *owner,
-        listed != owner->statics.end() ? listed->second.file_id
-                                       : file_.file_id_,
-        [&] -> comptime::value {
+        *owner, static_file(decl, owner), [&] -> comptime::value {
           return comptime_eval_.evaluate(*decl.initializer);
         });
   }();
-  cache_.static_bindings_evaluating_.erase(&decl);
   if (evaluated.is_error()) {
-    cache_.static_binding_values_.emplace(&decl, std::nullopt);
+    cache_.static_binding_values_.insert_or_assign(&decl, std::nullopt);
     // The initializer's own error already explains the failure. The file
     // being checked (the declaring one, or the one whose reference reached
     // the binding first) must not be lowered either: lowering would find
@@ -1046,13 +1110,53 @@ auto checker::ensure_static_binding_evaluated(const ast::static_decl &decl,
     return nullptr;
   }
   if (!check_static_functions(decl, evaluated, owner)) {
-    cache_.static_binding_values_.emplace(&decl, std::nullopt);
+    cache_.static_binding_values_.insert_or_assign(&decl, std::nullopt);
     cache_.failed_static_bindings_.insert(&decl);
     mark_error();
     return nullptr;
   }
-  return &*cache_.static_binding_values_.emplace(&decl, evaluated)
+  return &*cache_.static_binding_values_.insert_or_assign(&decl, evaluated)
                .first->second;
+}
+
+auto checker::finish_static_reads(const ast::static_decl &decl) -> void {
+  const auto found = cache_.early_reads_.find(&decl);
+  if (found == cache_.early_reads_.end()) {
+    return;
+  }
+  const auto reads = std::move(found->second);
+  cache_.early_reads_.erase(found);
+  for (const auto &read : reads) {
+    [[maybe_unused]] const auto done =
+        in_module_context(*read.module, read.file, [&] -> bool {
+          record_static_read(*read.reference, decl, read.path,
+                             settle(read.type), read.owner);
+          return true;
+        });
+  }
+}
+
+auto checker::report_early_read(const ast::node &code) -> bool {
+  if (cache_.early_reads_.empty()) {
+    return false;
+  }
+  for (const auto &[decl, reads] : cache_.early_reads_) {
+    if (!is_being_evaluated(*decl)) {
+      continue;
+    }
+    for (const auto &read : reads) {
+      auto inside = false;
+      ast::walk(code, [&](const ast::node &node) -> bool {
+        inside = inside || &node == read.reference;
+        return !inside;
+      });
+      if (inside) {
+        report_cycle(*decl, read.reference->span, read.file);
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 auto checker::each_function(const comptime::value &value,
@@ -1071,14 +1175,13 @@ auto checker::each_function(const comptime::value &value,
 }
 
 /// The functions a `static let` holds are in the finished program too, so
-/// none may need the compiler to run, and a lambda needs a place that can be
-/// built at each read. Reports one that breaks this and answers `false`.
+/// none may need the compiler to run. Reports one that does and answers
+/// `false`.
 auto checker::check_static_functions(const ast::static_decl &decl,
                                      const comptime::value &value,
                                      const module_members *owner) -> bool {
   const ast::node *compile_time = nullptr;
   auto name = std::string{};
-  auto has_lambda = false;
   each_function(value, [&](const ast::node &function) -> void {
     if (const auto *named = ast::as<const ast::func_decl>(&function)) {
       if (session_.comptime_only_functions_.contains(named)) {
@@ -1087,7 +1190,6 @@ auto checker::check_static_functions(const ast::static_decl &decl,
       }
       return;
     }
-    has_lambda = true;
     ast::walk(function, [&](const ast::node &node) -> bool {
       const auto callee =
           session_.resolved_callees_.find(ast::as<const ast::call_expr>(&node));
@@ -1099,11 +1201,7 @@ auto checker::check_static_functions(const ast::static_decl &decl,
       return compile_time == nullptr;
     });
   });
-  const auto listed = owner != nullptr ? owner->statics.find(decl.name)
-                                       : decltype(owner->statics.end()){};
-  const auto elsewhere = owner != nullptr && owner != file_.module_ &&
-                         listed != owner->statics.end();
-  const auto file = elsewhere ? listed->second.file_id : file_.file_id_;
+  const auto file = static_file(decl, owner);
   if (compile_time != nullptr) {
     const auto saved_file = std::exchange(file_.file_id_, file);
     error_with_help(
@@ -1118,14 +1216,6 @@ auto checker::check_static_functions(const ast::static_decl &decl,
                     "use that.",
                     name, name));
     file_.file_id_ = saved_file;
-    return false;
-  }
-  const auto type = session_.node_types_.find(decl.initializer.get());
-  if (has_lambda && type != session_.node_types_.end() &&
-      !reify_value(value, type->second, decl.span, reify_mode::inline_only)
-           .has_value()) {
-    report_unbuilt(core::unbuilt::static_function_value, file,
-                   decl.initializer->span);
     return false;
   }
   return true;
@@ -1184,82 +1274,62 @@ auto checker::record_static_read(const ast::expr &reference,
   session_.static_refs_[&reference] = decl.name;
   const auto *value = ensure_static_binding_evaluated(decl, owner);
   if (value == nullptr) {
+    if (!cache_.static_binding_values_.contains(&decl) &&
+        is_being_evaluated(decl)) {
+      if (comptime_expr_depth_ > 0) {
+        report_cycle(decl, reference.span, file_.file_id_);
+      } else {
+        cache_.early_reads_[&decl].push_back(cache_state::early_read{
+            .reference = &reference,
+            .path = {path.begin(), path.end()},
+            .type = type,
+            .owner = owner,
+            .module = file_.module_,
+            .file = file_.file_id_});
+      }
+    }
     return;
   }
   const auto &owner_module =
       owner != nullptr ? owner->module_name : file_.module_name_;
-  if (!path.empty()) {
-    const auto *part = static_part(*value, path);
-    if (part == nullptr) {
-      session_.unreadable_static_refs_[&reference] = decl.name;
-      return;
-    }
-    // A part that is not a scalar, a `str` or a struct of those is read in
-    // place when the read only borrows it: the global holds it, so the read
-    // is a projection of the global rather than the part built again.
-    if (!reify_value(*part, type, reference.span, reify_mode::inline_only)
-             .has_value() &&
-        std::ranges::all_of(path, [&](const std::string &step) {
-          return !step.empty() &&
-                 (std::isdigit(static_cast<unsigned char>(step.front())) == 0);
-        })) {
-      if (const auto name = reify_static_global(
-              decl, *value, static_binding_type(decl, owner), owner_module)) {
-        session_.static_global_refs_[&reference] = *name;
-        session_.static_part_paths_[&reference] =
-            std::vector<std::string>(path.begin(), path.end());
-      }
-    }
-    if (auto reified = reify_value(*part, type, reference.span)) {
-      session_.static_values_.insert_or_assign(&reference, std::move(*reified));
-      return;
-    }
+  const auto *part = static_part(*value, path);
+  if (part == nullptr) {
     session_.unreadable_static_refs_[&reference] = decl.name;
     return;
   }
-  if (auto reified =
-          reify_value(*value, type, reference.span, reify_mode::inline_only)) {
-    session_.static_values_.insert_or_assign(&reference, std::move(*reified));
-    // A struct or tuple static read as a value is built where it is read; a
-    // read that only borrows it (`&p`) reads the global in place, so the
-    // borrow can outlive the statement.
-    // Only a struct or tuple of builtin scalars and named functions is
-    // stored this way: a `string` part is built by a call, which a global's
-    // value cannot hold, and neither can it hold a lambda's body.
-    const auto plain = [this](const auto &self,
-                              const reified_value &part) -> bool {
-      if (part.leaf.kind == comptime::value_kind::function) {
-        return part.leaf.function->kind == ast::node_kind::func_decl;
-      }
-      if (part.kind == reified_value::shape::scalar) {
-        return session_.types_
-                   .entry(session_.types_.strip_refinement(settle(part.type)))
-                   .kind == type_kind::builtin_kind;
-      }
-      return (part.kind == reified_value::shape::structure ||
-              part.kind == reified_value::shape::tuple) &&
-             std::ranges::all_of(part.parts, [&](const reified_value &inner) {
-               return self(self, inner);
-             });
-    };
-    const auto &stored = session_.static_values_.at(&reference);
-    if ((stored.kind == reified_value::shape::structure ||
-         stored.kind == reified_value::shape::tuple) &&
-        plain(plain, stored)) {
-      if (const auto name =
-              reify_static_global(decl, *value, type, owner_module)) {
-        session_.static_global_refs_[&reference] = *name;
-        session_.static_part_paths_[&reference] = {};
-      }
+  auto home = std::exchange(
+      cache_.static_home_,
+      cache_state::static_home{.name = decl.name, .module = owner_module});
+  // A whole static that only its global holds is read from there, also by a
+  // read that takes a value.
+  auto reified = reify_value(*part, type, reference.span,
+                             path.empty() ? reify_mode::inline_only
+                                          : reify_mode::any);
+  const auto plain = reified.has_value() &&
+                     reified->kind == reified_value::shape::scalar &&
+                     !session_.types_.is_owned_string(settle(type));
+  auto global = std::optional<std::string>{};
+  if (!plain || cache_.borrowed_operand_ == &reference) {
+    global = reify_static_global(
+        decl, *value, path.empty() ? type : static_binding_type(decl, owner),
+        owner_module);
+  }
+  cache_.static_home_ = std::move(home);
+  if (global.has_value()) {
+    session_.static_global_refs_[&reference] = *global;
+    if (reified.has_value()) {
+      session_.static_part_paths_[&reference] = {path.begin(), path.end()};
     }
+  }
+  if (reified.has_value()) {
+    session_.static_values_.insert_or_assign(&reference, std::move(*reified));
     return;
   }
-  if (const auto name = reify_static_global(decl, *value, type, owner_module)) {
-    session_.static_global_refs_[&reference] = *name;
+  if (global.has_value()) {
     return;
   }
   // Quoted syntax has no run-time form; compile-time code asks for it.
-  if (value->fragment != nullptr) {
+  if (path.empty() && value->fragment != nullptr) {
     session_.static_fragment_refs_[&reference] = &decl;
     return;
   }
@@ -1293,9 +1363,8 @@ auto checker::static_part(const comptime::value &value,
   return part;
 }
 
-/// A `static let` whose value is not a scalar, a `str` or a struct of those
-/// is stored as a global built once from its compile-time value. Memoized
-/// per declaration in `session_.static_global_defs_` (mirroring
+/// Stores a `static let` as a global built once from its compile-time value.
+/// Memoized per declaration in `session_.static_global_defs_` (mirroring
 /// `cache_.static_binding_values_`) so a declaration referenced many times is
 /// reified once; returns the assigned global name on success, `nullopt`
 /// when some part of `value` has no run-time representation at its type
@@ -1319,6 +1388,33 @@ auto checker::reify_static_global(const ast::static_decl &decl,
                  .name = name, .type = type, .value = std::move(*reified)});
   session_.static_global_owners_.emplace(name, std::string(owner_module));
   return name;
+}
+
+auto checker::static_referent(const comptime::value &value, type_id type,
+                              source_span span)
+    -> std::optional<reified_value> {
+  if (!cache_.static_home_.has_value()) {
+    return std::nullopt;
+  }
+  const auto home = *cache_.static_home_;
+  const auto key = std::pair{&value, type};
+  auto found = cache_.static_referent_names_.find(key);
+  if (found == cache_.static_referent_names_.end()) {
+    auto decl = ast::make<ast::static_decl>();
+    decl->name = home.name;
+    decl->span = span;
+    const auto name = reify_static_global(*decl, value, type, home.module);
+    if (!name.has_value()) {
+      return std::nullopt;
+    }
+    session_.static_global_defs_.at(decl.get()).referent =
+        session_.static_referents_.size();
+    session_.static_referents_.push_back(std::move(decl));
+    found = cache_.static_referent_names_.emplace(key, *name).first;
+  }
+  auto result = reified_value{.kind = reified_value::shape::reference};
+  result.names = {found->second, home.module};
+  return result;
 }
 
 /// `value` as a `reified_value` of `type`: a number, boolean or string; an
@@ -1353,7 +1449,24 @@ auto checker::reify_value(const comptime::value &value, type_id type,
     }
     return true;
   };
+  // The evaluator reads a reference as the value it points at.
+  if (entry.kind == type_kind::ref_kind) {
+    if (entry.is_mut) {
+      return std::nullopt;
+    }
+    auto pointer = static_referent(value, entry.result, span);
+    if (pointer.has_value()) {
+      pointer->type = type;
+    }
+    return pointer;
+  }
   switch (value.kind) {
+  case comptime::value_kind::unit:
+    if (!session_.types_.is_unit(settle(type))) {
+      return std::nullopt;
+    }
+    result.leaf = value;
+    return result;
   case comptime::value_kind::integer:
   case comptime::value_kind::floating:
   case comptime::value_kind::boolean:
@@ -1524,6 +1637,187 @@ auto checker::record_const_param_reference(const ast::ident_expr &ident,
   if (auto reified = reify_value(value, type, ident.span)) {
     session_.static_values_.insert_or_assign(&ident, std::move(*reified));
   }
+}
+
+auto checker::infer_static_expr(const ast::static_expr &expr,
+                                type_id expected) -> type_id {
+  // Compile-time code runs the operand with the code around it.
+  if (function_.in_comptime_only_function_ || comptime_expr_depth_ > 0) {
+    return infer_expr(*expr.operand, expected);
+  }
+  const auto errors_before = errors_reported_;
+  // What the operand reads of a loop around it is not read by code that runs.
+  auto loops = std::exchange(cache_.static_for_yields_, {});
+  const auto type = as_comptime_expr(
+      [&] -> type_id { return infer_expr(*expr.operand, expected); });
+  cache_.static_for_yields_ = std::move(loops);
+  if (errors_reported_ != errors_before) {
+    return type;
+  }
+  if (const auto read = run_time_name_in(*expr.operand)) {
+    error_with_help(read->second,
+                    std::format("a `static` expression cannot use `{}`, whose "
+                                "value is known only when the program runs",
+                                read->first),
+                    "not known while compiling",
+                    "Its value is worked out once, while the program is "
+                    "compiled. It can use numbers, `static let`s, and "
+                    "functions given such values. Without `static`, this is "
+                    "worked out each time it runs.");
+    return type;
+  }
+  // Running it settles a number's type, so what the place wants is said
+  // first. A mismatch is reported by that place.
+  if (!session_.types_.is_unknown(expected)) {
+    static_cast<void>(accept(type, expected, nullptr));
+  }
+  // In a `static for` it is run once per iteration.
+  if (!cache_.static_for_yields_.empty()) {
+    cache_.static_for_exprs_.insert_or_assign(&expr, type);
+    return type;
+  }
+  // Where a parameter decides it, each instance has a value of its own.
+  if (function_.current_template_ != nullptr &&
+      (mentions_template_param(type) || names_generic_param(*expr.operand))) {
+    defer_to_instances(
+        expr, [this, &expr, type](instance_subst &subst) -> void {
+          const auto &copy = *clone_of(subst, &expr);
+          if (auto value =
+                  static_expr_value(copy, substitute_type(type, subst))) {
+            session_.static_values_.insert_or_assign(&copy, std::move(*value));
+          }
+        });
+    return type;
+  }
+  if (auto value = static_expr_value(expr, type)) {
+    session_.static_values_.insert_or_assign(&expr, std::move(*value));
+  }
+  return settle(type);
+}
+
+auto checker::run_time_name_in(const ast::expr &expr, int depth)
+    -> std::optional<std::pair<std::string, source_span>> {
+  auto own = std::unordered_set<std::string>{};
+  ast::walk(expr, [&](const ast::node &node) -> bool {
+    if (const auto *bound = ast::as<const ast::binding_pattern>(&node)) {
+      own.insert(bound->name);
+    }
+    return true;
+  });
+  auto found = std::optional<std::pair<std::string, source_span>>{};
+  ast::walk(expr, [&](const ast::node &node) -> bool {
+    auto name = std::string{};
+    if (const auto *ident = ast::as<const ast::ident_expr>(&node)) {
+      name = ident->name;
+    } else if (const auto *path = ast::as<const ast::module_path_expr>(&node);
+               path != nullptr && !path->segments.empty()) {
+      name = path->segments.front();
+    }
+    if (found.has_value() || node.kind == ast::node_kind::quote_expr) {
+      return false;
+    }
+    if (name.empty() || own.contains(name) ||
+        lookup_type_param(name).has_value()) {
+      return true;
+    }
+    const auto *binding = find_value_in_scopes(name).binding;
+    if (binding == nullptr ||
+        session_.static_loop_bindings_.contains(
+            std::pair{binding->span.start, binding->span.end})) {
+      return true;
+    }
+    if (binding->initializer == nullptr || depth > 64 ||
+        run_time_name_in(*binding->initializer, depth + 1).has_value()) {
+      found = std::pair{name, node.span};
+    }
+    return !found.has_value();
+  });
+  return found;
+}
+
+auto checker::names_generic_param(const ast::expr &expr, int depth) -> bool {
+  auto found = false;
+  const auto reads = [&](const std::string &name) -> void {
+    if (name == "self" || lookup_type_param(name).has_value()) {
+      found = true;
+      return;
+    }
+    const auto *binding = find_value_in_scopes(name).binding;
+    found = found || (binding != nullptr &&
+                      (binding->initializer == nullptr || depth > 64 ||
+                       names_generic_param(*binding->initializer, depth + 1)));
+  };
+  ast::walk(expr, [&](const ast::node &node) -> bool {
+    if (const auto *ident = ast::as<const ast::ident_expr>(&node)) {
+      reads(ident->name);
+    } else if (const auto *path = ast::as<const ast::module_path_expr>(&node);
+               path != nullptr && !path->segments.empty()) {
+      reads(path->segments.front());
+    } else if (const auto *type = ast::as<const ast::named_type>(&node);
+               type != nullptr && !type->path.empty()) {
+      reads(type->path.front());
+    }
+    return !found;
+  });
+  return found;
+}
+
+auto checker::static_expr_value(const ast::static_expr &expr, type_id type)
+    -> std::optional<reified_value> {
+  const auto errors_before = diag_.error_count();
+  comptime_eval_.set_file(file_.file_id_);
+  const auto value = comptime_eval_.evaluate(*expr.operand);
+  if (value.is_error()) {
+    mark_error();
+    return std::nullopt;
+  }
+  auto reified = reify_value(value, settle(type), expr.span);
+  if (!reified.has_value() && diag_.error_count() == errors_before) {
+    error_with_help(expr.span,
+                    "the finished program cannot hold the value of this "
+                    "`static` expression",
+                    std::format("this is `{}`",
+                                session_.types_.display(settle(type))),
+                    "Its value can be made of numbers, booleans, strings, "
+                    "functions, arrays, lists, tuples, structs and variants. "
+                    "Quoted syntax and types exist only while the program is "
+                    "compiled.");
+  }
+  return reified;
+}
+
+auto checker::fold_static_exprs(const static_for_unrolling &unrolling,
+                                const ast::node &written,
+                                static_for_iteration &iteration) -> bool {
+  auto ok = true;
+  ast::walk(written, [&](const ast::node &node) -> bool {
+    // One in a loop inside is run by that loop's iterations.
+    if (const auto *inner = ast::as<const ast::static_decl>(&node);
+        !ok || node.kind == ast::node_kind::func_decl ||
+        node.kind == ast::node_kind::quote_expr ||
+        (inner != nullptr &&
+         (inner->decl_kind == ast::static_decl_kind::for_block ||
+          inner->decl_kind == ast::static_decl_kind::for_inline))) {
+      return false;
+    }
+    const auto *expr = ast::as<const ast::static_expr>(&node);
+    const auto found = expr != nullptr ? cache_.static_for_exprs_.find(expr)
+                                       : cache_.static_for_exprs_.end();
+    if (found == cache_.static_for_exprs_.end()) {
+      return true;
+    }
+    const auto *copy = ast::as<const ast::static_expr>(unrolling.clone(expr));
+    auto value = copy != nullptr
+                     ? static_expr_value(*copy,
+                                         unrolling.substitute(found->second))
+                     : std::nullopt;
+    if (value.has_value()) {
+      iteration.folded.insert_or_assign(copy, std::move(*value));
+    }
+    ok = value.has_value();
+    return false;
+  });
+  return ok;
 }
 
 /// Runs a call to a comptime-only `static def` instance

@@ -197,6 +197,19 @@ private:
     return (is_str(a) && is_byte_slice(b)) || (is_byte_slice(a) && is_str(b));
   }
 
+  [[nodiscard]] auto checks_leaks() const -> bool {
+    return options_.check_leaks && !fn_.keeps_temporaries;
+  }
+
+  /// Whether the module holds the static `name` as constant data.
+  [[nodiscard]] auto is_constant_data(std::string_view name) const -> bool {
+    return callees_ != nullptr &&
+           std::ranges::any_of(
+               callees_->globals, [&](const storage_global &global) {
+                 return global.name == name && global.data.has_value();
+               });
+  }
+
   [[nodiscard]] auto is_builtin(type_id id, std::string_view name) const
       -> bool {
     const auto &entry = types().entry(types().strip_refinement(id));
@@ -276,9 +289,10 @@ private:
                         "generator step");
       }
       // A static is written once, by its module's static init, and read by
-      // every other function.
+      // every other function. Constant data is written from the start.
       if (slot.cls == storage_class::global &&
-          slot.initially_initialized == fn_.static_init) {
+          slot.initially_initialized == fn_.static_init &&
+          !(slot.initially_initialized && is_constant_data(slot.name))) {
         return fail(verify_error_kind::bad_slot,
                     "static s" + std::to_string(i) +
                         (fn_.static_init ? " starts written in the function "
@@ -3493,7 +3507,7 @@ private:
                   std::string{"a "} + storage_class_name(slot.cls) +
                       " slot does not end inside the function");
     }
-    if (options_.check_leaks && maybe_[op.slot].has_value()) {
+    if (checks_leaks() && maybe_[op.slot].has_value()) {
       return fail(verify_error_kind::leaked_value,
                   "slot s" + std::to_string(op.slot) +
                       " ends while it may still hold a value that needs its "
@@ -3505,7 +3519,7 @@ private:
                   "outgoing slot s" + std::to_string(op.slot) +
                       " still holds an argument no call consumed");
     }
-    if (options_.check_leaks && holds && env_.needs_drop(slot.type)) {
+    if (checks_leaks() && holds && env_.needs_drop(slot.type)) {
       if (const auto owed = first_owed(&state_[op.slot], slot.type, op.slot, "",
                                        dropped_[op.slot]);
           owed.has_value()) {
@@ -3564,7 +3578,7 @@ private:
       if (dead_[slot.id] || slot.id == fn_.result_slot) {
         continue;
       }
-      if (options_.check_leaks && maybe_[slot.id].has_value()) {
+      if (checks_leaks() && maybe_[slot.id].has_value()) {
         return fail(verify_error_kind::leaked_value,
                     "s" + std::to_string(slot.id) +
                         " may still owe its drop at return");
@@ -3582,7 +3596,7 @@ private:
       }
       // A step's own parameters are the resumer's: the coroutine it was handed
       // is dropped by whoever holds the handle, not by the step.
-      if (options_.check_leaks &&
+      if (checks_leaks() &&
           (slot.cls == storage_class::frame_local ||
            slot.cls == storage_class::coroutine_frame ||
            (slot.cls == storage_class::parameter && !fn_.coroutine_step)) &&

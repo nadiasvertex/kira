@@ -588,6 +588,11 @@ auto find_unbuilt(const emitted_program &program, const program_facts &facts)
         body_scan(facts, *owner, *source, found).run();
       }
     }
+    for (const auto &global : owner->statics) {
+      if (global.value() != nullptr) {
+        body_scan(facts, *owner, *global.init, found).run();
+      }
+    }
   }
   return found;
 }

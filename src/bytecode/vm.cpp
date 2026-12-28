@@ -2011,6 +2011,9 @@ auto vm::execute(uint16_t function_index, std::span<const slot_value> args,
         const slot_value result = f.registers[src];
         const bool has_caller = f.has_caller;
         const auto result_reg = f.result_reg;
+        if (!has_caller && limits.entry_storage != nullptr) {
+          *limits.entry_storage = std::move(f.stack_bytes);
+        }
         frames.pop_back();
         if (!has_caller) {
           return vm_result{.has_value = true, .value = result};
@@ -2020,6 +2023,9 @@ auto vm::execute(uint16_t function_index, std::span<const slot_value> args,
       }
       case opcode::op_return_unit: {
         const bool has_caller = f.has_caller;
+        if (!has_caller && limits.entry_storage != nullptr) {
+          *limits.entry_storage = std::move(f.stack_bytes);
+        }
         frames.pop_back();
         if (!has_caller) {
           return vm_result{.has_value = false, .value = slot_value{}};

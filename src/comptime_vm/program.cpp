@@ -101,7 +101,9 @@ struct lower_failure {
     }
     return std::unexpected(std::move(emitted.error().message));
   }
-  auto lowered = hir::lower_core_static(**emitted);
+  auto lowered = hir::lower_core_static(
+      **emitted, program.facts(),
+      hir::lowering_options{.contract_checks = true, .compile_time = true});
   if (!lowered.has_value()) {
     log_core("fail", "static", name, "lowering: " + lowered.error().kind);
     return std::unexpected(describe(lowered.error()));

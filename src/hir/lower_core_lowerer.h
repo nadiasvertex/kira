@@ -66,6 +66,8 @@ public:
   /// returned, with nothing dropped.
   [[nodiscard]] auto expression_function(const core::function &source)
       -> core_result<ptr<hir_function>>;
+  /// Whether a value of `type` has a reference in it.
+  [[nodiscard]] auto holds_reference(type_id type) const -> bool;
 
   // ---- expressions (lower_core_expr.cpp) ---------------------------------
   [[nodiscard]] auto expr(const core::expr &source)

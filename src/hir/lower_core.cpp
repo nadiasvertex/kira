@@ -4,6 +4,7 @@
 #include <format>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include "src/core/ownership.h"
@@ -219,6 +220,33 @@ auto core_lowerer::function(const core::function &source)
   return made;
 }
 
+auto core_lowerer::holds_reference(type_id type) const -> bool {
+  auto seen = std::unordered_set<type_id>{};
+  return [&](this const auto &self, type_id at) -> bool {
+    if (facts_.types().is_unknown(at) || !seen.insert(at).second) {
+      return false;
+    }
+    const auto &entry = facts_.types().entry(at);
+    if (entry.kind == semantic::type_kind::ref_kind) {
+      return true;
+    }
+    if (entry.kind == semantic::type_kind::fn_kind) {
+      return false;
+    }
+    if (const auto shape = facts_.shapes().find(at);
+        shape != facts_.shapes().end()) {
+      return std::ranges::any_of(
+                 shape->second.fields,
+                 [&](const auto &field) { return self(field.type); }) ||
+             std::ranges::any_of(shape->second.variants, [&](const auto &v) {
+               return std::ranges::any_of(v.payload, self);
+             });
+    }
+    return std::ranges::any_of(entry.args, self) ||
+           (entry.kind == semantic::type_kind::array_kind && self(entry.result));
+  }(type);
+}
+
 auto core_lowerer::expression_function(const core::function &source)
     -> core_result<ptr<hir_function>> {
   drops_.start(
@@ -226,7 +254,7 @@ auto core_lowerer::expression_function(const core::function &source)
   if (const auto unnamed = drops_.schedule().unnamed_temporary) {
     return refuse("a temporary with no key", *unnamed);
   }
-  compile_time_ = true;
+  compile_time_ = source.compile_time;
   function_name_ = source.name;
   if (source.body == nullptr || source.body->result == nullptr ||
       !source.body->statements.empty()) {
@@ -242,7 +270,11 @@ auto core_lowerer::expression_function(const core::function &source)
     own(param.key, symbol);
     drops_.declare_flags(param.key, param.span, stmts);
   }
-  auto value = full_expr(*source.body->result);
+  // A reference in the value can point at a temporary, which then lasts as
+  // long as the value: nothing drops the expression's temporaries.
+  const auto &result = *source.body->result;
+  const auto keeps = holds_reference(result.type);
+  auto value = keeps ? expr(result) : full_expr(result);
   if (!value.has_value()) {
     pop_scope();
     return std::unexpected(value.error());
@@ -262,6 +294,7 @@ auto core_lowerer::expression_function(const core::function &source)
     return std::unexpected(finished.error());
   }
   mark_tail_calls(*made);
+  made->keeps_temporaries = keeps;
   made->nested = take_nested();
   return made;
 }

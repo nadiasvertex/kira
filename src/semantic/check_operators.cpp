@@ -1739,6 +1739,13 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
     record_expr_type(*index, borrowed);
     return borrowed;
   }
+  if (unary.op == ast::unary_op::addr_of) {
+    const auto *lent = unary.operand.get();
+    while (const auto *group = ast::as<const ast::group_expr>(lent)) {
+      lent = group->inner.get();
+    }
+    cache_.borrowed_operand_ = lent;
+  }
   const auto operand =
       unary.operand != nullptr
           ? infer_expr(*unary.operand, unary.op == ast::unary_op::neg

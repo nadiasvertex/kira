@@ -200,8 +200,13 @@ auto vm_backend::run(semantic::comptime_program &program,
                            *result);
       });
   const auto machine = bytecode::vm(compiled.module);
-  const auto limits = bytecode::run_limits{
-      .step_budget = step_budget_, .allow_effects = false, .host = &host};
+  // A reference in the result can point at a temporary of the expression
+  // (`static let held: &int32 = &7`), so its storage outlives the read below.
+  auto entry_storage = runtime::aligned_buffer{};
+  const auto limits = bytecode::run_limits{.step_budget = step_budget_,
+                                           .allow_effects = false,
+                                           .host = &host,
+                                           .entry_storage = &entry_storage};
   for (const auto init : compiled.module.static_initializers) {
     auto ran = machine.run_hosted(init, {}, limits);
     if (!ran.has_value()) {

@@ -263,6 +263,7 @@ auto checker::finish(const std::vector<parsed_module> &inputs,
   out.synthesized_functor_nodes = std::move(functor_.synthetic_nodes_);
   out.synthesized_types = std::move(session_.synthesized_types_);
   out.synthesized_fragments = take_synthesized_fragments();
+  out.static_referents = std::move(session_.static_referents_);
   out.static_conversion_literals =
       std::move(session_.static_conversion_literals_);
   if (diag_.error_count() == 0) {
