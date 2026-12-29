@@ -412,7 +412,6 @@ auto checker::capture_body_context() const -> body_context {
       .facts = function_.facts_,
       .scoped_facts = scoped_facts_,
       .scoped_domains = scoped_domains_,
-      .scoped_copy_params = scoped_copy_params_,
       .type_name_aliases = function_.type_name_aliases_,
       .enclosing_block_type_params = session_.enclosing_block_type_params_,
       .in_machine_function = function_.in_machine_function_,
@@ -438,7 +437,6 @@ auto checker::swap_body_context(body_context &context) -> void {
   std::swap(function_.facts_, context.facts);
   std::swap(scoped_facts_, context.scoped_facts);
   std::swap(scoped_domains_, context.scoped_domains);
-  std::swap(scoped_copy_params_, context.scoped_copy_params);
   std::swap(function_.type_name_aliases_, context.type_name_aliases);
   std::swap(session_.enclosing_block_type_params_,
             context.enclosing_block_type_params);

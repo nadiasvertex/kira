@@ -1,0 +1,50 @@
+module codegen_stress.copy_bounds_by_declaration
+
+# A `copy` or category bound on a block's parameter holds in the method that
+# writes it, and one on a sum or a range says that its parts are `copy`.
+# expect: 76
+
+type b[T] = { v: T }
+extend[T] b[T]:
+    def two(self) -> T where T: copy: self.v
+    def pair(self) -> (T, T) where T: copy:
+        let x = self.v
+        (x, x)
+    def sum(self) -> T where T: numeric:
+        let x = self.v
+        x + x + 1
+    def lend(self) -> &T: &self.v
+type either[A, B] = @left(A) | @right(B) | @none_of
+def twice[T](o: option[T]) -> (option[T], option[T]) where option[T]: copy:
+    let a = o
+    let b = o
+    (a, b)
+def rtwice[T](r: range[T]) -> (range[T], range[T], T) where range[T]: copy:
+    let c = r
+    (r, c, r.start)
+def etwice[A, B](e: either[A, B], a: A) -> (A, A, either[A, B], either[A, B]) where either[A, B]: copy:
+    (a, a, e, e)
+def left4() -> either[int32, int32]: @left(4)
+concept shared_opt[T]:
+    option[T]: copy
+def con[T](x: T) -> (T, T) where T: shared_opt: (x, x)
+extend[T] b[T]:
+    def opt(self, o: option[T]) -> (option[T], T) where option[T]: copy:
+        let p = o
+        let f = () => o
+        (f(), self.v)
+def main() -> int32:
+    let v = b[int32]{ v: 3 }
+    let s = b[string]{ v: "abc".to_string() }
+    let (x, y) = v.pair()
+    let (p, q) = twice(@some(5))
+    let (r1, r2, st) = rtwice(2..9)
+    let (a1, a2, e1, e2) = etwice(left4(), 7)
+    let (c1, c2) = con(6)
+    let (o1, o2) = v.opt(@some(1))
+    var total = v.two() + x + y + v.sum() + (p or else 0) + (q or else 0)
+    total += r1.start + r2.end + st + a1 + a2 + c1 + c2 + o2 + (o1 or else 0)
+    total += match e1:
+        @left(n) => n
+        _ => 1000
+    total + int32(s.lend().len())

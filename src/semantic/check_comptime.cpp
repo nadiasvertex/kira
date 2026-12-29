@@ -611,12 +611,12 @@ auto checker::check_narrowed_static_if(const ast::static_decl &decl,
     arms.param = implied->first;
     if (implied->second.is_copy) {
       arms.then_copy.push_back(implied->first);
-      scoped_copy_params_.push_back(implied->first);
+      scoped_facts_.emplace_back(implied->first, type_facts{.copies = true});
     } else {
       scoped_facts_.emplace_back(
           implied->first,
-          std::vector{type_fact{.trait = implied->second.trait,
-                                .args = implied->second.trait_args}});
+          type_facts{.traits = {type_fact{.trait = implied->second.trait,
+                                          .args = implied->second.trait_args}}});
       const auto &trait = *implied->second.trait;
       auto spelled = trait.name;
       for (size_t i = 0; i < implied->second.trait_args.size(); ++i) {
@@ -636,11 +636,7 @@ auto checker::check_narrowed_static_if(const ast::static_decl &decl,
     }
     ++function_.in_speculative_static_branch_;
     const auto if_type = check_body_nodes(decl.if_body, expected_tail);
-    if (implied->second.is_copy) {
-      scoped_copy_params_.pop_back();
-    } else {
-      scoped_facts_.pop_back();
-    }
+    scoped_facts_.pop_back();
     const auto else_type = decl.else_body.empty()
                                ? unit
                                : check_body_nodes(decl.else_body, expected_tail);
@@ -672,16 +668,10 @@ auto checker::check_narrowed_static_if(const ast::static_decl &decl,
     if (domain.has_value()) {
       scoped_domains_.emplace_back(narrowed->param, *domain);
     }
-    if (copies(domain)) {
-      scoped_copy_params_.push_back(narrowed->param);
-    }
     ++function_.in_speculative_static_branch_;
     const auto result = arm_result(body, check_body_nodes(body, expected_tail),
                                    expected_tail);
     --function_.in_speculative_static_branch_;
-    if (copies(domain)) {
-      scoped_copy_params_.pop_back();
-    }
     if (domain.has_value()) {
       scoped_domains_.pop_back();
     }

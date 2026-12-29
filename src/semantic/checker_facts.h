@@ -1,7 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -270,16 +272,35 @@ struct type_classes {
   /// `k_unknown_type` stands for anything. A borrow of part of a value
   /// points at one of these.
   std::unordered_map<type_id, std::vector<type_id>> owned_components;
-  /// The type parameters declared with a `copy` bound, inline or in a
-  /// `where` clause. Keyed like every type parameter, on the declaration that
-  /// introduced it, so the set means the same thing in every body.
+  /// The type parameters that the declaration which introduces them bounds
+  /// by `copy`, or by a category of `copy` scalars, so they copy in every body
+  /// that can name them. What another declaration says of a parameter (a
+  /// method's bound on its block's `T`) is in `core::function::copy_params`.
   std::unordered_set<type_id> copy_type_params;
-  /// The types that are `copy` because their parts are: the sum types (user
-  /// sums, `option`, `result`) whose every variant payload is `copy` and that
-  /// have no `drop`, and the ranges whose element is `copy` (ch. 14, Copy and
-  /// move). Computed over the whole table once checking finishes, because a
-  /// generic sum's payload types need the checker's substitution.
-  std::unordered_set<type_id> copy_types;
+  /// The types that are `copy` when their parts are, with the type
+  /// parameters that have to copy for that (none for `option[int32]`): the sum
+  /// types (user sums, `option`, `result`) that have no `drop` and hold nothing
+  /// that always moves, and the ranges (ch. 14, Copy and move). Computed over
+  /// the whole table once checking finishes, because a generic sum's payload
+  /// types need the checker's substitution.
+  std::unordered_map<type_id, std::vector<type_id>> copy_when;
 };
+
+/// Whether a value of `id` copies, read from `classes`. `here` are the type
+/// parameters known to copy only where the question is asked.
+[[nodiscard]] inline auto copies_here(const type_table &types,
+                                      const type_classes &classes, type_id id,
+                                      std::span<const type_id> here) -> bool {
+  const auto param_copies = [&](type_id param) -> bool {
+    return classes.copy_type_params.contains(param) ||
+           std::ranges::contains(here, param);
+  };
+  if (types.is_copy(id) || param_copies(id)) {
+    return true;
+  }
+  const auto parts = classes.copy_when.find(types.strip_refinement(id));
+  return parts != classes.copy_when.end() &&
+         std::ranges::all_of(parts->second, param_copies);
+}
 
 } // namespace cinder::semantic

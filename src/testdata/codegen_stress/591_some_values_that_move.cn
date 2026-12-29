@@ -1,0 +1,27 @@
+module codegen_stress.some_values_that_move
+
+# A `some A` value moves, unless the `some` promises `copy`.
+# expect: 62
+
+trait named:
+    def n(self) -> int32
+impl named for int32:
+    def n(self) -> int32: self
+def make() -> some named + copy: int32(7)
+def plain() -> some named: int32(5)
+def eat[T: named](x: T) -> int32: x.n()
+def dup[T: named + copy](x: T) -> int32:
+    let y = x
+    x.n() + y.n()
+def main() -> int32:
+    let c = make()
+    var d = plain()
+    let first = eat(d)
+    d = plain()
+    let f = () => d.n()
+    let o = @some(plain())
+    var t = match o:
+        @some(x) => eat(x)
+        @none => 0
+    let (a, b) = (plain(), "tail".to_string())
+    eat(c) + eat(c) + dup(c) + first + f() + d.n() + eat(d) + t + eat(a) + int32(b.len())

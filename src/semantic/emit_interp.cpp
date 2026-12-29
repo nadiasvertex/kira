@@ -251,6 +251,7 @@ auto body_builder::interpolation_of(const ast::interpolated_string_expr &node)
       switch (argument.kind) {
       case arg::value: {
         CORE_TRY(value, value_as(*seg.value, value_type));
+        value->opaque = k_unknown_type; // A rendered value is lent.
         args.push_back(as_type(std::move(value), argument.type));
         break;
       }

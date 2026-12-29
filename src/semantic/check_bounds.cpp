@@ -180,15 +180,13 @@ auto checker::add_bound_facts(type_id subject, const ast::type_expr &bound,
       continue;
     }
     if (names_copy(named)) {
-      // Whether a type copies is one answer for the whole program, so a
-      // bound in one declaration can give it for a parameter alone.
-      if (session_.types_.entry(subject).kind == type_kind::type_param_kind) {
-        copy_type_params_.insert(subject);
-      }
+      add_copy_fact(subject, reach);
       continue;
     }
     if (const auto trait = find_trait_decl(named.path)) {
-      add_facts(subject, *trait->ref.decl,
+      // A reference has the traits of what it refers to (`satisfies_trait`),
+      // so the bound is on that.
+      add_facts(strip_refs(subject), *trait->ref.decl,
                 resolve_trait_args(*trait->ref.decl, named, ctx), reach);
       continue;
     }
@@ -205,15 +203,31 @@ auto checker::add_facts(type_id subject, const ast::trait_decl &trait,
                         std::vector<type_id> args, fact_reach reach) -> void {
   auto facts = std::vector<type_fact>{};
   add_fact_closure(trait, std::move(args), facts);
-  if (reach == fact_reach::declaration) {
-    scoped_facts_.emplace_back(subject, std::move(facts));
-    return;
-  }
-  auto &known = declared_facts_[subject];
+  auto &known = facts_to_add(subject, reach).traits;
   for (auto &fact : facts) {
     if (!std::ranges::contains(known, fact)) {
       known.push_back(std::move(fact));
     }
+  }
+}
+
+auto checker::facts_to_add(type_id subject, fact_reach reach) -> type_facts & {
+  return reach == fact_reach::declaration
+             ? scoped_facts_.emplace_back(subject, type_facts{}).second
+             : declared_facts_[subject];
+}
+
+auto checker::add_copy_fact(type_id subject, fact_reach reach) -> void {
+  // A type that can never copy is reported by `report_copy_bounds`.
+  const auto parts = parts_to_copy(subject);
+  if (!parts.possible) {
+    return;
+  }
+  for (const auto part : parts.needed) {
+    // `where result[T, U]: copy` may name another declaration's `T` beside
+    // this one's `U`, so what it says of a part holds here alone.
+    facts_to_add(part, part == subject ? reach : fact_reach::declaration)
+        .copies = true;
   }
 }
 
@@ -224,60 +238,30 @@ auto checker::add_concept_facts(type_id subject,
   if (const auto members = concept_category(concept_decl);
       members.has_value() &&
       session_.types_.entry(subject).kind == type_kind::type_param_kind) {
-    // A category's members are builtin scalars, so a parameter bounded
-    // by one copies (ch. 14, Copy and move).
-    if (std::ranges::all_of(*members, [this](type_id member) -> bool {
-          return session_.types_.is_copy(member);
-        })) {
-      copy_type_params_.insert(subject);
-    }
-    const auto found = declared_domains_.find(subject);
-    declared_domains_[subject] =
-        found != declared_domains_.end()
-            ? intersect_domains(found->second, *members)
-            : *members;
+    auto &domain = facts_to_add(subject, reach).domain;
+    domain = domain.has_value() ? intersect_domains(*domain, *members)
+                                : *members;
   }
-  auto bindings = type_scope{};
-  for (size_t i = 0; i < concept_decl.params.size(); ++i) {
-    const auto bound_to =
-        i == 0 ? subject
-               : (i - 1 < args.size() ? args[i - 1] : k_unknown_type);
-    bindings.emplace(concept_decl.params[i].name, bound_to);
-  }
-  auto home = file_.module_;
-  auto home_file = file_.file_id_;
-  for (const auto &[module_name, members] : index_.modules) {
-    if (const auto it = members.concepts.find(concept_decl.name);
-        it != members.concepts.end() && it->second.decl == &concept_decl) {
-      home = &members;
-      home_file = it->second.file_id;
-    }
-  }
-  const auto concept_ctx = resolve_ctx{.module = home,
-                                       .param_bindings = &bindings,
-                                       .use_type_param_stack = false,
-                                       .quiet = true};
-  in_scope_of(home, home_file, [&] -> void {
-    for (const auto &constraint : concept_decl.constraints) {
-      const auto *constraint_bound =
-          ast::as<const ast::type_expr>(constraint.bound_or_expr.get());
-      if (constraint.subject == nullptr || constraint_bound == nullptr) {
-        continue;
-      }
-      const auto constrained = resolve_type(*constraint.subject, concept_ctx);
-      if (constrained == subject ||
-          session_.types_.entry(constrained).kind ==
-              type_kind::type_param_kind) {
-        add_bound_facts(constrained, *constraint_bound, concept_ctx, reach);
-      }
-    }
-  });
+  in_concept(
+      concept_decl, subject, args,
+      [&](const ast::concept_constraint &constraint,
+          const ast::type_expr &bound,
+          const resolve_ctx &ctx) -> std::optional<type_id> {
+        const auto constrained = resolve_type(*constraint.subject, ctx);
+        if (constrained == subject ||
+            session_.types_.entry(constrained).kind ==
+                type_kind::type_param_kind ||
+            copies_with_parts(constrained)) {
+          add_bound_facts(constrained, bound, ctx, reach);
+        }
+        return std::nullopt;
+      });
 }
 
 auto checker::add_core_bound_facts(const core::bound &bound) -> void {
   switch (bound.kind) {
   case core::bound::form::copy:
-    copy_type_params_.insert(bound.subject);
+    add_copy_fact(bound.subject, fact_reach::everywhere);
     return;
   case core::bound::form::trait:
     if (bound.trait != nullptr) {
@@ -333,6 +317,7 @@ auto checker::record_declared_facts(
   };
   // The same bounds as satisfaction terms, for the core (`declared_bounds_`).
   auto bounds = std::vector<core::bound>{};
+  const auto outer_facts = scoped_facts_.size();
   const auto add_terms = [&](type_id subject, const ast::type_expr &bound) {
     auto terms = core_bound_terms(subject, bound, ctx);
     bounds.insert(bounds.end(), std::make_move_iterator(terms.begin()),
@@ -379,8 +364,6 @@ auto checker::record_declared_facts(
         add_terms(written, *constraint.bound_or_type);
         continue;
       }
-      // A reference has the traits of what it refers to (`satisfies_trait`),
-      // so the bound is on that.
       const auto subject = strip_refs(written);
       if (!in_template || needs_explicit_deref(written) ||
           subject == k_error_type ||
@@ -388,14 +371,27 @@ auto checker::record_declared_facts(
            session_.types_.entry(subject).kind != type_kind::param_app_kind)) {
         continue;
       }
-      add_bound_facts(subject, *constraint.bound_or_type, ctx, reach);
-      add_terms(subject, *constraint.bound_or_type);
+      add_bound_facts(written, *constraint.bound_or_type, ctx, reach);
+      add_terms(written, *constraint.bound_or_type);
     }
   }
   // An instance's parameters are concrete and record nothing, so they never
   // replace what the template recorded.
   if (!bounds.empty()) {
-    declared_bounds_.insert_or_assign(&params, std::move(bounds));
+    const auto own = scoped_type_facts(
+        scoped_facts_.begin() + static_cast<std::ptrdiff_t>(outer_facts),
+        scoped_facts_.end());
+    auto domains = std::vector<core::generic_domain>{};
+    for (const auto &[subject, facts] : own) {
+      if (facts.domain.has_value()) {
+        domains.push_back(core::generic_domain{.param = subject,
+                                               .members = *facts.domain});
+      }
+    }
+    declared_bounds_.insert_or_assign(
+        &params, core::declared_bounds{.bounds = std::move(bounds),
+                                       .copy_params = copied_params(own),
+                                       .domains = std::move(domains)});
   }
 }
 
@@ -415,7 +411,7 @@ auto checker::core_bound_term(type_id subject, const ast::named_type &named,
                        .spelled = "copy"};
   }
   if (const auto trait = find_trait_decl(named.path)) {
-    return core_bound_of(subject, trait->ref.decl, nullptr,
+    return core_bound_of(strip_refs(subject), trait->ref.decl, nullptr,
                          resolve_trait_args(*trait->ref.decl, named, ctx));
   }
   const auto concept_ref = find_concept_decl(named.path);
@@ -905,14 +901,190 @@ auto checker::copies_with_parts(type_id id) const -> bool {
 /// copies, which holds exactly when every other payload does.
 auto checker::value_is_copy(type_id id) -> bool {
   auto visiting = std::unordered_set<type_id>{};
-  return value_is_copy(id, visiting);
+  return copies_when(
+      id, [this](type_id part) -> bool { return bound_copies(part); },
+      visiting);
 }
 
-auto checker::value_is_copy(type_id id, std::unordered_set<type_id> &visiting)
-    -> bool {
-  if (session_.types_.is_copy(id) || copy_type_params_.contains(id) ||
-      std::ranges::contains(scoped_copy_params_, id)) {
+auto checker::bound_copies(type_id id) -> bool {
+  const auto copy_scalars = [this](const type_facts &facts) -> bool {
+    // A category's members are builtin scalars, so a parameter bounded by
+    // one copies (ch. 14, Copy and move).
+    return facts.copies ||
+           (facts.domain.has_value() &&
+            std::ranges::all_of(*facts.domain, [this](type_id member) -> bool {
+              return session_.types_.is_copy(member);
+            }));
+  };
+  if (const auto declared = declared_facts_.find(id);
+      declared != declared_facts_.end() && copy_scalars(declared->second)) {
     return true;
+  }
+  // `some show + copy` promises it.
+  if (std::ranges::any_of(session_.types_.entry(id).existential_bound,
+                          &bound_trait_ref::is_copy)) {
+    return true;
+  }
+  return std::ranges::any_of(
+             scoped_facts_,
+             [&](const auto &scoped) -> bool {
+               return scoped.first == id && copy_scalars(scoped.second);
+             }) ||
+         std::ranges::any_of(scoped_domains_, [&](const auto &scoped) -> bool {
+           return scoped.first == id &&
+                  copy_scalars(type_facts{.domain = scoped.second});
+         });
+}
+
+auto checker::parts_to_copy(type_id id) -> copy_parts {
+  auto out = copy_parts{};
+  auto visiting = std::unordered_set<type_id>{};
+  out.possible = copies_when(
+      id,
+      [&](type_id part) -> bool {
+        const auto kind = session_.types_.entry(part).kind;
+        if (kind == type_kind::type_param_kind ||
+            kind == type_kind::param_app_kind) {
+          if (!std::ranges::contains(out.needed, part)) {
+            out.needed.push_back(part);
+          }
+          return true;
+        }
+        if (kind == type_kind::existential_kind) {
+          return bound_copies(part);
+        }
+        out.open = true;
+        return false;
+      },
+      visiting);
+  return out;
+}
+
+auto checker::copied_params(const scoped_type_facts &facts)
+    -> std::vector<type_id> {
+  const auto outer = std::exchange(scoped_facts_, facts);
+  const auto outer_domains = std::exchange(scoped_domains_, {});
+  auto out = std::vector<type_id>{};
+  for (const auto &[subject, said] : facts) {
+    if (!std::ranges::contains(out, subject) && bound_copies(subject)) {
+      out.push_back(subject);
+    }
+  }
+  scoped_facts_ = outer;
+  scoped_domains_ = outer_domains;
+  return out;
+}
+
+auto checker::everywhere_copied() -> std::unordered_set<type_id> {
+  // What a `static if` or one declaration adds holds there alone.
+  auto outer = std::exchange(scoped_facts_, {});
+  auto outer_domains = std::exchange(scoped_domains_, {});
+  auto out = std::unordered_set<type_id>{};
+  for (const auto &[subject, facts] : declared_facts_) {
+    if (bound_copies(subject)) {
+      out.insert(subject);
+    }
+  }
+  scoped_facts_ = std::move(outer);
+  scoped_domains_ = std::move(outer_domains);
+  return out;
+}
+
+auto checker::copies_by_parts()
+    -> std::unordered_map<type_id, std::vector<type_id>> {
+  auto out = std::unordered_map<type_id, std::vector<type_id>>{};
+  const auto count = session_.types_.count();
+  for (std::size_t raw = 0; raw < count; ++raw) {
+    const auto id = static_cast<type_id>(raw);
+    if (!copies_with_parts(id)) {
+      continue;
+    }
+    if (auto parts = parts_to_copy(id); parts.possible) {
+      out.emplace(id, std::move(parts.needed));
+    }
+  }
+  return out;
+}
+
+auto checker::never_copied(type_id subject, const ast::type_expr &bound,
+                           const resolve_ctx &ctx) -> std::optional<type_id> {
+  for (const auto *term : bound_terms(bound)) {
+    const auto *named = ast::as<const ast::named_type>(term);
+    if (named == nullptr || named->path.empty()) {
+      continue;
+    }
+    if (names_copy(*named)) {
+      if (const auto parts = parts_to_copy(subject);
+          !parts.possible && !parts.open) {
+        return subject;
+      }
+      continue;
+    }
+    if (find_trait_decl(named->path).has_value()) {
+      continue;
+    }
+    const auto concept_ref = find_concept_decl(named->path);
+    if (!concept_ref.has_value() || concept_ref->decl == nullptr ||
+        concept_ref->decl->params.empty()) {
+      continue;
+    }
+    // A concept can ask for `copy` in its body.
+    const auto found = in_concept(
+        *concept_ref->decl, subject, resolve_type_args(named->type_args, ctx),
+        [&](const ast::concept_constraint &constraint,
+            const ast::type_expr &inner,
+            const resolve_ctx &in) -> std::optional<type_id> {
+          return never_copied(resolve_type(*constraint.subject, in), inner, in);
+        });
+    if (found.has_value()) {
+      return found;
+    }
+  }
+  return std::nullopt;
+}
+
+auto checker::report_copy_bounds(
+    const std::vector<ast::where_constraint> &where_constraints) -> void {
+  // An instance's parameters are types, which each call was checked for.
+  if (!session_.type_param_slots_.empty() ||
+      !session_.const_param_slots_.empty()) {
+    return;
+  }
+  auto ctx = current_resolve_ctx();
+  ctx.quiet = true;
+  for (const auto &constraint : where_constraints) {
+    if (constraint.subject == nullptr || constraint.bound_or_type == nullptr) {
+      continue;
+    }
+    const auto subject = resolve_type(*constraint.subject, ctx);
+    const auto never = never_copied(subject, *constraint.bound_or_type, ctx);
+    if (!never.has_value()) {
+      continue;
+    }
+    const auto shown = session_.types_.display(*never);
+    error_with_help(
+        constraint.bound_or_type->span,
+        std::format("`{}` can never be `copy`", shown),
+        "no type meets this bound",
+        std::format(
+            "Only the builtin scalars, `str`, `&T`, raw pointers and the "
+            "read-only views are `copy`, with the sums and ranges made of "
+            "them. A value of any other type moves, whatever it holds. Lend "
+            "the `{}` instead (`&{}`), or take this bound away.",
+            shown, shown));
+  }
+}
+
+auto checker::copies_when(type_id id,
+                          const std::function<bool(type_id)> &bound_says,
+                          std::unordered_set<type_id> &visiting) -> bool {
+  if (session_.types_.is_copy(id)) {
+    return true;
+  }
+  if (const auto kind = session_.types_.entry(id).kind;
+      session_.types_.is_unknown(id) || kind == type_kind::type_param_kind ||
+      kind == type_kind::existential_kind) {
+    return bound_says(id);
   }
   const auto stripped = session_.types_.strip_refinement(id);
   if (!copies_with_parts(stripped)) {
@@ -921,10 +1093,10 @@ auto checker::value_is_copy(type_id id, std::unordered_set<type_id> &visiting)
   if (!visiting.insert(stripped).second) {
     return true;
   }
-  const auto &entry = session_.types_.entry(stripped);
+  const auto entry = session_.types_.entry(stripped); // copy: may intern
   if (entry.kind == type_kind::builtin_generic_kind || is_range_entry(entry)) {
     return std::ranges::all_of(entry.args, [&](type_id arg) -> bool {
-      return !session_.types_.is_unknown(arg) && value_is_copy(arg, visiting);
+      return copies_when(arg, bound_says, visiting);
     });
   }
   if (has_impl(stripped, standard_trait("drop"))) {
@@ -936,8 +1108,7 @@ auto checker::value_is_copy(type_id id, std::unordered_set<type_id> &visiting)
   }
   for (const auto &variant : *variants) {
     for (const auto payload : variant_payload_types(entry, variant)) {
-      if (session_.types_.is_unknown(payload) ||
-          !value_is_copy(payload, visiting)) {
+      if (!copies_when(payload, bound_says, visiting)) {
         return false;
       }
     }
@@ -1164,9 +1335,15 @@ auto checker::unite_domains(const type_domain &a, const type_domain &b)
 /// What `param` can still be here, or `nullopt` if nothing restricts it.
 auto checker::domain_of(type_id param) -> std::optional<type_domain> {
   auto domain = std::optional<type_domain>{};
-  if (const auto it = declared_domains_.find(param);
-      it != declared_domains_.end()) {
-    domain = it->second;
+  if (const auto it = declared_facts_.find(param);
+      it != declared_facts_.end()) {
+    domain = it->second.domain;
+  }
+  for (const auto &[subject, facts] : scoped_facts_) {
+    if (subject == param && facts.domain.has_value()) {
+      domain = domain.has_value() ? intersect_domains(*domain, *facts.domain)
+                                  : facts.domain;
+    }
   }
   for (const auto &[subject, narrowed] : scoped_domains_) {
     if (subject == param) {
@@ -1736,7 +1913,7 @@ auto checker::facts_of(type_id type) -> std::vector<type_fact> {
   auto facts = std::vector<type_fact>{};
   if (const auto it = declared_facts_.find(type);
       it != declared_facts_.end()) {
-    facts = it->second;
+    facts = it->second.traits;
   }
   const auto add = [&](const std::vector<type_fact> &more) -> void {
     for (const auto &fact : more) {
@@ -1754,7 +1931,7 @@ auto checker::facts_of(type_id type) -> std::vector<type_fact> {
   }
   for (const auto &[subject, scoped] : scoped_facts_) {
     if (subject == type) {
-      add(scoped);
+      add(scoped.traits);
     }
   }
   if (const auto domain = domain_of(type)) {
@@ -1979,6 +2156,11 @@ auto checker::resolve_existential_type(const ast::existential_type &ety,
     }
     const auto &named = ast::cast<const ast::named_type>(*term.type);
     if (named.path.empty()) {
+      continue;
+    }
+    if (names_copy(named)) {
+      bound.push_back(bound_trait_ref{
+          .trait_name = "copy", .trait_args = {}, .is_copy = true});
       continue;
     }
     const auto trait = find_trait_decl(named.path);
@@ -2657,37 +2839,17 @@ auto checker::satisfies_concept(type_id subject,
     }
     return std::ranges::binary_search(*members, stripped);
   }
-  auto bindings = type_scope{};
-  if (!concept_decl.params.empty()) {
-    bindings.emplace(concept_decl.params.front().name, subject);
-  }
-  auto home = file_.module_;
-  auto home_file = file_.file_id_;
-  for (const auto &[module_name, members] : index_.modules) {
-    if (const auto it = members.concepts.find(concept_decl.name);
-        it != members.concepts.end() && it->second.decl == &concept_decl) {
-      home = &members;
-      home_file = it->second.file_id;
-    }
-  }
-  const auto ctx = resolve_ctx{.module = home,
-                               .param_bindings = &bindings,
-                               .use_type_param_stack = false,
-                               .quiet = true};
-  return in_scope_of(home, home_file, [&] -> bool {
-    for (const auto &constraint : concept_decl.constraints) {
-      const auto *bound =
-          ast::as<const ast::type_expr>(constraint.bound_or_expr.get());
-      if (constraint.subject == nullptr || bound == nullptr) {
-        continue;
-      }
-      const auto constrained = resolve_type(*constraint.subject, ctx);
-      if (!bound_holds(constrained, *bound, ctx).empty()) {
-        return false;
-      }
-    }
-    return true;
-  });
+  return !in_concept(concept_decl, subject, {},
+                     [&](const ast::concept_constraint &constraint,
+                         const ast::type_expr &bound,
+                         const resolve_ctx &ctx) -> std::optional<type_id> {
+                       const auto constrained =
+                           resolve_type(*constraint.subject, ctx);
+                       return bound_holds(constrained, bound, ctx).empty()
+                                  ? std::nullopt
+                                  : std::optional{constrained};
+                     })
+              .has_value();
 }
 
 /// Resolves one bound term to what it names: the built-in `copy`, a trait

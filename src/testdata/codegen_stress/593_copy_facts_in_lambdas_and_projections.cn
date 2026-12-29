@@ -1,0 +1,54 @@
+module codegen_stress.copy_facts_in_lambdas_and_projections
+
+# A `copy` fact holds in the lambdas of its method, in the arm of a `static if`
+# and for an associated type that promises it.
+# expect: 26
+
+type b[T] = { v: T }
+trait source:
+    type item: copy
+    def get(self) -> self.item
+impl source for int32:
+    type item = option[int32]
+    def get(self) -> option[int32]: @some(self)
+def pulls[S: source](s: &S) -> (S.item, S.item):
+    let x = s.get()
+    (x, x)
+extend[T] b[T]:
+    def lam(self) -> T where T: copy:
+        let x = self.v
+        let f = () => (x, x)
+        let (a, _) = f()
+        let g = () => () => x
+        let _ = g()()
+        a
+    def opt(self) -> int32 where T: copy:
+        let o = @some(self.v)
+        let p = o
+        let q = o
+        match (p, q):
+            (@some(_), @some(_)) => 1
+            _ => 0
+    def parts(self, o: &option[T]) -> T where T: copy:
+        match o:
+            @some(x) => x
+            @none => self.v
+    def big(self) -> bool where T: integer:
+        self.v > 2 and self.v + self.v > 3
+    def arm(self) -> int32:
+        static if implements[T, copy]():
+            let o = @some(self.v)
+            let p = o
+            let f = () => o
+            let q = f()
+            match (p, q):
+                (@some(_), @some(_)) => 2
+                _ => 0
+        else:
+            5
+def main() -> int32:
+    let v = b[int32]{ v: 3 }
+    let s = b[string]{ v: "x".to_string() }
+    let (i, j) = pulls(&4)
+    let big = if v.big(): 1 else: 0
+    v.lam() + v.opt() + v.parts(&@some(6)) + v.arm() + s.arm() + (i or else 0) + (j or else 0) + big

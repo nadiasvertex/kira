@@ -334,7 +334,7 @@ auto body_builder::is_open_scalar(type_id type) const -> bool {
 }
 
 auto body_builder::is_copy(type_id type) const -> bool {
-  return src_.is_copy(type) || std::ranges::contains(arm_copy_params_, type);
+  return src_.is_copy(type, copy_params_);
 }
 
 auto body_builder::same_here(type_id a, type_id b) const -> bool {
@@ -364,11 +364,12 @@ auto body_builder::scalar_domain(type_id type) const -> bool {
     }
   }
   if (members == nullptr) {
-    const auto found = src_.type_domains.find(param);
-    if (found == src_.type_domains.end()) {
+    const auto found =
+        std::ranges::find(domains_, param, &generic_domain::param);
+    if (found == domains_.end()) {
       return false;
     }
-    members = &found->second;
+    members = &found->members;
   }
   return std::ranges::all_of(*members, [&](type_id member) -> bool {
            const auto &entry = src_.types.entry(member);
@@ -384,6 +385,29 @@ auto body_builder::open_generic_params(std::vector<type_id> params,
   open_params_ = {params.begin(), params.end()};
   generic_params_ = std::move(params);
   templates_ = templates;
+}
+
+auto body_builder::state_bounds(const declared_bounds &stated) -> void {
+  if (open_params_.empty()) {
+    return;
+  }
+  copy_params_ = stated.copy_params;
+  domains_ = src_.declared_domains();
+  std::erase_if(domains_, [&](const generic_domain &domain) -> bool {
+    return !is_open_param(domain.param);
+  });
+  for (const auto &added : stated.domains) {
+    const auto known =
+        std::ranges::find(domains_, added.param, &generic_domain::param);
+    if (known == domains_.end()) {
+      domains_.push_back(added);
+      continue;
+    }
+    std::erase_if(known->members, [&](type_id member) -> bool {
+      return !std::ranges::contains(added.members, member);
+    });
+  }
+  std::ranges::sort(domains_, {}, &generic_domain::param);
 }
 
 auto body_builder::type_of(const ast::node &node) -> result<type_id> {
@@ -822,11 +846,18 @@ auto body_builder::receiver_place(const ast::expr &source,
   return handle_steps(std::move(p), record->base, access, source.span);
 }
 
+auto body_builder::takes_element(const ast::index_expr &index,
+                                 type_id type) const -> bool {
+  const auto recorded = src_.node_types.find(&index);
+  return !is_copy(type) || (recorded != src_.node_types.end() &&
+                            src_.hides_copy(recorded->second));
+}
+
 auto body_builder::element_read(const ast::index_expr &index, type_id type,
                                 const element_call &call)
     -> result<std::optional<place>> {
   if (const auto by_ref = index_callee(index, &semantic::place_record::at_ref);
-      by_ref.has_value() && !is_copy(type)) {
+      by_ref.has_value() && takes_element(index, type)) {
     // The element is read in place, through `*at_ref(v, i)`.
     CORE_TRY(called, call(*by_ref));
     if (!is_ref(called->type)) {
@@ -1278,6 +1309,13 @@ auto body_builder::operand_value(const ast::expr &source, type_id need)
                           semantic::conversion_kind::read_through);
 }
 
+auto body_builder::lent_operand(const ast::expr &source, type_id need)
+    -> result<ptr<expr>> {
+  CORE_TRY(value, operand_value(source, need));
+  value->opaque = k_unknown_type;
+  return value;
+}
+
 auto body_builder::bool_literal(bool value, source_span span) -> ptr<expr> {
   auto lit = make_node<literal>(span, src_.types.bool_type());
   lit->token = value ? token_kind::kw_true : token_kind::kw_false;
@@ -1660,7 +1698,12 @@ auto body_builder::binary_of(const ast::binary_expr &bin) -> result<ptr<expr>> {
   made->binary = bin.op;
   for (const auto *operand : {bin.lhs.get(), bin.rhs.get()}) {
     CORE_TRY(operand_type, type_of(*operand));
-    CORE_TRY(value, operand_value(*operand, strip_refs(operand_type)));
+    // Arithmetic takes its second operand (`add(self, other: self)`), and
+    // every other operand is lent.
+    const auto takes = operand == bin.rhs.get() && !ast::is_comparison(bin.op);
+    CORE_TRY(value,
+             takes ? operand_value(*operand, strip_refs(operand_type))
+                   : lent_operand(*operand, strip_refs(operand_type)));
     made->operands.push_back(std::move(value));
   }
   // A `*mut T` compared with a `*T` is read as one, so that both operands
@@ -1755,7 +1798,7 @@ auto body_builder::unary_of(const ast::unary_expr &un) -> result<ptr<expr>> {
                   "instance",
                   un.span);
     }
-    CORE_TRY(value, operand_value(*un.operand, strip_refs(operand_type)));
+    CORE_TRY(value, lent_operand(*un.operand, strip_refs(operand_type)));
     auto made = make_node<primitive>(un.span, type);
     made->unary = un.op;
     made->operands.push_back(std::move(value));
@@ -2092,8 +2135,9 @@ auto body_builder::where_of(const ast::where_expr &where) -> result<ptr<expr>> {
     auto bound = make_node<let>(binding.span);
     bound->type = (*value)->type;
     bound->name = binding.name;
-    bound->value = std::move(*value);
     bound->symbol = declare(binding.name, bound->type);
+    scopes_.back().at(binding.name).hides_copy = (*value)->hides_copy();
+    bound->value = std::move(*value);
     // The drop schedule names a `where` binding by the binding.
     bound->binding_key = key_of(&binding);
     made->statements.push_back(std::move(bound));
@@ -2109,8 +2153,15 @@ auto body_builder::where_of(const ast::where_expr &where) -> result<ptr<expr>> {
 
 auto body_builder::value_of(const ast::expr &source) -> result<ptr<expr>> {
   auto made = value_of_node(source);
-  if (made.has_value() && (*made)->key == node_key::none) {
-    (*made)->key = key_of(&source);
+  if (made.has_value()) {
+    if ((*made)->key == node_key::none) {
+      (*made)->key = key_of(&source);
+    }
+    if (const auto recorded = src_.node_types.find(&source);
+        recorded != src_.node_types.end() &&
+        src_.hides_copy(recorded->second)) {
+      (*made)->opaque = recorded->second;
+    }
   }
   return made;
 }
@@ -2197,7 +2248,7 @@ auto body_builder::value_of_node(const ast::expr &source)
         index.key() != nullptr) {
       CORE_TRY(type, type_of(source));
       if (!(index_callee(index, &semantic::place_record::at_ref).has_value() &&
-            !is_copy(type))) {
+            takes_element(index, type))) {
         CORE_TRY(called, dispatch_call((*found), *index.object, {index.key()},
                                        source.span));
         return exactly(std::move(called), type);

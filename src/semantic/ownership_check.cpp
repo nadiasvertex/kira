@@ -997,7 +997,7 @@ private:
                                           *state.moved_at[*moved])) {
       return;
     }
-    report_use_after_move(cfg_.locals[*moved].name, cfg_.locals[*moved].type,
+    report_use_after_move(cfg_.locals[*moved],
                           a.span, *state.moved_at[*moved]);
   }
 
@@ -1664,8 +1664,10 @@ private:
                                                   : std::optional{found->method};
   }
 
-  auto report_use_after_move(const std::string &name, type_id type,
-                             source_span span, source_span moved_at) -> void {
+  auto report_use_after_move(const ownership::local_info &moved, source_span span,
+                             source_span moved_at) -> void {
+    const auto &name = moved.name;
+    const auto type = moved.type;
     auto d = diagnostic(diagnostic_level::error,
                         std::format("use of moved value `{}`", name), file_id_);
     d.with_label(span, std::format("`{}` used here after being moved", name));
@@ -1683,6 +1685,12 @@ private:
                           "move unless it is bounded by `copy`: `{1}` could "
                           "be a type that owns something, such as a `list`",
                           name, types_.display(type))
+        : moved.hides_copy
+            ? std::format("`{}` is, or holds, a value that its function "
+                          "returns as `some`. Such a value moves unless the "
+                          "`some` promises `copy`, whatever the type behind "
+                          "it is",
+                          name)
             : std::string("a value's owner may use it once more before it "
                           "goes out of scope; moving it transfers that "
                           "ownership away, and only `copy` types (the "
@@ -1712,6 +1720,12 @@ private:
                           "every `{1}` this is used with is a scalar or "
                           "another `copy` type",
                           name, types_.display(type))
+        : moved.hides_copy
+            ? std::format("borrow it instead with `&{}` if the callee only "
+                          "needs to read it, or add `+ copy` to the `some` "
+                          "in the function's return type if its values are "
+                          "always `copy`",
+                          name)
             : std::format("borrow it instead with `&{0}` (or `&mut {0}`) if "
                           "the callee only needs to read or modify it, or "
                           "restructure the code so `{0}` is only used once",

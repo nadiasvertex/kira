@@ -1,0 +1,78 @@
+module main
+
+# A `some A` value moves unless the `some` promises `copy` (ch. 24), though
+# the type behind it is one that copies.
+
+trait named:
+    def n(self) -> int32
+impl named for int32:
+    def n(self) -> int32: self
+
+def make() -> some named: int32(7)
+def copied() -> some named + copy: int32(7)
+def number() -> some add + eq + show: int32(1)
+def eat[T: named](x: T) -> int32: x.n()
+
+type pair[T] = { v: T, w: int32 }
+
+def local() -> int32:
+    let a = make()
+    eat(a) + eat(a)
+
+def field() -> int32:
+    let b = pair { v: make(), w: 1 }
+    eat(b.v) + eat(b.v)
+
+def captured() -> int32:
+    let c = make()
+    let f = () => eat(c)
+    f()
+
+def matched() -> int32:
+    let d = @some(make())
+    var t = 0
+    if let @some(x) = d:
+        t += eat(x)
+    if let @some(x) = d:
+        t += eat(x)
+    t
+
+def taken_apart() -> int32:
+    let e = (make(), 1)
+    let (a, b) = e
+    let (c, d) = e
+    eat(a) + b + eat(c) + d
+
+def filled() -> int32:
+    let g = make()
+    let xs = [g; 3]
+    1
+
+def from_element() -> int32:
+    let hs = [make(), make()]
+    eat(hs[0])
+
+def from_reference() -> int32:
+    let j = make()
+    let k = &j
+    eat(*k)
+
+def moved_in() -> int32:
+    let m = make()
+    let f = move () => m.n()
+    f() + eat(m)
+
+# Arithmetic takes its second operand.
+def added() -> bool:
+    let p = number()
+    let q = number()
+    p + q == p + q
+
+# A comparison and an interpolation only lend.
+def fine() -> int32:
+    let z = copied()
+    let y = number()
+    let w = number()
+    let same = y == w and w == y
+    let text = "{w}{w}{same}"
+    eat(z) + eat(z)

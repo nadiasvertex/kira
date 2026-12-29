@@ -269,7 +269,11 @@ public:
   graph_builder(const program_facts &facts,
                 std::vector<function_cfg> &out, const graph_builder *outer,
                 graph_context &context)
-      : facts_(facts), out_(out), outer_(outer), context_(context) {}
+      : facts_(facts), out_(out), outer_(outer), context_(context) {
+    if (outer != nullptr) {
+      copy_params_ = outer->copy_params_;
+    }
+  }
 
   /// The summary a trait method's declared `signature` allows, if it is a
   /// `fn` type.
@@ -298,6 +302,7 @@ public:
   }
 
   auto build_function(const function &fn) -> void {
+    copy_params_ = fn.copy_params;
     begin(fn.key);
     for (const auto &p : fn.params) {
       cfg_.parameters.push_back(
@@ -404,8 +409,9 @@ private:
   };
 
   program_facts facts_;
-  /// The parameters the enclosing `static_if` arms know are `copy`.
-  std::vector<type_id> arm_copy_params_;
+  /// The parameters that the function (`function::copy_params`) and the
+  /// enclosing `static_if` arms know are `copy`.
+  std::vector<type_id> copy_params_;
   std::vector<function_cfg> &out_;
   const graph_builder *outer_;
   graph_context &context_;
@@ -724,8 +730,7 @@ private:
   /// (ch. 14), so neither does a type parameter bounded by `copy`, or one
   /// a `static if` arm narrowed to `copy`.
   [[nodiscard]] auto mut_bears(type_id type) const -> bool {
-    if (known(type) && (facts_.is_copy(type) ||
-                        std::ranges::contains(arm_copy_params_, type))) {
+    if (known(type) && facts_.is_copy(type, copy_params_)) {
       return false;
     }
     return bears_as(type, bearing::mut);
@@ -894,8 +899,28 @@ private:
   }
 
   [[nodiscard]] auto movable(type_id type) const -> bool {
-    return known(type) && !facts_.is_copy(type) &&
-           !std::ranges::contains(arm_copy_params_, type);
+    return known(type) && !facts_.is_copy(type, copy_params_);
+  }
+
+  /// Whether taking the value of `e` leaves its place without one.
+  [[nodiscard]] auto moves(const expr &e) const -> bool {
+    return e.hides_copy() || movable(e.type);
+  }
+
+  /// Whether `b` takes its part out of the subject.
+  [[nodiscard]] static auto takes_part(const pattern_binding &b) -> bool {
+    return b.how == pattern_binding::mode::move;
+  }
+
+  /// Whether a binding of `m` takes a part whose type hides that it copies.
+  [[nodiscard]] static auto hides_copy(const match_expr &m) -> bool {
+    return std::ranges::any_of(m.arms, [](const match_arm &arm) -> bool {
+      return std::ranges::any_of(
+          arm.alternatives, [](const pattern_alternative &alt) -> bool {
+            return std::ranges::any_of(alt.bindings,
+                                       &pattern_binding::hides_copy);
+          });
+    });
   }
 
   [[nodiscard]] auto droppable(type_id type) const -> bool {
@@ -939,7 +964,7 @@ private:
       switch (e.kind) {
       case type_kind::type_param_kind:
       case type_kind::param_app_kind:
-        reads = bears(at) && !facts_.is_copy(at);
+        reads = bears(at) && !facts_.is_copy(at, copy_params_);
         break;
       case type_kind::fn_kind:
         reads = true;
@@ -2047,6 +2072,17 @@ private:
     return i == 0 ? r.root_type : r.steps[i - 1].type;
   }
 
+  /// `taken`, what a move of `r` empties, has a type that hides that it
+  /// copies, so it was not declared as one that can move. A temporary is used
+  /// once, whatever its type.
+  auto track_moves(const resolved_place &r, local_id taken) -> void {
+    if (cfg_.locals[r.local].role == local_role::binding) {
+      auto &info = cfg_.locals[taken];
+      info.hides_copy = info.hides_copy || !info.movable;
+      info.movable = true;
+    }
+  }
+
   /// Why the part of `r` that its steps reach cannot be moved out, if it
   /// cannot (ch. 14, Moving out of places).
   [[nodiscard]] auto move_blocker(const resolved_place &r,
@@ -2143,9 +2179,9 @@ private:
   /// Reads or moves the place `p` by value. A move of a part that may not
   /// move is reported and read instead.
   auto use_place(const place &p, bool moving, source_span span,
-                 node_key node) -> value {
+                 node_key node, bool hides_copy) -> value {
     auto r = resolve(p);
-    moving = moving && movable(r.type());
+    moving = hides_copy || (moving && movable(r.type()));
     if (r.kind == resolved_place::root::global) {
       if (moving && !r.steps.empty() && report_captures_) {
         emit(static_write_event{.span = span,
@@ -2199,8 +2235,11 @@ private:
                                                     : k_no_local};
       }
     }
-    access_place(r, moving ? access_kind::move : access_kind::read, span,
-                 node);
+    const auto accessed = access_place(
+        r, moving ? access_kind::move : access_kind::read, span, node);
+    if (moving && hides_copy) {
+      track_moves(r, accessed);
+    }
     if (!bears(r.type())) {
       return {};
     }
@@ -2503,7 +2542,8 @@ private:
           u.from.path.empty() && u.from.root.value != nullptr) {
         return eval(*u.from.root.value); // The value itself, held nowhere.
       }
-      return use_place(u.from, u.how == use::mode::move, e.span, e.key);
+      return use_place(u.from, u.how == use::mode::move, e.span, e.key,
+                       e.hides_copy());
     }
     case node_kind::borrow:
       return eval_borrow(static_cast<const borrow &>(e), loan_origin::borrow);
@@ -2544,12 +2584,13 @@ private:
         const auto &element = agg.elements[i];
         if (((agg.repeat.has_value() && *agg.repeat != 1) ||
              agg.count != nullptr) &&
-            movable(element->type)) {
+            moves(*element)) {
           emit(invalid_move_event{
               .span = element->span,
               .reason = move_block::fill,
               .place = {},
-              .owner = facts_.types().display(element->type)});
+              .owner = facts_.types().display(
+                  element->hides_copy() ? element->opaque : element->type)});
         }
         const auto part = eval(*element);
         operand_done(operands, i, part);
@@ -3311,7 +3352,7 @@ private:
         continue;
       }
       if (is_receiver && c.target.receiver == receiver_mode::consuming &&
-          c.key != node_key::none && movable(arg.type)) {
+          c.key != node_key::none && moves(arg)) {
         cfg_.consumed_receivers.push_back(
             {.span = arg.span, .method = c.target.decl->name});
       }
@@ -3598,6 +3639,7 @@ private:
       const auto &c = made.captures[i];
       auto r = resolve(c.from);
       const auto span = made.span;
+      const auto taken = c.hides_copy || movable(c.type);
       if (r.kind == resolved_place::root::local && bears(c.type)) {
         lent[i].sources.push_back(r.local);
       }
@@ -3612,8 +3654,7 @@ private:
         break;
       case capture::mode::move:
         if (r.kind == resolved_place::root::capture) {
-          if (report_captures_ && !later_copy && movable(c.type) &&
-              !task_block_) {
+          if (report_captures_ && !later_copy && taken && !task_block_) {
             emit(invalid_move_event{.span = span,
                                     .reason = move_block::captured,
                                     .place = r.name,
@@ -3624,11 +3665,11 @@ private:
         if (r.kind != resolved_place::root::local) {
           break;
         }
-        if (movable(c.type) && r.alias_taken_later) {
+        if (taken && r.alias_taken_later) {
           emit(guard_move(r, span));
           break;
         }
-        if (movable(c.type) && (!r.steps.empty() || !r.alias_name.empty())) {
+        if (taken && (!r.steps.empty() || !r.alias_name.empty())) {
           // A name for a value, or a part of one, that stays where it is.
           if (auto blocked = move_blocker(r, span)) {
             if (report_captures_ && !later_copy) {
@@ -3637,9 +3678,13 @@ private:
             break;
           }
         }
-        access_place(r, movable(c.type) ? access_kind::move : access_kind::read,
-                     span, made.closure_key, k_no_loan,
-                     made.copy_of.has_value() ? &*made.copy_of : nullptr);
+        if (const auto accessed = access_place(
+                r, taken ? access_kind::move : access_kind::read, span,
+                made.closure_key, k_no_loan,
+                made.copy_of.has_value() ? &*made.copy_of : nullptr);
+            taken && c.hides_copy) {
+          track_moves(r, accessed);
+        }
         if (c.escapes) {
           cfg_.escaping_lambdas.push_back(span);
         }
@@ -3782,8 +3827,12 @@ private:
           emit(std::move(*blocked));
           continue;
         }
-        access_place(r, access_kind::move, made.span, made.key);
-      } else if (movable(c.type)) {
+        const auto accessed =
+            access_place(r, access_kind::move, made.span, made.key);
+        if (c.hides_copy) {
+          track_moves(r, accessed);
+        }
+      } else if (c.hides_copy || movable(c.type)) {
         const auto target =
             access_place(r, access_kind::borrow_shared, made.span);
         const auto loan =
@@ -3837,13 +3886,13 @@ private:
     // A `static_if` arm reads `copy` from its facts: a value of a parameter
     // it knows is `copy` is not moved.
     const auto under = [&](const arm_facts *facts, const block &arm) -> value {
-      const auto saved = arm_copy_params_.size();
+      const auto saved = copy_params_.size();
       if (facts != nullptr) {
-        arm_copy_params_.insert(arm_copy_params_.end(), facts->copy_params.begin(),
-                                facts->copy_params.end());
+        copy_params_.insert(copy_params_.end(), facts->copy_params.begin(),
+                            facts->copy_params.end());
       }
       auto result = eval_branch(arm);
-      arm_copy_params_.resize(saved);
+      copy_params_.resize(saved);
       return result;
     };
     const auto *arms = e.static_if.has_value() ? &*e.static_if : nullptr;
@@ -3980,7 +4029,7 @@ private:
     for (const auto &arm : m.arms) {
       for (const auto &alt : arm.alternatives) {
         for (const auto &b : alt.bindings) {
-          moves = moves || b.how == pattern_binding::mode::move;
+          moves = moves || takes_part(b);
           names_parts = names_parts || b.how == pattern_binding::mode::alias;
         }
       }
@@ -4007,23 +4056,27 @@ private:
     }
     const auto owns = !stays && match_owns_subject(m, subject, moves);
     if (subject.kind == resolved_place::root::local) {
-      const auto movable_subject = moves && movable(subject.type());
+      const auto movable_subject =
+          moves && (movable(subject.type()) || hides_copy(m));
       if (movable_subject && !subject.steps.empty()) {
         if (auto blocked = move_blocker(subject, m.span)) {
           emit(std::move(*blocked));
         }
       }
-      access_place(subject,
-                   (movable_subject || (of_temporary && owns)) &&
-                           field_prefix(subject) == subject.steps.size()
-                       ? access_kind::move
-                       : access_kind::read,
-                   m.span, m.subject_key);
+      const auto taken = (movable_subject || (of_temporary && owns)) &&
+                         field_prefix(subject) == subject.steps.size();
+      const auto accessed = access_place(
+          subject, taken ? access_kind::move : access_kind::read, m.span,
+          m.subject_key);
+      if (taken && hides_copy(m)) {
+        track_moves(subject, accessed);
+      }
       if (bears(subject.type())) {
         subject_value.sources.push_back(subject.local);
       }
     } else if (subject.kind == resolved_place::root::capture) {
-      if (moves && report_captures_ && movable(subject.type())) {
+      if (moves && report_captures_ &&
+          (movable(subject.type()) || hides_copy(m))) {
         emit(invalid_move_event{.span = m.span,
                                 .reason = move_block::captured,
                                 .place = spell(subject, subject.steps.size()),
@@ -4032,7 +4085,8 @@ private:
       access_place(subject, access_kind::read, m.span);
       subject_value = captured_value(subject, /*borrowed=*/false);
     } else if (subject.kind == resolved_place::root::global && moves &&
-               movable(subject.type()) && report_captures_) {
+               (movable(subject.type()) || hides_copy(m)) &&
+               report_captures_) {
       emit(static_write_event{.span = m.span,
                               .kind = static_write::move,
                               .name = subject.name,
@@ -4176,9 +4230,7 @@ private:
       if (b.how == pattern_binding::mode::copy) {
         declare_name(m, b, subject, held, /*whole=*/false, /*owned=*/false);
       } else {
-        name_part(m, b,
-                  part_of(b.how == pattern_binding::mode::move ? whole : subject,
-                          b),
+        name_part(m, b, part_of(takes_part(b) ? whole : subject, b),
                   /*in_guard=*/true);
       }
     }
@@ -4234,8 +4286,7 @@ private:
     aliased.alias_by_pattern = m.form != match_form::let_pattern;
     aliased.alias_below_ref = b.below_ref;
     aliased.alias_in_guard = in_guard;
-    aliased.alias_taken_later =
-        in_guard && b.how == pattern_binding::mode::move;
+    aliased.alias_taken_later = in_guard && takes_part(b);
     if (aliased.kind != resolved_place::root::global) {
       const auto [loan, holder] =
           lend_part(aliased, base_name(b.name), b.type, loan_origin::pattern,
@@ -4299,15 +4350,12 @@ private:
       return;
     }
     const auto &alt = arm.alternatives.front();
-    const auto takes_part =
-        std::ranges::any_of(alt.bindings, [](const pattern_binding &b) -> bool {
-          return b.how == pattern_binding::mode::move;
-        });
+    const auto takes_any = std::ranges::any_of(alt.bindings, takes_part);
     // An arm with a `|` that takes nothing keeps the subject whole until its
     // body has run.
     const auto is_disjoint =
         disjoint(arm) &&
-        (takes_part ||
+        (takes_any ||
          std::ranges::none_of(arm.alternatives, [](const auto &a) {
            return tests_alternatives(a.test);
          }));
@@ -4324,8 +4372,7 @@ private:
     // An alias of the whole value (`@some(_) as whole`) owns it; without
     // one, a `<subject>` local does.
     const auto is_owner = [&](const pattern_binding &b) -> bool {
-      return !is_disjoint && b.how == pattern_binding::mode::move &&
-             b.path.empty();
+      return !is_disjoint && takes_part(b) && b.path.empty();
     };
     const auto has_owner = std::ranges::any_of(alt.bindings, is_owner);
     const auto owns_whole = owns && !is_disjoint && !has_owner &&
@@ -4341,7 +4388,7 @@ private:
     for (const auto &b : alt.bindings) {
       if (b.how == pattern_binding::mode::alias) {
         name_part(m, b,
-                  takes_part && owns
+                  takes_any && owns
                       ? without_moved_owner(part_of(subject, b), held)
                       : part_of(subject, b),
                   /*in_guard=*/false);
@@ -4353,8 +4400,8 @@ private:
       }
       // An alias of the whole value (`@some(_) as whole`) owns it, but two
       // names for it (`a as b`) cannot.
-      const auto takes = !is_disjoint && b.how == pattern_binding::mode::move &&
-                         movable(b.type);
+      const auto takes =
+          !is_disjoint && takes_part(b) && (b.hides_copy || movable(b.type));
       const auto takes_again =
           takes && (!b.path.empty() || std::exchange(whole_is_taken, true));
       if (takes_again) {

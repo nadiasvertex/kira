@@ -127,8 +127,7 @@ auto body_builder::copies_part(const void *key, type_id type) const -> bool {
   if (!name.has_value()) {
     return is_copy(type);
   }
-  return is_copy(name->type) ||
-         std::ranges::contains(name->copy_params, name->type);
+  return src_.is_copy(name->type, name->copy_params);
 }
 
 auto body_builder::binding_of(const std::string &name, const void *key,
@@ -149,6 +148,9 @@ auto body_builder::binding_of(const std::string &name, const void *key,
   made.path = copy_path(path);
   made.span = span;
   made.key = key_of(key);
+  const auto recorded = src_.pattern_names.find(key);
+  const auto hides_copy = recorded != src_.pattern_names.end() &&
+                          src_.hides_copy(recorded->second.type);
   // A `copy` part is copied, and any other is moved out of the subject. One
   // that rule A2 does not let move is borrowed: the name is the part itself.
   auto access = context.subject_access;
@@ -168,11 +170,12 @@ auto body_builder::binding_of(const std::string &name, const void *key,
     }
     before = step.type;
   }
-  if (!access.movable && !copies_part(key, type)) {
+  if (!access.movable && (hides_copy || !copies_part(key, type))) {
     made.how = pattern_binding::mode::alias;
   } else {
-    made.how = is_copy(type) ? pattern_binding::mode::copy
-                                      : pattern_binding::mode::move;
+    made.how = is_copy(type) && !hides_copy ? pattern_binding::mode::copy
+                                            : pattern_binding::mode::move;
+    made.hides_copy = hides_copy;
   }
   const auto declared_mut =
       (context.parameter && !context.below_ref && !access.through_ref) ||
@@ -579,7 +582,8 @@ auto body_builder::bind_all(const std::vector<pattern_binding> &bindings)
         local_info{.symbol = binding.symbol,
                    .type = binding.type,
                    .writable = binding.writable,
-                   .pinned = binding.how == pattern_binding::mode::alias});
+                   .pinned = binding.how == pattern_binding::mode::alias,
+                   .hides_copy = binding.hides_copy});
   }
 }
 

@@ -1210,9 +1210,11 @@ auto checker::type_carries_borrow(type_id id,
   if (e.kind == type_kind::type_param_kind) {
     // A parameter bounded by a category (`T: numeric`) is one of the builtin
     // scalars the category names, and those carry no borrow.
-    if (const auto domain = declared_domains_.find(id);
-        params_bear && domain != declared_domains_.end()) {
-      return std::ranges::any_of(domain->second, [&](type_id member) -> bool {
+    if (const auto facts = declared_facts_.find(id);
+        params_bear && facts != declared_facts_.end() &&
+        facts->second.domain.has_value()) {
+      const auto domain = *facts->second.domain;
+      return std::ranges::any_of(domain, [&](type_id member) -> bool {
         return type_carries_borrow(member, visited, params_bear,
                                    mutable_only, known);
       });
@@ -1745,7 +1747,7 @@ auto checker::settle_interned_types() -> void {
   const auto snapshot = session_.types_.count();
   for (std::size_t raw = 0; raw < snapshot; ++raw) {
     const auto id = static_cast<type_id>(raw);
-    if (mentions_type_var(id)) {
+    if (mentions_type_var(id) || mentions_existential(id)) {
       static_cast<void>(lowering_type(id));
     }
   }

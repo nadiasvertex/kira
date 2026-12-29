@@ -424,13 +424,13 @@ public:
     return params;
   }
 
-  /// The bounds a template's parameters carry: its block's, then its own
-  /// (inline and `where`), as the checker recorded them.
+  /// What the bounds of a template say: its block's, then its own (inline
+  /// and `where`), as the checker recorded them.
   [[nodiscard]] auto
-  declared_bounds(const ast::func_decl &decl,
+  stated_bounds(const ast::func_decl &decl,
                   const std::vector<ast::type_param> *block_params) const
-      -> std::vector<bound> {
-    auto out = std::vector<bound>{};
+      -> declared_bounds {
+    auto out = declared_bounds{};
     const auto add = [&](const std::vector<ast::type_param> *list) {
       if (list == nullptr) {
         return;
@@ -439,11 +439,14 @@ public:
       if (found == src_.declared_bounds.end()) {
         return;
       }
-      for (auto b : found->second) {
+      auto stated = found->second;
+      for (auto &b : stated.bounds) {
         src_.settle_in_place(b.subject);
         src_.settle_in_place(b.args);
-        out.push_back(std::move(b));
       }
+      out.bounds.append_range(std::move(stated.bounds));
+      out.copy_params.append_range(std::move(stated.copy_params));
+      out.domains.append_range(std::move(stated.domains));
     };
     add(block_params);
     add(&decl.type_params);
@@ -582,9 +585,12 @@ public:
       }
       auto params = in_template ? templates_.at(planned.decl)
                                 : std::vector<type_id>{};
+      auto stated = in_template
+                        ? stated_bounds(*planned.decl, planned.block_params)
+                        : declared_bounds{};
       auto function = build_function(
           src_, templates_, *planned.decl, planned.name,
-          built->name, std::move(params),
+          built->name, std::move(params), stated,
           emit_options{.contract_checks = contract_checks_,
                        .compile_time = compile_time_});
       if (!function.has_value()) {
@@ -594,10 +600,7 @@ public:
       (*function)->generated = planned.generated;
       (*function)->checked_per_instance = per_instance;
       (*function)->ownership_per_instance = implicit;
-      if (in_template) {
-        (*function)->bounds =
-            declared_bounds(*planned.decl, planned.block_params);
-      }
+      (*function)->bounds = std::move(stated.bounds);
       if (implicit && !per_instance) {
         (*function)->bounds.insert((*function)->bounds.end(),
                                    signature->bounds.begin(),

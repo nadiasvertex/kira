@@ -1217,6 +1217,38 @@ auto test_copy_values_reused_are_accepted() -> void {
              analyzed.diagnostics);
 }
 
+auto test_some_value_reused_is_rejected() -> void {
+  const auto analyzed = analyze_test_data_file("reject_some_value_reused.cn");
+  for (const auto *needle :
+       {"use of moved value `a`", "use of moved value `b.v`",
+        "cannot move `c` out of the closure", "use of moved value `d`",
+        "use of moved value `e`",
+        "`[v; n]` needs a `copy` value, and `some named` is not one",
+        "cannot move out of an element of `hs`", "cannot move out of `*k`",
+        "use of moved value `m`", "use of moved value `q`",
+        "add `+ copy` to the `some`"}) {
+    expect_diagnostic(analyzed, needle,
+                      "expected a `some named` that hides an `int32` to move");
+  }
+  expect(analyzed.error_count == 10,
+         std::string("expected one error in each function but `fine`:\n") +
+             analyzed.diagnostics);
+}
+
+auto test_copy_bound_of_other_method_is_not_used() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_copy_bound_of_other_method.cn");
+  for (const auto *needle : {"cannot move out of `self.v`",
+                             "use of moved value `x`",
+                             "cannot move out of `*r`"}) {
+    expect_diagnostic(analyzed, needle,
+                      "expected a `copy` bound to hold only where it is written");
+  }
+  expect(analyzed.error_count == 3,
+         std::string("expected the bounded methods to be accepted:\n") +
+             analyzed.diagnostics);
+}
+
 auto test_type_param_reused_after_move_is_rejected() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_type_param_reused_after_move.cn");
@@ -2204,6 +2236,8 @@ auto main() -> int {
     test_repeated_iter_values_chains_are_accepted();
     test_copy_values_reused_are_accepted();
     test_type_param_reused_after_move_is_rejected();
+    test_some_value_reused_is_rejected();
+    test_copy_bound_of_other_method_is_not_used();
     test_partial_moves_are_accepted();
     test_moves_out_of_places_are_rejected();
     test_outlived_temporaries_are_rejected();

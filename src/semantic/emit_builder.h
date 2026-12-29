@@ -93,11 +93,13 @@ using template_table =
 /// parameters still open in a template's body (empty for anything else);
 /// `templates` are the program's templates, so a call to another template
 /// from a generic body is known as a decision deferred to the instances.
+/// `stated` is what the bounds of its declaration and of its block say.
 [[nodiscard]] auto build_function(const emit_source &source,
                                   const template_table &templates,
                                   const ast::func_decl &decl, std::string name,
                                   std::string module,
                                   std::vector<type_id> generic_params,
+                                  const declared_bounds &stated,
                                   const emit_options &options)
     -> result<ptr<function>>;
 
@@ -172,6 +174,8 @@ public:
       -> result<ptr<block>>;
   /// Opens `params` for the body about to be built: `settle` accepts a type
   /// that mentions them, and the function holds them in `generic_params`.
+  /// Reads what bounds say about the open parameters.
+  auto state_bounds(const declared_bounds &stated) -> void;
   auto open_generic_params(std::vector<type_id> params,
                            const template_table *templates) -> void;
   /// Whether `id` is a parameter open in this template, or an associated
@@ -266,6 +270,10 @@ public:
   /// referent. `need` is the operand's type with its references removed.
   [[nodiscard]] auto operand_value(const ast::expr &source, type_id need)
       -> result<ptr<expr>>;
+  /// The same for an operand that the operator's trait only lends
+  /// (`eq(&self, &other)`), so a `some A` in it is not taken.
+  [[nodiscard]] auto lent_operand(const ast::expr &source, type_id need)
+      -> result<ptr<expr>>;
   /// Whether `value` stands where a `need` is wanted with no conversion: it is
   /// one, or it does not return and so has no value to convert.
   [[nodiscard]] auto fits_as_is(const expr &value, type_id need) const -> bool;
@@ -297,6 +305,10 @@ public:
   /// Calls an index impl's method on the receiver and key of an index.
   using element_call = std::function<result<ptr<expr>>(
       const semantic::resolved_callee &)>;
+  /// Whether reading the element of type `type` that `index` names takes it,
+  /// so that it is read in place rather than copied out by `index_at`.
+  [[nodiscard]] auto takes_element(const ast::index_expr &index,
+                                   type_id type) const -> bool;
   /// The element `index` reads through the `at_ref` or `index_at` recorded
   /// for it. None when neither is.
   [[nodiscard]] auto element_read(const ast::index_expr &index, type_id type,
@@ -900,6 +912,8 @@ public:
     /// The name is another place (an `alias` binding or a borrowed
     /// capture), so nothing moves out of it (A2).
     bool pinned = false;
+    /// As `expr::hides_copy()`, for the value it names.
+    bool hides_copy = false;
   };
   auto push_scope() -> void { scopes_.emplace_back(); }
   auto pop_scope() -> void { scopes_.pop_back(); }
@@ -970,8 +984,8 @@ public:
   auto capture_into(lambda_frame &frame, const std::string &name,
                     const local_info &outer) -> local_info;
   [[nodiscard]] auto capture_mode_of(const lambda_frame &frame,
-                                     const std::string &name, type_id type)
-      -> capture::mode;
+                                     const std::string &name, type_id type,
+                                     bool hides_copy) -> capture::mode;
   /// Decides each capture `capture_mode_of` left as a provisional move
   /// from what the built body does with it: moved when the body consumes
   /// it, else borrowed (mutably, for a lambda whose body changes it).
@@ -1052,10 +1066,14 @@ public:
     std::size_t depth = 0;
   };
   std::optional<default_value_scope> default_scope_;
-  /// The facts of the `static_if` arms being built, innermost last: a
-  /// narrower domain, and parameters known to be `copy`.
+  /// The parameters that bounds limit to builtin types in this function.
+  std::vector<generic_domain> domains_;
+  /// The parameters known to be `copy` here and not in every body: those of
+  /// the function's own bounds, then of the `static_if` arms being built.
+  std::vector<type_id> copy_params_;
+  /// The narrower domains of the `static_if` arms being built, innermost
+  /// last.
   std::vector<std::pair<type_id, std::vector<type_id>>> arm_domains_;
-  std::vector<type_id> arm_copy_params_;
 
   /// Whether `a` and `b` are one type here. Inside a `static if` arm, a
   /// parameter that can only be one type is that type, so an expression can

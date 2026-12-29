@@ -362,7 +362,7 @@ auto use_as(place p, tid type, use::mode how) -> ptr<expr> {
 /// A `use` with the type of its place and the mode its type requires.
 auto use_of(const world &w, place p) -> ptr<expr> {
   const auto t = p.type();
-  return use_as(std::move(p), t, w.checked.facts().is_copy(t) ? use::mode::copy : use::mode::move);
+  return use_as(std::move(p), t, w.checked.facts().is_copy(t, {}) ? use::mode::copy : use::mode::move);
 }
 auto borrow_of(const world &w, place p, bool is_mut = false, bool inserted = false,
                bool two_phase = false) -> ptr<expr> {

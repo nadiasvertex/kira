@@ -1,0 +1,11 @@
+module codegen_stress.drops_of_parts_beside_some_values
+
+# A tuple of a `some show` that hides a `string` and another `string` has its
+# drops, though nothing in the program names `(string, string)`.
+# expect: 2
+
+def make() -> some show: "abc".to_string()
+def eat[T: show](x: T) -> int32: 1
+def main() -> int32:
+    let p = (make(), "b".to_string())
+    eat(p.0) + int32(p.1.len())

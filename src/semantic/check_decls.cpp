@@ -678,6 +678,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
       resolve_type(*constraint.bound_or_type, bound_resolve_ctx());
     }
   }
+  report_copy_bounds(decl.where_constraints);
 
   function_.in_contract_ = true;
   for (const auto &contract : decl.contracts) {
@@ -1008,6 +1009,15 @@ auto checker::record_hidden_type(const ast::func_decl &decl,
     source->second.hidden = underlying;
   }
   for (const auto &required : entry.existential_bound) {
+    if (required.is_copy && !value_is_copy(underlying)) {
+      error_with_help(
+          decl.return_type->span,
+          std::format("`{}` is not `copy` as the bound promises",
+                      session_.types_.display(underlying)),
+          "existential bound not satisfied",
+          "Return a type that is `copy`, or take `copy` out of the bound: the "
+          "value then moves.");
+    }
     if (required.trait == nullptr) {
       continue;
     }
@@ -1036,6 +1046,7 @@ auto checker::record_hidden_type(const ast::func_decl &decl,
 /// bound to the type being declared.
 auto checker::check_type_decl(const ast::type_decl &decl) -> void {
   push_type_params(decl.type_params);
+  const auto own_facts = declaration_facts{*this};
   record_declared_facts(decl.type_params, nullptr);
 
   for (const auto &derived : decl.deriving) {
@@ -1326,6 +1337,7 @@ auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
       resolve_type(*constraint.bound_or_type, bound_resolve_ctx());
     }
   }
+  report_copy_bounds(decl.where_constraints);
 
   const auto saved_self = function_.self_type_;
   const auto saved_assoc = function_.self_assoc_types_;
@@ -1436,6 +1448,7 @@ auto checker::check_extend_decl(const ast::extend_decl &decl) -> void {
   // member, so they go on the stack before the target resolves — otherwise
   // `extend[T] holder[T]` cannot even name `T` in its own `extend` clause.
   push_type_params(decl.type_params);
+  const auto own_facts = declaration_facts{*this};
   record_declared_facts(decl.type_params, nullptr);
   const auto target =
       decl.for_type != nullptr
@@ -1802,16 +1815,13 @@ auto checker::check_impl_method_bounds(const ast::func_decl &fn,
   // Said of the trait's own parameters, and only while this method is
   // compared with it.
   const auto saved_facts = declared_facts_;
-  const auto saved_domains = declared_domains_;
-  const auto saved_copy = copy_type_params_;
+  const auto saved_scoped = scoped_facts_;
   const auto saved_noted = assoc_bounds_noted_;
   auto own = type_scope{};
   for (size_t i = 0; i < fn.type_params.size(); ++i) {
     const auto id = param_id(declared.type_params[i]);
     own.insert_or_assign(fn.type_params[i].name, id);
     declared_facts_.erase(id);
-    declared_domains_.erase(id);
-    copy_type_params_.erase(id);
   }
   // In scope, so that the bounds are asked of them as of any parameter of the
   // code being checked (`is_rigid_param`), under the names the impl uses.
@@ -1836,7 +1846,7 @@ auto checker::check_impl_method_bounds(const ast::func_decl &fn,
           if (constraint.subject != nullptr &&
               constraint.bound_or_type != nullptr) {
             const auto subject = resolve_type(*constraint.subject, in);
-            if (is_rigid_param(subject)) {
+            if (!session_.types_.is_unknown(strip_refs(subject))) {
               add_bound_facts(subject, *constraint.bound_or_type, in);
             }
           }
@@ -1895,8 +1905,7 @@ auto checker::check_impl_method_bounds(const ast::func_decl &fn,
   }
   function_.type_params_.pop_back();
   declared_facts_ = saved_facts;
-  declared_domains_ = saved_domains;
-  copy_type_params_ = saved_copy;
+  scoped_facts_ = saved_scoped;
   assoc_bounds_noted_ = saved_noted;
 }
 
@@ -2137,14 +2146,16 @@ auto checker::check_trait_decl(const ast::trait_decl &decl) -> void {
   }
   auto self_facts = std::vector<type_fact>{};
   add_fact_closure(decl, self_args, self_facts);
-  scoped_facts_.emplace_back(function_.self_type_, std::move(self_facts));
+  scoped_facts_.emplace_back(function_.self_type_,
+                             type_facts{.traits = std::move(self_facts)});
   if (const auto subject = trait_subject(decl);
       subject != function_.self_type_) {
     // What implements it is a constructor, so `F` has its static methods.
     // A bound on a constructor is written without arguments (`M: monad`).
     auto constructor_facts = std::vector<type_fact>{};
     add_fact_closure(decl, {}, constructor_facts);
-    scoped_facts_.emplace_back(subject, std::move(constructor_facts));
+    scoped_facts_.emplace_back(
+        subject, type_facts{.traits = std::move(constructor_facts)});
   }
 
   if (decl.requires_bound.has_value()) {

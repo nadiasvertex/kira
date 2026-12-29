@@ -1,0 +1,48 @@
+module codegen_stress.drops_beside_some_values
+
+# Each `counter` is dropped once when the `some named` beside it is taken. The
+# first five digits are the sum of the ids dropped.
+# expect: 111131059
+
+type counter = { drops: *mut int32, id: int32 }
+impl drop for counter:
+    machine def drop(mut self):
+        self.drops[0] = self.drops[0] + self.id
+trait named:
+    def n(self) -> int32
+impl named for int32:
+    def n(self) -> int32: self
+def make() -> some named: int32(7)
+def eat[T: named](x: T) -> int32: x.n()
+def takes(c: counter) -> int32: c.id
+machine def main() -> int32:
+    var n = [0]
+    let at = n.as_mut_ptr()
+    var t = 0
+    if true:
+        let p = (make(), counter{ drops: at, id: 1 })
+        let (a, _) = p
+        t += eat(a)
+    if true:
+        let p = (make(), counter{ drops: at, id: 10 })
+        t += match p:
+            (a, c) => eat(a) + takes(c)
+    if true:
+        let p = (make(), counter{ drops: at, id: 100 })
+        t += match p:
+            (a, _) => eat(a)
+    if true:
+        let p = (make(), counter{ drops: at, id: 1000 })
+        t += match p:
+            (a, _) if a.n() > 100 => eat(a)
+            (b, c) => eat(b) + c.id
+    if true:
+        let p = (make(), counter{ drops: at, id: 10000 })
+        let g = () => p.1.id
+        t += g()
+        t += eat(p.0)
+        let xs = [make(), make()]
+        for x in xs:
+            t += eat(x)
+        t += p.1.id
+    n[0] * 10000 + t

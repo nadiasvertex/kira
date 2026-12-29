@@ -113,11 +113,12 @@ public:
 
   /// Whether a value of `id` copies rather than moves: `type_table::is_copy`,
   /// a type parameter bounded by `copy`, or a sum or range whose parts copy.
-  [[nodiscard]] auto is_copy(type_id id) const -> bool {
-    return tables_.types->is_copy(id) ||
-           tables_.classes->copy_type_params.contains(id) ||
-           tables_.classes->copy_types.contains(
-               tables_.types->strip_refinement(id));
+  /// `here` are the parameters known to copy only where the question is
+  /// asked: `function::copy_params`, and those of the `static_if` arms around
+  /// it (`arm_facts::copy_params`).
+  [[nodiscard]] auto is_copy(type_id id, std::span<const type_id> here) const
+      -> bool {
+    return semantic::copies_here(*tables_.types, *tables_.classes, id, here);
   }
 
 private:

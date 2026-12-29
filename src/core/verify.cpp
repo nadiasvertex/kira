@@ -474,7 +474,7 @@ private:
   /// Whether `id` copies: `program_facts::is_copy`, or a parameter an
   /// enclosing `static_if` arm knows is `copy`.
   [[nodiscard]] auto is_copy(type_id id) const -> bool {
-    return facts_.is_copy(id) || std::ranges::contains(copy_params_, id);
+    return facts_.is_copy(id, copy_params_);
   }
   [[nodiscard]] auto all_members(type_id id, const auto &holds) const -> bool {
     return std::ranges::all_of(members(id), holds);
@@ -1464,16 +1464,12 @@ private:
     if (!subject) {
       return;
     }
-    if (entry(*subject).kind != type_kind::type_param_kind &&
-        (b.kind == bound::form::copy || b.kind == bound::form::category)) {
-      return;
-    }
     switch (b.kind) {
     case bound::form::copy:
-      copy_params_.push_back(*subject);
-      return;
     case bound::form::category:
-      return; // `function::domains` and `copy_type_params` carry it
+      // `function::copy_params`, `function::domains` and
+      // `type_classes::copy_type_params` carry them.
+      return;
     case bound::form::concept_: {
       const auto found = facts_.bounds().concepts.find(b.concept_decl);
       if (found == facts_.bounds().concepts.end()) {
@@ -3479,6 +3475,16 @@ private:
       domains_.insert_or_assign(domain.param, domain.members);
     }
     copy_params_.clear();
+    for (const auto param : f.copy_params) {
+      if (problems_of(param).at(2)) {
+        report("T3", f.span,
+               std::format("`{}` is said to copy, and this function does not "
+                           "list it in `generic_params`",
+                           show(param)));
+        continue;
+      }
+      copy_params_.push_back(param);
+    }
     bound_facts_.clear();
     bound_envs_.clear();
     projection_envs_.clear();

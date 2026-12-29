@@ -131,6 +131,14 @@ struct node {
 /// The type of a diverging expression is not compared with anything.
 struct expr : node {
   type_id type = k_unknown_type;
+  /// The type the source knows the value by, when that is, or holds, a `some
+  /// A` that hides a `copy` type without promising `copy`. The value is
+  /// copied, as `type` allows, but the ownership check treats it as one that
+  /// moves (ch. 24).
+  type_id opaque = k_unknown_type;
+  [[nodiscard]] auto hides_copy() const -> bool {
+    return opaque != k_unknown_type;
+  }
   expr(node_kind k, source_span s, type_id t) : node(k, s), type(t) {}
 };
 
@@ -439,6 +447,8 @@ struct capture {
   /// capture list, or its list names the value bare (`[x]`, not `[&x]`). A
   /// borrowed capture that follows it moves when the closure escapes.
   bool escape_rule = true;
+  /// As `expr::hides_copy()`, for the captured value.
+  bool hides_copy = false;
   /// A task block's capture only: the drop schedule's key for the local the
   /// task owns a moved capture as (`task_capture::node`).
   node_key key = node_key::none;
@@ -472,14 +482,6 @@ struct lambda : expr {
   /// task dropped before its body first runs returns at once.
   node_key task_start = node_key::none;
   lambda(source_span s, type_id t) : expr(node_kind::lambda, s, t) {}
-};
-
-/// A generic parameter and the builtin types it ranges over
-/// (`function::domains`). Sorted members; an empty list is code no
-/// instance reaches.
-struct generic_domain {
-  type_id param = k_unknown_type;
-  std::vector<type_id> members;
 };
 
 /// What one arm of a `static_if` may assume of the template's parameters:
@@ -587,6 +589,9 @@ struct pattern_binding {
   /// The name is written below a `&` pattern, so it only reads what the
   /// reference points at.
   bool below_ref = false;
+  /// As `expr::hides_copy()`, for the part the name takes, which is then a
+  /// `move`.
+  bool hides_copy = false;
   /// A writable `alias` only: the objects to check once the name is not used
   /// any more.
   ptr_vec<borrow_guard> guards;
@@ -805,6 +810,11 @@ struct function {
   /// literal, a cast or a builtin operator typed `T` (rules E1 to E3). A
   /// `static_if` arm narrows it further (`static_if::narrowed`).
   std::vector<generic_domain> domains;
+  /// The generic parameters that copy here because of what this declaration
+  /// says of them, beyond those that copy in every body
+  /// (`type_classes::copy_type_params`): a method's `where T: copy`, with `T`
+  /// its block's, or the parts of a `where option[T]: copy`.
+  std::vector<type_id> copy_params;
   /// The bounds of `generic_params`, one per term: their inline bounds, the
   /// `where` clause, and those of the enclosing generic block. What the body
   /// may assume of them (rule B2), and what a call must meet (rule B1).

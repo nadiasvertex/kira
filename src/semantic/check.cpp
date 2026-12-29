@@ -191,7 +191,8 @@ auto checker::finish(const std::vector<parsed_module> &inputs,
                                   .classes = out.classes,
                                   .fmt_types = out.fmt_types};
   auto source = live_source(/*compile_time=*/false, tables);
-  source.copy_type = [this](type_id id) -> bool { return copies(id); };
+  source.copy_type = [this](type_id id, std::span<const type_id> here)
+      -> bool { return copies(id, here); };
   source.add_shapes = [this, &out]() -> void {
     add_aggregate_shapes(out.shapes, /*settled_only=*/false);
     add_aggregate_shapes(out.open_shapes, /*settled_only=*/false,
@@ -243,14 +244,8 @@ auto checker::finish(const std::vector<parsed_module> &inputs,
   out.classes.classified_types = type_count;
   out.classes.pointee_types = std::move(reach.pointee_types);
   out.classes.owned_components = std::move(reach.owned_components);
-  for (std::size_t raw = 0; raw < type_count; ++raw) {
-    const auto id = static_cast<type_id>(raw);
-    if (copies_with_parts(id) && value_is_copy(id)) {
-      out.classes.copy_types.insert(id);
-    }
-  }
-  // After the loop above, which asks it.
-  out.classes.copy_type_params = std::move(copy_type_params_);
+  out.classes.copy_when = copies_by_parts();
+  out.classes.copy_type_params = everywhere_copied();
 
   session_.types_.set_projector(nullptr);
   out.types = std::move(session_.types_);

@@ -1986,6 +1986,17 @@ private:
     auto operator==(const type_fact &) const -> bool = default;
   };
 
+  /// Everything the bounds in one place say about one type.
+  struct type_facts {
+    std::vector<type_fact> traits{};
+    /// A `copy` bound: a value of the type copies.
+    bool copies = false;
+    /// A category bound (`T: numeric`): the builtin types it can be.
+    std::optional<std::vector<type_id>> domain{};
+  };
+
+  using scoped_type_facts = std::vector<std::pair<type_id, type_facts>>;
+
   /// Declared facts, keyed by the subject's `type_id`: a parameter, or a type
   /// that mentions one (`list[T]`).
   ///
@@ -1994,14 +2005,15 @@ private:
   /// appears — including in a nested generic that reads its enclosing
   /// block's `T`. A subject that is the same type outside the declaration
   /// goes in `scoped_facts_`.
-  std::unordered_map<type_id, std::vector<type_fact>> declared_facts_;
+  std::unordered_map<type_id, type_facts> declared_facts_;
 
   /// Facts that hold only in part of a program, innermost last. `self` inside
   /// a trait body is one by-name `type_param` shared by every trait, so what
   /// it implements depends on which trait is being checked. A `where` bound
   /// on a type the declaration has no parameter in (`where g: takes[T]`) says
-  /// something about `g` in that declaration alone.
-  std::vector<std::pair<type_id, std::vector<type_fact>>> scoped_facts_;
+  /// something about `g` in that declaration alone, and so does a method's
+  /// bound on its block's parameter.
+  scoped_type_facts scoped_facts_;
 
   // ==========================================================================
   //  check_bounds.cpp
@@ -2031,6 +2043,15 @@ private:
   auto in_trait_bounds(const ast::trait_decl &trait, type_id subject,
                        const std::vector<type_id> &args, Body body)
       -> decltype(body(std::declval<const resolve_ctx &>()));
+
+  /// Calls `body(constraint, bound, ctx)` for each constraint of
+  /// `concept_decl[args]` that puts a bound on a type, where the concept is
+  /// declared and with `subject` as its first parameter. Stops at the first
+  /// call that returns a type, and returns it.
+  template <typename Body>
+  auto in_concept(const ast::concept_decl &concept_decl, type_id subject,
+                  const std::vector<type_id> &args, Body body)
+      -> std::optional<type_id>;
 
   auto note_assoc_bound(type_id projection) -> void;
 
@@ -2080,6 +2101,13 @@ private:
   auto add_facts(type_id subject, const ast::trait_decl &trait,
                  std::vector<type_id> args, fact_reach reach) -> void;
 
+  /// Records that `subject` copies. On a sum or a range this says that the
+  /// parts it depends on copy.
+  auto add_copy_fact(type_id subject, fact_reach reach) -> void;
+
+  /// The facts about `subject` that a bound of `reach` adds to.
+  auto facts_to_add(type_id subject, fact_reach reach) -> type_facts &;
+
   /// Records what the concept `concept_decl[args]` says about `subject`:
   /// a category's domain, and the trait bounds in the concept's body.
   auto add_concept_facts(type_id subject, const ast::concept_decl &concept_decl,
@@ -2110,7 +2138,7 @@ private:
   /// The bounds each declaration states about its type parameters, by its
   /// parameter list (`record_declared_facts`); see `emit_source`.
   std::unordered_map<const std::vector<ast::type_param> *,
-                     std::vector<core::bound>>
+                     core::declared_bounds>
       declared_bounds_;
 
   /// The impl table and the trait and concept definitions of every module
@@ -2132,15 +2160,8 @@ private:
   /// Sorted, duplicate-free.
   using type_domain = std::vector<type_id>;
 
-  /// From category bounds, keyed like `declared_facts_`.
-  std::unordered_map<type_id, type_domain> declared_domains_;
-
   /// From `static if` narrowing, innermost last.
   std::vector<std::pair<type_id, type_domain>> scoped_domains_;
-
-  /// Type parameters a `static if implements[T, copy]()` arm, or a domain of
-  /// copy scalars, knows are `copy`, innermost last.
-  std::vector<type_id> scoped_copy_params_;
 
   /// Each `static if` in a template body that only an instance decides,
   /// and what each arm may assume (`static_if_arms`).
@@ -2158,10 +2179,6 @@ private:
 
   auto is_copy_concept(const ast::concept_decl &concept_decl) -> bool;
 
-  /// The type parameters declared with a `copy` bound (`record_declared_
-  /// facts`), for `type_classes::copy_type_params`.
-  std::unordered_set<type_id> copy_type_params_;
-
   auto names_copy(const ast::named_type &named) -> bool;
 
   auto type_is_copy(type_id subject) -> bool;
@@ -2176,7 +2193,40 @@ private:
                                type_id iterable,
                                const iterator_loop_dispatch &route) -> void;
 
-  auto value_is_copy(type_id id, std::unordered_set<type_id> &visiting) -> bool;
+  /// `value_is_copy`, where `bound_says` answers for a type whose definition
+  /// is not known: a parameter, `F[T]`, a `some A`, or one still open.
+  auto copies_when(type_id id, const std::function<bool(type_id)> &bound_says,
+                   std::unordered_set<type_id> &visiting) -> bool;
+
+  /// Whether a bound in scope says that a value of `id` copies.
+  auto bound_copies(type_id id) -> bool;
+
+  /// The types without a known definition that have to copy for `id` to copy.
+  struct copy_parts {
+    /// `id` can copy, given that `needed` do.
+    bool possible = false;
+    /// `id` holds a type that is not known yet, which says nothing.
+    bool open = false;
+    std::vector<type_id> needed{};
+  };
+  auto parts_to_copy(type_id id) -> copy_parts;
+
+  /// `type_classes::copy_type_params`, as of now.
+  auto everywhere_copied() -> std::unordered_set<type_id>;
+  /// `type_classes::copy_when`, for the types interned so far.
+  auto copies_by_parts() -> std::unordered_map<type_id, std::vector<type_id>>;
+
+  /// The type parameters that the bounds of `facts` say copy.
+  auto copied_params(const scoped_type_facts &facts) -> std::vector<type_id>;
+
+  /// Reports each `copy` bound of a declaration that is on a type which can
+  /// never copy (`where (T, T): copy`).
+  auto report_copy_bounds(
+      const std::vector<ast::where_constraint> &where_constraints) -> void;
+  /// The type in `bound` on `subject` that a `copy` term there is on and that
+  /// can never copy, if any.
+  auto never_copied(type_id subject, const ast::type_expr &bound,
+                    const resolve_ctx &ctx) -> std::optional<type_id>;
 
   /// What keeps a value from crossing to another task: the offending part
   /// (a raw pointer, or a function or task value), whether it had to be
@@ -3677,7 +3727,7 @@ private:
     const ast::func_decl *current_template = nullptr;
     /// What the bounds in scope at the call say of types that are not
     /// parameters.
-    std::vector<std::pair<type_id, std::vector<type_fact>>> scoped_facts;
+    scoped_type_facts scoped_facts;
     /// The uses that asked for the copy this call stands in, so an error the
     /// re-run finds still names them (`with_instantiation_notes`).
     std::vector<instantiation_frame> sites;
@@ -3831,9 +3881,8 @@ private:
     const impl_record *default_of = nullptr;
     fact_set facts;
     /// What the enclosing `static if` arms assume of the type parameters.
-    std::vector<std::pair<type_id, std::vector<type_fact>>> scoped_facts;
+    scoped_type_facts scoped_facts;
     std::vector<std::pair<type_id, type_domain>> scoped_domains;
-    std::vector<type_id> scoped_copy_params;
     type_scope type_name_aliases;
     const std::vector<ast::type_param> *enclosing_block_type_params = nullptr;
     bool in_machine_function = false;
@@ -4045,7 +4094,7 @@ private:
     /// What a `static if` around the call says about the caller's type
     /// parameters (`scoped_facts_`, `scoped_domains_` when it was queued):
     /// the callee's inferred bounds are checked after the arm is gone.
-    std::vector<std::pair<type_id, std::vector<type_fact>>> scoped_facts{};
+    scoped_type_facts scoped_facts{};
     std::vector<std::pair<type_id, std::vector<type_id>>> scoped_domains{};
   };
   auto name_probe_template_args(const ast::func_decl &decl) -> void;
@@ -4176,7 +4225,7 @@ private:
     std::string module_name;
     const ast::func_decl *current_template = nullptr;
     /// What is known of `self` in a trait's own body.
-    std::vector<std::pair<type_id, std::vector<type_fact>>> scoped_facts{};
+    scoped_type_facts scoped_facts{};
     std::vector<std::pair<type_id, type_domain>> scoped_domains{};
     bool at_module_scope = false;
     /// The probe held an error: the body has a mistake of its own, which
@@ -6284,7 +6333,12 @@ private:
   /// Whether a value of `id` copies, decided now: what
   /// `core::program_facts::is_copy` answers once the classes are computed,
   /// for a type interned after they were.
-  auto copies(type_id id) -> bool;
+  /// The parameters `here` are known to copy as well.
+  auto copies(type_id id, std::span<const type_id> here) -> bool;
+
+  /// Whether `id` hides that a value of it copies: it is, or holds, a
+  /// `some A` that does not promise `copy`.
+  auto hides_copy(type_id id) -> bool;
 
   /// The derived tables an emission reads beside the records.
   struct emit_tables {
@@ -7805,6 +7859,45 @@ auto checker::in_trait_bounds(const ast::trait_decl &trait, type_id subject,
   std::swap(function_.self_assoc_types_, assoc_types);
   function_.self_type_ = saved_self;
   return result;
+}
+
+template <typename Body>
+auto checker::in_concept(const ast::concept_decl &concept_decl, type_id subject,
+                         const std::vector<type_id> &args, Body body)
+    -> std::optional<type_id> {
+  auto bindings = type_scope{};
+  for (size_t i = 0; i < concept_decl.params.size(); ++i) {
+    const auto bound_to =
+        i == 0 ? subject
+               : (i - 1 < args.size() ? args[i - 1] : k_unknown_type);
+    bindings.emplace(concept_decl.params[i].name, bound_to);
+  }
+  auto home = file_.module_;
+  auto home_file = file_.file_id_;
+  for (const auto &[module_name, members] : index_.modules) {
+    if (const auto it = members.concepts.find(concept_decl.name);
+        it != members.concepts.end() && it->second.decl == &concept_decl) {
+      home = &members;
+      home_file = it->second.file_id;
+    }
+  }
+  const auto ctx = resolve_ctx{.module = home,
+                               .param_bindings = &bindings,
+                               .use_type_param_stack = false,
+                               .quiet = true};
+  return in_scope_of(home, home_file, [&]() -> std::optional<type_id> {
+    for (const auto &constraint : concept_decl.constraints) {
+      const auto *bound =
+          ast::as<const ast::type_expr>(constraint.bound_or_expr.get());
+      if (constraint.subject == nullptr || bound == nullptr) {
+        continue;
+      }
+      if (auto found = body(constraint, *bound, ctx)) {
+        return found;
+      }
+    }
+    return std::nullopt;
+  });
 }
 
 } // namespace cinder::semantic::detail

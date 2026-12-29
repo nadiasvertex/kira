@@ -1,0 +1,12 @@
+module main
+
+type wrap[T] = { v: T }
+
+def on_tuple[T](x: (T, T)) -> int32 where (T, T): copy: 1
+def on_option[T](x: list[T]) -> int32 where option[list[T]]: copy: 1
+def on_string(x: string) -> int32 where string: copy: 1
+
+extend[T] wrap[T]:
+    def m(self) -> int32 where wrap[T]: copy: 1
+
+def fine[T](x: option[T]) -> int32 where option[T]: copy: 1

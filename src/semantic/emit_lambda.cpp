@@ -22,8 +22,8 @@ namespace cinder::core {
 using semantic::type_kind;
 
 auto body_builder::capture_mode_of(const lambda_frame &frame,
-                                   const std::string &name, type_id type)
-    -> capture::mode {
+                                   const std::string &name, type_id type,
+                                   bool hides_copy) -> capture::mode {
   const auto base = name.substr(0, name.find('#'));
   if (frame.source != nullptr && frame.source->captures.has_value()) {
     for (const auto &entry : *frame.source->captures) {
@@ -45,7 +45,8 @@ auto body_builder::capture_mode_of(const lambda_frame &frame,
   // A `copy` value is copied. Any other is moved for now: a task block, or
   // a lambda that is not `move`, settles it once its body is built
   // (`settle_captures`).
-  return is_copy(type) ? capture::mode::copy : capture::mode::move;
+  return is_copy(type) && !hides_copy ? capture::mode::copy
+                                      : capture::mode::move;
 }
 
 namespace {
@@ -269,7 +270,8 @@ private:
 
 auto body_builder::settle_captures(lambda &made, bool task) const -> void {
   for (auto &c : made.captures) {
-    if (c.how != capture::mode::move || is_copy(c.type)) {
+    if (c.how != capture::mode::move ||
+        (is_copy(c.type) && !c.hides_copy)) {
       continue;
     }
     auto scan = capture_scan(c.symbol);
@@ -312,13 +314,15 @@ auto body_builder::capture_into(lambda_frame &frame, const std::string &name,
       frame.unlisted = name;
     }
   }
-  const auto how = capture_mode_of(frame, name, outer.type);
+  const auto how = capture_mode_of(frame, name, outer.type,
+                                   outer.hides_copy);
   const auto borrowed =
       how == capture::mode::borrow || how == capture::mode::borrow_mut;
   auto made = capture{};
   made.symbol = mint();
   made.how = how;
   made.type = outer.type;
+  made.hides_copy = outer.hides_copy;
   made.from.root.kind = place_root::origin::local;
   made.from.root.symbol = outer.symbol;
   made.from.root.name = name;
@@ -331,7 +335,8 @@ auto body_builder::capture_into(lambda_frame &frame, const std::string &name,
       .type = outer.type,
       .writable = how == capture::mode::move ||
                   how == capture::mode::borrow_mut,
-      .pinned = borrowed};
+      .pinned = borrowed,
+      .hides_copy = outer.hides_copy};
   scopes_[frame.scope_base].insert_or_assign(name, info);
   frame.captures.push_back(std::move(made));
   has_captures_ = true;

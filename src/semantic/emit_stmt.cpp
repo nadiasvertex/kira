@@ -764,8 +764,9 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
     made->name = binding.name;
     made->type = type;
     made->is_mut = binding.is_mut;
-    made->value = std::move(value);
     made->symbol = declare(binding.name, type, binding.is_mut);
+    scopes_.back().at(binding.name).hides_copy = value->hides_copy();
+    made->value = std::move(value);
     made->key = key_of(&node);
     made->binding_key = key_of(let_ast.pattern.get());
     out.push_back(std::move(made));
@@ -792,8 +793,9 @@ auto body_builder::stmt_into(const ast::node &node, ptr_vec<stmt> &out)
     made->name = var.name;
     made->type = type;
     made->is_mut = true;
-    made->value = std::move(value);
     made->symbol = declare(var.name, type, true);
+    scopes_.back().at(var.name).hides_copy = value->hides_copy();
+    made->value = std::move(value);
     made->key = key_of(&node);
     made->binding_key = key_of(&node);
     out.push_back(std::move(made));
@@ -1015,13 +1017,8 @@ auto body_builder::function_of(const ast::func_decl &decl, std::string name,
   made->coroutine = sig.coroutine;
   made->receiver = sig.receiver;
   made->generic_params = generic_params_;
-  for (const auto &[param, members] : src_.type_domains) {
-    if (is_open_param(param)) {
-      made->domains.push_back(
-          generic_domain{.param = param, .members = members});
-    }
-  }
-  std::ranges::sort(made->domains, {}, &generic_domain::param);
+  made->domains = domains_;
+  made->copy_params = copy_params_;
   // A module-level `static def` (or an instance of one); `is_static` alone
   // also marks a static method, which runs like any other function.
   made->compile_time =
@@ -1312,11 +1309,13 @@ auto build_function(const emit_source &source,
                     const template_table &templates,
                     const ast::func_decl &decl, std::string name,
                     std::string module, std::vector<type_id> generic_params,
-                    const emit_options &options) -> result<ptr<function>> {
+                    const declared_bounds &stated, const emit_options &options)
+    -> result<ptr<function>> {
   auto builder = body_builder(source);
   builder.contract_checks_ = options.contract_checks;
   builder.compile_time_ = options.compile_time;
   builder.open_generic_params(std::move(generic_params), &templates);
+  builder.state_bounds(stated);
   if (const auto found = src_implicit(source, decl); found != nullptr) {
     for (const auto &[leaf, param] : found->open_params) {
       const auto settled = source.settle_type(leaf);

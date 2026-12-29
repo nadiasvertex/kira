@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -187,14 +188,13 @@ struct emit_source {
   const std::unordered_map<const ast::func_decl *, std::vector<type_id>>
       &instance_generic_args;
   const semantic::type_classes &classes;
-  /// The builtin types a category bound limits each type parameter to
-  /// (`checker::declared_domains_`), keyed by the parameter.
-  const std::unordered_map<type_id, std::vector<type_id>> &type_domains;
-  /// The bounds a declaration states about its type parameters, one entry
-  /// per term, keyed by the parameter list (a function's, or an `impl` or
+  /// What a declaration's bounds state about type parameters, keyed by the parameter list (a function's, or an `impl` or
   /// `extend` block's): `function::bounds`.
   const std::unordered_map<const std::vector<ast::type_param> *,
-                           std::vector<core::bound>> &declared_bounds;
+                           core::declared_bounds> &declared_bounds;
+  /// The type parameters a category bound limits in every body that can name
+  /// them, as of now.
+  std::function<std::vector<generic_domain>()> declared_domains;
 
   /// Settles a type read from a record: leaves replaced by their solutions
   /// and refinements erased. Empty when the records are settled already.
@@ -207,7 +207,10 @@ struct emit_source {
   std::function<void()> signature_done;
   /// Whether a value of a type copies, decided now. Set when types the
   /// emitter settles may be newer than `classes`; empty to read `classes`.
-  std::function<bool(type_id)> copy_type;
+  std::function<bool(type_id, std::span<const type_id>)> copy_type;
+  /// Whether a type as the checker recorded it does not copy where the type
+  /// it settles to does (`expr::opaque`).
+  std::function<bool(type_id)> hides_copy;
   /// Adds the shape of every struct and sum type interned since `shapes`
   /// and `open_shapes` were filled, for a type the emitter settled just now.
   /// Empty when the shapes cover every type the emitter can meet.
@@ -262,14 +265,12 @@ struct emit_source {
     return copy;
   }
 
-  /// Whether a value of `id` copies rather than moves (as
-  /// `core::program_facts::is_copy`).
-  [[nodiscard]] auto is_copy(type_id id) const -> bool {
-    if (copy_type) {
-      return copy_type(id);
-    }
-    return types.is_copy(id) || classes.copy_type_params.contains(id) ||
-           classes.copy_types.contains(types.strip_refinement(id));
+  /// Whether a value of `id` copies rather than moves, where the parameters
+  /// `here` are known to copy (as `core::program_facts::is_copy`).
+  [[nodiscard]] auto is_copy(type_id id, std::span<const type_id> here) const
+      -> bool {
+    return copy_type ? copy_type(id, here)
+                     : semantic::copies_here(types, classes, id, here);
   }
 };
 

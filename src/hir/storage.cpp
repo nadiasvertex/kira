@@ -139,7 +139,7 @@ auto op_kind_name(op_kind kind) -> const char * {
 }
 
 auto storage_env::is_copy(semantic::type_id type) const -> bool {
-  return facts.is_copy(type);
+  return facts.is_copy(type, {});
 }
 
 auto storage_env::drop_plan(semantic::type_id type) const

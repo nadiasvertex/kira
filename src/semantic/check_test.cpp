@@ -1219,6 +1219,33 @@ auto test_reports_copy_bound_unsatisfied() -> void {
                     "expected the help to say `copy` cannot be implemented");
 }
 
+auto test_reports_copy_bound_never_met() -> void {
+  const auto analyzed =
+      analyze_test_data_file("report_copy_bound_never_met.cn");
+  for (const auto *type : {"(T, T)", "option[list[T]]", "string", "wrap[T]"}) {
+    expect_diagnostic(analyzed, std::format("`{}` can never be `copy`", type),
+                      "expected a `copy` bound no type meets to be an error");
+  }
+  expect(analyzed.error_count == 4,
+         std::string("expected `option[T]: copy` to be accepted:\n") +
+             analyzed.diagnostics);
+}
+
+auto test_reports_bounds_kept_to_their_method() -> void {
+  const auto analyzed =
+      analyze_test_data_file("report_bounds_kept_to_their_method.cn");
+  for (const auto *needle :
+       {"`+` on `T` needs `T` to implement `add`",
+        "method `go` needs `T: copy`, but trait `goes` does not ask for it",
+        "`string` is not `copy` as the bound promises",
+        "`needs_copy` needs"}) {
+    expect_diagnostic(analyzed, needle,
+                      "expected a bound to hold only where it is written");
+  }
+  expect(analyzed.error_count == 4,
+         std::string("expected four errors:\n") + analyzed.diagnostics);
+}
+
 auto test_reports_reference_to_category_bound() -> void {
   const auto analyzed =
       analyze_test_data_file("report_reference_to_category_bound.cn");
@@ -9029,6 +9056,10 @@ auto main() -> int {
         {"test_accepts_on_io_sendable", test_accepts_on_io_sendable},
         {"test_reports_copy_bound_unsatisfied",
          test_reports_copy_bound_unsatisfied},
+        {"test_reports_copy_bound_never_met",
+         test_reports_copy_bound_never_met},
+        {"test_reports_bounds_kept_to_their_method",
+         test_reports_bounds_kept_to_their_method},
         {"test_reports_reference_to_category_bound",
          test_reports_reference_to_category_bound},
         {"test_reports_fn_value_reference_mismatch",

@@ -1,6 +1,6 @@
 # Root causes of the remaining open items, fourth pass
 
-Status: 2026-12-29. The decisions are made and batches G, H and I are built. Follows `spec/root-cause-plan-3.md`.
+Status: 2026-12-29. The decisions are made and batches G, H, I and J are built. Follows `spec/root-cause-plan-3.md`.
 
 When this was written, `spec/todo.md` had 52 open items. Four are batch C of plan 3, which was built after this analysis in commit `d23bd09f`, together with item 522. Of the other 48, 19 fall into eight batches, one (522) belongs with batch C, and 28 stand alone or are features. The batches are small: most hold two to four items, and most fixes are a few days or less. Three findings change priorities. A `never` value used as an operand is an internal compiler error in ordinary code, so item 504 is much wider than filed. A `mut self` method on any builtin scalar loses its writes without a message. A generic function whose template cannot be built is not checked for ownership at all, so invalid generic code is accepted. The recommended order is `never` values, patterns on borrowed values, receivers, `copy` bounds, unbuilt templates, then mutable ranges. Eight decisions are listed near the end; the one on 519 is made.
 
@@ -124,6 +124,8 @@ Items 513, 514 and 515. Whether a type copies is stored in one set for the whole
 
 **Size and risk.** Medium. Emission, ownership and compile-time code all read the set. Some programs that relied on a neighbour's bound will be refused.
 
+**Built 2026-12-29.** The cause was wider than read in two ways. A category's domain (`numeric`) leaked between the methods of a block in the same way, so it became a scoped fact as well. A tuple of a `some A` hiding a `string` had no drop plan unless the program named the plain tuple type, which was an internal compiler error; it is fixed here because item 515 needed it. For 515 the mark is on each value, capture and pattern name rather than on the local, since a field, an element or a payload can hold a `some A` too. `some A + copy` had to be added, as `copy` was refused there.
+
 ## Batch K: templates that are not built
 
 Items 284, 290 and 500, with a consequence that the items do not state in full.
@@ -232,7 +234,7 @@ Compiler errors in ordinary code and wrong results come first. Batches G and H a
 1. **Batch G** (504). Built 2026-12-28.
 2. **Batch H** (509, 510), then the rule for names of `copy` parts. Built 2026-12-28.
 3. **Batch I** (517, 512). Built 2026-12-29.
-4. **Batch J** (513, 514, 515).
+4. **Batch J** (513, 514, 515). Built 2026-12-29.
 5. **Batch K** (290, then 500 and 284, then the check for gaps). It accepts invalid code, and its last step guards against later gaps.
 6. **Batch L** (508 and 421, then 505, then 202), together with loops over owned elements from 208.
 7. **Small items**: 520 from batch N, then 516, 511, 211, 267, 231, 363, 380, 521. Close 13. Item 519 is now to be built, as decision 7 describes.

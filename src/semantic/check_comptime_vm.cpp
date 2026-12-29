@@ -574,19 +574,33 @@ auto checker::live_source(bool compile_time) -> core::emit_source {
   // Settling a type can intern it for the first time (`opt[int32]` from
   // `opt[?a]`), after `refresh_comptime_facts` classified the table and
   // the shapes were added, so both are answered as the emitter meets them.
-  source.copy_type = [this](type_id id) -> bool { return copies(id); };
+  source.copy_type = [this](type_id id, std::span<const type_id> here)
+      -> bool { return copies(id, here); };
   source.add_shapes = [this]() -> void {
     add_aggregate_shapes(comptime_.shapes, /*settled_only=*/true);
   };
   return source;
 }
 
-auto checker::copies(type_id id) -> bool {
-  if (session_.types_.is_copy(id) || copy_type_params_.contains(id)) {
-    return true;
+auto checker::copies(type_id id, std::span<const type_id> here) -> bool {
+  // The code emitted is not always the code being checked, whose facts are
+  // in scope.
+  auto known = scoped_type_facts{};
+  for (const auto param : here) {
+    known.emplace_back(param, type_facts{.copies = true});
   }
-  const auto stripped = session_.types_.strip_refinement(id);
-  return copies_with_parts(stripped) && value_is_copy(stripped);
+  auto outer = std::exchange(scoped_facts_, std::move(known));
+  auto outer_domains = std::exchange(scoped_domains_, {});
+  const auto copied = value_is_copy(id);
+  scoped_facts_ = std::move(outer);
+  scoped_domains_ = std::move(outer_domains);
+  return copied;
+}
+
+auto checker::hides_copy(type_id id) -> bool {
+  const auto settled = settle(id);
+  return mentions_existential(settled) && copies(lowering_type(settled), {}) &&
+         !copies(settled, {});
 }
 
 auto checker::live_source(bool compile_time, const emit_tables &tables)
@@ -699,12 +713,22 @@ auto checker::live_source(bool compile_time, const emit_tables &tables)
       .instance_templates = instance_templates_,
       .instance_generic_args = instance_generic_args_,
       .classes = tables.classes,
-      .type_domains = declared_domains_,
       .declared_bounds = declared_bounds_,
+      .declared_domains = [this]() -> std::vector<core::generic_domain> {
+        auto out = std::vector<core::generic_domain>{};
+        for (const auto &[param, facts] : declared_facts_) {
+          if (facts.domain.has_value()) {
+            out.push_back(core::generic_domain{.param = param,
+                                               .members = *facts.domain});
+          }
+        }
+        return out;
+      },
       .settle_type = std::move(settle_type),
       .need_signature = std::move(need_signature),
       .signature_done = std::move(signature_done),
       .copy_type = {},
+      .hides_copy = [this](type_id id) -> bool { return hides_copy(id); },
       .add_shapes = {}};
 }
 
@@ -815,7 +839,7 @@ auto checker::emit_for_comptime(const comptime_function &fn)
   const auto source = live_source(/*compile_time=*/true);
   const auto no_templates = core::template_table{};
   auto built = core::build_function(source, no_templates, *fn.decl,
-                                    fn.hir_name, fn.owner_module, {},
+                                    fn.hir_name, fn.owner_module, {}, {},
                                     k_compile_time);
   if (frame.problem().has_value()) {
     return not_ready(*frame.problem());
@@ -953,7 +977,7 @@ auto checker::emit_intrinsic_for_comptime(std::string_view module,
 }
 
 auto checker::refresh_comptime_facts() -> void {
-  comptime_.classes.copy_type_params = copy_type_params_;
+  comptime_.classes.copy_type_params = everywhere_copied();
   // The bound table, when an impl was added since it was built (a splice
   // or a `deriving` clause adds one while compile-time code runs).
   auto impl_count = std::size_t{0};
@@ -1007,13 +1031,7 @@ auto checker::refresh_comptime_facts() -> void {
     // type is missing. Computing them on every refresh costs more than the
     // rest of the refresh.
     comptime_.classes.classified_types = count;
-    comptime_.classes.copy_types.clear();
-    for (std::size_t raw = 0; raw < count; ++raw) {
-      const auto id = static_cast<type_id>(raw);
-      if (copies_with_parts(id) && value_is_copy(id)) {
-        comptime_.classes.copy_types.insert(id);
-      }
-    }
+    comptime_.classes.copy_when = copies_by_parts();
   }
   // A type with a value still being worked out is looked at again.
   if (cache_.missing_constants_ != missing_before) {

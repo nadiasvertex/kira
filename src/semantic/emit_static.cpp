@@ -119,15 +119,15 @@ auto body_builder::static_if_of(const ast::static_decl &decl, type_id type,
   const auto arm_of = [&](const std::vector<ast::ptr<ast::node>> &body,
                           const arm_facts &facts) -> result<ptr<block>> {
     const auto saved_domains = arm_domains_.size();
-    const auto saved_copies = arm_copy_params_.size();
+    const auto saved_copies = copy_params_.size();
     for (const auto &domain : facts.domains) {
       arm_domains_.emplace_back(domain.param, domain.members);
     }
-    arm_copy_params_.insert(arm_copy_params_.end(), facts.copy_params.begin(),
+    copy_params_.insert(copy_params_.end(), facts.copy_params.begin(),
                             facts.copy_params.end());
     auto built = block_of(body, decl.span, type);
     arm_domains_.resize(saved_domains);
-    arm_copy_params_.resize(saved_copies);
+    copy_params_.resize(saved_copies);
     return built;
   };
   CORE_TRY(then_arm, arm_of(decl.if_body, made->static_if->then_facts));

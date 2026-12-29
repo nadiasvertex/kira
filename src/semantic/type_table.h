@@ -98,6 +98,8 @@ struct bound_trait_ref {
   std::string trait_name;
   const ast::trait_decl *trait = nullptr;
   std::vector<type_id> trait_args;
+  /// The term is `copy`, a concept: there is no `trait`.
+  bool is_copy = false;
 };
 
 /// The interned data behind one `type_id`. Which fields are meaningful

@@ -87,6 +87,9 @@ struct local_info {
   /// Moving it transfers ownership, so a later use is a use-after-move.
   /// False for `copy` types (ch. 14) and anything whose type is unknown.
   bool movable = false;
+  /// `movable` only because the value is, or holds, a `some A` that does not
+  /// promise `copy`, while the type behind it is `copy` (ch. 24).
+  bool hides_copy = false;
   /// Owns its value, so a field may be moved out of it: a `let`/`var`
   /// binding, a parameter other than a lent `self`, or a pattern binding that
   /// owns what it binds. A binding that only borrows its value (a lent

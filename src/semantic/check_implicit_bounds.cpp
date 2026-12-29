@@ -132,7 +132,7 @@ auto checker::note_probe_callee_bounds(const ast::func_decl &callee,
     open_slots();
     return;
   }
-  for (const auto &bound : declared->second) {
+  for (const auto &bound : declared->second.bounds) {
     const auto &entry = session_.types_.entry(bound.subject);
     const auto slot = entry.kind == type_kind::type_param_kind
                           ? solution.type_slots.find(entry.name)
@@ -561,24 +561,28 @@ auto checker::check_implicit_call_bounds(const pending_open_param_call &item,
       // and the ones the call kept, rather than the scope).
       const auto param = strip_refs(type);
       auto facts = std::vector<type_fact>{};
+      auto domain = std::optional<type_domain>{};
       if (const auto declared = declared_facts_.find(param);
           declared != declared_facts_.end()) {
-        facts = declared->second;
+        facts = declared->second.traits;
+        domain = declared->second.domain;
       }
-      auto domain = std::optional<type_domain>{};
-      if (const auto declared = declared_domains_.find(param);
-          declared != declared_domains_.end()) {
-        domain = declared->second;
-      }
+      const auto narrow = [&](const type_domain &narrowed) -> void {
+        domain = domain.has_value() ? intersect_domains(*domain, narrowed)
+                                    : narrowed;
+      };
       for (const auto &[scoped_param, scoped] : item.scoped_facts) {
         if (scoped_param == param) {
-          facts.insert(facts.end(), scoped.begin(), scoped.end());
+          facts.insert(facts.end(), scoped.traits.begin(),
+                       scoped.traits.end());
+          if (scoped.domain.has_value()) {
+            narrow(*scoped.domain);
+          }
         }
       }
       for (const auto &[scoped_param, narrowed] : item.scoped_domains) {
         if (scoped_param == param) {
-          domain = domain.has_value() ? intersect_domains(*domain, narrowed)
-                                      : narrowed;
+          narrow(narrowed);
         }
       }
       if (bound.kind == core::bound::form::trait) {

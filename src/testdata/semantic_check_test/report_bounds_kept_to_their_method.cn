@@ -1,0 +1,18 @@
+module main
+
+type wrap[T] = { v: T }
+
+extend[T] wrap[T]:
+    def sum(self) -> T where T: numeric: self.v + self.v
+    def twice(self) -> T: self.v + self.v
+
+trait goes:
+    def go(self) -> int32
+
+impl[T] goes for wrap[T]:
+    def go(self) -> int32 where T: copy: 1
+
+def hidden() -> some show + copy: "abc".to_string()
+
+def needs_copy[T](x: option[T]) -> int32 where option[T]: copy: 1
+def calls() -> int32: needs_copy(@some("a".to_string()))

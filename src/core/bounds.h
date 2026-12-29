@@ -39,6 +39,23 @@ struct bound {
   std::string spelled;
 };
 
+/// A generic parameter and the builtin types it ranges over
+/// (`function::domains`). Sorted members; an empty list is code no
+/// instance reaches.
+struct generic_domain {
+  type_id param = semantic::k_unknown_type;
+  std::vector<type_id> members;
+};
+
+/// What the bounds of one declaration say about type parameters.
+struct declared_bounds {
+  std::vector<bound> bounds;
+  /// What they say in this declaration alone, because another one introduces
+  /// the parameter: those that copy, and those a category limits.
+  std::vector<type_id> copy_params;
+  std::vector<generic_domain> domains;
+};
+
 /// One `impl` of a trait, or what stands for one: a `deriving` clause, or
 /// a builtin type's trait the compiler supplies (`str: eq`). `target` and
 /// `trait_args` are patterns over `params`, and an empty `trait_args` says

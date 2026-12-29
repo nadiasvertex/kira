@@ -238,7 +238,7 @@ private:
     bound->name = std::move(name);
     bound->type = type;
     bound->value = std::move(value);
-    const auto copied = facts_.is_copy(type);
+    const auto copied = facts_.is_copy(type, fn_.copy_params);
     if (!copied) {
       bound->binding_key = key();
     }

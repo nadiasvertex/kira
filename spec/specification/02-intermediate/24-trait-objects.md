@@ -28,7 +28,7 @@ s.draw()                    # works — s is known to implement drawable
 
 - Methods, operators, loops, indexing and interpolation work on the value when a promised trait has them. A `some show` can be written in a string, and `x == y` needs `some eq`.
 - The value meets a bound on a promised trait, and an impl for every type that has the trait serves it too.
-- It is not `copy`. It can be sent to or shared with another task only when it promises that, as in `some show + send`.
+- It moves, whatever the hidden type is, unless the bound promises `copy`, as in `some show + copy`. The hidden type must then be `copy`. It can be sent to or shared with another task only when it promises that, as in `some show + send`.
 - What a method returns is what the trait says. A method that returns `self` returns the same `some A`.
 
 Each `some A` written in a return type is one type for each set of type arguments of its function. Two calls of `make_shape()` give the same type, so they can be put in one list. The results of two functions, or of a generic function at two types, have different types even when both are `some drawable`. Use a sum type (`@circle | @square`) for a closed, inspectable set of variants; use `unique[trait]` when the set is open; use `some trait` when the concrete type is static but inconvenient to name.
@@ -81,7 +81,7 @@ Reach for `unique` only at a genuinely open boundary. To merely *accept* any typ
 
 ## Implementation status
 
-- `some trait` (general existential return types) **is implemented** (`semantic::type_kind::existential_kind`, `type_table::existential`), for every function and not only `generator def`. See [Type Checking and Inference](../05-implementation/63-type-checking-and-inference.md#generics). Corpus programs 560 to 564 and diagnostics 046 and 047 cover it. The ownership check sees the hidden type, so a use after a move is not reported when that type is `copy` (todo 515).
+- `some trait` (general existential return types) **is implemented** (`semantic::type_kind::existential_kind`, `type_table::existential`), for every function and not only `generator def`. See [Type Checking and Inference](../05-implementation/63-type-checking-and-inference.md#generics). Corpus programs 560 to 564 and diagnostics 046 and 047 cover it. A value whose hidden type is `copy` still moves in the ownership check (`expr::hides_copy`). Tests: corpus 591, 592 and 594, `reject_some_value_reused.cn`. `copy` is the only concept that can stand in a `some` (todo 530).
 - `unique[trait]` **is not implemented**, and the checker reports it as not supported yet. `unique` exists only as a bare unary type constructor registered under the name `box` (`{.name = "box", .min_args = 1, .max_args = 1}` in `src/semantic/types.cpp`) with no object-safety checking, no vtable construction, and no lowering: no reference to `"box"` or `"unique"` was found in `src/hir/`, `src/bytecode/`, or `src/llvm_codegen/`. No trait-object/vtable dynamic dispatch exists anywhere in the compiler. Neither the object-safety rules nor the `some trait`/`unique[trait]` comparison table above can currently be exercised end-to-end — `unique[trait]` is design-only content, same as `unique[fn(A) -> B]` in [Closures and Capture](16-closures-and-capture.md).
 
 ## See also

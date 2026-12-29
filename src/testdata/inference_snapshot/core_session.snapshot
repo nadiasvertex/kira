@@ -42460,7 +42460,7 @@ function std.list.list::pop
           variant=some index=0
           payload
             use : T origin=k16 continues=no
-              mode=copy
+              mode=move
               place root=local symbol=%0 name=self module= type=&mut list[T]
                 step deref name= index=0 type=list[T] in_bounds=no
                 step field name=data index=2 type=*mut T in_bounds=no
@@ -42566,7 +42566,7 @@ function std.list.list::push
                     step deref name= index=0 type=list[T] in_bounds=no
                     step field name=len index=0 type=usize in_bounds=no
         use : T origin=k26 continues=no
-          mode=copy
+          mode=move
           place root=local symbol=%1 name=value module= type=T
       assign origin=k27 continues=no
         compound=no
@@ -45452,7 +45452,7 @@ function std.list.list::set
                   mode=copy
                   place root=local symbol=%1 name=i module= type=usize
         use : T origin=k19 continues=no
-          mode=copy
+          mode=move
           place root=local symbol=%2 name=value module= type=T
       return origin=k20 continues=no
         suspension=-
@@ -58832,7 +58832,7 @@ function std.sync.watch_reader::cloned
       return origin=k19 continues=no
         suspension=-
         use : T origin=k20 continues=no
-          mode=copy
+          mode=move
           place root=local symbol=%2 name=value module= type=T
   parameters_scope=k21
 function std.sync.watch_reader::drop

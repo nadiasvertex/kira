@@ -1,0 +1,14 @@
+module main
+
+# A method's bound on its block's parameter says nothing in the other methods
+# of the block (ch. 19, Bounded Generics).
+
+type cell2[T] = { v: T }
+extend[T] cell2[T]:
+    def bounded(self) -> T where T: copy: self.v
+    def counted(self) -> T where T: integer: self.v
+    def taken(self) -> T: self.v
+    def doubled(self: self, x: T) -> (T, T): (x, x)
+
+# A reference copies whatever it is to.
+def through[T](r: &T) -> T where &T: copy: *r
