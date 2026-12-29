@@ -7,3 +7,7 @@
 # fix, or needs an open item in `spec/todo.md` before it is added here.
 
 # A method from an impl for a function type.
+
+# A task whose result holds an array of elements that need a drop.
+208 gap lent_receiver/unused/array_len/task
+208 gap lent_receiver/unused/array_len/task+owned

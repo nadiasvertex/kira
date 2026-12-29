@@ -1,0 +1,102 @@
+module codegen_stress.scalars_changed_by_methods
+
+use std.sync.mutex
+
+# A `mut self` method of a scalar borrows its receiver, so what it writes to
+# `*self` reaches the caller, whatever place the receiver is and however the
+# method is called.
+# expect: 7654321
+
+trait bump:
+    def up(mut self) -> unit
+    def twice(mut self) -> unit:
+        self.up()
+        self.up()
+
+impl bump for int32:
+    def up(mut self) -> unit:
+        *self += 1
+
+impl bump for int64:
+    def up(mut self) -> unit:
+        *self += 1
+
+impl bump for float64:
+    def up(mut self) -> unit:
+        *self += 0.5
+
+impl bump for bool:
+    def up(mut self) -> unit:
+        *self = not *self
+
+impl bump for char:
+    def up(mut self) -> unit:
+        *self = 'z'
+
+# Not a scalar, but reached through a handle in the same way.
+impl bump for (int32, int32):
+    def up(mut self) -> unit:
+        self.0 += 1
+
+extend int32:
+    def add_to(self: &mut int32, n: int32) -> &mut int32:
+        *self += n
+        self
+    async def later(mut self) -> int32:
+        await yield
+        *self += 1
+        *self
+
+type held = { a: bool, n: int32, c: char }
+
+def by_bound[Q: bump](q: &mut Q) -> unit:
+    q.up()
+    bump.up(q)
+
+def by_value[Q: bump](q: Q) -> Q:
+    q.twice()
+    return q
+
+def locked[Q: bump](m: &mutex[Q], q: Q) -> unit:
+    var g = m.lock()
+    *g = q
+
+def parts() -> int32:
+    var h = held { a: false, n: 1, c: 'a' }
+    h.a.up()
+    h.n.up()
+    h.c.up()
+    var xs = [1, 2]
+    xs[1].twice()
+    for x in &mut xs:
+        x.up()
+    var t = (1.0, int64(5))
+    t.0.twice()
+    t.1.up()
+    if h.a and h.c == 'z' and t.0 == 2.0 and t.1 == 6:
+        return h.n * 100 + xs[0] * 10 + xs[1]
+    return 0
+
+def guarded() -> int32:
+    let m = mutex.new(1)
+    m.lock().up()
+    locked(&m, 5)
+    m.lock().twice()
+    let pair = mutex.new((1, 2))
+    pair.lock().up()
+    if pair.lock().0 != 2:
+        return 0
+    return *m.lock()
+
+async def main() -> int64:
+    var n: int32 = 1
+    n.up()
+    by_bound(&mut n)
+    n.add_to(3).up()
+    let kept = by_value(n)
+    let last = await n.later()
+    if kept != 10 or last != 9 or n != 9:
+        return 0
+    if parts() != 225 or guarded() != 7:
+        return int64(parts())
+    return 7654321

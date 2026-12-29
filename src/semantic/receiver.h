@@ -18,7 +18,7 @@ enum class receiver_mode : std::uint8_t {
   none,      ///< Not a method: no `self`.
   shared,    ///< `self`, or `self: &S`: lent.
   exclusive, ///< `mut self`, or `self: &mut S`: lent mutably.
-  by_value,  ///< `self` or `mut self` of a scalar, which is passed as it is.
+  by_value,  ///< `self` of a scalar, which is passed as it is.
   consuming, ///< `self: S`: an ordinary parameter taken by value.
 };
 

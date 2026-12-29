@@ -89,10 +89,10 @@ struct outcome {
 };
 
 constexpr auto k_grids =
-    std::array{"borrows",  "brackets",    "constructs", "copies",
-               "literals", "mistakes",    "names",      "operands",
-               "patterns", "projections", "receivers",  "subjects",
-               "temporaries"};
+    std::array{"borrows",        "brackets", "constructs",  "copies",
+               "lent_receivers", "literals", "mistakes",    "names",
+               "operands",       "patterns", "projections", "receivers",
+               "subjects",       "temporaries"};
 /// Ends the name of a valid cell's second program (`grid::beside_owned`).
 constexpr auto k_beside_owned = std::string_view{"+owned"};
 
@@ -117,6 +117,9 @@ auto written_cells_of(std::string_view name) -> std::vector<grid::cell> {
   }
   if (name == "projections") {
     return grid::projection_cells();
+  }
+  if (name == "lent_receivers") {
+    return grid::lent_receiver_cells();
   }
   if (name == "receivers") {
     return grid::receiver_cells();

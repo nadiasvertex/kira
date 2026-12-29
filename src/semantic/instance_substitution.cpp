@@ -355,6 +355,7 @@ auto copy_template_records(const template_record_tables &tables,
            });
   copy_map(tables.ptr_casts, subst, type);
   copy_set(tables.slice_from_raw_parts_calls, subst);
+  copy_set(tables.unused_receiver_calls, subst);
   copy_map(tables.stack_buffers, subst,
            [&](stack_buffer_request request) -> stack_buffer_request {
              request.element = type(request.element);

@@ -136,6 +136,11 @@ fill(std::string_view text,
 /// Methods that take `self` by value: what they do with it, who declares them,
 /// where the receiver comes from, and each use the rules forbid.
 [[nodiscard]] auto receiver_cells() -> std::vector<cell>;
+/// Methods that change a scalar through `mut self`: every scalar type, who
+/// declares the method and where the value is, and places that may not change.
+/// Also values that a method without `self` is called on, which must be made
+/// once and dropped.
+[[nodiscard]] auto lent_receiver_cells() -> std::vector<cell>;
 /// Mistakes in each type state, and mistakes and features the compiler does
 /// not build yet in each kind of body. The checker must report every program.
 [[nodiscard]] auto mistake_cells() -> std::vector<cell>;

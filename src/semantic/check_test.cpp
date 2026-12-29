@@ -2348,6 +2348,14 @@ auto test_reports_assignment_to_immutable() -> void {
                     "expected a part of an owned value not to be called shared");
   expect_diagnostic(names, "cannot assign to immutable binding `p`",
                     "expected a name to keep the reference it holds");
+  const auto self =
+      analyze_test_data_file("report_assignment_to_scalar_self.cn");
+  expect(self.error_count == 2,
+         "expected `self` of a `mut self` method on a scalar not to be "
+         "assigned:\n" +
+             self.diagnostics);
+  expect_diagnostic(self, "Write `*self` to change the value it points to",
+                    "expected the way to change a scalar `self`");
 }
 
 auto test_reports_let_element_write() -> void {

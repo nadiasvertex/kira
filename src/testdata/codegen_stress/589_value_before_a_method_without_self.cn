@@ -1,0 +1,46 @@
+module codegen_stress.value_before_a_method_without_self
+
+# A method without `self` takes no receiver, but the value it is called on is
+# evaluated once, before the arguments, and dropped. So is one whose length only
+# its type says.
+# expect: 192783
+
+type noted = { log: *mut int32, id: int32 }
+
+impl drop for noted:
+    machine def drop(mut self):
+        self.log[0] = self.log[0] * 10 + self.id
+
+trait sized:
+    def three() -> int32
+    def next_to(n: int32) -> int32: n + 1
+
+impl sized for noted:
+    def three() -> int32: 3
+
+machine def note(log: *mut int32, n: int32) -> int32:
+    log[0] = log[0] * 10 + n
+    n
+
+# The value it makes writes 9 when it is dropped.
+machine def make(log: *mut int32, n: int32) -> noted:
+    log[0] = log[0] * 10 + n
+    noted { log: log, id: 9 }
+
+machine def three_of(log: *mut int32) -> array[int32, 3]:
+    log[0] = log[0] * 10 + 8
+    [1, 2, 3]
+
+machine def through[Q: sized](q: Q) -> int32: q.three()
+
+machine def main() -> int64:
+    var log: list[int32] = [0]
+    let at = log.as_mut_ptr()
+    let a = make(at, 1).next_to(note(at, 2))
+    let kept = noted { log: at, id: 7 }
+    let b = kept.three() + kept.three() - 3
+    let c = through(kept)
+    let d = three_of(at).len()
+    if a != 3 or b != 3 or c != 3 or d != 3:
+        return 0
+    return int64(at[0] * 10 + a)

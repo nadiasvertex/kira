@@ -452,7 +452,7 @@ auto body_builder::signature_of(const ast::func_decl &decl)
     if (i == 0 && is_self_param(param)) {
       sig.receiver = semantic::declared_receiver(decl);
       if (sig.receiver != receiver_mode::consuming && !is_ref(type)) {
-        sig.receiver = receiver_mode::by_value; // A scalar.
+        sig.receiver = receiver_mode::by_value; // A scalar that is only read.
       }
     }
     sig.params.push_back(type);
@@ -3001,17 +3001,32 @@ auto body_builder::builtin_method(const ast::call_expr &call,
   if (auto task = task_method(call, field, *type)) {
     return std::move(*task);
   }
+  // The length is known from the type; a receiver that is more than the name
+  // of a place is evaluated for what else it does.
+  const auto from_type = [&](ptr<expr> length) -> result<ptr<expr>> {
+    CORE_TRY(p, receiver());
+    if (p.root.kind != place_root::origin::temporary &&
+        std::ranges::none_of(p.path, [](const projection &step) -> bool {
+          return step.subscript != nullptr;
+        })) {
+      return length;
+    }
+    const auto param = src_.types.ref_to(p.type(), false);
+    CORE_TRY(lent, lend(std::move(p), 0, param, field.object->span));
+    return in_order(std::move(lent), std::move(length), call.span);
+  };
   if (name == "len") {
     if (entry.kind == type_kind::array_kind && entry.array_size.has_value()) {
       auto lit = make_node<literal>(call.span, *type);
       lit->token = token_kind::int_lit;
       lit->spelling = std::to_string(*entry.array_size);
-      return ptr<expr>(std::move(lit));
+      return from_type(std::move(lit));
     }
     if (generic_named("uninit")) {
       // The number of elements is a layout fact (how many slots the buffer
       // holds), which lowering folds to a constant; the core has no layout.
-      return intrinsic_call("uninit_len", *type, {}, {container}, call.span);
+      return from_type(
+          intrinsic_call("uninit_len", *type, {}, {container}, call.span));
     }
     return one(src_.types.is_view(container) && is_copy(container) ? by_value() : by_borrow(false),
                "len");
@@ -3062,6 +3077,43 @@ auto body_builder::function_value(const ast::expr &source, type_id fn_type)
 }
 
 auto body_builder::call_of(const ast::call_expr &call) -> result<ptr<expr>> {
+  if (!src_.unused_receiver_calls.contains(&call)) {
+    return call_alone(call);
+  }
+  // The method takes no `self`. The value it is called on is a statement of
+  // its own before the call: a new one is dropped there, a place is only read.
+  const auto *member = ast::called_member(call);
+  if (member == nullptr || member->object == nullptr) {
+    return fail("missing record: unused_receiver_calls",
+                "a call of a method without `self` on no value", call.span);
+  }
+  const auto &receiver = *member->object;
+  CORE_TRY(before, unused_value(receiver));
+  CORE_TRY(value, call_alone(call));
+  return in_order(std::move(before), std::move(value), call.span);
+}
+
+auto body_builder::in_order(ptr<expr> first, ptr<expr> value, source_span span)
+    -> ptr<expr> {
+  auto made = make_node<block>(span, value->type);
+  const auto first_span = first->span;
+  made->statements.push_back(expr_stmt_of(std::move(first), first_span));
+  made->result = std::move(value);
+  return made;
+}
+
+auto body_builder::unused_value(const ast::expr &source) -> result<ptr<expr>> {
+  CORE_TRY(type, type_of(source));
+  if (src_.types.is_never(type)) {
+    return value_of(source);
+  }
+  CORE_TRY(p, receiver_place(source, place_access::read));
+  const auto param = src_.types.ref_to(p.type(), false);
+  return lend(std::move(p), 0, param, source.span);
+}
+
+auto body_builder::call_alone(const ast::call_expr &call)
+    -> result<ptr<expr>> {
   if (call.callee == nullptr) {
     return fail("call_expr", "no callee", call.span);
   }

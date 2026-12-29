@@ -684,7 +684,16 @@ auto checker::infer_receiver_call(const ast::call_expr &call,
           : bound_provides(object, field.field_name, prefix)) {
     const auto bound =
         find_bound_callee(call, field, object, &receiver, prefix);
-    return bound.has_value() ? check_call(call, *bound) : k_error_type;
+    if (!bound.has_value()) {
+      return k_error_type;
+    }
+    if (via_deref.has_value() &&
+        !method_callable_through_deref(call, field, receiver, *bound->decl,
+                                       bound->trait, object, handle)) {
+      infer_call_args_loosely(call);
+      return k_error_type;
+    }
+    return check_receiver_call(call, *bound);
   }
   if (prefix == nullptr && entry.kind == type_kind::builtin_generic_kind &&
       builtin_method_result(entry, field.field_name) != k_unknown_type) {
@@ -717,7 +726,7 @@ auto checker::infer_receiver_call(const ast::call_expr &call,
   auto found = find_method_callee(call, field, receiver, object, handle,
                                   via_deref.has_value(), prefix);
   if (const auto *callee = std::get_if<call_callee>(&found)) {
-    return check_call(call, *callee);
+    return check_receiver_call(call, *callee);
   }
   if (const auto *answered = std::get_if<type_id>(&found)) {
     return *answered;
@@ -725,6 +734,15 @@ auto checker::infer_receiver_call(const ast::call_expr &call,
   // A builtin method the compiler answers itself.
   infer_call_args_loosely(call);
   return builtin_method_result(entry, field.field_name);
+}
+
+/// `check_call` for a method called on a value.
+auto checker::check_receiver_call(const ast::call_expr &call,
+                                  const call_callee &callee) -> type_id {
+  if (callee.receiver == receiver_use::none) {
+    session_.unused_receiver_calls_.insert(&call);
+  }
+  return check_call(call, callee);
 }
 
 auto checker::find_method_callee(const ast::call_expr &call,
@@ -757,7 +775,8 @@ auto checker::find_method_callee(const ast::call_expr &call,
                                            /*static_call=*/false, prefix);
     if (!chosen.has_value() ||
         (via_deref && !method_callable_through_deref(
-                          call, field, receiver, **chosen, object, handle))) {
+                          call, field, receiver, *(*chosen)->decl,
+                          (*chosen)->trait_decl, object, handle))) {
       infer_call_args_loosely(call);
       return k_error_type;
     }
@@ -778,8 +797,8 @@ auto checker::find_method_callee(const ast::call_expr &call,
       }
       const auto *method = *chosen;
       if (via_deref &&
-          !method_callable_through_deref(call, field, receiver, *method, object,
-                                         handle)) {
+          !method_callable_through_deref(call, field, receiver, *method->decl,
+                                         method->trait_decl, object, handle)) {
         infer_call_args_loosely(call);
         return k_error_type;
       }
@@ -858,7 +877,10 @@ auto checker::find_method_callee(const ast::call_expr &call,
       const auto chosen =
           choose_impl_method(call, field, object, *resolved.method, object,
                              /*static_call=*/false);
-      if (!chosen.has_value()) {
+      if (!chosen.has_value() ||
+          (via_deref && !method_callable_through_deref(
+                            call, field, receiver, *(*chosen)->decl,
+                            (*chosen)->trait_decl, object, handle))) {
         infer_call_args_loosely(call);
         return k_error_type;
       }

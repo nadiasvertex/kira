@@ -678,6 +678,7 @@ auto checker::live_source(bool compile_time, const emit_tables &tables)
       .layout_queries = session_.layout_queries_,
       .ptr_casts = session_.ptr_casts_,
       .slice_from_raw_parts_calls = session_.slice_from_raw_parts_calls_,
+      .unused_receiver_calls = session_.unused_receiver_calls_,
       .stack_buffers = session_.stack_buffers_,
       .static_global_defs = session_.static_global_defs_,
       .static_if_taken_branch = session_.static_if_taken_branch_,

@@ -1,6 +1,6 @@
 # Root causes of the remaining open items, fourth pass
 
-Status: 2026-12-28. The decisions are made and batches G and H are built. Follows `spec/root-cause-plan-3.md`.
+Status: 2026-12-29. The decisions are made and batches G, H and I are built. Follows `spec/root-cause-plan-3.md`.
 
 When this was written, `spec/todo.md` had 52 open items. Four are batch C of plan 3, which was built after this analysis in commit `d23bd09f`, together with item 522. Of the other 48, 19 fall into eight batches, one (522) belongs with batch C, and 28 stand alone or are features. The batches are small: most hold two to four items, and most fixes are a few days or less. Three findings change priorities. A `never` value used as an operand is an internal compiler error in ordinary code, so item 504 is much wider than filed. A `mut self` method on any builtin scalar loses its writes without a message. A generic function whose template cannot be built is not checked for ownership at all, so invalid generic code is accepted. The recommended order is `never` values, patterns on borrowed values, receivers, `copy` bounds, unbuilt templates, then mutable ranges. Eight decisions are listed near the end; the one on 519 is made.
 
@@ -89,6 +89,14 @@ Fix: apply the rule only when the sum itself owes nothing. For the replaced owne
 **Size and risk.** Small for each. Low risk for 510 and the binding rule, medium for 509 because it relaxes a verifier rule.
 
 ## Batch I: receivers
+
+Built 2026-12-29. Three more causes were found on the way:
+
+- A `mut self` method called through a handle, `m.lock().up()`, was not switched to `deref_mut` when the target was a builtin type or a type parameter. It was not needed while the receiver was a copy.
+- A method of a tuple was not found through a handle at all.
+- `make().len()` on an array never called `make`, for the same reason as item 512.
+
+The grid `lent_receivers` crosses every scalar type with where the value is, and the methods without `self` with the ways to write the value before them.
 
 Items 512 and 517. The call decides what to do with a receiver from its type or from the method's parameters, and drops part of what was written.
 
@@ -223,7 +231,7 @@ Compiler errors in ordinary code and wrong results come first. Batches G and H a
 
 1. **Batch G** (504). Built 2026-12-28.
 2. **Batch H** (509, 510), then the rule for names of `copy` parts. Built 2026-12-28.
-3. **Batch I** (517, 512). These give wrong results without a message.
+3. **Batch I** (517, 512). Built 2026-12-29.
 4. **Batch J** (513, 514, 515).
 5. **Batch K** (290, then 500 and 284, then the check for gaps). It accepts invalid code, and its last step guards against later gaps.
 6. **Batch L** (508 and 421, then 505, then 202), together with loops over owned elements from 208.
@@ -232,4 +240,4 @@ Compiler errors in ordinary code and wrong results come first. Batches G and H a
 9. **Batch M**: 460, and 518 if it is to be built.
 10. Other features as wanted.
 
-The grids need four new axes, matching what was found: a `never` operand in every operand position (added with batch G); a pattern subject that is `&mut` or holds a reference, with a write (added with batch H); a scalar as the owner of a `mut self` method; and an invalid body beside each construct that can leave a template unbuilt.
+The grids need four new axes, matching what was found: a `never` operand in every operand position (added with batch G); a pattern subject that is `&mut` or holds a reference, with a write (added with batch H); a scalar as the owner of a `mut self` method (added with batch I); and an invalid body beside each construct that can leave a template unbuilt.

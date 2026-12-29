@@ -138,6 +138,9 @@ struct emit_source {
       &layout_queries;
   const std::unordered_map<const ast::call_expr *, type_id> &ptr_casts;
   const std::unordered_set<const ast::call_expr *> &slice_from_raw_parts_calls;
+  /// Calls whose method takes no `self`; what stands before the dot is
+  /// evaluated all the same.
+  const std::unordered_set<const ast::call_expr *> &unused_receiver_calls;
   const std::unordered_map<const ast::call_expr *,
                            semantic::stack_buffer_request> &stack_buffers;
   const std::unordered_map<const ast::static_decl *,

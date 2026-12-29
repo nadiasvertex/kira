@@ -370,6 +370,15 @@ public:
   [[nodiscard]] auto function_value(const ast::expr &source, type_id fn_type)
       -> result<ptr<expr>>;
   [[nodiscard]] auto call_of(const ast::call_expr &call) -> result<ptr<expr>>;
+  /// The call without the value before the dot, when its method takes no
+  /// `self`.
+  [[nodiscard]] auto call_alone(const ast::call_expr &call)
+      -> result<ptr<expr>>;
+  /// Evaluates `source` for what doing so does; nothing is moved out of it.
+  [[nodiscard]] auto unused_value(const ast::expr &source) -> result<ptr<expr>>;
+  /// `value`, after `first` was evaluated and dropped.
+  [[nodiscard]] auto in_order(ptr<expr> first, ptr<expr> value,
+                              source_span span) -> ptr<expr>;
   [[nodiscard]] auto builtin_method(const ast::call_expr &call,
                                     const ast::field_expr &field)
       -> std::optional<result<ptr<expr>>>;

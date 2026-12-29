@@ -67,6 +67,7 @@ struct record_maps {
       layouts;
   std::unordered_map<const ast::call_expr *, type_id> ptr_casts;
   std::unordered_set<const ast::call_expr *> raw_slices;
+  std::unordered_set<const ast::call_expr *> unused_receivers;
   std::unordered_map<const ast::call_expr *,
                      cinder::semantic::stack_buffer_request>
       buffers;
@@ -118,6 +119,7 @@ struct record_maps {
                                   layouts,
                                   ptr_casts,
                                   raw_slices,
+                                  unused_receivers,
                                   buffers,
                                   static_if,
                                   global_refs,

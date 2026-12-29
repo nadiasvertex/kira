@@ -1,0 +1,16 @@
+module semantic_ownership_check_test.reject_scalar_mut_call_on_let
+
+trait bump:
+    def up(mut self) -> unit
+
+impl bump for int32:
+    def up(mut self) -> unit:
+        *self += 1
+
+def through(r: &int32) -> unit: r.up()
+
+def main() -> int32:
+    let n: int32 = 1
+    n.up()
+    bump.up(n)
+    return n

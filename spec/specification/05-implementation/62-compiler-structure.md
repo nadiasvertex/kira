@@ -396,6 +396,7 @@ Captures:
 - `names_test` tries names between modules. It crosses the forms of `use` with the kinds of declaration, and adds repeated names, traits that share a name with another trait, and pairs of impls in both orders. A cell with a `use` is compiled alone, since an import holds for its whole file.
 - `literals_test` tries literals whose type something else in the statement says. It crosses number and array literals with the expressions they can be part of and with the places that state a type, and adds number literals typed by the bound on another argument.
 - `receivers_test` tries methods that take `self` by value: what they do with it, who declares them, and where the receiver comes from. Each program is also tried with the call written as `trait.method(x)`.
+- `lent_receivers_test` tries methods that change a scalar through `mut self`. It crosses every scalar type, and who declares the method, with where the value is, and adds the places that may not change. It also crosses the methods without `self` with the ways to write the value they are called on, which must be made once and dropped.
 - `mistakes_test` crosses wrong uses of `p` with the type states, and wrong or unbuilt forms with the kinds of body they can stand in.
 
 Every grid but `temporaries_test`, which has its own cells for it, also runs each valid cell with a second value that needs a drop alive in each of its functions (`beside_owned` in `states.cpp`). Such a cell has `+owned` after its name.

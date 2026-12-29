@@ -1,0 +1,7 @@
+module semantic_check_test.report_assignment_to_scalar_self
+
+extend int32:
+    def set(mut self, n: int32) -> unit:
+        self = n
+    def grow(mut self, n: int32) -> unit:
+        self += n

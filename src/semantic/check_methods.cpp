@@ -1486,10 +1486,10 @@ auto checker::type_has_member(type_id type, std::string_view name) -> bool {
     return find_method(entry, name, type) != nullptr ||
            derived_method_result(type, name).has_value();
   case type_kind::tuple_kind:
-    return tuple_index_of(name).has_value();
+    return tuple_index_of(name).has_value() ||
+           resolve_method(entry, type, name).found();
   case type_kind::builtin_kind:
   case type_kind::builtin_generic_kind:
-    return resolve_method(entry, type, name).found();
   case type_kind::fn_kind:
     return resolve_method(entry, type, name).found();
   default:
@@ -2332,18 +2332,20 @@ auto checker::report_write_through_deref(source_span span, type_id handle,
 
 /// Whether `method`, found on the `deref` target of a receiver of type
 /// `handle`, may be called through the shared reference `deref()` lends.
-/// A `mut self` method would write through it, and one that takes
-/// `self` by value would move `target` out of it; both are reported here.
+/// `trait` is the trait that declares it, if one does. A `mut self` method
+/// would write through the reference, and one that takes `self` by value
+/// would move `target` out of it; both are reported here.
 auto checker::method_callable_through_deref(const ast::call_expr &call,
                                             const ast::field_expr &field,
                                             const ast::expr &receiver,
-                                            const method_entry &method,
+                                            const ast::func_decl &method,
+                                            const ast::trait_decl *trait,
                                             type_id target,
                                             type_id handle) -> bool {
-  if (is_standard_drop(method.trait_decl)) {
+  if (is_standard_drop(trait)) {
     return true; // `check_call` refuses it, on any receiver.
   }
-  const auto mode = declared_receiver(*method.decl);
+  const auto mode = declared_receiver(method);
   const auto mutates = mode == receiver_mode::exclusive;
   const auto consumes =
       mode == receiver_mode::consuming && !value_is_copy(target);

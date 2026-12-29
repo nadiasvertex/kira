@@ -120,6 +120,7 @@ struct template_record_tables {
   std::unordered_map<const ast::call_expr *, layout_query> &layout_queries;
   std::unordered_map<const ast::call_expr *, type_id> &ptr_casts;
   std::unordered_set<const ast::call_expr *> &slice_from_raw_parts_calls;
+  std::unordered_set<const ast::call_expr *> &unused_receiver_calls;
   std::unordered_map<const ast::call_expr *, stack_buffer_request>
       &stack_buffers;
   std::unordered_map<const ast::static_decl *, bool> &static_if_taken_branch;

@@ -788,10 +788,10 @@ auto checker::concept_category(const ast::concept_decl &concept_decl)
 }
 
 /// The type of a method's `self` written without a type, which is borrowed
-/// (ch. 14): a compound `self` is a `&T`, or a `&mut T` when written
-/// `mut self`, so that a borrow of it is the address of the caller's place. A
-/// scalar `self` is passed by value, which reads the same. An impl for every
-/// type borrows it, whatever it turns out to be: the body is one for all.
+/// (ch. 14): a `&T`, or a `&mut T` when written `mut self`, so that a borrow
+/// of it is the address of the caller's place. A scalar that is only read is
+/// passed by value, which reads the same. An impl for every type borrows it,
+/// whatever it turns out to be: the body is one for all.
 auto checker::lent_self_type(receiver_mode mode) -> type_id {
   const auto of_blanket = is_blanket_target(function_.self_type_) &&
                           function_.self_type_ !=
@@ -799,7 +799,8 @@ auto checker::lent_self_type(receiver_mode mode) -> type_id {
   if (!of_blanket &&
       (session_.types_.is_unknown(function_.self_type_) ||
       function_.self_type_ == k_error_type ||
-      !session_.types_.is_compound_value(function_.self_type_))) {
+      (mode != receiver_mode::exclusive &&
+       !session_.types_.is_compound_value(function_.self_type_)))) {
     return function_.self_type_;
   }
   return session_.types_.ref_to(function_.self_type_,

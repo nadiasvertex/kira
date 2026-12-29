@@ -527,6 +527,17 @@ auto test_bound_mut_call_on_let_is_rejected() -> void {
                     "cannot call `bump` on `k` — it is bound with `let`",
                     "expected a `mut self` call through a bound on a `let` "
                     "to be rejected");
+  const auto scalar =
+      analyze_test_data_file("reject_scalar_mut_call_on_let.cn");
+  expect(scalar.error_count == 3,
+         "expected no change of a scalar that may not change:\n" +
+             scalar.diagnostics);
+  expect_diagnostic(scalar, "cannot call `up` on `n` — it is bound with `let`",
+                    "expected a `mut self` call on a `let` scalar to be "
+                    "rejected");
+  expect_diagnostic(scalar, "cannot call `up` on `r` — it is behind a `&int32`",
+                    "expected a `mut self` call through a `&int32` to be "
+                    "rejected");
 }
 
 auto test_bound_receiver_calls_are_accepted() -> void {

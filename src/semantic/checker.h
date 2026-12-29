@@ -958,6 +958,11 @@ private:
 
     std::unordered_set<const ast::call_expr *> slice_from_raw_parts_calls_;
 
+    /// Calls on a value of a method without `self` (`make().zero()`): the
+    /// value says which type is meant and is no argument, but it is still
+    /// evaluated, before the arguments. Populated by `infer_receiver_call`.
+    std::unordered_set<const ast::call_expr *> unused_receiver_calls_;
+
     /// Calls with an argument already reported as the wrong type. A value
     /// parameter that argument would have fixed is left unsolved by it, and
     /// saying so again ("cannot tell what `n` is") would only restate the
@@ -5763,6 +5768,10 @@ private:
   /// receiver-style method).
   using method_callee = std::variant<std::monostate, call_callee, type_id>;
 
+  /// `check_call` for a method called on a value.
+  auto check_receiver_call(const ast::call_expr &call,
+                           const call_callee &callee) -> type_id;
+
   /// The method a `receiver.m(...)` call names on a struct, sum, opaque or
   /// existential receiver, or through a builtin's impl or `extend` block.
   /// `object` is the receiver's type after `deref` steps; `handle` the type
@@ -5987,8 +5996,9 @@ private:
   auto method_callable_through_deref(const ast::call_expr &call,
                                      const ast::field_expr &field,
                                      const ast::expr &receiver,
-                                     const method_entry &method, type_id target,
-                                     type_id handle) -> bool;
+                                     const ast::func_decl &method,
+                                     const ast::trait_decl *trait,
+                                     type_id target, type_id handle) -> bool;
 
   auto field_info_type() -> type_id;
 
