@@ -414,7 +414,8 @@ auto body_builder::bind_impure_parts(place &target, bool locals_change,
 auto body_builder::bind_root(place &target, source_span span,
                              ptr_vec<stmt> &out) -> void {
   auto value = std::move(target.root.value);
-  if (is_ref(value->type) || is_copy(value->type)) {
+  if (is_ref(value->type) || is_copy(value->type) ||
+      src_.types.is_view(value->type)) {
     target.root = bind_part("<compound place>", std::move(value), span, out).root;
     return;
   }
@@ -443,14 +444,86 @@ auto body_builder::fix_target(place &target, bool whole, ptr<expr> &value,
   // The value may read what the accessor borrows mutably (`ps[0].x =
   // ps[1].x`), or move the element it would reach (`ps[0].x = grow(&mut
   // ps)`), so it is evaluated before the accessor is called.
-  if (value->kind != node_kind::literal && whole_local(*value) == nullptr) {
-    const auto value_span = value->span;
-    value = use_of(
-        bind_part("<assigned value>", std::move(value), value_span, out),
-        value_span);
-  }
+  bind_value(value, out);
   bind_accessors(target, whole, span, out, checked);
   return checked;
+}
+
+auto body_builder::bind_value(ptr<expr> &value, ptr_vec<stmt> &out) -> void {
+  if (value->kind == node_kind::literal || whole_local(*value) != nullptr) {
+    return;
+  }
+  const auto span = value->span;
+  value =
+      use_of(bind_part("<assigned value>", std::move(value), span, out), span);
+}
+
+auto body_builder::read_copy(const place &p) -> result<std::optional<place>> {
+  if (p.root.kind != place_root::origin::temporary) {
+    return std::optional(pure_copy(p));
+  }
+  if (!p.root.accessor) {
+    return std::optional<place>{};
+  }
+  const auto &accessor = static_cast<const call &>(*p.root.value);
+  const auto &receiver = *accessor.args.front();
+  const auto *from =
+      receiver.kind == node_kind::borrow
+          ? &static_cast<const borrow &>(receiver).of
+      : receiver.kind == node_kind::use ? &static_cast<const use &>(receiver).from
+                                        : nullptr;
+  if (from == nullptr ||
+      std::ranges::any_of(accessor.args | std::views::drop(1),
+                          [&](const auto &key) -> bool {
+                            return !is_copy(key->type) ||
+                                   (key->kind != node_kind::literal &&
+                                    whole_local(*key) == nullptr);
+                          })) {
+    return std::optional<place>{};
+  }
+  auto target = callee{};
+  if (accessor.target.kind == callee::form::intrinsic) {
+    // A range of a builtin sequence: the same view, only for reading.
+    auto params = src_.types.entry(accessor.target.signature).args;
+    params.front() =
+        src_.types.ref_to(src_.types.entry(params.front()).result, false);
+    target.kind = callee::form::intrinsic;
+    target.name = accessor.target.name;
+    target.signature = src_.types.fn_of(
+        std::move(params),
+        src_.types.builtin_generic(
+            "slice", {src_.types.entry(accessor.type).args.front()}));
+  } else {
+    const auto reads = accessor_reads_.find(&accessor);
+    if (reads == accessor_reads_.end()) {
+      return std::optional<place>{};
+    }
+    CORE_TRY(named, callee_of(reads->second, accessor.span));
+    target = std::move(named);
+  }
+  const auto params = src_.types.entry(target.signature).args;
+  if (params.size() != accessor.args.size()) {
+    return std::optional<place>{};
+  }
+  for (std::size_t i = 1; i < params.size(); ++i) {
+    if (!same_here(params[i], accessor.args[i]->type)) {
+      return std::optional<place>{};
+    }
+  }
+  CORE_TRY(source, read_copy(*from));
+  if (!source.has_value()) {
+    return source;
+  }
+  auto args = ptr_vec<expr>{};
+  CORE_TRY(lent, lend(*std::move(source), 0, params.front(), accessor.span));
+  args.push_back(std::move(lent));
+  for (const auto &key : accessor.args | std::views::drop(1)) {
+    args.push_back(copy_fixed(*key));
+  }
+  auto copy =
+      accessed(direct_call(std::move(target), std::move(args), accessor.span));
+  copy_steps(p, p.path.size(), copy);
+  return std::optional(std::move(copy));
 }
 
 auto body_builder::bind_accessors(place &target, bool whole, source_span span,
@@ -492,6 +565,12 @@ auto body_builder::pure_copy(const place &p, std::size_t steps) -> place {
   copy.root.name = p.root.name;
   copy.root.module = p.root.module;
   copy.root.type = p.root.type;
+  copy_steps(p, steps, copy);
+  return copy;
+}
+
+auto body_builder::copy_steps(const place &p, std::size_t steps, place &copy)
+    -> void {
   for (const auto &step : p.path | std::views::take(steps)) {
     auto next = projection{};
     next.kind = step.kind;
@@ -504,7 +583,6 @@ auto body_builder::pure_copy(const place &p, std::size_t steps) -> place {
     }
     copy.path.push_back(std::move(next));
   }
-  return copy;
 }
 
 auto body_builder::replaces_owned(const place &target) const -> bool {
@@ -548,6 +626,21 @@ auto body_builder::assign_into(const ast::assign_stmt &assign,
   } else {
     CORE_TRY(assigned, value_as(*assign.value, target_type));
     value = std::move(assigned);
+  }
+  if (apply.has_value() && apply->method.has_value() &&
+      target.root.kind == place_root::origin::temporary) {
+    // The method borrows the old value, and its other operand may borrow the
+    // same collection (`ps[0].name += ps[1].name`). So the old value is read
+    // through a shared borrow, and what is left is the store of the result.
+    bind_impure_parts(target, /*locals_change=*/true, assign.span, out);
+    CORE_TRY(current, read_copy(target));
+    if (current.has_value()) {
+      bind_value(value, out);
+      CORE_TRY(combined, compound_value(assign, *std::move(apply),
+                                        *std::move(current), std::move(value)));
+      value = std::move(combined);
+      apply.reset();
+    }
   }
   // Checking an invariant, reading the old value and dropping it each name
   // the target again. An accessor's borrow must not be held while the value
@@ -663,43 +756,61 @@ auto body_builder::index_set_into(const ast::assign_stmt &assign,
     operand = std::move(assigned);
   }
   const auto named_again = compound || inside_invariant(object, /*whole=*/true);
-  auto checked = std::vector<place>{};
-  if (named_again) {
-    const auto locals_change = !changes_nothing(operand.get());
-    bind_impure_parts(object, locals_change, assign.span, out);
-    bind_operand(key, locals_change, out);
-    checked = fix_target(object, /*whole=*/true, operand, assign.span, out);
-  }
-  const auto read = [&](const semantic::resolved_callee &resolved)
-      -> result<ptr<expr>> {
-    CORE_TRY(target, callee_of(resolved, index.span));
-    const auto reads = src_.types.entry(target.signature).args;
-    if (reads.size() != 2 || !same_here(reads[1], params[1])) {
-      return fail("missing record: places",
-                  std::format("`{}` does not take the key `{}` takes",
-                              target.name, store.name),
-                  index.span);
-    }
-    auto args = ptr_vec<expr>{};
-    CORE_TRY(receiver, lend_place(pure_copy(object), lending, reads[0],
-                                  index.object->span));
-    args.push_back(std::move(receiver));
-    args.push_back(copy_fixed(*key));
-    auto called = direct_call(std::move(target), std::move(args), index.span);
-    called->key = key_of(&index);
-    return called;
-  };
-  auto value = std::move(operand);
-  if (operation.has_value()) {
+  // The new value of the element, from the one read out of `from`.
+  const auto changed_in = [&](place from) -> result<ptr<expr>> {
+    const auto read = [&](const semantic::resolved_callee &resolved)
+        -> result<ptr<expr>> {
+      CORE_TRY(target, callee_of(resolved, index.span));
+      const auto reads = src_.types.entry(target.signature).args;
+      if (reads.size() != 2 || !same_here(reads[1], params[1])) {
+        return fail("missing record: places",
+                    std::format("`{}` does not take the key `{}` takes",
+                                target.name, store.name),
+                    index.span);
+      }
+      auto args = ptr_vec<expr>{};
+      CORE_TRY(receiver, lend_place(std::move(from), lending, reads[0],
+                                    index.object->span));
+      args.push_back(std::move(receiver));
+      args.push_back(copy_fixed(*key));
+      auto called = direct_call(std::move(target), std::move(args), index.span);
+      called->key = key_of(&index);
+      return called;
+    };
     CORE_TRY(current, element_read(index, type, read));
     if (!current.has_value()) {
       return fail("missing record: places",
                   "an element changed through `set_at` with no way to read it",
                   index.span);
     }
-    CORE_TRY(changed, compound_value(assign, *std::move(operation),
-                                     *std::move(current), std::move(value)));
+    return compound_value(assign, *std::move(operation), *std::move(current),
+                          std::move(operand));
+  };
+  auto checked = std::vector<place>{};
+  if (named_again) {
+    const auto locals_change = !changes_nothing(operand.get());
+    bind_impure_parts(object, locals_change, assign.span, out);
+    bind_operand(key, locals_change, out);
+    if (operation.has_value() && operation->method.has_value() &&
+        object.root.kind == place_root::origin::temporary) {
+      // As in `assign_into`: the other operand may borrow what the object's
+      // accessor would borrow mutably.
+      CORE_TRY(readable, read_copy(object));
+      if (readable.has_value()) {
+        bind_value(operand, out);
+        CORE_TRY(changed, changed_in(*std::move(readable)));
+        operand = std::move(changed);
+        operation.reset();
+      }
+    }
+    checked = fix_target(object, /*whole=*/true, operand, assign.span, out);
+  }
+  auto value = ptr<expr>{};
+  if (operation.has_value()) {
+    CORE_TRY(changed, changed_in(pure_copy(object)));
     value = std::move(changed);
+  } else {
+    value = std::move(operand);
   }
   if (named_again) {
     // The new value is complete before `set_at` borrows the collection.

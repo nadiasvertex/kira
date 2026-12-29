@@ -733,6 +733,23 @@ auto core_lowerer::intrinsic_call(const core::call &source)
                              : ast::unary_op::addr_of,
         std::move(element)));
   }
+  if (name == "range_view_by") {
+    if (wrong_operands(2)) {
+      return refuse_operands();
+    }
+    auto object = receiver_operand(*source.args[0]);
+    if (!object.has_value()) {
+      return object;
+    }
+    auto held = later_operand(*source.args[1], {}, &*object);
+    if (!held.has_value()) {
+      return held;
+    }
+    auto view = hir::make<hir_index>(source.span, type, std::move(*object),
+                                     std::move(*held));
+    view->by_range_value = true;
+    return ptr<hir_expr>(std::move(view));
+  }
   // Range-indexing a builtin sequence is an index by the range, `a..b`,
   // `a..=b` or `a..`, which the storage form reads.
   if (name == "range_view" || name == "range_view_inclusive" ||

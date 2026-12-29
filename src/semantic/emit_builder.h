@@ -142,11 +142,19 @@ build_expression_function(const emit_source &source,
 /// What a place is built for. A part of a user collection, `v[i]`, is
 /// reached through `index_at`/`at_ref` when it is read and through `at_mut`
 /// when it is written or mutably borrowed, and so is every place it is the base
-/// of (`v[i].f = x`, `v[i][j] = x`).
+/// of (`v[i].f = x`, `v[i][j] = x`). A range, `v[a..b]`, is a view and not a
+/// part: it is a `slice_mut` where an element of it is written.
 enum class place_access : std::uint8_t {
   read,
   mutate,
+  /// An element of the place is mutated, and the place itself is only the way
+  /// to it.
+  mutate_elements,
 };
+
+[[nodiscard]] constexpr auto mutates(place_access access) -> bool {
+  return access != place_access::read;
+}
 
 /// One function body being built. Every method reads the checker's records
 /// for the AST node it is given and reports a `failure` when one is absent.
@@ -317,6 +325,12 @@ public:
   [[nodiscard]] auto element_read(const ast::index_expr &index, type_id type,
                                   const element_call &call)
       -> result<std::optional<place>>;
+  /// The element `index` changes, through the `at_mut` recorded for it, or the
+  /// mutable view its `view_mut` gives when that is the way to the element
+  /// changed. None when neither applies.
+  [[nodiscard]] auto element_to_change(const ast::index_expr &index,
+                                       type_id type, place_access access)
+      -> result<std::optional<place>>;
   /// The place `value` reads, or a temporary holding it.
   [[nodiscard]] auto place_from_value(ptr<expr> value) -> place;
   auto add_deref(place &p) -> void;
@@ -412,6 +426,8 @@ public:
   [[nodiscard]] auto apply_deref_steps(place p,
                                        const std::vector<semantic::deref_step>
                                            &steps,
+                                       const std::vector<semantic::deref_step>
+                                           &reads,
                                        source_span span) -> result<place>;
 
   // ---- expressions (emit_expr.cpp) ---------------------------------------
@@ -485,12 +501,15 @@ public:
   /// A range as a value: a struct of `std.traits` built from its bounds.
   [[nodiscard]] auto range_value(const ast::binary_expr &range, type_id type)
       -> result<ptr<expr>>;
-  /// `xs[a..b]` on an `array`, `slice`, `slice_mut` or `str`: the
-  /// `range_view` intrinsic over the container and the two bounds, or
-  /// `range_view_inclusive` for `xs[a..=b]`.
-  [[nodiscard]] auto range_index(const ast::index_expr &index,
-                                 const ast::binary_expr &range, type_id type)
-      -> result<ptr<expr>>;
+  /// Whether `type` is one of the range types of `std.traits`.
+  [[nodiscard]] auto is_range(type_id type) const -> bool;
+  /// `xs[a..b]` on an `array`, `slice`, `slice_mut` or `str`, whose recorded
+  /// type is `type`: a temporary that holds the view, made by the
+  /// `range_view` intrinsic over the container and the two bounds,
+  /// `range_view_inclusive` for `xs[a..=b]`, `range_view_from` for `xs[a..]`,
+  /// or `range_view_by` for a range that is not written in the brackets.
+  [[nodiscard]] auto range_index(const ast::index_expr &index, type_id type,
+                                 place_access access) -> result<place>;
   [[nodiscard]] auto struct_of(const ast::struct_expr &literal)
       -> result<ptr<expr>>;
   [[nodiscard]] auto tuple_of(const ast::tuple_expr &tuple)
@@ -560,6 +579,15 @@ public:
                       const ast::index_expr &index,
                       const semantic::resolved_callee &set_at,
                       ptr_vec<stmt> &out) -> result<void>;
+  /// Binds the value of an assignment, so that it is evaluated here.
+  auto bind_value(ptr<expr> &value, ptr_vec<stmt> &out) -> void;
+  /// `p`, whose own operands are bound, as a place that is only read: an
+  /// accessor's call becomes the one that lends the same part with a `&`
+  /// (`at_ref` for `at_mut`). None when the type has no such method, or a key
+  /// is not `copy`.
+  [[nodiscard]] auto read_copy(const place &p) -> result<std::optional<place>>;
+  /// Appends a copy of the first `steps` steps of `p` to `copy`.
+  auto copy_steps(const place &p, std::size_t steps, place &copy) -> void;
   /// Whether `source` gives one value however often it is evaluated: a
   /// literal, or a read of a local that never changes.
   [[nodiscard]] auto is_fixed(const expr &source) const -> bool;
@@ -1052,6 +1080,9 @@ public:
   std::vector<const ast::contract_clause *> post_contracts_;
   /// The parameters open in a template's body; empty otherwise.
   std::vector<type_id> generic_params_;
+  /// What reads the part that an accessor's call (`place_root::accessor`)
+  /// gives to be changed: `at_ref` for `at_mut`, `deref` for `deref_mut`.
+  std::unordered_map<const expr *, semantic::resolved_callee> accessor_reads_;
   std::unordered_set<type_id> open_params_;
   /// An implicit generic's leaves, settled, and the type parameter standing
   /// for each (`implicit_signature::open_params`): `settle` reads each leaf

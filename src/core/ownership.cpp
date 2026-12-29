@@ -1785,6 +1785,13 @@ private:
         return static_spelling(b.of.root.name);
       }
     }
+    if (c.target.kind == callee::form::intrinsic &&
+        c.target.name.starts_with("range_view")) {
+      // `ys[a..b]` of a view, which is passed by value.
+      if (auto indexed = indexed_spelling(c); !indexed.empty()) {
+        return indexed;
+      }
+    }
     return std::format("{}(…)", method_spelling(c.target));
   }
 
@@ -4664,7 +4671,7 @@ private:
       cfg_.locals[local].drop_reads = false;
       note_drop_reads(local, *l.value);
     }
-    if (spelled == "<for iterator>") {
+    if (spelled == "<for iterator>" || spelled == "<for container>") {
       // What a `for` loop iterates, held for the whole loop.
       cfg_.locals[local].role = local_role::loop_source;
     }

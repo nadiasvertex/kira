@@ -241,12 +241,15 @@ auto is_bare_param(const semantic::type_table &types, type_id type) -> bool {
          kind == type_kind::param_app_kind;
 }
 
-/// Whether `expr` is `xs[a..b]`: a new view of `xs`, not a place inside it.
+/// Whether `expr` is `xs[a..b]` or `xs[r]` with a range `r`: a new view of `xs`, not a place inside it.
 [[nodiscard]] auto is_range_index(const hir_expr &expr) -> bool {
   if (expr.kind != hir_node_kind::hir_index) {
     return false;
   }
   const auto &index = dynamic_cast<const hir_index &>(expr);
+  if (index.by_range_value) {
+    return true;
+  }
   if (index.index == nullptr ||
       index.index->kind != hir_node_kind::hir_binary) {
     return false;

@@ -1,0 +1,62 @@
+module codegen_stress.writes_through_ranges
+
+# A write to an element of a range changes the list, array or view behind it,
+# and `&mut xs[a..b]` can be passed where the view itself is taken.
+# Bit i of the result is set when text i is right.
+# expect: 31
+
+type part = { n: int32 }
+type holder = { ys: array[int32, 3], xs: list[part] }
+extend holder:
+    def set(mut self, v: int32) -> unit:
+        self.ys[1..][1] = v
+        self.xs[0..2][1].n = v + 10
+def first(s: slice_mut[int32]) -> unit:
+    s[0..1][0] = s[0] + 7
+def second(s: &mut slice_mut[int32]) -> unit:
+    s[0..2][1] += 3
+def in_list(var_xs: list[int32]) -> string:
+    var xs = var_xs
+    xs[0..2][0] = 5
+    xs[1..][0] += 10
+    let last = &mut xs[2..=3]
+    last[1] = 9
+    xs[0..3][1..][1] = 20
+    xs[0..1][0] = xs[2]
+    "{xs[0]} {xs[1]} {xs[2]} {xs[3]}"
+def in_array(from: array[int32, 4]) -> string:
+    var ys = from
+    ys[0..2][0] = 5
+    ys[1..][0] += 10
+    let last = &mut ys[2..=3]
+    last[1] = 9
+    ys[0..3][1..][1] = 20
+    ys[0..1][0] = ys[2]
+    "{ys[0]} {ys[1]} {ys[2]} {ys[3]}"
+def main() -> int32:
+    var xs: list[int32] = [10, 2, 3]
+    var ys: array[int32, 3] = [11, 2, 3]
+    first(&mut xs[0..2])
+    second(&mut xs[0..2])
+    first(&mut ys[0..2])
+    second(&mut ys[0..2])
+    let lent = "{xs[0]} {xs[1]} {xs[2]} | {ys[0]} {ys[1]} {ys[2]}"
+    var h = holder{ ys: [4, 5, 6], xs: [part{ n: 1 }, part{ n: 2 }] }
+    h.set(30)
+    let held = "{h.ys[2]} {h.xs[1].n}"
+    var ss: array[string, 3] = ["a".to_string(), "y".to_string(), "w".to_string()]
+    ss[0..2][1] += "b"
+    ss[0..1][0] = "z".to_string()
+    ss[1..][1] += ss[0..1][0]
+    var right = 0
+    if in_list([1, 2, 3, 4]) == "20 12 20 9":
+        right += 1
+    if in_array([1, 2, 3, 4]) == "20 12 20 9":
+        right += 2
+    if lent == "17 5 3 | 18 5 3":
+        right += 4
+    if held == "30 40":
+        right += 8
+    if "{ss[0]} {ss[1]} {ss[2]}" == "z yb wz":
+        right += 16
+    right

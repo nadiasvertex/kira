@@ -1,0 +1,148 @@
+module codegen_stress.loops_over_owned_array_elements
+
+# The variable of a loop over an array or a slice names an element that moves
+# where it is. A loop over the array itself takes it and drops it at the end;
+# a loop over a `list` would drop each element in turn.
+# Each text ends with the sum of the ids dropped once the function returned.
+# Bit i of the result is set when text i is right.
+# expect: 1023
+
+type counter = { drops: *mut int32, id: int32 }
+impl drop for counter:
+    machine def drop(mut self):
+        self.drops[0] = self.drops[0] + self.id
+machine def mk(at: *mut int32, id: int32) -> counter: counter{ drops: at, id: id }
+machine def two(at: *mut int32, a: int32, b: int32) -> array[counter, 2]: [mk(at, a), mk(at, b)]
+machine def three(at: *mut int32) -> array[counter, 3]: [mk(at, 1), mk(at, 10), mk(at, 100)]
+def see(c: &counter) -> int32: c.id
+machine def by_value(at: *mut int32) -> string:
+    let ys: array[counter, 3] = [mk(at, 1), mk(at, 10), mk(at, 100)]
+    var t = 0
+    var before = 0
+    for y in ys:
+        t += y.id
+        before += at[0]
+    "{t} {before}"
+machine def breaks(at: *mut int32) -> string:
+    let ys: array[counter, 3] = [mk(at, 1), mk(at, 10), mk(at, 100)]
+    var t = 0
+    var before = 0
+    for y in ys:
+        t += y.id
+        before += at[0]
+        if y.id == 10:
+            break
+    "{t} {before}"
+machine def returns(at: *mut int32) -> string:
+    for y in three(at):
+        if y.id == 1:
+            continue
+        return "{see(&y)}"
+    "none".to_string()
+machine def lent(at: *mut int32) -> string:
+    var ys: array[counter, 3] = [mk(at, 1), mk(at, 10), mk(at, 100)]
+    var t = 0
+    for y in &ys:
+        t += y.id
+    for y in ys[1..]:
+        t += y.id
+    for mut y in &mut ys:
+        y.id += 1
+    for mut y in &mut ys[0..1]:
+        y.id += 5
+    for y in &ys if y.id > 7:
+        t += y.id
+    "{t} {at[0]}"
+machine def parts(at: *mut int32) -> string:
+    let ys: array[(counter, int32), 2] = [(mk(at, 1), 5), (mk(at, 10), 6)]
+    var t = 0
+    for (c, k) in &ys:
+        t += c.id * k
+    for (_, k) in ys:
+        t += k
+    "{t} {at[0]}"
+machine def nested(at: *mut int32) -> string:
+    let ys: array[array[counter, 2], 2] = [[mk(at, 1), mk(at, 2)], [mk(at, 3), mk(at, 4)]]
+    var t = 0
+    for row in ys:
+        for c in &row:
+            t += c.id
+        for c in row[1..2]:
+            t = t * 2 + c.id
+    "{t}"
+machine def comprehensions(at: *mut int32) -> string:
+    let ys: array[counter, 2] = [mk(at, 1), mk(at, 2)]
+    let twice = for y in &ys => y.id * 2
+    let some_of = for y in ys if y.id == 2 => y.id * 3
+    "{twice[0] + twice[1] * 10 + some_of[0] * 100}"
+machine def captured(at: *mut int32) -> string:
+    let ys: array[counter, 2] = [mk(at, 1), mk(at, 2)]
+    var t = 0
+    for y in &ys:
+        let f = () => y.id + 1
+        t += f()
+    "{t} {at[0]}"
+machine def both(at: *mut int32) -> string:
+    for y in two(at, 1, 2):
+        for z in two(at, 30, 40):
+            if z.id == 30:
+                return "{y.id + z.id}"
+    "none".to_string()
+def lengths(xs: slice[string]) -> int32:
+    var t = 0
+    for x in xs if x.len() > 1:
+        t += int32(x.len())
+    t
+def total[T: named](xs: &slice[T]) -> int32:
+    var t = 0
+    for x in xs:
+        t += x.n()
+    t
+trait named:
+    def n(self) -> int32
+impl named for string:
+    def n(self) -> int32: int32(self.len())
+def any_lengths(xs):
+    var t = 0
+    for x in xs:
+        t += int32(x.len())
+    t
+def of_two(xs: &array[string, 2]) -> &string:
+    for x in xs:
+        if x.len() == 2:
+            return &x
+    &xs[0]
+def strings() -> string:
+    let ss: array[string, 3] = ["a".to_string(), "bc".to_string(), "def".to_string()]
+    let ls: list[string] = ["a".to_string(), "bc".to_string()]
+    let pair: array[string, 2] = ["x".to_string(), "yz".to_string()]
+    "{lengths(ss[0..])} {lengths(ls[0..])} {total(&ss[1..])} {any_lengths(&ss)} {*of_two(&pair)}"
+machine def ended(shown: string, at: *mut int32) -> string:
+    let dropped = at[0]
+    at[0] = 0
+    "{shown}, {dropped}"
+machine def main() -> int32:
+    var ids = [0]
+    let at = ids.as_mut_ptr()
+    var right = 0
+    if ended(by_value(at), at) == "111 0, 111":
+        right += 1
+    if ended(breaks(at), at) == "11 0, 111":
+        right += 2
+    if ended(returns(at), at) == "10, 111":
+        right += 4
+    if ended(lent(at), at) == "333 0, 119":
+        right += 8
+    if ended(parts(at), at) == "76 11, 11":
+        right += 16
+    if ended(nested(at), at) == "34, 10":
+        right += 32
+    if ended(comprehensions(at), at) == "642, 3":
+        right += 64
+    if ended(captured(at), at) == "5 0, 3":
+        right += 128
+    if ended(both(at), at) == "31, 73":
+        right += 256
+    if strings() == "5 2 5 6 yz":
+        right += 512
+    right

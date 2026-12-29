@@ -1731,9 +1731,7 @@ auto checker::require_index_trait(const ast::index_expr &index, type_id object,
   // place, through `at_ref`'s address, so a borrow or field read of it
   // does not see a bitwise copy. Lowering picks it when the element type
   // is not `copy`.
-  if (const auto by_ref = index_method(target, "index_ref", "at_ref", key)) {
-    dispatch_index_when_settled(&place_record::at_ref, index, *by_ref, target);
-  }
+  record_index_ref_dispatch(index, target, key);
   // A write to a part of `v[i]` (`v[i].f = x`, `v[i][j] = x`, `v[i] += x`,
   // a `mut self` method on `v[i]`) reaches the element through `at_mut`,
   // not through `index_at` or `at_ref`. Which of these a place needs is known
@@ -1762,6 +1760,15 @@ auto checker::record_index_mut_dispatch(const ast::index_expr &index,
                                         type_id target, type_id key) -> void {
   if (const auto found = mutable_index_method(target, key)) {
     dispatch_index_when_settled(&place_record::at_mut, index, *found, target);
+  }
+}
+
+/// Records the method that lends `v[i]` with a `&`, when the type has one for
+/// this key. Quiet, as `record_index_mut_dispatch` is.
+auto checker::record_index_ref_dispatch(const ast::index_expr &index,
+                                        type_id target, type_id key) -> void {
+  if (const auto by_ref = index_method(target, "index_ref", "at_ref", key)) {
+    dispatch_index_when_settled(&place_record::at_ref, index, *by_ref, target);
   }
 }
 
@@ -1837,17 +1844,27 @@ auto checker::infer_bound_index_mut(const ast::index_expr &index,
             bound_method_call(object, *fact, name, index.object.get())) {
       session_.places_[&index].at_mut = *std::move(record);
     }
+    // `v[i] op= x` reads the element through `at_ref`.
+    if (const auto *by_ref = index_fact(facts, "index_ref", key)) {
+      if (auto record = bound_method_call(object, *by_ref, "at_ref",
+                                          index.object.get())) {
+        session_.places_[&index].at_ref = *std::move(record);
+      }
+    }
     record_operand_lending(*index.object, object);
     defer_to_instances(
         index, [this, &index, object, key](instance_subst &subst) -> void {
           const auto target =
               strip_refs(reveal(substitute_type(object, subst)));
-          record_index_mut_dispatch(*clone_of(subst, &index), target,
-                                    substitute_type(key, subst));
+          const auto &copy = *clone_of(subst, &index);
+          const auto copy_key = substitute_type(key, subst);
+          record_index_mut_dispatch(copy, target, copy_key);
+          record_index_ref_dispatch(copy, target, copy_key);
         });
     if (mentions_existential(object)) {
       with_revealed(object, [this, &index, key](type_id hidden) -> void {
         (void)require_index_mut_trait(index, hidden, reveal(key));
+        record_index_ref_dispatch(index, hidden, reveal(key));
       });
     }
     return mutable_index_type(object, *fact->trait, key);
@@ -2231,10 +2248,6 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
   const auto key_is_range = is_range_type(key);
 
   const auto key_span = index.key() != nullptr ? index.key()->span : index.span;
-  // A built-in sequence takes its bounds from the range written in the
-  // brackets.
-  const auto *written = ast::as<const ast::binary_expr>(index.key());
-  const auto holds_range = key_is_range && written == nullptr;
   const auto require_integer_key = [&] -> void {
     if (!key_is_range && !session_.types_.is_unknown(key) &&
         !session_.types_.is_integer(key) && !leaf_ctxt_.is_open_number(key)) {
@@ -2301,9 +2314,6 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
     return entry.result;
   case type_kind::array_kind:
     require_integer_key();
-    if (holds_range) {
-      report_unbuilt(core::unbuilt::range_value_index, key_span);
-    }
     return key_is_range
                ? session_.types_.builtin_generic("slice", {entry.result})
                : entry.result;
@@ -2328,9 +2338,6 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
       // mutable slice is still mutable) — `slice` range-slices to a plain
       // (immutable) `slice`, same as before.
       if (key_is_range) {
-        if (holds_range) {
-          report_unbuilt(core::unbuilt::range_value_index, key_span);
-        }
         return session_.types_.builtin_generic(
             entry.name == "slice_mut" ? "slice_mut" : "slice", {element});
       }
@@ -2341,9 +2348,6 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
   case type_kind::builtin_kind: {
     if (entry.name == "str") {
       require_integer_key();
-      if (holds_range) {
-        report_unbuilt(core::unbuilt::range_value_index, key_span);
-      }
       // A range slice of a `str` is a `str`; a single scalar index yields
       // the `byte` at that position in the UTF-8 backing bytes (mirroring
       // `slice[byte]`, which the `builtin_generic_kind` arm below already

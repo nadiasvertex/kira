@@ -1434,6 +1434,13 @@ private:
     return types_.entry(type).kind;
   }
 
+  /// Whether `info` holds the value of an assignment, which is evaluated
+  /// before the place it is stored in is reached.
+  [[nodiscard]] static auto
+  is_assigned_value(const ownership::local_info &info) -> bool {
+    return info.name == "<assigned value>";
+  }
+
   /// "the view `s` of `xs`", "the closure `a`", "the reference `r` to `x`",
   /// "the `for` loop over `xs`", or "`t`, which borrows `n`," — chosen from
   /// how the borrow was made, then what holds it.
@@ -1446,6 +1453,9 @@ private:
     }
     if (info.role == local_role::crew_tasks) {
       return std::string("a task spawned into this crew");
+    }
+    if (is_assigned_value(info)) {
+      return std::string("the value of this assignment");
     }
     if (loan.origin == loan_origin::capture && !loan.carrier.empty()) {
       return std::format("the closure `{}`", loan.carrier);
@@ -1785,6 +1795,15 @@ private:
     auto help = std::string{};
     switch (m.reason) {
     case move_block::element:
+      if (m.owner == "<for container>") {
+        message = "cannot move an element out of the array or slice a loop "
+                  "goes over";
+        label = "the loop's variable names the element where it is, and does "
+                "not own it";
+        help = "borrow the element instead of moving it (write `&` before "
+               "it), or loop over a `list`, which hands over each element";
+        break;
+      }
       message = std::format("cannot move out of an element of `{}`", m.owner);
       label = std::format("this element is still owned by `{}`", m.owner);
       help = "borrow the element instead of moving it (write `&` before it), "
@@ -2338,6 +2357,20 @@ private:
           root));
       d.with_help(std::format("collect what the loop needs to change and "
                               "apply it to `{}` after the loop ends",
+                              root));
+      diag_.emit(d);
+      return;
+    }
+    if (is_assigned_value(info)) {
+      d.with_secondary_label(
+          loan.span,
+          std::format("this value borrows `{}`, and is stored after", root));
+      d.with_note(std::format("the value on the right is evaluated first, and "
+                              "then the place on the left is reached through "
+                              "`{}`",
+                              root));
+      d.with_help(std::format("make a value on the right that does not borrow "
+                              "`{}`, such as an owned copy",
                               root));
       diag_.emit(d);
       return;

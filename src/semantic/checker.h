@@ -6602,6 +6602,8 @@ private:
   auto infer_bound_index_mut(const ast::index_expr &index, type_id object,
                              type_id key, source_span span) -> type_id;
 
+  auto record_index_ref_dispatch(const ast::index_expr &index, type_id target,
+                                 type_id key) -> void;
   auto record_index_mut_dispatch(const ast::index_expr &index, type_id target,
                                  type_id key) -> void;
   auto require_index_mut_trait(const ast::index_expr &index, type_id object,

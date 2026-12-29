@@ -636,7 +636,7 @@ auto core_lowerer::match(const core::match_expr &source, type_id type)
           {pattern_step{.kind = core::projection::step::variant_payload,
                         .index = 0,
                         .name = "some"}},
-          true, stmts);
+          element_from::iterator, stmts);
       pop_scope();
       if (!done.has_value()) {
         return std::unexpected(done.error());
@@ -854,7 +854,7 @@ auto core_lowerer::let_pattern_into(const core::match_expr &source,
 auto core_lowerer::loop_body_into(const core::match_arm &arm,
                                   const place_fn &element, const head_fn &head,
                                   const std::vector<pattern_step> &prefix,
-                                  bool own_plain, ptr_vec<hir_node> &out)
+                                  element_from from, ptr_vec<hir_node> &out)
     -> core_result<void> {
   const auto &bindings = arm.alternatives.front().bindings;
   const auto &first = head(arm.alternatives.front());
@@ -868,8 +868,12 @@ auto core_lowerer::loop_body_into(const core::match_arm &arm,
   if (plain) {
     const auto &binding = bindings.front();
     const auto symbol = declare(binding.symbol, binding.name);
-    out.push_back(hir::make<hir_let>(span, symbol, binding.name, element()));
-    if (own_plain &&
+    auto bound = hir::make<hir_let>(span, symbol, binding.name, element());
+    if (binding.how == core::pattern_binding::mode::alias) {
+      bound->how = hir_let::form::alias;
+    }
+    out.push_back(std::move(bound));
+    if (from == element_from::iterator &&
         drops_.schedule().owned_bindings.contains(binding.key)) {
       own(binding.key, symbol);
       drops_.declare_flags(binding.key, span, out);
@@ -882,7 +886,11 @@ auto core_lowerer::loop_body_into(const core::match_arm &arm,
     names_.insert_or_assign(symbol, name);
     auto value = element();
     const auto type = value->type;
-    out.push_back(hir::make<hir_let>(span, symbol, name, std::move(value)));
+    auto bound = hir::make<hir_let>(span, symbol, name, std::move(value));
+    if (from == element_from::container) {
+      bound->how = hir_let::form::alias;
+    }
+    out.push_back(std::move(bound));
     const place_fn subject = [symbol, type, span, name]() -> ptr<hir_expr> {
       return hir::make<hir_local_ref>(span, type, symbol, name);
     };
@@ -937,7 +945,14 @@ auto core_lowerer::for_element_into(const core::match_expr &source,
   auto held = std::make_shared<ptr<hir_expr>>(std::move(*element));
   const place_fn read = [held]() -> ptr<hir_expr> { return std::move(*held); };
   const auto &arm = source.arms[0];
-  return loop_body_into(arm, read, whole_test, {}, false, out);
+  // An element that moves cannot be taken out of the array or the slice, so
+  // the names stand for it where it is.
+  const auto stays =
+      source.subject.root.kind != core::place_root::origin::temporary &&
+      !facts_.is_copy(source.subject.type(), {});
+  return loop_body_into(arm, read, whole_test, {},
+                        stays ? element_from::container : element_from::copy,
+                        out);
 }
 
 auto core_lowerer::while_let_into(const core::match_expr &source,
@@ -1020,7 +1035,8 @@ auto core_lowerer::while_let_into(const core::match_expr &source,
     }
     push_scope();
     auto stmts = ptr_vec<hir_node>{};
-    auto done = loop_body_into(arm, element, payload_test, prefix, true, stmts);
+    auto done = loop_body_into(arm, element, payload_test, prefix,
+                               element_from::iterator, stmts);
     pop_scope();
     if (!done.has_value()) {
       return done;

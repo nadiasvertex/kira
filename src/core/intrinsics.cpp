@@ -236,19 +236,11 @@ auto op_slice_from_raw_parts(const call_shape &c) -> verdict {
 //  Containers
 // ---------------------------------------------------------------------------
 
-auto range_view_of(const call_shape &c, std::size_t operands) -> verdict {
-  if (auto e = c.arity(operands)) {
-    return e;
-  }
+/// Whether the result is a view of the container operand 0 lends.
+auto view_result(const call_shape &c) -> verdict {
   auto box = container_operand{};
   if (auto e = c.container(0, box)) {
     return e;
-  }
-  for (auto k = std::size_t{1}; k < operands; ++k) {
-    if (!c.is_integer(c.params[k])) {
-      return c.message(
-          std::format("operand {} is `{}`, expected an integer bound", k, c.show(c.params[k])));
-    }
   }
   if (c.is_builtin(box.type, "str")) {
     return c.result_is(box.type);
@@ -266,6 +258,33 @@ auto range_view_of(const call_shape &c, std::size_t operands) -> verdict {
     return c.message("a `slice_mut` result needs the container lent with `&mut`");
   }
   return std::nullopt;
+}
+
+auto range_view_of(const call_shape &c, std::size_t operands) -> verdict {
+  if (auto e = c.arity(operands)) {
+    return e;
+  }
+  for (auto k = std::size_t{1}; k < operands; ++k) {
+    if (!c.is_integer(c.params[k])) {
+      return c.message(
+          std::format("operand {} is `{}`, expected an integer bound", k, c.show(c.params[k])));
+    }
+  }
+  return view_result(c);
+}
+
+auto op_range_view_by(const call_shape &c) -> verdict {
+  if (auto e = c.arity(2)) {
+    return e;
+  }
+  const auto &range = c.entry(c.params[1]);
+  if (range.kind != type_kind::struct_kind || range.module_name != "std.traits" ||
+      range.args.size() != 1 || !c.is_integer(range.args.front()) ||
+      (range.name != "range" && range.name != "closed_range" && range.name != "range_from")) {
+    return c.message(
+        std::format("operand 1 is `{}`, expected a range of integers", c.show(c.params[1])));
+  }
+  return view_result(c);
 }
 
 auto op_range_view(const call_shape &c) -> verdict {
@@ -721,6 +740,8 @@ constexpr auto k_operations = std::to_array<operation>({
     {"range_view_inclusive", op_range_view},
     // `xs[a..]`: to the end of what is viewed.
     {"range_view_from", op_range_view_from},
+    // `xs[r]`, with `r` a value of one of the range types.
+    {"range_view_by", op_range_view_by},
     {"len", op_len},
     {"container_data", op_container_data},
     {"as_bytes", op_as_bytes},

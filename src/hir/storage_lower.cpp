@@ -750,7 +750,7 @@ private:
     if (indexes_raw_pointer(index)) {
       return lower_raw_index(index);
     }
-    if (range_of(index) != nullptr) {
+    if (index.by_range_value || range_of(index) != nullptr) {
       return std::optional<place>{};
     }
     const auto object_layout =
@@ -999,15 +999,82 @@ private:
                 found.element)};
   }
 
+  /// The ends of the range `index` indexes by. Without an `end` the view goes
+  /// as far as the container does.
+  struct range_ends {
+    operand start;
+    std::optional<operand> end;
+    bool inclusive = false;
+  };
+
+  [[nodiscard]] auto range_ends_of(const hir_index &index)
+      -> std::expected<range_ends, storage_lower_error> {
+    if (index.by_range_value) {
+      return held_range_ends(*index.index);
+    }
+    const auto &range = *range_of(index);
+    if (range.lhs == nullptr) {
+      return refuse(index.span, "a range index without a start");
+    }
+    const auto open = range.rhs == nullptr;
+    auto start = lower_operand(*range.lhs, !open && !is_pure(*range.rhs));
+    if (!start.has_value()) {
+      return std::unexpected(start.error());
+    }
+    auto ends = range_ends{
+        .start = std::move(*start),
+        .end = std::nullopt,
+        .inclusive = range.op == ast::binary_op::range_inclusive};
+    if (!open) {
+      auto end = lower_operand(*range.rhs, false);
+      if (!end.has_value()) {
+        return std::unexpected(end.error());
+      }
+      ends.end = std::move(*end);
+    }
+    return ends;
+  }
+
+  /// The fields of a `range`, a `closed_range` or a `range_from`.
+  [[nodiscard]] auto held_range_ends(const hir_expr &held)
+      -> std::expected<range_ends, storage_lower_error> {
+    const auto range = container_place(held);
+    if (!range.has_value()) {
+      return std::unexpected(range.error());
+    }
+    const auto layout = layout_of(range->type, held.span);
+    if (!layout.has_value()) {
+      return std::unexpected(layout.error());
+    }
+    const auto &members = (*layout)->members;
+    const auto field =
+        [&](std::string_view name) -> std::optional<operand> {
+      for (size_t i = 0; i < members.size(); ++i) {
+        if (members[i].name == name) {
+          return read_of(project(*range, member_step(i, std::string(name)),
+                                 members[i].type),
+                         false);
+        }
+      }
+      return std::nullopt;
+    };
+    auto start = field("start");
+    if (!start.has_value()) {
+      return malformed(held.span, "`" + types().display(range->type) +
+                                      "` is not a range");
+    }
+    auto last = field("last");
+    const auto inclusive = last.has_value();
+    return range_ends{.start = std::move(*start),
+                      .end = inclusive ? std::move(last) : field("end"),
+                      .inclusive = inclusive};
+  }
+
   /// `xs[a..b]` (or `a..=b`) into `dest`, a `str` or `slice`: `b <= len` and
   /// then `a <= b` are checked, in that order, and the view's words are
   /// `b - a` and the data pointer advanced by `a`.
   [[nodiscard]] auto lower_range_index(const hir_index &index,
-                                       const hir_binary &range,
                                        const place &dest) -> result {
-    if (range.lhs == nullptr) {
-      return refuse(index.span, "a range index without a start");
-    }
     auto object = container_place(*index.object);
     if (!object.has_value()) {
       return std::unexpected(object.error());
@@ -1021,33 +1088,28 @@ private:
                                     types().display(object->type) + "`");
     }
     auto &found = **view;
-    const auto open = range.rhs == nullptr;
-    auto start = lower_operand(*range.lhs, !open && !is_pure(*range.rhs));
-    if (!start.has_value()) {
-      return std::unexpected(start.error());
+    auto ends = range_ends_of(index);
+    if (!ends.has_value()) {
+      return std::unexpected(ends.error());
     }
     const auto usize = types().usize_type();
     // `xs[a..]` ends where the container does.
-    auto end = open ? std::expected<operand, storage_lower_error>{found.length}
-                    : lower_operand(*range.rhs, false);
-    if (!end.has_value()) {
-      return std::unexpected(end.error());
-    }
-    if (range.op == ast::binary_op::range_inclusive) {
+    auto end = ends->end.has_value() ? std::move(*ends->end) : found.length;
+    if (ends->inclusive) {
       const auto past = new_temp(usize, index.span);
       auto add = storage_op{.kind = op_kind::compute};
       add.dest = whole(past);
       add.computation = compute_kind::binary;
       add.binary = ast::binary_op::add;
-      add.operands.push_back(std::move(*end));
+      add.operands.push_back(std::move(end));
       add.operands.push_back(word_constant(1));
       emit(std::move(add), index.span);
       end = read_of(whole(past), false);
     }
-    const auto last = checked_word(compute_kind::checked_end, std::move(*end),
+    const auto last = checked_word(compute_kind::checked_end, std::move(end),
                                    std::move(found.length), index.span);
     const auto first =
-        checked_word(compute_kind::checked_end, std::move(*start),
+        checked_word(compute_kind::checked_end, std::move(ends->start),
                      read_of(whole(last), false), index.span);
     const auto &dest_entry = types().entry(types().strip_refinement(dest.type));
     const auto data_type = env_.facts.types().ptr_to(
@@ -1327,8 +1389,8 @@ private:
       return lower_match(as<hir_match>(expr), dest);
     case hir_node_kind::hir_index: {
       const auto &index = as<hir_index>(expr);
-      if (const auto *range = range_of(index); range != nullptr) {
-        return lower_range_index(index, *range, dest);
+      if (index.by_range_value || range_of(index) != nullptr) {
+        return lower_range_index(index, dest);
       }
       auto where = lower_place(expr);
       if (!where.has_value()) {

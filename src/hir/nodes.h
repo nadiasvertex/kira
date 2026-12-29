@@ -356,6 +356,10 @@ struct hir_field : hir_expr {
 struct hir_index : hir_expr {
   ptr<hir_expr> object;
   ptr<hir_expr> index;
+  /// `index` is a value of one of the range types, whose fields are the two
+  /// ends of the view `xs[r]`. A range written in the brackets is an
+  /// `hir_binary` of its two ends instead.
+  bool by_range_value = false;
 
   hir_index(source_span s, type_id t, ptr<hir_expr> obj, ptr<hir_expr> idx)
       : hir_expr(hir_node_kind::hir_index, s, t), object(std::move(obj)),

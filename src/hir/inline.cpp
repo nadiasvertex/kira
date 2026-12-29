@@ -218,8 +218,10 @@ auto clone_node(const hir_node &node, symbol_renamer &rename) -> ptr<hir_node> {
   }
   case hir_node_kind::hir_index: {
     const auto &n = dynamic_cast<const hir_index &>(node);
-    return hir::make<hir_index>(span, type, clone_as(*n.object, rename),
-                                clone_as(*n.index, rename));
+    auto copy = hir::make<hir_index>(span, type, clone_as(*n.object, rename),
+                                     clone_as(*n.index, rename));
+    copy->by_range_value = n.by_range_value;
+    return copy;
   }
   case hir_node_kind::hir_tuple: {
     const auto &n = dynamic_cast<const hir_tuple &>(node);

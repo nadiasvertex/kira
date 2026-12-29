@@ -1,6 +1,6 @@
 # Root causes of the remaining open items, fourth pass
 
-Status: 2026-12-29. The decisions are made and batches G, H, I, J and K are built. Follows `spec/root-cause-plan-3.md`.
+Status: 2026-12-29. The decisions are made and batches G, H, I, J, K and L are built. Follows `spec/root-cause-plan-3.md`.
 
 When this was written, `spec/todo.md` had 52 open items. Four are batch C of plan 3, which was built after this analysis in commit `d23bd09f`, together with item 522. Of the other 48, 19 fall into eight batches, one (522) belongs with batch C, and 28 stand alone or are features. The batches are small: most hold two to four items, and most fixes are a few days or less. Three findings change priorities. A `never` value used as an operand is an internal compiler error in ordinary code, so item 504 is much wider than filed. A `mut self` method on any builtin scalar loses its writes without a message. A generic function whose template cannot be built is not checked for ownership at all, so invalid generic code is accepted. The recommended order is `never` values, patterns on borrowed values, receivers, `copy` bounds, unbuilt templates, then mutable ranges. Eight decisions are listed near the end; the one on 519 is made.
 
@@ -157,6 +157,8 @@ Two exceptions remain beside implicit generics (todo 539): `static for` over `T.
 
 ## Batch L: mutable ranges and elements
 
+Built 2026-12-29, with these differences. The range in a variable is not split into its two ends in the core: `range_view_by` takes the range, and lowering reads its fields. A loop over owned elements names each element in place and does not bind a borrow, so the loop variable has the element's type. Loops over arrays also had a wrong result that was not filed: `for mut y in &mut ys` wrote to a copy when the element was a struct that is not `copy`.
+
 Items 508, 421, 505 and 202. A range index gives a view, which is a value, and an element gives a place. The write paths treat both as places reached through a `&mut`.
 
 - **508.** `place_of` requires the result of `at_mut` to be a `&mut` (`src/semantic/emit_expr.cpp:1066`). For a range, `at_mut` holds the `view_mut` of `index_view_mut`, which returns a `slice_mut` by value. `&mut xs[a..b]` has a case for this (`:1700`) and other writes do not. Reproduced also for `&mut xs[0..2][0]`, `xs[0..2][0].n = 4` and `+=`.
@@ -217,7 +219,7 @@ These have causes of their own.
 ## Features that are not built
 
 - **Tasks**: 42 (waiting in a part that may not run), 95 (`result[T, never]`), 48 (async generators and contracts), and the second part of 208 (a task result that holds an owned array). All are reported clearly. 42 and 95 were run. 42 is the one that ordinary programs meet, and plan 3's fix stands.
-- **Loops over owned elements**: the first part of 208. Reproduced for an array, a borrowed array and a slice of a `list[string]`. The last is common, so this part is worth raising in priority. The loop should bind a borrow of each element, as a loop over a `list` does.
+- **Loops over owned elements**: the first part of 208. Reproduced for an array, a borrowed array and a slice of a `list[string]`. The last is common, so this part is worth raising in priority. The loop should bind a borrow of each element, as a loop over a `list` does. Built with batch L.
 - **Other language features**: 2, 206, 323.
 - **Numbers and platform**: 5, 10.
 - **Library and tools**: 1, 3, 4.
@@ -242,7 +244,7 @@ Compiler errors in ordinary code and wrong results come first. Batches G and H a
 3. **Batch I** (517, 512). Built 2026-12-29.
 4. **Batch J** (513, 514, 515). Built 2026-12-29.
 5. **Batch K** (290, then 500 and 284, then the check for gaps). It accepts invalid code, and its last step guards against later gaps. Built 2026-12-29.
-6. **Batch L** (508 and 421, then 505, then 202), together with loops over owned elements from 208.
+6. **Batch L** (508 and 421, then 505, then 202), together with loops over owned elements from 208. Built 2026-12-29.
 7. **Small items**: 520 from batch N, then 516, 511, 211, 267, 231, 363, 380, 521. Close 13. Item 519 is now to be built, as decision 7 describes.
 8. **Item 42**, then 303, 296 and 507.
 9. **Batch M**: 460, and 518 if it is to be built.

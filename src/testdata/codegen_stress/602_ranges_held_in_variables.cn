@@ -1,0 +1,58 @@
+module codegen_stress.ranges_held_in_variables
+
+# A built-in sequence takes any range as an index, not only one written in the
+# brackets. The object is evaluated before the range.
+# Bit i of the result is set when text i is right.
+# expect: 127
+
+type window = { r: range[usize] }
+def pick(order: &mut int32) -> range[usize]:
+    *order = *order * 10 + 2
+    1..3
+def make(order: &mut int32) -> array[int32, 3]:
+    *order = *order * 10 + 1
+    [5, 6, 7]
+def fill[T: copy, n: usize](ys: &mut array[T, n], r: range[usize], v: T) -> unit:
+    for i in 0..ys[r].len():
+        ys[r][i] = v
+def main() -> int32:
+    let ys: array[int32, 4] = [1, 2, 3, 4]
+    let r: range[usize] = 1..3
+    let c: closed_range[usize] = 1..=2
+    let f: range_from[usize] = 2..
+    let by_range = "{ys[r][0]} {ys[r][1]}"
+    let by_others = "{ys[c][1]} {ys[f][1]} {ys[0..3][f][0]}"
+    let s = "hello"
+    let rr = &c
+    let w = window{ r: 0..2 }
+    let rs = [f]
+    let text = "{s[1..=3]} {"héllo"[(0..3)]}"
+    let lengths = "{ys[rr].len()} {ys[w.r].len()} {ys[0..3][rs[0]].len()}"
+    var order: int32 = 0
+    let one = make(&mut order)[pick(&mut order)][0]
+    var total = 0
+    for y in ys[c]:
+        total += y
+    var zs: array[int32, 3] = [0, 0, 0]
+    fill(&mut zs, r, 9)
+    let sub = &mut zs[w.r]
+    sub[0] = 1
+    sub[1] = 2
+    let written = "{zs[0]} {zs[1]}"
+    fill(&mut zs, r, 9)
+    var right = 0
+    if by_range == "2 3":
+        right += 1
+    if by_others == "3 4 3":
+        right += 2
+    if text == "ell hé":
+        right += 4
+    if lengths == "2 2 1":
+        right += 8
+    if "{one} {total - 3} {ys[r].len() + 1}" == "6 2 3":
+        right += 16
+    if "{zs[1]} {zs[2]} {order - 12}" == "9 9 0":
+        right += 32
+    if written == "1 2":
+        right += 64
+    right

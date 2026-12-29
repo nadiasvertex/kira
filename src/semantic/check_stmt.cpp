@@ -126,6 +126,10 @@ auto checker::check_user_index_assignment(const ast::expr &target,
                               : require_index_trait(index, object, key),
                           stored);
   }
+  if (in_place) {
+    // The operator's method borrows the old value through `at_ref`.
+    record_index_ref_dispatch(index, strip_refs(object), key);
+  }
   const auto element =
       in_place ? strip_refs(require_index_mut_trait(index, object, key))
                : require_index_set_trait(index, object, key);

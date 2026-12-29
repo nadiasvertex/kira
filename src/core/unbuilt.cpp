@@ -45,19 +45,10 @@ auto describe(unbuilt feature) -> unbuilt_feature {
                     "`never`",
             .help = "Return the value itself, since the task cannot "
                     "fail."};
-  case unbuilt::owned_array_iteration:
-    return {.what = "a `for` loop over an array or a slice whose elements "
-                    "need a drop",
-            .help = "Use a `list`, or loop over the positions, like "
-                    "`for i in 0..2`, and read `xs[i]`."};
   case unbuilt::owned_array_task_result:
     return {.what = "a task whose result holds an array of elements "
                     "that need a drop",
             .help = "Return a `list` of the elements."};
-  case unbuilt::range_value_index:
-    return {.what = "an index that is a range held in a variable",
-            .help = "Write the range in the brackets, like "
-                    "`xs[r.start..r.end]`."};
   case unbuilt::some_result_through_bound:
     return {.what = "a call through a bound of a method that returns "
                     "`some`",

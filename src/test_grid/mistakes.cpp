@@ -140,9 +140,6 @@ const auto k_forms = std::vector<form>{
     {"negative_unsigned_pattern",
      "let k: uint8 = 1\nlet r = match k:\n    -1 => 1 # mistake\n"
      "    _ => 2"},
-    {"range_value_index",
-     "let ys: array[int32, 2] = [1, 2]\n"
-     "let k: range[usize] = 0..1\nlet r = ys[k] # unbuilt"},
     {"pipe", "let r = x |> x # mistake"},
     {"float_range_loop", "for v in 0.0..1.0: # mistake\n    break"},
     {"closed_range_for_a_range", "let r: range[int32] = 0..=1 # mistake"},
@@ -170,11 +167,9 @@ const auto k_forms = std::vector<form>{
 /// Forms that are reported only when every type is known, so a template that
 /// nothing calls is not reported.
 const auto k_built_forms = std::vector<form>{
-    {"owned_array_loop", "let ys: array[list[int32], 2] = [[1], [2]]\n"
-                         "for y in ys: # unbuilt\n    break"},
-    {"owned_array_loop_reference",
+    {"array_loop_moves_element",
      "let ys: array[list[int32], 2] = [[1], [2]]\n"
-     "for y in &ys: # unbuilt\n    break"},
+     "for y in ys:\n    let z = y # mistake"},
     {"moved_in_guard",
      "let k: option[list[int32]] = @some([x])\nlet r = match k:\n"
      "    @some(v) if @some(v) == k => 1 # mistake\n    _ => 2"},

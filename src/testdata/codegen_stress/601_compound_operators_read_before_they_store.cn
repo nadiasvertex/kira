@@ -1,0 +1,74 @@
+module codegen_stress.compound_operators_read_before_they_store
+
+# `ps[0].name += ps[1].name` borrows the old value and the other operand
+# together, and borrows `ps` mutably only to store the result. Each index is
+# evaluated once.
+# Bit i of the result is set when text i is right.
+# expect: 63
+
+type person = { name: string }
+type handle = { v: person }
+impl deref for handle:
+    type target = person
+    def deref(self) -> &person: &self.v
+impl deref_mut for handle:
+    def deref_mut(mut self) -> &mut person: &mut self.v
+# A collection with no `index_mut`, so its elements change through `set_at`.
+type pair = { a: string, b: string }
+impl index[usize] for pair:
+    type output = string
+    def index_at(self, i: usize) -> string: "never read".to_string()
+impl index_ref[usize] for pair:
+    def at_ref(self, i: usize) -> &string:
+        if i == 0:
+            return &self.a
+        &self.b
+impl index_set[usize] for pair:
+    type output = string
+    def set_at(mut self, i: usize, value: string) -> unit:
+        if i == 0:
+            self.a = value
+        else:
+            self.b = value
+def once(calls: &mut int32, i: usize) -> usize:
+    *calls += 1
+    i
+def next_name(i: &mut usize) -> string:
+    *i += 1
+    "n{*i}"
+def add_at[C, K](xs: &mut C, k: K, by: C.output) -> unit where C: index_mut[K] + index_ref[K], C.output: add, K: copy:
+    xs[k] += by
+def main() -> int32:
+    var calls: int32 = 0
+    var ps: list[person] = [person{ name: "a".to_string() }, person{ name: "b".to_string() }]
+    ps[once(&mut calls, 0)].name += ps[1].name
+    ps[0..2][once(&mut calls, 1)].name += ps[0].name
+    let fields = "{ps[0].name} {ps[1].name} {calls}"
+    var vs: list[list[string]] = [["a".to_string()], ["b".to_string(), "c".to_string()]]
+    vs[0][0] += vs[1][1]
+    vs[1][0] += vs[0][0]
+    var h = handle{ v: person{ name: "q".to_string() } }
+    h.name += h.name
+    var gs: list[pair] = [pair{ a: "x".to_string(), b: "y".to_string() }, pair{ a: "z".to_string(), b: "w".to_string() }]
+    gs[0][1] += gs[1][0]
+    var i: usize = 0
+    var ss: list[string] = ["x".to_string(), "y".to_string()]
+    ss[i] += next_name(&mut i)
+    var ns: list[int32] = [2, 1]
+    add_at(&mut ns, 0, 40)
+    var ts: list[string] = ["a".to_string()]
+    ts[0] += "b"
+    var right = 0
+    if fields == "ab bab 2":
+        right += 1
+    if "{vs[0][0]} {vs[1][0]}" == "ac bac":
+        right += 2
+    if "{h.name}" == "qq":
+        right += 4
+    if "{gs[0].b} {gs[0].a}" == "yz x":
+        right += 8
+    if "{ss[0]} {ss[1]} {i}" == "xn1 y 1":
+        right += 16
+    if "{ns[0]} {ts[0]}" == "42 ab":
+        right += 32
+    right

@@ -213,14 +213,20 @@ public:
   /// loop body, appended to `out`.
   auto for_element_into(const core::match_expr &source,
                         ptr_vec<hir_node> &out) -> core_result<void>;
+  /// Where a `for` loop gets each element.
+  enum class element_from : std::uint8_t {
+    iterator,  ///< Handed over by `next`: a plain loop variable owns it.
+    container, ///< It stays in an array or a slice, which keeps it.
+    copy,      ///< A copy, or a number the loop counts.
+  };
   /// The loop variables of a `for` from `element`, then the body of `arm`.
   /// `prefix` is the path from the match subject to the element, whose test is
-  /// `head`; a single plain loop variable owns what it binds only when
-  /// `own_plain`.
+  /// `head`.
   auto loop_body_into(const core::match_arm &arm, const place_fn &element,
                       const head_fn &head,
-                      const std::vector<pattern_step> &prefix, bool own_plain,
-                      ptr_vec<hir_node> &out) -> core_result<void>;
+                      const std::vector<pattern_step> &prefix,
+                      element_from from, ptr_vec<hir_node> &out)
+      -> core_result<void>;
 
   // ---- statements (lower_core_stmt.cpp) ----------------------------------
   /// `source` as a HIR block of type `type`: a result becomes the trailing

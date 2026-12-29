@@ -654,6 +654,7 @@ auto body_builder::temporary(ptr<expr> value) -> place {
 }
 
 auto body_builder::accessed(ptr<expr> called) -> place {
+  accessor_reads_.erase(called.get());
   auto p = temporary(std::move(called));
   p.root.accessor = true;
   return p;
@@ -731,8 +732,11 @@ namespace {
 auto body_builder::apply_deref_steps(place p,
                                      const std::vector<semantic::deref_step>
                                          &steps,
+                                     const std::vector<semantic::deref_step>
+                                         &reads,
                                      source_span span) -> result<place> {
-  for (const auto &step : steps) {
+  for (std::size_t i = 0; i < steps.size(); ++i) {
+    const auto &step = steps[i];
     CORE_TRY(target, callee_of(step.callee, span));
     const auto &sig = src_.types.entry(target.signature);
     if (sig.args.size() != 1) {
@@ -744,7 +748,11 @@ auto body_builder::apply_deref_steps(place p,
              lend(std::move(p), step.receiver_derefs, sig.args[0], span));
     args.push_back(std::move(receiver));
     auto called = direct_call(std::move(target), std::move(args), span);
+    const auto *const made = called.get();
     p = accessed(std::move(called));
+    if (i < reads.size()) {
+      accessor_reads_.insert_or_assign(made, reads[i].callee);
+    }
     if (!is_ref(p.type())) {
       return fail("missing record: places",
                   "a `deref` method does not return a reference", span);
@@ -773,11 +781,11 @@ auto body_builder::handle_steps(place p, const semantic::place_reach &reach,
                                 place_access access, source_span span)
     -> result<place> {
   // A part written through a handle reaches it through `deref_mut`.
-  if (access == place_access::mutate && !reach.deref_mut.empty()) {
-    return apply_deref_steps(std::move(p), reach.deref_mut, span);
+  if (mutates(access) && !reach.deref_mut.empty()) {
+    return apply_deref_steps(std::move(p), reach.deref_mut, reach.deref, span);
   }
   if (!reach.deref.empty()) {
-    return apply_deref_steps(std::move(p), reach.deref, span);
+    return apply_deref_steps(std::move(p), reach.deref, {}, span);
   }
   return p;
 }
@@ -885,6 +893,42 @@ auto body_builder::element_read(const ast::index_expr &index, type_id type,
   return std::optional<place>{};
 }
 
+auto body_builder::element_to_change(const ast::index_expr &index, type_id type,
+                                     place_access access)
+    -> result<std::optional<place>> {
+  const auto by_mut = index_callee(index, &semantic::place_record::at_mut);
+  if (!by_mut.has_value()) {
+    return std::optional<place>{};
+  }
+  CORE_TRY(target, callee_of(*by_mut, index.span));
+  const auto given = src_.types.entry(target.signature).result;
+  const auto is_element = is_ref(given) && src_.types.entry(given).is_mut;
+  // `view_mut` gives a view and not a `&mut`. Its elements are what the
+  // checker took them for when the read gives the same view, or a `slice`.
+  const auto is_way_in =
+      access == place_access::mutate_elements &&
+      (same_here(given, type) ||
+       (src_.types.is_mut_view(given) && src_.types.is_view(type)));
+  if (!is_element && !is_way_in) {
+    return std::optional<place>{};
+  }
+  // The receiver is itself a mutated place.
+  CORE_TRY(called,
+           dispatch_call(*by_mut, *index.object, {index.key()}, index.span));
+  const auto *const made = called.get();
+  auto p = accessed(std::move(called));
+  if (const auto by_ref =
+          index_callee(index, is_element ? &semantic::place_record::at_ref
+                                         : &semantic::place_record::index_at);
+      by_ref.has_value()) {
+    accessor_reads_.insert_or_assign(made, *by_ref);
+  }
+  if (is_element) {
+    add_deref(p);
+  }
+  return std::optional(std::move(p));
+}
+
 auto body_builder::place_of(const ast::expr &source, place_access access)
     -> result<place> {
   if (const auto rewritten = src_.settled(src_.spliced_fragments, &source);
@@ -899,7 +943,7 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
   }
   // A static written to is named as the global it is, whatever its value's
   // form: the ownership check rejects the write.
-  if (access == place_access::mutate) {
+  if (mutates(access)) {
     if (const auto named = src_.settled(src_.static_refs, &source);
         named.has_value()) {
       CORE_TRY(type, type_of(source));
@@ -998,7 +1042,7 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
   }
   case ast::node_kind::field_expr: {
     const auto &field = ast::cast<const ast::field_expr>(source);
-    if (access != place_access::mutate &&
+    if (!mutates(access) &&
         src_.static_values.contains(&source)) {
       break;
     }
@@ -1074,7 +1118,7 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
     if (const auto record = place_record_of(*un.operand);
         record.has_value() &&
         (!record->base.deref.empty() ||
-         (access == place_access::mutate && !record->base.deref_mut.empty()))) {
+         (mutates(access) && !record->base.deref_mut.empty()))) {
       return handle_steps(std::move(p), record->base, access, source.span);
     }
     const auto kind = src_.types.entry(p.type()).kind;
@@ -1093,22 +1137,10 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
       return fail("index_expr", "an index has no object or key", source.span);
     }
     CORE_TRY(type, type_of(source));
-    if (access == place_access::mutate) {
-      if (const auto by_mut = index_callee(index, &semantic::place_record::at_mut);
-          by_mut.has_value()) {
-        // A written element is reached through `*at_mut(&mut v, i)`; the
-        // receiver is itself a written place.
-        CORE_TRY(called, dispatch_call((*by_mut), *index.object, {index.key()},
-                                       source.span));
-        if (!is_ref(called->type) || !src_.types.entry(called->type).is_mut) {
-          return fail("index_expr",
-                      std::format("`at_mut` returns `{}`, not a `&mut`",
-                                  src_.types.display(called->type)),
-                      source.span);
-        }
-        auto p = accessed(std::move(called));
-        add_deref(p);
-        return p;
+    if (mutates(access)) {
+      CORE_TRY(changed, element_to_change(index, type, access));
+      if (changed.has_value()) {
+        return *std::move(changed);
       }
     }
     CORE_TRY(element,
@@ -1120,18 +1152,15 @@ auto body_builder::place_of(const ast::expr &source, place_access access)
     if (element.has_value()) {
       return *std::move(element);
     }
-    if (const auto *key = strip_groups(index.key());
-        key != nullptr && key->kind == ast::node_kind::binary_expr &&
-        ast::is_range(ast::cast<const ast::binary_expr>(*key).op)) {
-      CORE_TRY(view,
-               range_index(index, ast::cast<const ast::binary_expr>(*key),
-                           type));
-      return temporary(std::move(view));
+    CORE_TRY(key_type, type_of(*index.key()));
+    if (is_range(strip_refs(key_type))) {
+      return range_index(index, type, access);
     }
-    CORE_TRY(object, place_of(*index.object, access));
+    CORE_TRY(object, place_of(*index.object,
+                              mutates(access) ? place_access::mutate_elements
+                                              : place_access::read));
     CORE_TRY(p, read_through(std::move(object), through_of(*index.object),
                              index.object->span));
-    CORE_TRY(key_type, type_of(*index.key()));
     CORE_TRY(subscript, operand_value(*index.key(), strip_refs(key_type)));
     auto step = make_step(projection::step::element, type);
     step.subscript = std::move(subscript);
@@ -1241,6 +1270,16 @@ auto body_builder::apply_conversion(ptr<expr> value, type_id need,
     break;
   }
   case conversion_kind::read_through: {
+    // `&mut v[a..b]` where the view itself is wanted. The view was made for
+    // the borrow and nothing else holds it, so it is passed on.
+    if (value->kind == node_kind::borrow) {
+      auto &lent = static_cast<borrow &>(*value).of;
+      if (lent.root.kind == place_root::origin::temporary &&
+          lent.path.empty() && same_here(lent.type(), need)) {
+        out = std::move(lent.root.value);
+        break;
+      }
+    }
     auto p = place_from_value(std::move(value));
     while (!same_here(p.type(), need) && is_ref(p.type())) {
       add_deref(p);
@@ -1901,42 +1940,72 @@ auto body_builder::range_value(const ast::binary_expr &range, type_id type)
   return ptr<expr>(std::move(made));
 }
 
-auto body_builder::range_index(const ast::index_expr &index,
-                               const ast::binary_expr &range, type_id type)
-    -> result<ptr<expr>> {
+auto body_builder::is_range(type_id type) const -> bool {
+  const auto &entry = src_.types.entry(src_.types.strip_refinement(type));
+  // A session without the standard library has the builtin range types.
+  const auto known = entry.kind == type_kind::builtin_generic_kind ||
+                     (entry.kind == type_kind::struct_kind &&
+                      entry.module_name == "std.traits");
+  return known && entry.args.size() == 1 &&
+         (entry.name == "range" || entry.name == "closed_range" ||
+          entry.name == "range_from");
+}
+
+auto body_builder::range_index(const ast::index_expr &index, type_id type,
+                               place_access access) -> result<place> {
   // Range-indexing a builtin sequence is addressing, not a call: lowering
-  // hands the container and both bounds to the backends, which build the
+  // hands the container and the range to the backends, which build the
   // view. A view the checker counts as `copy` is passed by value; any other
   // container is lent, mutably when the result is a `slice_mut`.
-  CORE_TRY(object, place_of(*index.object));
+  const auto wants_mut = access == place_access::mutate_elements ||
+                         src_.types.is_mut_view(type);
+  CORE_TRY(object, place_of(*index.object, wants_mut
+                                               ? place_access::mutate_elements
+                                               : place_access::read));
   CORE_TRY(p, read_through(std::move(object), through_of(*index.object),
                            index.object->span));
   const auto container = p.type();
-  const auto &result_entry = src_.types.entry(type);
-  const auto is_mut = result_entry.kind == type_kind::builtin_generic_kind &&
-                      result_entry.name == "slice_mut";
-  auto base = ptr<expr>{};
-  if (src_.types.is_view(container) && is_copy(container)) {
-    base = use_of(std::move(p), index.span);
+  const auto by_value = src_.types.is_view(container) && is_copy(container);
+  // A range of a `slice` only reads, whatever is done with it.
+  if (wants_mut && !by_value && src_.types.is_view(type)) {
+    type = src_.types.builtin_generic(
+        "slice_mut", {src_.types.entry(type).args.front()});
+  }
+  const auto is_mut = src_.types.is_mut_view(type);
+  auto args = ptr_vec<expr>{};
+  if (by_value) {
+    args.push_back(use_of(std::move(p), index.span));
   } else {
     CORE_TRY(lent, lend(std::move(p), 0, src_.types.ref_to(container, is_mut),
                         index.span));
-    base = std::move(lent);
+    args.push_back(std::move(lent));
   }
-  // `a..=b` keeps `b` as written: the view includes it, and `b + 1` could
-  // overflow.
-  const auto inclusive = range.op == ast::binary_op::range_inclusive;
-  CORE_TRY(bounds, range_bounds(range));
-  auto args = ptr_vec<expr>{};
-  args.push_back(std::move(base));
-  args.push_back(std::move(bounds.first));
-  if (bounds.second == nullptr) {
-    return intrinsic_call("range_view_from", type, std::move(args), {},
-                          index.span);
+  auto name = std::string{};
+  if (const auto *key = strip_groups(index.key());
+      key != nullptr && key->kind == ast::node_kind::binary_expr &&
+      ast::is_range(ast::cast<const ast::binary_expr>(*key).op)) {
+    const auto &range = ast::cast<const ast::binary_expr>(*key);
+    CORE_TRY(bounds, range_bounds(range));
+    args.push_back(std::move(bounds.first));
+    if (bounds.second != nullptr) {
+      args.push_back(std::move(bounds.second));
+    }
+    // `a..=b` keeps `b` as written: the view includes it, and `b + 1` could
+    // overflow.
+    name = range.rhs == nullptr ? "range_view_from"
+           : range.op == ast::binary_op::range_inclusive
+               ? "range_view_inclusive"
+               : "range_view";
+  } else {
+    CORE_TRY(key_type, type_of(*index.key()));
+    CORE_TRY(held, operand_value(*index.key(), strip_refs(key_type)));
+    args.push_back(std::move(held));
+    name = "range_view_by";
   }
-  args.push_back(std::move(bounds.second));
-  return intrinsic_call(inclusive ? "range_view_inclusive" : "range_view",
-                        type, std::move(args), {}, index.span);
+  auto view =
+      intrinsic_call(std::move(name), type, std::move(args), {}, index.span);
+  // A mutable view lends its container as `at_mut` lends a collection.
+  return is_mut ? accessed(std::move(view)) : temporary(std::move(view));
 }
 
 auto body_builder::tuple_of(const ast::tuple_expr &tuple) -> result<ptr<expr>> {

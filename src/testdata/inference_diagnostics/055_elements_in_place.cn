@@ -1,0 +1,42 @@
+# bar: AT BAR. A loop over an array names its elements where they are, and a
+# write through a range is a write to what the range is taken from.
+module infer_diag.elements_in_place
+
+def keep(xs: list[int32]) -> int32: xs[0]
+
+def moves_an_element() -> int32:
+    let ys: array[list[int32], 2] = [[1], [2]]
+    var t = 0
+    for y in ys:
+        t += keep(y)
+    t
+
+def uses_the_array_after() -> int32:
+    let ys: array[list[int32], 2] = [[1], [2]]
+    for y in ys:
+        keep([y[0]])
+    ys[0][0]
+
+def writes_during_the_loop() -> unit:
+    var ys: array[list[int32], 2] = [[1], [2]]
+    for y in &ys:
+        ys[1] = [y[0]]
+
+def behind_a_shared_list(xs: &list[int32]) -> unit:
+    xs[0..2][0] = 1
+
+def behind_a_shared_array(ys: &array[int32, 3]) -> unit:
+    ys[0..2][0] += 1
+
+def behind_a_slice(ys: slice[int32], r: range[usize]) -> unit:
+    ys[r][0] = 1
+
+def changed(xs: &mut list[string]) -> str:
+    xs[0] = "c".to_string()
+    xs[0].as_str()
+
+def lends_the_target_twice() -> unit:
+    var xs: list[string] = ["a".to_string()]
+    xs[0] += changed(&mut xs)
+
+def main() -> int32: 0

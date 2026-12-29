@@ -258,21 +258,6 @@ private:
            });
   }
 
-  /// Whether `type` is, or refers to, an array or a slice whose elements need
-  /// a drop. A loop over one reads each element into a name of its own.
-  [[nodiscard]] auto holds_owned_elements(type_id type) -> bool {
-    auto entry = facts_.types().entry(facts_.types().strip_refinement(type));
-    while (entry.kind == type_kind::ref_kind) {
-      entry = facts_.types().entry(facts_.types().strip_refinement(entry.result));
-    }
-    if (entry.kind == type_kind::array_kind) {
-      return needs_drop(entry.result);
-    }
-    return entry.kind == type_kind::builtin_generic_kind &&
-           (entry.name == "slice" || entry.name == "slice_mut") &&
-           entry.args.size() == 1 && needs_drop(entry.args.front());
-  }
-
   /// What a task hands over: `result` is the type its body returns.
   auto check_task_result(type_id result, source_span span) -> void {
     const auto entry = facts_.types().entry(result);
@@ -435,14 +420,9 @@ private:
     // A statement in a branch has a place of its own to wait.
     const auto conditional = std::exchange(context_.conditional, 0);
     switch (source.kind) {
-    case node_kind::let: {
-      const auto &bound = as<let>(source);
-      if (bound.name == "<for container>" && holds_owned_elements(bound.type)) {
-        report(unbuilt::owned_array_iteration, bound.span);
-      }
-      visit(bound.value.get());
+    case node_kind::let:
+      visit(as<let>(source).value.get());
       break;
-    }
     case node_kind::assign:
       place_of(as<assign>(source).target);
       visit(as<assign>(source).value.get());

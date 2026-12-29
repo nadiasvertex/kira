@@ -1756,6 +1756,22 @@ auto test_c5_compiler_operations() -> void {
       "range_view_inclusive: a list by value");
   bad(op_call(w, "range_view_inclusive", {ref_list, boolean, usize}, slice),
       "C5", "range_view_inclusive: a non-integer bound");
+  auto range_decl = ast::type_decl{};
+  range_decl.name = "range";
+  range_decl.definition = ast::make<ast::struct_type_def>();
+  const auto held = t.user_type(range_decl, "std.traits", {usize});
+  const auto bools = t.user_type(range_decl, "std.traits", {boolean});
+  ok(op_call(w, "range_view_by", {ref_list, held}, slice), "range_view_by: `&list` and a range");
+  ok(op_call(w, "range_view_by", {mut_ref_list, held}, slice_mut),
+     "range_view_by: `&mut list` to a `slice_mut`");
+  bad(op_call(w, "range_view_by", {ref_list, usize}, slice), "C5",
+      "range_view_by: an index that is not a range");
+  bad(op_call(w, "range_view_by", {ref_list, bools}, slice), "C5",
+      "range_view_by: a range that is not of integers");
+  bad(op_call(w, "range_view_by", {ref_list, held, usize}, slice), "C5",
+      "range_view_by: three operands");
+  bad(op_call(w, "range_view_by", {ref_list, held}, slice_mut), "C5",
+      "range_view_by: a `slice_mut` from a shared borrow");
   bad(op_call(w, "range_view", {ref_list, usize, usize}, slice_mut), "C5",
       "range_view: a `slice_mut` from a shared borrow");
   bad(op_call(w, "range_view", {ref_list, usize, usize}, t.builtin_generic("slice", {boolean})),

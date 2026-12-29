@@ -54125,7 +54125,7 @@ function std.string.str::contains#3
       expr_stmt origin=k4 continues=no
         block : unit origin=k5 continues=no
           let origin=k6 continues=no
-            %2 <for container>: &str is_mut=no binding_origin=-
+            %2 <for container>: &str is_mut=yes binding_origin=k5
             use : &str origin=k7 continues=no
               mode=copy
               place root=local symbol=%0 name=self module= type=&str

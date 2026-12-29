@@ -483,8 +483,11 @@ auto body_builder::loop_of(const ast::expr &iterable,
     // A container indexed by a counter: `let c = e; let mut i = 0;
     // while i < len(c): match c[i]`. `str` decodes scalars instead.
     CORE_TRY(container, value_of(iterable));
-    auto container_let = let_of("<for container>", iterable_type, false,
+    // The loop owns an array it is given, and drops it at its end. A `mut` name
+    // of an element changes it there.
+    auto container_let = let_of("<for container>", iterable_type, true,
                                 std::move(container), span);
+    container_let->binding_key = key_of(handle_key);
     const auto stripped = strip_refs(iterable_type);
     const auto &stripped_entry = src_.types.entry(stripped);
     const auto usize = src_.types.usize_type();
