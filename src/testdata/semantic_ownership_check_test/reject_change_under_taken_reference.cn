@@ -1,0 +1,12 @@
+module semantic_ownership_check_test.reject_change_under_taken_reference
+
+type pair_of = { s: string, n: int32 }
+
+def make() -> pair_of: pair_of { s: "a".to_string(), n: 1 }
+
+def f() -> usize:
+    var p = make()
+    let both = (&p, "x".to_string())
+    let ({ s, .. }, w) = both
+    p = make()
+    return s.len()

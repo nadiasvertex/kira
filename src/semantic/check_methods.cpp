@@ -2197,7 +2197,9 @@ auto checker::record_handle_deref_mut(const ast::expr &handle_node,
     step->receiver_derefs = derefs;
     session_.places_[node].base.deref_mut = {std::move(*step)};
   }
-  if (const auto *ident = ast::as<const ast::ident_expr>(node)) {
+  // A name that holds a reference to the handle does not change with it.
+  if (const auto *ident = ast::as<const ast::ident_expr>(node);
+      ident != nullptr && derefs == 0) {
     if (const auto *binding = lookup_value(ident->name);
         binding != nullptr &&
         (binding->origin == binding_origin::let_binding ||
@@ -2279,7 +2281,7 @@ auto checker::record_path_write_through_deref_mut(
     step->receiver_derefs = derefs;
     set_segment_deref_mut(path, counts.size(), segment, std::move(*step));
   }
-  if (segment == 1) {
+  if (segment == 1 && derefs == 0) {
     const auto &root = path.segments.front();
     if (const auto *binding = lookup_value(root);
         binding != nullptr &&

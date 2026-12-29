@@ -1,0 +1,16 @@
+module semantic_check_test.report_assignment_to_pattern_names
+
+def behind_shared(h: &(string, int32)) -> unit:
+    match h:
+        (_, n) =>:
+            n = 3
+
+def of_unsettled() -> unit:
+    match (1, 2):
+        (a, _) =>:
+            a = 3
+
+def reference(x: &mut int32, y: &mut int32) -> unit:
+    match (x, 1):
+        (p, _) =>:
+            p = y

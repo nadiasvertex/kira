@@ -1479,7 +1479,9 @@ private:
         p.root.value != nullptr && p.root.value->kind == node_kind::borrow &&
         !p.path.empty() && p.path.front().kind == projection::step::deref) {
       const auto &lent = static_cast<const borrow &>(*p.root.value);
-      auto out = resolve(lent.of, hold_root_temporary);
+      // A fresh value that is only lent stays with the statement: what takes
+      // the place, such as a match, does not own it.
+      auto out = resolve(lent.of);
       if (lent.is_mut) {
         static_cast<void>(check_write(out, static_write::borrow_mut, lent.span,
                                       {}, /*projected_only=*/false));
@@ -3897,6 +3899,10 @@ private:
   /// need a drop: a `_` or a `|` at a droppable position, and the droppable
   /// fields a struct pattern's `..` skips.
   auto record_leftovers(const pattern_test &test) -> void {
+    // What a reference points at has another owner, which drops all of it.
+    if (test.kind == pattern_test::form::deref) {
+      return;
+    }
     // The parts of an `any_of` test the same value, which it leaves whole.
     if (test.kind != pattern_test::form::any_of) {
       for (const auto &part : test.parts) {
@@ -3970,10 +3976,12 @@ private:
 
   auto eval_match(const match_expr &m) -> value {
     auto moves = false;
+    auto names_parts = false;
     for (const auto &arm : m.arms) {
       for (const auto &alt : arm.alternatives) {
         for (const auto &b : alt.bindings) {
           moves = moves || b.how == pattern_binding::mode::move;
+          names_parts = names_parts || b.how == pattern_binding::mode::alias;
         }
       }
     }
@@ -4029,6 +4037,17 @@ private:
                               .kind = static_write::move,
                               .name = subject.name,
                               .method = {}});
+    }
+    // `let {s, ..} = &make()`: the names borrow a value that ends here, with
+    // the statement.
+    const auto lends_temporary =
+        let_like && names_parts && !owns &&
+        subject.kind == resolved_place::root::local &&
+        cfg_.locals[subject.local].role == local_role::temporary &&
+        kind_of(source_subject_type(m)) == type_kind::ref_kind;
+    if (lends_temporary) {
+      subject_value.loans.push_back(new_loan(subject.local, /*is_mut=*/false,
+                                             loan_origin::borrow, m.span));
     }
     if (let_like) {
       subject_value = close_temporaries(subject_value);
@@ -4094,7 +4113,7 @@ private:
         }
         fixed_block_ = is_fixed_arm(m, i) ? arm.body.get() : fixed_block_;
       }
-      bind_arm(m, arm, subject, held, owns);
+      bind_arm(m, arm, subject, held, owns, lends_temporary);
       auto tail = eval_arm_body(*arm.body);
       flow(join, tail, /*replace=*/true);
       if (let_arm) {
@@ -4157,7 +4176,9 @@ private:
       if (b.how == pattern_binding::mode::copy) {
         declare_name(m, b, subject, held, /*whole=*/false, /*owned=*/false);
       } else {
-        name_part(m, b, b.how == pattern_binding::mode::move ? whole : subject,
+        name_part(m, b,
+                  part_of(b.how == pattern_binding::mode::move ? whole : subject,
+                          b),
                   /*in_guard=*/true);
       }
     }
@@ -4168,12 +4189,45 @@ private:
     pop_scope();
   }
 
-  /// `b` as another name for its part of `subject`, which it borrows: the
+  /// The part of `subject` that `b` names.
+  [[nodiscard]] static auto part_of(resolved_place subject,
+                                    const pattern_binding &b)
+      -> resolved_place {
+    for (const auto &step : b.path) {
+      subject.steps.push_back(step_of(step));
+    }
+    return subject;
+  }
+
+  /// `part` of a subject the match takes. What a reference in the subject
+  /// points at is not taken, and the reference is in `held` from here on, so
+  /// a part behind one is reached from there and not from the moved value.
+  [[nodiscard]] auto without_moved_owner(resolved_place part, local_id held)
+      -> resolved_place {
+    const auto through =
+        std::ranges::find(part.steps, projection::step::deref, &step_info::kind);
+    if (part.kind != resolved_place::root::local ||
+        through == part.steps.end()) {
+      return part;
+    }
+    const auto reference = new_temp(local_role::subject_temp);
+    const auto type = through == part.steps.begin()
+                          ? part.root_type
+                          : std::prev(through)->type;
+    cfg_.locals[reference].type = type;
+    flow(reference, value::from_holder(held), /*replace=*/true);
+    part.local = reference;
+    part.root_type = type;
+    part.steps.erase(part.steps.begin(), through);
+    return part;
+  }
+
+  /// `b` as another name for `part` of the subject, which it borrows: the
   /// part cannot be changed or moved but through the name, for as long as the
   /// name is used.
   auto name_part(const match_expr &m, const pattern_binding &b,
-                 const resolved_place &subject, bool in_guard) -> void {
-    auto aliased = subject;
+                 resolved_place part, bool in_guard) -> void {
+    auto aliased = std::move(part);
     aliased.alias_name.clear();
     aliased.alias_writable = b.writable && !in_guard;
     aliased.alias_span = b.span;
@@ -4182,9 +4236,6 @@ private:
     aliased.alias_in_guard = in_guard;
     aliased.alias_taken_later =
         in_guard && b.how == pattern_binding::mode::move;
-    for (const auto &step : b.path) {
-      aliased.steps.push_back(step_of(step));
-    }
     if (aliased.kind != resolved_place::root::global) {
       const auto [loan, holder] =
           lend_part(aliased, base_name(b.name), b.type, loan_origin::pattern,
@@ -4226,7 +4277,9 @@ private:
     };
     cfg_.locals[local].copied_part =
         b.how == pattern_binding::mode::copy &&
-        (is_ref(subject.root_type) ||
+        // `match &mut h` resolves to `h` itself, so the place as written is
+        // asked too.
+        (is_ref(m.subject.root.type) || is_ref(subject.root_type) ||
          std::ranges::any_of(subject.steps, is_ref, &step_info::type) ||
          std::ranges::any_of(b.path, is_ref, &projection::type));
     symbols_.insert_or_assign(b.symbol, sym{.kind = sym::form::local,
@@ -4240,8 +4293,8 @@ private:
   /// subject own them; an arm whose bindings overlap owns the whole subject
   /// instead, and may bind only copies besides.
   auto bind_arm(const match_expr &m, const match_arm &arm,
-                const resolved_place &subject, local_id held, bool owns)
-      -> void {
+                const resolved_place &subject, local_id held, bool owns,
+                bool lends_temporary) -> void {
     if (arm.alternatives.empty()) {
       return;
     }
@@ -4287,7 +4340,15 @@ private:
     auto whole_is_taken = false;
     for (const auto &b : alt.bindings) {
       if (b.how == pattern_binding::mode::alias) {
-        name_part(m, b, subject, /*in_guard=*/false);
+        name_part(m, b,
+                  takes_part && owns
+                      ? without_moved_owner(part_of(subject, b), held)
+                      : part_of(subject, b),
+                  /*in_guard=*/false);
+        if (lends_temporary) {
+          stash(symbols_.at(b.symbol).alias.alias_holder,
+                value::from_holder(held));
+        }
         continue;
       }
       // An alias of the whole value (`@some(_) as whole`) owns it, but two

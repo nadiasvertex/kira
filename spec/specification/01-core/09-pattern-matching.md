@@ -116,7 +116,7 @@ last = @some((1, "a"))      # `id` is an `int32` and `name` a `str`
 
 A pattern can match a value that has another owner: what a reference points at, an element of a list or array, or the value of a lock's guard. What a name then holds depends on the type of its part:
 
-- A `copy` part is copied. The name has a value of its own, which a later write to the matched value does not change.
+- A `copy` part is copied. The name has a value of its own, which a later write to the matched value does not change. Assigning to the name is an error, because it would not change the matched value. With `mut` before the name it is allowed, and changes the copy.
 - Any other part is borrowed. The matched value cannot be changed or moved while the name is in use, and nothing can be moved out through the name. Through a `&mut`, a write through the name changes the part.
 
 ```cinder
@@ -131,6 +131,12 @@ def g(r: &mut (list[int32], int32)) -> int32:
     *r = ([], 0)            # error: `xs`, a pattern's name for part of `r`, is still in use
     return xs[0]
 ```
+
+A part that is itself a reference is taken as it is: the name holds the reference. What it points at can be changed through the name (`*p = 5`, `p.push(4)`) when it is a `&mut`. The name cannot be given another reference unless it is bound with `mut`.
+
+A part that the pattern skips with `_` or `..` stays with its owner, which drops it.
+
+A name for a part of a temporary, as in `let { s, .. } = &make()`, cannot be used after the statement, because the temporary ends there.
 
 In a generic function a part of type `T` is borrowed unless a bound says that `T` is `copy`, also where the function is used with a `copy` type. The same holds in every position that takes a pattern.
 
@@ -203,7 +209,7 @@ When the whole point is to unwrap one `option` or `result` and give a fallback, 
 
 ## Implementation status
 
-Every pattern above works in every position that takes one: `match`, `if let`, `while let`, `let`, `let ... else`, `for` heads, comprehensions and parameters. The test grid crosses the patterns with the positions on both tiers (`src/test_grid/patterns.cpp`), and names for parts behind a reference with writes to the matched value (`src/test_grid/borrows.cpp`).
+Every pattern above works in every position that takes one: `match`, `if let`, `while let`, `let`, `let ... else`, `for` heads, comprehensions and parameters. The test grid crosses the patterns with the positions on both tiers (`src/test_grid/patterns.cpp`), and names for parts behind a reference with writes to the matched value (`src/test_grid/borrows.cpp`). A third grid crosses how the subject is borrowed with what the arm does to the part: read, write, replace or skip it (`src/test_grid/subjects.cpp`).
 
 - An arm whose `|` binds names may have at most 64 combinations of alternatives. A `|` that binds nothing has no limit. The checker reports an arm over the limit as not supported yet.
 - A pattern cannot take a part out of a value that a lambda captured, unless the part is `copy`. The lambda may run again and would find the part gone, so this is a move out of the closure, which the ownership checker rejects ([Closures and Capture](../02-intermediate/16-closures-and-capture.md)). The pattern can match a borrow (`match &k:`) and lend the part.

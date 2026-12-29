@@ -780,6 +780,7 @@ private:
     case op_kind::compute:
       return emit_compute(op);
     case op_kind::init_empty:
+    case op_kind::begin_variant:
     case op_kind::storage_dead:
       return {};
     case op_kind::copy_into:

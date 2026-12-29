@@ -387,6 +387,18 @@ auto test_names_of_borrowed_parts() -> void {
                     "cannot assign to `n` \xE2\x80\x94 it is a copy",
                     "expected a write to a copied part to be rejected");
   expect_diagnostic(
+      analyze_test_data_file("reject_assign_copied_part_of_local.cn"),
+      "cannot assign to `n` \xE2\x80\x94 it is a copy",
+      "expected the same where the match borrows a local itself");
+  expect_diagnostic(
+      analyze_test_data_file("reject_pattern_name_of_temporary.cn"),
+      "temporary value dropped while still borrowed",
+      "expected a name for part of a temporary to end with it");
+  expect_diagnostic(
+      analyze_test_data_file("reject_change_under_taken_reference.cn"),
+      "cannot assign to `p` while it is borrowed",
+      "expected a name behind a taken reference to keep its borrow");
+  expect_diagnostic(
       analyze_test_data_file("reject_move_out_of_pattern_name.cn"),
       "a pattern gave the name `xs` to a value it reached through a reference",
       "expected an escaping closure not to move a borrowed part");

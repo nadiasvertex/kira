@@ -2013,6 +2013,7 @@ private:
                                       "` does not construct `" +
                                       types().display(dest.type) + "`");
     }
+    begin_variant(dest, init.variant_name, init.span);
     const auto mark = partials_.size();
     for (size_t i = 0; i < init.args.size(); ++i) {
       const auto part = project(dest,
@@ -2026,11 +2027,26 @@ private:
       note_built(part);
     }
     forget_built(mark);
+    publish_variant(dest, init.variant_name, init.span);
+    return {};
+  }
+
+  /// Says that the writes that follow build a new value in the sum at `dest`.
+  auto begin_variant(const place &dest, const std::string &variant,
+                     const source_span &span) -> void {
+    auto op = storage_op{.kind = op_kind::begin_variant};
+    op.dest = dest;
+    op.variant = variant;
+    emit(std::move(op), span);
+  }
+
+  /// Makes the sum at `dest`, whose payloads are written, hold `variant`.
+  auto publish_variant(const place &dest, const std::string &variant,
+                       const source_span &span) -> void {
     auto op = storage_op{.kind = op_kind::publish_variant};
     op.dest = dest;
-    op.variant = init.variant_name;
-    emit(std::move(op), init.span);
-    return {};
+    op.variant = variant;
+    emit(std::move(op), span);
   }
 
   // ------------------------------------------------------------------
@@ -2646,6 +2662,7 @@ private:
           emit(std::move(op), next.span);
         },
         [&]() -> result {
+          begin_variant(dest, "some", next.span);
           emit(storage_op{.kind = op_kind::generator_take,
                           .dest = project(
                               dest,
@@ -2655,17 +2672,12 @@ private:
                               some->payload[0].type),
                           .source = generator},
                next.span);
-          auto op = storage_op{.kind = op_kind::publish_variant};
-          op.dest = dest;
-          op.variant = "some";
-          emit(std::move(op), next.span);
+          publish_variant(dest, "some", next.span);
           return {};
         },
         [&]() -> result {
-          auto op = storage_op{.kind = op_kind::publish_variant};
-          op.dest = dest;
-          op.variant = "none";
-          emit(std::move(op), next.span);
+          begin_variant(dest, "none", next.span);
+          publish_variant(dest, "none", next.span);
           return {};
         });
   }
@@ -4754,6 +4766,7 @@ private:
     if (!source.has_value()) {
       return std::unexpected(source.error());
     }
+    begin_variant(dest, failure, value.span);
     for (size_t i = 0; i < source_variant->payload.size(); ++i) {
       const auto step = [&](const std::string &name) {
         return projection{
@@ -4767,10 +4780,7 @@ private:
         return ok;
       }
     }
-    auto op = storage_op{.kind = op_kind::publish_variant};
-    op.dest = dest;
-    op.variant = failure;
-    emit(std::move(op), value.span);
+    publish_variant(dest, failure, value.span);
     return {};
   }
 

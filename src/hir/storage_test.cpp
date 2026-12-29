@@ -815,7 +815,8 @@ auto test_direct_constructions_make_no_intermediate_transfers() -> void {
               "return"});
   expect_ops(
       *f, "sum_payload",
-      {"call s0.@circle.0 = make_pair(s1)", "publish s0 @circle", "return"});
+      {"begin s0 @circle", "call s0.@circle.0 = make_pair(s1)",
+       "publish s0 @circle", "return"});
   expect_ops(*f, "tuple_calls",
              {"call s0.0 = make_pair(s1)", "compute s2 = binary + s1, #1",
               "call s0.1 = make_pair(s2)", "dead s2", "return"});
@@ -832,8 +833,9 @@ auto test_try_rebuilds_the_failure_when_the_success_types_differ() -> void {
   expect_ops(*f, "wrap",
              {"call s3 = parse(s1)", "test s4 = s3 is @ok", "if s4", "dead s4",
               "compute s2 = copy s3.@ok.0", "else", "dead s4",
-              "compute s0.@err.0 = copy s3.@err.0", "publish s0 @err", "return",
-              "end_if", "dead s3", "compute s0.@ok.0.a = copy s2",
+              "begin s0 @err", "compute s0.@err.0 = copy s3.@err.0",
+              "publish s0 @err", "return", "end_if", "dead s3", "begin s0 @ok",
+              "compute s0.@ok.0.a = copy s2",
               "compute s0.@ok.0.b = binary + s2, #1", "publish s0 @ok",
               "return"});
   // For an `option` the failure has no payload.
@@ -863,6 +865,7 @@ auto test_failure_inside_a_construction_drops_the_built_parts() -> void {
               "dead s7",
               "call.drop s8 = noisy::drop(&s3)",
               "dead s8",
+              "begin s0 @err",
               "compute s0.@err.0 = copy s5.@err.0",
               "publish s0 @err",
               "return",
@@ -870,6 +873,7 @@ auto test_failure_inside_a_construction_drops_the_built_parts() -> void {
               "dead s5",
               "move s2.x <- s3",
               "move s2.y <- s4",
+              "begin s0 @ok",
               "move s0.@ok.0 <- s2",
               "publish s0 @ok",
               "return"});
@@ -893,18 +897,21 @@ auto test_failure_inside_a_construction_drops_the_built_parts() -> void {
 
 auto test_verifier_checks_the_payload_a_failed_construction_leaves() -> void {
   auto f = build(read_program("rvo.cn"));
-  // The payload of `ok` is built, and then `err` is published instead: the
+  // The payload of `ok` is built, and then `err` is started in its place: the
   // payload leaks.
   auto leaked = f->function("may_noisy");
   const auto built = find_op(leaked, hir::op_kind::publish_variant, 0);
-  const auto failed = find_op(leaked, hir::op_kind::publish_variant, 1);
-  const auto payload = leaked.ops[failed - 1];
-  leaked.ops[built] = leaked.ops[failed];
-  leaked.ops.insert(leaked.ops.begin() + static_cast<std::ptrdiff_t>(built),
-                    payload);
+  const auto other = find_op(leaked, hir::op_kind::begin_variant, 1);
+  leaked.ops[built] = leaked.ops[other];
   expect_rejects(*f, leaked, hir::verify_error_kind::leaked_value,
-                 "failure published over a built member", {},
-                 "still owes its drop when `err` is published");
+                 "a failure started over a built member", {},
+                 "still owes its drop when a new `err` is started over it");
+  // A sum that is published holds a value until another is started.
+  auto twice = f->function("may_noisy");
+  twice.ops.insert(twice.ops.begin() + static_cast<std::ptrdiff_t>(built),
+                   twice.ops[built]);
+  expect_rejects(*f, twice, hir::verify_error_kind::already_initialized,
+                 "a sum published twice", {}, "is already published");
 }
 
 auto test_nested_call_result_is_forwarded_into_the_field() -> void {
@@ -923,15 +930,18 @@ auto test_returned_call_receives_the_result_address() -> void {
 auto test_sum_is_published_after_its_payload() -> void {
   auto f = build(read_program("forms.cn"));
   expect_ops(*f, "make_rect",
-             {"compute s0.@rect.0 = copy s1",
+             {"begin s0 @rect", "compute s0.@rect.0 = copy s1",
               "compute s0.@rect.1 = binary + s1, #1", "publish s0 @rect",
               "return"});
-  expect_ops(*f, "make_empty", {"publish s0 @empty", "return"});
+  expect_ops(*f, "make_empty",
+             {"begin s0 @empty", "publish s0 @empty", "return"});
   expect_ops(*f, "make_some",
-             {"compute s0.@some.0 = copy s1", "publish s0 @some", "return"});
+             {"begin s0 @some", "compute s0.@some.0 = copy s1",
+              "publish s0 @some", "return"});
   // A sum nested in a struct publishes in place, before later fields.
   expect_ops(*f, "make_framed",
-             {"compute s0.kind.@circle.0 = copy s1", "publish s0.kind @circle",
+             {"begin s0.kind @circle", "compute s0.kind.@circle.0 = copy s1",
+              "publish s0.kind @circle",
               "compute s0.id = copy s1", "return"});
 }
 
@@ -2928,7 +2938,8 @@ auto test_arrays_forget_and_owned_receivers() -> void {
   // An `at_ref` result is the `&T` the payload holds, so the call writes it
   // straight into the payload.
   expect_ops(*f, "first_of",
-             {"call s0.@some.0 = list::at_ref$list_noisy_(s1, #0)",
+             {"begin s0 @some",
+              "call s0.@some.0 = list::at_ref$list_noisy_(s1, #0)",
               "publish s0 @some", "return"});
   expect_verifies(*f, f->function("first_of"), "first_of");
 
@@ -3478,10 +3489,12 @@ auto test_next_resumes_then_takes_or_publishes_none() -> void {
               "compute s5 = binary == s4, #0",
               "if s5",
               "dead s5",
+              "begin s3 @some",
               "take s3.@some.0 <- s1",
               "publish s3 @some",
               "else",
               "dead s5",
+              "begin s3 @none",
               "publish s3 @none",
               "end_if",
               "dead s4",

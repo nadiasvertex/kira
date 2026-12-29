@@ -239,6 +239,10 @@ enum class op_kind : uint8_t {
   replicate,       ///< `dest` (an array) <- every element a copy of `source`,
                    ///< which is its element 0 and already written. The
                    ///< element is copied, so it needs no drop.
+  begin_variant,   ///< `dest` (a sum) starts a new value, whose payloads are
+                   ///< written next. What it held must owe no drop. No code: it
+                   ///< tells the verifier a write that builds a sum from one
+                   ///< that changes a part of the sum already there.
   publish_variant, ///< `dest` (a sum) becomes initialized with `variant`.
   test_variant,    ///< `dest` (a `bool`) <- whether the sum at `source` holds
                    ///< `variant`. `source` stays initialized.

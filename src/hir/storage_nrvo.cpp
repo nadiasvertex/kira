@@ -61,6 +61,7 @@ auto for_each_place(Op &op, Visit &&visit) -> void {
     }
     return {};
   case op_kind::init_empty:
+  case op_kind::begin_variant:
   case op_kind::publish_variant:
   case op_kind::drop_in_place:
   case op_kind::copy_into:

@@ -208,7 +208,14 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
                               binding_origin_description(binding->origin)),
                   file_.file_id_)
                   .with_label(binding->span, "binding declared here"));
-          if (binding->origin == binding_origin::pattern_alias) {
+          if (binding->origin == binding_origin::pattern_alias &&
+              value_is_copy(target_type)) {
+            diag.with_help(std::format(
+                "`{0}` is a copy of part of a value reached through a shared "
+                "`&` reference, so assigning to it would not change that "
+                "value. To change the copy, bind it as `mut {0}`.",
+                ident.name));
+          } else if (binding->origin == binding_origin::pattern_alias) {
             diag.with_help(std::format(
                 "`{}` names part of a value reached through a shared `&` "
                 "reference, which cannot be written through. Match on a "

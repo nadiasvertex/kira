@@ -1,6 +1,6 @@
 # Root causes of the remaining open items, fourth pass
 
-Status: 2026-12-28. The decisions are made and batch G is built. Follows `spec/root-cause-plan-3.md`.
+Status: 2026-12-28. The decisions are made and batches G and H are built. Follows `spec/root-cause-plan-3.md`.
 
 When this was written, `spec/todo.md` had 52 open items. Four are batch C of plan 3, which was built after this analysis in commit `d23bd09f`, together with item 522. Of the other 48, 19 fall into eight batches, one (522) belongs with batch C, and 28 stand alone or are features. The batches are small: most hold two to four items, and most fixes are a few days or less. Three findings change priorities. A `never` value used as an operand is an internal compiler error in ordinary code, so item 504 is much wider than filed. A `mut self` method on any builtin scalar loses its writes without a message. A generic function whose template cannot be built is not checked for ownership at all, so invalid generic code is accepted. The recommended order is `never` values, patterns on borrowed values, receivers, `copy` bounds, unbuilt templates, then mutable ranges. Eight decisions are listed near the end; the one on 519 is made.
 
@@ -62,6 +62,17 @@ A program fails even when the function that contains the call is never called. A
 **Size and risk.** Small to medium, low risk. A grid of operand position by `never` source would show when it is done.
 
 ## Batch H: patterns on borrowed values
+
+Built 2026-12-28. The text below describes the state before. These findings differ from it or add to it:
+
+- The cause of 509 was as described. Building a sum now starts with a storage operation of its own (`begin_variant`), so the verifier no longer has to guess from a write whether a sum is being built or changed.
+- The lost write to a name of a `copy` part had another cause. The ownership check already reported it for a reference held in a name. It missed `match &mut h`, because the place `*&mut h` is reduced to `h` and the reference is gone. Chapters 3 and 9 already made the write an error, so no rule was chosen.
+- A name in a pattern whose own value is a reference could be given another reference without `mut`. It cannot any more.
+- `match &make()` was an internal compiler error when the value needs a drop. Neither the match nor the statement owned the temporary.
+- After `let ({ s, .. }, w) = x`, with `x.0` a reference, any use of `s` was rejected as a use of the moved `x`.
+- `r.x = 5` through a name `r` that holds a `&mut` to a lock guard was refused unless `r` was a `var`.
+
+The grid `subjects` crosses what holds the matched part, how the subject is reached and what the arm does with the part, for parts that need a drop and parts that do not. It checks that each part is dropped once.
 
 Items 509 and 510. These have two causes, but both concern patterns and references, and one grid covers them: subject (owned, `&`, `&mut`, an owned value that holds a reference) by payload (plain, needs a drop) by use (read, write, skip).
 
@@ -211,7 +222,7 @@ These have causes of their own.
 Compiler errors in ordinary code and wrong results come first. Batches G and H are mostly in `src/hir` and `src/core`, away from the checker.
 
 1. **Batch G** (504). Built 2026-12-28.
-2. **Batch H** (509, 510), then the rule for names of `copy` parts.
+2. **Batch H** (509, 510), then the rule for names of `copy` parts. Built 2026-12-28.
 3. **Batch I** (517, 512). These give wrong results without a message.
 4. **Batch J** (513, 514, 515).
 5. **Batch K** (290, then 500 and 284, then the check for gaps). It accepts invalid code, and its last step guards against later gaps.
@@ -221,4 +232,4 @@ Compiler errors in ordinary code and wrong results come first. Batches G and H a
 9. **Batch M**: 460, and 518 if it is to be built.
 10. Other features as wanted.
 
-The grids need four new axes, matching what was found: a `never` operand in every operand position (added with batch G); a pattern subject that is `&mut` or holds a reference, with a write; a scalar as the owner of a `mut self` method; and an invalid body beside each construct that can leave a template unbuilt.
+The grids need four new axes, matching what was found: a `never` operand in every operand position (added with batch G); a pattern subject that is `&mut` or holds a reference, with a write (added with batch H); a scalar as the owner of a `mut self` method; and an invalid body beside each construct that can leave a template unbuilt.

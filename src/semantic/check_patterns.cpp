@@ -109,10 +109,16 @@ auto checker::loop_element_parts(source_span vars_span, std::size_t count,
 auto checker::check_pattern(const ast::pattern &pattern, type_id raw_subject)
     -> void {
   const auto &entry = session_.types_.entry(raw_subject);
-  const auto owned = !session_.types_.is_unknown(raw_subject) &&
-                     entry.kind != type_kind::ref_kind &&
-                     entry.kind != type_kind::ptr_kind &&
-                     pattern.kind != ast::node_kind::ref_pattern;
+  // A name takes its value as it is, also one that is a reference. A `|` and a
+  // group hand the value on, and the patterns in them are asked in turn.
+  const auto looks_inside = pattern.kind != ast::node_kind::binding_pattern &&
+                            pattern.kind != ast::node_kind::or_pattern &&
+                            pattern.kind != ast::node_kind::group_pattern;
+  const auto owned = !looks_inside ||
+                     (!session_.types_.is_unknown(raw_subject) &&
+                      entry.kind != type_kind::ref_kind &&
+                      entry.kind != type_kind::ptr_kind &&
+                      pattern.kind != ast::node_kind::ref_pattern);
   const auto saved = function_.owning_pattern_origin_;
   const auto saved_shared = function_.pattern_through_shared_;
   if (!owned) {
@@ -142,15 +148,13 @@ auto checker::reaches_through_shared(const ast::pattern &pattern,
 auto checker::check_owning_pattern(const ast::pattern &pattern,
                                    type_id raw_subject, type_id subject,
                                    binding_origin origin) -> void {
-  const auto &entry = session_.types_.entry(raw_subject);
   const auto saved = function_.owning_pattern_origin_;
   const auto saved_shared = function_.pattern_through_shared_;
+  // The references of the subject were read through on the way to `subject`.
+  // Any other is a value the pattern is given, as a loop's element.
   function_.owning_pattern_origin_ =
-      !session_.types_.is_unknown(raw_subject) &&
-              entry.kind != type_kind::ref_kind &&
-              entry.kind != type_kind::ptr_kind
-          ? std::optional<binding_origin>{origin}
-          : std::nullopt;
+      raw_subject == subject ? std::optional<binding_origin>{origin}
+                             : std::nullopt;
   function_.pattern_through_shared_ =
       !function_.owning_pattern_origin_.has_value() &&
       reaches_through_shared(pattern, raw_subject);

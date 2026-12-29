@@ -1,0 +1,59 @@
+module codegen_stress.patterns_that_skip_borrowed_parts
+
+use std.sync.mutex
+
+# A part that a pattern skips behind a reference belongs to its owner, which
+# drops it. A part it skips in a value that the pattern takes is dropped there.
+# expect: 62123
+
+type counter = { drops: *mut int32, id: int32 }
+impl drop for counter:
+    machine def drop(mut self):
+        self.drops[0] = self.drops[0] + self.id
+
+type outer = { a: counter, b: counter, v: int32 }
+
+def loops(os: list[outer]) -> int32:
+    var t = 0
+    var kept = os
+    for { v, .. } in &kept:
+        t += v
+    for { a, .. } in &mut kept:
+        t += a.id
+    for { a: _, b, .. } in kept.iter():
+        t += b.id
+    return t
+
+# `s` is still borrowed from `z` after `x` has been taken apart.
+def beside_owned(z: &outer, c: counter, d: counter) -> int32:
+    let x = (z, c, d)
+    let ({ a, .. }, kept, _) = x
+    return a.id + kept.id
+
+# The names borrow a temporary, which ends with the statement.
+def fresh(c: counter, d: counter) -> int32:
+    match &outer { a: c, b: d, v: 7 }:
+        { a, v, .. } => return a.id + v
+
+# A name for a reference to a handle writes through the handle.
+def through_handle() -> int32:
+    let m = mutex.new((1, 2))
+    var g = m.lock()
+    let r = &mut g
+    r.0 = 5
+    match (&mut g, 1):
+        (q, _) =>:
+            q.1 = 4
+    return g.0 + g.1
+
+machine def main() -> int32:
+    var drops = [0]
+    let p = drops.as_mut_ptr()
+    let make = (id: int32) => counter { drops: p, id: id }
+    var r = loops([outer { a: make(1), b: make(2), v: 3 }])
+    if true:
+        let z = outer { a: make(10), b: make(10), v: 3 }
+        r += beside_owned(&z, make(20), make(40))
+    r += fresh(make(10), make(30))
+    r += through_handle()
+    return r * 1000 + drops[0]

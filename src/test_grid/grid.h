@@ -106,6 +106,10 @@ fill(std::string_view text,
 /// Names a pattern gives to parts behind a reference while the place is
 /// written, and elements taken out of a list by name.
 [[nodiscard]] auto borrow_cells() -> std::vector<cell>;
+/// Patterns on borrowed values: what holds the matched part and how the subject
+/// is reached, with a read, a write and a skipped part, for parts that need a
+/// drop and parts that do not. Also writes to the names of `copy` parts.
+[[nodiscard]] auto subject_cells() -> std::vector<cell>;
 /// Values that own something, from each way to make one, in each place that
 /// takes one, alone and beside another value that needs a drop.
 [[nodiscard]] auto temporary_cells() -> std::vector<cell>;

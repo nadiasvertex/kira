@@ -1,0 +1,54 @@
+module codegen_stress.writes_through_a_name_for_part_of_a_sum
+
+# A name for the payload of a borrowed sum can change a field of it, or replace
+# one that needs a drop. The sum goes on holding the rest, which is dropped once.
+# expect: 559901
+
+type counter = { drops: *mut int32, id: int32 }
+impl drop for counter:
+    machine def drop(mut self):
+        self.drops[0] = self.drops[0] + self.id
+
+type outer = { a: counter, b: counter, v: int32 }
+type holder = @full(outer) | @none_left
+
+def value_of(h: &holder) -> int32:
+    return match h:
+        @full({ v, .. }) => v
+        @none_left => 0
+
+# One arm writes and the other leaves.
+def written(h: holder) -> int32:
+    var kept = h
+    match &mut kept:
+        @full(o) =>:
+            o.v = 4
+            o.v += 1
+        @none_left => return 4
+    return value_of(&kept)
+
+# The replaced field is dropped by the assignment, and the new one with `h`.
+def replaced(h: holder, next: counter) -> int32:
+    var kept = h
+    if let @full(o) = &mut kept:
+        o.a = next
+        o.v = 5
+    return value_of(&kept)
+
+def either(r: result[outer, outer]) -> int32:
+    var kept = r
+    match &mut kept:
+        @ok(o) | @err(o) =>:
+            o.v = 9
+    return match &kept:
+        @ok(o) | @err(o) => o.v
+
+machine def main() -> int32:
+    var drops = [0]
+    let p = drops.as_mut_ptr()
+    let make = (id: int32) => counter { drops: p, id: id }
+    var r = written(@full(outer { a: make(1), b: make(10), v: 3 }))
+    r = r * 10 + replaced(
+        @full(outer { a: make(100), b: make(200), v: 3 }), make(500))
+    r = r * 10 + either(@err(outer { a: make(20), b: make(70), v: 3 }))
+    return r * 1000 + drops[0]

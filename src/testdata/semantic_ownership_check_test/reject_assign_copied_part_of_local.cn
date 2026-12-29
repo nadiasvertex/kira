@@ -1,0 +1,10 @@
+module semantic_ownership_check_test.reject_assign_copied_part_of_local
+
+type pair_of = { s: string, n: int32 }
+
+def f(h: pair_of) -> int32:
+    var kept = h
+    match &mut kept:
+        { s, n } =>:
+            n = 3
+    return kept.n

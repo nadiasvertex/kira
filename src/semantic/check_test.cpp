@@ -2338,6 +2338,16 @@ auto test_reports_assignment_to_immutable() -> void {
   expect(analyzed.error_count > 0, "expected immutable assignment to fail");
   expect_diagnostic(analyzed, "cannot assign to immutable binding `count`",
                     "expected immutable-assignment diagnostic");
+  const auto names =
+      analyze_test_data_file("report_assignment_to_pattern_names.cn");
+  expect(names.error_count == 3,
+         "expected no name in a pattern to be assigned:\n" + names.diagnostics);
+  expect_diagnostic(names, "`n` is a copy of part of a value",
+                    "expected the copy behind a `&` to be explained");
+  expect_diagnostic(names, "Bind it as `mut a` in the pattern",
+                    "expected a part of an owned value not to be called shared");
+  expect_diagnostic(names, "cannot assign to immutable binding `p`",
+                    "expected a name to keep the reference it holds");
 }
 
 auto test_reports_let_element_write() -> void {

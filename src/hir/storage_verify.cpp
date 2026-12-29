@@ -792,31 +792,8 @@ private:
                     " already holds a value; drop it before writing again");
   }
 
-  /// Writing a payload builds a new value in the sum around it, so a sum that
-  /// was whole and owes nothing (`require_writable`) holds no value until it
-  /// is published again.
-  auto forget_replaced_sum(const place &where, const resolved_place &at)
-      -> void {
-    auto *node = &state_[where.base];
-    for (size_t i = 0; i < at.tracked; ++i) {
-      if (node->whole) {
-        if (where.steps[i].kind == projection_kind::payload &&
-            env_.needs_drop(at.types[i])) {
-          *node = init_node{};
-        }
-        return;
-      }
-      const auto child = node->children.find(step_key(where.steps[i]));
-      if (child == node->children.end()) {
-        return;
-      }
-      node = &child->second;
-    }
-  }
-
   auto commit_write(const place &where, const resolved_place &at) -> void {
     if (!at.through_deref) {
-      forget_replaced_sum(where, at);
       mark_init(where, at.tracked);
       forget_drops(where, at.tracked);
     }
@@ -1147,6 +1124,8 @@ private:
       return do_transfer(op);
     case op_kind::replicate:
       return do_replicate(op);
+    case op_kind::begin_variant:
+      return do_begin(op);
     case op_kind::publish_variant:
       return do_publish(op);
     case op_kind::test_variant:
@@ -2622,10 +2601,27 @@ private:
     return node->whole || node->variants.has_value();
   }
 
-  [[nodiscard]] auto do_publish(const storage_op &op) -> result {
-    const auto at = resolve(op.dest);
+  /// The state of the value at `where`: null when it holds nothing, and the
+  /// whole value around it when that was never split.
+  [[nodiscard]] auto node_at(const place &where, size_t count) const
+      -> const init_node * {
+    const auto *node = &state_[where.base];
+    for (size_t i = 0; i < count && !node->whole; ++i) {
+      const auto child = node->children.find(step_key(where.steps[i]));
+      if (child == node->children.end()) {
+        return nullptr;
+      }
+      node = &child->second;
+    }
+    return node;
+  }
+
+  /// The sum at `op.dest`, which the function builds in its own storage.
+  [[nodiscard]] auto resolve_built_sum(const storage_op &op)
+      -> std::expected<resolved_place, verify_error> {
+    auto at = resolve(op.dest);
     if (!at.has_value()) {
-      return std::unexpected(at.error());
+      return at;
     }
     if (at->through_deref) {
       return fail(verify_error_kind::bad_operation,
@@ -2635,34 +2631,50 @@ private:
     if (!layout.has_value()) {
       return std::unexpected(layout.error());
     }
-    const auto &found = **layout;
-    if (found.kind != runtime::value_layout_kind::sum) {
+    if ((*layout)->kind != runtime::value_layout_kind::sum) {
       return fail(verify_error_kind::type_mismatch,
                   name_of(op.dest.type) + " is not a sum");
     }
-    const auto *variant = found.find_variant(op.variant);
-    if (variant == nullptr) {
+    if ((*layout)->find_variant(op.variant) == nullptr) {
       return fail(verify_error_kind::bad_place, name_of(op.dest.type) +
                                                     " has no variant `" +
                                                     op.variant + "`");
     }
-    auto *node = &state_[op.dest.base];
-    for (size_t i = 0; i < at->tracked; ++i) {
-      if (node->whole) {
-        break;
-      }
-      const auto child = node->children.find(step_key(op.dest.steps[i]));
-      if (child == node->children.end()) {
-        node = nullptr;
-        break;
-      }
-      node = &child->second;
+    return at;
+  }
+
+  /// A new value starts in a sum that owes no drop. From here on the sum holds
+  /// only the payloads written into it, until it is published.
+  [[nodiscard]] auto do_begin(const storage_op &op) -> result {
+    const auto at = resolve_built_sum(op);
+    if (!at.has_value()) {
+      return std::unexpected(at.error());
     }
-    // A value that has nothing left to drop may be replaced.
-    if (node != nullptr && node->whole && env_.needs_drop(op.dest.type) &&
-        !owed_drop(op.dest, at->tracked).has_value()) {
-      *node = init_node{};
+    if (const auto owed = owed_drop(op.dest, at->tracked); owed.has_value()) {
+      return fail(verify_error_kind::leaked_value,
+                  *owed + " still owes its drop when a new `" + op.variant +
+                      "` is started over it");
     }
+    if (above_dropped(op.dest, at->tracked)) {
+      return fail(verify_error_kind::use_after_drop,
+                  describe(op.dest, at->tracked) +
+                      " is written inside a value whose drop ran");
+    }
+    forget_drops(op.dest, at->tracked);
+    return invalidate(op.dest, *at, at->tracked);
+  }
+
+  [[nodiscard]] auto do_publish(const storage_op &op) -> result {
+    const auto at = resolve_built_sum(op);
+    if (!at.has_value()) {
+      return std::unexpected(at.error());
+    }
+    const auto layout = layout_of(op.dest.type);
+    if (!layout.has_value()) {
+      return std::unexpected(layout.error());
+    }
+    const auto *variant = (*layout)->find_variant(op.variant);
+    const auto *node = node_at(op.dest, at->tracked);
     if (node != nullptr && node->whole) {
       return fail(verify_error_kind::already_initialized,
                   "the sum's variant is already published");
@@ -2676,38 +2688,6 @@ private:
         return fail(verify_error_kind::incomplete_variant,
                     "payload slot " + std::to_string(i) + " of `" + op.variant +
                         "` is not initialized when the variant is published");
-      }
-    }
-    if (node != nullptr) {
-      // What a failed construction left of another variant (the failure arm
-      // of `?` inside a value being built) is scratch once nothing in it owes
-      // a drop.
-      const auto prefix = path_key(op.dest, at->tracked);
-      for (const auto &other : found.variants) {
-        if (other.name == op.variant) {
-          continue;
-        }
-        for (size_t i = 0; i < other.payload.size(); ++i) {
-          const auto key = payload_key(other.name, i);
-          const auto stale = node->children.find(key);
-          if (stale == node->children.end()) {
-            continue;
-          }
-          const auto path = prefix + "/" + key;
-          if (const auto owed =
-                  first_owed(&stale->second, other.payload[i].type,
-                             op.dest.base, path, dropped_[op.dest.base]);
-              owed.has_value()) {
-            return fail(verify_error_kind::leaked_value,
-                        *owed + " still owes its drop when `" + op.variant +
-                            "` is published");
-          }
-          auto &done = dropped_[op.dest.base];
-          for (auto it = done.begin(); it != done.end();) {
-            it = is_prefix(path, *it) ? done.erase(it) : std::next(it);
-          }
-          node->children.erase(stale);
-        }
       }
     }
     if (node != nullptr && node->children.size() != variant->payload.size()) {
