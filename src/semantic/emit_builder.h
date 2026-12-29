@@ -37,6 +37,9 @@ struct failure {
   /// What the checker never settled. The user hears that it cannot be told
   /// (`report_gaps`).
   unsettled_part unsettled = unsettled_part::none;
+  /// Only an instance can have this, and each is checked on its own, so a
+  /// template that stops here is complete without its core.
+  bool per_instance = false;
 };
 
 template <typename T> using result = std::expected<T, failure>;

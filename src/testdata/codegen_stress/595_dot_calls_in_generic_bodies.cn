@@ -1,0 +1,38 @@
+module codegen_stress.dot_calls_in_generic_bodies
+
+# A free function called with a dot in a generic body names its callee, as a
+# call written the other way round does, so the body builds as a template and
+# is ownership-checked once.
+# expect: 33
+
+def size_of_list[T](xs: &list[T]) -> usize: xs.len()
+
+def count[T: eq](xs: &list[T], v: &T) -> int32:
+    var n: int32 = 0
+    for x in xs.iter():
+        if x == v:
+            n += 1
+    n
+
+def sizes[T](xs: &list[T]) -> usize:
+    let n = xs.size_of_list()
+    let i = xs.iter()
+    var c: usize = 0
+    for x in i:
+        c += 1
+    n * 10 + c
+
+# The adapters lend the local list only as long as the loop runs.
+def ones[T](xs: list[T]) -> int32:
+    var total: int32 = 0
+    for one in xs.iter().map(y => 1):
+        total += one
+    for one in map(iter(&xs), y => 1):
+        total += one
+    total
+
+def main() -> int32:
+    let xs: list[int32] = [1, 2]
+    var out = count(&xs, &1) + int32(sizes(&xs)) + ones([5, 6, 7])
+    out += count(&["a", "b", "a"], &"a") + 2
+    out

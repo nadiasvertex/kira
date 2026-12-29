@@ -456,6 +456,11 @@ auto checker::demand_shape(type_id id) -> type_id {
            type_kind::type_var_kind;
   };
   if (head_open()) {
+    // The result of a call to a function whose signature is already known.
+    classify_param_decls();
+    resolve_open_param_calls();
+  }
+  if (head_open()) {
     // In a probed body, a parameter whose shape is needed is used in a way
     // no bound describes (a field, an index, a loop).
     if (probing_decl_ != nullptr) {
@@ -473,7 +478,7 @@ auto checker::demand_shape(type_id id) -> type_id {
     }
     return report_open_call_result(answer) ? k_error_type : answer;
   }
-  return settled;
+  return leaf_ctxt_.zonk(settled);
 }
 
 /// Teaches the leaf unknowns what a value flowing into a declared type says

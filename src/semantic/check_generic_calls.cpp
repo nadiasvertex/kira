@@ -1241,9 +1241,55 @@ auto checker::defer_open_receiver_call(const ast::call_expr &call,
                      std::format("the method `{}`", field.field_name),
                      call.span);
       pending_method_calls_.back().accounted = true;
+      if (const auto stated =
+              stated_trait_result(*traits.front(), field.field_name, receiver);
+          stated != k_unknown_type) {
+        settle_result(call, result, stated);
+      }
     }
   }
   return result;
+}
+
+/// What `method_name` of `trait` returns for a receiver of type `receiver`,
+/// when the trait alone says: a written result type that no associated type,
+/// `some` or parameter of the method's own can change. Otherwise unknown.
+auto checker::stated_trait_result(const ast::trait_decl &trait,
+                                  std::string_view method_name,
+                                  type_id receiver) -> type_id {
+  const ast::func_decl *method = nullptr;
+  for (const auto &item : trait.items) {
+    if (item == nullptr) {
+      continue;
+    }
+    const auto *found = ast::as<const ast::func_decl>(item.get());
+    if (found == nullptr) {
+      return k_unknown_type;
+    }
+    if (found->name == method_name) {
+      method = found;
+    }
+  }
+  if (method == nullptr || method->return_type == nullptr ||
+      method->modifiers.is_async || method->modifiers.is_generator) {
+    return k_unknown_type;
+  }
+  if (!trait_method_signatures_.contains(method)) {
+    const auto [home, file] = trait_home(trait);
+    record_trait_method_signature_early(trait, *method, home, file);
+  }
+  const auto found = trait_method_signatures_.find(method);
+  if (found == trait_method_signatures_.end() ||
+      found->second.generic_params.size() != 1) {
+    return k_unknown_type;
+  }
+  const auto result =
+      session_.types_.entry(found->second.signature).result;
+  if (mentions_existential(result)) {
+    return k_unknown_type;
+  }
+  return substitute_solved(
+      result, {{found->second.generic_params.front(), receiver}});
 }
 
 auto checker::tie_number_receiver(const ast::call_expr &call,
@@ -1610,7 +1656,7 @@ auto checker::has_open_param(const ast::func_decl &decl,
 /// implicit generic then names its instance once its arguments settle.
 /// A call made in a probed body waits for that body's verdict: if the
 /// function is an implicit generic, the call is dropped, since each
-/// instance's body makes its own.
+/// instance's body makes its own. What the call gives is stated at once.
 auto checker::resolve_open_param_calls() -> void {
   auto remaining = std::vector<pending_open_param_call>{};
   auto pending = std::vector<pending_open_param_call>{};
@@ -1619,6 +1665,10 @@ auto checker::resolve_open_param_calls() -> void {
     if (item.probe != nullptr) {
       const auto enclosing = open_param_decls_.find(item.probe);
       if (enclosing == open_param_decls_.end()) {
+        // Its types do not wait: the body can take the result apart.
+        if (!item.typed && open_param_decls_.contains(item.decl)) {
+          type_open_param_call(item);
+        }
         remaining.push_back(std::move(item));
         continue;
       }

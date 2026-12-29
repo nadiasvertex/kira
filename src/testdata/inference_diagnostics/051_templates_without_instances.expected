@@ -1,0 +1,96 @@
+error: cannot return a borrow of the local `z`
+  --> 051_templates_without_instances.cn:51:9
+   51 |         &z
+      |         ^^ `z` is borrowed here, and the borrow is part of the returned value
+  --> 051_templates_without_instances.cn:47:9
+   47 |         let z: int32 = 3
+      |         ^^^^^^^^^^^^^^^^ `z` belongs to this function, and is dropped when it returns
+  note: a returned value outlives every local of the function that returns it, so it cannot borrow one of them
+  help: return an owned value instead (copy the elements into a new collection), or take `z` as a `&` parameter so the view borrows the caller's data
+
+error: cannot return a borrow of the local `z`
+  --> 051_templates_without_instances.cn:9:5
+    9 |     &z
+      |     ^^ `z` is borrowed here, and the borrow is part of the returned value
+  --> 051_templates_without_instances.cn:6:5
+    6 |     let z: int32 = 3
+      |     ^^^^^^^^^^^^^^^^ `z` belongs to this function, and is dropped when it returns
+  note: a returned value outlives every local of the function that returns it, so it cannot borrow one of them
+  help: return an owned value instead (copy the elements into a new collection), or take `z` as a `&` parameter so the view borrows the caller's data
+
+error: use of moved value `v`
+  --> 051_templates_without_instances.cn:13:13
+   13 |     let b = v
+      |             ^ `v` used here after being moved
+  --> 051_templates_without_instances.cn:12:13
+   12 |     let a = v
+      |             ^ `v` moved here
+  note: `v` is a `T`, and a type parameter's values move unless it is bounded by `copy`: `T` could be a type that owns something, such as a `list`
+  note: a move inside a loop, or in only one branch of an `if` or `match`, still counts: the use is rejected if any path to it has already moved the value
+  help: borrow it instead with `&v` if the callee only needs to read it, or add `where T: copy` if every `T` this is used with is a scalar or another `copy` type
+
+error: use of moved value `v`
+  --> 051_templates_without_instances.cn:19:13
+   19 |     let b = v
+      |             ^ `v` used here after being moved
+  --> 051_templates_without_instances.cn:18:13
+   18 |     let a = v
+      |             ^ `v` moved here
+  note: `v` is a `T`, and a type parameter's values move unless it is bounded by `copy`: `T` could be a type that owns something, such as a `list`
+  note: a move inside a loop, or in only one branch of an `if` or `match`, still counts: the use is rejected if any path to it has already moved the value
+  help: borrow it instead with `&v` if the callee only needs to read it, or add `where T: copy` if every `T` this is used with is a scalar or another `copy` type
+
+error: use of moved value `v`
+  --> 051_templates_without_instances.cn:25:13
+   25 |     let b = v
+      |             ^ `v` used here after being moved
+  --> 051_templates_without_instances.cn:24:13
+   24 |     let a = v
+      |             ^ `v` moved here
+  note: `v` is a `T`, and a type parameter's values move unless it is bounded by `copy`: `T` could be a type that owns something, such as a `list`
+  note: a move inside a loop, or in only one branch of an `if` or `match`, still counts: the use is rejected if any path to it has already moved the value
+  help: borrow it instead with `&v` if the callee only needs to read it, or add `where T: copy` if every `T` this is used with is a scalar or another `copy` type
+
+error: use of moved value `v`
+  --> 051_templates_without_instances.cn:30:13
+   30 |     let b = v
+      |             ^ `v` used here after being moved
+  --> 051_templates_without_instances.cn:29:13
+   29 |     let a = v
+      |             ^ `v` moved here
+  note: `v` is a `T`, and a type parameter's values move unless it is bounded by `copy`: `T` could be a type that owns something, such as a `list`
+  note: a move inside a loop, or in only one branch of an `if` or `match`, still counts: the use is rejected if any path to it has already moved the value
+  help: borrow it instead with `&v` if the callee only needs to read it, or add `where T: copy` if every `T` this is used with is a scalar or another `copy` type
+
+error: use of moved value `x`
+  --> 051_templates_without_instances.cn:38:17
+   38 |     pong(n - 1, x)
+      |                 ^ `x` used here after being moved
+  --> 051_templates_without_instances.cn:37:13
+   37 |     let a = x
+      |             ^ `x` moved here
+  note: `x` is a `T`, and a type parameter's values move unless it is bounded by `copy`: `T` could be a type that owns something, such as a `list`
+  note: a move inside a loop, or in only one branch of an `if` or `match`, still counts: the use is rejected if any path to it has already moved the value
+  help: borrow it instead with `&x` if the callee only needs to read it, or add `where T: copy` if every `T` this is used with is a scalar or another `copy` type
+
+error: cannot return a borrow of the local `xs`
+  --> 051_templates_without_instances.cn:43:5
+   43 |     xs.iter().map(y => 1)
+      |     ^^ `xs` is borrowed here, and the borrow is part of the returned value
+  --> 051_templates_without_instances.cn:42:13
+   42 | def kept[T](xs: list[T]) -> some iterator[int32]:
+      |             ^^^^^^^^^^^ `xs` belongs to this function, and is dropped when it returns
+  note: a returned value outlives every local of the function that returns it, so it cannot borrow one of them
+  help: return an owned value instead (copy the elements into a new collection), or take `xs` as a `&` parameter so the view borrows the caller's data
+
+error: use of moved value `t`
+  --> 051_templates_without_instances.cn:58:26
+   58 |     field_of(box_of { v: t })
+      |                          ^ `t` used here after being moved
+  --> 051_templates_without_instances.cn:57:13
+   57 |     let a = t
+      |             ^ `t` moved here
+  note: a value's owner may use it once more before it goes out of scope; moving it transfers that ownership away, and only `copy` types (the scalars, `str`, `&T`, raw pointers and read-only views) are copied implicitly
+  note: a move inside a loop, or in only one branch of an `if` or `match`, still counts: the use is rejected if any path to it has already moved the value
+  help: borrow it instead with `&t` (or `&mut t`) if the callee only needs to read or modify it, or restructure the code so `t` is only used once
+

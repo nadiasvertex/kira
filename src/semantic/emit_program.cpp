@@ -529,6 +529,8 @@ public:
                                         .feature = why.feature,
                                         .unsettled = why.unsettled,
                                         .in_template = in_template,
+                                        .per_instance =
+                                            in_template && why.per_instance,
                                         .item = item});
   }
 
@@ -782,14 +784,14 @@ auto emit_program(const emit_source &source,
   auto built = compile_time.take();
   result.compile_time_modules = std::move(built.modules);
   result.compile_time_gaps = std::move(built.gaps);
-  // A trait's default bodies as the trait's author wrote them. A gap in one
-  // is reported for the copy an impl makes of it, which has to be built.
+  // A trait's default bodies as the trait's author wrote them.
   auto defaults = program_emitter(source, options.contract_checks,
                                   plan_scope::trait_defaults);
   plan(defaults);
   defaults.build_all();
   auto checked = defaults.take();
   result.trait_default_modules = std::move(checked.modules);
+  result.trait_default_gaps = std::move(checked.gaps);
   return result;
 }
 

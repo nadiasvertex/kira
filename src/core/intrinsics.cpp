@@ -397,7 +397,8 @@ auto op_size_of(const call_shape &c) -> verdict {
 /// `type_name[T]()` and the other reflection queries on a template's type
 /// parameter (`T.name()`, `T.kind()`, `T.fields()`, ...): each instance
 /// folds its own to a constant, so only a template holds one. `type_name`
-/// gives `str`; the others give the reflection type the checker named, which
+/// gives `str`, and `type_implements`, which is `implements[T, C]()`, a
+/// `bool`; the others give the reflection type the checker named, which
 /// the instance's constant has.
 auto op_type_query(const call_shape &c) -> verdict {
   if (auto e = c.arity(0)) {
@@ -406,10 +407,23 @@ auto op_type_query(const call_shape &c) -> verdict {
   if (auto e = c.generic_count(1)) {
     return e;
   }
+  if (c.name == "type_implements") {
+    return c.result_is(c.types.bool_type());
+  }
   if (c.name == "type_name" && !c.types.is_str(c.result)) {
     return c.message(std::format("the result is `{}`, expected `str`", c.show(c.result)));
   }
   return std::nullopt;
+}
+
+/// `static_value()`: the value of a `static` that a template's parameters
+/// decide (`static n * 2`). Each instance has the constant, so only a template
+/// holds one. The value is new and borrows nothing of the function's.
+auto op_static_value(const call_shape &c) -> verdict {
+  if (auto e = c.arity(0)) {
+    return e;
+  }
+  return c.generic_count(0);
 }
 
 /// `format_any(&T) -> string`: a template's rendering of a parameter's
@@ -719,7 +733,9 @@ constexpr auto k_operations = std::to_array<operation>({
     {"align_of", op_size_of},
     {"needs_drop", op_needs_drop},
     {"format_any", op_format_any},
+    {"static_value", op_static_value},
     {"type_name", op_type_query},
+    {"type_implements", op_type_query},
     {"type_kind", op_type_query},
     {"type_type_id", op_type_query},
     {"type_fields", op_type_query},

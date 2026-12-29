@@ -1,0 +1,12 @@
+error: cannot use `?` on `result[T, str]` in a function that returns `option[T]`
+  --> 053_try_between_option_and_result.cn:6:13
+    6 |     let v = r?
+      |             ^^ an `@err` here has no place in an `option`
+  help: Handle the `@err` here, for example with `let @ok(v) = ... else: return @none`, or change the function to return a `result`.
+
+error: cannot use `?` on `option[int32]` in a function that returns `result[int32, str]`
+  --> 053_try_between_option_and_result.cn:10:13
+   10 |     let v = o?
+      |             ^^ a `@none` here carries no error to return
+  help: Say which error a `@none` stands for, for example with `let @some(v) = ... else: return @err(...)`, or change the function to return an `option`.
+

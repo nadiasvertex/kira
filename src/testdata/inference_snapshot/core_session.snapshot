@@ -128413,6 +128413,32 @@ function std.traits.is_char
             literal : str origin=k6 continues=no
               token=string literal spelling="char"
   parameters_scope=k7
+function std.traits.is_convertible
+  declared_name=is_convertible decl=set instance_of=null
+  generic_params=[From, To]
+  return_type=bool body_type=bool yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=yes expression_body=no start=-
+  machine=no
+  body
+    block : bool origin=k1 continues=no
+      return origin=k2 continues=no
+        suspension=-
+        primitive : bool origin=k3 continues=no
+          binary=or unary=-
+          operand
+            call : bool origin=k4 continues=no
+              context_origin=-
+              callee form=function name=is_same owner_module=std.traits impl_target= trait_name= decl=is_same instance_of=null
+                generic_args=[From, To]
+                signature=fn() -> bool receiver=none
+          operand
+            call : bool origin=k5 continues=no
+              context_origin=-
+              callee form=intrinsic name=type_implements owner_module= impl_target= trait_name= decl=null instance_of=null
+                generic_args=[From]
+                signature=fn() -> bool receiver=none
+  parameters_scope=k6
 function std.traits.is_float
   declared_name=is_float decl=set instance_of=null
   generic_params=[T]

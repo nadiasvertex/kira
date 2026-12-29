@@ -1,0 +1,10 @@
+error: type mismatch: expected `str`, found `int32`
+  --> 052_results_of_a_group.cn:12:18
+   12 |     let r: str = number(n - 1)
+      |                  ^^^^^^^^^^^^^ expected `str` from the annotation
+
+error: type mismatch: expected `str`, found `int32`
+  --> 052_results_of_a_group.cn:22:18
+   22 |     let r: str = number_of(x, n - 1)
+      |                  ^^^^^^^^^^^^^^^^^^^ expected `str` from the annotation
+

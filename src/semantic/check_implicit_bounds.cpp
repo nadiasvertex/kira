@@ -244,6 +244,24 @@ auto checker::infer_implicit_bounds(const unclassified_param_decl &probe,
     per_instance = true;
     why = "one of several functions that call each other";
   }
+  // A result that no parameter's type says (`x.next_part()`, whose trait
+  // leaves it to an associated type) is each instance's to find.
+  {
+    auto stated = std::vector<type_id>{};
+    auto seen = std::unordered_set<type_id>{};
+    for (const auto type : signature.params) {
+      collect_type_vars(type, stated, seen);
+    }
+    auto wanted = std::vector<type_id>{};
+    auto met = std::unordered_set<type_id>{};
+    collect_type_vars(signature.result, wanted, met);
+    if (!std::ranges::all_of(wanted, [&](type_id var) -> bool {
+          return seen.contains(var) || std::ranges::contains(stated, var);
+        })) {
+      per_instance = true;
+      why = "a result that the bounds do not say";
+    }
+  }
   for (const auto &[owner, type] : probe_demands_) {
     if (owner == &decl && mentions_open(type)) {
       per_instance = true;

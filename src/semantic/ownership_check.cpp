@@ -76,6 +76,9 @@ auto merge_into(loan_set &into, const loan_set &from) -> bool {
 struct forward_state {
   bool reached = false;
   std::vector<loan_set> contents;
+  /// The part of `contents` that a store through the holder can write to: what
+  /// it holds only behind a `&` is left out (`flow_event::read_only`).
+  std::vector<loan_set> writable;
   std::vector<std::optional<source_span>> moved_at;
 
   /// Joins `other` into this state; returns whether anything changed.
@@ -90,6 +93,7 @@ struct forward_state {
     auto changed = false;
     for (std::size_t i = 0; i < contents.size(); ++i) {
       changed = merge_into(contents[i], other.contents[i]) || changed;
+      changed = merge_into(writable[i], other.writable[i]) || changed;
       if (!moved_at[i].has_value() && other.moved_at[i].has_value()) {
         moved_at[i] = other.moved_at[i];
         changed = true;
@@ -222,15 +226,17 @@ auto moved_step(const access_event &a, const function_cfg &cfg,
 
 /// What a value made of `loans` and the current contents of `sources`
 /// carries: without the `identity` token rooted at `strip`, for a value read
-/// from behind that reference.
+/// from behind that reference. `held` is the state's `contents`, or its
+/// `writable`.
 auto carried(const std::vector<loan_id> &loans,
              const std::vector<local_id> &sources, local_id strip,
-             const function_cfg &cfg, const forward_state &state) -> loan_set {
+             const function_cfg &cfg, const std::vector<loan_set> &held)
+    -> loan_set {
   auto stored = loans;
   std::ranges::sort(stored);
   stored.erase(std::unique(stored.begin(), stored.end()), stored.end());
   for (const auto source : sources) {
-    merge_into(stored, state.contents[source]);
+    merge_into(stored, held[source]);
   }
   if (strip != k_no_local) {
     std::erase_if(stored, [&](loan_id loan) {
@@ -369,7 +375,8 @@ auto store_targets(const store_event &st, const function_cfg &cfg,
       for (const auto loan : state.contents[holder]) {
         const auto &info = cfg.loans[loan];
         if (!info.cell &&
-            (!exclusive || (!info.is_mut && !info.reserved_mut))) {
+            (!exclusive || (!info.is_mut && !info.reserved_mut) ||
+             !std::ranges::binary_search(state.writable[holder], loan))) {
           continue;
         }
         if (std::ranges::find(reached, info.root) != reached.end() ||
@@ -416,12 +423,12 @@ auto late_borrows(const loan_set &stored, const std::vector<local_id> &targets,
 
 auto store_step(const store_event &st, const function_cfg &cfg,
                 const cell_facts &cells, forward_state &state) -> void {
-  auto stored = carried(st.loans, st.sources, st.strip, cfg, state);
   const auto targets = store_targets(st, cfg, state);
-  std::erase_if(stored, [&](loan_id loan) {
+  // A store never makes storage borrow itself. What a parameter holds may go
+  // from one part of it to another (`self.list.push(c)` with `c` from
+  // `self`): its summary says so.
+  const auto itself = [&](loan_id loan) -> bool {
     const auto root = cfg.loans[loan].root;
-    // What a parameter holds may go from one part of it to another
-    // (`self.list.push(c)` with `c` from `self`): its summary says so.
     if (cfg.locals[root].role == local_role::parameter_storage &&
         !cfg.loans[loan].identity) {
       return false;
@@ -429,25 +436,35 @@ auto store_step(const store_event &st, const function_cfg &cfg,
     return std::ranges::any_of(targets, [&](local_id target) {
       return is_within(root, target, cfg) || is_within(target, root, cfg);
     });
-  });
+  };
+  auto stored = carried(st.loans, st.sources, st.strip, cfg, state.contents);
+  std::erase_if(stored, itself);
   if (stored.empty()) {
     return;
   }
+  auto writable = carried(st.loans, st.sources, st.strip, cfg, state.writable);
+  std::erase_if(writable, itself);
   for (const auto holder : st.through) {
     merge_into(state.contents[holder], stored);
+    merge_into(state.writable[holder], writable);
   }
   // A value's borrows are read from the whole of it, so a part's are its too.
   for (const auto target : targets) {
     if (cells.is_cell(target)) {
-      auto kept = stored;
-      std::erase_if(kept, [&](loan_id loan) {
+      const auto refused = [&](loan_id loan) {
         return !cells.admits(target, cfg.loans[loan]);
-      });
+      };
+      auto kept = stored;
+      std::erase_if(kept, refused);
       merge_into(state.contents[target], kept);
+      auto kept_writable = writable;
+      std::erase_if(kept_writable, refused);
+      merge_into(state.writable[target], kept_writable);
       continue;
     }
     for (auto at = target; at != k_no_local; at = cfg.locals[at].parent) {
       merge_into(state.contents[at], stored);
+      merge_into(state.writable[at], writable);
     }
   }
 }
@@ -458,21 +475,29 @@ auto forward_step(const event &e, const function_cfg &cfg,
     moved_step(*a, cfg, state.moved_at);
     if (a->kind == access_kind::storage_dead) {
       state.contents[a->local].clear();
+      state.writable[a->local].clear();
       // Whatever still reads a cell with a borrow of it was reported. In a
       // loop, the local's next value is another one.
       for (const auto cell : cells.cells()) {
-        std::erase_if(state.contents[cell], [&](loan_id loan) {
+        const auto ended = [&](loan_id loan) {
           return is_within(cfg.loans[loan].root, a->local, cfg);
-        });
+        };
+        std::erase_if(state.contents[cell], ended);
+        std::erase_if(state.writable[cell], ended);
       }
     }
   } else if (const auto *f = std::get_if<flow_event>(&e)) {
-    auto stored = carried(f->loans, f->sources, f->strip, cfg, state);
-    auto &dest = state.contents[f->dest];
+    auto stored = carried(f->loans, f->sources, f->strip, cfg, state.contents);
+    auto writable =
+        f->read_only
+            ? loan_set{}
+            : carried(f->loans, f->sources, f->strip, cfg, state.writable);
     if (f->replace) {
-      dest = std::move(stored);
+      state.contents[f->dest] = std::move(stored);
+      state.writable[f->dest] = std::move(writable);
     } else {
-      merge_into(dest, stored);
+      merge_into(state.contents[f->dest], stored);
+      merge_into(state.writable[f->dest], writable);
     }
   } else if (const auto *st = std::get_if<store_event>(&e)) {
     store_step(*st, cfg, cells, state);
@@ -877,6 +902,7 @@ private:
     in_.assign(cfg_.blocks.size(), forward_state{});
     for (auto &state : in_) {
       state.contents.assign(local_count(), {});
+      state.writable.assign(local_count(), {});
       state.moved_at.assign(local_count(), std::nullopt);
     }
     in_[0].reached = true;
@@ -1142,7 +1168,8 @@ private:
   /// Reports a store into a lock, channel or watch of a borrow of a value
   /// declared after it.
   auto check_store(const store_event &st, const forward_state &state) -> void {
-    const auto stored = carried(st.loans, st.sources, st.strip, cfg_, state);
+    const auto stored =
+        carried(st.loans, st.sources, st.strip, cfg_, state.contents);
     for (const auto &late :
          late_borrows(stored, store_targets(st, cfg_, state), cfg_, cells_)) {
       const auto &loan = cfg_.loans[late.loan];

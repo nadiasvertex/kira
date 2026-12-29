@@ -1,0 +1,91 @@
+module codegen_stress.results_of_functions_that_call_each_other
+
+# Functions that call each other and write no result type find their results
+# together: what one body returns answers the calls in the others, at each
+# call's own type arguments.
+# expect: 42
+
+def ping[T](n: int32, x: T):
+    if n == 0:
+        return 1
+    return pong(n - 1, x)
+
+def pong[T](n: int32, x: T):
+    if n == 0:
+        return 2
+    return ping(n - 1, x)
+
+def wide(n: int32):
+    if n == 0:
+        return 1
+    return narrow(n - 1) + 1
+
+def narrow(n: int32):
+    let r: int64 = wide(n)
+    r
+
+def even(n: int32):
+    if n == 0:
+        return true
+    odd(n - 1)
+
+def odd(n: int32):
+    if n == 0:
+        return false
+    even(n - 1)
+
+def first[T](x: T, n: int32):
+    if n == 0:
+        return @some(x)
+    second(x, n - 1)
+
+def second[U](x: U, n: int32):
+    if n == 0:
+        return @none
+    third(n - 1, x)
+
+def third[V](n: int32, x: V):
+    if n == 0:
+        return @none
+    first(x, n)
+
+type box_of[T] = { v: T }
+
+extend[T] box_of[T]:
+    def a(self, n: int32):
+        if n == 0:
+            return &self.v
+        self.b(n - 1)
+    def b(self, n: int32):
+        self.a(n)
+
+def nest[T](x: T, n: int32):
+    if n == 0:
+        return 1
+    nest("a", n - 1)
+
+# A body that can end without a value returns `unit`, whatever it calls.
+def count_down(n: int32):
+    if n > 0:
+        count_down(n - 1)
+
+def walk(n: int32):
+    if n > 0:
+        walk_on(n - 1)
+
+def walk_on(n: int32):
+    let z = n
+    walk(n)
+
+def main() -> int32:
+    count_down(3)
+    walk(3)
+    var out = ping(3, 4) + pong(3, "a")
+    out += int32(wide(3))
+    out += 5 if even(10) and odd(3) else 0
+    out += first(5, 3) or else 7
+    out += first(5, 0) or else 100
+    out += third(2, 11) or else 1
+    let b = box_of { v: 8 }
+    out += *b.a(3) + *b.b(1)
+    out + nest(3, 2)

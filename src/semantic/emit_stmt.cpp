@@ -1303,6 +1303,32 @@ namespace {
   return found == source.implicit_signatures.end() ? nullptr : &found->second;
 }
 
+/// Whether the body of `decl` uses a function that is checked per instance.
+/// What that function returns is known only for the types it is called with,
+/// so `decl` is checked per instance too (chapter 4, "Uses that imply no
+/// bound").
+[[nodiscard]] auto uses_per_instance(const emit_source &source,
+                                     const ast::func_decl &decl) -> bool {
+  auto found = false;
+  const auto check = [&](const auto &records, const auto *node) -> void {
+    if (node == nullptr) {
+      return;
+    }
+    const auto record = records.find(node);
+    if (record == records.end() || record->second.decl == nullptr) {
+      return;
+    }
+    const auto *signature = src_implicit(source, *record->second.decl);
+    found = found || (signature != nullptr && signature->per_instance);
+  };
+  ast::walk(decl, [&](const ast::node &node) -> bool {
+    check(source.resolved_callees, ast::as<const ast::call_expr>(&node));
+    check(source.resolved_fn_values, &node);
+    return !found;
+  });
+  return found;
+}
+
 } // namespace
 
 auto build_function(const emit_source &source,
@@ -1328,14 +1354,15 @@ auto build_function(const emit_source &source,
         continue;
       }
       if (source.types.entry(settled).kind != type_kind::type_var_kind) {
-        return fail("implicit generic (checked per instance): implicit "
-                    "parameter defaulted "
-                    "(deferred to instances)",
-                    std::format("`{}` was settled to `{}` by a default after "
-                                "its body was probed",
-                                source.types.display(param),
-                                source.types.display(settled)),
-                    decl.span);
+        return std::unexpected(failure{
+            .construct = "implicit generic (checked per instance): implicit "
+                         "parameter defaulted (deferred to instances)",
+            .detail = std::format("`{}` was settled to `{}` by a default after "
+                                  "its body was probed",
+                                  source.types.display(param),
+                                  source.types.display(settled)),
+            .span = decl.span,
+            .per_instance = true});
       }
       builder.implicit_leaves_.params.insert_or_assign(settled, param);
     }
@@ -1352,12 +1379,20 @@ auto build_function(const emit_source &source,
       built.error().construct = std::format(
           "implicit generic (checked per instance): {}",
           built.error().construct);
+      built.error().per_instance = true;
     }
     return built;
   }
   auto built = builder.function_of(decl, std::move(name), std::move(module));
   if (built.has_value()) {
     CORE_CHECK(builder.finish(**built));
+  }
+  if (!built.has_value() && !builder.generic_params_.empty() &&
+      uses_per_instance(source, decl)) {
+    built.error().construct =
+        std::format("uses a function checked per instance: {}",
+                    built.error().construct);
+    built.error().per_instance = true;
   }
   return built;
 }

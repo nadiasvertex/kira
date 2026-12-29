@@ -46,6 +46,10 @@ struct emission_gap {
   unsettled_part unsettled = unsettled_part::none;
   /// The function is a generic template.
   bool in_template = false;
+  /// The template is checked in each of its instances and not once
+  /// (`failure::per_instance`). Any other template that is not built would
+  /// have escaped the ownership check, so its gap is reported.
+  bool per_instance = false;
   /// What was left out: a function, a static's value, or an `intrinsic
   /// def`'s signature (which lowering does not need).
   enum class item_kind : std::uint8_t { function, static_global, intrinsic };
@@ -81,6 +85,8 @@ struct emitted_program {
   /// The default bodies of traits, with `self` a type parameter. Only the
   /// ownership check reads them: what runs is each impl's copy.
   std::vector<ptr<module>> trait_default_modules;
+  /// Why a default body could not be built.
+  std::vector<emission_gap> trait_default_gaps;
   /// Why a `static def` could not be built. Not reported: one the emitter
   /// cannot build never ran at compile time either.
   std::vector<emission_gap> compile_time_gaps;

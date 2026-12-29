@@ -1456,12 +1456,6 @@ auto checker::check_function_call(const ast::call_expr &call,
                                   const callable_lookup &found,
                                   const explicit_generic_args &explicit_args)
     -> type_id {
-  // The template's record, which a concrete generic call's instance
-  // overwrites (`instantiate_solved_call`).
-  session_.resolved_callees_[&call] =
-      resolved_callee{.decl = found.decl,
-                      .owner_module = found.owner->module_name,
-                      .impl_target_type = ""};
   return check_call(call, call_callee{.form = callee_form::free_function,
                                       .decl = found.decl,
                                       .owner = found.owner,
@@ -1928,6 +1922,8 @@ auto checker::infer_implements_call(const ast::call_expr &call)
                                              : explicit_type_argument(
                                                    t_arg, /*param=*/nullptr)) {
     if (mentions_template_param(*type)) {
+      session_.type_queries_.insert_or_assign(
+          &call, type_query{.method = "implements", .subject = *type});
       defer_to_instances(call,
                          [this, &call, term = *term,
                           type = *type](instance_subst &subst) -> void {

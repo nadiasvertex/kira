@@ -372,6 +372,8 @@ auto checker::check_function_impl(const ast::func_decl &decl,
     return;
   }
   const auto entered = bodies_in_progress_.insert(&decl).second;
+  result_frames_.push_back(
+      result_frame{.decl = &decl, .reaches = result_frames_.size()});
 
   if (at_module_scope && decl.visibility == ast::visibility::pub) {
     auto unannotated = false;
@@ -756,6 +758,16 @@ auto checker::check_function_impl(const ast::func_decl &decl,
                                : decl.span,
                            nullptr);
     }
+    // A path that ends without a value beside a call of a function whose
+    // result is not known yet (`if n > 0: f(n - 1)`): only `unit` fits both.
+    if (const auto open = settle(tail);
+        function_.inferring_return_ &&
+        session_.types_.entry(open).kind == type_kind::type_var_kind &&
+        !leaf_ctxt_.is_open_number(open) &&
+        can_end_without_value(decl.body_stmts, tail)) {
+      note_inferred_return(session_.types_.builtin("unit"),
+                           decl.body_stmts.back()->span, nullptr);
+    }
     if (function_.inferring_return_) {
       require_inferred_value(std::format("function `{}`", decl.name),
                              decl.body_stmts, decl.span, tail);
@@ -833,27 +845,42 @@ auto checker::check_function_impl(const ast::func_decl &decl,
 
   if (function_.inferring_return_) {
     // No value on any path means the function returns `unit`.
-    // A literal's leaf has to be settled here: the body compiles once, so
-    // nothing later can still choose its width.
+    const auto found = function_.inferred_return_seen_
+                           ? function_.inferred_return_
+                           : session_.types_.builtin("unit");
     if (const auto own = recursive_returns_.find(&decl);
-        own != recursive_returns_.end() && function_.inferred_return_seen_) {
-      solve_leaves(own->second, function_.inferred_return_);
+        own != recursive_returns_.end()) {
+      solve_leaves(own->second, found);
     }
-    auto result = session_.types_.builtin("unit");
-    if (function_.inferred_return_seen_) {
-      result = settle(function_.inferred_return_);
+    settle_group_results();
+    const auto &frame = result_frames_.back();
+    // What a call of an `async def` gives is a task, which its callers need
+    // now, and a function with an unannotated parameter answers by its
+    // signature (`classify_param_decls`), so neither waits for its group.
+    if (frame.reaches + 1 < result_frames_.size() &&
+        !decl.modifiers.is_async && !has_unannotated_params(decl) &&
+        mentions_type_var(settle(found))) {
+      recursive_returns_.try_emplace(&decl, found);
+      group_results_.push_back(group_result{.decl = &decl,
+                                            .result = found,
+                                            .reaches = frame.reaches,
+                                            .file = file_.file_id_,
+                                            .module = file_.module_});
+    } else {
+      auto result = settle(found);
       // A result that still hangs on one of the function's own parameters
       // (`x + x` over an open `x`) is not defaulted: the parameter is what
       // makes the function generic, and each instance answers for itself.
-      // Anything else still open is a literal, which nothing later can pin.
+      // Anything else still open is a literal, which nothing later can pin:
+      // the body compiles once.
       auto vars = std::vector<type_id>{};
       auto seen = std::unordered_set<type_id>{};
       collect_type_vars(result, vars, seen);
       auto param_vars = std::vector<type_id>{};
-      if (const auto own = cache_.inferred_param_types_.find(&decl);
-          own != cache_.inferred_param_types_.end()) {
+      if (const auto params = cache_.inferred_param_types_.find(&decl);
+          params != cache_.inferred_param_types_.end()) {
         auto param_seen = std::unordered_set<type_id>{};
-        for (const auto param : own->second) {
+        for (const auto param : params->second) {
           collect_type_vars(settle(param), param_vars, param_seen);
         }
       }
@@ -874,25 +901,19 @@ auto checker::check_function_impl(const ast::func_decl &decl,
         }
         result = settle(result);
       }
+      // What a call of an `async def` gives is the task, so that is the
+      // result every caller reads; the body's own type stays in the task's
+      // record.
+      if (decl.modifiers.is_async && !is_entry_main(decl) &&
+          result != k_unknown_type && result != k_error_type) {
+        const auto task = task_of_declared_result(result);
+        session_.task_types_[&decl] =
+            task_record{.body = result, .task = task};
+        result = task;
+      }
+      store_inferred_return(decl, result);
+      settle_restated_results(/*with_leaves=*/false);
     }
-    // What a call of an `async def` gives is the task, so that is the result
-    // every caller reads; the body's own type stays in the task's record.
-    if (decl.modifiers.is_async && !is_entry_main(decl) &&
-        result != k_unknown_type && result != k_error_type) {
-      const auto task = task_of_declared_result(result);
-      session_.task_types_[&decl] = task_record{.body = result, .task = task};
-      result = task;
-    }
-    // An answer still open (`return forever()`) is no answer: the function
-    // keeps no inferred return type, and lowering says so. One open on the
-    // parameters is the implicit generic's result type, kept for its
-    // signature (`classify_param_decls`).
-    inferred_returns_[&decl] =
-        mentions_type_var(result) ? k_unknown_type : result;
-    if (mentions_type_var(result)) {
-      open_returns_[&decl] = result;
-    }
-    require_trait_result(decl);
   }
   // Every checked body, not only templates: an instance of a method of
   // `impl ... for boxed[int32]` is named per receiver but has nothing to
@@ -905,6 +926,12 @@ auto checker::check_function_impl(const ast::func_decl &decl,
   comptime_eval_.pop_locals();
   if (entered) {
     bodies_in_progress_.erase(&decl);
+  }
+  const auto reaches = result_frames_.back().reaches;
+  result_frames_.pop_back();
+  if (!result_frames_.empty()) {
+    auto &outer_frame = result_frames_.back();
+    outer_frame.reaches = std::min(outer_frame.reaches, reaches);
   }
 
   // A `def` nested inside another function's body is invisible to

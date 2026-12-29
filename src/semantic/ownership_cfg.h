@@ -267,6 +267,10 @@ struct flow_event {
   std::vector<local_id> sources;
   bool replace = false;
   local_id strip = k_no_local;
+  /// The value's type has no `&mut` or mutable view in it, so nothing it
+  /// holds can be written through it: `iter(&xs)` holds what `xs` holds, but
+  /// only behind the `&`.
+  bool read_only = false;
 };
 
 /// A store into the storage a value points at, through references: `*r =

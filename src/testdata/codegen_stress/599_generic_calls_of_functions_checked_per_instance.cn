@@ -1,0 +1,26 @@
+module codegen_stress.generic_calls_of_functions_checked_per_instance
+
+# A generic function that calls one checked per instance does not know what
+# the call returns, so it is checked per instance as well.
+# expect: 24
+
+type box_of[T] = { v: T }
+
+def field_of(p): p.v
+def first_of(xs): xs[0]
+def app(f, x): f(x)
+def size(xs): xs.len()
+
+def by_field[T](t: T) -> T: field_of(box_of { v: t })
+def by_index[T: copy](xs: &list[T]) -> T: first_of(xs)
+def by_call[T: copy](x: T) -> T:
+    let r = app((y: T) => y, x)
+    r
+def by_len[T](xs: list[T]) -> usize: size(xs)
+
+def main() -> int32:
+    let xs: list[int32] = [4, 5]
+    let s = by_field("abc")
+    var out = by_field(4) + by_index(&xs) + by_call(5) + by_field(6)
+    out += int32(by_len(xs)) + int32(s.len())
+    out

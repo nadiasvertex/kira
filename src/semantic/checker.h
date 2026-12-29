@@ -428,8 +428,12 @@ public:
   auto finish(const std::vector<parsed_module> &inputs,
               const semantic_options &options) -> checker_output;
 
-  /// Reports each expression checking left without a type, and the emitter's
-  /// feature gaps, as errors at their constructs, as `options` asks.
+  /// Reports a template that was not built for no reason of the user's.
+  auto report_unbuilt_template(const core::emission_gap &gap,
+                               file_id_type file) -> void;
+  /// Reports each expression checking left without a type, each template left
+  /// unbuilt, and the emitter's feature gaps, as errors at their constructs,
+  /// as `options` asks.
   auto report_gaps(std::span<const core::emission_gap> gaps,
                    const std::vector<parsed_module> &inputs,
                    const semantic_options &options) -> void;
@@ -2974,6 +2978,9 @@ private:
                              const ast::sum_variant &variant)
       -> std::vector<type_id>;
 
+  auto parts_mention_param(const type_entry &instance, std::size_t index)
+      -> bool;
+
   /// Types `type_carries_borrow` has already answered for, under one choice
   /// of its two flags.
   struct borrow_answers {
@@ -3093,7 +3100,49 @@ private:
 
   std::unordered_set<const ast::func_decl *> return_inference_started_;
 
+  /// The result of a function that is not known yet, as the calls made
+  /// meanwhile see it: a leaf that the function's returns answer.
   std::unordered_map<const ast::func_decl *, type_id> recursive_returns_;
+
+  /// A body being checked, outermost first. `reaches` is the lowest index of
+  /// a body whose unknown result this one, or one checked from inside it,
+  /// asked for. Bodies that reach each other are one group, and the results of
+  /// a group are settled when its outermost body ends.
+  struct result_frame {
+    const ast::func_decl *decl = nullptr;
+    std::size_t reaches = 0;
+  };
+  std::vector<result_frame> result_frames_;
+
+  /// A checked body whose result waits for the end of its group.
+  struct group_result {
+    const ast::func_decl *decl = nullptr;
+    type_id result = k_unknown_type;
+    std::size_t reaches = 0;
+    file_id_type file{};
+    const module_members *module = nullptr;
+  };
+  std::vector<group_result> group_results_;
+
+  /// A call within a group at other types than the callee's own parameters:
+  /// `result` is what the callee returns under `answers`.
+  struct restated_result {
+    const ast::func_decl *callee = nullptr;
+    param_subst answers;
+    type_id result = k_unknown_type;
+  };
+  std::vector<restated_result> restated_results_;
+
+  /// Answers the restated results whose callee's result has no leaf left, or,
+  /// with `with_leaves`, no unanswered one but a number's, for a callee that
+  /// waits for nothing more.
+  auto settle_restated_results(bool with_leaves) -> void;
+  /// Settles the results that waited for the body that ends now, whose own
+  /// result `recursive_returns_` already has.
+  auto settle_group_results() -> void;
+  /// Stores the result a body gave `decl` for its callers.
+  auto store_inferred_return(const ast::func_decl &decl, type_id result)
+      -> void;
 
   std::unordered_set<const ast::func_decl *> early_checked_;
 
@@ -4020,6 +4069,9 @@ private:
                                 const ast::expr &receiver_node,
                                 const trait_prefix *prefix)
       -> std::optional<type_id>;
+  auto stated_trait_result(const ast::trait_decl &trait,
+                           std::string_view method_name, type_id receiver)
+      -> type_id;
 
   /// Says what a method called on a number literal tells about it before the
   /// literal has a type. Where every number's version of the method takes or

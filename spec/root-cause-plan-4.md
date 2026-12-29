@@ -1,6 +1,6 @@
 # Root causes of the remaining open items, fourth pass
 
-Status: 2026-12-29. The decisions are made and batches G, H, I and J are built. Follows `spec/root-cause-plan-3.md`.
+Status: 2026-12-29. The decisions are made and batches G, H, I, J and K are built. Follows `spec/root-cause-plan-3.md`.
 
 When this was written, `spec/todo.md` had 52 open items. Four are batch C of plan 3, which was built after this analysis in commit `d23bd09f`, together with item 522. Of the other 48, 19 fall into eight batches, one (522) belongs with batch C, and 28 stand alone or are features. The batches are small: most hold two to four items, and most fixes are a few days or less. Three findings change priorities. A `never` value used as an operand is an internal compiler error in ordinary code, so item 504 is much wider than filed. A `mut self` method on any builtin scalar loses its writes without a message. A generic function whose template cannot be built is not checked for ownership at all, so invalid generic code is accepted. The recommended order is `never` values, patterns on borrowed values, receivers, `copy` bounds, unbuilt templates, then mutable ranges. Eight decisions are listed near the end; the one on 519 is made.
 
@@ -149,6 +149,12 @@ Implicit generics (item 110) are checked per instance by a rule in chapter 4 and
 
 **Size and risk.** 290 is small. 284 and 500 are medium. Valid programs should not change. Some invalid ones will be reported.
 
+**Built 2026-12-29.** Some causes differed from the reading. For 290, a free function called with a dot recorded no callee anywhere in a generic body, not only in a loop head. For 284, the result was known but was not given to a body whose own parameters were still open, so it does not share the cause of 500. For 500, the results of a group are solved together, which also settles calls at other type arguments and a function that ends in a call of itself without a value.
+
+The check for gaps is on: a template that cannot be built is an internal compiler error, or a report of the user's mistake where a type is missing, whether or not the program makes an instance of it. Turning it on showed more gaps, which are closed: `implements[T, Trait]()`, a `static` expression on a parameter, a loop over an array of symbolic length, and the result of a trait's method in an implicit generic. The `static` expression is no longer an exception. Building these templates also made the ownership check refuse valid adapters (`xs.iter().map(f)` in a generic function), because it did not tell what a value holds from what can be written through it; it now does.
+
+Two exceptions remain beside implicit generics (todo 539): `static for` over `T.fields()`, and a generic function that uses one checked per instance, which the plan did not list. `?` between an `option` and a `result` was also an internal error, and is now reported where the return type is written.
+
 ## Batch L: mutable ranges and elements
 
 Items 508, 421, 505 and 202. A range index gives a view, which is a value, and an element gives a place. The write paths treat both as places reached through a `&mut`.
@@ -235,7 +241,7 @@ Compiler errors in ordinary code and wrong results come first. Batches G and H a
 2. **Batch H** (509, 510), then the rule for names of `copy` parts. Built 2026-12-28.
 3. **Batch I** (517, 512). Built 2026-12-29.
 4. **Batch J** (513, 514, 515). Built 2026-12-29.
-5. **Batch K** (290, then 500 and 284, then the check for gaps). It accepts invalid code, and its last step guards against later gaps.
+5. **Batch K** (290, then 500 and 284, then the check for gaps). It accepts invalid code, and its last step guards against later gaps. Built 2026-12-29.
 6. **Batch L** (508 and 421, then 505, then 202), together with loops over owned elements from 208.
 7. **Small items**: 520 from batch N, then 516, 511, 211, 267, 231, 363, 380, 521. Close 13. Item 519 is now to be built, as decision 7 describes.
 8. **Item 42**, then 303, 296 and 507.

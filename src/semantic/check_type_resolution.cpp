@@ -1169,6 +1169,46 @@ auto checker::variant_payload_types(const type_entry &instance,
   return payload;
 }
 
+/// Whether the fields or payloads of the struct or sum `instance` are written
+/// with its type parameter at `index`. One they do not mention says something
+/// about the value that its parts do not.
+auto checker::parts_mention_param(const type_entry &instance,
+                                  std::size_t index) -> bool {
+  if (instance.decl == nullptr ||
+      index >= instance.decl->type_params.size() ||
+      instance.module_name == "std.sync") {
+    return false;
+  }
+  const auto &name = instance.decl->type_params[index].name;
+  auto found = false;
+  const auto look = [&](const ast::node &node) -> bool {
+    const auto *named = ast::as<const ast::named_type>(&node);
+    found = found || (named != nullptr && !named->path.empty() &&
+                      named->path.front() == name);
+    return !found;
+  };
+  if (instance.kind == type_kind::struct_kind) {
+    if (const auto *fields = struct_fields_of(instance)) {
+      for (const auto &field : *fields) {
+        if (field.type != nullptr) {
+          ast::walk(*field.type, look);
+        }
+      }
+    }
+  } else if (instance.kind == type_kind::sum_kind) {
+    if (const auto *variants = sum_variants_of(instance)) {
+      for (const auto &variant : *variants) {
+        for (const auto &payload : variant.payload_types) {
+          if (payload != nullptr) {
+            ast::walk(*payload, look);
+          }
+        }
+      }
+    }
+  }
+  return found;
+}
+
 /// Whether values of `id` can carry a borrow — see `type_classes::
 /// borrow_bearing_types`: a view, a reference, a callable (a closure may
 /// hold `&`/`&mut` captures), a generator or task (its frame holds its arguments'
@@ -1237,8 +1277,14 @@ auto checker::type_carries_borrow(type_id id,
       type_carries_borrow(e.result, visited, params_bear, mutable_only, known)) {
     return true;
   }
-  for (const auto arg : e.args) {
-    if (type_carries_borrow(arg, visited, params_bear, mutable_only, known)) {
+  for (std::size_t i = 0; i < e.args.size(); ++i) {
+    // What a value holds of `T` can stand behind a `&` (`src: &list[T]`),
+    // which the fields and payloads below say.
+    if (mutable_only && parts_mention_param(e, i)) {
+      continue;
+    }
+    if (type_carries_borrow(e.args[i], visited, params_bear, mutable_only,
+                            known)) {
       return true;
     }
   }
@@ -2115,8 +2161,8 @@ auto checker::note_inferred_return(type_id found, source_span span,
 /// The return type of a function declared without one, taken from its
 /// body (`spec/specification/01-core/04-functions.md`). A callee written
 /// after its caller is checked now, in its own module and file, and skipped
-/// when its turn comes; a call back into a body still being checked
-/// (recursion) sees `unknown`, which unifies with everything.
+/// when its turn comes; a call back into a body still being checked, or into
+/// one that waits for it, sees a leaf that the body's returns answer.
 auto checker::inferred_return_of(const ast::func_decl &decl,
                                  const module_members *owner) -> type_id {
   const auto found = inferred_returns_.find(&decl);
@@ -2144,6 +2190,20 @@ auto checker::inferred_return_of(const ast::func_decl &decl,
             "if it returns nothing.");
       }
       return k_error_type;
+    }
+    // The body that asks belongs to the callee's group.
+    if (!result_frames_.empty()) {
+      auto &reaches = result_frames_.back().reaches;
+      const auto frame =
+          std::ranges::find(result_frames_, &decl, &result_frame::decl);
+      const auto waiting =
+          std::ranges::find(group_results_, &decl, &group_result::decl);
+      if (frame != result_frames_.end()) {
+        reaches = std::min(reaches, static_cast<std::size_t>(
+                                        frame - result_frames_.begin()));
+      } else if (waiting != group_results_.end()) {
+        reaches = std::min(reaches, waiting->reaches);
+      }
     }
     // A call from inside the body being checked: its result is whatever the
     // body's own returns turn out to be, so it waits as a leaf that they
@@ -2199,18 +2259,100 @@ auto checker::result_under(const ast::func_decl &decl,
                            const module_members *owner,
                            const std::vector<ast::type_param> *block_params,
                            const param_subst &answers) -> type_id {
-  const auto declared = signature_return_type(decl, owner, block_params);
-  // A call from the callee's own body reads the result as a leaf that the
+  const auto declared =
+      settle(signature_return_type(decl, owner, block_params));
+  // A call within the callee's group reads the result as a leaf that the
   // body's returns answer in its own parameters. That is this call's result
   // only when it passes those parameters on as they are; at other types
-  // (`f((x, x))` in `f[T](x: T)`) the leaf says nothing about it.
+  // (`f((x, x))` in `f[T](x: T)`) the call restates the answer once it is
+  // known.
   if (decl.return_type == nullptr && mentions_type_var(declared) &&
       std::ranges::any_of(answers, [](const auto &answer) -> bool {
         return answer.first != answer.second;
       })) {
-    return k_unknown_type;
+    const auto result = leaf_ctxt_.fresh_type(
+        std::format("the result of `{}`, called while it is not known",
+                    decl.name),
+        source_location{.file_id = file_.file_id_, .span = decl.span});
+    restated_results_.push_back(restated_result{
+        .callee = &decl, .answers = answers, .result = result});
+    return result;
   }
   return substitute_solved(declared, answers);
+}
+
+auto checker::settle_restated_results(bool with_leaves) -> void {
+  const auto unfinished = [&](const ast::func_decl *decl) -> bool {
+    return (bodies_in_progress_.contains(decl) &&
+            decl != result_frames_.back().decl) ||
+           std::ranges::contains(group_results_, decl, &group_result::decl);
+  };
+  // One answer can hold another's result.
+  for (auto progress = true; progress;) {
+    progress = false;
+    auto pending = std::exchange(restated_results_, {});
+    for (auto &item : pending) {
+      const auto answer = settle(recursive_returns_.at(item.callee));
+      const auto known =
+          !mentions_type_var(answer) ||
+          (with_leaves && !unfinished(item.callee) &&
+           (leaf_ctxt_.is_open_number(answer) ||
+            session_.types_.entry(answer).kind != type_kind::type_var_kind));
+      if (!known) {
+        restated_results_.push_back(std::move(item));
+        continue;
+      }
+      progress = true;
+      (void)leaf_engine_.unify(item.result,
+                               substitute_solved(answer, item.answers),
+                               infer::k_no_cause);
+    }
+  }
+}
+
+auto checker::settle_group_results() -> void {
+  const auto index = result_frames_.size() - 1;
+  settle_restated_results(/*with_leaves=*/false);
+  if (result_frames_.back().reaches < index) {
+    return;
+  }
+  auto group = std::vector<group_result>{};
+  std::erase_if(group_results_, [&](const group_result &item) -> bool {
+    if (item.reaches < index) {
+      return false;
+    }
+    group.push_back(item);
+    return true;
+  });
+  if (group.empty()) {
+    return;
+  }
+  settle_restated_results(/*with_leaves=*/true);
+  const auto saved_file = file_.file_id_;
+  const auto *saved_module = file_.module_;
+  for (const auto &item : group) {
+    file_.file_id_ = item.file;
+    file_.module_ = item.module;
+    const auto result = demand(item.result);
+    settle_restated_results(/*with_leaves=*/true);
+    store_inferred_return(*item.decl, result);
+  }
+  file_.file_id_ = saved_file;
+  file_.module_ = saved_module;
+}
+
+auto checker::store_inferred_return(const ast::func_decl &decl, type_id result)
+    -> void {
+  // An answer still open (`return forever()`) is no answer: the function
+  // keeps no inferred return type, and lowering says so. One open on the
+  // parameters is the implicit generic's result type, kept for its
+  // signature (`classify_param_decls`).
+  const auto open = mentions_type_var(result);
+  inferred_returns_[&decl] = open ? k_unknown_type : result;
+  if (open) {
+    open_returns_[&decl] = result;
+  }
+  require_trait_result(decl);
 }
 
 /// Resolves a function's declared return type against its own generic

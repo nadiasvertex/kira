@@ -1,0 +1,13 @@
+# bar: AT BAR. `?` returns what it finds as it is, so an `option` cannot take an `@err`,
+# nor a `result` a `@none`.
+module infer_diag.try_between_option_and_result
+
+def some_of[T](r: result[T, str]) -> option[T]:
+    let v = r?
+    @some(v)
+
+def ok_of(o: option[int32]) -> result[int32, str]:
+    let v = o?
+    @ok(v)
+
+def main() -> int32: 0

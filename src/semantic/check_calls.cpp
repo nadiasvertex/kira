@@ -2007,7 +2007,9 @@ auto checker::check_call(const ast::call_expr &call, const call_callee &found)
   // Recorded before anything can fail or wait, and replaced by the instance
   // once one is named: a task's carrier rule reads the receiver's mode off
   // this record (`receiver_is_shared_borrow`), and an `async` method call
-  // with no record would hide what its task carries.
+  // with no record would hide what its task carries. A generic body's call
+  // keeps the record, however the callee is written: `iter(xs)`, `m.iter(xs)`
+  // or `xs.iter()`.
   if (callee.form == callee_form::member && callee.receiver_expr != nullptr) {
     session_.resolved_callees_[&call] =
         resolved_callee{.decl = &decl,
@@ -2015,6 +2017,12 @@ auto checker::check_call(const ast::call_expr &call, const call_callee &found)
                         .impl_target_type = callee.target_name,
                         .receiver = callee.receiver_expr,
                         .trait = callee.method->trait_decl};
+  } else if (callee.form == callee_form::free_function && owner != nullptr) {
+    session_.resolved_callees_[&call] =
+        resolved_callee{.decl = &decl,
+                        .owner_module = owner->module_name,
+                        .impl_target_type = "",
+                        .receiver = callee.receiver_expr};
   }
 
   call_error_floors_.push_back(errors_emitted_);

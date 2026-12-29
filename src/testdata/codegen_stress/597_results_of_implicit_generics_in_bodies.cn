@@ -1,0 +1,60 @@
+module codegen_stress.results_of_implicit_generics_in_bodies
+
+# A body can take apart what a function with unannotated parameters returns
+# as soon as that function's signature is known, though its own parameters
+# are still open.
+# expect: 44
+
+type box_of[T] = { v: T }
+
+extend[T] box_of[T]:
+    def tag(self, k):
+        (&self.v, k)
+    def last(self, k):
+        let (a, b) = self.tag(k)
+        return b
+    def maybe(self, k):
+        if true:
+            return @some(k)
+        @none
+    def pick(self, k):
+        if let @some(x) = self.maybe(k):
+            return x
+        k
+    def wrap(self, k):
+        box_of { v: k }
+    def field(self, k):
+        self.wrap(k).v
+
+def pair(a, b): (a, b)
+
+def second(a, b):
+    let (x, y) = pair(a, b)
+    y
+
+def dotted(a, b): pair(a, b).1
+
+def use_it[T](b: &box_of[T], t: T) -> int64:
+    let q = second(t, int64(3))
+    let u = dotted(int64(3), q)
+    b.last(int64(2)) + b.pick(int64(5)) + q + u + b.field(int64(7))
+
+# A method that one trait declares returns what the trait says.
+trait takes:
+    def look(self) -> int32
+    def same(self) -> self
+    def many(self) -> list[self]
+impl takes for int32:
+    def look(self) -> int32: 7
+    def same(self) -> int32: self
+    def many(self) -> list[int32]: [self, self]
+
+def looks(x): x.look()
+def sames(x): x.same().same()
+def manys(x): x.many()
+def through[T: takes + copy](x: T) -> int32: looks(x) + int32(manys(x).len())
+def back[T: takes](x: T) -> T: sames(x)
+
+def main() -> int32:
+    let b = box_of { v: 3 }
+    int32(use_it(&b, 9)) + through(1) + back(4) + looks(2) + sames(4)

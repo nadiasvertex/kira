@@ -544,10 +544,15 @@ auto body_builder::loop_of(const ast::expr &iterable,
     }
     auto element_type = k_unknown_type;
     auto bound = ptr<expr>{};
-    if (stripped_entry.kind == type_kind::array_kind &&
-        stripped_entry.array_size.has_value()) {
+    if (stripped_entry.kind == type_kind::array_kind) {
       element_type = stripped_entry.result;
-      bound = int_literal(*stripped_entry.array_size, usize, span);
+      if (stripped_entry.array_size.has_value()) {
+        bound = int_literal(*stripped_entry.array_size, usize, span);
+      } else {
+        // The length is a parameter of this template.
+        CORE_TRY(len, container_len(container_place(), span));
+        bound = std::move(len);
+      }
     } else if (stripped_entry.kind == type_kind::builtin_generic_kind &&
                (stripped_entry.name == "slice" ||
                 stripped_entry.name == "slice_mut") &&

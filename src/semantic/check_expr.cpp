@@ -1765,6 +1765,23 @@ auto checker::infer_try(const ast::try_expr &expr) -> type_id {
           "`?` needs a `result` or `option` return type to propagate into",
           "Change the function to return `result[T, E]` (or `option[T]`), "
           "or handle the failure here with `match`.");
+    } else if (is_wrapper && returns_wrapper &&
+               entry.name != return_entry.name) {
+      const auto drops_error = entry.name == "result";
+      error_with_help(
+          expr.span,
+          std::format("cannot use `?` on `{}` in a function that returns `{}`",
+                      session_.types_.display(operand),
+                      session_.types_.display(return_type)),
+          drops_error ? "an `@err` here has no place in an `option`"
+                      : "a `@none` here carries no error to return",
+          drops_error
+              ? "Handle the `@err` here, for example with `let @ok(v) = ... "
+                "else: return @none`, or change the function to return a "
+                "`result`."
+              : "Say which error a `@none` stands for, for example with `let "
+                "@some(v) = ... else: return @err(...)`, or change the "
+                "function to return an `option`.");
     } else if (is_wrapper && entry.name == "result" &&
                return_entry.name == "result" && entry.args.size() > 1 &&
                return_entry.args.size() > 1) {

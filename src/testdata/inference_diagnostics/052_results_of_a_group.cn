@@ -1,0 +1,25 @@
+# bar: AT BAR. Functions that call each other and write no result type agree on their
+# results.
+module infer_diag.results_of_a_group
+
+def number(n: int32):
+    if n == 0:
+        return 1
+    let r = text(n)
+    return 2
+
+def text(n: int32):
+    let r: str = number(n - 1)
+    return r
+
+def number_of[T](x: T, n: int32):
+    if n == 0:
+        return 1
+    let r = text_of(x, n)
+    return 2
+
+def text_of[U](x: U, n: int32):
+    let r: str = number_of(x, n - 1)
+    return r
+
+def main() -> int32: 0

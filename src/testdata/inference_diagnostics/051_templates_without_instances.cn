@@ -1,0 +1,62 @@
+# bar: AT BAR. Who owns what is checked in a generic body whether or not the program
+# makes an instance of it, and whatever type an instance has.
+module infer_diag.templates_without_instances
+
+def leak[T](xs: &list[T]) -> &int32:
+    let z: int32 = 3
+    for x in xs.iter():
+        let y = x
+    &z
+
+def moved_twice[T](v: T, xs: &list[T]) -> unit:
+    let a = v
+    let b = v
+    for x in xs.iter():
+        let y = x
+
+def moved_beside_static[T, n: usize](v: T) -> usize:
+    let a = v
+    let b = v
+    let c = static n * 2
+    c
+
+def moved_beside_implements[T](v: T) -> bool:
+    let a = v
+    let b = v
+    implements[T, show]()
+
+def moved_beside_loop[T, n: usize](v: T, xs: array[int32, n]) -> unit:
+    let a = v
+    let b = v
+    for x in xs:
+        let y = 1
+
+def ping[T](n: int32, x: T):
+    if n == 0:
+        return 1
+    let a = x
+    pong(n - 1, x)
+
+def pong[T](n: int32, x: T): ping(n - 1, x)
+
+def kept[T](xs: list[T]) -> some iterator[int32]:
+    xs.iter().map(y => 1)
+
+trait lender:
+    def lend(self) -> &int32:
+        let z: int32 = 3
+        let ys = [1, 2]
+        for x in ys.iter():
+            let y = x
+        &z
+
+# This one is checked per instance, as the function it calls is.
+type box_of[T] = { v: T }
+def field_of(p): p.v
+def by_field[T](t: T) -> T:
+    let a = t
+    field_of(box_of { v: t })
+
+def main() -> int32:
+    moved_twice(3, &[4])
+    by_field([3]).len() as int32

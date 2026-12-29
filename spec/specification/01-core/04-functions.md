@@ -31,6 +31,24 @@ def double(x: int32) -> int32:
     return x * 2        # now double is specifically for int32
 ```
 
+Functions that call each other have their result types inferred together, from all of their bodies. At least one of them must return a value that says the type; otherwise each is reported ("cannot tell what `f` returns"). A function that can end without a value returns `unit`, also when its last call is to itself:
+
+```cinder
+def even(n: int32):
+    if n == 0:
+        return true
+    odd(n - 1)
+
+def odd(n: int32):
+    if n == 0:
+        return false
+    even(n - 1)          # both return bool
+
+def count_down(n: int32):
+    if n > 0:
+        count_down(n - 1)   # returns unit
+```
+
 Two rules bound inference:
 
 1. **`pub` functions must annotate every parameter and the return type.** Diagnosed at the declaration (`public function \`{name}\` must annotate its parameters ...`, `src/semantic/check.cpp`). An exported function's signature is a contract for external callers, so it is written down rather than inferred.
@@ -86,6 +104,8 @@ A use that no trait provides is not a bound. Reading a field of the parameter (`
 
 - An implicit generic of this kind that is never called is never checked. So is an implicit generic declared inside another function, whatever its uses. Annotate the parameter, or write an explicit `[T]` with a `where` bound, to have the body checked on its own.
 - A call with a type that lacks what the body uses is reported inside the instance for that type, with a note naming the call that requested it.
+
+An explicit generic function that calls one checked per instance is checked once per instance too, because what the call returns is known only for the types it is given. If the program never makes an instance of it, its body is not checked for ownership.
 
 The bounds it does imply are still checked at the call. A method with an unannotated parameter is an implicit generic in the same way, and so is a trait default. A call through a bound (`x.tag(1)` with `x: &T` and `T: tagged`) is checked against the bounds that the default's body implies.
 

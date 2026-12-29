@@ -608,7 +608,8 @@ private:
                       .generic_copy = generic_copy});
   }
 
-  auto flow(local_id dest, const value &v, bool replace) -> void {
+  auto flow(local_id dest, const value &v, bool replace,
+            bool read_only = false) -> void {
     if (!replace && v.empty()) {
       return;
     }
@@ -616,7 +617,8 @@ private:
                     .loans = v.loans,
                     .sources = v.sources,
                     .replace = replace,
-                    .strip = v.strip});
+                    .strip = v.strip,
+                    .read_only = read_only});
   }
 
   auto stash(local_id temp, const value &v) -> void {
@@ -624,8 +626,8 @@ private:
   }
 
   auto bind_value(local_id local, const value &v) -> void {
-    flow(local, bears(cfg_.locals[local].type) ? v : value{},
-         /*replace=*/true);
+    const auto type = cfg_.locals[local].type;
+    flow(local, bears(type) ? v : value{}, /*replace=*/true);
   }
 
   // ------------------------------------------------------------------
@@ -3588,9 +3590,10 @@ private:
     }
     for (std::size_t j = 0; j < summary.params.size(); ++j) {
       if (!raw_result && summary.params[j].result != 0) {
-        stash(result, value{.loans = {},
-                            .sources = parts(j, summary.params[j].result),
-});
+        flow(result,
+             value{.loans = {}, .sources = parts(j, summary.params[j].result)},
+             /*replace=*/false,
+             /*read_only=*/!bears_as(c.type, bearing::mut));
       }
       if (summary.params[j].escapes != 0) {
         stash(spawned_holder(),

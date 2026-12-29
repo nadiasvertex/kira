@@ -2325,6 +2325,10 @@ auto body_builder::value_of_node(const ast::expr &source)
     if (compile_time_ && inner.operand != nullptr) {
       return value_of(*inner.operand);
     }
+    if (!open_params_.empty()) {
+      CORE_TRY(type, type_of(source));
+      return intrinsic_call("static_value", type, {}, {}, source.span);
+    }
     return fail("missing record: static_values",
                 "a `static` expression with no value", source.span);
   }

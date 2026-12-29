@@ -1,0 +1,39 @@
+module codegen_stress.templates_of_compile_time_values
+
+# A generic body builds as a template while a value it asks for at compile
+# time is still open: a `static` expression, `implements`, and the length of
+# an array.
+# expect: 39
+
+def twice_plus[n: usize]() -> usize:
+    let a = static n * 2
+    a + 1
+
+static def thrice(n: usize) -> usize: n * 3
+
+def nine_times[n: usize]() -> usize: (static thrice(n)) * 3
+
+def shows[T]() -> int32:
+    if implements[T, show]():
+        3
+    else:
+        4
+
+def sum_all[n: usize](xs: array[int32, n]) -> int32:
+    var total: int32 = 0
+    for x in xs:
+        total += x
+    total
+
+def lent[T, n: usize](xs: &array[T, n]) -> int32:
+    var c: int32 = 0
+    for x in xs:
+        c += 1
+    c
+
+def main() -> int32:
+    var out = int32(twice_plus[3]() + nine_times[2]())
+    out += shows[int32]()
+    out += sum_all([1, 2, 3])
+    let four: array[int32, 4] = [7, 8, 9, 10]
+    out + lent(&four) + 1

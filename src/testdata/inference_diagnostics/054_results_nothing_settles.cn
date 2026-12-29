@@ -1,0 +1,9 @@
+# bar: AT BAR. A result that nothing says is reported in a template that has no
+# instance too.
+module infer_diag.results_nothing_settles
+
+def forth[T](x: T): back(x)
+
+def back[T](x: T): forth(x)
+
+def main() -> int32: 0

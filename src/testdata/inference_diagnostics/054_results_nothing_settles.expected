@@ -1,0 +1,12 @@
+error: cannot tell what `forth` returns
+  --> 054_results_nothing_settles.cn:5:1
+    5 | def forth[T](x: T): back(x)
+      | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ nothing in `forth` says what it returns
+  help: Write the return type after the parameters, like `-> int32`.
+
+error: cannot tell what `back` returns
+  --> 054_results_nothing_settles.cn:7:1
+    7 | def back[T](x: T): forth(x)
+      | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ nothing in `back` says what it returns
+  help: Write the return type after the parameters, like `-> int32`.
+

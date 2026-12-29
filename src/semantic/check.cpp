@@ -3,6 +3,8 @@
 #include "src/parser/ast_traversal.h"
 #include "src/semantic/emit_builder.h"
 
+#include <set>
+
 namespace cinder::semantic {
 namespace detail {
 
@@ -97,12 +99,32 @@ auto checker::report_unbuilt(core::unbuilt feature, file_id_type file,
   }
 }
 
+auto checker::report_unbuilt_template(const core::emission_gap &gap,
+                                      file_id_type file) -> void {
+  auto diag = diagnostic(
+      diagnostic_level::error,
+      std::format("internal compiler error: could not check who owns what in "
+                  "the generic function `{}`",
+                  gap.function),
+      file);
+  diag.with_label(gap.span,
+                  std::format("{}: {}", gap.construct, gap.detail));
+  diag.with_note("this is a bug in the compiler, not in your program; please "
+                 "report it with this program");
+  emit_diag(diag);
+  if (static_cast<size_t>(file) < file_has_errors_.size()) {
+    file_has_errors_[file] = true;
+  }
+}
+
 /// Reports each function the emitter could not build because something in it
 /// has no type, or because it uses a feature the compiler does not build yet.
-/// A template's missing type is not reported: its instances are, and a
-/// template the program never instantiates needs no code. A feature that is
-/// not built is, since no instance could use it. An `intrinsic def`'s
-/// signature is not code either.
+/// The ownership check reads only what was built, so a template that was not
+/// is reported too, whether or not the program instantiates it: with the
+/// user's mistake where there is one, and as the compiler's own failure
+/// otherwise. A template that only its instances can be checked for
+/// (`emission_gap::per_instance`) is not. An `intrinsic def`'s signature is
+/// not code.
 auto checker::report_gaps(std::span<const core::emission_gap> gaps,
                           const std::vector<parsed_module> &inputs,
                           const semantic_options &options) -> void {
@@ -110,8 +132,11 @@ auto checker::report_gaps(std::span<const core::emission_gap> gaps,
   // against the first input, as lowering failures were.
   const auto fallback =
       inputs.empty() ? file_id_type{0} : inputs.front().file_id;
+  // A template and each of its instances can miss the same type.
+  auto reported = std::set<std::pair<file_id_type, std::size_t>>{};
   for (const auto &gap : gaps) {
-    if (gap.item == core::emission_gap::item_kind::intrinsic) {
+    if (gap.item == core::emission_gap::item_kind::intrinsic ||
+        gap.per_instance) {
       continue;
     }
     const auto file = gap.file_id.value_or(fallback);
@@ -119,11 +144,16 @@ auto checker::report_gaps(std::span<const core::emission_gap> gaps,
       report_unbuilt(*gap.feature, file, gap.span);
       continue;
     }
-    if (gap.in_template) {
+    if (!options.report_unsettled_types) {
       continue;
     }
-    if (gap.unsettled == core::unsettled_part::none ||
-        !options.report_unsettled_types) {
+    if (gap.unsettled == core::unsettled_part::none) {
+      if (gap.in_template) {
+        report_unbuilt_template(gap, file);
+      }
+      continue;
+    }
+    if (!reported.emplace(file, gap.span.start).second) {
       continue;
     }
     if (gap.unsettled == core::unsettled_part::branch) {
@@ -207,6 +237,8 @@ auto checker::finish(const std::vector<parsed_module> &inputs,
     // A static whose value is missing would be reported as a gap.
     if (out.core.held_errors.empty()) {
       report_gaps(out.core.gaps, inputs, options);
+      report_gaps(out.core.compile_time_gaps, inputs, options);
+      report_gaps(out.core.trait_default_gaps, inputs, options);
     }
   }
   comptime_.functions.clear();

@@ -184,6 +184,16 @@ auto body_builder::iteration_of(
   return ptr<expr>(std::move(made));
 }
 
+/// The iterable of a `static for` in a template can depend on a parameter
+/// (`T.fields()`), and the body has types only in an iteration.
+static auto not_unrolled(source_span span) -> std::unexpected<failure> {
+  return std::unexpected(
+      failure{.construct = "missing record: static_for_iterations",
+              .detail = "this `static for` was not unrolled during checking",
+              .span = span,
+              .per_instance = true});
+}
+
 auto body_builder::static_for_block_into(const ast::static_decl &decl,
                                          ptr_vec<stmt> &out) -> result<void> {
   // A loop inside another was unrolled with the enclosing iteration.
@@ -204,9 +214,7 @@ auto body_builder::static_for_block_into(const ast::static_decl &decl,
     }
   }
   if (iterations == nullptr) {
-    return fail("missing record: static_for_iterations",
-                "this `static for` was not unrolled during checking",
-                decl.span);
+    return not_unrolled(decl.span);
   }
   for (const auto &iteration : *iterations) {
     auto source = std::vector<const ast::node *>{};
@@ -237,9 +245,7 @@ auto body_builder::static_for_inline_of(const ast::static_decl &decl)
        !iterations.has_value()) ||
       !dispatch.has_value() ||
       decl.for_yield == nullptr) {
-    return fail("missing record: static_for_iterations",
-                "this `static for` was not unrolled during checking",
-                decl.span);
+    return not_unrolled(decl.span);
   }
   const auto span = decl.span;
   CORE_TRY(list_type, settle((*dispatch).list_type, span));

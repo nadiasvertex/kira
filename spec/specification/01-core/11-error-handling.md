@@ -50,6 +50,7 @@ The checker (`infer_try` in `src/semantic/check.cpp`) requires:
 
 1. The operand's type is `result[_, _]` or `option[_]` — otherwise: `` `?` requires a `result` or `option` value, found `{type}` ``.
 2. The enclosing function's return type (when known) is also `result`/`option` — otherwise: `` cannot use `?` in a function that returns `{type}` ``.
+3. The two are of the same kind: a `result` in a function that returns a `result`, an `option` in one that returns an `option` — otherwise: `` cannot use `?` on `{type}` in a function that returns `{type}` ``. An `option` has no place for the error, and a `@none` carries none.
 
 `?` on `option` behaves the same way: `e?` yields the inner value on `@some`, and returns `@none` from the function on `@none`.
 
