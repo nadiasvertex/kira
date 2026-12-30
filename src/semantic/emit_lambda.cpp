@@ -4,9 +4,9 @@
 // declared outside it becomes a capture the first time it is used: a fresh
 // symbol inside the body, with `from` naming the outer place (rule E10).
 // How each capture holds its value comes from the written capture list.
-// Without one, a `copy` value is copied, and any other is borrowed unless
-// the body consumes it, mutably when the body changes it; that is settled
-// from the built body (`settle_captures`). A `move` lambda moves each.
+// Without one, each value is borrowed, mutably when the body changes it; that
+// is settled from the built body (`settle_captures`). A `move` lambda moves
+// each, which copies a `copy` value.
 
 #include <algorithm>
 #include <unordered_set>
@@ -42,9 +42,14 @@ auto body_builder::capture_mode_of(const lambda_frame &frame,
       }
     }
   }
-  // A `copy` value is copied. Any other is moved for now: a task block, or
-  // a lambda that is not `move`, settles it once its body is built
-  // (`settle_captures`).
+  // A lambda without a capture list borrows whatever it uses, of every type.
+  // The capture is moved for now, and settled once the body is built
+  // (`settle_captures`). A listed name, a `move` lambda and a task block copy
+  // a `copy` value.
+  if (frame.source != nullptr && !frame.source->captures.has_value() &&
+      !frame.source->is_move) {
+    return capture::mode::move;
+  }
   return is_copy(type) && !hides_copy ? capture::mode::copy
                                       : capture::mode::move;
 }
@@ -62,7 +67,10 @@ struct capture_effects {
 
 class capture_scan {
 public:
-  explicit capture_scan(symbol_id capture) { names_.insert(capture); }
+  capture_scan(const semantic::type_table &types, symbol_id capture)
+      : types_(types) {
+    names_.insert(capture);
+  }
 
   auto scan(block &b) -> void { block_of(b); }
 
@@ -75,6 +83,7 @@ public:
   }
 
 private:
+  const semantic::type_table &types_;
   std::unordered_set<symbol_id> names_;
   capture_effects effects_;
   std::vector<pattern_binding *> aliases_;
@@ -82,6 +91,23 @@ private:
   [[nodiscard]] auto rooted(const place &p) const -> bool {
     return p.root.kind == place_root::origin::local &&
            names_.contains(p.root.symbol);
+  }
+
+  /// Whether a write to `p` changes the capture. One through a raw pointer
+  /// changes what it points at, and only reads the pointer.
+  [[nodiscard]] auto changes(const place &p) const -> bool {
+    if (!rooted(p)) {
+      return false;
+    }
+    auto from = p.root.type;
+    for (const auto &step : p.path) {
+      if (!types_.is_unknown(from) &&
+          types_.entry(from).kind == type_kind::ptr_kind) {
+        return false;
+      }
+      from = step.type;
+    }
+    return true;
   }
 
   auto place_parts(place &p) -> void {
@@ -113,7 +139,7 @@ private:
       return;
     case node_kind::assign: {
       auto &a = static_cast<assign &>(s);
-      if (rooted(a.target)) {
+      if (changes(a.target)) {
         effects_.written = true;
       }
       place_parts(a.target);
@@ -170,7 +196,7 @@ private:
     }
     case node_kind::borrow: {
       auto &b = static_cast<borrow &>(e);
-      if (b.is_mut && rooted(b.of)) {
+      if (b.is_mut && changes(b.of)) {
         effects_.written = true;
       }
       place_parts(b.of);
@@ -270,11 +296,10 @@ private:
 
 auto body_builder::settle_captures(lambda &made, bool task) const -> void {
   for (auto &c : made.captures) {
-    if (c.how != capture::mode::move ||
-        (is_copy(c.type) && !c.hides_copy)) {
+    if (c.how != capture::mode::move) {
       continue;
     }
-    auto scan = capture_scan(c.symbol);
+    auto scan = capture_scan(src_.types, c.symbol);
     scan.scan(*made.body);
     const auto effects = scan.effects();
     // A task's body runs once, so a capture it consumes moves in; a task

@@ -1,0 +1,210 @@
+module codegen_stress.lambdas_borrow_every_type
+
+# A lambda without a capture list borrows what it uses, whatever the type
+# (chapter 16), so a change it makes to a number reaches the variable. One that
+# escapes moves its captures instead, a reference included, and keeps them
+# after the variables are gone. `trample` writes over the frames that a
+# dangling capture would point into.
+# Bit i of the result is set when check i is right.
+# expect: 32767
+# max-live-blocks: 0
+
+type pair = { a: int32, b: int32 }
+
+trait up:
+    def up(mut self) -> unit
+impl up for int32:
+    def up(mut self) -> unit:
+        *self = *self + 1
+
+def add_to(x: &mut int32) -> unit:
+    *x = *x + 1
+
+def trample(n: int32) -> int32:
+    let xs: array[int32, 8] = [n, n, n, n, n, n, n, n]
+    if n == 0:
+        return 0
+    xs[(n % 8) as usize] - n + trample(n - 1)
+
+def by_method() -> int32:
+    var a = 1
+    let f = () => a.up()
+    f()
+    f()
+    a
+
+def by_borrow() -> int32:
+    var a = 1
+    let f = () => add_to(&mut a)
+    f()
+    a
+
+def by_assignment() -> int32:
+    var p = pair{ a: 1, b: 2 }
+    let f = () =>:
+        p.a = p.a + 10
+        p = pair{ a: p.a, b: p.b + 1 }
+    f()
+    f()
+    p.a * 100 + p.b
+
+def twice(f: fn() -> unit) -> unit:
+    f()
+    f()
+
+def nested() -> int32:
+    var n = 0
+    let outer = () =>:
+        let inner = () =>:
+            n += 1
+        inner()
+        inner()
+    outer()
+    twice(outer)
+    n
+
+# `move` copies a number, so the original does not change.
+def moved() -> int32:
+    var n = 0
+    let f = move () =>:
+        n += 1
+        n
+    let a = f()
+    let b = f()
+    a * 100 + b * 10 + n
+
+def counter() -> fn() -> int32:
+    var n = 0
+    return () =>:
+        n = n + 1
+        n
+
+def counters() -> int32:
+    let c = counter()
+    let d = counter()
+    let a = c() * 100
+    let b = c() * 10
+    a + b + d() + trample(20)
+
+def keep(fs: &mut list[fn() -> int32], n: int32) -> unit:
+    fs.push(() => n)
+
+def stored() -> int32:
+    var fs: list[fn() -> int32] = []
+    keep(&mut fs, 7)
+    keep(&mut fs, 8)
+    for i in 0..3:
+        fs.push(() => i)
+    let t = trample(20)
+    fs[0]() * 10000 + fs[1]() * 1000 + fs[2]() * 100 + fs[3]() * 10 + fs[4]() + t
+
+type holder = { f: fn() -> int32 }
+def hold(n: int32) -> holder: holder{ f: () => n + 1 }
+def held() -> int32:
+    let h = hold(4)
+    let t = trample(20)
+    (h.f)() + t
+
+# The capture is a reference: its variable ends, and what it points at stays.
+def through(r: &int32) -> fn() -> int32: () => *r
+def through_mut(r: &mut int32) -> fn() -> unit: () => add_to(r)
+def first_of(xs: slice[int32]) -> fn() -> int32: () => xs[0]
+def references() -> int32:
+    var n = 5
+    let bump = through_mut(&mut n)
+    let t = trample(20)
+    bump()
+    drop(bump)
+    let xs = [30, 40]
+    let first = first_of(xs[0..2])
+    let f = through(&n)
+    let u = trample(20)
+    f() + first() + t + u
+
+def chosen(flag: bool, n: int32) -> option[fn() -> int32]:
+    if flag:
+        return @some(() => n)
+    @none
+def in_option() -> int32:
+    let f = chosen(true, 6)
+    let t = trample(20)
+    match f:
+        @some(g) => g() + t
+        @none => -1
+
+# The inner closure leaves the outer one, so it takes its own copy.
+def makes(k: int32) -> fn() -> fn() -> int32: () => (() => k * 2)
+def made_by_a_closure() -> int32:
+    let g = makes(21)()
+    let h = makes(1)()
+    let t = trample(20)
+    g() + h() + t
+
+generator def bumps(n: int32) -> some iterator[int32]:
+    var k = n
+    let bump = () =>:
+        k = k + 1
+        k
+    yield bump()
+    yield bump()
+    yield k
+def in_generator() -> int32:
+    var t = 0
+    for v in bumps(4):
+        t = t * 10 + v
+    t
+
+async def later(n: int32) -> int32: n
+async def in_task() -> int32:
+    var n = 1
+    let f = () =>:
+        n += 1
+    f()
+    let x = await later(3)
+    f()
+    n * 10 + x
+
+# Compile-time code follows the same rule.
+static def adder(n: int32) -> fn(int32) -> int32:
+    return x => x + n
+static def ticker(n: int32) -> fn() -> int32:
+    var k = n
+    return () =>:
+        k = k + 1
+        k
+static def at_compile_time() -> int32:
+    let f = adder(5)
+    let g = ticker(10)
+    let other = adder(77)
+    let a = g()
+    let b = g()
+    var c = 0
+    let h = () =>:
+        c += 1
+    h()
+    h()
+    f(1) + b * 10 + other(0) * 1000 + c + (a - 11)
+static let k_computed = at_compile_time()
+
+def bit(right: bool, value: int32) -> int32:
+    if right: value
+    else: 0
+
+async def main() -> int32:
+    var out = 0
+    out += bit(by_method() == 3, 1)
+    out += bit(by_borrow() == 2, 2)
+    out += bit(by_assignment() == 2104, 4)
+    out += bit(nested() == 6, 8)
+    out += bit(moved() == 120, 16)
+    out += bit(counters() == 121, 32)
+    out += bit(stored() == 78012, 64)
+    out += bit(held() == 5, 128)
+    out += bit(references() == 36, 256)
+    out += bit(in_option() == 6, 512)
+    out += bit(made_by_a_closure() == 44, 1024)
+    out += bit(in_generator() == 566, 2048)
+    out += bit((await in_task()) == 33, 4096)
+    out += bit(k_computed == 77128, 8192)
+    out += bit(trample(9) == 0, 16384)
+    return out

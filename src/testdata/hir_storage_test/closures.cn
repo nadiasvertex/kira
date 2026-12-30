@@ -6,7 +6,7 @@ def call_it(f: fn(int64) -> int64, x: int64) -> int64:
     return f(x)
 
 def add_captured(n: int64) -> int64:
-    let add = x => x + n
+    let add = move x => x + n
     return call_it(add, 5)
 
 def captured_pair() -> int64:

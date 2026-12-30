@@ -22,3 +22,20 @@ def pushes() -> int64:
     push(1)
     push(2)
     return seen.len() as int64
+
+def scalar_changed_after_use() -> int32:
+    var n = 1
+    let f = () => n
+    let r = f()
+    n = 2
+    return r + n
+
+# `move` takes a copy of a `copy` value, so the original may change.
+def moved_copy() -> int32:
+    var n = 1
+    let f = move () => n
+    n = 2
+    return f() + n
+
+def reference_moves_along(r: &int32) -> fn() -> int32:
+    return () => *r

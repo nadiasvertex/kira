@@ -1134,6 +1134,7 @@ private:
       for (const auto l : cells_.reached(state.contents[h], state)) {
         const auto &loan = cfg_.loans[l];
         if (!overlaps(loan.root, a.local) || l == a.exempt ||
+            (a.variable_only && loan.beyond) ||
             std::ranges::contains(a.apart, l) ||
             !conflicts(a.kind, loan)) {
           continue;
@@ -2391,7 +2392,7 @@ private:
                           root));
     if (is_capture && loan.implicit) {
       d.with_note(std::format(
-          "a closure borrows each value it uses that is not `copy`, for as "
+          "a closure without a capture list borrows each value it uses, for as "
           "long as the closure is live (mutably when its body changes the "
           "value); while it does, `{}` allows at most one `&mut` and no "
           "`&mut` alongside any `&`, exactly like a direct borrow",
@@ -2659,9 +2660,9 @@ private:
     d.with_help(
         is_capture && loan.implicit
             ? std::format("mark the lambda `move` so the closure owns `{0}` "
-                          "instead of borrowing it; a closure borrows the "
-                          "values it uses that are not `copy` unless it is "
-                          "`move`",
+                          "instead of borrowing it; a closure without a "
+                          "capture list borrows the values it uses unless it "
+                          "is `move`",
                           root)
         : is_capture
             ? std::format("capture `{0}` by value — list it without `&` in the "

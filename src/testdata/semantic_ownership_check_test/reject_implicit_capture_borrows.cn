@@ -1,7 +1,7 @@
 module reject_implicit_capture_borrows
 
-# A closure without a capture list borrows the values it uses that are not
-# `copy` (ch. 16), so it cannot let them move or change while it is live.
+# A closure without a capture list borrows the values it uses, of every type
+# (ch. 16), so it cannot let them move or change while it is live.
 # One that outlives them moves them instead (`reject_use_after_escaping_
 # closure.cn`).
 
@@ -16,3 +16,32 @@ def pushed_while_read() -> int64:
     let f = () => ws.len() as int64
     ws.push(2)
     return f()
+
+def scalar_changed_while_held() -> int32:
+    var n = 1
+    let f = () => n
+    n = 2
+    return f()
+
+def counter_changed_while_stored() -> int32:
+    var fs: list[fn() -> int32] = []
+    var i = 0
+    while i < 3:
+        fs.push(() => i)
+        i = i + 1
+    return fs[0]()
+
+def two_closures_that_write() -> int32:
+    var t = 0
+    let f = () =>:
+        t += 1
+    let g = () =>:
+        t += 2
+    f()
+    g()
+    f()
+    return t
+
+# The inner closure leaves the outer one, whose own capture it would borrow.
+def nested_closure_leaves(words: string) -> fn() -> fn() -> usize:
+    return () => (() => words.len())

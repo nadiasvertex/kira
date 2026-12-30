@@ -99,10 +99,10 @@ storage form (lowered, then verified)
 
 #### Captures and operators
 
-- A lambda that is not `move` borrows each captured value that is not `copy`, mutably when its body changes it; its body may not move a capture out.
+- A lambda without a capture list that is not `move` borrows each captured value, mutably when its body changes it; its body may not move a capture out.
 - A task block moves in a capture its body consumes or writes through as a `&mut`, copies a `copy` value, and borrows any other.
 - The emitter decides these capture modes from the built body (`body_builder::settle_captures`).
-- A closure that outlives a value it would borrow moves the value in instead, unless its capture list says otherwise. `core::check_ownership` finds these closures and changes their captures in the core, before lowering reads it.
+- A closure that outlives a value it would borrow moves the value in instead, unless its capture list says otherwise. `core::check_ownership` finds these closures and changes their captures in the core, before lowering reads it. For a function that compile-time code runs earlier, `core::settle_escaping_captures` does so.
 - A binary operator that dispatches to a user impl borrows its left operand and moves its right one when the impl's `other` parameter takes it by value ([Operator Overloading](../02-intermediate/20-operator-overloading.md)).
 
 ### 7. HIR lowering (`src/hir/lower_core*.cpp`)

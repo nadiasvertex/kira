@@ -1207,8 +1207,9 @@ private:
            });
   }
 
-  /// A local's storage ends with its scope: not a reference, a view or a raw
-  /// pointer, which only point at storage owned elsewhere.
+  /// A value of `type` holds what it stands for: it is not a reference or a
+  /// view, which only point at storage owned elsewhere. The variable of one
+  /// ends with its scope, and what it points at does not.
   [[nodiscard]] auto owns_storage(type_id type) const -> bool {
     if (kind_of(type) == type_kind::ref_kind) {
       return false;
@@ -1235,7 +1236,11 @@ private:
         access(temp, access_kind::storage_dead, cfg_.locals[temp].span);
       }
       for (const auto local : std::views::reverse(scopes_[i - 1].owned)) {
-        access(local, access_kind::storage_dead, cfg_.locals[local].span);
+        emit(access_event{.local = local,
+                          .kind = access_kind::storage_dead,
+                          .span = cfg_.locals[local].span,
+                          .variable_only =
+                              !owns_storage(cfg_.locals[local].type)});
       }
     }
   }
@@ -1308,9 +1313,7 @@ private:
     const auto owned = owns_storage(type);
     info.owns = (whole || owned_binding) && owned &&
                 kind_of(type) != type_kind::ptr_kind;
-    if (owned) {
-      scopes_.back().owned.push_back(local);
-    }
+    scopes_.back().owned.push_back(local);
     return local;
   }
 
@@ -1439,9 +1442,6 @@ private:
   /// if its type owns storage. A reference or view only points at storage
   /// owned elsewhere, as a parameter of one does.
   auto own_capture(capture_info &info, source_span span) -> void {
-    if (!owns_storage(info.type)) {
-      return;
-    }
     // Not `whole`: the body never drops it, so it is in no exit group, but
     // its storage ends with the body's outermost scope.
     info.owned =
@@ -1996,12 +1996,24 @@ private:
     return out;
   }
 
+  /// Whether `r` is reached through a reference or a view, so that it is not
+  /// a part of the variable it starts at.
+  [[nodiscard]] auto is_beyond(const resolved_place &r) const -> bool {
+    for (std::size_t i = 0; i < r.steps.size(); ++i) {
+      if (!owns_storage(type_before(r, i))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// A shared loan of `r` for a name a pattern binds, or for a match whose
   /// guard is running, and the local that holds it.
   auto lend_part(const resolved_place &r, std::string name, type_id type,
                  loan_origin origin, local_role role, source_span span)
       -> std::pair<loan_id, local_id> {
     const auto loan = new_loan(target_of(r), false, origin, span);
+    cfg_.loans[loan].beyond = is_beyond(r);
     named_parts_[r.local].push_back({.loan = loan, .steps = r.steps});
     const auto holder = new_local(std::move(name), role, type, span, false);
     flow(holder, value{.loans = {loan}, .sources = {}}, /*replace=*/true);
@@ -2717,6 +2729,7 @@ private:
         b.span, node_key::none, exempt);
     auto result = value{};
     const auto loan = new_loan(target, is_mut, origin, b.span);
+    cfg_.loans[loan].beyond = is_beyond(r);
     cfg_.loans[loan].reserved_mut = reserve;
     const auto through = reference_derefs(r);
     // Through two references (`&self.src[i]` with `src: &list[T]`), the
@@ -3394,6 +3407,7 @@ private:
         auto activated = value{};
         activated.own = new_loan(target, true, loan_origin::receiver,
                                  pending->receiver->span);
+        cfg_.loans[activated.own].beyond = is_beyond(r);
         activated.loans.push_back(activated.own);
         open_guards(*pending->receiver, r, activated.own);
         if (!captured.empty()) {
@@ -3715,17 +3729,26 @@ private:
                            /*projected_only=*/!made.capture_list)) {
             break;
           }
-        } else if (r.kind != resolved_place::root::local) {
+        } else if (r.kind != resolved_place::root::local &&
+                   r.kind != resolved_place::root::capture) {
           break;
         }
         if (later_copy) {
           break;
+        }
+        // What an enclosing closure holds is borrowed as the local that
+        // stands for it, with what the capture holds.
+        auto held = value{};
+        if (r.kind == resolved_place::root::capture) {
+          held = captured_value(r, /*borrowed=*/true);
+          r.kind = resolved_place::root::local;
         }
         const auto target =
             access_place(r, is_mut ? access_kind::borrow_mut
                                    : access_kind::borrow_shared,
                          span);
         const auto loan = new_loan(target, is_mut, loan_origin::capture, span);
+        cfg_.loans[loan].beyond = is_beyond(r);
         cfg_.loans[loan].implicit = follows_escape_rule(c);
         cfg_.loans[loan].closure = made.closure_key;
         if (bound_to != nullptr) {
@@ -3733,7 +3756,11 @@ private:
         }
         loans.push_back(loan);
         lent[i].loans.push_back(loan);
-        if (bears(c.type)) {
+        if (!held.empty()) {
+          std::ranges::copy(held.sources, std::back_inserter(result.sources));
+          std::ranges::copy(held.sources,
+                            std::back_inserter(lent[i].sources));
+        } else if (bears(c.type)) {
           result.sources.push_back(r.local);
         }
         break;
@@ -5327,6 +5354,28 @@ auto uses_cells(const function &fn, const program_facts &facts) -> bool {
 }
 
 } // namespace
+
+auto settle_escaping_captures(function &fn, const program_facts &facts)
+    -> void {
+  if (!fn.has_captures) {
+    return;
+  }
+  for (;;) {
+    auto context = graph_context{};
+    const auto graphs = ownership_graphs(fn, facts, &context);
+    auto escaping = std::set<node_key>{};
+    // What is wrong with the function is reported by `check_ownership`.
+    auto unreported = diagnostic_bag{};
+    for (const auto &graph : graphs) {
+      const auto found = semantic::ownership::check_graph(
+          graph, facts.types(), facts.classes(), unreported, file_id_type{0});
+      escaping.insert(found.escaping.begin(), found.escaping.end());
+    }
+    if (!move_escaping_captures(escaping, context)) {
+      return;
+    }
+  }
+}
 
 auto check_ownership(emitted_program &program,
                      const program_facts &facts, diagnostic_bag &diag,

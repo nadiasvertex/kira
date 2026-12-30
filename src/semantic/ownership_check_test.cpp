@@ -1591,12 +1591,22 @@ auto test_implicit_capture_borrows() -> void {
                     "expected moving a value a live closure borrows to be "
                     "rejected");
   expect_diagnostic(rejected,
-                    "a closure borrows each value it uses that is not `copy`",
+                    "a closure without a capture list borrows each value it "
+                    "uses",
                     "expected the note to explain the implicit borrow");
   expect_diagnostic(rejected, "`ws` borrowed as mutable here",
                     "expected pushing onto a value a live closure reads to be "
                     "rejected");
-  expect(rejected.error_count == 2,
+  for (const auto *line :
+       {"cannot assign to `n` while the closure `f` is still in use",
+        "cannot assign to `i` while the closure `fs` is still in use",
+        "cannot borrow `t` while the closure `f` is still in use",
+        "cannot move `words` out of the closure"}) {
+    expect_diagnostic(rejected, line,
+                      "expected a value of any type a closure uses to be "
+                      "borrowed, and one a nested closure takes to stay");
+  }
+  expect(rejected.error_count == 6,
          std::string("expected one error per function:\n") +
              rejected.diagnostics);
   const auto accepted =

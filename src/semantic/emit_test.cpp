@@ -148,6 +148,10 @@ def add_n(n: int32) -> int32:
     let f = (x: int32) => x + n
     return f(1)
 
+def move_n(n: int32) -> int32:
+    let f = move (x: int32) => x + n
+    return f(1)
+
 def borrow_list() -> usize:
     let xs: list[int32] = [1, 2]
     let f = () => xs.len()
@@ -703,13 +707,18 @@ auto lambda_in(const core::function &f, std::size_t index)
 
 auto test_lambda_captures(const session &s) -> void {
   const auto &f = function_named(s, "add_n");
-  const auto &copied = lambda_in(f, 0);
+  const auto &reads = lambda_in(f, 0);
+  expect(reads.captures.size() == 1 &&
+             reads.captures[0].how == core::capture::mode::borrow,
+         "add_n: `n` is borrowed, though it is `copy`");
+  expect(reads.captures[0].symbol != f.params.at(0).symbol &&
+             reads.captures[0].from.root.symbol == f.params.at(0).symbol,
+         "add_n: the capture has a fresh symbol naming the parameter");
+
+  const auto &copied = lambda_in(function_named(s, "move_n"), 0);
   expect(copied.captures.size() == 1 &&
              copied.captures[0].how == core::capture::mode::copy,
-         "add_n: `n` is captured by copy");
-  expect(copied.captures[0].symbol != f.params.at(0).symbol &&
-             copied.captures[0].from.root.symbol == f.params.at(0).symbol,
-         "add_n: the capture has a fresh symbol naming the parameter");
+         "move_n: a `move` lambda copies a `copy` value");
 
   const auto &lent = lambda_in(function_named(s, "borrow_list"), 1);
   expect(lent.captures.size() == 1 &&

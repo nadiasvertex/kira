@@ -13401,7 +13401,7 @@ function codegen_stress.static_for_copies_capture_apart.main
                       %15 h: fn() -> int32 is_mut=no binding_origin=k94
                       lambda : fn() -> int32 origin=k95 continues=no
                         return_type=int32 capture_list=no closure_origin=k95 task_start=-
-                        capture %16 mode=copy type=int32 escapes=no
+                        capture %16 mode=borrow type=int32 escapes=no
                           escape_rule=yes key=-
                           place root=local symbol=%14 name=k module= type=int32
                         body
@@ -13442,7 +13442,7 @@ function codegen_stress.static_for_copies_capture_apart.main
                       %18 h: fn() -> int32 is_mut=no binding_origin=k109
                       lambda : fn() -> int32 origin=k110 continues=no
                         return_type=int32 capture_list=no closure_origin=k110 task_start=-
-                        capture %19 mode=copy type=int32 escapes=no
+                        capture %19 mode=borrow type=int32 escapes=no
                           escape_rule=yes key=-
                           place root=local symbol=%17 name=k module= type=int32
                         body
@@ -73101,7 +73101,7 @@ function std.unicode.in_ranges
             lambda : fn(&uint32) -> bool origin=k9 continues=no
               return_type=bool capture_list=no closure_origin=k9 task_start=-
               param %4 lo: &uint32 origin=k10
-              capture %5 mode=copy type=uint32 escapes=no
+              capture %5 mode=borrow type=uint32 escapes=no
                 escape_rule=yes key=-
                 place root=local symbol=%2 name=cp module= type=uint32
               body

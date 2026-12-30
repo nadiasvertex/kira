@@ -183,6 +183,10 @@ struct loan_info {
   /// (`&self.src[i]` with `src: &list[T]`): it borrows what the parameter's
   /// referent points at, not the referent itself.
   bool deep = false;
+  /// Of a place reached through a reference or a view: it borrows
+  /// what that points at, so it may outlive the variable that holds it
+  /// (`access_event::variable_only`).
+  bool beyond = false;
   /// Rooted at storage the handles of a lock, channel or watch share: a
   /// `shared_cell`, or a parameter or capture that holds such a handle. A
   /// store reaches it through a `&` of the handle too, and what a
@@ -217,6 +221,10 @@ struct access_event {
   /// use after move. A part reached through fields alone is also accessed as
   /// its own `field_path` local.
   bool projected = false;
+  /// `storage_dead` only: the local holds a reference or a view.
+  /// Its variable ends, and what it points at does not, so a loan that is
+  /// `loan_info::beyond` it stays good.
+  bool variable_only = false;
   /// For a move, the expression whose evaluation moves the value (the
   /// place expression, a struct literal's shorthand field, or the lambda
   /// that captures it): where lowering clears a drop flag.

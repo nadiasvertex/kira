@@ -84,6 +84,12 @@ struct graph_context {
                                     graph_context *context = nullptr)
     -> std::vector<semantic::ownership::function_cfg>;
 
+/// Moves what the escaping closures of `fn` would borrow (ch. 16), for a
+/// function that compile-time code runs before `check_ownership` has seen the
+/// program. A call is taken to do what its callee's signature allows, since
+/// the callee may not be built yet.
+auto settle_escaping_captures(function &fn, const program_facts &facts) -> void;
+
 /// Checks every function of `program` the ownership rules apply to: each
 /// template and ordinary function once, and generated impls (a `deriving`
 /// clause, an item splice) as well. Modules whose file id is at or past
