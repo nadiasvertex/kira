@@ -757,7 +757,8 @@ auto checker::infer_arithmetic(const ast::binary_expr &binary, type_id expected)
   const auto lhs = base_shape(raw_lhs);
   const auto rhs_expected =
       session_.types_.is_numeric(lhs) ||
-              session_.types_.entry(lhs).kind == type_kind::type_param_kind
+              session_.types_.entry(lhs).kind == type_kind::type_param_kind ||
+              promised_facts(lhs).domain.has_value()
           ? lhs
           : numeric_expected;
   const auto raw_rhs = binary.rhs != nullptr

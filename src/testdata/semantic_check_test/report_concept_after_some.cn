@@ -1,0 +1,24 @@
+module report_concept_after_some
+concept addable[T]:
+    T: add
+def a() -> some integer: 1.5
+def b() -> some show + integer: "x"
+def c() -> some addable: true
+def d() -> some show + nothing: 1
+def e() -> some show + int32: 1
+def f() -> some show + integer: 7
+def g() -> some show: 7
+def h() -> some integer + float: 7
+def takes[T: float](x: T) -> T: x
+def main() -> int32:
+    let x = f()
+    let y: int32 = x
+    let z = x + 1.5
+    let w = takes(x)
+    let v = x + g()
+    let u = g() + 1
+    let t = f() + y
+    let s = x + 1000
+    match g():
+        7 => 1
+        _ => 2

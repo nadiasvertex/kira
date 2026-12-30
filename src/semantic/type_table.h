@@ -100,6 +100,9 @@ struct bound_trait_ref {
   std::vector<type_id> trait_args;
   /// The term is `copy`, a concept: there is no `trait`.
   bool is_copy = false;
+  /// The term is any other concept, such as `integer`, whose arguments
+  /// `trait_args` holds: there is no `trait`.
+  const ast::concept_decl *concept_decl = nullptr;
 };
 
 /// The interned data behind one `type_id`. Which fields are meaningful

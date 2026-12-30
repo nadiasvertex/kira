@@ -5655,6 +5655,32 @@ auto test_reports_existential_return_type_in_parameter() -> void {
       "expected an existential-not-allowed-here diagnostic");
 }
 
+auto test_reports_concept_after_some() -> void {
+  const auto analyzed = analyze_test_data_file("report_concept_after_some.cn");
+  expect(analyzed.error_count == 14,
+         "expected each wrong use of a concept after `some` to fail once");
+  for (const auto *wrong : {
+           "`float64` is not `integer` as the bound promises",
+           "`str` is not `integer` as the bound promises",
+           "`bool` is not `addable` as the bound promises",
+           "`nothing` is not a known trait or concept",
+           "`int32` is not a known trait or concept",
+           "`int32` is not `float` as the bound promises",
+           "expected `int32`, found `some show + integer`",
+           "the literal `1.5` cannot be a `some show + integer`",
+           "`takes` needs `T: float`, and `some show + integer` does not",
+           "`+` on `some show + integer` needs another `some show + integer`, "
+           "found `some show`",
+           "`+` on `some show` needs `some show` to implement `add`",
+           "`+` on `some show + integer` needs another `some show + integer`, "
+           "found `int32`",
+           "the literal `1000` cannot be a `some show + integer`",
+           "the literal `7` matches a number, but this value is a `some show`",
+       }) {
+    expect_diagnostic(analyzed, wrong, wrong);
+  }
+}
+
 auto test_reports_existential_bound_not_satisfied() -> void {
   const auto analyzed =
       analyze_test_data_file("report_existential_bound_not_satisfied.cn");
@@ -9356,6 +9382,7 @@ auto main() -> int {
          test_accepts_generator_yields_typed_values},
         {"test_accepts_for_loop_over_generator",
          test_accepts_for_loop_over_generator},
+        {"test_reports_concept_after_some", test_reports_concept_after_some},
         {"test_accepts_existential_return_type",
          test_accepts_existential_return_type},
         {"test_accepts_existential_return_type_combined_bounds",

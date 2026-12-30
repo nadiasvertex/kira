@@ -1048,6 +1048,18 @@ auto checker::record_hidden_type(const ast::func_decl &decl,
           "Return a type that is `copy`, or take `copy` out of the bound: the "
           "value then moves.");
     }
+    if (required.concept_decl != nullptr &&
+        !satisfies_concept(underlying, *required.concept_decl)) {
+      error_with_help(
+          decl.return_type->span,
+          std::format("`{}` is not `{}` as the bound promises",
+                      session_.types_.display(underlying),
+                      required.trait_name),
+          "existential bound not satisfied",
+          std::format("Return a type that is `{0}`, or take `{0}` out of the "
+                      "bound.",
+                      required.trait_name));
+    }
     if (required.trait == nullptr) {
       continue;
     }

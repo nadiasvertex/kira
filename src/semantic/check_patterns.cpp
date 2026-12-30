@@ -1080,8 +1080,10 @@ auto checker::check_literal_kind(token_kind kind, std::string_view spelling,
   const auto &types = session_.types_;
   const auto &entry = types.entry(shape);
   // A type parameter's bounds decide which literals it has (`infer_literal`),
-  // and an open type takes the literal's.
+  // as a category does for a `some A + c`, and an open type takes the
+  // literal's.
   if (entry.kind == type_kind::type_param_kind ||
+      promised_facts(shape).domain.has_value() ||
       (types.is_unknown(shape) && entry.kind != type_kind::param_app_kind)) {
     return true;
   }
@@ -1149,6 +1151,7 @@ auto checker::check_range_pattern(const ast::range_pattern &range,
   const auto &entry = session_.types_.entry(shape);
   const auto ordered =
       entry.kind == type_kind::type_param_kind ||
+      promised_facts(shape).domain.has_value() ||
       (session_.types_.is_unknown(shape) &&
        entry.kind != type_kind::param_app_kind) ||
       session_.types_.is_numeric(shape) ||

@@ -212,21 +212,50 @@ auto checker::add_facts(type_id subject, const ast::trait_decl &trait,
 }
 
 auto checker::facts_to_add(type_id subject, fact_reach reach) -> type_facts & {
-  return reach == fact_reach::declaration
-             ? scoped_facts_.emplace_back(subject, type_facts{}).second
-             : declared_facts_[subject];
+  switch (reach) {
+  case fact_reach::declaration:
+    return scoped_facts_.emplace_back(subject, type_facts{}).second;
+  case fact_reach::promise:
+    return promised_facts_[subject];
+  case fact_reach::everywhere:
+    break;
+  }
+  return declared_facts_[subject];
+}
+
+auto checker::promised_facts(type_id type) -> const type_facts & {
+  static const auto k_none = type_facts{};
+  const auto &entry = session_.types_.entry(type);
+  if (entry.kind != type_kind::existential_kind) {
+    return k_none;
+  }
+  if (const auto found = promised_facts_.find(type);
+      found != promised_facts_.end()) {
+    return found->second;
+  }
+  promised_facts_.emplace(type, type_facts{});
+  const auto terms = entry.existential_bound; // copy: may intern below
+  for (const auto &term : terms) {
+    if (term.concept_decl != nullptr) {
+      add_concept_facts(type, *term.concept_decl, term.trait_args,
+                        fact_reach::promise);
+    }
+  }
+  return promised_facts_.at(type);
 }
 
 auto checker::add_copy_fact(type_id subject, fact_reach reach) -> void {
   // A type that can never copy is reported by `report_copy_bounds`.
-  const auto parts = parts_to_copy(subject);
+  const auto promised = reach == fact_reach::promise;
+  const auto parts = parts_to_copy(subject, promised);
   if (!parts.possible) {
     return;
   }
   for (const auto part : parts.needed) {
     // `where result[T, U]: copy` may name another declaration's `T` beside
     // this one's `U`, so what it says of a part holds here alone.
-    facts_to_add(part, part == subject ? reach : fact_reach::declaration)
+    facts_to_add(part, promised || part == subject ? reach
+                                                   : fact_reach::declaration)
         .copies = true;
   }
 }
@@ -236,8 +265,7 @@ auto checker::add_concept_facts(type_id subject,
                                 const std::vector<type_id> &args,
                                 fact_reach reach) -> void {
   if (const auto members = concept_category(concept_decl);
-      members.has_value() &&
-      session_.types_.entry(subject).kind == type_kind::type_param_kind) {
+      members.has_value() && only_bounds_say(subject)) {
     auto &domain = facts_to_add(subject, reach).domain;
     domain = domain.has_value() ? intersect_domains(*domain, *members)
                                 : *members;
@@ -956,7 +984,8 @@ auto checker::bound_copies(type_id id) -> bool {
   if (std::ranges::any_of(promised, [this](const bound_trait_ref &term) {
         return term.is_copy ||
                (term.trait != nullptr && requires_copy(*term.trait));
-      })) {
+      }) ||
+      copy_scalars(promised_facts(id))) {
     return true;
   }
   return std::ranges::any_of(
@@ -970,7 +999,7 @@ auto checker::bound_copies(type_id id) -> bool {
          });
 }
 
-auto checker::parts_to_copy(type_id id) -> copy_parts {
+auto checker::parts_to_copy(type_id id, bool promised) -> copy_parts {
   auto out = copy_parts{};
   auto visiting = std::unordered_set<type_id>{};
   out.possible = copies_when(
@@ -978,7 +1007,8 @@ auto checker::parts_to_copy(type_id id) -> copy_parts {
       [&](type_id part) -> bool {
         const auto kind = session_.types_.entry(part).kind;
         if (kind == type_kind::type_param_kind ||
-            kind == type_kind::param_app_kind) {
+            kind == type_kind::param_app_kind ||
+            (promised && kind == type_kind::existential_kind)) {
           if (!std::ranges::contains(out.needed, part)) {
             out.needed.push_back(part);
           }
@@ -1372,6 +1402,8 @@ auto checker::domain_of(type_id param) -> std::optional<type_domain> {
   if (const auto it = declared_facts_.find(param);
       it != declared_facts_.end()) {
     domain = it->second.domain;
+  } else {
+    domain = promised_facts(param).domain;
   }
   for (const auto &[subject, facts] : scoped_facts_) {
     if (subject == param && facts.domain.has_value()) {
@@ -1481,12 +1513,16 @@ auto checker::check_literal_as_param(const ast::literal_expr &lit,
         lit.span,
         std::format("the literal `{}` cannot be a `{}`", spelled, name),
         std::format("`{}` could be any type here", name),
-        std::format("A number is only a `{}` if `{}` is known to be a "
-                    "number. Bound it by a category — `where {}: {}` — "
-                    "or convert explicitly.",
-                    name, name, name, is_int ? "numeric" : "float"));
+        promise_help(param, is_int ? "numeric" : "float")
+            .value_or(std::format(
+                "A number is only a `{}` if `{}` is known to be a "
+                "number. Bound it by a category — `where {}: {}` — "
+                "or convert explicitly.",
+                name, name, name, is_int ? "numeric" : "float")));
     return k_error_type;
   }
+  const auto hidden =
+      session_.types_.entry(param).kind == type_kind::existential_kind;
   for (const auto member : *domain) {
     const auto &entry = session_.types_.entry(member);
     const auto accepts = is_int ? session_.types_.is_numeric(member)
@@ -1510,10 +1546,16 @@ auto checker::check_literal_as_param(const ast::literal_expr &lit,
           std::format("the literal `{}` cannot be a `{}` when `{}` is `{}`",
                       spelled, name, name, entry.name),
           std::format("`{}` can be `{}` here", name, entry.name),
-          std::format("A literal written as a `{}` has to fit every type "
-                      "`{}` can be at this point. Narrow `{}` first (a "
-                      "`static if` on it), or tighten its bound.",
-                      name, name, name));
+          hidden
+              ? std::format("The function that returns this says only that it "
+                            "is `{}`, and a literal has to fit every type "
+                            "that can be. Declare the function to return a "
+                            "narrower category.",
+                            name)
+              : std::format("A literal written as a `{}` has to fit every type "
+                            "`{}` can be at this point. Narrow `{}` first (a "
+                            "`static if` on it), or tighten its bound.",
+                            name, name, name));
       return k_error_type;
     }
   }
@@ -1963,6 +2005,7 @@ auto checker::facts_of(type_id type) -> std::vector<type_fact> {
       add_fact_closure(*required.trait, required.trait_args, facts);
     }
   }
+  add(promised_facts(type).traits);
   for (const auto &[subject, scoped] : scoped_facts_) {
     if (subject == type) {
       add(scoped.traits);
@@ -2198,13 +2241,25 @@ auto checker::resolve_existential_type(const ast::existential_type &ety,
       continue;
     }
     const auto trait = find_trait_decl(named.path);
+    if (const auto category = trait.has_value()
+                                  ? std::nullopt
+                                  : find_concept_decl(named.path);
+        category.has_value() && category->decl != nullptr) {
+      bound.push_back(bound_trait_ref{
+          .trait_name = category->decl->name,
+          .trait_args = resolve_type_args(named.type_args, ctx),
+          .concept_decl = category->decl});
+      continue;
+    }
     const auto &trait_name =
         trait.has_value() ? trait->ref.decl->name : named.path.back();
     if (!ctx.quiet && !trait.has_value()) {
       error_with_help(
-          term.span, std::format("`{}` is not a known trait", trait_name),
-          "unknown trait in existential bound",
-          "`some Trait` requires a real `trait` declaration in scope.");
+          term.span,
+          std::format("`{}` is not a known trait or concept", trait_name),
+          "unknown name in existential bound",
+          "Name a `trait` or a `concept` in scope after `some`, as in "
+          "`some show + integer`.");
     }
     auto args = trait.has_value()
                     ? resolve_trait_args(*trait->ref.decl, named, ctx)

@@ -1,0 +1,116 @@
+module codegen_stress.categories_after_some
+
+# `some A + c` with a category `c` promises that the hidden type is one of the
+# builtin types of `c`. The value then has their operators, takes number
+# literals and copies. A concept with a body promises the traits in it.
+# Bit i of the result is set when text i is right.
+# expect: 2047
+
+concept summed[T]:
+    T: add
+    T: show
+# Its `copy` counts too, also when it is about a sum of the value.
+concept held[T]:
+    T: show
+    T: copy
+concept held_option[T]:
+    option[T]: copy
+concept small_int[T]:
+    T: signed_integer
+    T: show
+
+def count() -> some show + integer: 40
+def big() -> some integer + show: int64(5000000000)
+def ratio() -> some float: 2.5
+def level() -> some signed_integer: int8(-7)
+def tag() -> some summed: "ab".len()
+def tiny() -> some small_int: int16(300)
+def letter() -> some held: 'c'
+def truth() -> some held_option + show: true
+async def later() -> some integer + show: 21
+def same[T: numeric](x: T) -> some numeric: x + x
+
+def add_to[T: integer](x: T, y: T) -> T: x * 2 + y
+def shown[T: show](x: T) -> string: "<{x}>"
+def eat[T](x: T) -> unit: ()
+
+def operators() -> string:
+    let c = count()
+    let d = c + 2
+    var e = d * c
+    e -= 1
+    e %= 100
+    "{c} {d} {e} {c / 3} {c > 39} {c == d} {c & 12} {c << 1}"
+def copies() -> string:
+    let c = count()
+    let d = c
+    eat(c)
+    eat(c)
+    let f = () => c + d
+    let xs = [c, d, 7]
+    var t = c
+    for x in &xs:
+        t += *x
+    "{f()} {t} {xs.len()}"
+def wide() -> string:
+    let b = big()
+    "{b + 1} {shown(b)} {add_to(b, 1)} {b as float64}"
+def floats() -> string:
+    let r = ratio()
+    let l = level()
+    "{r * 2.0} {r < 3.0} {-r} {-l} {l + 1}"
+def concepts() -> string:
+    let t = tag()
+    let y = tiny()
+    "{t + t} {y + y} {y == y}"
+def copied_concepts() -> string:
+    let a = letter()
+    let b = a
+    let c = truth()
+    let d = c
+    "{a}{b} {c} {d}"
+def generic() -> string:
+    let a = same(3)
+    let b = same(1.5)
+    "{a + 1} {b + 1} {same(a)}"
+def branches() -> string:
+    let c = count()
+    let n = match c:
+        40 => "forty"
+        50..=60 => "fifties"
+        _ => "other"
+    let w = if c in 0..=50: "in" else: "out"
+    "{n} {w} {c.show()} {c as int64}"
+def counted() -> string:
+    var t = 0
+    for i in 0..count():
+        t += 1
+    let xs = [1, 2, 3]
+    "{t} {xs[(count() as usize) - 39]}"
+def spec() -> string: "{count():05} {ratio():.2}"
+
+async def awaited() -> string:
+    let n = await later()
+    "{n - 1} {n}"
+
+async def main() -> int32:
+    var r = 0
+    var bit = 1
+    for (have, want) in [
+        (operators(), "40 42 79 13 true false 8 80"),
+        (copies(), "80 127 3"),
+        (wide(), "5000000001 <5000000000> 10000000001 5e9"),
+        (floats(), "5 true -2.5 7 -6"),
+        (concepts(), "4 600 true"),
+        (generic(), "7 4 12"),
+        (branches(), "forty in 40 40"),
+        (counted(), "40 2"),
+        (spec(), "00040 2.5"),
+        (copied_concepts(), "cc true true"),
+        (await awaited(), "20 21"),
+    ]:
+        println(have)
+        if have == want:
+            r += bit
+        bit *= 2
+    r

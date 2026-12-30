@@ -28,7 +28,8 @@ s.draw()                    # works — s is known to implement drawable
 
 - Methods, operators, loops, indexing and interpolation work on the value when a promised trait has them. A `some show` can be written in a string, and `x == y` needs `some eq`.
 - The value meets a bound on a promised trait, and an impl for every type that has the trait serves it too.
-- It moves, whatever the hidden type is, unless the bound promises `copy`, as in `some show + copy`. The hidden type must then be `copy`. It can be sent to or shared with another task only when it promises that, as in `some show + send`.
+- A concept can stand beside the traits. `some show + integer` promises that the hidden type is one of the builtin integers. The value then has their operators and conversions, copies, and works with a number literal that every integer type can hold, so `x + 1` is accepted and `x + 1000` is not. A concept with a body promises the bounds in it. The hidden type must satisfy the concept.
+- It moves, whatever the hidden type is, unless the bound promises `copy`, as in `some show + copy` or `some integer`. The hidden type must then be `copy`. It can be sent to or shared with another task only when it promises that, as in `some show + send`.
 - What a method returns is what the trait says. A method that returns `self` returns the same `some A`.
 
 Each `some A` written in a return type is one type for each set of type arguments of its function. Two calls of `make_shape()` give the same type, so they can be put in one list. The results of two functions, or of a generic function at two types, have different types even when both are `some drawable`. Use a sum type (`@circle | @square`) for a closed, inspectable set of variants; use `unique[trait]` when the set is open; use `some trait` when the concrete type is static but inconvenient to name.

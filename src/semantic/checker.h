@@ -2011,6 +2011,10 @@ private:
   /// goes in `scoped_facts_`.
   std::unordered_map<type_id, type_facts> declared_facts_;
 
+  /// What the concepts in the bound of a `some A + c` say about it
+  /// (`promised_facts`), found when first asked for.
+  std::unordered_map<type_id, type_facts> promised_facts_;
+
   /// Facts that hold only in part of a program, innermost last. `self` inside
   /// a trait body is one by-name `type_param` shared by every trait, so what
   /// it implements depends on which trait is being checked. A `where` bound
@@ -2103,7 +2107,13 @@ private:
   enum class fact_reach : std::uint8_t {
     everywhere,  ///< Into `declared_facts_`.
     declaration, ///< Into `scoped_facts_`, until the declaration is left.
+    promise,     ///< Into `promised_facts_`.
   };
+
+  /// What the concepts in the bound of the `some A + c` that `type` is say
+  /// about it: a category's domain, and the traits in a concept's body.
+  /// Empty for any other type.
+  auto promised_facts(type_id type) -> const type_facts &;
 
   auto add_bound_facts(type_id subject, const ast::type_expr &bound,
                        const resolve_ctx &ctx,
@@ -2224,7 +2234,9 @@ private:
     bool open = false;
     std::vector<type_id> needed{};
   };
-  auto parts_to_copy(type_id id) -> copy_parts;
+  /// `promised`: a `some A` counts as such a type, since the question comes
+  /// from its own bound.
+  auto parts_to_copy(type_id id, bool promised = false) -> copy_parts;
 
   /// `type_classes::copy_type_params`, as of now.
   auto everywhere_copied() -> std::unordered_set<type_id>;

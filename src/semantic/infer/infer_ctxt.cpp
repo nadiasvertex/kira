@@ -269,10 +269,11 @@ auto infer_ctxt::check_sort(const meta_var &var, type_id value) const
   const auto sort = concrete_sort(entry);
   if (is_number_sort(var.sort) && sort == meta_sort::type_sort) {
     const auto wants_float = var.sort == meta_sort::float_sort;
-    // A type parameter stands for whatever its bounds allow, and an
-    // application of an abstract constructor is not known yet.
+    // A type parameter or a `some A` stands for whatever its bounds allow, and
+    // an application of an abstract constructor is not known yet.
     if ((wants_float ? table_->is_float(value) : table_->is_numeric(value)) ||
         entry.kind == type_kind::type_param_kind ||
+        entry.kind == type_kind::existential_kind ||
         entry.kind == type_kind::param_app_kind) {
       return std::nullopt;
     }
