@@ -466,6 +466,28 @@ struct const_generic_instance {
   std::string owner_module;
 };
 
+/// A copy of a function that is checked per instance (chapter 4), at the
+/// types a generic caller calls it with: `first_of(xs)` with `xs: &list[T]`
+/// makes one whose parameter is a `&list[T]`. It gives the caller the call's
+/// result type and ownership summary. It is never lowered, and what is wrong
+/// with it is reported in the instances (`check_symbolic_instances.cpp`).
+struct symbolic_instance {
+  const ast::func_decl *decl = nullptr;
+  std::string owner_module;
+  /// The template whose parameters the copy is written in: the caller, or
+  /// the caller of the symbolic instance that makes the call.
+  const ast::func_decl *root = nullptr;
+  /// What the `static if`s around the calls add to what `root` says of its
+  /// parameters.
+  std::vector<core::generic_domain> domains{};
+  std::vector<type_id> copy_params{};
+  /// Its body, checked at these types, has no error.
+  bool checked = false;
+  bool failed = false;
+
+  [[nodiscard]] auto usable() const -> bool { return checked && !failed; }
+};
+
 /// One `def` cloned into a materialized functor instantiation — see
 /// `checker::materialize_functor` (`check.cpp`), the only place these are
 /// created. A parameterized `module m[P: sig]` has no runtime form of its

@@ -2120,6 +2120,26 @@ auto test_projection_result_judged_by_solved_type() -> void {
   }
 }
 
+// A function checked per instance is also checked at a generic caller's own
+// type parameters, so the caller's ownership is checked once, called or not.
+auto test_generic_caller_of_function_checked_per_instance() -> void {
+  const auto accepted = analyze_test_data_file(
+      "accept_calls_of_functions_checked_per_instance.cn");
+  expect(accepted.error_count == 0,
+         "expected calls that lend, or give once, to be accepted:\n" +
+             accepted.diagnostics);
+  const auto rejected = analyze_test_data_file(
+      "reject_calls_of_functions_checked_per_instance.cn");
+  expect(rejected.error_count == 3,
+         "expected each mistake in an uncalled generic function to be "
+         "reported:\n" +
+             rejected.diagnostics);
+  for (const auto *wrong : {"use of moved value `s`", "use of moved value `t`",
+                            "cannot move `xs`"}) {
+    expect_diagnostic(rejected, wrong, wrong);
+  }
+}
+
 auto test_store_of_local_through_reference() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_store_of_local_through_reference.cn");
@@ -2244,6 +2264,7 @@ auto main() -> int {
     test_existential_return_read_through_is_checked();
     test_template_moves_lent_value();
     test_projection_result_judged_by_solved_type();
+    test_generic_caller_of_function_checked_per_instance();
     test_store_of_local_through_reference();
     test_template_guard_deref_moves_value();
     test_template_interpolation_while_mut_borrowed();

@@ -683,6 +683,7 @@ auto checker::live_source(bool compile_time, const emit_tables &tables)
       .fmt_types = tables.fmt_types,
       .synthesized_trait_defaults = session_.synthesized_trait_defaults_,
       .const_generic_instances = session_.const_generic_instances_,
+      .symbolic_instances = symbolic_instances_,
       .is_open_param_template = [this](const ast::func_decl &decl) -> bool {
         const auto found = open_param_decls_.find(&decl);
         return found != open_param_decls_.end() && found->second;

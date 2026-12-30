@@ -3879,6 +3879,7 @@ private:
     std::optional<std::vector<std::pair<type_id, type_domain>>> domains{};
     /// Found while a function's unannotated parameters were being probed.
     bool probed = false;
+    const ast::func_decl *current_template = nullptr;
   };
 
   std::vector<pending_leaf_literal_value> pending_leaf_values_;
@@ -4204,6 +4205,10 @@ private:
     /// the callee's inferred bounds are checked after the arm is gone.
     scoped_type_facts scoped_facts{};
     std::vector<std::pair<type_id, std::vector<type_id>>> scoped_domains{};
+    /// The template whose body makes the call, if any.
+    const ast::func_decl *caller = nullptr;
+    /// The instantiations that lead to the body that makes the call.
+    std::vector<instantiation_frame> sites{};
   };
   auto name_probe_template_args(const ast::func_decl &decl) -> void;
   /// Calls in a probed body whose template arguments are its leaves, with
@@ -4435,9 +4440,95 @@ private:
     type_id leaf = k_unknown_type;
     std::vector<type_id> fn_params;
     source_context file{};
+    /// From the call (`pending_open_param_call`).
+    scoped_type_facts scoped_facts{};
+    std::vector<std::pair<type_id, std::vector<type_id>>> scoped_domains{};
+    const ast::func_decl *caller = nullptr;
+    std::vector<instantiation_frame> sites{};
   };
 
   std::vector<pending_open_result> pending_open_results_;
+
+  /// Probed functions that return a number whose type is a default, although
+  /// a use of an unannotated parameter that is still waiting may say what it
+  /// is (`var t = 0` with `t += v` for each element `v`). If such a function
+  /// is checked per instance, each instance says what it returns.
+  std::unordered_set<const ast::func_decl *> defaulted_results_;
+
+  /// Whether a use in the body of `decl`, which is being probed, waits for
+  /// the type of a parameter and may then say what `number` is.
+  auto waits_on_parameter(const ast::func_decl &decl, type_id number) -> bool;
+
+  /// The calls whose instance waits for the type of an argument, by the leaf
+  /// each one's result has.
+  std::vector<std::pair<type_id, std::vector<type_id>>> waiting_open_calls_;
+
+  /// Makes the instance whose result `open` is now, for code that has to know
+  /// what kind of type it is. The type of a literal it is called with is
+  /// decided first. True if that answers `open`.
+  auto answer_from_instance(type_id open) -> bool;
+
+  /// What `decl` returns when that is still `open` at the end of its body
+  /// because a function it calls is checked per instance: the instance is
+  /// made now.
+  auto result_from_instances(const ast::func_decl &decl, type_id open)
+      -> type_id;
+
+  // ------------------------------------------------------------------------
+  //  Symbolic instances (check_symbolic_instances.cpp)
+  // ------------------------------------------------------------------------
+
+  /// By the copy's declaration.
+  std::unordered_map<const ast::func_decl *, symbolic_instance>
+      symbolic_instances_;
+  /// What the `static if`s around the calls that asked for each one say of
+  /// the template's parameters.
+  std::unordered_map<const ast::func_decl *,
+                     std::pair<scoped_type_facts,
+                               std::vector<std::pair<type_id, type_domain>>>>
+      symbolic_facts_;
+  /// By the template, the callee, its argument types and what is known of
+  /// the template's parameters at the call.
+  std::unordered_map<std::string, const ast::func_decl *>
+      symbolic_instance_cache_;
+  /// The symbolic instance each call in a template asks for.
+  std::unordered_map<const ast::call_expr *, resolved_callee> symbolic_calls_;
+
+  /// The symbolic instance whose body is being checked, or whose check left
+  /// the work being done now.
+  auto checking_symbolic() -> symbolic_instance *;
+
+  static auto fail_symbolic(symbolic_instance &instance, std::string_view why)
+      -> void;
+
+  /// Whether a call to `item`'s callee needs a copy of it at the caller's
+  /// type parameters: the callee is checked per instance.
+  auto wants_symbolic_instance(const pending_open_param_call &item) -> bool;
+
+  /// The copy of `item`'s callee for argument types `param_types`, which
+  /// mention the caller's type parameters, or null when there is to be none.
+  /// `block` answers the callee's block's parameters.
+  auto symbolic_instance_for(const pending_open_param_call &item,
+                             const std::vector<type_id> &param_types,
+                             type_id self_type, const param_subst &block)
+      -> const ast::func_decl *;
+
+  /// Points each call in a template at its symbolic instance, if that one
+  /// and all that it calls were checked without an error.
+  auto settle_symbolic_calls() -> void;
+
+  /// A clone of `decl` for an instance named `name`, with the nodes it was
+  /// made from. The clone belongs to the program.
+  struct instance_clone {
+    const ast::func_decl *decl = nullptr;
+    std::shared_ptr<const ast::clone_map> pairs{};
+  };
+  auto clone_for_instance(const ast::func_decl &decl,
+                          const module_members *owner,
+                          std::optional<file_id_type> decl_file,
+                          const std::string &name,
+                          const std::vector<type_id> *param_types)
+      -> std::expected<instance_clone, ast::clone_error>;
 
   auto finish_open_results(bool last = false) -> void;
 
@@ -6892,6 +6983,13 @@ private:
     type_id leaf = k_unknown_type;
     /// The probed function whose body has the segment, if any.
     const ast::func_decl *probe = nullptr;
+    /// Where the segment is written, restored to finish it.
+    source_context file{};
+    const module_members *module = nullptr;
+    const ast::func_decl *current_template = nullptr;
+    scoped_type_facts scoped_facts{};
+    std::vector<std::pair<type_id, type_domain>> scoped_domains{};
+    std::vector<instantiation_frame> sites{};
   };
 
   std::vector<pending_interp_segment> pending_interp_segments_;

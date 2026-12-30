@@ -111,6 +111,49 @@ auto checker::instantiation_depth() const -> size_t {
       session_.instantiation_sites_, false, &instantiation_frame::lambda_use));
 }
 
+auto checker::clone_for_instance(const ast::func_decl &decl,
+                                 const module_members *owner,
+                                 std::optional<file_id_type> decl_file,
+                                 const std::string &name,
+                                 const std::vector<type_id> *param_types)
+    -> std::expected<instance_clone, ast::clone_error> {
+  auto pairs = std::make_shared<ast::clone_map>();
+  auto cloned = ast::clone_func_decl(decl, pairs.get());
+  if (!cloned.has_value()) {
+    return std::unexpected(std::move(cloned.error()));
+  }
+  copy_projection_sites(*pairs);
+  if (decl.return_type != nullptr) {
+    ast::walk(*decl.return_type, [&](const ast::node &part) -> bool {
+      if (const auto *written = ast::as<const ast::existential_type>(&part)) {
+        cache_.existential_originals_.emplace(
+            static_cast<const ast::existential_type *>(pairs->at(written)),
+            written);
+      }
+      return true;
+    });
+  }
+  const auto *instance = cloned->get();
+  (*cloned)->name = function_name(
+      *instance, owner != nullptr ? std::string_view(owner->module_name) : "",
+      name);
+  session_.synthesized_decls_.push_back(std::move(*cloned));
+  // A compile-time call into the instance runs where its template was
+  // declared (`function_owner`), not where it was instantiated.
+  if (owner != nullptr) {
+    cache_.function_owners_.emplace(
+        instance, std::pair{owner, decl_file.value_or(file_.file_id_)});
+  }
+  // An instance of a function with unannotated parameters is checked
+  // against the types its call chose, not against leaves: seeding
+  // `param_types_for`'s cache is all that takes.
+  if (param_types != nullptr) {
+    cache_.inferred_param_types_[instance] = *param_types;
+    cache_.never_probe_.insert(instance);
+  }
+  return instance_clone{.decl = instance, .pairs = std::move(pairs)};
+}
+
 /// Clones and names a generic instance, and queues its body to be checked.
 ///
 /// The elaboration split cuts this function in half. The
@@ -175,8 +218,7 @@ auto checker::find_or_check_generic_instance(
     return nullptr;
   }
 
-  auto pairs = std::make_shared<ast::clone_map>();
-  auto cloned = ast::clone_func_decl(decl, pairs.get());
+  auto cloned = clone_for_instance(decl, owner, decl_file, name, param_types);
   if (!cloned.has_value()) {
     auto diag =
         diagnostic(diagnostic_level::error,
@@ -196,37 +238,8 @@ auto checker::find_or_check_generic_instance(
     mark_error();
     return nullptr;
   }
-
-  copy_projection_sites(*pairs);
-  if (decl.return_type != nullptr) {
-    ast::walk(*decl.return_type, [&](const ast::node &part) -> bool {
-      if (const auto *written = ast::as<const ast::existential_type>(&part)) {
-        cache_.existential_originals_.emplace(
-            static_cast<const ast::existential_type *>(pairs->at(written)),
-            written);
-      }
-      return true;
-    });
-  }
-  const auto *instance = cloned->get();
-  (*cloned)->name = function_name(
-      *instance, owner != nullptr ? std::string_view(owner->module_name) : "",
-      name);
-  session_.synthesized_decls_.push_back(std::move(*cloned));
+  const auto *instance = cloned->decl;
   session_.hk_instance_cache_.emplace(key, instance);
-  // A compile-time call into the instance runs where its template was
-  // declared (`function_owner`), not where it was instantiated.
-  if (owner != nullptr) {
-    cache_.function_owners_.emplace(
-        instance, std::pair{owner, decl_file.value_or(file_.file_id_)});
-  }
-  // An instance of a function with unannotated parameters is checked
-  // against the concrete types its call chose, not against leaves: seeding
-  // `param_types_for`'s cache is all that takes.
-  if (param_types != nullptr) {
-    cache_.inferred_param_types_[instance] = *param_types;
-    cache_.never_probe_.insert(instance);
-  }
 
   // Recorded against the *caller's* file — the whole point of the note is
   // to name a line the user actually wrote, and by flush time `file_.file_id_`
@@ -238,7 +251,12 @@ auto checker::find_or_check_generic_instance(
       solved != session_.expected_solved_params_.end()) {
     frame.context_solutions = solved->second;
   }
+  // This instance is the program's, whatever asked for it first, so it
+  // reports for itself.
   auto sites = session_.instantiation_sites_;
+  std::erase_if(sites, [](const instantiation_frame &site) -> bool {
+    return site.symbolic != nullptr;
+  });
   sites.push_back(std::move(frame));
 
   auto queued = pending_instance{
@@ -255,7 +273,7 @@ auto checker::find_or_check_generic_instance(
       .block_type_params = block_type_params,
       .sites = std::move(sites),
       .enclosing_type_params = function_.type_params_,
-      .clone_pairs = std::move(pairs),
+      .clone_pairs = std::move(cloned->pairs),
       .open_params = param_types != nullptr};
 
   // A compile-time-only function is the one thing that cannot wait. Its
@@ -1596,6 +1614,9 @@ auto checker::classify_probe(
   }
   infer_implicit_bounds(probe, signature);
   const auto bounded = !signature.per_instance;
+  if (!bounded && defaulted_results_.contains(probe.decl)) {
+    signature.result = k_unknown_type;
+  }
   implicit_signatures_[probe.decl] = std::move(signature);
   name_probe_template_args(*probe.decl);
   if (bounded) {
@@ -1681,6 +1702,11 @@ auto checker::resolve_open_param_calls() -> void {
       remaining.push_back(std::move(item));
       continue;
     }
+    // What is wrong with a call in a symbolic instance is not reported.
+    auto saved_sites = std::optional<std::vector<instantiation_frame>>{};
+    if (symbolic_instances_.contains(item.caller)) {
+      saved_sites = std::exchange(session_.instantiation_sites_, item.sites);
+    }
     if (!item.typed) {
       type_open_param_call(item);
     }
@@ -1689,6 +1715,9 @@ auto checker::resolve_open_param_calls() -> void {
     } else if (item.block_generic) {
       // An ordinary method after all: its instance is the block's alone.
       name_block_method_instance(item);
+    }
+    if (saved_sites.has_value()) {
+      session_.instantiation_sites_ = std::move(*saved_sites);
     }
   }
   // Anything queued while instantiating (there is nothing today, since the
@@ -1961,6 +1990,7 @@ auto checker::name_open_param_instance(pending_open_param_call item) -> void {
   if (open.empty()) {
     instantiate_open_param_call(item, param_types_for(decl, item.owner));
   } else {
+    waiting_open_calls_.emplace_back(item.result_leaf, open);
     defer_method_call(decl.name, session_.types_.tuple_of(std::move(open)),
                       std::vector<type_id>{},
                       [this, item = std::move(item)](type_id) -> void {
@@ -2069,6 +2099,8 @@ auto checker::name_impl_method_instance(const ast::call_expr &call,
 auto checker::queue_open_param_call(pending_open_param_call item) -> void {
   item.scoped_facts = scoped_facts_;
   item.scoped_domains = scoped_domains_;
+  item.caller = function_.current_template_;
+  item.sites = session_.instantiation_sites_;
   // A call through a bound is replayed by `defer_call`, which finds the
   // method of each instance's receiver.
   if (function_.current_template_ != nullptr && !item.bound.has_value()) {
@@ -2093,9 +2125,14 @@ auto checker::queue_open_param_call(pending_open_param_call item) -> void {
       if (replay.self_type != k_unknown_type) {
         replay.self_type = substitute_type(replay.self_type, subst);
       }
-      // The template already stated the call's types; this names only,
-      // and the call's result is the instance's.
-      replay.result_leaf = k_unknown_type;
+      // The template already stated the call's types, and this instance's
+      // body has to give the same.
+      const auto stated = settle(item.result_leaf);
+      replay.result_leaf = stated == k_unknown_type || mentions_type_var(stated)
+                               ? k_unknown_type
+                               : substitute_type(stated, subst);
+      replay.caller = nullptr;
+      replay.sites = session_.instantiation_sites_;
       replay.probe = nullptr;
       replay.typed = true;
       pending_open_param_calls_.push_back(std::move(replay));
@@ -2127,6 +2164,7 @@ auto checker::instantiate_open_param_call(
   }
   auto seeds = std::vector<type_id>(decl.params.size(), k_unknown_type);
   auto suffix = std::string{};
+  const auto symbolic = wants_symbolic_instance(item);
   for (size_t i = 0; i < decl.params.size(); ++i) {
     if (decl.params[i].type_annotation != nullptr || i >= callee_types.size() ||
         callee_types[i] == k_unknown_type) {
@@ -2135,7 +2173,8 @@ auto checker::instantiate_open_param_call(
     // The callee's own leaf says nothing here — that is what made the
     // function generic — so the parameter's type is this call's argument.
     const auto type = settle(item.call_params[i]);
-    if (mentions_type_var(type) || mentions_template_param(type)) {
+    if (mentions_type_var(type) ||
+        (!symbolic && mentions_template_param(type))) {
       // Still open: the argument is itself an unsolved leaf, which is
       // either a parameter of an enclosing implicit generic (its own
       // instances re-check this call with a concrete type) or a literal
@@ -2159,8 +2198,11 @@ auto checker::instantiate_open_param_call(
   if (item.method.has_value()) {
     scoped = item.method->fixed_type_params;
   }
-  if (item.block_generic) {
-    if (mentions_type_var(self_type) || mentions_template_param(self_type)) {
+  if (item.block_generic && mentions_type_var(self_type)) {
+    return;
+  }
+  if (item.block_generic && !symbolic) {
+    if (mentions_template_param(self_type)) {
       return;
     }
     scoped.merge(bindings_by_name(block));
@@ -2178,7 +2220,8 @@ auto checker::instantiate_open_param_call(
     }
   }
   const auto *instance =
-      item.method.has_value()
+      symbolic ? symbolic_instance_for(item, seeds, self_type, block)
+      : item.method.has_value()
           ? find_or_check_generic_instance(
                 *item.call, decl, item.owner, item.decl_file, block_solution,
                 method_instance_name(
@@ -2223,13 +2266,21 @@ auto checker::instantiate_open_param_call(
                             .instance = instance,
                             .leaf = item.result_leaf,
                             .fn_params = std::move(fn_params),
-                            .file = item.file});
+                            .file = item.file,
+                            .scoped_facts = item.scoped_facts,
+                            .scoped_domains = item.scoped_domains,
+                            .caller = item.caller,
+                            .sites = item.sites});
   }
-  session_.resolved_callees_[item.call] =
-      resolved_callee{.decl = instance,
-                      .owner_module = item.owner->module_name,
-                      .impl_target_type = "",
-                      .receiver = item.receiver};
+  auto record = resolved_callee{.decl = instance,
+                                .owner_module = item.owner->module_name,
+                                .impl_target_type = "",
+                                .receiver = item.receiver};
+  if (symbolic) {
+    symbolic_calls_.insert_or_assign(item.call, std::move(record));
+  } else {
+    session_.resolved_callees_[item.call] = std::move(record);
+  }
 }
 
 /// Hands each instantiated call the return type its instance's body
@@ -2240,6 +2291,11 @@ auto checker::finish_open_results(bool last) -> void {
   const auto saved_file = file_.file_id_;
   for (auto &item : pending) {
     const auto found = inferred_returns_.find(item.instance);
+    const auto symbolic = symbolic_instances_.find(item.instance);
+    if (symbolic != symbolic_instances_.end() &&
+        (symbolic->second.failed || (last && !symbolic->second.checked))) {
+      continue;
+    }
     // An instance made by substitution has no result until its template
     // is checked, which may be in a file still to come.
     if (found == inferred_returns_.end() && !last) {
@@ -2250,8 +2306,20 @@ auto checker::finish_open_results(bool last) -> void {
         found != inferred_returns_.end() ? found->second : k_unknown_type;
     file_.file_id_ = item.file;
     if (item.leaf != k_unknown_type && result != k_unknown_type) {
+      const auto *saved_template =
+          std::exchange(function_.current_template_, item.caller);
+      auto saved_facts = std::exchange(scoped_facts_, item.scoped_facts);
+      auto saved_domains = std::exchange(scoped_domains_, item.scoped_domains);
+      auto saved_sites =
+          std::exchange(session_.instantiation_sites_, item.sites);
+      // Directly, since the caller's type parameters are not in scope here.
+      (void)leaf_engine_.unify(item.leaf, result, infer::k_no_cause);
       type_mismatch(item.call->span, item.leaf, result,
                     "as the result of this call");
+      session_.instantiation_sites_ = std::move(saved_sites);
+      scoped_domains_ = std::move(saved_domains);
+      scoped_facts_ = std::move(saved_facts);
+      function_.current_template_ = saved_template;
     }
     if (item.call->callee != nullptr) {
       record_expr_type(
@@ -2260,6 +2328,95 @@ auto checker::finish_open_results(bool last) -> void {
     }
   }
   file_.file_id_ = saved_file;
+}
+
+auto checker::waits_on_parameter(const ast::func_decl &decl, type_id number)
+    -> bool {
+  if (probing_decl_ != &decl || !leaf_ctxt_.is_open_number(number)) {
+    return false;
+  }
+  return std::ranges::any_of(
+      leaf_queue_.stalled(), [&](infer::obligation_id id) -> bool {
+        const auto &goal = leaf_queue_.at(id);
+        if (goal.kind != infer::obligation_kind::method_call ||
+            pending_method_calls_[goal.payload].probe != &decl) {
+          return false;
+        }
+        const auto touches = [&](type_id type) -> bool {
+          auto vars = std::vector<type_id>{};
+          auto seen = std::unordered_set<type_id>{};
+          collect_type_vars(leaf_ctxt_.zonk(type), vars, seen);
+          return std::ranges::contains(vars, number);
+        };
+        return !goal.binds.has_value() ||
+               std::ranges::any_of(*goal.binds, touches);
+      });
+}
+
+auto checker::answer_from_instance(type_id open) -> bool {
+  if (probing_decl_ != nullptr || probe_capture_ != nullptr) {
+    return false;
+  }
+  const auto wanted = leaf_ctxt_.find(strip_refs(leaf_ctxt_.zonk(open)));
+  const auto is_wanted = [&](type_id leaf) -> bool {
+    const auto type = leaf_ctxt_.zonk(leaf);
+    return leaf != k_unknown_type &&
+           session_.types_.entry(type).kind == type_kind::type_var_kind &&
+           leaf_ctxt_.find(type) == wanted;
+  };
+  for (auto i = std::size_t{0}; i < waiting_open_calls_.size(); ++i) {
+    if (!is_wanted(waiting_open_calls_[i].first)) {
+      continue;
+    }
+    const auto arguments = waiting_open_calls_[i].second; // copy: can grow
+    for (const auto argument : arguments) {
+      (void)demand(argument);
+    }
+  }
+  const auto found =
+      std::ranges::find_if(pending_open_results_, [&](const auto &item) {
+        return is_wanted(item.leaf);
+      });
+  if (found == pending_open_results_.end()) {
+    return false;
+  }
+  make_instance_now(*found->instance);
+  finish_open_results();
+  return !is_wanted(open);
+}
+
+auto checker::result_from_instances(const ast::func_decl &decl, type_id open)
+    -> type_id {
+  if (probing_decl_ != nullptr || probe_capture_ != nullptr) {
+    return open;
+  }
+  const auto is_pending = [&](const ast::call_expr &call) -> bool {
+    const auto is_call = [&](const auto &item) -> bool {
+      return item.call == &call;
+    };
+    return std::ranges::any_of(pending_open_param_calls_, is_call) ||
+           std::ranges::any_of(pending_open_results_, is_call);
+  };
+  auto waits = false;
+  ast::walk(decl, [&](const ast::node &node) -> bool {
+    const auto *call = ast::as<const ast::call_expr>(&node);
+    if (call != nullptr && !waits) {
+      const auto callee = session_.resolved_callees_.find(call);
+      waits = is_pending(*call) ||
+              (callee != session_.resolved_callees_.end() &&
+               (implicit_signatures_.contains(callee->second.decl) ||
+                instances_.queued_template(*callee->second.decl) != nullptr));
+    }
+    return !waits && node.kind != ast::node_kind::quote_expr;
+  });
+  if (!waits) {
+    return open;
+  }
+  default_leaves_of(decl);
+  finish_open_results_of(decl);
+  // What waited for a result can be checked now.
+  default_leaves_of(decl);
+  return settle(open);
 }
 
 auto checker::finish_open_results_of(const ast::node &root) -> void {
@@ -2363,6 +2520,7 @@ auto checker::flush_leaf_values() -> void {
   auto pending = std::vector<pending_leaf_literal_value>{};
   pending.swap(pending_leaf_values_);
   const auto saved_file = file_.file_id_;
+  const auto *saved_template = function_.current_template_;
   for (const auto &value : pending) {
     // In a function with unannotated parameters this pass only finds out what
     // the body needs. A literal nothing gave a type may have the type of a
@@ -2372,6 +2530,7 @@ auto checker::flush_leaf_values() -> void {
       continue;
     }
     file_.file_id_ = value.file;
+    function_.current_template_ = value.current_template;
     const auto type = strip_refs(leaf_ctxt_.zonk(value.leaf));
     if (session_.types_.entry(type).kind == type_kind::type_param_kind) {
       if (value.domains.has_value()) {
@@ -2385,6 +2544,7 @@ auto checker::flush_leaf_values() -> void {
       check_integer_fit(*value.literal, type, value.negated);
     }
   }
+  function_.current_template_ = saved_template;
   file_.file_id_ = saved_file;
 }
 
@@ -2420,6 +2580,9 @@ public:
     checker_->with_instance_context(item, [&] -> void {
       checker_->check_function(*item.instance, /*at_module_scope=*/false);
     });
+    if (item.symbolic) {
+      checker_->symbolic_instances_.at(item.instance).checked = true;
+    }
   }
 
   auto check_template(const pending_instance &item) -> void override {
@@ -2434,7 +2597,9 @@ public:
   }
 
   auto record(const pending_instance &item) -> void override {
-    checker_->record_instance(item);
+    if (!item.symbolic) {
+      checker_->record_instance(item);
+    }
   }
 
   auto walked(const pending_instance &item) -> void override {
@@ -2615,6 +2780,12 @@ auto checker::with_instance_context(pending_instance item, Body body) -> void {
   const auto saved_template =
       std::exchange(function_.current_template_, nullptr);
   auto saved_facts = std::exchange(scoped_facts_, {});
+  auto saved_domains = std::exchange(scoped_domains_, {});
+  if (item.symbolic) {
+    const auto &known = symbolic_facts_.at(item.instance);
+    scoped_facts_ = known.first;
+    scoped_domains_ = known.second;
+  }
 
   session_.enclosing_block_type_params_ = item.block_type_params;
   file_.module_ = item.owner;
@@ -2671,6 +2842,7 @@ auto checker::with_instance_context(pending_instance item, Body body) -> void {
   function_.default_of_ = saved_default;
   function_.self_assoc_types_ = std::move(saved_assoc);
   function_.current_template_ = saved_template;
+  scoped_domains_ = std::move(saved_domains);
   scoped_facts_ = std::move(saved_facts);
   session_.instantiation_sites_ = std::move(saved_sites);
   function_.type_params_ = std::move(saved_type_params);

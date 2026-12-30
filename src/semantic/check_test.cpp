@@ -5735,6 +5735,29 @@ auto test_reports_into_iter_of_a_borrow() -> void {
                     "expected a note at the call that lends the list");
 }
 
+// The result of a function checked per instance has a type in a generic
+// caller, so a wrong annotation is reported there without an instance.
+auto test_reports_result_of_function_checked_per_instance() -> void {
+  const auto analyzed = analyze_test_data_file(
+      "report_result_of_function_checked_per_instance.cn");
+  expect(analyzed.error_count == 1,
+         "expected the annotation to be reported in `wrong` and not in "
+         "`right`:\n" +
+             analyzed.diagnostics);
+  expect_diagnostic(analyzed, "expected `int32`, found `T`",
+                    "expected the result to be a `T` in the template");
+}
+
+// A mistake that only the caller's type parameter causes is not one in the
+// program, and a chain of copies that never ends is given up.
+auto test_accepts_function_that_fails_for_type_parameter() -> void {
+  const auto analyzed = analyze_test_data_file(
+      "accept_function_checked_per_instance_fails_for_parameter.cn");
+  expect(analyzed.error_count == 0,
+         "expected the callers to be checked in their instances:\n" +
+             analyzed.diagnostics);
+}
+
 auto test_reports_existential_bound_not_satisfied() -> void {
   const auto analyzed =
       analyze_test_data_file("report_existential_bound_not_satisfied.cn");
@@ -9575,6 +9598,10 @@ auto main() -> int {
         {"test_reports_block_for_reference", test_reports_block_for_reference},
         {"test_reports_into_iter_of_a_borrow",
          test_reports_into_iter_of_a_borrow},
+        {"test_reports_result_of_function_checked_per_instance",
+         test_reports_result_of_function_checked_per_instance},
+        {"test_accepts_function_that_fails_for_type_parameter",
+         test_accepts_function_that_fails_for_type_parameter},
         {"test_reports_existential_bound_not_satisfied",
          test_reports_existential_bound_not_satisfied},
         {"test_reports_existential_return_type_mismatch",

@@ -120,6 +120,9 @@ enum class template_kind : std::uint8_t {
   declared,
   /// An unannotated parameter the body leaves open (`open_param_templates`).
   implicit,
+  /// A copy of an implicit one at the parameters of another template
+  /// (`semantic::symbolic_instance`).
+  symbolic,
 };
 
 /// Which functions of a program a `module_planner` enumerates.
@@ -243,6 +246,19 @@ public:
   auto plan_synthesized(const std::string &module_name,
                         module_plan &plan) const -> void {
     auto &out = plan.functions;
+    // In every scope: only the one that builds its template builds it.
+    auto symbolic = std::vector<const ast::func_decl *>{};
+    for (const auto &[decl, instance] : src_.symbolic_instances) {
+      if (instance.owner_module == module_name && instance.usable()) {
+        symbolic.push_back(decl);
+      }
+    }
+    std::ranges::sort(symbolic, {}, &ast::func_decl::name);
+    for (const auto *decl : symbolic) {
+      out.push_back({.decl = decl,
+                     .name = decl->name,
+                     .generic = template_kind::symbolic});
+    }
     if (scope_ == plan_scope::trait_defaults) {
       return;
     }
@@ -502,6 +518,98 @@ public:
                                     implicit_params(*planned.decl,
                                                     planned.block_params));
         break;
+      case template_kind::symbolic:
+        // Those of its template, once every plan is read (`open_symbolic`).
+        break;
+      }
+      if (planned.generic != template_kind::none) {
+        planned_templates_.insert_or_assign(planned.decl, planned);
+      }
+    }
+  }
+
+  /// Gives each symbolic instance the parameters of its template.
+  auto open_symbolic() -> void {
+    for (const auto &[decl, instance] : src_.symbolic_instances) {
+      if (planned_templates_.contains(instance.root) &&
+          planned_templates_.contains(decl)) {
+        auto params = templates_.at(instance.root);
+        templates_.insert_or_assign(decl, std::move(params));
+      }
+    }
+  }
+
+  /// Takes the templates `other` plans as ones that a body built here can
+  /// call. They are built there.
+  auto know_templates_of(const program_emitter &other) -> void {
+    templates_.insert(other.templates_.begin(), other.templates_.end());
+  }
+
+  /// What a symbolic instance may assume: what its template states, and what
+  /// the `static if`s around the calls add.
+  [[nodiscard]] auto stated_for(const planned_function &planned)
+      -> declared_bounds {
+    if (planned.generic != template_kind::symbolic) {
+      return stated_bounds(*planned.decl, planned.block_params);
+    }
+    const auto &instance = src_.symbolic_instances.at(planned.decl);
+    const auto &root = planned_templates_.at(instance.root);
+    auto stated = stated_bounds(*root.decl, root.block_params);
+    stated.domains.append_range(instance.domains);
+    stated.copy_params.append_range(instance.copy_params);
+    return stated;
+  }
+
+  /// Takes out each template that calls a symbolic instance that was not
+  /// built. It is checked per instance, as that one's function is.
+  auto drop_callers_of_unbuilt() -> void {
+    auto built = std::unordered_set<const ast::func_decl *>{};
+    for (const auto &m : result_.modules) {
+      for (const auto &f : m->functions) {
+        built.insert(f->decl);
+      }
+    }
+    const auto unbuilt_call =
+        [&](const function &made) -> const ast::call_expr * {
+      const ast::call_expr *found = nullptr;
+      if (made.generic_params.empty() || made.decl == nullptr) {
+        return found;
+      }
+      ast::walk(*made.decl, [&](const ast::node &node) -> bool {
+        const auto *call = ast::as<const ast::call_expr>(&node);
+        const auto record = call != nullptr
+                                ? src_.resolved_callees.find(call)
+                                : src_.resolved_callees.end();
+        if (record != src_.resolved_callees.end() &&
+            src_.symbolic_instances.contains(record->second.decl) &&
+            !built.contains(record->second.decl)) {
+          found = call;
+        }
+        return found == nullptr;
+      });
+      return found;
+    };
+    for (auto changed = true; changed;) {
+      changed = false;
+      for (auto at = std::size_t{0}; at < result_.modules.size(); ++at) {
+        std::erase_if(
+            result_.modules[at]->functions, [&](const auto &made) -> bool {
+              const auto *call = unbuilt_call(*made);
+              if (call == nullptr) {
+                return false;
+              }
+              report(plans_[at], made->name,
+                     failure{.construct = "uses a function checked per "
+                                          "instance: its copy for this "
+                                          "template was not built",
+                             .detail = "",
+                             .span = call->span,
+                             .per_instance = true},
+                     /*in_template=*/true);
+              built.erase(made->decl);
+              changed = true;
+              return true;
+            });
       }
     }
   }
@@ -577,6 +685,12 @@ public:
     }
     for (const auto &planned : plan.functions) {
       const auto in_template = planned.generic != template_kind::none;
+      const auto symbolic = planned.generic == template_kind::symbolic;
+      if (symbolic && !planned_templates_.contains(
+                          src_.symbolic_instances.at(planned.decl).root)) {
+        // Another scope builds its template.
+        continue;
+      }
       // Chapter 4 checks an implicit generic against the bounds its body
       // implies, unless the body has a use no bound describes: that one is
       // checked per instance, and its template is built only for its
@@ -585,7 +699,8 @@ public:
       const auto *signature = implicit ? implicit_signature_of(*planned.decl)
                                        : nullptr;
       const auto per_instance =
-          implicit && (signature == nullptr || signature->per_instance);
+          symbolic ||
+          (implicit && (signature == nullptr || signature->per_instance));
       if (auto cached = take_cached(*planned.decl); cached != nullptr) {
         cached->checked_per_instance = per_instance;
         cached->ownership_per_instance = implicit;
@@ -595,7 +710,7 @@ public:
       auto params = in_template ? templates_.at(planned.decl)
                                 : std::vector<type_id>{};
       auto stated = in_template
-                        ? stated_bounds(*planned.decl, planned.block_params)
+                        ? stated_for(planned)
                         : declared_bounds{};
       auto function = build_function(
           src_, templates_, *planned.decl, planned.name,
@@ -603,12 +718,17 @@ public:
           emit_options{.contract_checks = contract_checks_,
                        .compile_time = compile_time_});
       if (!function.has_value()) {
-        report(plan, planned.name, function.error(), in_template);
+        auto why = std::move(function.error());
+        if (symbolic) {
+          why.construct = std::format("symbolic instance: {}", why.construct);
+          why.per_instance = true;
+        }
+        report(plan, planned.name, why, in_template);
         continue;
       }
       (*function)->generated = planned.generated;
       (*function)->checked_per_instance = per_instance;
-      (*function)->ownership_per_instance = implicit;
+      (*function)->ownership_per_instance = implicit || symbolic;
       (*function)->bounds = std::move(stated.bounds);
       if (implicit && !per_instance) {
         (*function)->bounds.insert((*function)->bounds.end(),
@@ -687,9 +807,11 @@ public:
   }
 
   auto build_all() -> void {
+    open_symbolic();
     for (const auto &plan : plans_) {
       build_module(plan);
     }
+    drop_callers_of_unbuilt();
     // Each instance points at its template, when the template was built.
     auto built_templates = std::unordered_map<const ast::func_decl *,
                                               const function *>{};
@@ -750,6 +872,9 @@ private:
   bool compile_time_ = false;
   std::vector<module_plan> plans_;
   template_table templates_;
+  /// Every planned template, by declaration.
+  std::unordered_map<const ast::func_decl *, planned_function>
+      planned_templates_;
   emitted_program result_;
 };
 
@@ -787,6 +912,7 @@ auto emit_program(const emit_source &source,
       source, options.contract_checks, plan_scope::compile_time,
       options.contract_checks ? compile_time_cache : nullptr);
   plan(compile_time);
+  compile_time.know_templates_of(emitter);
   compile_time.build_all();
   auto built = compile_time.take();
   result.compile_time_modules = std::move(built.modules);
@@ -795,6 +921,7 @@ auto emit_program(const emit_source &source,
   auto defaults = program_emitter(source, options.contract_checks,
                                   plan_scope::trait_defaults);
   plan(defaults);
+  defaults.know_templates_of(emitter);
   defaults.build_all();
   auto checked = defaults.take();
   result.trait_default_modules = std::move(checked.modules);

@@ -2211,10 +2211,10 @@ auto checker::infer_index(const ast::index_expr &index) -> type_id {
   // variable, the program type-checks, and lowering is handed a node with
   // no concrete type (`codegen_stress/093`).
   const auto object_have = infer_expr(*index.object, k_unknown_type);
+  const auto object = base_shape(demand_shape(base_shape(object_have)));
   // A builtin sequence's element or range is read through the object's
   // references.
   record_through(*index.object, object_have);
-  const auto object = demand_shape(base_shape(object_have));
   const auto &entry = session_.types_.entry(object);
   // Before the key, which may be a type: a function's name takes one.
   if (entry.kind == type_kind::fn_kind) {

@@ -2436,11 +2436,13 @@ auto body_builder::callee_of(const semantic::resolved_callee &resolved,
   // itself included) is called at the arguments the checker recorded, in
   // this body's parameters (`template_args`), and its signature is restated
   // under them. A call it recorded none for is solved per instance only.
+  // A symbolic instance is in this body's parameters already.
   const std::vector<type_id> *template_params = nullptr;
+  const auto symbolic = src_.symbolic_instances.contains(resolved.decl);
   if (templates_ != nullptr && !generic_params_.empty()) {
     if (const auto found = templates_->find(resolved.decl);
         found != templates_->end()) {
-      if (resolved.template_args.size() != found->second.size()) {
+      if (!symbolic && resolved.template_args.size() != found->second.size()) {
         return fail("missing record: resolved_callees (deferred to instances)",
                     std::format("a generic body calls the template `{}` with "
                                 "no recorded arguments; only its instances "
@@ -2507,7 +2509,7 @@ auto body_builder::callee_of(const semantic::resolved_callee &resolved,
   auto target = callee{};
   target.signature = sig.fn_type;
   if (template_params != nullptr) {
-    target.generic_args = recorded_args(resolved);
+    target.generic_args = symbolic ? generic_params_ : recorded_args(resolved);
     target.signature = template_signature(src_.types, sig.fn_type,
                                           *template_params,
                                           target.generic_args);

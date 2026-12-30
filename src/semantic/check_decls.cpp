@@ -453,12 +453,19 @@ auto checker::check_function_impl(const ast::func_decl &decl,
   // A body with any parameter still abstract is a template: its records
   // are written in those parameters, and every decision that needs them
   // concrete is deferred to its instances (`defer_to_instances`).
-  const auto is_template = in_abstract_type_param_scope();
+  // So is a trait's default body, which is written for any `self`.
+  const auto over_self = !session_.types_.is_unknown(function_.self_type_) &&
+                         session_.types_.entry(function_.self_type_).kind ==
+                             type_kind::type_param_kind;
+  const auto is_template = over_self || in_abstract_type_param_scope();
   if (is_template) {
     function_.current_template_ = &decl;
     template_elaborations_[&decl].clear();
     auto &abstract = template_abstract_params_[&decl];
     abstract.clear();
+    if (over_self) {
+      abstract.emplace("self", function_.self_type_);
+    }
     for (const auto &scope : function_.type_params_) {
       for (const auto &[name, id] : scope) {
         // Under the parameter's own name, which the instance's answers go
@@ -892,7 +899,16 @@ auto checker::check_function_impl(const ast::func_decl &decl,
             return std::ranges::contains(param_vars, v);
           });
       if (!vars.empty() && !hangs_on_param) {
+        if (!param_vars.empty() &&
+            std::ranges::any_of(vars, [&](type_id v) -> bool {
+              return waits_on_parameter(decl, v);
+            })) {
+          defaulted_results_.insert(&decl);
+        }
         result = demand(result);
+        if (mentions_type_var(result)) {
+          result = result_from_instances(decl, result);
+        }
       } else {
         // `return (x, 1)`: a literal beside a parameter is settled on its
         // own, so that the signature mentions only the parameters.

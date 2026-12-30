@@ -147,7 +147,8 @@ auto checker::open_number_literal(const ast::literal_expr &lit,
       .domains = probing_decl_ == nullptr && probe_capture_ == nullptr
                      ? std::optional{scoped_domains_}
                      : std::nullopt,
-      .probed = probing_decl_ != nullptr});
+      .probed = probing_decl_ != nullptr,
+      .current_template = function_.current_template_});
   leaf_queue_.add(infer::obligation{
       .kind = infer::obligation_kind::defaulting,
       .watches = {leaf},
@@ -1996,7 +1997,8 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
         // Chosen from the head alone; the instance waits for the
         // elements (`dispatch_index_when_settled`).
         const auto object_type =
-            demand_shape(base_shape(infer_expr(*index.object, k_unknown_type)));
+            base_shape(demand_shape(
+                base_shape(infer_expr(*index.object, k_unknown_type))));
         if (has_open_shape(object_type)) {
           return infer_when_known(unary, "`&` on an element", object_type,
                                   known_enough::shape,
@@ -2134,7 +2136,8 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
         // Chosen from the head alone; the instance waits for the
         // elements (`dispatch_index_when_settled`).
         const auto object_type =
-            demand_shape(base_shape(infer_expr(*index.object, k_unknown_type)));
+            base_shape(demand_shape(
+                base_shape(infer_expr(*index.object, k_unknown_type))));
         const auto &object_entry =
             session_.types_.entry(strip_refs(object_type));
         if (object_entry.kind == type_kind::struct_kind ||

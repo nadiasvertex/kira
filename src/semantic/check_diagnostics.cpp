@@ -16,6 +16,10 @@ auto checker::mark_error() -> void {
   if (probe_capture_ != nullptr) {
     return;
   }
+  if (auto *symbolic = checking_symbolic(); symbolic != nullptr) {
+    fail_symbolic(*symbolic, "an error");
+    return;
+  }
   if (static_cast<size_t>(file_.file_id_) < file_has_errors_.size()) {
     file_has_errors_[file_.file_id_] = true;
   }
@@ -39,6 +43,13 @@ auto checker::emit_diag(const diagnostic &diag) -> void {
   }
   if (probe_capture_ != nullptr) {
     probe_capture_->push_back(diag);
+    return;
+  }
+  // The instance for the types of a real call reports it.
+  if (auto *symbolic = checking_symbolic(); symbolic != nullptr) {
+    if (diag.level == diagnostic_level::error) {
+      fail_symbolic(*symbolic, diag.message);
+    }
     return;
   }
   auto key = std::format("{}|{}|{}", static_cast<int>(diag.level), diag.file_id,
@@ -275,7 +286,8 @@ auto checker::settle(type_id id) -> type_id {
 ///
 /// `function_.type_params_` is that scope stack, so this is a lookup rather
 /// than a guess: the `T` of the function being checked is in it, and the `T` of
-/// a callee whose signature is merely being matched against is not.
+/// a callee whose signature is merely being matched against is not. The `self`
+/// of a trait's default body is in scope there too.
 auto checker::type_params_in_scope(type_id id) -> bool {
   auto seen = std::unordered_set<type_id>{};
   return type_params_in_scope_impl(id, seen);
@@ -288,7 +300,7 @@ auto checker::type_params_in_scope_impl(type_id id,
     return true;
   }
   const auto &entry = session_.types_.entry(id);
-  if (entry.kind == type_kind::type_param_kind &&
+  if (entry.kind == type_kind::type_param_kind && id != function_.self_type_ &&
       !std::ranges::any_of(
           function_.type_params_, [id](const auto &scope) -> bool {
             return std::ranges::any_of(scope, [id](const auto &pair) -> bool {
@@ -468,6 +480,9 @@ auto checker::demand_shape(type_id id) -> type_id {
     }
     const auto answer =
         demand_until(settled, [&]() -> bool { return !head_open(); });
+    if (head_open() && answer_from_instance(answer)) {
+      return leaf_ctxt_.zonk(answer);
+    }
     // Nothing checked so far says what this lambda parameter is, and the
     // body cannot go on without it.
     if (const auto params = open_lambda_params_at(answer); !params.empty()) {

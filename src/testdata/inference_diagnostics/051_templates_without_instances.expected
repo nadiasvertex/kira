@@ -90,7 +90,7 @@ error: use of moved value `t`
   --> 051_templates_without_instances.cn:57:13
    57 |     let a = t
       |             ^ `t` moved here
-  note: a value's owner may use it once more before it goes out of scope; moving it transfers that ownership away, and only `copy` types (the scalars, `str`, `&T`, raw pointers and read-only views) are copied implicitly
+  note: `t` is a `T`, and a type parameter's values move unless it is bounded by `copy`: `T` could be a type that owns something, such as a `list`
   note: a move inside a loop, or in only one branch of an `if` or `match`, still counts: the use is rejected if any path to it has already moved the value
-  help: borrow it instead with `&t` (or `&mut t`) if the callee only needs to read or modify it, or restructure the code so `t` is only used once
+  help: borrow it instead with `&t` if the callee only needs to read it, or add `where T: copy` if every `T` this is used with is a scalar or another `copy` type
 

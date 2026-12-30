@@ -67,6 +67,7 @@ cc_library(
         "check_diagnostics.cpp",
         "check_expr.cpp",
         "check_generic_calls.cpp",
+        "check_symbolic_instances.cpp",
         "check_comptime_vm.cpp",
         "check_helpers.cpp",
         "check_implicit_bounds.cpp",

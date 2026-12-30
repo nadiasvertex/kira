@@ -125,6 +125,9 @@ struct emit_source {
   const semantic::fmt_runtime_types &fmt_types;
   const std::vector<semantic::synthesized_method> &synthesized_trait_defaults;
   const std::vector<semantic::const_generic_instance> &const_generic_instances;
+  /// Those that a call in a template names, by declaration.
+  const std::unordered_map<const ast::func_decl *, semantic::symbolic_instance>
+      &symbolic_instances;
   /// Whether a function is generic over its unannotated parameters.
   std::function<bool(const ast::func_decl &)> is_open_param_template;
   const std::unordered_set<const ast::func_decl *> &comptime_only_functions;

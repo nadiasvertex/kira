@@ -1,0 +1,16 @@
+module report_result_of_function_checked_per_instance
+
+def first_of(xs): xs[0]
+
+# Nothing calls it, and `first_of(xs)` is a `T` for every `T`.
+def wrong[T: copy](xs: &list[T]) -> int32:
+    let r: int32 = first_of(xs)
+    r
+
+# The branch says what `T` is.
+def right[T: copy](xs: &list[T]) -> int32:
+    static if is_same[T, int32]():
+        let r: int32 = first_of(xs)
+        r
+    else:
+        0

@@ -1,0 +1,97 @@
+module codegen_stress.results_of_functions_checked_per_instance
+
+# A generic function can use what a function with unannotated parameters gives
+# back, although the callee's body implies no bound for them: the callee is
+# checked at the caller's own type parameters. A number the callee counts in
+# has the type of the elements.
+# expect: 5141
+
+type held = { n: int32 }
+trait leads:
+    def front(self) -> int32
+    def front_twice(self) -> int32:
+        size_two(self)
+impl leads for held:
+    def front(self) -> int32: self.n
+def size_two(x): x.front() * 2
+
+def first_of(xs): xs[0]
+def ref_of(xs): &xs[0]
+def second(xs): first_of(xs)
+def total(xs):
+    var t = 0
+    for v in xs:
+        t += v
+    t
+def count(xs):
+    var n = 0
+    for v in xs:
+        n += 1
+    n
+def last_from(xs, i: usize):
+    if i + 1 >= xs.len():
+        return xs[i]
+    last_from(xs, i + 1)
+
+def in_let[T: copy](xs: &list[T]) -> T:
+    let r = first_of(xs)
+    r
+def in_text[T: copy + show](xs: &list[T]) -> string:
+    "<{first_of(xs)}>"
+def in_match[T: copy](xs: &list[option[T]], other: T) -> T:
+    match ref_of(xs):
+        @some(v) => v
+        @none => other
+def in_loop[T: copy](xs: &list[list[T]]) -> int32:
+    var n = 0
+    for v in ref_of(xs):
+        n += 1
+    n
+def in_index[T: copy](xs: &list[list[T]]) -> T:
+    let r = ref_of(xs)
+    r[1]
+def as_result[T: copy](xs: &list[T]):
+    second(xs)
+def in_recursion[T: copy](xs: &list[T]) -> T:
+    let r = last_from(xs, 0)
+    r
+def sum_of[T: numeric](xs: &list[T]) -> T:
+    let r = total(xs)
+    r + total(xs)
+def narrowed[T: copy](xs: &list[T]) -> int64:
+    static if is_same[T, int64]():
+        let r: int64 = first_of(xs)
+        r + 1
+    else:
+        0
+
+def main() -> int32:
+    let big: list[int64] = [5_000_000_000, 2]
+    var good = 0
+    if in_let(&[7, 8]) == 7:
+        good += 1
+    if in_text(&["q"]) == "<q>":
+        good += 1
+    if in_match(&[@some(2.5)], 0.0) == 2.5:
+        good += 1
+    if in_loop(&[["a", "b", "c"]]) == 3:
+        good += 1
+    if in_index(&[["a", "b"]]) == "b":
+        good += 1
+    if as_result(&big) == 5_000_000_000:
+        good += 1
+    if in_recursion(&["x", "y"]) == "y":
+        good += 1
+    if sum_of(&big) == 10_000_000_004:
+        good += 1
+    if sum_of(&[1.5, 2.0]) == 7.0:
+        good += 1
+    if narrowed(&big) == 5_000_000_001 and narrowed(&["n"]) == 0:
+        good += 1
+    if total([1.5, 2.0]) == 3.5 and total([3, 4]) == 7:
+        good += 1
+    let size: int32 = count(["a", "b"])
+    if size == 2:
+        good += 1
+    # 12 checks, 2 * 4 from the default method, and `count` as a value.
+    good * 400 + held { n: 170 }.front_twice() + size - 1

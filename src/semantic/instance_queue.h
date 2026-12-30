@@ -44,6 +44,9 @@ struct instantiation_frame {
   /// The frame is a use of the generic lambda `instance_name`, which checks
   /// its own copy of the lambda (`instantiate_generic_lambda`).
   bool lambda_use = false;
+  /// The frame is the check of this symbolic instance (`symbolic_instance`),
+  /// which reports nothing.
+  const ast::func_decl *symbolic = nullptr;
 };
 
 /// What one call pins a template's parameters down to: a constant per value
@@ -92,6 +95,9 @@ struct pending_instance {
   /// its call's concrete types rather than substituted: its template is a
   /// probe, not a check.
   bool open_params = false;
+  /// Checked at a generic caller's own type parameters, and never lowered
+  /// (`symbolic_instance`).
+  bool symbolic = false;
 };
 
 /// What the queue asks of the checker to make one instance. Each call runs

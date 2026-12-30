@@ -3735,16 +3735,32 @@ auto checker::name_interp_helper(interp_dispatch &dispatch) -> void {
 auto checker::finish_pending_interp_segments() -> void {
   auto pending = std::vector<pending_interp_segment>{};
   pending.swap(pending_interp_segments_);
-  for (const auto &item : pending) {
+  for (auto &item : pending) {
     const auto value_type = strip_refs(settle(item.leaf));
     if (mentions_type_var(value_type)) {
-      pending_interp_segments_.push_back(item);
+      pending_interp_segments_.push_back(std::move(item));
       continue;
     }
     if (session_.types_.is_unknown(value_type)) {
       continue;
     }
+    const auto saved_file = std::exchange(file_.file_id_, item.file);
+    const auto *saved_module = std::exchange(file_.module_, item.module);
+    const auto *saved_template =
+        std::exchange(function_.current_template_, item.current_template);
+    auto saved_facts =
+        std::exchange(scoped_facts_, std::move(item.scoped_facts));
+    auto saved_domains =
+        std::exchange(scoped_domains_, std::move(item.scoped_domains));
+    auto saved_sites =
+        std::exchange(session_.instantiation_sites_, std::move(item.sites));
     finish_interp_segment(*item.seg, value_type);
+    session_.instantiation_sites_ = std::move(saved_sites);
+    scoped_domains_ = std::move(saved_domains);
+    scoped_facts_ = std::move(saved_facts);
+    function_.current_template_ = saved_template;
+    file_.module_ = saved_module;
+    file_.file_id_ = saved_file;
   }
 }
 
@@ -3831,7 +3847,15 @@ auto checker::check_interpolated_string(
                        seg.value->span);
       }
       pending_interp_segments_.push_back(pending_interp_segment{
-          .seg = &seg, .leaf = value_type, .probe = probing_decl_});
+          .seg = &seg,
+          .leaf = value_type,
+          .probe = probing_decl_,
+          .file = file_.file_id_,
+          .module = file_.module_,
+          .current_template = function_.current_template_,
+          .scoped_facts = scoped_facts_,
+          .scoped_domains = scoped_domains_,
+          .sites = session_.instantiation_sites_});
       continue;
     }
 

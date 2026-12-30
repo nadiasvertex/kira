@@ -1,0 +1,21 @@
+module accept_function_checked_per_instance_fails_for_parameter
+
+# `number_of` reads a field no `T` is known to have, and `grow` asks for a
+# copy of itself with ever larger types. A caller is then checked in its
+# instances, as `number_of` is.
+
+type held = { n: int32 }
+def number_of(xs) -> int32: xs[0].n
+def asks[T](xs: &list[T]) -> int32: number_of(xs)
+
+def grow(x) -> int32:
+    let q = [x][0]
+    grow([x]) + grow((1, [x]))
+def starts[T: copy](x: T) -> int32: grow(x)
+def pairs(x) -> int32:
+    let q = [x][0]
+    pairs((x, x))
+def starts_pairs[T: copy](x: T) -> int32: pairs(x)
+
+pub def main() -> int32:
+    asks(&[held { n: 6 }])

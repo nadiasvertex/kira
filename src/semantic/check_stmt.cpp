@@ -54,8 +54,8 @@ auto checker::check_user_index_assignment(const ast::expr &target,
   // Chosen from the head alone; the instance waits for the elements
   // (`dispatch_index_when_settled`), and the assigned value is checked
   // against the element leaf, which is often what settles it.
-  const auto object =
-      demand_shape(base_shape(infer_expr(*index.object, k_unknown_type)));
+  const auto object = base_shape(
+      demand_shape(base_shape(infer_expr(*index.object, k_unknown_type))));
   const auto &entry = session_.types_.entry(object);
   const auto rigid = is_rigid_param(object);
   if (entry.kind != type_kind::struct_kind &&

@@ -1,0 +1,25 @@
+module reject_calls_of_functions_checked_per_instance
+
+# Nothing calls these generic functions, and each calls a function that is
+# checked per instance. Their ownership mistakes are reported all the same.
+
+def first_of(xs): xs[0]
+def ref_of(xs): &xs[0]
+def into_view(xs) -> int32:
+    let held = xs
+    held.len() as int32
+def eat[T](xs: list[T]) -> int32: 1
+
+def moves_beside_the_call[T: copy, U](xs: &list[T], s: U) -> T:
+    let a = s
+    let b = s
+    first_of(xs)
+def moves_in_the_call[T](t: list[T]) -> int32:
+    let a = into_view(t)
+    let b = into_view(t)
+    b
+def moves_what_is_lent[T](xs: list[T]) -> int32:
+    let r = ref_of(&xs)
+    let n = eat(xs)
+    let q = r
+    n

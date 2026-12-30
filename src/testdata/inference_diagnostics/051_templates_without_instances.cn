@@ -50,7 +50,7 @@ trait lender:
             let y = x
         &z
 
-# This one is checked per instance, as the function it calls is.
+# `field_of` is checked per instance, and at this `T` for this function.
 type box_of[T] = { v: T }
 def field_of(p): p.v
 def by_field[T](t: T) -> T:

@@ -94,7 +94,8 @@ auto checker::report_unbuilt(core::unbuilt feature, file_id_type file,
                  "program");
   diag.with_help(std::string(text.help));
   emit_diag(diag);
-  if (static_cast<size_t>(file) < file_has_errors_.size()) {
+  if (checking_symbolic() == nullptr &&
+      static_cast<size_t>(file) < file_has_errors_.size()) {
     file_has_errors_[file] = true;
   }
 }
@@ -200,6 +201,7 @@ auto checker::finish(const std::vector<parsed_module> &inputs,
     report_infinite_values();
   }
   resolve_every_drop_plan();
+  settle_symbolic_calls();
   // That replays template calls too (`list[T]::drop` calling
   // `mem::free[T]`), after `run_impl`'s own check ran.
   check_replayed_template_args();

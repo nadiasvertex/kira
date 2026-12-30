@@ -105,7 +105,16 @@ A use that no trait provides is not a bound. Reading a field of the parameter (`
 - An implicit generic of this kind that is never called is never checked. Annotate the parameter, or write an explicit `[T]` with a `where` bound, to have the body checked on its own.
 - A call with a type that lacks what the body uses is reported inside the instance for that type, with a note naming the call that requested it.
 
-An explicit generic function that calls one checked per instance is checked once per instance too, because what the call returns is known only for the types it is given. If the program never makes an instance of it, its body is not checked for ownership.
+An explicit generic function can call one that is checked per instance. The called function is then also checked at the caller's own type parameters, so the caller knows what the call returns and what it does with its arguments:
+
+```cinder
+def first_of(xs): xs[0]
+def lead[T: copy + show](xs: &list[T]) -> string:
+    let r = first_of(xs)    # r is a T
+    "<{r}>"
+```
+
+The caller is checked once, for types and for ownership, whether or not the program calls it. If the called function cannot be checked at those type parameters, because its body uses something not every `T` has, that is not a mistake by itself. The caller is checked for each instance instead, and a type that lacks what the body uses is reported there.
 
 The bounds it does imply are still checked at the call. A method with an unannotated parameter is an implicit generic in the same way, and so is a trait default. A call through a bound (`x.tag(1)` with `x: &T` and `T: tagged`) is checked against the bounds that the default's body implies.
 

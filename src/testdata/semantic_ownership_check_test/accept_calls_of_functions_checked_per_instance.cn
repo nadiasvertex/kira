@@ -1,0 +1,21 @@
+module accept_calls_of_functions_checked_per_instance
+
+# What a function checked per instance does with its arguments is known in a
+# generic caller: these only lend `xs` and `x`, or take them once.
+
+def first_of(xs): xs[0]
+def ref_of(xs): &xs[0]
+def keep(x): [x]
+def eat[T](xs: list[T]) -> int32: 1
+
+def lends_then_gives[T: copy](xs: list[T]) -> T:
+    let r = first_of(&xs)
+    let n = eat(xs)
+    r
+def view_ends_before_move[T](xs: list[T]) -> int32:
+    let r = ref_of(&xs)
+    let q = r
+    eat(xs)
+def gives_once[T](x: T, ys: &list[int32]) -> list[T]:
+    let n = first_of(ys)
+    keep(x)
