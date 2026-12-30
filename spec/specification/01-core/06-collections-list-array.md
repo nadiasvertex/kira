@@ -59,7 +59,7 @@ A literal is asked for as an array by the place it is written in:
 
 - the type written for a binding, a field, a parameter or a result;
 - in a call of a generic function, what the rest of the call says of its type parameter: another argument, a type in brackets, or the type the result has to be. A parameter with no written type counts as one, and so does the value a function is called on with a dot;
-- what stands beside it and has to have the same type: the other operand of a comparison or of `in`, the other elements of a collection, or the other branches of an `if` or `match`. The order does not matter.
+- what stands beside it and has to have the same type: the other operand of a comparison or of `in`, the other elements of a collection, the other branches of an `if` or `match`, the fallback of an `or else`, or another `return` of a function with no written result type. The order does not matter.
 
 ```cinder
 def pick[T](a: T, b: T) -> T: b
@@ -70,11 +70,17 @@ let c: array[int32, 2] = pick([1, 2], [3, 4])
 let same = [1, 2] == a                    # compares two arrays
 let rows = [[5, 6], a]                    # list[array[int32, 2]]
 let row = if same: [7, 8] else: c         # array[int32, 2]
+let some_row = @some([1, 2]) or else row  # array[int32, 2]
+
+def either(c: bool, a: array[int32, 2]):  # gives an array[int32, 2]
+    if c:
+        return [1, 2]
+    return a
 ```
 
 A `&` before the literal passes on what its place asks for, so `f(&[9, 1])` gives a `&array[int32, 2]` to a function that takes one.
 
-A later use does not count: what a literal makes is decided by the end of its statement. A name bound to a literal with no type is a `list`, also when the name is then used where an array is needed. The use is an error, and the message asks for the type where the name is bound:
+A later use does not count: what a literal makes is decided by the end of its statement, or by the end of the function for one that `return` gives. A name bound to a literal with no type is a `list`, also when the name is then used where an array is needed. The use is an error, and the message asks for the type where the name is bound:
 
 ```cinder
 def first(xs: array[int32, 2]) -> int32: xs[0]

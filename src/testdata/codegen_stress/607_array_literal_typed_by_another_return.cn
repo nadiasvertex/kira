@@ -1,0 +1,130 @@
+module codegen_stress.array_literal_typed_by_another_return
+
+# An array literal takes its type from another `return` of a function with no
+# written result, before or after it, and from the fallback of `or else`
+# (chapter 2, chapter 4). Where nothing says, it is a `list`. Each result is
+# bound with its type written, so a literal of another type does not compile.
+# Bit i of the result is set when check i is right.
+# expect: 131071
+# max-live-blocks: 0
+
+def first(c: bool, a: array[int32, 2]):
+    if c:
+        return [1, 2]
+    return a
+def second(c: bool, a: array[int32, 2]):
+    if c:
+        return a
+    return [1, 2]
+def tail(c: bool, a: array[int32, 2]):
+    if c:
+        return a
+    [3, 4]
+def tail2(c: bool, a: array[int32, 2]):
+    if c:
+        return [3, 4]
+    a
+def branches(c: bool, d: bool, a: array[int32, 2]):
+    if c:
+        return a
+    if d:
+        [5, 6]
+    else:
+        [7, 8]
+def wrapped(c: bool, a: array[int64, 2]):
+    if c:
+        return @some([9, 10])
+    if a[0] == 1:
+        return @none
+    return @some(a)
+def pair(c: bool, a: array[int32, 2]):
+    if c:
+        return ([1, 2], 3)
+    (a, 4)
+def lists(c: bool):
+    if c:
+        return [1, 2]
+    [3]
+def fill(c: bool, a: array[int32, 3]):
+    if c:
+        return [7; 3]
+    a
+def one():
+    return [1, 2, 3]
+def lone(x):
+    return [x, x]
+def nested(c: bool, a: array[array[int32, 1], 2]):
+    if c:
+        return [[1], [2]]
+    a
+def early(c: bool, a: array[int32, 2]):
+    while true:
+        if c:
+            return [1, 2]
+        else:
+            break
+    let z = [1, 2, 3]
+    let y = z.len()
+    a
+
+def deep(c: bool, a: array[array[array[int32, 1], 1], 2]):
+    if c:
+        return [[[1]], [[2]]]
+    a
+
+def bit(right: bool, value: int32) -> int32:
+    if right: value
+    else: 0
+
+def tens() -> array[int32, 2]: [10, 20]
+
+def main() -> int32:
+    var out = 0
+    let b: array[int32, 2] = first(true, tens())
+    let c: array[int32, 2] = second(false, tens())
+    out += bit(b[1] == 2 and c[1] == 2, 1)
+    let d: array[int32, 2] = tail(false, tens())
+    let e: array[int32, 2] = tail2(true, tens())
+    out += bit(d[1] == 4 and e[0] == 3, 2)
+    let f: array[int32, 2] = branches(false, true, tens())
+    let g: array[int32, 2] = branches(false, false, tens())
+    out += bit(f[0] == 5 and g[1] == 8, 4)
+    let wr: option[array[int64, 2]] = wrapped(true, [1, 2])
+    if let @some(xx) = wr:
+        out += bit(xx[1] == 10, 8)
+    let (p, q) = pair(true, tens())
+    let r: array[int32, 2] = p
+    out += bit(r[0] == 1 and q == 3, 16)
+    out += bit(lists(true).len() == 2 and lists(false).len() == 1, 32)
+    let h: array[int32, 3] = fill(true, [1, 2, 3])
+    out += bit(h[2] == 7, 64)
+    out += bit(one().len() == 3 and lone(4).len() == 2, 128)
+    let n: array[array[int32, 1], 2] = nested(true, [[8], [9]])
+    out += bit(n[1][0] == 2, 256)
+    let m: array[int32, 2] = early(true, tens())
+    out += bit(m[1] == 2, 512)
+    let s = @some([1, 2]) or else tens()
+    let t: array[int32, 2] = s
+    out += bit(t[0] == 1, 1024)
+    let u: array[int32, 2] = @some([3, 4]) or else [5, 6]
+    let v = @some([3, 4]) or else [5]
+    out += bit(u[0] == 3 and v.len() == 2, 2048)
+    let x = (if out > 0: @some([3, 4]) else: @none) or else tens()
+    let y: array[int32, 2] = x
+    out += bit(y[0] == 3, 4096)
+    let make = (k: bool) =>:
+        if k:
+            return [1, 2]
+        tens()
+    let z: array[int32, 2] = make(true)
+    out += bit(z[1] == 2, 8192)
+    let i: array[int32, 2] = @some([7; 2]) or else tens()
+    let res: result[array[int32, 2], int32] = @err(3)
+    let j = @some([1, 2]) or else (res or else tens())
+    let jj: array[int32, 2] = j
+    out += bit(i[1] == 7 and jj[0] == 1, 16384)
+    let k = @some([1, 2]) or else panic("no list")
+    out += bit(k.len() == 2, 32768)
+    let o: array[array[array[int32, 1], 1], 2] = deep(true, [[[5]], [[6]]])
+    out += bit(o[1][0][0] == 2, 65536)
+    return out

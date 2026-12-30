@@ -748,8 +748,9 @@ auto checker::check_function_impl(const ast::func_decl &decl,
     const auto expected_for_body =
         function_.checking_existential_return_
             ? k_unknown_type
-            : (function_.return_annotated_ ? function_.return_type_
-                                           : k_unknown_type);
+        : function_.return_annotated_ ? function_.return_type_
+        : function_.inferring_return_ ? expect_inferred_tail(decl.body_stmts)
+                                      : k_unknown_type;
     const auto tail = check_body_nodes(decl.body_stmts, expected_for_body);
     if (function_.inferring_return_ && !session_.types_.is_unit(tail)) {
       note_inferred_return(tail,
@@ -769,6 +770,8 @@ auto checker::check_function_impl(const ast::func_decl &decl,
                            decl.body_stmts.back()->span, nullptr);
     }
     if (function_.inferring_return_) {
+      function_.inferred_return_ =
+          settle_array_literals(function_.inferred_return_);
       require_inferred_value(std::format("function `{}`", decl.name),
                              decl.body_stmts, decl.span, tail);
     }

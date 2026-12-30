@@ -67,6 +67,8 @@ Parts that must have one type are checked by one function, `checker::check_alike
 
 An array literal whose place has a type nothing has said yet, such as the argument of `id([1, 2])` for `def id(x): x`, waits for it (`checker::infer_open_array`), with `list` as its default. The default is applied where a name is bound to the value or a method is called on it (`settle_array_literals`), and at the end of the statement (`settle_statement_literals`), so a later use never decides it.
 
+A literal that a `return` gives waits in the same way when the returns say what the function gives. `checker::open_literal_type` makes the type of such a value, with an open type where each literal stands, and `expect_inferred_return` passes it on as the expected type; `expect_inferred_tail` does this for the value that ends the body, before the body is checked. The end of a statement leaves a literal open that the result still mentions, and the end of the body applies the default. `infer_or_else` gives the operand such a type too, and the fallback then settles it. Where the value beside the literal has a type that no literal but a `list` takes, `tell_open_literals` applies the default first, so a mismatch names the `list`.
+
 A binding remembers that an array literal with no type gave its value (`value_binding::untyped_array_literal`), so that a mismatch between an array and a list can point at it (`explain_untyped_literal`).
 
 A type parameter that a bound answers (`E` in `C: into_iterator[E]`) replaces the answer an argument gave, since the bound is certain. If the argument's answer is still open, it is unified with the bound's first (`checker::match_params`), so a literal argument gets the type the bound says.

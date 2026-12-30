@@ -3085,6 +3085,15 @@ private:
   auto note_inferred_return(type_id found, source_span span,
                             const ast::node *site) -> void;
 
+  /// What a value given to `return` is expected to be where the returns say
+  /// what the function gives: an array literal in it takes its type from
+  /// another `return`, before or after it.
+  auto expect_inferred_return(const ast::node &value) -> type_id;
+
+  /// The same for the value that ends the body `stmts`, called before the
+  /// body is checked.
+  auto expect_inferred_tail(const ast::ptr_vec<ast::node> &stmts) -> type_id;
+
   /// For a generic function, in its own parameters (`result_under`).
   /// Checks the body of `decl` ahead of its turn, for what a signature
   /// cannot say of its result. False when it is being checked, was already, or
@@ -6783,7 +6792,8 @@ private:
   auto infer_try(const ast::try_expr &expr) -> type_id;
 
   /// Types `operand or else fallback` (see `ast::or_else_expr`).
-  auto infer_or_else(const ast::or_else_expr &expr) -> type_id;
+  auto infer_or_else(const ast::or_else_expr &expr, type_id expected)
+      -> type_id;
 
   auto infer_await(const ast::await_expr &expr) -> type_id;
   auto awaited_type(type_id operand, source_span span) -> type_id;
@@ -6956,6 +6966,8 @@ private:
 
   /// The types such literals wait for.
   std::vector<type_id> open_array_places_;
+  /// The type of the first element of each of those literals, by its place.
+  std::unordered_map<type_id, std::vector<type_id>> open_array_elements_;
 
   /// Makes a `list` of each array literal in a value of `type` that still
   /// waits: a name bound without a type is what is written, whatever follows.
@@ -6979,6 +6991,21 @@ private:
   };
   /// `value` is an expression, or a statement that ends a block.
   [[nodiscard]] static auto typed_by(const ast::node &value) -> type_source;
+
+  /// The type of `value`, an expression or a statement that ends a block, with
+  /// a new open type for each array literal in it that waits for another value
+  /// to say what it makes. Unknown when there is no such literal.
+  auto open_literal_type(const ast::node &value) -> type_id;
+
+  /// `T` of an `option[T]` or a `result[T, E]`, and unknown for another type.
+  [[nodiscard]] auto payload_of(type_id wrapper) const -> type_id;
+
+  /// Makes a `list` of each array literal that waits in `type` where `said`, the
+  /// type of the value beside it, has one that no literal but a `list` takes.
+  auto tell_open_literals(type_id type, type_id said) -> void;
+
+  /// Whether `array` can wait for its place to say what it makes.
+  auto waits_for_type(const ast::array_expr &array) -> bool;
 
   /// What `check_alike` tells each part it is expected to be.
   enum class part_hint : uint8_t {

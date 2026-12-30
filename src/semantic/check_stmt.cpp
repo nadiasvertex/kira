@@ -804,9 +804,10 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
       return session_.types_.builtin("never");
     }
     if (stmt.value != nullptr) {
-      const auto expected_for_value = function_.checking_existential_return_
-                                          ? k_unknown_type
-                                          : function_.return_type_;
+      const auto expected_for_value =
+          function_.checking_existential_return_ ? k_unknown_type
+          : function_.inferring_return_ ? expect_inferred_return(*stmt.value)
+                                        : function_.return_type_;
       const auto found = infer_expr(*stmt.value, expected_for_value);
       if (function_.checking_existential_return_) {
         join_hidden_type(type_past_arm(*stmt.value, found), stmt.value->span);

@@ -2153,9 +2153,40 @@ auto checker::note_inferred_return(type_id found, source_span span,
     function_.inferred_return_ = found;
     return;
   }
+  tell_open_literals(function_.inferred_return_, found);
   type_mismatch(span, function_.inferred_return_, found,
                 "as a result of this function, like its other returns",
                 nullptr, site);
+}
+
+auto checker::expect_inferred_return(const ast::node &value) -> type_id {
+  if (!function_.inferring_return_ ||
+      typed_by(value) == type_source::itself) {
+    return k_unknown_type;
+  }
+  if (!function_.inferred_return_seen_) {
+    return open_literal_type(value);
+  }
+  const auto known = settle(function_.inferred_return_);
+  return is_open_value(known) || mentions_type_var(known) ||
+                 literal_takes_type(value, known)
+             ? known
+             : k_unknown_type;
+}
+
+auto checker::expect_inferred_tail(const ast::ptr_vec<ast::node> &stmts)
+    -> type_id {
+  if (stmts.empty() || stmts.back() == nullptr ||
+      stmts.back()->kind == ast::node_kind::return_stmt ||
+      !block_provides_function_value(stmts)) {
+    return k_unknown_type;
+  }
+  const auto expected = expect_inferred_return(*stmts.back());
+  if (expected != k_unknown_type) {
+    function_.inferred_return_seen_ = true;
+    function_.inferred_return_ = expected;
+  }
+  return expected;
 }
 
 /// The return type of a function declared without one, taken from its

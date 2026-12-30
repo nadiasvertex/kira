@@ -873,7 +873,10 @@ auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
     }
   } else {
     const auto saved_in_function = std::exchange(function_.in_function_, true);
-    body_result = check_body_nodes(lambda.body_stmts, body_expectation);
+    body_result = check_body_nodes(
+        lambda.body_stmts, function_.inferring_return_
+                               ? expect_inferred_tail(lambda.body_stmts)
+                               : body_expectation);
     function_.in_function_ = saved_in_function;
     require_lambda_value(lambda, body_expectation, body_result);
     if (function_.inferring_return_ && function_.inferred_return_seen_) {
@@ -887,6 +890,8 @@ auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
       }
       require_inferred_value("this lambda", lambda.body_stmts, lambda.span,
                              body_result);
+      function_.inferred_return_ =
+          settle_array_literals(function_.inferred_return_);
       body_result = function_.inferred_return_;
     }
     record_tail_conversions(lambda.body_stmts,
@@ -1799,14 +1804,23 @@ auto checker::infer_try(const ast::try_expr &expr) -> type_id {
 /// `match` arms are: a fallback that does not return has type `never`, the
 /// bottom, and constrains nothing. The operand's head (`option` or `result`)
 /// is known even in a generic body, so nothing here waits for an instance.
-auto checker::infer_or_else(const ast::or_else_expr &expr) -> type_id {
+auto checker::infer_or_else(const ast::or_else_expr &expr, type_id expected)
+    -> type_id {
   if (expr.operand == nullptr) {
     return k_unknown_type;
   }
   // Choosing the `option` or `result` route reads the operand's head, so
   // this is a point of demand: a call whose result is still being settled
   // (`it.next()` on a receiver the body settles later) answers here.
-  const auto operand_have = infer_expr(*expr.operand, k_unknown_type);
+  //
+  // An array literal in the operand takes its type from what the whole is
+  // expected to be, or else from the fallback.
+  const auto literal = open_literal_type(*expr.operand);
+  const auto told = is_open_value(expected) || literal_takes_type(expr, expected);
+  if (literal != k_unknown_type && told) {
+    solve_leaves(payload_of(literal), expected);
+  }
+  const auto operand_have = infer_expr(*expr.operand, settle(literal));
   record_through(*expr.operand, operand_have);
   const auto operand = strip_refs(demand_shape(operand_have));
   if (has_open_shape(operand)) {
@@ -1819,8 +1833,7 @@ auto checker::infer_or_else(const ast::or_else_expr &expr) -> type_id {
   const auto &entry = session_.types_.entry(operand);
   const auto is_wrapper = entry.kind == type_kind::builtin_generic_kind &&
                           (entry.name == "result" || entry.name == "option");
-  const auto payload =
-      is_wrapper && !entry.args.empty() ? entry.args[0] : k_unknown_type;
+  auto payload = payload_of(operand);
 
   if (!is_wrapper && !session_.types_.is_unknown(operand)) {
     error_with_help(
@@ -1840,14 +1853,28 @@ auto checker::infer_or_else(const ast::or_else_expr &expr) -> type_id {
     return payload;
   }
 
-  const auto found = infer_expr(*expr.fallback, payload);
+  // A fallback with a type of its own is not told the operand's while an
+  // array literal there still waits for one.
+  const auto waits = literal != k_unknown_type && !told;
+  auto found = infer_expr(
+      *expr.fallback, waits && typed_by(*expr.fallback) == type_source::itself
+                          ? k_unknown_type
+                          : payload);
+  if (waits) {
+    if (leaf_ctxt_.is_open_number(settle(found))) {
+      found = demand_shape(found); // No literal waits to be a number.
+    }
+    tell_open_literals(payload, found);
+    solve_leaves(payload, found);
+    payload = settle(settle_array_literals(payload));
+  }
   record_conversion(*expr.fallback, payload, found);
   const auto &found_entry = session_.types_.entry(found);
   if (found_entry.name != "never" && !session_.types_.is_unknown(found) &&
       !session_.types_.is_unknown(payload) &&
       !session_.types_.compatible(payload, found) &&
       !session_.types_.compatible(found, payload)) {
-    const auto operand_name = session_.types_.display(operand);
+    const auto operand_name = session_.types_.display(settle(operand));
     const auto payload_name = session_.types_.display(payload);
     const auto article = [](const std::string &name) -> std::string_view {
       return !name.empty() && std::string_view{"aeio"}.contains(name.front())
@@ -2975,7 +3002,7 @@ auto checker::infer_expr_impl(const ast::expr &expr, type_id expected)
   case ast::node_kind::try_expr:
     return infer_try(ast::cast<const ast::try_expr>(expr));
   case ast::node_kind::or_else_expr:
-    return infer_or_else(ast::cast<const ast::or_else_expr>(expr));
+    return infer_or_else(ast::cast<const ast::or_else_expr>(expr), expected);
   case ast::node_kind::tuple_expr: {
     const auto &tuple = ast::cast<const ast::tuple_expr>(expr);
     const auto &expected_entry = session_.types_.entry(strip_refs(expected));
@@ -4302,8 +4329,10 @@ static auto is_borrow(const ast::unary_expr &unary) -> bool {
                                       unary.op == ast::unary_op::addr_of_mut);
 }
 
-auto checker::typed_by(const ast::node &value) -> type_source {
-  // What is written inside `value` and gives the whole its type.
+/// The values that `value`, an `if`, a `match` or a value in parentheses, can
+/// be: what its branches end with. Empty for any other.
+static auto possible_values(const ast::node &value)
+    -> std::vector<const ast::node *> {
   auto parts = std::vector<const ast::node *>{};
   const auto add_tail = [&](const ast::ptr_vec<ast::node> &body) -> void {
     if (!body.empty()) {
@@ -4326,25 +4355,11 @@ auto checker::typed_by(const ast::node &value) -> type_source {
     add_tail(branching.else_body);
   };
   switch (value.kind) {
-  case ast::node_kind::array_expr:
-    return type_source::place;
   case ast::node_kind::group_expr:
     parts.push_back(ast::cast<const ast::group_expr>(value).inner.get());
     break;
   case ast::node_kind::expr_stmt:
     parts.push_back(ast::cast<const ast::expr_stmt>(value).expr.get());
-    break;
-  case ast::node_kind::unary_expr: {
-    const auto &unary = ast::cast<const ast::unary_expr>(value);
-    if (is_borrow(unary)) {
-      parts.push_back(unary.operand.get());
-    }
-    break;
-  }
-  case ast::node_kind::tuple_expr:
-    for (const auto &item : ast::cast<const ast::tuple_expr>(value).elements) {
-      parts.push_back(item.get());
-    }
     break;
   case ast::node_kind::if_expr:
     add_branches(ast::cast<const ast::if_expr>(value));
@@ -4357,6 +4372,38 @@ auto checker::typed_by(const ast::node &value) -> type_source {
     break;
   case ast::node_kind::match_stmt:
     add_arms(ast::cast<const ast::match_stmt>(value).arms);
+    break;
+  default:
+    break;
+  }
+  return parts;
+}
+
+auto checker::typed_by(const ast::node &value) -> type_source {
+  // What is written inside `value` and gives the whole its type.
+  auto parts = std::vector<const ast::node *>{};
+  switch (value.kind) {
+  case ast::node_kind::array_expr:
+    return type_source::place;
+  case ast::node_kind::group_expr:
+  case ast::node_kind::expr_stmt:
+  case ast::node_kind::if_expr:
+  case ast::node_kind::if_stmt:
+  case ast::node_kind::match_expr:
+  case ast::node_kind::match_stmt:
+    parts = possible_values(value);
+    break;
+  case ast::node_kind::unary_expr: {
+    const auto &unary = ast::cast<const ast::unary_expr>(value);
+    if (is_borrow(unary)) {
+      parts.push_back(unary.operand.get());
+    }
+    break;
+  }
+  case ast::node_kind::tuple_expr:
+    for (const auto &item : ast::cast<const ast::tuple_expr>(value).elements) {
+      parts.push_back(item.get());
+    }
     break;
   case ast::node_kind::or_else_expr: {
     const auto &chosen = ast::cast<const ast::or_else_expr>(value);
@@ -4387,6 +4434,105 @@ auto checker::typed_by(const ast::node &value) -> type_source {
   return !place   ? type_source::itself
          : itself ? type_source::both
                   : type_source::place;
+}
+
+auto checker::open_literal_type(const ast::node &value) -> type_id {
+  const auto leaf = [&](std::string_view what) -> type_id {
+    return leaf_ctxt_.fresh_type(
+        std::string(what),
+        source_location{.file_id = file_.file_id_, .span = value.span});
+  };
+  switch (value.kind) {
+  case ast::node_kind::array_expr:
+    return waits_for_type(ast::cast<const ast::array_expr>(value))
+               ? leaf("the collection this array literal makes")
+               : k_unknown_type;
+  case ast::node_kind::tuple_expr: {
+    auto parts = std::vector<type_id>{};
+    auto open = false;
+    for (const auto &item : ast::cast<const ast::tuple_expr>(value).elements) {
+      const auto part =
+          item != nullptr ? open_literal_type(*item) : k_unknown_type;
+      open = open || part != k_unknown_type;
+      parts.push_back(part != k_unknown_type
+                          ? part
+                          : leaf("the type of this tuple element"));
+    }
+    return open ? session_.types_.tuple_of(std::move(parts)) : k_unknown_type;
+  }
+  case ast::node_kind::call_expr: {
+    const auto &call = ast::cast<const ast::call_expr>(value);
+    const auto *made = ast::as<const ast::ident_expr>(call.callee.get());
+    if (made == nullptr || !is_variant_ident(*made) || call.args.size() != 1 ||
+        call.args.front().value == nullptr ||
+        (made->name != "some" && made->name != "ok" && made->name != "err") ||
+        find_module_variant(made->name).has_value()) {
+      return k_unknown_type;
+    }
+    const auto payload = open_literal_type(*call.args.front().value);
+    if (payload == k_unknown_type) {
+      return k_unknown_type;
+    }
+    if (made->name == "some") {
+      return session_.types_.builtin_generic("option", {payload});
+    }
+    const auto other = leaf(made->name == "ok" ? "the error type of this `@ok`"
+                                               : "the value type of this `@err`");
+    return session_.types_.builtin_generic(
+        "result", made->name == "ok" ? std::vector<type_id>{payload, other}
+                                     : std::vector<type_id>{other, payload});
+  }
+  case ast::node_kind::or_else_expr: {
+    const auto &chosen = ast::cast<const ast::or_else_expr>(value);
+    if (chosen.fallback != nullptr) {
+      if (const auto type = open_literal_type(*chosen.fallback);
+          type != k_unknown_type) {
+        return type;
+      }
+    }
+    return chosen.operand != nullptr
+               ? payload_of(open_literal_type(*chosen.operand))
+               : k_unknown_type;
+  }
+  default:
+    for (const auto *part : possible_values(value)) {
+      if (part == nullptr) {
+        continue;
+      }
+      if (const auto type = open_literal_type(*part); type != k_unknown_type) {
+        return type;
+      }
+    }
+    return k_unknown_type;
+  }
+}
+
+auto checker::payload_of(type_id wrapper) const -> type_id {
+  const auto &entry = session_.types_.entry(wrapper);
+  return entry.kind == type_kind::builtin_generic_kind &&
+                 (entry.name == "result" || entry.name == "option") &&
+                 !entry.args.empty()
+             ? entry.args[0]
+             : k_unknown_type;
+}
+
+auto checker::tell_open_literals(type_id type, type_id said) -> void {
+  const auto here = settle(type);
+  const auto there = settle(said);
+  if (says_nothing(there) || is_open_value(there)) {
+    return;
+  }
+  if (is_open_value(here)) {
+    if (!names_literal_type(strip_refs(there))) {
+      (void)settle_array_literals(here);
+    }
+    return;
+  }
+  const auto parts = session_.types_.entry(here).args; // copies: may intern
+  const auto beside = session_.types_.entry(there).args;
+  for (std::size_t i = 0; i < parts.size() && i < beside.size(); ++i) {
+    tell_open_literals(parts[i], beside[i]);
+  }
 }
 
 auto checker::check_alike(
@@ -4592,16 +4738,33 @@ auto checker::ungrouped(const ast::expr &expr) -> const ast::expr * {
   return inner;
 }
 
+auto checker::waits_for_type(const ast::array_expr &array) -> bool {
+  // An empty literal has no default to wait with, and neither has a fill
+  // whose count is known only at run time.
+  return !array.elements.empty() ||
+         (array.fill_value != nullptr && fill_count_of(array).has_value());
+}
+
 auto checker::infer_open_array(const ast::array_expr &array, type_id place)
     -> type_id {
   auto items = std::vector<const ast::expr *>{};
+  if (array.fill_value != nullptr) {
+    items.push_back(array.fill_value.get());
+  }
   for (const auto &item : array.elements) {
     if (item != nullptr) {
       items.push_back(item.get());
     }
   }
+  // A literal in a literal waits as well.
+  auto element = k_unknown_type;
+  for (const auto *item : items) {
+    if (element == k_unknown_type) {
+      element = open_literal_type(*item);
+    }
+  }
   const auto types = check_alike(
-      {items.begin(), items.end()}, k_unknown_type, part_hint::all,
+      {items.begin(), items.end()}, element, part_hint::all,
       [&](size_t part, type_id wanted) -> type_id {
         return infer_expr(*items[part], wanted);
       });
@@ -4611,6 +4774,7 @@ auto checker::infer_open_array(const ast::array_expr &array, type_id place)
     return k_error_type; // Reported at the element.
   }
   open_array_places_.push_back(place);
+  open_array_elements_[place].push_back(types.front());
   leaf_queue_.add(infer::obligation{
       .kind = infer::obligation_kind::defaulting,
       .watches = {place},
@@ -4641,13 +4805,18 @@ auto checker::settle_array_literals(type_id type) -> type_id {
   // signature.
   classify_param_decls();
   resolve_open_param_calls();
-  auto vars = std::vector<type_id>{};
-  auto seen = std::unordered_set<type_id>{};
-  collect_type_vars(settle(type), vars, seen);
-  const auto places = open_array_places_;
-  for (const auto place : places) {
-    if (std::ranges::contains(vars, leaf_ctxt_.shallow_resolve(place))) {
-      default_array_literal(place);
+  // A literal in one that becomes a `list` shows in the type only then.
+  for (auto found = true; found;) {
+    found = false;
+    auto vars = std::vector<type_id>{};
+    auto seen = std::unordered_set<type_id>{};
+    collect_type_vars(settle(type), vars, seen);
+    const auto places = open_array_places_;
+    for (const auto place : places) {
+      if (std::ranges::contains(vars, leaf_ctxt_.shallow_resolve(place))) {
+        default_array_literal(place);
+        found = found || !leaf_ctxt_.is_meta(leaf_ctxt_.shallow_resolve(place));
+      }
     }
   }
   return settle(type);
@@ -4660,9 +4829,23 @@ auto checker::settle_statement_literals(const std::vector<type_id> &outer)
   }
   classify_param_decls();
   resolve_open_param_calls();
+  // A `return` in the statement may have given one that a later `return`
+  // decides.
+  auto returned = std::vector<type_id>{};
+  auto seen = std::unordered_set<type_id>{};
+  collect_type_vars(settle(function_.inferred_return_), returned, seen);
   const auto places = open_array_places_;
+  // A literal in one of those waits with it.
+  for (const auto place : places | std::views::reverse) {
+    if (std::ranges::contains(returned, leaf_ctxt_.shallow_resolve(place))) {
+      for (const auto element : open_array_elements_.at(place)) {
+        collect_type_vars(settle(element), returned, seen);
+      }
+    }
+  }
   for (const auto place : places) {
-    if (!std::ranges::contains(outer, place)) {
+    if (!std::ranges::contains(outer, place) &&
+        !std::ranges::contains(returned, leaf_ctxt_.shallow_resolve(place))) {
       default_array_literal(place);
     }
   }
@@ -4678,9 +4861,7 @@ auto checker::default_array_literal(type_id place) -> void {
 
 auto checker::infer_array(const ast::array_expr &array, type_id expected)
     -> type_id {
-  // An empty literal has no default to wait with, and one that repeats a
-  // value is filled by its count.
-  if (is_open_value(expected) && !array.elements.empty()) {
+  if (is_open_value(expected) && waits_for_type(array)) {
     return infer_open_array(array, settle(expected));
   }
   // A user collection that says what a literal of it means: check the
