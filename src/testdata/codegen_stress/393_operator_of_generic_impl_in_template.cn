@@ -10,7 +10,7 @@ impl[T: neg] neg for wrap[T]:
     def neg(self) -> wrap[T]: wrap { v: -self.v }
 impl[T: add] add for wrap[T]:
     type output = wrap[T]
-    def add(self, other: wrap[T]) -> wrap[T]: wrap { v: self.v + other.v }
+    def add(self, other: &wrap[T]) -> wrap[T]: wrap { v: self.v + other.v }
 
 def flip[T: neg + copy](w: wrap[T]) -> wrap[T]: -w
 def join[T: add + copy](a: wrap[T], b: wrap[T]) -> wrap[T]: a + b

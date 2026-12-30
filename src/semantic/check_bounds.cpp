@@ -4108,7 +4108,7 @@ auto checker::bound_assoc_type(const type_fact &fact, type_id subject,
 
 /// `a + b` (and the other arithmetic operators) where a bound decides what
 /// an operand's type can do. The operator is its trait's method, `def add(self,
-/// other: self) -> self.output`, so the type needs the trait, the two
+/// other: &self) -> self.output`, so the type needs the trait, the two
 /// operands must be the same type, and the result is the bound's `output`.
 auto checker::check_bound_arithmetic(const ast::binary_expr &binary,
                                      type_id lhs, type_id rhs) -> type_id {
@@ -4144,7 +4144,7 @@ auto checker::check_bound_arithmetic(const ast::binary_expr &binary,
         std::format("`{}` on `{}` needs another `{}`, found `{}`", op_name,
                     subject_name, subject_name, session_.types_.display(other)),
         "operands have different types",
-        std::format("`{}` is `{}`'s method `{}(self, other: self)`, so both "
+        std::format("`{}` is `{}`'s method `{}(self, other: &self)`, so both "
                     "operands have to be the same type.",
                     op_name, trait_name, trait_name));
     return k_error_type;

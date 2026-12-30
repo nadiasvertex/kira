@@ -140,7 +140,7 @@ type coin = { n: int32 }
 impl eq for coin:
     def eq(self, other: &coin) -> bool: self.n == other.n
 impl add for coin:
-    def add(self, other: coin) -> coin: coin { n: self.n + other.n }
+    def add(self, other: &coin) -> coin: coin { n: self.n + other.n }
 extend jar:
     def plus(self, n: int32) -> int32: self.v[0] + n
 def stop() -> never: panic("stopped")

@@ -11,14 +11,14 @@ To make a type work with `+`, implement the `add` trait:
 ```cinder
 trait add:
     type output
-    def add(self, other: self) -> self.output
+    def add(self, other: &self) -> self.output
 
 type vec2 = { x: float64, y: float64 }
     deriving show, eq
 
 impl add for vec2:
     type output = vec2
-    def add(self, other: vec2) -> vec2:
+    def add(self, other: &vec2) -> vec2:
         { x: self.x + other.x, y: self.y + other.y }
 
 let a = vec2 { x: 1.0, y: 2.0 }
@@ -30,13 +30,13 @@ let c = a + b    # vec2 { x: 4.0, y: 6.0 }
 
 A bound on an operator trait fixes `output` to its default, the type itself: under `T: add`, `a + b` is a `T`, and under `T: neg`, `-x` is a `T`. A type whose impl sets `output` to another type implements the trait but does not meet a bound on it. `str` adds to a `string`, so `def plus(a, b): a + b` called with two `str` values is an error at the call, as is a `money` whose `neg` gives a `flipped`. The error names the impl's `output`. Use the operator on such a type directly, or write the function with an annotated parameter.
 
-An operator passes its operands as the method's parameters. The left operand is the receiver, a `self` borrow, so `a` stays usable after `a + b`. The right operand is the `other` parameter, which takes its argument by value, so a `b` that is not `copy` (any struct, under [Ownership and Borrowing](14-ownership-and-borrowing.md)) is moved and cannot be used after `a + b`.
+An operator borrows both of its operands, for every arithmetic operator (`add`, `sub`, `mul`, `div`, `rem` and `neg`), as `==` and `<` do. The left operand is the receiver, a `self` borrow, and the right operand is the method's `other: &self`. Both stay usable after `a + b`, also when they are not `copy` (any struct, under [Ownership and Borrowing](14-ownership-and-borrowing.md)), and `a + a` is allowed. An operand that is a temporary is dropped at the end of the statement. The builtin operators follow the same rule, so a `some add` value behaves in the same way whether it hides a number or a struct. A method that needs to keep a part of an operand clones it.
 
 The trait an operator calls is the one `std.traits` declares, and so is the trait `==` and `<` call (`eq`, `ord`) and the one interpolation formats through (`show`, and `debug`, `hex`, `octal`, `binary` for the format specifiers). A module can declare its own trait named `add` or `show`. That trait is an ordinary trait under its own name, and implementing it does not give a type the operator or the formatting. Inside such a module, `impl add for money` implements the module's trait, so to overload `+` there, rename the module's trait. Using the operator on a type that has only the module's trait is an error that names both traits.
 
 Unary `-` calls the `neg` trait's method, `def neg(self) -> self.output`, with its operand as the receiver. On a builtin number it is the builtin negation. `-m` on a type with no `neg` impl is an error that names the trait. On a type parameter, `neg` must be among its bounds, or a signed integer or floating-point category must hold it.
 
-A compound assignment `a += b` is `a = a + b` ([Bindings](../01-core/03-bindings.md#compound-assignment)), so it works on any type that implements the operator's trait: it calls the method and assigns the result to `a`. The method's `output` must be the target's own type. On a type parameter the trait must be among its bounds, as for `+`. A type with no impl is an error that names the trait.
+A compound assignment `a += b` is `a = a + b` ([Bindings](../01-core/03-bindings.md#compound-assignment)), so it works on any type that implements the operator's trait: it calls the method, which borrows `a` and `b`, and assigns the result to `a`. The method's `output` must be the target's own type. On a type parameter the trait must be among its bounds, as for `+`. A type with no impl is an error that names the trait.
 
 ## Membership: `in` and `not in`
 

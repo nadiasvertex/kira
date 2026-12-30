@@ -48,7 +48,7 @@ extend path:
 
 impl div for path:
     type output = path
-    def div(self, other: path) -> path
+    def div(self, other: &path) -> path
 
 impl eq for path:
     def eq(self, other: &self) -> bool

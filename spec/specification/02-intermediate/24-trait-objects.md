@@ -66,7 +66,7 @@ A trait can be used as `unique[...]` only when it is *object-safe*:
 - No method takes type parameters of its own.
 - No method takes or returns `self` by value (the concrete size is erased).
 
-`unique[drawable]` and `unique[show]` work; `unique[add]`, whose method takes `other: self` and returns `self.output`, does not. Add `send`/`share` as extra bounds (`unique[drawable + send]`) to move a trait object across tasks.
+`unique[drawable]` and `unique[show]` work; `unique[add]`, whose method takes `other: &self` and returns `self.output`, does not. Add `send`/`share` as extra bounds (`unique[drawable + send]`) to move a trait object across tasks.
 
 ### `some trait` vs. `unique[trait]`
 

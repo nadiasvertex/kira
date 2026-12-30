@@ -5,7 +5,7 @@ module codegen_stress.operators_through_a_bound_on_a_known_type
 
 type b[T] = { v: T }
 impl add for b[int32]:
-    def add(self, other: self) -> self: b { v: self.v + other.v }
+    def add(self, other: &self) -> self: b { v: self.v + other.v }
 impl neg for b[int32]:
     def neg(self) -> self: b { v: -self.v }
 impl eq for b[int32]:

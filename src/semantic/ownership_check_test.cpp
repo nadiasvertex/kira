@@ -605,20 +605,17 @@ auto test_copying_a_mut_reference_moves_it() -> void {
                     "expected binding a `&mut` to a second name to move it");
 }
 
-auto test_operator_right_operand_is_moved() -> void {
-  const auto analyzed =
-      analyze_test_data_file("reject_use_after_operator_moves_operand.cn");
-  expect_diagnostic(analyzed, "use of moved value `b`",
-                    "expected an overloaded operator to move a non-copy right "
-                    "operand into its by-value parameter");
-}
-
-auto test_operator_left_operand_is_borrowed() -> void {
-  const auto analyzed =
-      analyze_test_data_file("accept_operator_left_operand_reused.cn");
-  expect(analyzed.error_count == 0,
-         "expected an overloaded operator's left operand (the `self` "
-         "receiver) and `copy` operands to stay usable");
+auto test_operator_borrows_both_operands() -> void {
+  const auto accepted =
+      analyze_test_data_file("accept_operator_operands_reused.cn");
+  expect(accepted.error_count == 0,
+         "expected both operands of an overloaded operator to stay usable:\n" +
+             accepted.diagnostics);
+  const auto rejected =
+      analyze_test_data_file("reject_operator_operand_moved_while_lent.cn");
+  expect_diagnostic(rejected, "cannot move `a` while it is borrowed",
+                    "expected the left operand to stay borrowed while the "
+                    "right one is evaluated");
 }
 
 // ==========================================================================
@@ -1231,12 +1228,11 @@ auto test_some_value_reused_is_rejected() -> void {
         "use of moved value `e`",
         "`[v; n]` needs a `copy` value, and `some named` is not one",
         "cannot move out of an element of `hs`", "cannot move out of `*k`",
-        "use of moved value `m`", "use of moved value `q`",
-        "add `+ copy` to the `some`"}) {
+        "use of moved value `m`", "add `+ copy` to the `some`"}) {
     expect_diagnostic(analyzed, needle,
                       "expected a `some named` that hides an `int32` to move");
   }
-  expect(analyzed.error_count == 10,
+  expect(analyzed.error_count == 9,
          std::string("expected one error in each function but `fine`:\n") +
              analyzed.diagnostics);
 }
@@ -2092,22 +2088,30 @@ auto expect_once_at_template(std::string_view file, std::string_view needle,
                      analyzed.diagnostics));
 }
 
-auto test_template_bound_operator_moves_operand() -> void {
-  expect_once_at_template("reject_template_bound_operator_moves_operand.cn",
-                          "cannot move `x` while it is borrowed",
-                          "`x + x` with `T: add` moving `x`");
+auto test_template_moves_lent_value() -> void {
+  constexpr auto k_file = "reject_template_moves_lent_value.cn";
+  expect_once_at_template(k_file, "cannot move `x` while it is borrowed",
+                          "`sum(&x, x)` moving the lent `x`");
   // The help names the missing `copy` bound, not a local, which would move
   // `x` just the same.
-  const auto analyzed = analyze_test_data_file(
-      "reject_template_bound_operator_moves_operand.cn");
+  const auto analyzed = analyze_test_data_file(k_file);
   expect_diagnostic(analyzed, "add `copy` to the bounds of `T`",
                     "expected the help to name the missing `copy` bound");
 }
 
-auto test_template_compound_assign_moves_value() -> void {
-  expect_once_at_template("reject_template_compound_assign_moves_value.cn",
-                          "use of moved value `y`",
-                          "`a += y` with `T: add` moving `y` twice");
+auto test_store_of_local_through_reference() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_store_of_local_through_reference.cn");
+  for (const auto *local : {"n", "m", "k"}) {
+    expect_diagnostic(
+        analyzed,
+        std::format("cannot store a borrow of the local `{}` through parameter "
+                    "`out`",
+                    local),
+        "expected what a local reference points at to keep its borrows");
+  }
+  expect(analyzed.error_count == 3,
+         "expected one error for each function:\n" + analyzed.diagnostics);
 }
 
 auto test_template_guard_deref_moves_value() -> void {
@@ -2190,8 +2194,7 @@ auto main() -> int {
     test_returning_a_reference_to_a_member_is_accepted();
     test_mutating_while_member_reference_live_is_rejected();
     test_copying_a_mut_reference_moves_it();
-    test_operator_right_operand_is_moved();
-    test_operator_left_operand_is_borrowed();
+    test_operator_borrows_both_operands();
     test_two_mutable_borrows_in_one_call_are_rejected();
     test_mutable_and_shared_borrow_in_one_call_are_rejected();
     test_borrowing_as_a_call_argument_is_accepted();
@@ -2218,8 +2221,8 @@ auto main() -> int {
     test_parameter_changes_are_accepted();
     test_pattern_binding_writes_are_rejected();
     test_existential_return_read_through_is_checked();
-    test_template_bound_operator_moves_operand();
-    test_template_compound_assign_moves_value();
+    test_template_moves_lent_value();
+    test_store_of_local_through_reference();
     test_template_guard_deref_moves_value();
     test_template_interpolation_while_mut_borrowed();
     test_template_static_if_copy_narrowing();

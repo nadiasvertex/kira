@@ -346,6 +346,7 @@ auto body_builder::bind_part(std::string name, ptr<expr> value,
                              source_span span, ptr_vec<stmt> &out) -> place {
   const auto type = value->type;
   auto bound = let_of(std::move(name), type, false, std::move(value), span);
+  bound->part_of_statement = true;
   if (!is_copy(type)) {
     // A key of its own, so that it is dropped when the statement is left
     // before the value is used.
@@ -696,6 +697,7 @@ auto body_builder::compound_operation_of(const ast::assign_stmt &assign,
   CORE_TRY(value_type, type_of(*assign.value));
   CORE_TRY(operand, value_as(*assign.value,
                              shift ? strip_refs(value_type) : target_type));
+  operand->opaque = k_unknown_type; // As in `lent_operand`.
   return compound_operation{.type = target_type,
                             .binary = *op,
                             .method = std::nullopt,

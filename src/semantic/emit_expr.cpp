@@ -1737,12 +1737,7 @@ auto body_builder::binary_of(const ast::binary_expr &bin) -> result<ptr<expr>> {
   made->binary = bin.op;
   for (const auto *operand : {bin.lhs.get(), bin.rhs.get()}) {
     CORE_TRY(operand_type, type_of(*operand));
-    // Arithmetic takes its second operand (`add(self, other: self)`), and
-    // every other operand is lent.
-    const auto takes = operand == bin.rhs.get() && !ast::is_comparison(bin.op);
-    CORE_TRY(value,
-             takes ? operand_value(*operand, strip_refs(operand_type))
-                   : lent_operand(*operand, strip_refs(operand_type)));
+    CORE_TRY(value, lent_operand(*operand, strip_refs(operand_type)));
     made->operands.push_back(std::move(value));
   }
   // A `*mut T` compared with a `*T` is read as one, so that both operands

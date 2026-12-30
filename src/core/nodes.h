@@ -722,6 +722,10 @@ struct let : stmt {
   /// binding of a `let` or `var`, or the iterator a `for` loop holds. `none`
   /// for a local the schedule does not name.
   node_key binding_key = node_key::none;
+  /// Holds a part of a statement the emitter took apart (`xs[i] op= v`), and
+  /// binds no name of the source: a temporary its value borrows ends with the
+  /// statement.
+  bool part_of_statement = false;
   explicit let(source_span s) : stmt(node_kind::let, s) {}
 };
 

@@ -21,7 +21,7 @@ type money = { cents: int32 }
 
 impl add for money:
     type output = money
-    def add(self, other: money) -> money:
+    def add(self, other: &money) -> money:
         return money { cents: self.cents + other.cents }
 
 impl zero for money:

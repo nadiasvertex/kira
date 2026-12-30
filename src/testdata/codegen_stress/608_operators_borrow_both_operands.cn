@@ -1,0 +1,134 @@
+module codegen_stress.operators_borrow_both_operands
+
+# An operator lends both of its operands to the trait's method, so a value that
+# moves is still there after `a + b`, and each temporary is dropped once.
+# Bit i of the result is set when text i is right.
+# expect: 2047
+# max-live-blocks: 0
+
+type big = { drops: *mut int32, digits: list[int32] }
+impl drop for big:
+    machine def drop(mut self):
+        self.drops[0] = self.drops[0] + 1
+impl add for big:
+    def add(self, other: &self) -> self:
+        big { drops: self.drops, digits: [self.digits[0] + other.digits[0]] }
+impl mul for big:
+    def mul(self, other: &self) -> self:
+        big { drops: self.drops, digits: [self.digits[0] * other.digits[0]] }
+type held[T] = { v: T, tag: string }
+impl[T: sub + copy] sub for held[T]:
+    def sub(self, other: &self) -> self:
+        held { v: self.v - other.v, tag: self.tag + other.tag }
+type pack = { items: list[big] }
+extend pack:
+    def first(self) -> &big: &self.items[0]
+
+def mk(at: *mut int32, n: int32) -> big: big { drops: at, digits: [n] }
+def both(at: *mut int32) -> string:
+    let a = mk(at, 3)
+    let b = mk(at, 4)
+    let c = a + b
+    let d = a * b + a
+    "{c.digits[0]} {d.digits[0]} {a.digits[0]} {b.digits[0]}"
+def temporaries(at: *mut int32) -> string:
+    let a = mk(at, 3)
+    let c = mk(at, 1) + mk(at, 2) + a + mk(at, 5)
+    "{c.digits[0]} {a.digits[0]}"
+def itself(at: *mut int32) -> string:
+    var a = mk(at, 3)
+    let twice = a + a
+    a += a
+    a *= twice
+    a += mk(at, 1)
+    "{a.digits[0]} {twice.digits[0]}"
+def through(at: *mut int32) -> string:
+    var p = pack { items: [mk(at, 5), mk(at, 6)] }
+    let r = &p.items[1]
+    let s = p.first() + r
+    let t = *r + p.items[0]
+    p.items[0] += s
+    p.items[1] += p.items[0]
+    "{s.digits[0]} {t.digits[0]} {p.items[0].digits[0]} {p.items[1].digits[0]}"
+def add_all[T: add](xs: &mut list[T], by: &T, last: T) -> unit:
+    xs[0] += by
+    xs[0] += last
+    xs[1] += last
+machine def elements(at: *mut int32) -> string:
+    var xs = [mk(at, 1), mk(at, 2)]
+    add_all(&mut xs, &mk(at, 10), mk(at, 100))
+    let before = at[0]
+    xs[0] += mk(at, 1000)
+    let after = at[0]
+    "{xs[0].digits[0]} {xs[1].digits[0]} {after - before}"
+def sum3[T: add](a: T, b: &T) -> T:
+    var t = a + b
+    t += b
+    t + a
+def generic(at: *mut int32) -> string:
+    let b = mk(at, 10)
+    let s = sum3(mk(at, 1), &b)
+    "{s.digits[0]} {sum3("a".to_string().len(), &2)} {b.digits[0]}"
+def twice_of(x): x + x
+def inferred(at: *mut int32) -> string:
+    "{twice_of(mk(at, 8)).digits[0]} {twice_of(2.5)}"
+def blocks() -> string:
+    let a = held { v: 9, tag: "a".to_string() }
+    let b = held { v: 4, tag: "b".to_string() }
+    let c = a - b
+    let d = b - a
+    "{c.v}{c.tag} {d.v}{d.tag} {a.tag}{b.tag}"
+def texts() -> string:
+    let a = "left".to_string()
+    let b = "right".to_string()
+    var c = a + b
+    c += a
+    c += "!" + b
+    "{c} {a} {b} {a + "-" + b}"
+def hidden_number() -> some add + show: 20
+def hidden_big(at: *mut int32) -> some add + drop: mk(at, 7)
+def existential(at: *mut int32) -> string:
+    let n = hidden_number()
+    var m = n + n
+    m += n
+    let k = hidden_big(at)
+    let j = k + k
+    let i = j + k
+    "{n} {m}"
+def unless(at: *mut int32, stop: bool) -> option[big]:
+    if stop:
+        return @none
+    @some(mk(at, 2))
+def early(at: *mut int32, stop: bool) -> option[int32]:
+    let a = mk(at, 1)
+    let c = a + unless(at, stop)?
+    @some(c.digits[0])
+# Whether the text is right and `drops` values were dropped to make it.
+machine def right(shown: string, at: *mut int32, text: str, drops: int32) -> int32:
+    println("{shown} / {at[0]}")
+    let good = shown == text and at[0] == drops
+    at[0] = 0
+    if good:
+        return 1
+    0
+machine def main() -> int32:
+    var n = [0]
+    let at = n.as_mut_ptr()
+    var r = 0
+    r += right(both(at), at, "7 15 3 4", 5)
+    r += 2 * right(temporaries(at), at, "11 3", 7)
+    r += 4 * right(itself(at), at, "37 6", 6)
+    r += 8 * right(through(at), at, "11 11 16 22", 6)
+    r += 16 * right(generic(at), at, "22 6 10", 5)
+    r += 32 * right(inferred(at), at, "16 5", 2)
+    let b = blocks()
+    println(b)
+    if b == "5ab -5ba ab":
+        r += 64
+    let t = texts()
+    println(t)
+    if t == "leftrightleft!right left right left-right":
+        r += 128
+    r += 256 * right(existential(at), at, "20 60", 3)
+    r += 1024 * right(elements(at), at, "1111 102 2", 9)
+    r + 512 * right("{early(at, true) or else 0} {early(at, false) or else 0}", at, "0 3", 4)

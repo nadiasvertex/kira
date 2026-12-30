@@ -1,0 +1,12 @@
+module ownership.template_moves_lent_value
+
+# The template is checked once, for every `T` the bound allows, so moving the
+# value another argument borrows is rejected at the template, once, although
+# the program only calls it at `int32`, which is `copy`.
+def sum[T](x: &T, y: T) -> T where T: add: x + y
+
+def twice[T](x: T) -> T where T: add:
+    return sum(&x, x)
+
+def main() -> int32:
+    return twice(1) + twice(2)

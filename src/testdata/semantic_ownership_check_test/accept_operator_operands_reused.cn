@@ -1,0 +1,48 @@
+module ownership.operator_operands_reused
+
+# An operator borrows both operands: the left one is the method's `self`
+# receiver, and the right one is its `other: &self`. Both stay usable, also
+# when they are one value, and in a template with the bound `T: add`.
+type vec2 = { x: int32, y: int32 }
+
+impl add for vec2:
+    type output = vec2
+    def add(self, other: &self) -> self.output:
+        return vec2 { x: self.x + other.x, y: self.y + other.y }
+
+def twice[T](x: T) -> T where T: add:
+    let once = x + x
+    return once + x
+
+def demo() -> int32:
+    let a = vec2 { x: 1, y: 2 }
+    let b = vec2 { x: 3, y: 4 }
+    let sum = a + b
+    var again = a + b
+    again += a
+    again += b
+    let same = twice(a + a)
+    return sum.x + again.y + same.x + a.x + b.x
+
+# A compound assignment borrows its value in the same way, wherever its
+# target is. What it stores is not a borrow of `y`.
+def add_twice[T](a: T, y: T) -> T where T: add:
+    var sum = a
+    sum += y
+    sum += y
+    return sum
+
+def add_to_first[T](xs: &mut list[T], y: T) -> unit where T: add:
+    let lent = &y
+    xs[0] += y
+    xs[0] += *lent
+
+def add_to_place[C](xs: &mut C, y: C.output) -> unit where C: index_mut[usize], C.output: add:
+    xs[1] += y
+    xs[1] += y
+
+type holder = { at: &int32 }
+
+def push_part(out: &mut list[&int32], h: holder) -> unit:
+    let r = &h
+    out.push(r.at)

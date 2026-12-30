@@ -11,7 +11,7 @@ pub trait add:
     #:   other: the second operand to add.
     #: Returns:
     #:   the result of the addition.
-    def add(self, other: self) -> self.output
+    def add(self, other: &self) -> self.output
 
 #: Subtraction operator. The associated type output specifies the return type.
 pub trait sub:
@@ -24,7 +24,7 @@ pub trait sub:
     #:   other: the second operand to subtract.
     #: Returns:
     #:   the result of the subtraction.
-    def sub(self, other: self) -> self.output
+    def sub(self, other: &self) -> self.output
 
 #: Multiplication operator. The associated type output specifies the return type.
 pub trait mul:
@@ -37,7 +37,7 @@ pub trait mul:
     #:   other: the second operand to multiply.
     #: Returns:
     #:   the result of the multiplication.
-    def mul(self, other: self) -> self.output
+    def mul(self, other: &self) -> self.output
 
 #: Division operator. The associated type output specifies the return type.
 pub trait div:
@@ -50,7 +50,7 @@ pub trait div:
     #:   other: the second operand to divide by (divisor).
     #: Returns:
     #:   the result of the division.
-    def div(self, other: self) -> self.output
+    def div(self, other: &self) -> self.output
 
 #: Remainder operator. The associated type output specifies the return type.
 pub trait rem:
@@ -63,7 +63,7 @@ pub trait rem:
     #:   other: the second operand to divide by (divisor).
     #: Returns:
     #:   the remainder of the division.
-    def rem(self, other: self) -> self.output
+    def rem(self, other: &self) -> self.output
 
 #: Unary negation operator. The associated type output specifies the return type.
 pub trait neg:

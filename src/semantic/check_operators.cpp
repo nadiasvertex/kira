@@ -1079,8 +1079,8 @@ auto checker::wire_str_equality_dispatch(const ast::binary_expr &binary,
 
 auto checker::record_binary_lendings(const ast::binary_expr &binary,
                                      type_id target) -> void {
-  // Each operand is passed at the operator's `Self`: `other: self` or
-  // `other: &self`, or `other: str` for the `str` operators.
+  // Each operand is passed at the operator's `Self`, which the trait
+  // borrows: `other: &self`.
   if (binary.lhs != nullptr) {
     record_operand_lending(*binary.lhs, target);
   }

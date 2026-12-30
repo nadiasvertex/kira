@@ -419,8 +419,8 @@ private:
   local_id yield_slot_ = k_no_local;
   /// The `parameter_storage` of each parameter or owned capture's local.
   std::unordered_map<local_id, local_id> storage_of_;
-  /// For a call's reference result, and the temporary a place reads it
-  /// through: a holder of what the place it points at may hold, which is
+  /// For a call's reference result, the temporary a place reads it through,
+  /// and a `let` of a shared borrow: a holder of what the place it points at may hold, which is
   /// what the arguments that reach it hold.
   std::unordered_map<local_id, local_id> referent_contents_;
   /// The storages a token lets the body write through.
@@ -625,6 +625,19 @@ private:
 
   auto stash(local_id temp, const value &v) -> void {
     flow(temp, v, /*replace=*/false);
+  }
+
+  /// What the place a reference `v` points at may hold: all that `v` carries
+  /// but the borrow of the place itself.
+  [[nodiscard]] static auto inside_of(const value &v) -> value {
+    if (v.inside_from != k_no_local) {
+      return value::from_holder(v.inside_from);
+    }
+    auto inside = value{.loans = {}, .sources = v.sources,
+                        .strip = v.inside_strip};
+    std::ranges::copy_if(v.loans, std::back_inserter(inside.loans),
+                         [&](loan_id loan) { return loan != v.own; });
+    return inside;
   }
 
   auto bind_value(local_id local, const value &v) -> void {
@@ -2320,8 +2333,8 @@ private:
     // place that holds it.
     // What a call's reference result points at holds only what the
     // arguments that reach it hold, not the borrows the reference is.
-    if (const auto inner = referent_contents_.find(r.local);
-        inner != referent_contents_.end() && derefs_root(r)) {
+    const auto inner = referent_contents_.find(r.local);
+    if (inner != referent_contents_.end() && derefs_root(r)) {
       return value::from_holder(inner->second);
     }
     return value{.loans = {},
@@ -2330,7 +2343,11 @@ private:
                  .own = k_no_loan,
                  .inside_strip = r.steps.empty() || derefs_root(r)
                                      ? storage_of(r.local)
-                                     : k_no_local};
+                                     : k_no_local,
+                 .inside_from = inner != referent_contents_.end() &&
+                                        r.steps.empty()
+                                    ? inner->second
+                                    : k_no_local};
   }
 
   [[nodiscard]] auto guard_move(const resolved_place &r, source_span span) const
@@ -3356,15 +3373,7 @@ private:
       }
       stash(o.top, v);
       if (o.rest != o.top) {
-        if (v.inside_from != k_no_local) {
-          stash(o.rest, value::from_holder(v.inside_from));
-          return;
-        }
-        auto inside = value{.loans = {}, .sources = v.sources,
-                            .strip = v.inside_strip};
-        std::ranges::copy_if(v.loans, std::back_inserter(inside.loans),
-                             [&](loan_id loan) { return loan != v.own; });
-        stash(o.rest, inside);
+        stash(o.rest, inside_of(v));
       }
     };
     if (c.target.value != nullptr) {
@@ -4738,7 +4747,9 @@ private:
       if (l.value->kind == node_kind::lambda) {
         v = eval_lambda(static_cast<const lambda &>(*l.value), &spelled);
       } else {
-        keep_with_let(*l.value);
+        if (!l.part_of_statement) {
+          keep_with_let(*l.value);
+        }
         v = eval(*l.value);
       }
     }
@@ -4768,6 +4779,13 @@ private:
     }
     if (l.value != nullptr) {
       bind_value(local, v);
+      if (!l.is_mut && v.own != k_no_loan && is_shared_reference(l.type)) {
+        // `let r = &v`: what `*r` holds is what `v` holds, and nothing
+        // changes it while `r` borrows it.
+        const auto inner = new_temp(local_role::call_temp);
+        stash(inner, inside_of(v));
+        referent_contents_.insert_or_assign(local, inner);
+      }
     }
   }
 

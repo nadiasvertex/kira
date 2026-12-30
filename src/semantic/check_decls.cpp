@@ -2333,7 +2333,7 @@ auto checker::record_trait_method_signature(const ast::trait_decl &trait,
     -> void {
   auto &types = session_.types_;
   const auto self = function_.self_type_;
-  // What a call through a bound sees of `add(self, other: self) ->
+  // What a call through a bound sees of `add(self, other: &self) ->
   // self.output`: `output`'s default, which a bound fixes it to, or `self`'s
   // projection when it has none.
   auto self_args = std::vector<type_id>{};

@@ -12,7 +12,7 @@ module codegen_stress.operator_through_generic_impl
 type wrap[T] = { v: T }
 
 impl[T: add] add for wrap[T]:
-    def add(self, other: wrap[T]) -> wrap[T]:
+    def add(self, other: &wrap[T]) -> wrap[T]:
         return wrap { v: self.v + other.v }
 
 impl[T: neg] neg for wrap[T]:

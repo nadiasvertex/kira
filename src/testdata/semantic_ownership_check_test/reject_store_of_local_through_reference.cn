@@ -1,0 +1,26 @@
+module ownership.store_of_local_through_reference
+
+# `let r = &h`: what `r` points at holds a borrow of the local `n`, so
+# storing a part of it where a parameter points is rejected. The borrow of
+# `h` itself is not stored.
+type holder = { at: &int32 }
+
+impl add for holder:
+    def add(self, other: &self) -> self: holder { at: other.at }
+
+def push_part(out: &mut list[&int32]) -> unit:
+    let n = 1
+    let h = holder { at: &n }
+    let r = &h
+    out.push(r.at)
+
+def sum_of(out: &mut holder) -> unit:
+    let m = 1
+    let h = holder { at: &m }
+    let r = &h
+    *out = *out + *r
+
+def compound(out: &mut list[holder]) -> unit:
+    let k = 1
+    let h = holder { at: &k }
+    out[0] += h

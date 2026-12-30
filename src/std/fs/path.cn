@@ -74,7 +74,7 @@ impl show for path:
 
 impl div for path:
     type output = path
-    def div(self, other: path) -> path:
+    def div(self, other: &path) -> path:
         return self.join(other.as_str())
 
 impl eq for path:

@@ -62,17 +62,14 @@ def moved_in() -> int32:
     let f = move () => m.n()
     f() + eat(m)
 
-# Arithmetic takes its second operand.
-def added() -> bool:
-    let p = number()
-    let q = number()
-    p + q == p + q
-
-# A comparison and an interpolation only lend.
+# An operator and an interpolation only lend.
 def fine() -> int32:
     let z = copied()
     let y = number()
     let w = number()
-    let same = y == w and w == y
+    var u = y + w
+    u += w
+    u += u
+    let same = y == w and w == y and y + w == y + w and w + w == u
     let text = "{w}{w}{same}"
     eat(z) + eat(z)

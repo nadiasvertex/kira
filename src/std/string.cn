@@ -293,8 +293,8 @@ intrinsic def rt_str_concat(a: str, b: str) -> string
 #:   a new string containing the contents of both.
 impl add for str:
     type output = string
-    def add(self, other: str) -> string:
-        return rt_str_concat(self, other)
+    def add(self, other: &str) -> string:
+        return rt_str_concat(self, *other)
 
 #: `"ell" in "hello"`: whether the text occurs in this one.
 impl contains[str] for str:

@@ -7950,7 +7950,7 @@ function codegen_stress.instances_by_substitution.money::add
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: &money origin=k1
-  param %1 other: money origin=k2
+  param %1 other: &money origin=k2
   body
     block : money origin=k3 continues=no
       return origin=k4 continues=no
@@ -7969,7 +7969,8 @@ function codegen_stress.instances_by_substitution.money::add
               operand
                 use : int64 origin=k8 continues=no
                   mode=copy
-                  place root=local symbol=%1 name=other module= type=money
+                  place root=local symbol=%1 name=other module= type=&money
+                    step deref name= index=0 type=money in_bounds=no
                     step field name=cents index=0 type=int64 in_bounds=no
   parameters_scope=k9
 function codegen_stress.instances_by_substitution.money::cmp
@@ -8612,15 +8613,15 @@ function codegen_stress.instances_by_substitution.sum_list
                               context_origin=-
                               callee form=trait_method name=add owner_module=std.traits impl_target= trait_name=add decl=add instance_of=null
                                 generic_args=[]
-                                signature=fn(&T, T) -> T receiver=shared
+                                signature=fn(&T, &T) -> T receiver=shared
                                 self_type=T trait_args=[]
                               arg
                                 borrow : &T origin=k18 continues=no
                                   is_mut=no inserted=yes two_phase=no
                                   place root=local symbol=%2 name=acc module= type=T
                               arg
-                                use : T origin=k19 continues=no
-                                  mode=move
+                                borrow : &T origin=k19 continues=no
+                                  is_mut=no inserted=yes two_phase=no
                                   place root=local symbol=%4 name=x module= type=T
                     arm origin=-
                       disjoint=yes
@@ -8792,14 +8793,14 @@ function codegen_stress.instances_by_substitution.sum_list$money
                               context_origin=-
                               callee form=function name=money::add owner_module=codegen_stress.instances_by_substitution impl_target=money trait_name= decl=add instance_of=null
                                 generic_args=[]
-                                signature=fn(&money, money) -> money receiver=shared
+                                signature=fn(&money, &money) -> money receiver=shared
                               arg
                                 borrow : &money origin=k18 continues=no
                                   is_mut=no inserted=yes two_phase=no
                                   place root=local symbol=%2 name=acc module= type=money
                               arg
-                                use : money origin=k19 continues=no
-                                  mode=move
+                                borrow : &money origin=k19 continues=no
+                                  is_mut=no inserted=yes two_phase=no
                                   place root=local symbol=%4 name=x module= type=money
                     arm origin=-
                       disjoint=yes
@@ -15705,7 +15706,7 @@ function codegen_stress.ufcs.argument_order
           context_origin=-
           callee form=function name=int32::sub owner_module=std.traits impl_target=int32 trait_name=sub decl=sub instance_of=null
             generic_args=[]
-            signature=fn(int32, int32) -> int32 receiver=by_value
+            signature=fn(int32, &int32) -> int32 receiver=by_value
           arg
             use : int32 origin=k4 continues=no
               mode=copy
@@ -15714,9 +15715,13 @@ function codegen_stress.ufcs.argument_order
                   literal : int32 origin=k5 continues=no
                     token=integer literal spelling=30
           arg
-            literal : int32 origin=k6 continues=no
-              token=integer literal spelling=6
-  parameters_scope=k7
+            borrow : &int32 origin=k6 continues=no
+              is_mut=no inserted=yes two_phase=no
+              place root=temporary symbol=- name= module= type=int32
+                root_value
+                  literal : int32 origin=k7 continues=no
+                    token=integer literal spelling=6
+  parameters_scope=k8
 function codegen_stress.ufcs.builtin_receiver_form
   declared_name=builtin_receiver_form decl=set instance_of=null
   generic_params=[]
@@ -16113,7 +16118,7 @@ function codegen_stress.ufcs.scalar_form
           context_origin=-
           callee form=function name=int32::add owner_module=std.traits impl_target=int32 trait_name=add decl=add instance_of=null
             generic_args=[]
-            signature=fn(int32, int32) -> int32 receiver=by_value
+            signature=fn(int32, &int32) -> int32 receiver=by_value
           arg
             use : int32 origin=k10 continues=no
               mode=copy
@@ -16122,21 +16127,25 @@ function codegen_stress.ufcs.scalar_form
                   literal : int32 origin=k11 continues=no
                     token=integer literal spelling=8
           arg
-            literal : int32 origin=k12 continues=no
-              token=integer literal spelling=12
-      return origin=k13 continues=no
+            borrow : &int32 origin=k12 continues=no
+              is_mut=no inserted=yes two_phase=no
+              place root=temporary symbol=- name= module= type=int32
+                root_value
+                  literal : int32 origin=k13 continues=no
+                    token=integer literal spelling=12
+      return origin=k14 continues=no
         suspension=-
-        primitive : int32 origin=k14 continues=no
+        primitive : int32 origin=k15 continues=no
           binary=+ unary=-
-          operand
-            use : int32 origin=k15 continues=no
-              mode=copy
-              place root=local symbol=%0 name=a module= type=int32
           operand
             use : int32 origin=k16 continues=no
               mode=copy
+              place root=local symbol=%0 name=a module= type=int32
+          operand
+            use : int32 origin=k17 continues=no
+              mode=copy
               place root=local symbol=%1 name=b module= type=int32
-  parameters_scope=k17
+  parameters_scope=k18
 function codegen_stress.ufcs.sub
   declared_name=sub decl=set instance_of=null
   generic_params=[]
@@ -24989,15 +24998,15 @@ function std.algo.product
                           context_origin=-
                           callee form=trait_method name=mul owner_module=std.traits impl_target= trait_name=mul decl=mul instance_of=null
                             generic_args=[]
-                            signature=fn(&T, T) -> T receiver=shared
+                            signature=fn(&T, &T) -> T receiver=shared
                             self_type=T trait_args=[]
                           arg
                             borrow : &T origin=k16 continues=no
                               is_mut=no inserted=yes two_phase=no
                               place root=local symbol=%2 name=total module= type=T
                           arg
-                            use : T origin=k17 continues=no
-                              mode=move
+                            borrow : &T origin=k17 continues=no
+                              is_mut=no inserted=yes two_phase=no
                               place root=local symbol=%3 name=x module= type=T
                 arm origin=-
                   disjoint=yes
@@ -28034,15 +28043,15 @@ function std.algo.sum
                           context_origin=-
                           callee form=trait_method name=add owner_module=std.traits impl_target= trait_name=add decl=add instance_of=null
                             generic_args=[]
-                            signature=fn(&T, T) -> T receiver=shared
+                            signature=fn(&T, &T) -> T receiver=shared
                             self_type=T trait_args=[]
                           arg
                             borrow : &T origin=k16 continues=no
                               is_mut=no inserted=yes two_phase=no
                               place root=local symbol=%2 name=total module= type=T
                           arg
-                            use : T origin=k17 continues=no
-                              mode=move
+                            borrow : &T origin=k17 continues=no
+                              is_mut=no inserted=yes two_phase=no
                               place root=local symbol=%3 name=x module= type=T
                 arm origin=-
                   disjoint=yes
@@ -53943,7 +53952,7 @@ function std.string.str::add
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: &str origin=k1
-  param %1 other: str origin=k2
+  param %1 other: &str origin=k2
   body
     block : string origin=k3 continues=no
       return origin=k4 continues=no
@@ -53961,7 +53970,8 @@ function std.string.str::add
           arg
             use : str origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=str
+              place root=local symbol=%1 name=other module= type=&str
+                step deref name= index=0 type=str in_bounds=no
   parameters_scope=k8
 function std.string.str::cmp
   declared_name=cmp decl=set instance_of=null
@@ -62361,7 +62371,7 @@ function std.traits.byte::add
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: byte origin=k1
-  param %1 other: byte origin=k2
+  param %1 other: &byte origin=k2
   body
     block : byte origin=k3 continues=no
       return origin=k4 continues=no
@@ -62375,7 +62385,8 @@ function std.traits.byte::add
           operand
             use : byte origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=byte
+              place root=local symbol=%1 name=other module= type=&byte
+                step deref name= index=0 type=byte in_bounds=no
   parameters_scope=k8
 function std.traits.byte::cmp
   declared_name=cmp decl=set instance_of=null
@@ -62490,7 +62501,7 @@ function std.traits.byte::div
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: byte origin=k1
-  param %1 other: byte origin=k2
+  param %1 other: &byte origin=k2
   body
     block : byte origin=k3 continues=no
       return origin=k4 continues=no
@@ -62504,7 +62515,8 @@ function std.traits.byte::div
           operand
             use : byte origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=byte
+              place root=local symbol=%1 name=other module= type=&byte
+                step deref name= index=0 type=byte in_bounds=no
   parameters_scope=k8
 function std.traits.byte::eq
   declared_name=eq decl=set instance_of=null
@@ -62539,7 +62551,7 @@ function std.traits.byte::mul
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: byte origin=k1
-  param %1 other: byte origin=k2
+  param %1 other: &byte origin=k2
   body
     block : byte origin=k3 continues=no
       return origin=k4 continues=no
@@ -62553,7 +62565,8 @@ function std.traits.byte::mul
           operand
             use : byte origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=byte
+              place root=local symbol=%1 name=other module= type=&byte
+                step deref name= index=0 type=byte in_bounds=no
   parameters_scope=k8
 function std.traits.byte::rem
   declared_name=rem decl=set instance_of=null
@@ -62563,7 +62576,7 @@ function std.traits.byte::rem
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: byte origin=k1
-  param %1 other: byte origin=k2
+  param %1 other: &byte origin=k2
   body
     block : byte origin=k3 continues=no
       return origin=k4 continues=no
@@ -62577,7 +62590,8 @@ function std.traits.byte::rem
           operand
             use : byte origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=byte
+              place root=local symbol=%1 name=other module= type=&byte
+                step deref name= index=0 type=byte in_bounds=no
   parameters_scope=k8
 function std.traits.byte::show
   declared_name=show decl=set instance_of=null
@@ -62656,7 +62670,7 @@ function std.traits.byte::sub
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: byte origin=k1
-  param %1 other: byte origin=k2
+  param %1 other: &byte origin=k2
   body
     block : byte origin=k3 continues=no
       return origin=k4 continues=no
@@ -62670,7 +62684,8 @@ function std.traits.byte::sub
           operand
             use : byte origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=byte
+              place root=local symbol=%1 name=other module= type=&byte
+                step deref name= index=0 type=byte in_bounds=no
   parameters_scope=k8
 function std.traits.char::cmp
   declared_name=cmp decl=set instance_of=null
@@ -63143,7 +63158,7 @@ function std.traits.float32::add
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: float32 origin=k1
-  param %1 other: float32 origin=k2
+  param %1 other: &float32 origin=k2
   body
     block : float32 origin=k3 continues=no
       return origin=k4 continues=no
@@ -63157,7 +63172,8 @@ function std.traits.float32::add
           operand
             use : float32 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=float32
+              place root=local symbol=%1 name=other module= type=&float32
+                step deref name= index=0 type=float32 in_bounds=no
   parameters_scope=k8
 function std.traits.float32::cmp
   declared_name=cmp decl=set instance_of=null
@@ -63275,7 +63291,7 @@ function std.traits.float32::div
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: float32 origin=k1
-  param %1 other: float32 origin=k2
+  param %1 other: &float32 origin=k2
   body
     block : float32 origin=k3 continues=no
       return origin=k4 continues=no
@@ -63289,7 +63305,8 @@ function std.traits.float32::div
           operand
             use : float32 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=float32
+              place root=local symbol=%1 name=other module= type=&float32
+                step deref name= index=0 type=float32 in_bounds=no
   parameters_scope=k8
 function std.traits.float32::eq
   declared_name=eq decl=set instance_of=null
@@ -63324,7 +63341,7 @@ function std.traits.float32::mul
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: float32 origin=k1
-  param %1 other: float32 origin=k2
+  param %1 other: &float32 origin=k2
   body
     block : float32 origin=k3 continues=no
       return origin=k4 continues=no
@@ -63338,7 +63355,8 @@ function std.traits.float32::mul
           operand
             use : float32 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=float32
+              place root=local symbol=%1 name=other module= type=&float32
+                step deref name= index=0 type=float32 in_bounds=no
   parameters_scope=k8
 function std.traits.float32::neg
   declared_name=neg decl=set instance_of=null
@@ -63367,7 +63385,7 @@ function std.traits.float32::rem
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: float32 origin=k1
-  param %1 other: float32 origin=k2
+  param %1 other: &float32 origin=k2
   body
     block : float32 origin=k3 continues=no
       return origin=k4 continues=no
@@ -63381,7 +63399,8 @@ function std.traits.float32::rem
           operand
             use : float32 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=float32
+              place root=local symbol=%1 name=other module= type=&float32
+                step deref name= index=0 type=float32 in_bounds=no
   parameters_scope=k8
 function std.traits.float32::show
   declared_name=show decl=set instance_of=null
@@ -63441,7 +63460,7 @@ function std.traits.float32::sub
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: float32 origin=k1
-  param %1 other: float32 origin=k2
+  param %1 other: &float32 origin=k2
   body
     block : float32 origin=k3 continues=no
       return origin=k4 continues=no
@@ -63455,7 +63474,8 @@ function std.traits.float32::sub
           operand
             use : float32 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=float32
+              place root=local symbol=%1 name=other module= type=&float32
+                step deref name= index=0 type=float32 in_bounds=no
   parameters_scope=k8
 function std.traits.float64::add
   declared_name=add decl=set instance_of=null
@@ -63465,7 +63485,7 @@ function std.traits.float64::add
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: float64 origin=k1
-  param %1 other: float64 origin=k2
+  param %1 other: &float64 origin=k2
   body
     block : float64 origin=k3 continues=no
       return origin=k4 continues=no
@@ -63479,7 +63499,8 @@ function std.traits.float64::add
           operand
             use : float64 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=float64
+              place root=local symbol=%1 name=other module= type=&float64
+                step deref name= index=0 type=float64 in_bounds=no
   parameters_scope=k8
 function std.traits.float64::cmp
   declared_name=cmp decl=set instance_of=null
@@ -63596,7 +63617,7 @@ function std.traits.float64::div
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: float64 origin=k1
-  param %1 other: float64 origin=k2
+  param %1 other: &float64 origin=k2
   body
     block : float64 origin=k3 continues=no
       return origin=k4 continues=no
@@ -63610,7 +63631,8 @@ function std.traits.float64::div
           operand
             use : float64 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=float64
+              place root=local symbol=%1 name=other module= type=&float64
+                step deref name= index=0 type=float64 in_bounds=no
   parameters_scope=k8
 function std.traits.float64::eq
   declared_name=eq decl=set instance_of=null
@@ -63645,7 +63667,7 @@ function std.traits.float64::mul
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: float64 origin=k1
-  param %1 other: float64 origin=k2
+  param %1 other: &float64 origin=k2
   body
     block : float64 origin=k3 continues=no
       return origin=k4 continues=no
@@ -63659,7 +63681,8 @@ function std.traits.float64::mul
           operand
             use : float64 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=float64
+              place root=local symbol=%1 name=other module= type=&float64
+                step deref name= index=0 type=float64 in_bounds=no
   parameters_scope=k8
 function std.traits.float64::neg
   declared_name=neg decl=set instance_of=null
@@ -63688,7 +63711,7 @@ function std.traits.float64::rem
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: float64 origin=k1
-  param %1 other: float64 origin=k2
+  param %1 other: &float64 origin=k2
   body
     block : float64 origin=k3 continues=no
       return origin=k4 continues=no
@@ -63702,7 +63725,8 @@ function std.traits.float64::rem
           operand
             use : float64 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=float64
+              place root=local symbol=%1 name=other module= type=&float64
+                step deref name= index=0 type=float64 in_bounds=no
   parameters_scope=k8
 function std.traits.float64::show
   declared_name=show decl=set instance_of=null
@@ -63761,7 +63785,7 @@ function std.traits.float64::sub
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: float64 origin=k1
-  param %1 other: float64 origin=k2
+  param %1 other: &float64 origin=k2
   body
     block : float64 origin=k3 continues=no
       return origin=k4 continues=no
@@ -63775,7 +63799,8 @@ function std.traits.float64::sub
           operand
             use : float64 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=float64
+              place root=local symbol=%1 name=other module= type=&float64
+                step deref name= index=0 type=float64 in_bounds=no
   parameters_scope=k8
 function std.traits.int128::add
   declared_name=add decl=set instance_of=null
@@ -63785,7 +63810,7 @@ function std.traits.int128::add
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int128 origin=k1
-  param %1 other: int128 origin=k2
+  param %1 other: &int128 origin=k2
   body
     block : int128 origin=k3 continues=no
       return origin=k4 continues=no
@@ -63799,7 +63824,8 @@ function std.traits.int128::add
           operand
             use : int128 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int128
+              place root=local symbol=%1 name=other module= type=&int128
+                step deref name= index=0 type=int128 in_bounds=no
   parameters_scope=k8
 function std.traits.int128::cmp
   declared_name=cmp decl=set instance_of=null
@@ -63913,7 +63939,7 @@ function std.traits.int128::div
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int128 origin=k1
-  param %1 other: int128 origin=k2
+  param %1 other: &int128 origin=k2
   body
     block : int128 origin=k3 continues=no
       return origin=k4 continues=no
@@ -63927,7 +63953,8 @@ function std.traits.int128::div
           operand
             use : int128 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int128
+              place root=local symbol=%1 name=other module= type=&int128
+                step deref name= index=0 type=int128 in_bounds=no
   parameters_scope=k8
 function std.traits.int128::eq
   declared_name=eq decl=set instance_of=null
@@ -63962,7 +63989,7 @@ function std.traits.int128::mul
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int128 origin=k1
-  param %1 other: int128 origin=k2
+  param %1 other: &int128 origin=k2
   body
     block : int128 origin=k3 continues=no
       return origin=k4 continues=no
@@ -63976,7 +64003,8 @@ function std.traits.int128::mul
           operand
             use : int128 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int128
+              place root=local symbol=%1 name=other module= type=&int128
+                step deref name= index=0 type=int128 in_bounds=no
   parameters_scope=k8
 function std.traits.int128::neg
   declared_name=neg decl=set instance_of=null
@@ -64005,7 +64033,7 @@ function std.traits.int128::rem
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int128 origin=k1
-  param %1 other: int128 origin=k2
+  param %1 other: &int128 origin=k2
   body
     block : int128 origin=k3 continues=no
       return origin=k4 continues=no
@@ -64019,7 +64047,8 @@ function std.traits.int128::rem
           operand
             use : int128 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int128
+              place root=local symbol=%1 name=other module= type=&int128
+                step deref name= index=0 type=int128 in_bounds=no
   parameters_scope=k8
 function std.traits.int128::show
   declared_name=show decl=set instance_of=null
@@ -64097,7 +64126,7 @@ function std.traits.int128::sub
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int128 origin=k1
-  param %1 other: int128 origin=k2
+  param %1 other: &int128 origin=k2
   body
     block : int128 origin=k3 continues=no
       return origin=k4 continues=no
@@ -64111,7 +64140,8 @@ function std.traits.int128::sub
           operand
             use : int128 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int128
+              place root=local symbol=%1 name=other module= type=&int128
+                step deref name= index=0 type=int128 in_bounds=no
   parameters_scope=k8
 function std.traits.int16::add
   declared_name=add decl=set instance_of=null
@@ -64121,7 +64151,7 @@ function std.traits.int16::add
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int16 origin=k1
-  param %1 other: int16 origin=k2
+  param %1 other: &int16 origin=k2
   body
     block : int16 origin=k3 continues=no
       return origin=k4 continues=no
@@ -64135,7 +64165,8 @@ function std.traits.int16::add
           operand
             use : int16 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int16
+              place root=local symbol=%1 name=other module= type=&int16
+                step deref name= index=0 type=int16 in_bounds=no
   parameters_scope=k8
 function std.traits.int16::cmp
   declared_name=cmp decl=set instance_of=null
@@ -64250,7 +64281,7 @@ function std.traits.int16::div
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int16 origin=k1
-  param %1 other: int16 origin=k2
+  param %1 other: &int16 origin=k2
   body
     block : int16 origin=k3 continues=no
       return origin=k4 continues=no
@@ -64264,7 +64295,8 @@ function std.traits.int16::div
           operand
             use : int16 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int16
+              place root=local symbol=%1 name=other module= type=&int16
+                step deref name= index=0 type=int16 in_bounds=no
   parameters_scope=k8
 function std.traits.int16::eq
   declared_name=eq decl=set instance_of=null
@@ -64299,7 +64331,7 @@ function std.traits.int16::mul
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int16 origin=k1
-  param %1 other: int16 origin=k2
+  param %1 other: &int16 origin=k2
   body
     block : int16 origin=k3 continues=no
       return origin=k4 continues=no
@@ -64313,7 +64345,8 @@ function std.traits.int16::mul
           operand
             use : int16 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int16
+              place root=local symbol=%1 name=other module= type=&int16
+                step deref name= index=0 type=int16 in_bounds=no
   parameters_scope=k8
 function std.traits.int16::neg
   declared_name=neg decl=set instance_of=null
@@ -64342,7 +64375,7 @@ function std.traits.int16::rem
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int16 origin=k1
-  param %1 other: int16 origin=k2
+  param %1 other: &int16 origin=k2
   body
     block : int16 origin=k3 continues=no
       return origin=k4 continues=no
@@ -64356,7 +64389,8 @@ function std.traits.int16::rem
           operand
             use : int16 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int16
+              place root=local symbol=%1 name=other module= type=&int16
+                step deref name= index=0 type=int16 in_bounds=no
   parameters_scope=k8
 function std.traits.int16::show
   declared_name=show decl=set instance_of=null
@@ -64435,7 +64469,7 @@ function std.traits.int16::sub
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int16 origin=k1
-  param %1 other: int16 origin=k2
+  param %1 other: &int16 origin=k2
   body
     block : int16 origin=k3 continues=no
       return origin=k4 continues=no
@@ -64449,7 +64483,8 @@ function std.traits.int16::sub
           operand
             use : int16 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int16
+              place root=local symbol=%1 name=other module= type=&int16
+                step deref name= index=0 type=int16 in_bounds=no
   parameters_scope=k8
 function std.traits.int32::add
   declared_name=add decl=set instance_of=null
@@ -64459,7 +64494,7 @@ function std.traits.int32::add
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int32 origin=k1
-  param %1 other: int32 origin=k2
+  param %1 other: &int32 origin=k2
   body
     block : int32 origin=k3 continues=no
       return origin=k4 continues=no
@@ -64473,7 +64508,8 @@ function std.traits.int32::add
           operand
             use : int32 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int32
+              place root=local symbol=%1 name=other module= type=&int32
+                step deref name= index=0 type=int32 in_bounds=no
   parameters_scope=k8
 function std.traits.int32::cmp
   declared_name=cmp decl=set instance_of=null
@@ -64588,7 +64624,7 @@ function std.traits.int32::div
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int32 origin=k1
-  param %1 other: int32 origin=k2
+  param %1 other: &int32 origin=k2
   body
     block : int32 origin=k3 continues=no
       return origin=k4 continues=no
@@ -64602,7 +64638,8 @@ function std.traits.int32::div
           operand
             use : int32 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int32
+              place root=local symbol=%1 name=other module= type=&int32
+                step deref name= index=0 type=int32 in_bounds=no
   parameters_scope=k8
 function std.traits.int32::eq
   declared_name=eq decl=set instance_of=null
@@ -64637,7 +64674,7 @@ function std.traits.int32::mul
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int32 origin=k1
-  param %1 other: int32 origin=k2
+  param %1 other: &int32 origin=k2
   body
     block : int32 origin=k3 continues=no
       return origin=k4 continues=no
@@ -64651,7 +64688,8 @@ function std.traits.int32::mul
           operand
             use : int32 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int32
+              place root=local symbol=%1 name=other module= type=&int32
+                step deref name= index=0 type=int32 in_bounds=no
   parameters_scope=k8
 function std.traits.int32::neg
   declared_name=neg decl=set instance_of=null
@@ -64680,7 +64718,7 @@ function std.traits.int32::rem
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int32 origin=k1
-  param %1 other: int32 origin=k2
+  param %1 other: &int32 origin=k2
   body
     block : int32 origin=k3 continues=no
       return origin=k4 continues=no
@@ -64694,7 +64732,8 @@ function std.traits.int32::rem
           operand
             use : int32 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int32
+              place root=local symbol=%1 name=other module= type=&int32
+                step deref name= index=0 type=int32 in_bounds=no
   parameters_scope=k8
 function std.traits.int32::show
   declared_name=show decl=set instance_of=null
@@ -64773,7 +64812,7 @@ function std.traits.int32::sub
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int32 origin=k1
-  param %1 other: int32 origin=k2
+  param %1 other: &int32 origin=k2
   body
     block : int32 origin=k3 continues=no
       return origin=k4 continues=no
@@ -64787,7 +64826,8 @@ function std.traits.int32::sub
           operand
             use : int32 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int32
+              place root=local symbol=%1 name=other module= type=&int32
+                step deref name= index=0 type=int32 in_bounds=no
   parameters_scope=k8
 function std.traits.int64::add
   declared_name=add decl=set instance_of=null
@@ -64797,7 +64837,7 @@ function std.traits.int64::add
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int64 origin=k1
-  param %1 other: int64 origin=k2
+  param %1 other: &int64 origin=k2
   body
     block : int64 origin=k3 continues=no
       return origin=k4 continues=no
@@ -64811,7 +64851,8 @@ function std.traits.int64::add
           operand
             use : int64 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int64
+              place root=local symbol=%1 name=other module= type=&int64
+                step deref name= index=0 type=int64 in_bounds=no
   parameters_scope=k8
 function std.traits.int64::cmp
   declared_name=cmp decl=set instance_of=null
@@ -64925,7 +64966,7 @@ function std.traits.int64::div
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int64 origin=k1
-  param %1 other: int64 origin=k2
+  param %1 other: &int64 origin=k2
   body
     block : int64 origin=k3 continues=no
       return origin=k4 continues=no
@@ -64939,7 +64980,8 @@ function std.traits.int64::div
           operand
             use : int64 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int64
+              place root=local symbol=%1 name=other module= type=&int64
+                step deref name= index=0 type=int64 in_bounds=no
   parameters_scope=k8
 function std.traits.int64::eq
   declared_name=eq decl=set instance_of=null
@@ -64974,7 +65016,7 @@ function std.traits.int64::mul
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int64 origin=k1
-  param %1 other: int64 origin=k2
+  param %1 other: &int64 origin=k2
   body
     block : int64 origin=k3 continues=no
       return origin=k4 continues=no
@@ -64988,7 +65030,8 @@ function std.traits.int64::mul
           operand
             use : int64 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int64
+              place root=local symbol=%1 name=other module= type=&int64
+                step deref name= index=0 type=int64 in_bounds=no
   parameters_scope=k8
 function std.traits.int64::neg
   declared_name=neg decl=set instance_of=null
@@ -65017,7 +65060,7 @@ function std.traits.int64::rem
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int64 origin=k1
-  param %1 other: int64 origin=k2
+  param %1 other: &int64 origin=k2
   body
     block : int64 origin=k3 continues=no
       return origin=k4 continues=no
@@ -65031,7 +65074,8 @@ function std.traits.int64::rem
           operand
             use : int64 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int64
+              place root=local symbol=%1 name=other module= type=&int64
+                step deref name= index=0 type=int64 in_bounds=no
   parameters_scope=k8
 function std.traits.int64::show
   declared_name=show decl=set instance_of=null
@@ -65109,7 +65153,7 @@ function std.traits.int64::sub
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int64 origin=k1
-  param %1 other: int64 origin=k2
+  param %1 other: &int64 origin=k2
   body
     block : int64 origin=k3 continues=no
       return origin=k4 continues=no
@@ -65123,7 +65167,8 @@ function std.traits.int64::sub
           operand
             use : int64 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int64
+              place root=local symbol=%1 name=other module= type=&int64
+                step deref name= index=0 type=int64 in_bounds=no
   parameters_scope=k8
 function std.traits.int8::add
   declared_name=add decl=set instance_of=null
@@ -65133,7 +65178,7 @@ function std.traits.int8::add
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int8 origin=k1
-  param %1 other: int8 origin=k2
+  param %1 other: &int8 origin=k2
   body
     block : int8 origin=k3 continues=no
       return origin=k4 continues=no
@@ -65147,7 +65192,8 @@ function std.traits.int8::add
           operand
             use : int8 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int8
+              place root=local symbol=%1 name=other module= type=&int8
+                step deref name= index=0 type=int8 in_bounds=no
   parameters_scope=k8
 function std.traits.int8::cmp
   declared_name=cmp decl=set instance_of=null
@@ -65262,7 +65308,7 @@ function std.traits.int8::div
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int8 origin=k1
-  param %1 other: int8 origin=k2
+  param %1 other: &int8 origin=k2
   body
     block : int8 origin=k3 continues=no
       return origin=k4 continues=no
@@ -65276,7 +65322,8 @@ function std.traits.int8::div
           operand
             use : int8 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int8
+              place root=local symbol=%1 name=other module= type=&int8
+                step deref name= index=0 type=int8 in_bounds=no
   parameters_scope=k8
 function std.traits.int8::eq
   declared_name=eq decl=set instance_of=null
@@ -65311,7 +65358,7 @@ function std.traits.int8::mul
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int8 origin=k1
-  param %1 other: int8 origin=k2
+  param %1 other: &int8 origin=k2
   body
     block : int8 origin=k3 continues=no
       return origin=k4 continues=no
@@ -65325,7 +65372,8 @@ function std.traits.int8::mul
           operand
             use : int8 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int8
+              place root=local symbol=%1 name=other module= type=&int8
+                step deref name= index=0 type=int8 in_bounds=no
   parameters_scope=k8
 function std.traits.int8::neg
   declared_name=neg decl=set instance_of=null
@@ -65354,7 +65402,7 @@ function std.traits.int8::rem
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int8 origin=k1
-  param %1 other: int8 origin=k2
+  param %1 other: &int8 origin=k2
   body
     block : int8 origin=k3 continues=no
       return origin=k4 continues=no
@@ -65368,7 +65416,8 @@ function std.traits.int8::rem
           operand
             use : int8 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int8
+              place root=local symbol=%1 name=other module= type=&int8
+                step deref name= index=0 type=int8 in_bounds=no
   parameters_scope=k8
 function std.traits.int8::show
   declared_name=show decl=set instance_of=null
@@ -65447,7 +65496,7 @@ function std.traits.int8::sub
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: int8 origin=k1
-  param %1 other: int8 origin=k2
+  param %1 other: &int8 origin=k2
   body
     block : int8 origin=k3 continues=no
       return origin=k4 continues=no
@@ -65461,7 +65510,8 @@ function std.traits.int8::sub
           operand
             use : int8 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=int8
+              place root=local symbol=%1 name=other module= type=&int8
+                step deref name= index=0 type=int8 in_bounds=no
   parameters_scope=k8
 function std.traits.isize::add
   declared_name=add decl=set instance_of=null
@@ -65471,7 +65521,7 @@ function std.traits.isize::add
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: isize origin=k1
-  param %1 other: isize origin=k2
+  param %1 other: &isize origin=k2
   body
     block : isize origin=k3 continues=no
       return origin=k4 continues=no
@@ -65485,7 +65535,8 @@ function std.traits.isize::add
           operand
             use : isize origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=isize
+              place root=local symbol=%1 name=other module= type=&isize
+                step deref name= index=0 type=isize in_bounds=no
   parameters_scope=k8
 function std.traits.isize::cmp
   declared_name=cmp decl=set instance_of=null
@@ -65600,7 +65651,7 @@ function std.traits.isize::div
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: isize origin=k1
-  param %1 other: isize origin=k2
+  param %1 other: &isize origin=k2
   body
     block : isize origin=k3 continues=no
       return origin=k4 continues=no
@@ -65614,7 +65665,8 @@ function std.traits.isize::div
           operand
             use : isize origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=isize
+              place root=local symbol=%1 name=other module= type=&isize
+                step deref name= index=0 type=isize in_bounds=no
   parameters_scope=k8
 function std.traits.isize::eq
   declared_name=eq decl=set instance_of=null
@@ -65649,7 +65701,7 @@ function std.traits.isize::mul
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: isize origin=k1
-  param %1 other: isize origin=k2
+  param %1 other: &isize origin=k2
   body
     block : isize origin=k3 continues=no
       return origin=k4 continues=no
@@ -65663,7 +65715,8 @@ function std.traits.isize::mul
           operand
             use : isize origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=isize
+              place root=local symbol=%1 name=other module= type=&isize
+                step deref name= index=0 type=isize in_bounds=no
   parameters_scope=k8
 function std.traits.isize::neg
   declared_name=neg decl=set instance_of=null
@@ -65692,7 +65745,7 @@ function std.traits.isize::rem
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: isize origin=k1
-  param %1 other: isize origin=k2
+  param %1 other: &isize origin=k2
   body
     block : isize origin=k3 continues=no
       return origin=k4 continues=no
@@ -65706,7 +65759,8 @@ function std.traits.isize::rem
           operand
             use : isize origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=isize
+              place root=local symbol=%1 name=other module= type=&isize
+                step deref name= index=0 type=isize in_bounds=no
   parameters_scope=k8
 function std.traits.isize::show
   declared_name=show decl=set instance_of=null
@@ -65785,7 +65839,7 @@ function std.traits.isize::sub
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: isize origin=k1
-  param %1 other: isize origin=k2
+  param %1 other: &isize origin=k2
   body
     block : isize origin=k3 continues=no
       return origin=k4 continues=no
@@ -65799,7 +65853,8 @@ function std.traits.isize::sub
           operand
             use : isize origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=isize
+              place root=local symbol=%1 name=other module= type=&isize
+                step deref name= index=0 type=isize in_bounds=no
   parameters_scope=k8
 function std.traits.uint128::add
   declared_name=add decl=set instance_of=null
@@ -65809,7 +65864,7 @@ function std.traits.uint128::add
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint128 origin=k1
-  param %1 other: uint128 origin=k2
+  param %1 other: &uint128 origin=k2
   body
     block : uint128 origin=k3 continues=no
       return origin=k4 continues=no
@@ -65823,7 +65878,8 @@ function std.traits.uint128::add
           operand
             use : uint128 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint128
+              place root=local symbol=%1 name=other module= type=&uint128
+                step deref name= index=0 type=uint128 in_bounds=no
   parameters_scope=k8
 function std.traits.uint128::cmp
   declared_name=cmp decl=set instance_of=null
@@ -65937,7 +65993,7 @@ function std.traits.uint128::div
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint128 origin=k1
-  param %1 other: uint128 origin=k2
+  param %1 other: &uint128 origin=k2
   body
     block : uint128 origin=k3 continues=no
       return origin=k4 continues=no
@@ -65951,7 +66007,8 @@ function std.traits.uint128::div
           operand
             use : uint128 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint128
+              place root=local symbol=%1 name=other module= type=&uint128
+                step deref name= index=0 type=uint128 in_bounds=no
   parameters_scope=k8
 function std.traits.uint128::eq
   declared_name=eq decl=set instance_of=null
@@ -65986,7 +66043,7 @@ function std.traits.uint128::mul
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint128 origin=k1
-  param %1 other: uint128 origin=k2
+  param %1 other: &uint128 origin=k2
   body
     block : uint128 origin=k3 continues=no
       return origin=k4 continues=no
@@ -66000,7 +66057,8 @@ function std.traits.uint128::mul
           operand
             use : uint128 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint128
+              place root=local symbol=%1 name=other module= type=&uint128
+                step deref name= index=0 type=uint128 in_bounds=no
   parameters_scope=k8
 function std.traits.uint128::rem
   declared_name=rem decl=set instance_of=null
@@ -66010,7 +66068,7 @@ function std.traits.uint128::rem
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint128 origin=k1
-  param %1 other: uint128 origin=k2
+  param %1 other: &uint128 origin=k2
   body
     block : uint128 origin=k3 continues=no
       return origin=k4 continues=no
@@ -66024,7 +66082,8 @@ function std.traits.uint128::rem
           operand
             use : uint128 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint128
+              place root=local symbol=%1 name=other module= type=&uint128
+                step deref name= index=0 type=uint128 in_bounds=no
   parameters_scope=k8
 function std.traits.uint128::show
   declared_name=show decl=set instance_of=null
@@ -66102,7 +66161,7 @@ function std.traits.uint128::sub
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint128 origin=k1
-  param %1 other: uint128 origin=k2
+  param %1 other: &uint128 origin=k2
   body
     block : uint128 origin=k3 continues=no
       return origin=k4 continues=no
@@ -66116,7 +66175,8 @@ function std.traits.uint128::sub
           operand
             use : uint128 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint128
+              place root=local symbol=%1 name=other module= type=&uint128
+                step deref name= index=0 type=uint128 in_bounds=no
   parameters_scope=k8
 function std.traits.uint16::add
   declared_name=add decl=set instance_of=null
@@ -66126,7 +66186,7 @@ function std.traits.uint16::add
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint16 origin=k1
-  param %1 other: uint16 origin=k2
+  param %1 other: &uint16 origin=k2
   body
     block : uint16 origin=k3 continues=no
       return origin=k4 continues=no
@@ -66140,7 +66200,8 @@ function std.traits.uint16::add
           operand
             use : uint16 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint16
+              place root=local symbol=%1 name=other module= type=&uint16
+                step deref name= index=0 type=uint16 in_bounds=no
   parameters_scope=k8
 function std.traits.uint16::cmp
   declared_name=cmp decl=set instance_of=null
@@ -66255,7 +66316,7 @@ function std.traits.uint16::div
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint16 origin=k1
-  param %1 other: uint16 origin=k2
+  param %1 other: &uint16 origin=k2
   body
     block : uint16 origin=k3 continues=no
       return origin=k4 continues=no
@@ -66269,7 +66330,8 @@ function std.traits.uint16::div
           operand
             use : uint16 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint16
+              place root=local symbol=%1 name=other module= type=&uint16
+                step deref name= index=0 type=uint16 in_bounds=no
   parameters_scope=k8
 function std.traits.uint16::eq
   declared_name=eq decl=set instance_of=null
@@ -66304,7 +66366,7 @@ function std.traits.uint16::mul
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint16 origin=k1
-  param %1 other: uint16 origin=k2
+  param %1 other: &uint16 origin=k2
   body
     block : uint16 origin=k3 continues=no
       return origin=k4 continues=no
@@ -66318,7 +66380,8 @@ function std.traits.uint16::mul
           operand
             use : uint16 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint16
+              place root=local symbol=%1 name=other module= type=&uint16
+                step deref name= index=0 type=uint16 in_bounds=no
   parameters_scope=k8
 function std.traits.uint16::rem
   declared_name=rem decl=set instance_of=null
@@ -66328,7 +66391,7 @@ function std.traits.uint16::rem
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint16 origin=k1
-  param %1 other: uint16 origin=k2
+  param %1 other: &uint16 origin=k2
   body
     block : uint16 origin=k3 continues=no
       return origin=k4 continues=no
@@ -66342,7 +66405,8 @@ function std.traits.uint16::rem
           operand
             use : uint16 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint16
+              place root=local symbol=%1 name=other module= type=&uint16
+                step deref name= index=0 type=uint16 in_bounds=no
   parameters_scope=k8
 function std.traits.uint16::show
   declared_name=show decl=set instance_of=null
@@ -66421,7 +66485,7 @@ function std.traits.uint16::sub
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint16 origin=k1
-  param %1 other: uint16 origin=k2
+  param %1 other: &uint16 origin=k2
   body
     block : uint16 origin=k3 continues=no
       return origin=k4 continues=no
@@ -66435,7 +66499,8 @@ function std.traits.uint16::sub
           operand
             use : uint16 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint16
+              place root=local symbol=%1 name=other module= type=&uint16
+                step deref name= index=0 type=uint16 in_bounds=no
   parameters_scope=k8
 function std.traits.uint32::add
   declared_name=add decl=set instance_of=null
@@ -66445,7 +66510,7 @@ function std.traits.uint32::add
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint32 origin=k1
-  param %1 other: uint32 origin=k2
+  param %1 other: &uint32 origin=k2
   body
     block : uint32 origin=k3 continues=no
       return origin=k4 continues=no
@@ -66459,7 +66524,8 @@ function std.traits.uint32::add
           operand
             use : uint32 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint32
+              place root=local symbol=%1 name=other module= type=&uint32
+                step deref name= index=0 type=uint32 in_bounds=no
   parameters_scope=k8
 function std.traits.uint32::cmp
   declared_name=cmp decl=set instance_of=null
@@ -66574,7 +66640,7 @@ function std.traits.uint32::div
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint32 origin=k1
-  param %1 other: uint32 origin=k2
+  param %1 other: &uint32 origin=k2
   body
     block : uint32 origin=k3 continues=no
       return origin=k4 continues=no
@@ -66588,7 +66654,8 @@ function std.traits.uint32::div
           operand
             use : uint32 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint32
+              place root=local symbol=%1 name=other module= type=&uint32
+                step deref name= index=0 type=uint32 in_bounds=no
   parameters_scope=k8
 function std.traits.uint32::eq
   declared_name=eq decl=set instance_of=null
@@ -66623,7 +66690,7 @@ function std.traits.uint32::mul
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint32 origin=k1
-  param %1 other: uint32 origin=k2
+  param %1 other: &uint32 origin=k2
   body
     block : uint32 origin=k3 continues=no
       return origin=k4 continues=no
@@ -66637,7 +66704,8 @@ function std.traits.uint32::mul
           operand
             use : uint32 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint32
+              place root=local symbol=%1 name=other module= type=&uint32
+                step deref name= index=0 type=uint32 in_bounds=no
   parameters_scope=k8
 function std.traits.uint32::rem
   declared_name=rem decl=set instance_of=null
@@ -66647,7 +66715,7 @@ function std.traits.uint32::rem
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint32 origin=k1
-  param %1 other: uint32 origin=k2
+  param %1 other: &uint32 origin=k2
   body
     block : uint32 origin=k3 continues=no
       return origin=k4 continues=no
@@ -66661,7 +66729,8 @@ function std.traits.uint32::rem
           operand
             use : uint32 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint32
+              place root=local symbol=%1 name=other module= type=&uint32
+                step deref name= index=0 type=uint32 in_bounds=no
   parameters_scope=k8
 function std.traits.uint32::show
   declared_name=show decl=set instance_of=null
@@ -66740,7 +66809,7 @@ function std.traits.uint32::sub
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint32 origin=k1
-  param %1 other: uint32 origin=k2
+  param %1 other: &uint32 origin=k2
   body
     block : uint32 origin=k3 continues=no
       return origin=k4 continues=no
@@ -66754,7 +66823,8 @@ function std.traits.uint32::sub
           operand
             use : uint32 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint32
+              place root=local symbol=%1 name=other module= type=&uint32
+                step deref name= index=0 type=uint32 in_bounds=no
   parameters_scope=k8
 function std.traits.uint64::add
   declared_name=add decl=set instance_of=null
@@ -66764,7 +66834,7 @@ function std.traits.uint64::add
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint64 origin=k1
-  param %1 other: uint64 origin=k2
+  param %1 other: &uint64 origin=k2
   body
     block : uint64 origin=k3 continues=no
       return origin=k4 continues=no
@@ -66778,7 +66848,8 @@ function std.traits.uint64::add
           operand
             use : uint64 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint64
+              place root=local symbol=%1 name=other module= type=&uint64
+                step deref name= index=0 type=uint64 in_bounds=no
   parameters_scope=k8
 function std.traits.uint64::cmp
   declared_name=cmp decl=set instance_of=null
@@ -66892,7 +66963,7 @@ function std.traits.uint64::div
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint64 origin=k1
-  param %1 other: uint64 origin=k2
+  param %1 other: &uint64 origin=k2
   body
     block : uint64 origin=k3 continues=no
       return origin=k4 continues=no
@@ -66906,7 +66977,8 @@ function std.traits.uint64::div
           operand
             use : uint64 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint64
+              place root=local symbol=%1 name=other module= type=&uint64
+                step deref name= index=0 type=uint64 in_bounds=no
   parameters_scope=k8
 function std.traits.uint64::eq
   declared_name=eq decl=set instance_of=null
@@ -66941,7 +67013,7 @@ function std.traits.uint64::mul
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint64 origin=k1
-  param %1 other: uint64 origin=k2
+  param %1 other: &uint64 origin=k2
   body
     block : uint64 origin=k3 continues=no
       return origin=k4 continues=no
@@ -66955,7 +67027,8 @@ function std.traits.uint64::mul
           operand
             use : uint64 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint64
+              place root=local symbol=%1 name=other module= type=&uint64
+                step deref name= index=0 type=uint64 in_bounds=no
   parameters_scope=k8
 function std.traits.uint64::rem
   declared_name=rem decl=set instance_of=null
@@ -66965,7 +67038,7 @@ function std.traits.uint64::rem
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint64 origin=k1
-  param %1 other: uint64 origin=k2
+  param %1 other: &uint64 origin=k2
   body
     block : uint64 origin=k3 continues=no
       return origin=k4 continues=no
@@ -66979,7 +67052,8 @@ function std.traits.uint64::rem
           operand
             use : uint64 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint64
+              place root=local symbol=%1 name=other module= type=&uint64
+                step deref name= index=0 type=uint64 in_bounds=no
   parameters_scope=k8
 function std.traits.uint64::show
   declared_name=show decl=set instance_of=null
@@ -67057,7 +67131,7 @@ function std.traits.uint64::sub
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint64 origin=k1
-  param %1 other: uint64 origin=k2
+  param %1 other: &uint64 origin=k2
   body
     block : uint64 origin=k3 continues=no
       return origin=k4 continues=no
@@ -67071,7 +67145,8 @@ function std.traits.uint64::sub
           operand
             use : uint64 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint64
+              place root=local symbol=%1 name=other module= type=&uint64
+                step deref name= index=0 type=uint64 in_bounds=no
   parameters_scope=k8
 function std.traits.uint8::add
   declared_name=add decl=set instance_of=null
@@ -67081,7 +67156,7 @@ function std.traits.uint8::add
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint8 origin=k1
-  param %1 other: uint8 origin=k2
+  param %1 other: &uint8 origin=k2
   body
     block : uint8 origin=k3 continues=no
       return origin=k4 continues=no
@@ -67095,7 +67170,8 @@ function std.traits.uint8::add
           operand
             use : uint8 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint8
+              place root=local symbol=%1 name=other module= type=&uint8
+                step deref name= index=0 type=uint8 in_bounds=no
   parameters_scope=k8
 function std.traits.uint8::cmp
   declared_name=cmp decl=set instance_of=null
@@ -67210,7 +67286,7 @@ function std.traits.uint8::div
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint8 origin=k1
-  param %1 other: uint8 origin=k2
+  param %1 other: &uint8 origin=k2
   body
     block : uint8 origin=k3 continues=no
       return origin=k4 continues=no
@@ -67224,7 +67300,8 @@ function std.traits.uint8::div
           operand
             use : uint8 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint8
+              place root=local symbol=%1 name=other module= type=&uint8
+                step deref name= index=0 type=uint8 in_bounds=no
   parameters_scope=k8
 function std.traits.uint8::eq
   declared_name=eq decl=set instance_of=null
@@ -67259,7 +67336,7 @@ function std.traits.uint8::mul
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint8 origin=k1
-  param %1 other: uint8 origin=k2
+  param %1 other: &uint8 origin=k2
   body
     block : uint8 origin=k3 continues=no
       return origin=k4 continues=no
@@ -67273,7 +67350,8 @@ function std.traits.uint8::mul
           operand
             use : uint8 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint8
+              place root=local symbol=%1 name=other module= type=&uint8
+                step deref name= index=0 type=uint8 in_bounds=no
   parameters_scope=k8
 function std.traits.uint8::rem
   declared_name=rem decl=set instance_of=null
@@ -67283,7 +67361,7 @@ function std.traits.uint8::rem
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint8 origin=k1
-  param %1 other: uint8 origin=k2
+  param %1 other: &uint8 origin=k2
   body
     block : uint8 origin=k3 continues=no
       return origin=k4 continues=no
@@ -67297,7 +67375,8 @@ function std.traits.uint8::rem
           operand
             use : uint8 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint8
+              place root=local symbol=%1 name=other module= type=&uint8
+                step deref name= index=0 type=uint8 in_bounds=no
   parameters_scope=k8
 function std.traits.uint8::show
   declared_name=show decl=set instance_of=null
@@ -67376,7 +67455,7 @@ function std.traits.uint8::sub
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: uint8 origin=k1
-  param %1 other: uint8 origin=k2
+  param %1 other: &uint8 origin=k2
   body
     block : uint8 origin=k3 continues=no
       return origin=k4 continues=no
@@ -67390,7 +67469,8 @@ function std.traits.uint8::sub
           operand
             use : uint8 origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=uint8
+              place root=local symbol=%1 name=other module= type=&uint8
+                step deref name= index=0 type=uint8 in_bounds=no
   parameters_scope=k8
 function std.traits.usize::add
   declared_name=add decl=set instance_of=null
@@ -67400,7 +67480,7 @@ function std.traits.usize::add
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: usize origin=k1
-  param %1 other: usize origin=k2
+  param %1 other: &usize origin=k2
   body
     block : usize origin=k3 continues=no
       return origin=k4 continues=no
@@ -67414,7 +67494,8 @@ function std.traits.usize::add
           operand
             use : usize origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=usize
+              place root=local symbol=%1 name=other module= type=&usize
+                step deref name= index=0 type=usize in_bounds=no
   parameters_scope=k8
 function std.traits.usize::cmp
   declared_name=cmp decl=set instance_of=null
@@ -67529,7 +67610,7 @@ function std.traits.usize::div
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: usize origin=k1
-  param %1 other: usize origin=k2
+  param %1 other: &usize origin=k2
   body
     block : usize origin=k3 continues=no
       return origin=k4 continues=no
@@ -67543,7 +67624,8 @@ function std.traits.usize::div
           operand
             use : usize origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=usize
+              place root=local symbol=%1 name=other module= type=&usize
+                step deref name= index=0 type=usize in_bounds=no
   parameters_scope=k8
 function std.traits.usize::eq
   declared_name=eq decl=set instance_of=null
@@ -67578,7 +67660,7 @@ function std.traits.usize::mul
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: usize origin=k1
-  param %1 other: usize origin=k2
+  param %1 other: &usize origin=k2
   body
     block : usize origin=k3 continues=no
       return origin=k4 continues=no
@@ -67592,7 +67674,8 @@ function std.traits.usize::mul
           operand
             use : usize origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=usize
+              place root=local symbol=%1 name=other module= type=&usize
+                step deref name= index=0 type=usize in_bounds=no
   parameters_scope=k8
 function std.traits.usize::rem
   declared_name=rem decl=set instance_of=null
@@ -67602,7 +67685,7 @@ function std.traits.usize::rem
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: usize origin=k1
-  param %1 other: usize origin=k2
+  param %1 other: &usize origin=k2
   body
     block : usize origin=k3 continues=no
       return origin=k4 continues=no
@@ -67616,7 +67699,8 @@ function std.traits.usize::rem
           operand
             use : usize origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=usize
+              place root=local symbol=%1 name=other module= type=&usize
+                step deref name= index=0 type=usize in_bounds=no
   parameters_scope=k8
 function std.traits.usize::show
   declared_name=show decl=set instance_of=null
@@ -67695,7 +67779,7 @@ function std.traits.usize::sub
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: usize origin=k1
-  param %1 other: usize origin=k2
+  param %1 other: &usize origin=k2
   body
     block : usize origin=k3 continues=no
       return origin=k4 continues=no
@@ -67709,7 +67793,8 @@ function std.traits.usize::sub
           operand
             use : usize origin=k7 continues=no
               mode=copy
-              place root=local symbol=%1 name=other module= type=usize
+              place root=local symbol=%1 name=other module= type=&usize
+                step deref name= index=0 type=usize in_bounds=no
   parameters_scope=k8
 module std.traits file=yes
 function std.traits.bool::hash
@@ -72972,7 +73057,7 @@ function std.unicode.fold_case
                           context_origin=-
                           callee form=function name=str::add owner_module=std.string impl_target=str trait_name= decl=add instance_of=null
                             generic_args=[]
-                            signature=fn(&str, str) -> string receiver=shared
+                            signature=fn(&str, &str) -> string receiver=shared
                           arg
                             borrow : &str origin=k65 continues=no
                               is_mut=no inserted=yes two_phase=no
@@ -72988,8 +73073,8 @@ function std.unicode.fold_case
                                         is_mut=no inserted=yes two_phase=no
                                         place root=local symbol=%3 name=out module= type=string
                           arg
-                            use : str origin=k68 continues=no
-                              mode=copy
+                            borrow : &str origin=k68 continues=no
+                              is_mut=no inserted=yes two_phase=no
                               place root=temporary symbol=- name= module= type=str
                                 root_value
                                   call : str origin=k69 continues=no
@@ -73016,7 +73101,7 @@ function std.unicode.fold_case
                           context_origin=-
                           callee form=function name=str::add owner_module=std.string impl_target=str trait_name= decl=add instance_of=null
                             generic_args=[]
-                            signature=fn(&str, str) -> string receiver=shared
+                            signature=fn(&str, &str) -> string receiver=shared
                           arg
                             borrow : &str origin=k75 continues=no
                               is_mut=no inserted=yes two_phase=no
@@ -73032,8 +73117,8 @@ function std.unicode.fold_case
                                         is_mut=no inserted=yes two_phase=no
                                         place root=local symbol=%3 name=out module= type=string
                           arg
-                            use : str origin=k78 continues=no
-                              mode=copy
+                            borrow : &str origin=k78 continues=no
+                              is_mut=no inserted=yes two_phase=no
                               place root=temporary symbol=- name= module= type=str
                                 root_value
                                   call : str origin=k79 continues=no
@@ -73596,7 +73681,7 @@ function std.unicode.lookup_one_to_many
                             context_origin=-
                             callee form=function name=str::add owner_module=std.string impl_target=str trait_name= decl=add instance_of=null
                               generic_args=[]
-                              signature=fn(&str, str) -> string receiver=shared
+                              signature=fn(&str, &str) -> string receiver=shared
                             arg
                               borrow : &str origin=k34 continues=no
                                 is_mut=no inserted=yes two_phase=no
@@ -73612,8 +73697,8 @@ function std.unicode.lookup_one_to_many
                                           is_mut=no inserted=yes two_phase=no
                                           place root=local symbol=%9 name=out module= type=string
                             arg
-                              use : str origin=k37 continues=no
-                                mode=copy
+                              borrow : &str origin=k37 continues=no
+                                is_mut=no inserted=yes two_phase=no
                                 place root=temporary symbol=- name= module= type=str
                                   root_value
                                     call : str origin=k38 continues=no
@@ -73664,7 +73749,7 @@ function std.unicode.lookup_one_to_many
                             context_origin=-
                             callee form=function name=str::add owner_module=std.string impl_target=str trait_name= decl=add instance_of=null
                               generic_args=[]
-                              signature=fn(&str, str) -> string receiver=shared
+                              signature=fn(&str, &str) -> string receiver=shared
                             arg
                               borrow : &str origin=k50 continues=no
                                 is_mut=no inserted=yes two_phase=no
@@ -73680,8 +73765,8 @@ function std.unicode.lookup_one_to_many
                                           is_mut=no inserted=yes two_phase=no
                                           place root=local symbol=%9 name=out module= type=string
                             arg
-                              use : str origin=k53 continues=no
-                                mode=copy
+                              borrow : &str origin=k53 continues=no
+                                is_mut=no inserted=yes two_phase=no
                                 place root=temporary symbol=- name= module= type=str
                                   root_value
                                     call : str origin=k54 continues=no
@@ -73732,7 +73817,7 @@ function std.unicode.lookup_one_to_many
                             context_origin=-
                             callee form=function name=str::add owner_module=std.string impl_target=str trait_name= decl=add instance_of=null
                               generic_args=[]
-                              signature=fn(&str, str) -> string receiver=shared
+                              signature=fn(&str, &str) -> string receiver=shared
                             arg
                               borrow : &str origin=k66 continues=no
                                 is_mut=no inserted=yes two_phase=no
@@ -73748,8 +73833,8 @@ function std.unicode.lookup_one_to_many
                                           is_mut=no inserted=yes two_phase=no
                                           place root=local symbol=%9 name=out module= type=string
                             arg
-                              use : str origin=k69 continues=no
-                                mode=copy
+                              borrow : &str origin=k69 continues=no
+                                is_mut=no inserted=yes two_phase=no
                                 place root=temporary symbol=- name= module= type=str
                                   root_value
                                     call : str origin=k70 continues=no
@@ -74519,7 +74604,7 @@ function std.unicode.to_lowercase
                         context_origin=-
                         callee form=function name=str::add owner_module=std.string impl_target=str trait_name= decl=add instance_of=null
                           generic_args=[]
-                          signature=fn(&str, str) -> string receiver=shared
+                          signature=fn(&str, &str) -> string receiver=shared
                         arg
                           borrow : &str origin=k43 continues=no
                             is_mut=no inserted=yes two_phase=no
@@ -74535,8 +74620,8 @@ function std.unicode.to_lowercase
                                       is_mut=no inserted=yes two_phase=no
                                       place root=local symbol=%3 name=out module= type=string
                         arg
-                          use : str origin=k46 continues=no
-                            mode=copy
+                          borrow : &str origin=k46 continues=no
+                            is_mut=no inserted=yes two_phase=no
                             place root=temporary symbol=- name= module= type=str
                               root_value
                                 call : str origin=k47 continues=no
@@ -74567,7 +74652,7 @@ function std.unicode.to_lowercase
                         context_origin=-
                         callee form=function name=str::add owner_module=std.string impl_target=str trait_name= decl=add instance_of=null
                           generic_args=[]
-                          signature=fn(&str, str) -> string receiver=shared
+                          signature=fn(&str, &str) -> string receiver=shared
                         arg
                           borrow : &str origin=k54 continues=no
                             is_mut=no inserted=yes two_phase=no
@@ -74583,8 +74668,8 @@ function std.unicode.to_lowercase
                                       is_mut=no inserted=yes two_phase=no
                                       place root=local symbol=%3 name=out module= type=string
                         arg
-                          use : str origin=k57 continues=no
-                            mode=copy
+                          borrow : &str origin=k57 continues=no
+                            is_mut=no inserted=yes two_phase=no
                             place root=temporary symbol=- name= module= type=str
                               root_value
                                 call : str origin=k58 continues=no
@@ -74697,7 +74782,7 @@ function std.unicode.to_uppercase
                 context_origin=-
                 callee form=function name=str::add owner_module=std.string impl_target=str trait_name= decl=add instance_of=null
                   generic_args=[]
-                  signature=fn(&str, str) -> string receiver=shared
+                  signature=fn(&str, &str) -> string receiver=shared
                 arg
                   borrow : &str origin=k24 continues=no
                     is_mut=no inserted=yes two_phase=no
@@ -74713,8 +74798,8 @@ function std.unicode.to_uppercase
                               is_mut=no inserted=yes two_phase=no
                               place root=local symbol=%3 name=out module= type=string
                 arg
-                  use : str origin=k27 continues=no
-                    mode=copy
+                  borrow : &str origin=k27 continues=no
+                    is_mut=no inserted=yes two_phase=no
                     place root=temporary symbol=- name= module= type=str
                       root_value
                         call : str origin=k28 continues=no

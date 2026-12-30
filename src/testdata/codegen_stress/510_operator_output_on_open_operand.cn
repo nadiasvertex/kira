@@ -5,7 +5,7 @@ type held[A] = { a: A }
 
 impl add for held[int32]:
     type output = int32
-    def add(self, other: held[int32]) -> int32:
+    def add(self, other: &held[int32]) -> int32:
         return self.a + other.a
 
 impl neg for held[int32]:

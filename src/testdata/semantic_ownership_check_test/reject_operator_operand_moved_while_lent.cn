@@ -1,0 +1,16 @@
+module ownership.operator_operand_moved_while_lent
+
+# An operator borrows its operands until the method returns, so the right
+# operand cannot take the value the left one is.
+type vec2 = { x: int32, y: int32 }
+
+impl add for vec2:
+    def add(self, other: &self) -> self:
+        return vec2 { x: self.x + other.x, y: self.y + other.y }
+
+def same(v: vec2) -> vec2: v
+
+def demo() -> int32:
+    let a = vec2 { x: 1, y: 2 }
+    let sum = a + same(a)
+    return sum.x
