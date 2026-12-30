@@ -1,0 +1,37 @@
+module codegen_stress.bounds_of_elements_and_compound_assignment
+
+# `x += y` in a function with unannotated parameters bounds them as `x + y`
+# does, and a result of type `C.output` does not hold on to the collection.
+# expect: 4270
+
+type money = { cents: int64, held: list[int32] }
+impl add for money:
+    def add(self, other: &self) -> money:
+        money { cents: self.cents + other.cents, held: [int32(self.held.len())] }
+
+def added(a, b):
+    var t = a
+    t += b
+    t
+def lowered(a, b):
+    a -= b
+    a
+def thrice(n):
+    n *= 3
+    n
+def six_times(n): thrice(added(n, n))
+
+def read[C](xs: &C) -> C.output where C: index[usize], C.output: copy: xs[0]
+def size_of_all[T](xs: list[T]) -> int32: int32(xs.len())
+def read_then_eat[T: copy](xs: list[T]) -> (T, int32):
+    let r = read(&xs)
+    let n = size_of_all(xs)
+    (r, n)
+
+def main() -> int32:
+    let wide: int64 = added(300, 5) + lowered(10, 3)          # 312
+    let half = added(1.5, 2.5) + lowered(4.0, 1.0)            # 7.0
+    let m = added(money { cents: 40, held: [1, 2] }, money { cents: 2, held: [] })
+    let (r, n) = read_then_eat([int64(9), 8, 7])              # 9, 3
+    let (h, k) = read_then_eat([0.5])                         # 0.5, 1
+    int32(wide) + int32(half) + int32(m.cents) + m.held[0] + int32(r) * 100 + n * 1000 + int32(h * 2.0) * k + six_times(int16(1)) as int32

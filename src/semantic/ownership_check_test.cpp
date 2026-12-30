@@ -2099,6 +2099,27 @@ auto test_template_moves_lent_value() -> void {
                     "expected the help to name the missing `copy` bound");
 }
 
+// A generic function's result of type `C.output` may be a view of its `&C`.
+// What a caller may do afterwards depends on the type the call solves it to.
+auto test_projection_result_judged_by_solved_type() -> void {
+  const auto accepted =
+      analyze_test_data_file("accept_projection_result_holds_no_borrow.cn");
+  expect(accepted.error_count == 0,
+         "expected a result solved to a type that holds no borrow of the "
+         "argument to leave the argument free:\n" +
+             accepted.diagnostics);
+  const auto rejected =
+      analyze_test_data_file("reject_projection_result_keeps_borrow.cn");
+  expect(rejected.error_count == 4,
+         "expected each result that may be a view of the argument, or be made "
+         "from a borrow of it, to keep it borrowed:\n" +
+             rejected.diagnostics);
+  for (const auto *moved : {"`w`", "`v`", "`xs`", "`ys`"}) {
+    expect_diagnostic(rejected, std::format("cannot move {}", moved),
+                      std::format("expected {} to stay borrowed", moved));
+  }
+}
+
 auto test_store_of_local_through_reference() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_store_of_local_through_reference.cn");
@@ -2222,6 +2243,7 @@ auto main() -> int {
     test_pattern_binding_writes_are_rejected();
     test_existential_return_read_through_is_checked();
     test_template_moves_lent_value();
+    test_projection_result_judged_by_solved_type();
     test_store_of_local_through_reference();
     test_template_guard_deref_moves_value();
     test_template_interpolation_while_mut_borrowed();

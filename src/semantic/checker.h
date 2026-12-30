@@ -3549,6 +3549,13 @@ private:
   auto defer_call(const ast::call_expr &call, const call_callee &callee,
                   std::optional<generic_solution> solution) -> void;
 
+  /// Reports a call through a bound of a method that takes `self` by value
+  /// in an instance whose receiver, a `self_type`, is a borrow. Only
+  /// `into_iterator` lets a borrow meet such a trait, for the loops that copy
+  /// the elements out (`borrow_lacks_ownership`).
+  auto report_borrow_taken(const ast::call_expr &call, const call_callee &callee,
+                           type_id self_type) -> bool;
+
   /// The instance half of every deferred call: rebuilds the callee on the
   /// instance's types (a method is looked up again on the receiver) and
   /// runs stages 1, 4 and 5 from the arguments' recorded types, checking
@@ -7249,6 +7256,12 @@ private:
   auto assign_when_known(const ast::assign_stmt &stmt, const open_wait &wait,
                          std::vector<const ast::expr *> parts) -> void;
 
+  /// Notes for the probe that `target op= value`, whose target is a leaf and
+  /// whose check was just deferred, implies the operator's trait.
+  auto note_probe_compound(const ast::assign_stmt &stmt, type_id target)
+      -> void;
+
+
   auto check_body_node(const ast::node &node, type_id expected_tail) -> type_id;
 
   // ==========================================================================
@@ -7413,6 +7426,12 @@ private:
   // ==========================================================================
   //  check_decls.cpp
   // ==========================================================================
+
+  /// Reports an `impl` or `extend` whose target, `written`, is a reference.
+  /// A method belongs to the type a reference points to, and a `&T` meets
+  /// the traits `T` does, so there is nothing a block of its own could add.
+  auto report_reference_target(const ast::type_expr *written, type_id target)
+      -> void;
 
   auto check_impl_decl(const ast::impl_decl &decl) -> void;
 

@@ -149,6 +149,32 @@ auto checker::assign_when_known(const ast::assign_stmt &stmt,
                    [this, &stmt]() -> void { check_assignment(stmt); });
 }
 
+auto checker::note_probe_compound(const ast::assign_stmt &stmt, type_id target)
+    -> void {
+  const auto op = ast::compound_assign_op(stmt.op);
+  const auto trait =
+      op.has_value() ? ast::overload_trait_of(*op) : std::string_view{};
+  if (probing_decl_ == nullptr || trait.empty() || stmt.value == nullptr) {
+    return;
+  }
+  const auto is_leaf = [this](type_id type) -> bool {
+    return session_.types_.entry(type).kind == type_kind::type_var_kind;
+  };
+  const auto found = session_.node_types_.find(stmt.value.get());
+  const auto value = found != session_.node_types_.end()
+                         ? leaf_ctxt_.zonk(found->second)
+                         : k_unknown_type;
+  if (!is_leaf(leaf_ctxt_.zonk(target)) ||
+      (!is_leaf(value) && !session_.types_.is_numeric(value))) {
+    return;
+  }
+  // The operands of `x += y` agree, as those of `x + y` do.
+  solve_leaves(target, value);
+  note_probe_use(target, standard_trait(trait),
+                 std::format("`{}=`", ast::binary_op_name(*op)), stmt.span);
+  pending_method_calls_.back().accounted = true;
+}
+
 auto checker::writes_through_a_part(const ast::expr &target) -> bool {
   const auto points_elsewhere = [this](type_id type) -> bool {
     const auto kind = session_.types_.entry(settle(type)).kind;
@@ -370,6 +396,7 @@ auto checker::check_assignment(const ast::assign_stmt &stmt) -> void {
     }
     assign_when_known(stmt, open_wait{.subject = stripped},
                       {stmt.target.get()});
+    note_probe_compound(stmt, stripped);
     return;
   }
   // A type parameter whose domain holds only numbers has the builtin

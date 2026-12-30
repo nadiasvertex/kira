@@ -1,0 +1,46 @@
+module reject_projection_result_keeps_borrow
+
+def read[C](xs: &C) -> C.output where C: index[usize], C.output: copy: xs[0]
+def eat[T](xs: T) -> int32: 1
+
+type win = { xs: list[int32] }
+impl index[usize] for win:
+    type output = slice[int32]
+    def index_at(self, i: usize) -> slice[int32]: self.xs[0..2]
+
+# The result is a view of `w`.
+def view(w: win) -> int32:
+    let r = read(&w)
+    let n = eat(w)
+    r[0]
+
+# The result may be one, whatever `C` is.
+def open[C](v: C) -> int32 where C: index[usize], C.output: copy + show:
+    let r = read(&v)
+    let n = eat(v)
+    println("{r}")
+    n
+
+# A `T` can be made from a borrow, so this one may hold `xs`.
+trait takes[U]:
+    def with(self, v: U) -> self
+def wrapped[C](xs: &C) -> C.output where C: index[usize], C.output: copy + takes[&C]:
+    xs[0].with(xs)
+def from_borrow[T: copy + takes[&list[T]] + show](xs: list[T]) -> int32:
+    let r = wrapped(&xs)
+    let n = eat(xs)
+    println("{r}")
+    n
+
+# As above, through a trait whose method takes a type that holds a borrow.
+trait takes_lent:
+    def with_lent(self, v: option[&string]) -> self
+trait takes_more requires takes_lent:
+    def more(self) -> int32
+def lent[C](xs: &C, n: &string) -> C.output where C: index[usize], C.output: copy + takes_lent:
+    xs[0].with_lent(@some(n))
+def from_lent[T: copy + takes_more + show](xs: list[T], ys: string) -> int32:
+    let r = lent(&xs, &ys)
+    let n = eat(ys)
+    println("{r}")
+    n

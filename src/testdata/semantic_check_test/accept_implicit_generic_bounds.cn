@@ -13,6 +13,9 @@ trait sized:
 impl sized for money:
     def size(self) -> int64: self.cents
 
+impl add for money:
+    def add(self, other: &self) -> money: money { cents: self.cents + other.cents }
+
 def twice(x): x + x
 def add_one(x): x + 1
 def less(a, b): a < b
@@ -22,6 +25,16 @@ def label(v) -> usize: "v={v}".len()
 def measure(p) -> int64: p.size()
 def quad(y): twice(twice(y))
 def bump_twice(z): add_one(z) + add_one(z)
+def added(a, b):
+    var t = a
+    t += b
+    t
+def lowered(a, b):
+    a -= b
+    a
+def counted_up(n):
+    n *= 2
+    n
 def sum_to(n):
     if n <= 0:
         return n
@@ -55,4 +68,6 @@ def main() -> int64:
     let k: int64 = sum_to(4)
     let l = sum_to(2.5)
     let n = guarded(3) + guarded(true)
-    return a + int64(b) + e + g + h + int64(i) + int64(f) + int64(j) + k + int64(l) + n
+    let o: int64 = added(3, 4) + lowered(9, 2) + counted_up(5)
+    let q = added(m, money { cents: 6 })
+    return o + q.cents + a + int64(b) + e + g + h + int64(i) + int64(f) + int64(j) + k + int64(l) + n

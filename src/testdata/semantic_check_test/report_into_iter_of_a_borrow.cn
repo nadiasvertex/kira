@@ -1,0 +1,17 @@
+module report_into_iter_of_a_borrow
+use std.iter.into_iterator
+
+def first[C: into_iterator[int32]](c: C) -> int32:
+    var it = c.into_iter()
+    it.next() or else 0
+
+def total[C: into_iterator[int32]](c: C) -> int32:
+    var t = 0
+    for v in c:
+        t += v
+    t
+
+def main() -> int32:
+    let xs = [5, 6]
+    let r = 0..3
+    total(&xs) + first(&r) + first(&xs) + first(xs)

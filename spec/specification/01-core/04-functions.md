@@ -102,7 +102,7 @@ Three things stay as they were:
 
 A use that no trait provides is not a bound. Reading a field of the parameter (`x.name`), calling a method no trait declares or that some type has as an inherent method, and `static for` over a type parameter's fields or members are examples. Iteration and indexing (`for v in xs`, `xs[0]`), interpolation with a format specifier, and a call to an implicit generic that is itself checked per instance are in this group too. A function with such a use is an implicit generic that is **checked once per concrete argument type**, when a call asks for it:
 
-- An implicit generic of this kind that is never called is never checked. So is an implicit generic declared inside another function, whatever its uses. Annotate the parameter, or write an explicit `[T]` with a `where` bound, to have the body checked on its own.
+- An implicit generic of this kind that is never called is never checked. Annotate the parameter, or write an explicit `[T]` with a `where` bound, to have the body checked on its own.
 - A call with a type that lacks what the body uses is reported inside the instance for that type, with a note naming the call that requested it.
 
 An explicit generic function that calls one checked per instance is checked once per instance too, because what the call returns is known only for the types it is given. If the program never makes an instance of it, its body is not checked for ownership.
@@ -225,7 +225,7 @@ A call through a bound (`x.pick()` with `x: T` and `T: picks`) that leaves out a
 Bounds of implicit generics (the section above) are implemented (stage S10 of `spec/adapter-removal-plan.md`). The differences from the section are these:
 
 - Iteration and indexing are among the uses that imply no bound because the compiler cannot infer one for them yet (todo 110). The bound each would imply names a type that is not one of the function's parameters: the element `E` of `into_iterator[E]`, and the index type and the `output` of `index[I]`. An implicit generic has one type parameter per unannotated parameter, so it has no parameter for the element, and a use of the element would have to imply bounds on it. With written bounds both work, and the body is checked once against them ([Bounded Generics](../02-intermediate/19-generics-and-inference.md#bounded-generics)).
-- An implicit generic declared inside another function, or one first checked because a call asked for it, is checked per instance.
+- An implicit generic first checked because a call asked for it is checked per instance.
 - Functions with unannotated parameters that call each other, such as `even` and `odd`, are checked per instance.
-- A body is checked against its inferred bounds after the probe that inferred them. If that check fails where the probe found no error, the function is checked per instance instead, so a program that was valid before stays valid. Some uses imply no bound yet and reach per-instance checking this way: the bitwise and shift operators, compound assignment (`+=`), an `as` cast, and calling a parameter as a function.
+- A body is checked against its inferred bounds after the probe that inferred them. If that check fails where the probe found no error, the function is checked per instance instead, so a program that was valid before stays valid. Some uses imply no bound yet and reach per-instance checking this way: the bitwise and shift operators, an `as` cast, and calling a parameter as a function.
 - Instances of an implicit generic are still checked one by one, as before, and so is its ownership. No `copy` bound is inferred, so `def dup(x): (x, x)` stays valid for an `int64`.

@@ -272,6 +272,7 @@ public:
       : facts_(facts), out_(out), outer_(outer), context_(context) {
     if (outer != nullptr) {
       copy_params_ = outer->copy_params_;
+      wraps_borrows_ = outer->wraps_borrows_;
     }
   }
 
@@ -303,6 +304,7 @@ public:
 
   auto build_function(const function &fn) -> void {
     copy_params_ = fn.copy_params;
+    wraps_borrows_ = may_wrap_borrow(fn.bounds);
     begin(fn.key);
     for (const auto &p : fn.params) {
       cfg_.parameters.push_back(
@@ -412,6 +414,9 @@ private:
   /// The parameters that the function (`function::copy_params`) and the
   /// enclosing `static_if` arms know are `copy`.
   std::vector<type_id> copy_params_;
+  /// Something known here of a type parameter lets a value of it be made
+  /// from a borrow (`may_wrap_borrow`).
+  bool wraps_borrows_ = false;
   std::vector<function_cfg> &out_;
   const graph_builder *outer_;
   graph_context &context_;
@@ -3102,6 +3107,114 @@ private:
     return out;
   }
 
+  /// Whether `bounds` let a value of a type parameter be made from a borrow
+  /// of something else: `T: from[&int32]`, or a trait with a method that
+  /// takes an `option[&int32]`. A method's own `&` parameter does not count:
+  /// what it returns or stores may not borrow it (`check_trait_fit`).
+  [[nodiscard]] auto may_wrap_borrow(std::span<const bound> bounds) const
+      -> bool {
+    const auto carries = [&](type_id type) -> bool {
+      return type != k_unknown_type &&
+             (own_bears(type) || mentions_projection(type));
+    };
+    auto seen = std::set<const void *>{};
+    auto pending = std::vector<const bound *>{};
+    const auto queue = [&](std::span<const bound> more) -> void {
+      for (const auto &b : more) {
+        pending.push_back(&b);
+      }
+    };
+    queue(bounds);
+    while (!pending.empty()) {
+      const auto &at = *pending.back();
+      pending.pop_back();
+      if (std::ranges::any_of(at.args, carries)) {
+        return true;
+      }
+      const auto *declared = at.trait != nullptr
+                                 ? static_cast<const void *>(at.trait)
+                                 : static_cast<const void *>(at.concept_decl);
+      if (declared == nullptr || !seen.insert(declared).second) {
+        continue;
+      }
+      if (const auto concept_ = facts_.bounds().concepts.find(at.concept_decl);
+          concept_ != facts_.bounds().concepts.end()) {
+        queue(concept_->second.constraints);
+      }
+      if (const auto trait = facts_.bounds().traits.find(at.trait);
+          trait != facts_.bounds().traits.end()) {
+        queue(trait->second.required);
+        queue(trait->second.assoc_bounds);
+      }
+      if (at.trait == nullptr) {
+        continue;
+      }
+      for (const auto &item : at.trait->items) {
+        const auto *method =
+            dynamic_cast<const ast::func_decl *>(item.get());
+        const auto found = facts_.trait_method_signatures().find(method);
+        if (method == nullptr ||
+            found == facts_.trait_method_signatures().end()) {
+          continue;
+        }
+        const auto shapes = fn_shapes(found->second.signature);
+        if (!shapes.has_value() ||
+            std::ranges::any_of(shapes->first, [&](const param_shape &p) {
+              return carries(p.type);
+            })) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Takes out of `out`, the summary of a call to a declared function, each
+  /// borrow of an argument's place that the types of this call rule out. A
+  /// generic function's summary holds for every type its parameters stand
+  /// for, so a result `C.output` may be a view of a `&C`. Where this call
+  /// solves it to a type that cannot point there, nothing is lent.
+  auto hold_to_types(const call &c, function_summary &out) const -> void {
+    const auto *decl = signature_decl(c.target);
+    if (c.target.kind != callee::form::function || decl == nullptr ||
+        decl->modifiers.is_async || decl->modifiers.is_generator ||
+        out.params.size() != c.args.size()) {
+      return;
+    }
+    const auto declared = declared_shapes(c.target);
+    if (!declared.has_value() || declared->first.size() != c.args.size()) {
+      return;
+    }
+    // Only a type the callee's caller chose says more here than it did there.
+    const auto cannot_point = [&](type_id stated, type_id holder,
+                                  std::size_t from) -> bool {
+      return mentions_projection(stated) && known(holder) &&
+             type_params_of(holder).has_value() &&
+             !mentions_projection(holder) &&
+             (!wraps_borrows_ || !mentions_params(holder)) &&
+             !may_point_into(holder, shape_of(c.args[from]->type).type);
+    };
+    const auto held = static_cast<std::uint8_t>(~unsigned{k_referent});
+    for (std::size_t i = 0; i < out.params.size(); ++i) {
+      if ((out.params[i].result & k_referent) != 0 &&
+          out.params[i].by_reference &&
+          cannot_point(declared->second, c.type, i)) {
+        out.params[i].result &= held;
+      }
+    }
+    for (auto &stored : out.stores) {
+      if ((stored.parts & k_referent) != 0 &&
+          out.params[stored.from].by_reference &&
+          cannot_point(declared->first[stored.into].type,
+                       shape_of(c.args[stored.into]->type).type,
+                       stored.from)) {
+        stored.parts &= held;
+      }
+    }
+    std::erase_if(out.stores,
+                  [](const stored_borrow &s) { return s.parts == 0; });
+  }
+
   /// The environment of a call through a function value: whatever the
   /// closure holds, which its body may hand back or store, and store into.
   /// A closure held in a place is called through a borrow of it, and the
@@ -3350,7 +3463,8 @@ private:
                             : method_spelling(c.target);
     // `v[i] = x` through an `index_set` impl.
     const auto stores = calls_trait(c, facts_.bounds().index_set);
-    const auto summary = call_summary(c);
+    auto summary = call_summary(c);
+    hold_to_types(c, summary);
     const auto offset = c.target.value != nullptr ? std::size_t{1} : 0;
     // Each operand's borrows: all of them (`top`), and, for a reference
     // parameter, those of what it points at (`rest`), without the borrow
@@ -3983,12 +4097,15 @@ private:
     // it knows is `copy` is not moved.
     const auto under = [&](const arm_facts *facts, const block &arm) -> value {
       const auto saved = copy_params_.size();
+      const auto saved_wraps = wraps_borrows_;
       if (facts != nullptr) {
         copy_params_.insert(copy_params_.end(), facts->copy_params.begin(),
                             facts->copy_params.end());
+        wraps_borrows_ = wraps_borrows_ || may_wrap_borrow(facts->bounds);
       }
       auto result = eval_branch(arm);
       copy_params_.resize(saved);
+      wraps_borrows_ = saved_wraps;
       return result;
     };
     const auto *arms = e.static_if.has_value() ? &*e.static_if : nullptr;

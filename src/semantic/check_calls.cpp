@@ -1425,6 +1425,28 @@ auto checker::instance_callee(const call_callee &tmpl, instance_subst &subst)
   return found;
 }
 
+auto checker::report_borrow_taken(const ast::call_expr &call,
+                                  const call_callee &callee, type_id self_type)
+    -> bool {
+  if (declared_receiver(*callee.decl) != receiver_mode::consuming ||
+      session_.types_.entry(self_type).kind != type_kind::ref_kind ||
+      type_is_copy(strip_refs(self_type))) {
+    return false;
+  }
+  const auto shown = session_.types_.display(self_type);
+  error_with_help(
+      call.span,
+      std::format("`{}` takes the value for itself, and a `{}` only lends it",
+                  callee.decl->name, shown),
+      std::format("the receiver is a `{}` in this call of the function", shown),
+      callee.decl->name == "into_iter"
+          ? std::string("A `for` loop works on a borrowed collection: it "
+                        "copies the elements out. Loop over the value itself, "
+                        "or pass the collection instead of a borrow of it.")
+          : std::string("Pass the value instead of a borrow of it."));
+  return true;
+}
+
 auto checker::replay_call(const ast::call_expr &clone, const call_callee &tmpl,
                           const std::optional<generic_solution> &solution,
                           instance_subst &subst) -> void {
@@ -1434,6 +1456,11 @@ auto checker::replay_call(const ast::call_expr &clone, const call_callee &tmpl,
   }
   const auto &callee = *rebuilt;
   const auto &decl = *callee.decl;
+  if (tmpl.form == callee_form::bound_member &&
+      report_borrow_taken(clone, callee,
+                          substitute_type(tmpl.self_type, subst))) {
+    return;
+  }
 
   // A free function is the same declaration in every instance, so its
   // solution is the template's with the instance's answers in it.

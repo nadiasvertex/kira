@@ -912,6 +912,9 @@ auto test_accepts_implicit_generic_bounds() -> void {
   expect_implicit_bounds(classes, "quad", {"add"});
   expect_implicit_bounds(classes, "bump_twice", {"numeric"});
   expect_implicit_bounds(classes, "sum_to", {"numeric"});
+  expect_implicit_bounds(classes, "added", {"add"});
+  expect_implicit_bounds(classes, "lowered", {"sub"});
+  expect_implicit_bounds(classes, "counted_up", {"numeric"});
   expect_implicit_bounds(classes, "collect", {});
   expect_implicit_bounds(classes, "guarded", {});
 }
@@ -5700,6 +5703,38 @@ auto test_reports_borrow_where_ownership_is_taken() -> void {
   }
 }
 
+// `&t` meets the traits `t` does, so a block for a reference says nothing a
+// block for `t` does not, and its methods could not be called.
+auto test_reports_block_for_reference() -> void {
+  const auto analyzed = analyze_test_data_file("report_block_for_reference.cn");
+  expect(analyzed.error_count == 4,
+         "expected each `impl` and `extend` for a reference to be reported");
+  for (const auto *wrong : {
+           "cannot be for a reference, like `&bag`",
+           "cannot be for a reference, like `&mut bag`",
+           "cannot be for a reference, like `&T`",
+           "Write the block for `bag`.",
+       }) {
+    expect_diagnostic(analyzed, wrong, wrong);
+  }
+}
+
+// A loop copies the elements out of a borrowed collection, so a borrow meets
+// `into_iterator`. `into_iter` itself has nothing it may take.
+auto test_reports_into_iter_of_a_borrow() -> void {
+  const auto analyzed =
+      analyze_test_data_file("report_into_iter_of_a_borrow.cn");
+  expect(analyzed.error_count == 1,
+         "expected `into_iter` to be reported for the borrow and not for the "
+         "value or the loop");
+  expect_diagnostic(analyzed,
+                    "`into_iter` takes the value for itself, and a "
+                    "`&list[int32]` only lends it",
+                    "expected the message to name the method and the borrow");
+  expect_diagnostic(analyzed, "instantiated from here",
+                    "expected a note at the call that lends the list");
+}
+
 auto test_reports_existential_bound_not_satisfied() -> void {
   const auto analyzed =
       analyze_test_data_file("report_existential_bound_not_satisfied.cn");
@@ -9537,6 +9572,9 @@ auto main() -> int {
          test_reports_existential_return_type_in_parameter},
         {"test_reports_borrow_where_ownership_is_taken",
          test_reports_borrow_where_ownership_is_taken},
+        {"test_reports_block_for_reference", test_reports_block_for_reference},
+        {"test_reports_into_iter_of_a_borrow",
+         test_reports_into_iter_of_a_borrow},
         {"test_reports_existential_bound_not_satisfied",
          test_reports_existential_bound_not_satisfied},
         {"test_reports_existential_return_type_mismatch",

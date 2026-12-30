@@ -1,0 +1,23 @@
+module report_block_for_reference
+
+type bag = { n: int32 }
+trait sized:
+    def size(self) -> int32
+trait grows:
+    def grow(mut self) -> unit
+trait named:
+    def label(self) -> int32
+
+impl sized for &bag:
+    def size(self) -> int32: self.n
+impl grows for &mut bag:
+    def grow(mut self) -> unit:
+        self.n += 1
+impl[T: sized] named for &T:
+    def label(self) -> int32: self.size()
+extend &bag:
+    def twice(self) -> int32: self.n * 2
+
+# A reference inside another type is a type like any other.
+impl sized for list[&bag]:
+    def size(self) -> int32: 1

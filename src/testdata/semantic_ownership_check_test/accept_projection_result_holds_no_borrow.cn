@@ -1,0 +1,29 @@
+module accept_projection_result_holds_no_borrow
+
+def read[C](xs: &C) -> C.output where C: index[usize], C.output: copy: xs[0]
+def read_two[C](xs: &C) -> (C.output, C.output) where C: index[usize], C.output: copy:
+    (xs[0], xs[1])
+def store[C](xs: &C, out: &mut C.output) -> unit where C: index[usize], C.output: copy:
+    *out = xs[0]
+def eat[T](xs: T) -> int32: 1
+
+def in_template[T: copy](xs: list[T]) -> T:
+    let r = read(&xs)
+    let n = eat(xs)
+    r
+
+def in_tuple[T: copy](xs: list[T]) -> T:
+    let (a, b) = read_two(&xs)
+    let n = eat(xs)
+    b
+
+def through_store[T: copy](xs: list[T], start: T) -> T:
+    var r = start
+    store(&xs, &mut r)
+    let n = eat(xs)
+    r
+
+def main() -> int32:
+    let n = 4
+    let r = read(&[&n, &n])
+    in_template([1, 2]) + in_tuple([3, 4]) + through_store([5], 0) + *r

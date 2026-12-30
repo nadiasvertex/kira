@@ -21,7 +21,7 @@ impl show for point:
 
 Any function accepting `T: show` can call `.show()` on a value of type `T`.
 
-An `impl` always names both a trait and a type. `impl point:` and `impl show:` are errors. Methods that belong to no trait go in an `extend point:` block ([Extension Methods](22-extension-methods.md)).
+An `impl` always names both a trait and a type. `impl point:` and `impl show:` are errors. Methods that belong to no trait go in an `extend point:` block ([Extension Methods](22-extension-methods.md)). The type is never a reference: `impl show for &point:` is an error, since the methods of `point` can be called through a `&point` already.
 
 Traits can provide default implementations, overridable per `impl`:
 

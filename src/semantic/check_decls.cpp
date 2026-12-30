@@ -1284,6 +1284,24 @@ auto checker::report_impl_header(const ast::impl_decl &decl,
                         shown, decl.type_params.empty() ? "" : "[...]"));
 }
 
+auto checker::report_reference_target(const ast::type_expr *written,
+                                      type_id target) -> void {
+  if (written == nullptr ||
+      session_.types_.entry(settle(target)).kind != type_kind::ref_kind) {
+    return;
+  }
+  const auto shown = session_.types_.display(settle(target));
+  error_with_help(
+      written->span,
+      std::format("a block of methods cannot be for a reference, like `{}`",
+                  shown),
+      "a reference, not the type it points to",
+      std::format("Write the block for `{}`. A method that takes `self` or "
+                  "`mut self` borrows the value, so it can be called on a "
+                  "`{}` as well.",
+                  session_.types_.display(strip_refs(settle(target))), shown));
+}
+
 /// Checks an `impl` block: resolves its trait and its target type, reporting
 /// a header that lacks one of them (`report_impl_header`); when the trait is known,
 /// checks member completeness/extras via `check_impl_members`; then checks
@@ -1329,9 +1347,11 @@ auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
   if (hk_param != nullptr) {
     target_ctx.expected_ctor_arity = hk_param->higher_kinded_arity;
   }
-  const auto target = decl.for_type != nullptr
-                          ? strip_refs(resolve_type(*decl.for_type, target_ctx))
-                          : k_unknown_type;
+  const auto written = decl.for_type != nullptr
+                           ? resolve_type(*decl.for_type, target_ctx)
+                           : k_unknown_type;
+  report_reference_target(decl.for_type.get(), written);
+  const auto target = strip_refs(written);
   const auto &target_entry = session_.types_.entry(target);
 
   // A higher-kinded trait is only implementable *for a constructor*: a
@@ -1492,10 +1512,12 @@ auto checker::check_extend_decl(const ast::extend_decl &decl) -> void {
   push_type_params(decl.type_params);
   const auto own_facts = declaration_facts{*this};
   record_declared_facts(decl.type_params, nullptr);
-  const auto target =
+  const auto written =
       decl.for_type != nullptr
-          ? strip_refs(resolve_type(*decl.for_type, current_resolve_ctx()))
+          ? resolve_type(*decl.for_type, current_resolve_ctx())
           : k_unknown_type;
+  report_reference_target(decl.for_type.get(), written);
+  const auto target = strip_refs(written);
 
   // `extend gen:` where `gen` is generic: the target names a constructor
   // that still takes arguments, so no member can say what `self`'s fields
