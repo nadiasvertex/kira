@@ -218,7 +218,7 @@ The choice of inference still looks right for diagnostics and for checking uncal
 - Per-instance results for fresh `index_at` values, `index[int32]`, an own `next`, several impls, recursion, lambdas, methods and trait defaults.
 - `&int32` does not meet `add`, `numeric` or `show`.
 
-**By reading:** chapters 4, 19, 43, 48, 63 and 70 in the relevant parts, the S10 stage of `spec/adapter-removal-plan.md`, `check_implicit_bounds.cpp`, and the parts of the checker and the ownership check that classify functions, route loops, dispatch indexing and solve calls.
+**By reading:** chapters 4, 19, 43, 48, 63 and 70 in the relevant parts, `check_implicit_bounds.cpp`, and the parts of the checker and the ownership check that classify functions, route loops, dispatch indexing and solve calls.
 
 **Inferred, not tested:** everything about the new signature and its cost, the effect of new standard impls on speed and coherence, checking a callee at the caller's parameters, and the phase sizes and risks. The effect of borrowing operands follows from the decision, which is not in the build I ran.
 

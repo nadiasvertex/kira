@@ -1,6 +1,6 @@
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 
-# The typed core: the checker's single output (spec/unified-checker-plan.md).
+# The typed core: the checker's single output.
 # It depends on the checker's base (`//src/semantic:base`) and never on the
 # checker itself (`//src/semantic`), which builds it; `core_layering_test`
 # checks this.
@@ -62,7 +62,6 @@ cc_library(
 )
 
 # The ownership graph built from the core, and the ownership check over it
-# (spec/unified-checker-plan.md, phase 7).
 cc_library(
     name = "ownership",
     srcs = [

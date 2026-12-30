@@ -154,9 +154,8 @@ constexpr auto k_inputs = std::array{
 };
 
 /// The single golden every fixture above shares: the typed core the
-/// checker emits for the session (`core::print_modules`). Stages of
-/// `spec/adapter-removal-plan.md` leave it unchanged unless they say
-/// otherwise.
+/// checker emits for the session (`core::print_modules`). A change that
+/// should not alter what is emitted leaves it unchanged.
 constexpr auto k_core_golden_name = std::string_view("core_session");
 
 auto update_requested() -> bool {

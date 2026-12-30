@@ -1,4 +1,4 @@
-// Concurrency forms (spec/unified-checker-plan.md, phase 2).
+// Concurrency forms.
 //
 // The core has no node for a task or a crew. Each form is a `call` with an
 // `intrinsic` callee named after the operation, taking a lambda (for a task

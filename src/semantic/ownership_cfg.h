@@ -509,8 +509,7 @@ struct summary_param {
   auto operator==(const summary_param &) const -> bool = default;
 };
 
-/// What a call does with the borrows its arguments carry
-/// (`spec/unified-checker-plan.md`, Ownership on the core): which parts of
+/// What a call does with the borrows its arguments carry: which parts of
 /// each argument may reach the result, and which parts the callee may store
 /// into storage another argument reaches. Inferred from the body
 /// (`check_graph`); for a call with no body to infer from, derived from the

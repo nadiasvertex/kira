@@ -16,8 +16,8 @@
 #include "src/semantic/receiver.h"
 #include "src/semantic/type_table.h"
 
-/// The typed core: the one program the checker hands to every later stage
-/// (`spec/unified-checker-plan.md`). Nothing in it is implicit.
+/// The typed core: the one program the checker hands to every later stage.
+/// Nothing in it is implicit.
 ///
 ///   * Every expression has a settled type. A generic function keeps its type
 ///     and value parameters; an instance is the same tree with them replaced.

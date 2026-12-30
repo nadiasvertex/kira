@@ -1,5 +1,4 @@
-// `static if` and `static for` in function bodies (spec/unified-checker-plan.md,
-// phase 2).
+// `static if` and `static for` in function bodies.
 //
 // The checker evaluates both while checking and records the result: the
 // branch each `static if` takes, and each `static for` unrolled to its

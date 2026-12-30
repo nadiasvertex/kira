@@ -30,7 +30,7 @@
 
 // Builds the typed core (`src/semantic/emit.h`) for every program of
 // `src/testdata/codegen_stress/`, with the stdlib prelude, and runs the core
-// verifier over it (`spec/unified-checker-plan.md`, phase 2).
+// verifier over it.
 //
 // Results are aggregated across programs and de-duplicated by (module,
 // function), so a stdlib function counts once. The test prints how many
@@ -61,8 +61,7 @@ constexpr auto k_built_floor = std::size_t{2952};
 constexpr auto k_bounded_template_floor = std::size_t{230};
 
 /// The template gaps that are allowed, by the start of their construct,
-/// with the reason. Any other template gap fails the test
-/// (`spec/adapter-removal-plan.md`, S7).
+/// with the reason. Any other template gap fails the test.
 struct allowed_template_gap {
   std::string_view construct_prefix;
   std::string_view reason;

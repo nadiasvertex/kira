@@ -1,4 +1,4 @@
-// String interpolation (spec/unified-checker-plan.md, phase 2).
+// String interpolation.
 //
 // Each `{value:spec}` segment is rendered by the `std.fmt` helper the
 // checker named in its `interp_dispatches` entry, with the arguments the

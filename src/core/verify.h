@@ -9,7 +9,6 @@
 #include "src/parser/source_location.h"
 
 /// The core verifier: a type checker for the typed core with no inference
-/// (`spec/unified-checker-plan.md`, "Core verifier").
 ///
 /// The verifier trusts nothing the elaborator decided. It reads the core, the
 /// type table, the member types in `program_facts::shapes` (and

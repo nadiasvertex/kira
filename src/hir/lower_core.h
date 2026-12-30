@@ -14,7 +14,7 @@
 #include "src/hir/lower.h"
 #include "src/hir/nodes.h"
 
-/// HIR lowering (`spec/unified-checker-plan.md`, phase 3): turns the typed
+/// HIR lowering: turns the typed
 /// core into the `hir_function`s and `hir_module`s storage lowering and the
 /// backends consume. It is the compiler's only lowering.
 ///

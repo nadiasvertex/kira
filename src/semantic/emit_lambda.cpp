@@ -1,4 +1,4 @@
-// Lambdas and their captures (spec/unified-checker-plan.md, phase 2).
+// Lambdas and their captures.
 //
 // A lambda's body is built in scopes of its own. A name it uses that is
 // declared outside it becomes a capture the first time it is used: a fresh

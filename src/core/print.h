@@ -6,8 +6,7 @@
 #include "src/core/nodes.h"
 #include "src/semantic/type_table.h"
 
-/// A stable text form of the typed core, for golden snapshots
-/// (`spec/adapter-removal-plan.md`, stage S0).
+/// A stable text form of the typed core, for golden snapshots.
 ///
 /// Every field of a node that carries meaning is printed: a change to any of
 /// them changes the text. Modules, and the functions in each, are sorted by

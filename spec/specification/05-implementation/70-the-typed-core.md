@@ -2,7 +2,7 @@
 
 **Status:** Partial
 
-A second representation of a checked program, the typed core, is built for every program. The ownership check and HIR lowering read it instead of the AST, and the drop schedule lowering uses is built from the ownership check's graphs of it. The core is a program in which nothing is implicit. A verifier re-checks it without inference, and the checker emits it from its own records. The tests run the whole pipeline over the standard library and the test corpus. For current coverage and the remaining phases, see `spec/unified-checker-plan.md` and the output of `//src:core_corpus_test`.
+A second representation of a checked program, the typed core, is built for every program. The ownership check and HIR lowering read it instead of the AST, and the drop schedule lowering uses is built from the ownership check's graphs of it. The core is a program in which nothing is implicit. A verifier re-checks it without inference, and the checker emits it from its own records. The tests run the whole pipeline over the standard library and the test corpus. For current coverage and the remaining phases, see the output of `//src:core_corpus_test`.
 
 ## Purpose
 

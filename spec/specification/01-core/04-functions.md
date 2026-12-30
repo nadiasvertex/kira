@@ -231,7 +231,7 @@ A `static let` can hold a function too ([Compile-Time Execution](../03-advanced/
 
 A call through a bound (`x.pick()` with `x: T` and `T: picks`) that leaves out an argument cannot use a default that depends on `self` or on a parameter in brackets yet. The checker reports it as not supported yet (todo 460).
 
-Bounds of implicit generics (the section above) are implemented (stage S10 of `spec/adapter-removal-plan.md`). The differences from the section are these:
+Bounds of implicit generics (the section above) are implemented. The differences from the section are these:
 
 - Iteration and indexing are among the uses that imply no bound because the compiler cannot infer one for them yet (todo 110). The bound each would imply names a type that is not one of the function's parameters: the element `E` of `into_iterator[E]`, and the index type and the `output` of `index[I]`. An implicit generic has one type parameter per unannotated parameter, so it has no parameter for the element, and a use of the element would have to imply bounds on it. With written bounds both work, and the body is checked once against them ([Bounded Generics](../02-intermediate/19-generics-and-inference.md#bounded-generics)).
 - An implicit generic first checked because a call asked for it is checked per instance.

@@ -13,8 +13,7 @@
 #include "src/parser/diagnostic.h"
 #include "src/semantic/ownership_cfg.h"
 
-/// The ownership graph, built from the typed core (ch. 14, ch. 15, ch. 17;
-/// `spec/unified-checker-plan.md`, phase 7).
+/// The ownership graph, built from the typed core (ch. 14, ch. 15, ch. 17).
 ///
 /// One `function_cfg` is built per core function and per lambda or task body
 /// in it. Places are the core's places: a loan is rooted at the deepest

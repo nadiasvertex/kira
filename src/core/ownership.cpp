@@ -1,5 +1,5 @@
-// The ownership graph built from the typed core (spec/unified-checker-plan.md,
-// phase 7). See `ownership.h`.
+// The ownership graph built from the typed core. See
+// `ownership.h`.
 //
 // The graph records, in evaluation order, every event that matters to
 // ownership: each access to a local, each flow of borrows from one holder to
@@ -3018,8 +3018,8 @@ private:
   }
 
   /// The summary a signature allows: what any body with these types could
-  /// do with its arguments' borrows (`spec/unified-checker-plan.md`,
-  /// Ownership on the core). Nothing but what the handles of a lock, channel
+  /// do with its arguments' borrows. Nothing but
+  /// what the handles of a lock, channel
   /// or watch share is written through a `&` (ch. 14, ch. 29), and a
   /// coroutine's frame holds every argument for as long as the
   /// result lives. Otherwise a result, or an argument a store may reach,
