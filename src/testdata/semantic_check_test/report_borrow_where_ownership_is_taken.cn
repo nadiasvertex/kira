@@ -1,0 +1,32 @@
+module report_borrow_where_ownership_is_taken
+use std.iter.into_iterator
+
+type door = { id: int32 }
+trait closes:
+    def close(self: self) -> int32
+trait tidy requires closes:
+    def label(self) -> int32
+impl closes for door:
+    def close(self: self) -> int32: self.id
+impl closes for int32:
+    def close(self: self) -> int32: self
+
+def shut[T: closes](x: T) -> int32: x.close()
+def each[E, C: into_iterator[E]](c: C) -> int32:
+    var t = 0
+    for _ in c:
+        t += 1
+    t
+def pass_on[U: tidy](x: U) -> int32: shut(&x)
+
+def main() -> int32:
+    var f = door { id: 1 }
+    let a = shut(&f)
+    let b = shut(&mut f)
+    let fs = [door { id: 1 }]
+    let gs: array[door, 1] = [door { id: 1 }]
+    let c = each(&fs)
+    let d = each(&gs)
+    let ns = [1, 2]
+    let ms: array[int32, 2] = [1, 2]
+    each(&ns) + each(&ms) + each(fs) + each(gs) + shut(f) + shut(5)

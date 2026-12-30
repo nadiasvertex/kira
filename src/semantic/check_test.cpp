@@ -5681,6 +5681,25 @@ auto test_reports_concept_after_some() -> void {
   }
 }
 
+auto test_reports_borrow_where_ownership_is_taken() -> void {
+  const auto analyzed =
+      analyze_test_data_file("report_borrow_where_ownership_is_taken.cn");
+  expect(analyzed.error_count == 5,
+         "expected a borrow to be refused where the bound takes ownership, "
+         "and nowhere else");
+  for (const auto *wrong : {
+           "needs `T: closes`, and `&door` does not satisfy it",
+           "needs `T: closes`, and `&mut door` does not satisfy it",
+           "needs `C: into_iterator[door]`, and `&list[door]` does not",
+           "needs `C: into_iterator[door]`, and `&array[door, 1]` does not",
+           "nothing says this function's `&U` is one",
+           "`&U` only lends the value, and `closes` can take it",
+           "`&door` only lends the value, and `closes` can take it",
+       }) {
+    expect_diagnostic(analyzed, wrong, wrong);
+  }
+}
+
 auto test_reports_existential_bound_not_satisfied() -> void {
   const auto analyzed =
       analyze_test_data_file("report_existential_bound_not_satisfied.cn");
@@ -9516,6 +9535,8 @@ auto main() -> int {
          test_reports_existential_type_outside_generator},
         {"test_reports_existential_return_type_in_parameter",
          test_reports_existential_return_type_in_parameter},
+        {"test_reports_borrow_where_ownership_is_taken",
+         test_reports_borrow_where_ownership_is_taken},
         {"test_reports_existential_bound_not_satisfied",
          test_reports_existential_bound_not_satisfied},
         {"test_reports_existential_return_type_mismatch",

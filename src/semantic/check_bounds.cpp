@@ -2668,6 +2668,9 @@ auto checker::satisfies_trait(type_id subject, const ast::trait_decl &trait,
   if (stripped == k_error_type) {
     return true;
   }
+  if (borrow_lacks_ownership(subject, trait)) {
+    return false;
+  }
   const auto args_agree = [&](const std::vector<type_id> &have) -> bool {
     if (args.size() != have.size()) {
       return args.empty();
@@ -2715,6 +2718,58 @@ auto checker::satisfies_trait(type_id subject, const ast::trait_decl &trait,
                              [&](const impl_match &match) -> bool {
                                return !unmet_impl_bound(match).has_value();
                              });
+}
+
+auto checker::takes_ownership(const ast::trait_decl &trait) -> bool {
+  if (const auto known = takes_ownership_.find(&trait);
+      known != takes_ownership_.end()) {
+    return known->second;
+  }
+  auto closure = std::vector<type_fact>{};
+  add_fact_closure(trait, {}, closure);
+  const auto takes = std::ranges::any_of(closure, [](const type_fact &fact) {
+    return std::ranges::any_of(fact.trait->items, [](const auto &item) {
+      const auto *method = ast::as<const ast::func_decl>(item.get());
+      return method != nullptr &&
+             declared_receiver(*method) == receiver_mode::consuming;
+    });
+  });
+  takes_ownership_.emplace(&trait, takes);
+  return takes;
+}
+
+auto checker::borrow_lacks_ownership(type_id subject,
+                                     const ast::trait_decl &trait) -> bool {
+  if (session_.types_.entry(subject).kind != type_kind::ref_kind ||
+      !takes_ownership(trait)) {
+    return false;
+  }
+  const auto referent = strip_refs(subject);
+  if (type_is_copy(referent)) {
+    return false;
+  }
+  if (&trait != standard_trait("into_iterator")) {
+    return true;
+  }
+  // A loop over a borrowed collection copies its elements out.
+  for (const auto &fact : facts_of(referent)) {
+    if (fact.trait == &trait && !fact.args.empty()) {
+      return !type_is_copy(fact.args.front());
+    }
+  }
+  return std::ranges::any_of(
+      impls_for(referent, &trait), [this](const impl_match &match) -> bool {
+        return !match.args.empty() && !type_is_copy(match.args.front());
+      });
+}
+
+auto checker::lends_what_is_taken(type_id subject, std::string_view missing)
+    -> bool {
+  const auto name = std::string(missing.substr(0, missing.find('[')));
+  const auto found = find_trait_decl({name});
+  const auto *trait =
+      found.has_value() ? found->ref.decl : standard_trait(name);
+  return trait != nullptr && borrow_lacks_ownership(subject, *trait);
 }
 
 /// The associated types the impl of `trait[args]` for `subject` sets, in
@@ -3244,6 +3299,11 @@ auto checker::check_call_bounds(const ast::call_expr &call,
                      ? std::nullopt
                      : promise_help(failed->subject, failed->missing.front())) {
     diag.with_help(*help);
+  } else if (lends_what_is_taken(failed->subject, failed->missing.front())) {
+    diag.with_help(std::format(
+        "`{}` only lends the value, and `{}` can take it for itself. Pass the "
+        "value instead of a borrow of it, or a copy made for the call.",
+        subject_name, failed->missing.front()));
   } else if (rigid_subject) {
     diag.with_help(std::format(
         "`{}` is a type parameter here, so it only has the bounds written "

@@ -2026,6 +2026,9 @@ private:
   /// The answers of `requires_copy`.
   std::unordered_map<const ast::trait_decl *, bool> requires_copy_;
 
+  /// The answers of `takes_ownership`.
+  std::unordered_map<const ast::trait_decl *, bool> takes_ownership_;
+
   // ==========================================================================
   //  check_bounds.cpp
   // ==========================================================================
@@ -2205,6 +2208,20 @@ private:
   /// Whether `trait` or a trait it `requires` requires `copy`, so that every
   /// type with the trait copies.
   auto requires_copy(const ast::trait_decl &trait) -> bool;
+
+  /// Whether `trait`, or a trait it requires, has a method that takes `self`
+  /// by value.
+  auto takes_ownership(const ast::trait_decl &trait) -> bool;
+
+  /// Whether `subject` is a borrow of a value that `trait` has to take: it
+  /// lends the value and cannot give it away. A borrowed collection still
+  /// meets `into_iterator` when its elements copy.
+  auto borrow_lacks_ownership(type_id subject, const ast::trait_decl &trait)
+      -> bool;
+
+  /// `borrow_lacks_ownership` for the trait that a diagnostic spells
+  /// `missing`, with or without its arguments.
+  auto lends_what_is_taken(type_id subject, std::string_view missing) -> bool;
 
   auto type_is_copy(type_id subject) -> bool;
 
