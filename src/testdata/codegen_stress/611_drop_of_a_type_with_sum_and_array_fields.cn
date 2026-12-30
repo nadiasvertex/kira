@@ -1,0 +1,73 @@
+module codegen_stress.drop_of_a_type_with_sum_and_array_fields
+
+# A type with a `drop` of its own can have a field that is a sum or an array.
+# Its `drop` runs first, then the fields drop in order, whichever variant a sum
+# holds and whether or not the value was moved on some path.
+# `log` holds the ids in the order they are dropped, as digits.
+# Bit i of the result is set when log i is right.
+# expect: 511
+# max-live-blocks: 0
+
+type d = { log: *mut int64, n: int64 }
+impl drop for d:
+    machine def drop(mut self) -> unit:
+        self.log[0] = self.log[0] * 10 + self.n
+type held[A] = { own: *mut int64, a: A, z: d }
+impl[A] drop for held[A]:
+    machine def drop(mut self) -> unit:
+        self.own[0] = self.own[0] * 10 + 9
+machine def mk(at: *mut int64, n: int64) -> d: d { log: at, n: n }
+machine def hold[A](at: *mut int64, a: A) -> unit:
+    let h = held { own: at, a: a, z: mk(at, 8) }
+    ()
+machine def take[A](x: held[A]) -> unit: ()
+machine def maybe[A](at: *mut int64, a: A, b: bool) -> unit:
+    let h = held { own: at, a: a, z: mk(at, 8) }
+    if b:
+        take(h)
+    at[0] = at[0] * 10
+machine def replaced(at: *mut int64) -> unit:
+    var h = held { own: at, a: @some(mk(at, 1)), z: mk(at, 8) }
+    h.a = @none
+    h.a = @some(mk(at, 2))
+    h = held { own: at, a: @some(mk(at, 3)), z: mk(at, 7) }
+
+machine def left(at: *mut int64) -> unit:
+    let r: result[d, string] = @ok(mk(at, 1))
+    hold(at, r)
+machine def right(at: *mut int64) -> unit:
+    let r: result[d, string] = @err("a" + "b")
+    hold(at, r)
+machine def none(at: *mut int64) -> unit:
+    let o: option[d] = @none
+    hold(at, o)
+machine def pair(at: *mut int64) -> unit:
+    let xs: array[d, 2] = [mk(at, 1), mk(at, 2)]
+    hold(at, xs)
+machine def pairs(at: *mut int64) -> unit:
+    let xs: array[(d, option[d]), 2] = [(mk(at, 1), @some(mk(at, 2))), (mk(at, 3), @some(mk(at, 4)))]
+    hold(at, @some(xs))
+
+machine def main() -> int32:
+    var log: list[int64] = [0]
+    let at = log.as_mut_ptr()
+    var r = 0
+    var bit = 1
+    for want in [918, 98, 9128, 912348, 918, 98, 9180, 918, 1928937]:
+        match bit:
+            1 => hold(at, @some(mk(at, 1)))
+            2 => none(at)
+            4 => pair(at)
+            8 => pairs(at)
+            16 => left(at)
+            32 => right(at)
+            64 => maybe(at, @some(mk(at, 1)), true)
+            128 => maybe(at, @some(mk(at, 1)), false)
+            _ => replaced(at)
+        let have = at[0]
+        println("{bit} {have}")
+        if have == want:
+            r += bit
+        at[0] = 0
+        bit *= 2
+    r

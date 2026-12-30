@@ -179,6 +179,7 @@ A function the lowering refuses or the verifier rejects is an internal compiler 
 
 - The drop calls HIR writes (`hir_call::is_drop`) stay calls on the address of a place, and return `unit`.
 - The verifier reads them against the checker's drop plans. Each value's own drop and each droppable field's drop runs once, nothing is used after its drop, a replacement is written only after the old value's drops, and nothing droppable leaves its slot still owing a drop.
+- A type with a `drop` of its own may have a sum or an array field. After its own drop, the verifier lets the glue test which variant the field holds and take an array field's address, and it joins two paths part by part when the own drop has run, or is still owed, on both.
 - Generators, tasks and `fn` values end with `drop_in_place` instead.
 
 ### Raw memory and `uninit`

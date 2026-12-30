@@ -837,6 +837,15 @@ private:
     return false;
   }
 
+  /// Whether the value at `where`, or a part of it, has had its drop run.
+  [[nodiscard]] auto part_dropped(const place &where, size_t count) const
+      -> bool {
+    const auto path = path_key(where, count);
+    return std::ranges::any_of(
+        dropped_[where.base],
+        [&](const std::string &done) { return is_prefix(path, done); });
+  }
+
   /// Whether a value that contains `where` has had its own drop run.
   [[nodiscard]] auto above_dropped(const place &where, size_t count) const
       -> bool {
@@ -1045,7 +1054,12 @@ private:
       if (!at.has_value()) {
         return std::unexpected(at.error());
       }
-      if (auto ok = require_init(value.where, *at); !ok.has_value()) {
+      // The drops of an array's elements start from its address, and come
+      // after the drop of a value the array is a field of.
+      const auto elements_taken =
+          !part_dropped(value.where, at->tracked) && forgotten_next(value.where);
+      if (auto ok = require_init(value.where, *at, elements_taken);
+          !ok.has_value()) {
         return ok;
       }
       const auto &entry = types().entry(types().strip_refinement(value.type));
@@ -1902,12 +1916,23 @@ private:
     if (!owes_a.has_value() && !owes_b.has_value()) {
       return init_node{}; // Neither path owes anything.
     }
-    // A structure, tuple or array with no drop of its own settles part by part.
+    // A structure, tuple or array settles part by part, unless its own drop
+    // has run, or is owed, on one path only. A sum field can be spent on both
+    // paths before the value's own drop, when a new value is written over it.
     const auto stripped = types().strip_refinement(type);
     const auto *plan = env_.drop_plan(stripped);
-    const auto own = plan != nullptr && (plan->own_drop.has_value() ||
-                                         plan->closure_glue.has_value() ||
-                                         plan->cancels_generator);
+    const auto ran = dropped_a.contains(path) && dropped_b.contains(path);
+    const auto runs_later = [&](const init_node &node,
+                                const std::set<std::string> &done) -> bool {
+      return !done.contains(path) && covered(node, stripped);
+    };
+    const auto alike =
+        dropped_a.contains(path) == dropped_b.contains(path) &&
+        runs_later(node_a, dropped_a) == runs_later(node_b, dropped_b);
+    const auto own =
+        plan != nullptr && ((plan->own_drop.has_value() && !alike) ||
+                            plan->closure_glue.has_value() ||
+                            plan->cancels_generator);
     const auto layout = env_.layouts.layout(stripped);
     if (own || !layout.has_value() || (node_a.whole && node_b.whole) ||
         ((*layout)->kind != runtime::value_layout_kind::structure &&
@@ -1931,6 +1956,9 @@ private:
     const auto is_array = (*layout)->kind == runtime::value_layout_kind::array;
     const auto count = is_array ? (*layout)->count : (*layout)->members.size();
     auto out = init_node{};
+    if (ran) {
+      dropped.insert(path);
+    }
     for (size_t m = 0; m < count; ++m) {
       const auto key = is_array ? element_key(m) : member_key(m);
       auto part =
@@ -2565,14 +2593,18 @@ private:
                   "a variant test gives a scalar, not " +
                       name_of(op.dest.type));
     }
-    if (tag_known(op.source, *from)) {
-      if (touches_dropped(op.source, from->tracked)) {
-        return fail(verify_error_kind::use_after_drop,
-                    describe(op.source, from->tracked) +
-                        " is used after its drop ran");
+    if (!tag_known(op.source, *from)) {
+      if (auto ok = require_init(op.source, *from, /*allow_dropped=*/true);
+          !ok.has_value()) {
+        return ok;
       }
-    } else if (auto ok = require_init(op.source, *from); !ok.has_value()) {
-      return ok;
+    }
+    // The drop of a value runs before those of its fields, which read the tag
+    // of a field that is a sum.
+    if (part_dropped(op.source, from->tracked)) {
+      return fail(verify_error_kind::use_after_drop,
+                  describe(op.source, from->tracked) +
+                      " is used after its drop ran");
     }
     if (auto ok = require_writable(op.dest, *to); !ok.has_value()) {
       return ok;
@@ -2766,6 +2798,17 @@ private:
     const auto &entry =
         types().entry(types().strip_refinement(at.types[at.tracked]));
     return entry.kind == semantic::type_kind::ref_kind && entry.is_mut;
+  }
+
+  /// Whether the next operation gives up the value at `target`, as the address
+  /// of an array whose elements are about to be dropped is taken.
+  [[nodiscard]] auto forgotten_next(const place &target) const -> bool {
+    if (op_index_ + 1 >= fn_.ops.size()) {
+      return false;
+    }
+    const auto &next = fn_.ops[op_index_ + 1];
+    return next.kind == op_kind::forget && next.dest.base == target.base &&
+           next.dest.steps == target.steps;
   }
 
   /// Whether the next operations write a new value over `target`: after the
