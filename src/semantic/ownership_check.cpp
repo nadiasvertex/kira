@@ -1634,8 +1634,7 @@ private:
       d.with_secondary_label(
           a.span,
           of_temporary
-              ? std::string("the temporary value is created here, and dropped "
-                            "at the end of the statement")
+              ? temporary_end(cfg_.locals[a.local])
               : std::format("`{}` is declared here", root));
     } else {
       d.with_label(a.span, std::format("{} is still borrowed here", borrowed));
@@ -2541,8 +2540,16 @@ private:
     diag_.emit(d);
   }
 
+  /// Where a temporary is made, and when it ends.
+  [[nodiscard]] static auto temporary_end(const ownership::local_info &temporary)
+      -> std::string {
+    return std::format("the temporary value is created here, and dropped at "
+                       "the end of the {}",
+                       temporary.ends_with_block ? "block" : "statement");
+  }
+
   /// A borrow of a temporary still in use after the statement that made
-  /// the temporary ends.
+  /// the temporary, or the block that holds its `let`, ends.
   auto report_temporary_dropped(const access_event &a, const loan_info &loan,
                                 local_id holder) -> void {
     const auto &info = cfg_.locals[holder];
@@ -2554,22 +2561,30 @@ private:
                                                "still borrowed"),
                         file_id_);
     d.with_label(loan.span, "this borrows a temporary value");
-    d.with_secondary_label(a.span,
-                           "the temporary value is created here, and dropped "
-                           "at the end of the statement");
+    const auto &temporary = cfg_.locals[a.local];
+    const auto *const end = temporary.ends_with_block ? "block" : "statement";
+    d.with_secondary_label(a.span, temporary_end(temporary));
     if (returned) {
       d.with_note("the returned value still borrows the temporary, which "
                   "no longer exists once the function returns");
     } else if (info.role == local_role::binding) {
       d.with_note(std::format("`{}` still borrows the temporary after the "
-                              "statement ends",
-                              info.name));
+                              "{} ends",
+                              info.name, end));
     } else {
-      d.with_note("the borrow is still in use after the statement ends");
+      d.with_note(
+          std::format("the borrow is still in use after the {} ends", end));
+    }
+    if (temporary.ends_with_block) {
+      d.with_help(returned ? "return the value itself instead of a borrow of it"
+                           : "store the value in a local with `let` outside "
+                             "the block, and borrow the local");
+      diag_.emit(d);
+      return;
     }
     // A `string` made for one statement and used where a `str` is wanted
     // lends that `str` only until the statement ends (ch. 7).
-    if (types_.is_owned_string(cfg_.locals[a.local].type)) {
+    if (types_.is_owned_string(temporary.type)) {
       d.with_help("this text is a new `string`, lent here as a `str` "
                   "until the end of the statement. Keep the `string` itself: "
                   "declare it `string` instead of `str`, or store it in a "

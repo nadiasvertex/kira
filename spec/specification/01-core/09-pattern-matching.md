@@ -136,7 +136,7 @@ A part that is itself a reference is taken as it is: the name holds the referenc
 
 A part that the pattern skips with `_` or `..` stays with its owner, which drops it.
 
-A name for a part of a temporary, as in `let { s, .. } = &make()`, cannot be used after the statement, because the temporary ends there.
+A name for a part of a temporary, as in `let { s, .. } = &make()`, can be used to the end of the block. The temporary drops there, after the names.
 
 In a generic function a part of type `T` is borrowed unless a bound says that `T` is `copy`, also where the function is used with a `copy` type. The same holds in every position that takes a pattern.
 

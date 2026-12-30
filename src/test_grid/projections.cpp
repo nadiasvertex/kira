@@ -995,9 +995,13 @@ def run[C](xs: &mut C, f: fn(&mut C.view, &mut C.view) -> unit) -> unit where C:
     f(&mut xs[0..2], &mut xs[1..3]) # mistake
 pub def answer() -> int32: 1
 )"},
-    {"view_used_after_its_statement", R"(
+    {"view_used_after_its_block", R"(
 def run[C](xs: &mut C, f: fn(&mut C.view) -> unit) -> unit where C: index_view_mut[range[usize]]:
-    let p = &mut xs[0..2] # mistake
+    let p = if true:
+        let q = &mut xs[0..2] # mistake
+        q
+    else:
+        return
     f(p)
 pub def answer() -> int32: 1
 )"},

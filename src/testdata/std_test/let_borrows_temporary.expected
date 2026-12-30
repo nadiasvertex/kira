@@ -1,0 +1,92 @@
+use 2 n2
+drop 3
+drop 2
+drop 1
+name n12
+drop 13
+drop 12
+drop 11
+changed 22
+drop 22
+parts 31 33
+drop 32
+drop 33
+drop 31
+drop 100
+drop 101
+drop 110
+110
+loop 100
+drop 100
+100
+drop 40
+-1 80
+drop 41
+-1
+some 50
+drop 50
+none
+50 0
+50 60
+gen 60
+gen 7
+gen 67
+drop 60
+one 60
+drop 60
+1
+shared 1
+name n2
+drop 2
+drop 1
+x 10
+drop 20
+x 11
+r 21
+drop 21
+n31
+drop 31
+drop 32
+drop 10
+drop 11
+f 80
+holder of 40
+drop 40
+2 1
+drop 50
+v 50
+drop 52
+drop 51
+v 51
+52 0
+under
+drop 60
+n70 99
+73
+76
+77 5
+drop 77
+drop 75
+drop 76
+drop 73
+drop 74
+drop 71
+drop 99
+drop 70
+80 81
+82
+n84
+drop 83
+drop 84
+drop 82
+drop 80
+drop 81
+n5 1
+drop 5
+drop 1
+w 9
+z 8 5 9
+drop 8
+6
+8
+10

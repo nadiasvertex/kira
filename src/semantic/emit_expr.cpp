@@ -1787,6 +1787,9 @@ auto body_builder::unary_of(const ast::unary_expr &un) -> result<ptr<expr>> {
         }
         CORE_TRY(called,
                  dispatch_call(*found, *index.object, {index.key()}, un.span));
+        if (called->kind == node_kind::call) {
+          static_cast<core::call &>(*called).borrows_part = true;
+        }
         if (is_mut && is_ref(type) &&
             src_.types.entry(type).result == called->type) {
           // A view (the `slice_mut[T]` of a range) is a value, and `&mut`

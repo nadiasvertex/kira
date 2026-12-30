@@ -442,6 +442,8 @@ private:
   std::vector<local_id> parameter_storage_;
   std::map<std::pair<local_id, std::string>, local_id> field_paths_;
   std::vector<temporary_frame> temporaries_;
+  /// The values that `keep_with_let` found.
+  std::unordered_set<const expr *> kept_with_let_;
   /// A part of a place that a name stands for, by the place's root.
   struct named_part {
     loan_id loan = k_no_loan;
@@ -1850,8 +1852,50 @@ private:
     return !calls_trait(c, bounds.deref) && !calls_trait(c, bounds.deref_mut);
   }
 
+  /// Notes the temporaries that live as long as the names of a `let` whose
+  /// value is `value` (ch. 17, Temporaries): what `&make()` borrows, whole or
+  /// a part of it, and what an index, a range index or a `*` in the borrowed
+  /// place goes through. What another call borrows ends with the statement.
+  auto keep_with_let(const expr &value) -> void {
+    if (value.kind == node_kind::call) {
+      const auto &c = static_cast<const call &>(value);
+      if (c.borrows_part && !c.args.empty()) {
+        keep_with_let(*c.args.front()); // `&make()[0]`
+      }
+      return;
+    }
+    if (value.kind != node_kind::borrow) {
+      return;
+    }
+    const auto &p = static_cast<const borrow &>(value).of;
+    if (p.root.kind != place_root::origin::temporary ||
+        p.root.value == nullptr) {
+      return;
+    }
+    const auto &held = *p.root.value;
+    if (held.kind == node_kind::borrow && !p.path.empty() &&
+        p.path.front().kind == projection::step::deref) {
+      keep_with_let(held); // `*&v` is `v`.
+      return;
+    }
+    kept_with_let_.insert(&held);
+    if (held.kind != node_kind::call) {
+      return;
+    }
+    const auto &c = static_cast<const call &>(held);
+    if (!c.args.empty() && (p.root.accessor || c.borrows_part || makes_view(c))) {
+      keep_with_let(*c.args.front());
+    }
+  }
+
+  /// Whether `c` is `xs[a..b]`.
+  [[nodiscard]] static auto makes_view(const call &c) -> bool {
+    return c.target.kind == callee::form::intrinsic &&
+           c.target.name.starts_with("range_view");
+  }
+
   /// Holds the value of `held_expr` in a temporary of the innermost statement
-  /// or full expression. One that needs a drop is `whole`, as a binding is, so
+  /// or full expression, or of the block when it is kept with a `let`'s names. One that needs a drop is `whole`, as a binding is, so
   /// each way out of the statement says whether it drops there.
   auto hold_temporary(const expr &held_expr, const value &held) -> local_id {
     const auto owned = droppable(held_expr.type);
@@ -1859,17 +1903,23 @@ private:
         new_local("temporary", local_role::temporary, held_expr.type,
                   held_expr.span, owned && movable(held_expr.type));
     flow(temp, held, /*replace=*/true);
-    if (temporaries_.empty()) {
-      temporaries_.emplace_back();
+    const auto kept = kept_with_let_.contains(&held_expr);
+    cfg_.locals[temp].ends_with_block = kept;
+    if (kept) {
+      scopes_.back().owned.push_back(temp);
+    } else {
+      if (temporaries_.empty()) {
+        temporaries_.emplace_back();
+      }
+      temporaries_.back().temps.push_back(temp);
     }
-    temporaries_.back().temps.push_back(temp);
     cfg_.locals[temp].drop_reads = drop_reads(held_expr.type);
     if (owned) {
       cfg_.locals[temp].whole = true;
       cfg_.locals[temp].node = held_expr.key;
       cfg_.temporaries.insert(held_expr.key);
       if (held_expr.key == node_key::none ||
-          temporaries_.back().key == node_key::none) {
+          (!kept && temporaries_.back().key == node_key::none)) {
         cfg_.unnamed_temporary = held_expr.span;
       }
       if (cfg_.locals[temp].drop_reads) {
@@ -4077,6 +4127,10 @@ private:
     if (let_like) {
       open_temporaries(temporaries_.empty() ? node_key::none
                                             : temporaries_.back().key);
+      if (m.subject.root.kind == place_root::origin::temporary &&
+          m.subject.root.value != nullptr) {
+        keep_with_let(*m.subject.root.value);
+      }
     }
     auto subject = resolve(m.subject, /*hold_root_temporary=*/false);
     auto subject_value = value{};
@@ -4129,8 +4183,8 @@ private:
                               .name = subject.name,
                               .method = {}});
     }
-    // `let {s, ..} = &make()`: the names borrow a value that ends here, with
-    // the statement.
+    // `let {s, ..} = &make()`: the names borrow a value that lives in the
+    // block, before them.
     const auto lends_temporary =
         let_like && names_parts && !owns &&
         subject.kind == resolved_place::root::local &&
@@ -4684,6 +4738,7 @@ private:
       if (l.value->kind == node_kind::lambda) {
         v = eval_lambda(static_cast<const lambda &>(*l.value), &spelled);
       } else {
+        keep_with_let(*l.value);
         v = eval(*l.value);
       }
     }

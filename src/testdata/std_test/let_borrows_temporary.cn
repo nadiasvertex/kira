@@ -1,0 +1,258 @@
+module main
+
+# A temporary that a `let` borrows lives to the end of the block, and drops
+# there after the names that borrow it (ch. 17, Temporaries). So does a
+# temporary that an index, a range or a `*` in the borrowed place goes through.
+# Each `drop n` line is printed once, on every way out of the block.
+
+use std.shared.shared
+
+type noisy = { id: int32, name: string }
+impl drop for noisy:
+    def drop(mut self):
+        println("drop {self.id}")
+def make(n: int32) -> noisy: noisy{ id: n, name: "n{n}" }
+def makes(n: int32) -> list[noisy]: [make(n), make(n + 1)]
+type outer = { inner: noisy, k: int32 }
+
+def basic() -> unit:
+    let a = make(1)
+    let r = &make(2)
+    let b = make(3)
+    println("use {r.id} {r.name}")
+
+def pattern() -> unit:
+    let a = make(11)
+    let { name, .. } = &make(12)
+    let b = make(13)
+    println("name {name}")
+
+def changed() -> unit:
+    let r = &mut make(21)
+    r.id += 1
+    println("changed {r.id}")
+
+def parts() -> unit:
+    let f = &outer{ inner: make(31), k: 3 }.inner
+    let g = &makes(32)[1]
+    println("parts {f.id} {g.id}")
+
+def early(n: int32) -> int32:
+    for i in 0..3:
+        let r = &make(100 + i)
+        if i == n:
+            continue
+        if i == n + 1:
+            break
+        println("loop {r.id}")
+        if n == 9:
+            return r.id
+    let r = &make(110)
+    r.id
+
+def tried(o: option[int32]) -> option[int32]:
+    let r = &make(o?)
+    let v = o?
+    @some(v + r.id)
+
+def tried2(o: option[int32], p: option[int32]) -> option[int32]:
+    let r = &make(o?)
+    let v = p?
+    @some(v + r.id)
+
+def otherwise(o: bool) -> int32:
+    let @some(x) = &(if o: @some(make(50)) else: @none) else:
+        println("none")
+        return 0
+    println("some {x.id}")
+    x.id
+
+def scalars() -> int32:
+    let r = &41
+    let s = &"abc".to_string()
+    var t = 0
+    for i in 0..3:
+        let q = &(i * 2)
+        t += *q
+    *r + s.len() as int32 + t
+
+def ranged() -> int32:
+    var xs: list[int32] = [1, 2, 3, 4, 5]
+    let r = &mut xs[2..=3][1]
+    *r = 40
+    var ys = [1, 2, 3, 4, 5]
+    let q = &mut ys[1..3][0]
+    *q = 20
+    xs[3] + ys[1]
+
+generator def gen() -> some iterator[int32]:
+    let r = &make(60)
+    yield r.id
+    let n = &7
+    yield *n
+    yield r.id + *n
+
+def first() -> int32:
+    basic()
+    pattern()
+    changed()
+    parts()
+    println("{early(0)}")
+    println("{early(9)}")
+    println("{tried(@none) or else -1} {tried(@some(40)) or else -1}")
+    println("{tried2(@some(41), @none) or else -1}")
+    println("{otherwise(true)} {otherwise(false)}")
+    println("{scalars()} {ranged()}")
+    for v in gen():
+        println("gen {v}")
+    var h = gen()
+    match h.next():
+        @some(v) => println("one {v}")
+        @none => println("no")
+    0
+
+type pair_of = { s: string, n: int32 }
+def pair() -> pair_of: pair_of { s: "a".to_string(), n: 1 }
+type holder = { r: &noisy }
+impl drop for holder:
+    def drop(mut self):
+        println("holder of {self.r.id}")
+
+def only_n() -> int32:
+    let { s, n } = &pair()
+    n
+
+def handle() -> unit:
+    let r = &*shared.new(make(1))
+    println("shared {r.id}")
+    let q = &shared.new(make(2)).name
+    println("name {*q}")
+
+def loops() -> unit:
+    let mm = makes(10)
+    for x in &mm:
+        println("x {x.id}")
+        let r = &make(x.id + 10)
+        if x.id == 10:
+            continue
+        println("r {r.id}")
+    var i = 0
+    while i < 2:
+        i += 1
+        let { name, id } = &make(30 + i)
+        if id == 32:
+            break
+        println("{name}")
+
+def held() -> unit:
+    let r = &make(40)
+    let h = holder{ r: r }
+    let f = () => r.id + h.r.id
+    println("f {f()}")
+
+def generic[T: show](x: T, make_one: fn() -> T) -> string:
+    let r = &make_one()
+    "{*r} {x}"
+
+def value_block(c: bool) -> int32:
+    let v = if c:
+        let r = &make(50)
+        r.id
+    else:
+        let { id, .. } = &make(51)
+        id
+    println("v {v}")
+    if v == 50:
+        let r = &make(52)
+        r.id
+    else: 0
+
+def under() -> unit:
+    let _ = &make(60)
+    println("under")
+
+def nested() -> unit:
+    let r = &(&make(70)).name
+    let q = &mut makes(71)[1]
+    q.id = 99
+    println("{*r} {q.id}")
+    let v = &makes(73)[0..=0]
+    println("{v[0].id}")
+    let a = &[make(75), make(76)]
+    println("{a[1].id}")
+    let t = &(make(77), 5)
+    println("{t.0.id} {t.1}")
+
+def pat() -> unit:
+    let (a, b) = &(make(80), make(81))
+    println("{a.id} {b.id}")
+    let @some(x) = &@some(make(82)) else:
+        return
+    println("{x.id}")
+    let { name, .. } = &makes(83)[1]
+    println("{name}")
+
+def more() -> int32:
+    println("{only_n()}")
+    handle()
+    loops()
+    held()
+    println(generic(1, () => 2))
+    println("{value_block(true)} {value_block(false)}")
+    under()
+    nested()
+    pat()
+    0
+
+static def total() -> int32:
+    let r = &[1, 2, 3]
+    let q = &make2(4)
+    var t = 0
+    for x in r.iter():
+        t += *x
+    t + q.0
+static def make2(n: int32) -> (int32, int32): (n, n)
+static let k: int32 = total()
+
+async def slow(n: int32) -> int32:
+    n + 1
+
+async def work() -> int32:
+    let r = &make(1)
+    let a = await slow(2)
+    let { name, id } = &make(5)
+    let b = await slow(id)
+    println("{name} {r.id}")
+    a + b
+
+def change() -> unit:
+    let e = &mut make(7)
+    e.name = "z".to_string()
+    e.id = 8
+    let xs = &mut [1, 2, 3, 4]
+    xs[2] = 9
+    let m = &mut xs[1..3]
+    m[0] = 5
+    println("{e.name} {e.id} {xs[1]} {xs[2]}")
+
+type even = { n: int32, k: int32 }
+    invariant self.n % 2 == 0
+def mk(n: int32) -> even: even{ n: n, k: 1 }
+def inv() -> unit:
+    let r = &mut mk(4)
+    let p = &mut r.n
+    *p = 6
+    println("{r.n}")
+    let q = &mut mk(4).n
+    *q = 8
+    println("{*q}")
+
+async def main() -> int32:
+    first()
+    more()
+    let w = await work()
+    println("w {w}")
+    change()
+    inv()
+    println("{k}")
+    0

@@ -390,10 +390,16 @@ auto test_names_of_borrowed_parts() -> void {
       analyze_test_data_file("reject_assign_copied_part_of_local.cn"),
       "cannot assign to `n` \xE2\x80\x94 it is a copy",
       "expected the same where the match borrows a local itself");
+  const auto temporary =
+      analyze_test_data_file("reject_pattern_name_of_temporary.cn");
+  expect(temporary.error_count == 2,
+         "expected only the borrows that leave the block to be rejected:\n" +
+             temporary.diagnostics);
+  expect_diagnostic(temporary, "cannot return a borrow of a temporary value",
+                    "expected a name for part of a temporary to end with it");
   expect_diagnostic(
-      analyze_test_data_file("reject_pattern_name_of_temporary.cn"),
-      "temporary value dropped while still borrowed",
-      "expected a name for part of a temporary to end with it");
+      temporary, "`keep` still borrows the temporary after the block ends",
+      "expected a borrowed temporary to end with the block of its `let`");
   expect_diagnostic(
       analyze_test_data_file("reject_change_under_taken_reference.cn"),
       "cannot assign to `p` while it is borrowed",

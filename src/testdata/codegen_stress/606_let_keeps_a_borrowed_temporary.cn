@@ -1,0 +1,102 @@
+module codegen_stress.let_keeps_a_borrowed_temporary
+
+# A `let` that borrows a temporary keeps it to the end of the block (ch. 17):
+# the value made by a call, the one a pattern takes apart, the view that a
+# range makes inside a longer place, and an element or a field of a temporary.
+# A `counter` writes its id to the log when it drops.
+# Bit i of the result is set when check i is right.
+# expect: 511
+# max-live-blocks: 0
+
+type counter = { log: *mut int64, id: int64 }
+
+impl drop for counter:
+    machine def drop(mut self):
+        self.log[0] = self.log[0] * 10 + self.id
+
+machine def make(log: *mut int64, id: int64) -> counter: counter { log: log, id: id }
+
+def drops_after_names(log: *mut int64) -> int64:
+    let a = make(log, 1)
+    let r = &make(log, 2)
+    let b = make(log, 3)
+    r.id
+
+def by_pattern(log: *mut int64) -> int64:
+    let a = make(log, 1)
+    let { id, .. } = &make(log, 2)
+    let b = make(log, 3)
+    id
+
+def leaves(log: *mut int64, o: option[int64]) -> option[int64]:
+    for i in 1..=3:
+        let r = &mut make(log, i)
+        if i == 1:
+            continue
+        if i == 3:
+            break
+        r.id = 5
+    let r = &make(log, 7)
+    let v = o?
+    @some(v + r.id)
+
+def list_range() -> int32:
+    var xs: list[int32] = [1, 2, 3, 4, 5]
+    let r = &mut xs[2..=3][1]
+    *r = 40
+    xs[3]
+
+def array_range() -> int32:
+    var xs = [1, 2, 3, 4, 5]
+    let r = &mut xs[1..3][0]
+    *r += 20
+    xs[1]
+
+type pair_of = { s: string, n: int32 }
+
+def pair(n: int32) -> pair_of: pair_of { s: "abc".to_string(), n: n }
+
+def pairs() -> list[pair_of]: [pair(1), pair(2)]
+
+def parts() -> int32:
+    let s = &pair(3).s
+    let q = &mut pairs()[1]
+    q.n += 10
+    let { s: t, .. } = &pairs()[0]
+    s.len() as int32 * 100 + q.n + t.len() as int32
+
+def unused_name() -> int32:
+    let { s, n } = &pair(4)
+    n
+
+def scalars() -> int32:
+    let r = &7
+    var sum = 0
+    for i in 0..3:
+        let q = &(i * 2)
+        sum += *q
+    *r + sum
+
+machine def taken(log: *mut int64) -> int64:
+    let was = log[0]
+    log[0] = 0
+    return was
+
+def bit(right: bool, value: int32) -> int32:
+    if right: value
+    else: 0
+
+machine def main() -> int32:
+    var out = 0
+    var store: list[int64] = [0]
+    let log = store.as_mut_ptr()
+    out += bit(drops_after_names(log) == 2 and taken(log) == 321, 1)
+    out += bit(by_pattern(log) == 2 and taken(log) == 321, 2)
+    out += bit((leaves(log, @some(1)) or else 0) == 8 and taken(log) == 1537, 4)
+    out += bit((leaves(log, @none) or else 0) == 0 and taken(log) == 1537, 8)
+    out += bit(list_range() == 40, 16)
+    out += bit(array_range() == 22, 32)
+    out += bit(parts() == 315, 64)
+    out += bit(unused_name() == 4, 128)
+    out += bit(scalars() == 13, 256)
+    return out

@@ -355,6 +355,9 @@ struct call : expr {
   /// `on_cpu`/`on_io` only: the drop schedule's key for the wrapper task
   /// that runs the sender on the pool (the `on` expression's context).
   node_key context_key = node_key::none;
+  /// The source writes the call as `&xs[i]` or `&xs[a..b]`, a borrow of a
+  /// part of the first argument.
+  bool borrows_part = false;
   call(source_span s, type_id t) : expr(node_kind::call, s, t) {}
 };
 

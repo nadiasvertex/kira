@@ -1,9 +1,23 @@
 module semantic_ownership_check_test.reject_pattern_name_of_temporary
 
+# The temporary of a `let` that borrows it lives to the end of the block, so a
+# name for a part of it cannot leave the block (ch. 17).
+
 type pair_of = { s: string, n: int32 }
 
 def make() -> pair_of: pair_of { s: "a".to_string(), n: 1 }
 
-def f() -> usize:
+def f() -> &string:
+    let { s, .. } = &make()
+    return s
+
+def g(c: bool) -> usize:
+    var keep = &make()
+    if c:
+        let r = &make()
+        keep = r
+    return keep.s.len()
+
+def inside() -> usize:
     let { s, .. } = &make()
     return s.len()

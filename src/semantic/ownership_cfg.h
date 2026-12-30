@@ -105,6 +105,8 @@ struct local_info {
   /// instead alias part of its subject (partial moves are not tracked), so
   /// dropping it at scope exit could drop storage something else still owns.
   bool whole = false;
+  /// A temporary that a `let` borrows, which ends with the block (ch. 17).
+  bool ends_with_block = false;
   /// The declaration that binds it — a `let`/`var` binding pattern, a `var`
   /// statement, or a single-name parameter's pattern — where lowering can
   /// set its drop flag (`hir::compute_drop_schedule`) and find the local
