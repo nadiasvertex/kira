@@ -2019,6 +2019,9 @@ private:
   /// bound on its block's parameter.
   scoped_type_facts scoped_facts_;
 
+  /// The answers of `requires_copy`.
+  std::unordered_map<const ast::trait_decl *, bool> requires_copy_;
+
   // ==========================================================================
   //  check_bounds.cpp
   // ==========================================================================
@@ -2064,6 +2067,10 @@ private:
 
   auto check_index_mut_output(const ast::associated_type_def &def, type_id set,
                               std::string_view target, type_id key) -> void;
+
+  auto report_required_copy(const ast::impl_decl &impl,
+                            const ast::trait_decl &trait, type_id target)
+      -> void;
 
   auto check_assoc_bounds(const ast::impl_decl &impl,
                           const ast::trait_decl &trait, type_id target,
@@ -2184,6 +2191,10 @@ private:
   auto is_copy_concept(const ast::concept_decl &concept_decl) -> bool;
 
   auto names_copy(const ast::named_type &named) -> bool;
+
+  /// Whether `trait` or a trait it `requires` requires `copy`, so that every
+  /// type with the trait copies.
+  auto requires_copy(const ast::trait_decl &trait) -> bool;
 
   auto type_is_copy(type_id subject) -> bool;
 

@@ -870,6 +870,32 @@ auto checker::names_copy(const ast::named_type &named) -> bool {
                            : named.path.back() == "copy";
 }
 
+auto checker::requires_copy(const ast::trait_decl &trait) -> bool {
+  if (const auto known = requires_copy_.find(&trait);
+      known != requires_copy_.end()) {
+    return known->second;
+  }
+  auto closure = std::vector<type_fact>{};
+  add_fact_closure(trait, {}, closure);
+  const auto required = std::ranges::any_of(closure, [this](const type_fact
+                                                                &fact) -> bool {
+    if (!fact.trait->requires_bound.has_value()) {
+      return false;
+    }
+    const auto [home, file] = trait_home(*fact.trait);
+    return in_scope_of(home, file, [&] -> bool {
+      return std::ranges::any_of(
+          fact.trait->requires_bound->terms, [&](const auto &term) -> bool {
+            const auto *named =
+                ast::as<const ast::named_type>(term.type.get());
+            return named != nullptr && names_copy(*named);
+          });
+    });
+  });
+  requires_copy_.emplace(&trait, required);
+  return required;
+}
+
 /// Whether `subject` satisfies `copy`. Not through `strip_refs`: `&T` is
 /// `copy` whatever `T` is.
 auto checker::type_is_copy(type_id subject) -> bool {
@@ -911,6 +937,10 @@ auto checker::bound_copies(type_id id) -> bool {
     // A category's members are builtin scalars, so a parameter bounded by
     // one copies (ch. 14, Copy and move).
     return facts.copies ||
+           std::ranges::any_of(facts.traits,
+                               [this](const type_fact &fact) -> bool {
+                                 return requires_copy(*fact.trait);
+                               }) ||
            (facts.domain.has_value() &&
             std::ranges::all_of(*facts.domain, [this](type_id member) -> bool {
               return session_.types_.is_copy(member);
@@ -920,9 +950,13 @@ auto checker::bound_copies(type_id id) -> bool {
       declared != declared_facts_.end() && copy_scalars(declared->second)) {
     return true;
   }
-  // `some show + copy` promises it.
-  if (std::ranges::any_of(session_.types_.entry(id).existential_bound,
-                          &bound_trait_ref::is_copy)) {
+  // `some show + copy` promises it, and so does `some A` when `A` requires
+  // `copy`.
+  const auto promised = session_.types_.entry(id).existential_bound;
+  if (std::ranges::any_of(promised, [this](const bound_trait_ref &term) {
+        return term.is_copy ||
+               (term.trait != nullptr && requires_copy(*term.trait));
+      })) {
     return true;
   }
   return std::ranges::any_of(

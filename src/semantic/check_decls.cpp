@@ -2098,8 +2098,19 @@ auto checker::check_impl_members(const ast::impl_decl &impl,
         continue;
       }
       const auto [home, file] = trait_home(trait);
+      if (in_scope_of(home, file, [&] { return names_copy(named); })) {
+        if (!type_is_copy(header.target)) {
+          report_required_copy(impl, trait, header.target);
+        }
+        continue;
+      }
       const auto declared =
           in_scope_of(home, file, [&] { return find_trait_decl(named.path); });
+      if (!declared.has_value() && in_scope_of(home, file, [&] {
+            return find_concept_decl(named.path).has_value();
+          })) {
+        continue; // Reported at the trait.
+      }
       // What is required is stated over the trait's own arguments:
       // `index_mut[int64]` needs `index[int64]`, and an `index[usize]` is not
       // it.
@@ -2150,6 +2161,27 @@ auto checker::check_impl_members(const ast::impl_decl &impl,
   }
 }
 
+auto checker::report_required_copy(const ast::impl_decl &impl,
+                                   const ast::trait_decl &trait, type_id target)
+    -> void {
+  const auto shown = session_.types_.display(target);
+  error_with_help(
+      impl_report_span(impl),
+      std::format("trait `{}` requires `copy`, but `{}` is not `copy`",
+                  trait.name, shown),
+      "unsatisfied trait requirement",
+      is_blanket_target(target)
+          ? std::format("Add the bound, as in `impl[{}: copy]`, so that the "
+                        "impl is only for types that are `copy`.",
+                        shown)
+          : std::format(
+                "Only the builtin scalars, `str`, `&T`, raw pointers and the "
+                "read-only views are `copy`, with the sums and ranges made of "
+                "them. A value of any other type moves. Implement `{}` for "
+                "one of those, or take `copy` out of its `requires`.",
+                trait.name));
+}
+
 /// Checks a `trait` declaration: binds its type parameters and a
 /// self-referential `self` type parameter, resolves its `requires` bound
 /// and associated-type defaults, and checks each method declaration
@@ -2175,6 +2207,13 @@ auto checker::check_trait_decl(const ast::trait_decl &decl) -> void {
   add_fact_closure(decl, self_args, self_facts);
   scoped_facts_.emplace_back(function_.self_type_,
                              type_facts{.traits = std::move(self_facts)});
+  if (requires_copy(decl)) {
+    // The default bodies are built with `self` as a parameter that copies.
+    auto &copied = declared_bounds_[&decl.type_params].copy_params;
+    if (!std::ranges::contains(copied, function_.self_type_)) {
+      copied.push_back(function_.self_type_);
+    }
+  }
   if (const auto subject = trait_subject(decl);
       subject != function_.self_type_) {
     // What implements it is a constructor, so `F` has its static methods.
@@ -2187,8 +2226,24 @@ auto checker::check_trait_decl(const ast::trait_decl &decl) -> void {
 
   if (decl.requires_bound.has_value()) {
     for (const auto &term : decl.requires_bound->terms) {
-      if (term.type != nullptr) {
-        resolve_type(*term.type, bound_resolve_ctx());
+      if (term.type == nullptr) {
+        continue;
+      }
+      resolve_type(*term.type, bound_resolve_ctx());
+      const auto *named = ast::as<const ast::named_type>(term.type.get());
+      if (named != nullptr && !named->path.empty() && !names_copy(*named) &&
+          !find_trait_decl(named->path).has_value() &&
+          find_concept_decl(named->path).has_value()) {
+        const auto &name = named->path.back();
+        error_with_help(
+            named->span,
+            std::format("a trait cannot require `{}`, which is a concept",
+                        name),
+            "expected a trait or `copy`",
+            std::format("`requires` names the traits that a type must also "
+                        "implement. Put the bound where the trait is used, as "
+                        "in `[T: {} + {}]`.",
+                        decl.name, name));
       }
     }
   }

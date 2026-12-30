@@ -1,0 +1,75 @@
+module codegen_stress.traits_that_require_copy
+
+# A trait that `requires copy` promises it wherever it is a bound: in a generic
+# function, through a trait that requires the trait, behind `some`, and for
+# `self` in its own default bodies (chapter 18).
+# Bit i of the result is set when check i is right.
+# expect: 255
+
+trait small requires copy:
+    def size(self) -> int32
+    def twice(self) -> int32:
+        let a = self
+        let b = self
+        a.size() + b.size()
+    def both(self, other: self) -> int32:
+        let a = other
+        a.size() + other.size() + self.size()
+
+trait smaller requires small:
+    def less(self) -> int32
+
+type color = @red | @green(int32)
+
+impl small for int32:
+    def size(self) -> int32: self
+impl smaller for int32:
+    def less(self) -> int32: self - 1
+impl small for color:
+    def size(self) -> int32:
+        match self:
+            @red => 1
+            @green(n) => n
+impl small for str:
+    def size(self) -> int32: self.len() as int32
+impl[T: copy + small] small for option[T]:
+    def size(self) -> int32:
+        match self:
+            @some(x) => x.size()
+            @none => 0
+
+def dup[T: small](x: T) -> (T, T): (x, x)
+def dup2[T: smaller](x: T) -> int32:
+    let y = x
+    let z = x
+    y.size() + z.less()
+def hidden() -> some small: 7
+def needs[T: copy](x: T) -> (T, T): (x, x)
+def pass[T: small](x: T) -> int32:
+    let (a, b) = needs(x)
+    let f = move () => a.size()
+    f() + b.size() + a.size()
+def in_list[T: small](xs: &list[T]) -> int32:
+    var t = 0
+    for x in xs:
+        t += x.size() + xs[0].size()
+    t
+
+def bit(right: bool, value: int32) -> int32:
+    if right: value
+    else: 0
+
+def main() -> int32:
+    var out = 0
+    let (a, b) = dup(@green(5))
+    out += bit(a.size() == 5 and b.size() == 5, 1)
+    out += bit(dup2(4) == 7, 2)
+    let h = hidden()
+    let i = h
+    out += bit(h.size() + i.size() == 14, 4)
+    out += bit(h.twice() == 14, 8)
+    out += bit(pass("abc") == 9, 16)
+    out += bit(in_list(&[1, 2]) == 5, 32)
+    out += bit(5.both(6) == 17, 64)
+    out += bit((@some(3)).size() == 3, 128)
+    return out

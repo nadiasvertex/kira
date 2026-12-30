@@ -1219,6 +1219,22 @@ auto test_reports_copy_bound_unsatisfied() -> void {
                     "expected the help to say `copy` cannot be implemented");
 }
 
+auto test_reports_trait_requires_copy() -> void {
+  const auto analyzed =
+      analyze_test_data_file("report_trait_requires_copy.cn");
+  for (const auto *message :
+       {"trait `small` requires `copy`, but `point` is not `copy`",
+        "trait `small` requires `copy`, but `option[T]` is not `copy`",
+        "a trait cannot require `integer`, which is a concept",
+        "trait `a` requires `small`, but `string` does not implement it"}) {
+    expect_diagnostic(analyzed, message,
+                      "expected `requires copy` to be checked at each impl");
+  }
+  expect(analyzed.error_count == 4,
+         std::string("expected one error per declaration:\n") +
+             analyzed.diagnostics);
+}
+
 auto test_reports_copy_bound_never_met() -> void {
   const auto analyzed =
       analyze_test_data_file("report_copy_bound_never_met.cn");
@@ -9056,6 +9072,8 @@ auto main() -> int {
         {"test_accepts_on_io_sendable", test_accepts_on_io_sendable},
         {"test_reports_copy_bound_unsatisfied",
          test_reports_copy_bound_unsatisfied},
+        {"test_reports_trait_requires_copy",
+         test_reports_trait_requires_copy},
         {"test_reports_copy_bound_never_met",
          test_reports_copy_bound_never_met},
         {"test_reports_bounds_kept_to_their_method",

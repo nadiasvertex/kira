@@ -113,6 +113,23 @@ trait ord requires eq:
 
 Any type implementing `ord` must first implement `eq`. Given a bound `T: ord`, `eq` methods on `T` are callable without adding `T: eq` — `ord` implies it.
 
+A trait can also require `copy`. Only a type that is `copy` may then implement the trait, and a bound on the trait promises `copy` as well: `T: small` lets a function use a `T` twice, and so does `self` in the trait's default bodies.
+
+```cinder
+trait small requires copy:
+    def size(self) -> int32
+
+impl small for int32:
+    def size(self) -> int32: self
+
+impl small for list[int32]:          # error: `list[int32]` is not `copy`
+    def size(self) -> int32: 0
+
+def twice[T: small](x: T) -> (T, T): (x, x)
+```
+
+`requires` takes traits and `copy`. Another concept in it, such as `integer`, is an error.
+
 ## Traits With Parameters
 
 A type may implement a trait with parameters several times, with different arguments. Each is an impl of its own:
@@ -266,7 +283,7 @@ Calls that name the trait are implemented in `checker::infer_trait_call` (`src/s
 
 Associated types of type parameters are implemented (`checker::resolve_projection`, `checker::project`). Test grid `projections_test` and corpus `390_associated_type_of_a_parameter` cover them.
 
-Trait declarations, `impl`, default methods, `requires` (checked as `trait_decl::requires_bound` in `src/semantic/check.cpp`, which both validates that an implementing type satisfies the required trait and lets bound code use the required trait's methods without a separate bound), and `deriving` (validated against unknown derive names, e.g. `test_reports_unknown_deriving` in `src/semantic/check_test.cpp`) are all implemented and exercised by the semantic test suite.
+Trait declarations, `impl`, default methods, `requires` (`requires copy` is `checker::requires_copy`, `src/testdata/codegen_stress/605_traits_that_require_copy.cn`; a trait is checked as `trait_decl::requires_bound` in `src/semantic/check.cpp`, which both validates that an implementing type satisfies the required trait and lets bound code use the required trait's methods without a separate bound), and `deriving` (validated against unknown derive names, e.g. `test_reports_unknown_deriving` in `src/semantic/check_test.cpp`) are all implemented and exercised by the semantic test suite.
 
 `deriving` produces a real, runnable method body — not merely a type-check-only rule — for `show`, `eq`, `debug`, and `ord`, on a concrete (non-generic), struct-shaped type. `checker::resolve_deriving_traits` splices in the corresponding `derive_<trait>[T]()` from `std.derive` (`src/std/deriving.cn`), which reflects over the type's own field list at compile time; the derived `ord` is a lexicographic, declaration-order, field-by-field comparison. Two gaps remain:
 

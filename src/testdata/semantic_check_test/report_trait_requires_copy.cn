@@ -1,0 +1,22 @@
+module report_trait_requires_copy
+
+# `requires copy` (ch. 18): only a type that copies may have the trait. Another
+# concept is not something a trait can require.
+type point = { x: int32 }
+trait small requires copy:
+    def size(self) -> int32
+impl small for point:
+    def size(self) -> int32: self.x
+impl[T] small for option[T]:
+    def size(self) -> int32: 1
+trait counted requires integer:
+    def count(self) -> int32
+impl counted for int32:
+    def count(self) -> int32: self
+trait a requires small:
+    def z(self) -> int32
+impl a for string:
+    def z(self) -> int32: 0
+def f[T: small](x: T) -> int32: x.size()
+def g() -> int32: f(point{x: 1})
+def main() -> int32: 0
