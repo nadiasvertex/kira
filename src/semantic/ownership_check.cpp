@@ -1801,7 +1801,8 @@ private:
         label = "the loop's variable names the element where it is, and does "
                 "not own it";
         help = "borrow the element instead of moving it (write `&` before "
-               "it), or loop over a `list`, which hands over each element";
+               "it), or loop over the array or `list` itself, which gives each "
+               "element away";
         break;
       }
       message = std::format("cannot move out of an element of `{}`", m.owner);

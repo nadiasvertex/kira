@@ -6827,6 +6827,8 @@ private:
                             const ast::node *site)
       -> std::optional<iterator_loop_dispatch>;
 
+  auto gives_away_elements(type_id iterable) -> bool;
+
   auto try_resolve_into_iterator(type_id iterable, const ast::node *site)
       -> std::optional<iterator_loop_dispatch>;
 

@@ -85,11 +85,18 @@ auto derived_origins(const emit_source &source)
 ///
 /// A generic block (`extend[T] list[T]`) has no instance of its own to
 /// lower, so lowering skips it whatever its target; its methods are
-/// templates, named `list::push` after the target's bare name.
+/// templates, named `list::push` after the target's bare name. Those of an
+/// array are named `array::push`.
 [[nodiscard]] auto simple_target_name(const ast::type_expr *for_type,
                                       bool generic_block)
     -> std::optional<std::string> {
-  if (for_type == nullptr || for_type->kind != ast::node_kind::named_type) {
+  if (for_type == nullptr) {
+    return std::nullopt;
+  }
+  if (generic_block && for_type->kind == ast::node_kind::array_type) {
+    return "array";
+  }
+  if (for_type->kind != ast::node_kind::named_type) {
     return std::nullopt;
   }
   const auto &named = ast::cast<const ast::named_type>(*for_type);

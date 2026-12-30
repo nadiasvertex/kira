@@ -1,5 +1,6 @@
-# bar: AT BAR. A loop over an array names its elements where they are, and a
-# write through a range is a write to what the range is taken from.
+# bar: AT BAR. A loop over a slice names its elements where they are, one over
+# an array takes the array, and a write through a range is a write to what the
+# range is taken from.
 module infer_diag.elements_in_place
 
 def keep(xs: list[int32]) -> int32: xs[0]
@@ -7,7 +8,7 @@ def keep(xs: list[int32]) -> int32: xs[0]
 def moves_an_element() -> int32:
     let ys: array[list[int32], 2] = [[1], [2]]
     var t = 0
-    for y in ys:
+    for y in ys[0..]:
         t += keep(y)
     t
 

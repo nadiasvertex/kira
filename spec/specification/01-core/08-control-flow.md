@@ -96,16 +96,14 @@ let rest    = 3..              # range_from[int32]: no end
 
 A loop over a variable takes the value. A loop over a list moves it. A range of a `copy` type is copied, so `for i in r` leaves `r` usable. A loop may also borrow a range, `for i in &r`; each `i` is a value there too, since a range makes its elements.
 
-The elements of an array or a slice stay where they are while a loop goes over them. The loop variable is a copy of the element when its type is `copy`. Otherwise it names the element in place, as a name in a pattern does: it has the element's type, it can be read and lent, and moving it is an error.
+A loop over an array hands out its elements, as a loop over a list does. The body owns each element, so it can move it, and an element it keeps is dropped at the end of its turn. The elements of a slice or a borrowed array stay where they are. The loop variable is then a copy of the element when its type is `copy`. Otherwise it names the element in place, as a name in a pattern does: it has the element's type, it can be read and lent, and moving it is an error.
 
 | Loop | What happens to the array |
 |---|---|
-| `for y in ys` | the loop takes `ys`, and drops all its elements when the loop ends, also at a `break` or a `return` |
+| `for y in ys` | the loop takes `ys` and gives each element to the body; a `break`, a `return` or a `?` drops the ones it has not reached |
 | `for y in &ys` | `ys` is borrowed |
 | `for mut y in &mut ys` | `ys` is borrowed, and a change to `y` changes the element |
 | `for y in ys[a..b]` | `ys` is borrowed |
-
-To take the elements one by one, loop over a `list`.
 
 A loop over an `option` runs once for the value or not at all:
 
@@ -186,7 +184,7 @@ process_next_step()
 
 - `if`, `while` (including `while let`), both forms of `for`, and `break`/`continue` are implemented end-to-end.
 - A `for` head that can fail to match an element, such as `for @some(x) in xs:`, is an error in both forms of `for`. A head written with `|` alternatives that together cover the element type passes the check but does not build yet.
-- Ranges as described here are implemented on both backends (`src/testdata/codegen_stress/483_open_ranges.cn`, `484_ranges_of_characters_and_floats.cn`, `490_closed_ranges.cn`), and so are loops over held and borrowed values (`485_loops_over_borrowed_and_held_values.cn`). A loop over integers written in its head counts with no iterator; every other range goes through `into_iter` or `iter` of `std.iter`. The index of an array, a slice or a `str` may be a range held in a variable (`602_ranges_held_in_variables.cn`), and a loop over an array or a slice may go over elements that need a drop (`603_loops_over_owned_array_elements.cn`).
+- Ranges as described here are implemented on both backends (`src/testdata/codegen_stress/483_open_ranges.cn`, `484_ranges_of_characters_and_floats.cn`, `490_closed_ranges.cn`), and so are loops over held and borrowed values (`485_loops_over_borrowed_and_held_values.cn`). A loop over integers written in its head counts with no iterator; every other range goes through `into_iter` or `iter` of `std.iter`. The index of an array, a slice or a `str` may be a range held in a variable (`602_ranges_held_in_variables.cn`), and a loop over an array or a slice may go over elements that need a drop (`603_loops_over_owned_array_elements.cn`). A loop over an array gives its elements away (`610_array_loops_give_elements_away.cn`).
 - `scope` is implemented end-to-end on both backends (`src/testdata/std_test/scope_block.cn`). It is a statement with no value, so a `scope` block cannot be used as an expression. Its bindings end at the `DEDENT` and drop in reverse order there, including on an early `return`.
 
 ## See also

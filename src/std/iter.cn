@@ -1,6 +1,8 @@
 module std.iter
 
 use std.list.list_into_iter
+use std.mem.{drop_range, forget}
+use std.traits.{drop, replace}
 
 #: An iterator that yields values of type T.
 pub trait iterator[T]:
@@ -170,6 +172,60 @@ impl[T] double_ended[&T] for list_iter[T]:
 impl[T] exact_size[&T] for list_iter[T]:
     def exact_len(self) -> usize:
         return self.end - self.at
+
+#: An iterator over an array's elements by value.
+#:
+#: `src` always holds the array while the iterator is in use. It is an `option`
+#: so that `drop` can take the array out and end it without dropping the
+#: elements again.
+pub type array_into_iter[T, n: usize] = {
+    src: option[array[T, n]],
+    at: usize,
+    end: usize,
+}
+
+extend[T, n: usize] array_into_iter[T, n]:
+    # Moves out element `i`, by a raw read. Each element leaves once, as `at`
+    # or `end` passes it.
+    machine def element(self, i: usize) -> option[T]:
+        return match &self.src:
+            @some(xs) => @some(xs.as_ptr()[i])
+            @none => @none
+
+impl[T, n: usize] iterator[T] for array_into_iter[T, n]:
+    machine def next(mut self) -> option[T]:
+        if self.at >= self.end:
+            return @none
+        let i = self.at
+        self.at = self.at + 1
+        return self.element(i)
+
+    def size_hint(self) -> usize:
+        return self.end - self.at
+
+impl[T, n: usize] double_ended[T] for array_into_iter[T, n]:
+    machine def next_back(mut self) -> option[T]:
+        if self.at >= self.end:
+            return @none
+        self.end = self.end - 1
+        return self.element(self.end)
+
+impl[T, n: usize] exact_size[T] for array_into_iter[T, n]:
+    def exact_len(self) -> usize:
+        return self.end - self.at
+
+# The elements in `at..end` were never given out, so the iterator drops them.
+# The others are gone, so the array itself is given up rather than dropped.
+impl[T, n: usize] drop for array_into_iter[T, n]:
+    machine def drop(mut self) -> unit:
+        if let @some(xs) = &mut self.src:
+            drop_range(&mut xs.as_mut_ptr()[self.at], self.end - self.at)
+        forget(replace(&mut self.src, @none))
+
+impl[T, n: usize] into_iterator[T] for array[T, n]:
+    type iter = array_into_iter[T, n]
+    def into_iter(self: self) -> array_into_iter[T, n]:
+        return array_into_iter { src: @some(self), at: 0, end: n }
 
 #: An iterator over the values of a `range`.
 pub type range_iter[T] = { at: T, end: T }

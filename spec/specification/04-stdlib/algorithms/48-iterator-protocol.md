@@ -103,6 +103,10 @@ Trait coverage of each, exactly as implemented:
 
 `list_iter_mut[T]` implements only `iterator` — it does not currently implement `double_ended` or `exact_size`, unlike the other two families.
 
+## Arrays
+
+`array[T, n]` implements `into_iterator[T]`. `ys.into_iter()` takes the array and gives an `array_into_iter[T, n]`, which yields owned elements, is an `iterator`, a `double_ended` and an `exact_size`, and drops the elements it has not yielded when it is dropped. A `for` over an array uses it when the elements are not `copy`. A loop over an array of `copy` elements needs no iterator.
+
 ## Example
 
 ```cinder

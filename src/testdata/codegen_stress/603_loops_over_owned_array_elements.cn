@@ -1,8 +1,8 @@
 module codegen_stress.loops_over_owned_array_elements
 
-# The variable of a loop over an array or a slice names an element that moves
-# where it is. A loop over the array itself takes it and drops it at the end;
-# a loop over a `list` would drop each element in turn.
+# The variable of a loop over a slice or a borrowed array names an element
+# where it is. A loop over the array itself gives it each element, which is
+# dropped at the end of its turn.
 # Each text ends with the sum of the ids dropped once the function returned.
 # Bit i of the result is set when text i is right.
 # expect: 1023
@@ -125,9 +125,9 @@ machine def main() -> int32:
     var ids = [0]
     let at = ids.as_mut_ptr()
     var right = 0
-    if ended(by_value(at), at) == "111 0, 111":
+    if ended(by_value(at), at) == "111 12, 111":
         right += 1
-    if ended(breaks(at), at) == "11 0, 111":
+    if ended(breaks(at), at) == "11 1, 111":
         right += 2
     if ended(returns(at), at) == "10, 111":
         right += 4

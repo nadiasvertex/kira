@@ -1,0 +1,72 @@
+module codegen_stress.generic_blocks_with_value_parameters
+
+# The methods of a block with a value parameter call each other on `self`, a
+# generic function loops over a collection of such a type, and all of it runs at
+# compile time too.
+# expect: 127
+
+use std.iter.{iterator, into_iterator}
+
+type ring[T, n: usize] = { items: array[T, n], at: usize }
+extend[T: copy, n: usize] ring[T, n]:
+    def size(self) -> usize: n
+    def nth(self, i: usize) -> T: self.items[(self.at + i) % self.size()]
+    def last(self) -> T: self.nth(self.size() - 1)
+type ring_iter[T, n: usize] = { of: ring[T, n], i: usize }
+impl[T: copy, n: usize] iterator[T] for ring_iter[T, n]:
+    def next(mut self) -> option[T]:
+        if self.i == n:
+            return @none
+        self.i += 1
+        @some(self.of.nth(self.i - 1))
+impl[T: copy, n: usize] into_iterator[T] for ring[T, n]:
+    type iter = ring_iter[T, n]
+    def into_iter(self: self) -> ring_iter[T, n]: ring_iter { of: self, i: 0 }
+def digits[n: usize](r: ring[int32, n]) -> int32:
+    var t = 0
+    for x in r:
+        t = t * 10 + x
+    t
+def count[T: copy, n: usize](r: ring[T, n]) -> int32:
+    var t = 0
+    for _ in r:
+        t += 1
+    t
+type box_of[T] = { v: option[T] }
+extend[T] box_of[T]:
+    def full(self) -> bool:
+        if let @some(x) = &self.v:
+            return true
+        false
+static def known() -> int32:
+    let r: ring[int32, 3] = ring { items: [1, 2, 3], at: 1 }
+    let b: box_of[string] = box_of { v: @some("a" + "b") }
+    let last = r.last()
+    if b.full():
+        return digits(r) * 10 + last
+    0
+static let made: int32 = known()
+
+def main() -> int32:
+    let r: ring[int32, 3] = ring { items: [1, 2, 3], at: 1 }
+    let s: ring[str, 2] = ring { items: ["a", "b"], at: 1 }
+    var out = 0
+    if r.size() == 3 and s.size() == 2:
+        out += 1
+    if r.last() == 1:
+        out += 2
+    if s.last() == "a":
+        out += 4
+    if digits(r) == 231:
+        out += 8
+    if count(s) == 2:
+        out += 16
+    if made == 2311:
+        out += 32
+    let xs: array[string, 2] = ["a" + "b", "c" + ""]
+    var n: usize = 0
+    for x in xs:
+        n = n * 10 + x.len()
+    if n == 21:
+        out += 64
+    out

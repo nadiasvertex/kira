@@ -1,58 +1,58 @@
 error: cannot move an element out of the array or slice a loop goes over
-  --> 055_elements_in_place.cn:11:19
-   11 |         t += keep(y)
+  --> 055_elements_in_place.cn:12:19
+   12 |         t += keep(y)
       |                   ^ the loop's variable names the element where it is, and does not own it
   note: moving it out would give the value two owners, and the one it was taken from would still drop it
-  help: borrow the element instead of moving it (write `&` before it), or loop over a `list`, which hands over each element
+  help: borrow the element instead of moving it (write `&` before it), or loop over the array or `list` itself, which gives each element away
 
 error: use of moved value `ys`
-  --> 055_elements_in_place.cn:18:5
-   18 |     ys[0][0]
+  --> 055_elements_in_place.cn:19:5
+   19 |     ys[0][0]
       |     ^^^^^ `ys` used here after being moved
-  --> 055_elements_in_place.cn:16:14
-   16 |     for y in ys:
+  --> 055_elements_in_place.cn:17:14
+   17 |     for y in ys:
       |              ^^ `ys` moved here
   note: a value's owner may use it once more before it goes out of scope; moving it transfers that ownership away, and only `copy` types (the scalars, `str`, `&T`, raw pointers and read-only views) are copied implicitly
   note: a move inside a loop, or in only one branch of an `if` or `match`, still counts: the use is rejected if any path to it has already moved the value
   help: borrow it instead with `&ys` (or `&mut ys`) if the callee only needs to read or modify it, or restructure the code so `ys` is only used once
 
 error: cannot assign to `ys` while the `for` loop over `ys` is still running
-  --> 055_elements_in_place.cn:23:9
-   23 |         ys[1] = [y[0]]
+  --> 055_elements_in_place.cn:24:9
+   24 |         ys[1] = [y[0]]
       |         ^^^^^^^^^^^^^^ `ys` assigned here
-  --> 055_elements_in_place.cn:22:14
-   22 |     for y in &ys:
+  --> 055_elements_in_place.cn:23:14
+   23 |     for y in &ys:
       |              ^^^ the loop borrows `ys` here, for the whole body
   note: a `for` loop over `&ys`, `&mut ys`, or a view or iterator of `ys` keeps `ys` borrowed until the loop ends; while it does, `ys` allows at most one `&mut` and no `&mut` alongside any `&`, and cannot be moved or replaced
   help: collect what the loop needs to change and apply it to `ys` after the loop ends
 
 error: cannot call `view_mut` on `xs` — it is behind a `&list[int32]`
-  --> 055_elements_in_place.cn:26:5
-   26 |     xs[0..2][0] = 1
+  --> 055_elements_in_place.cn:27:5
+   27 |     xs[0..2][0] = 1
       |     ^^ `view_mut` changes its receiver
   note: a `&list[int32]` only permits reads
   help: To change the value, take it by `&mut` (or `*mut`) instead, and pass `&mut` where it comes from.
 
 error: cannot borrow `*ys` mutably — it is behind a `&array[int32, 3]`
-  --> 055_elements_in_place.cn:29:5
-   29 |     ys[0..2][0] += 1
+  --> 055_elements_in_place.cn:30:5
+   30 |     ys[0..2][0] += 1
       |     ^^^^^^^^ this would let it be changed
   note: a `&array[int32, 3]` only permits reads
   help: To change the value, take it by `&mut` (or `*mut`) instead, and pass `&mut` where it comes from.
 
 error: cannot assign to `ys[…]` — it is behind a `slice[int32]`
-  --> 055_elements_in_place.cn:32:5
-   32 |     ys[r][0] = 1
+  --> 055_elements_in_place.cn:33:5
+   33 |     ys[r][0] = 1
       |     ^^^^^^^^^^^^ this writes through a read-only reference
   note: a `slice[int32]` only permits reads
   help: To change the value, take it by `&mut` (or `*mut`) instead, and pass `&mut` where it comes from.
 
 error: cannot use `xs` while the value of this assignment is still in use
-  --> 055_elements_in_place.cn:40:5
-   40 |     xs[0] += changed(&mut xs)
+  --> 055_elements_in_place.cn:41:5
+   41 |     xs[0] += changed(&mut xs)
       |     ^^^^^ `xs` read here
-  --> 055_elements_in_place.cn:40:22
-   40 |     xs[0] += changed(&mut xs)
+  --> 055_elements_in_place.cn:41:22
+   41 |     xs[0] += changed(&mut xs)
       |                      ^^^^^^^ this value borrows `xs`, and is stored after
   note: the value on the right is evaluated first, and then the place on the left is reached through `xs`
   help: make a value on the right that does not borrow `xs`, such as an owned copy

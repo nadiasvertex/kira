@@ -1,0 +1,168 @@
+module codegen_stress.array_loops_give_elements_away
+
+# A loop over an array that it owns gives each element to its variable, as a
+# loop over a list does. The body can move the element on. An element it keeps
+# is dropped at the end of its turn, and those the loop does not reach are
+# dropped when it is left.
+# `log` holds the ids in the order they are dropped, as digits. `keep` writes a
+# 9 before the element it takes is dropped.
+# Bit i of the result is set when text i is right.
+# expect: 32767
+# max-live-blocks: 0
+
+use std.iter.into_iterator
+
+type d = { log: *mut int64, n: int64 }
+impl drop for d:
+    machine def drop(mut self) -> unit:
+        self.log[0] = self.log[0] * 10 + self.n
+machine def keep(x: d) -> int64:
+    x.log[0] = x.log[0] * 10 + 9
+    x.n
+machine def mk(at: *mut int64, n: int64) -> d: d { log: at, n: n }
+machine def three(at: *mut int64) -> array[d, 3]: [mk(at, 1), mk(at, 2), mk(at, 3)]
+machine def shown(at: *mut int64, r: int64) -> string:
+    let was = at[0]
+    at[0] = 0
+    "{was} {r}"
+
+machine def moves(at: *mut int64) -> int64:
+    var t: int64 = 0
+    let xs = three(at)
+    for x in xs:
+        t += keep(x)
+    t
+machine def leaves(at: *mut int64) -> int64:
+    for x in three(at):
+        if x.n == 1:
+            continue
+        return keep(x)
+    0
+machine def breaks(at: *mut int64) -> int64:
+    var kept: list[d] = []
+    for x in three(at):
+        if x.n == 2:
+            break
+        kept.push(x)
+    kept.len() as int64
+machine def fails(at: *mut int64, o: option[int64]) -> option[int64]:
+    let ps: array[(d, option[int64]), 2] = [(mk(at, 1), @some(5)), (mk(at, 2), o)]
+    var t: int64 = 0
+    for (x, k) in ps:
+        t += k?
+        keep(x)
+    @some(t)
+machine def collected(at: *mut int64) -> int64:
+    let ys = for x in three(at) if x.n != 2 => x
+    at[0] = at[0] * 10
+    ys.len() as int64
+machine def nested(at: *mut int64) -> int64:
+    let rows: array[array[d, 2], 2] = [[mk(at, 1), mk(at, 2)], [mk(at, 3), mk(at, 4)]]
+    for row in rows:
+        for x in row:
+            keep(x)
+            break
+    0
+machine def changed(at: *mut int64) -> int64:
+    for mut x in three(at):
+        x.n += 3
+    0
+type pair = { xs: array[d, 2], y: d }
+machine def field(at: *mut int64) -> int64:
+    let p = pair { xs: [mk(at, 1), mk(at, 2)], y: mk(at, 3) }
+    for x in p.xs:
+        keep(x)
+    0
+def each[T, n: usize](xs: array[T, n], f: fn(T) -> int64) -> int64:
+    var t: int64 = 0
+    for x in xs:
+        t += f(x)
+    t
+def through[E, C: into_iterator[E]](c: C, f: fn(E) -> int64) -> int64:
+    var t: int64 = 0
+    for x in c:
+        t += f(x)
+    t
+machine def generic(at: *mut int64) -> int64:
+    let ns: array[int64, 2] = [10, 20]
+    each(three(at), x => keep(x)) + each(ns, n => n)
+machine def bound(at: *mut int64) -> int64:
+    let ns: array[int64, 2] = [10, 20]
+    through(three(at), x => keep(x)) + through(&ns, n => n) + through(ns, n => n)
+generator def giving(xs: array[d, 3]) -> some iterator[d]:
+    for x in xs:
+        yield x
+machine def generated(at: *mut int64) -> int64:
+    for x in giving(three(at)):
+        if x.n == 2:
+            return keep(x)
+    0
+async def soon() -> int64: 1
+machine async def waits(at: *mut int64) -> int64:
+    var t: int64 = 0
+    for x in three(at):
+        t += await soon()
+        keep(x)
+    t
+machine def by_hand(at: *mut int64) -> int64:
+    var it = three(at).into_iter()
+    let last = it.next_back()
+    let first = it.next()
+    match (first, last):
+        (@some(a), @some(b)) => a.n * 100 + b.n * 10 + it.exact_len() as int64
+        _ => 0
+static def lengths() -> usize:
+    var t: usize = 0
+    let words: array[string, 2] = ["ab" + "c", "d" + "e"]
+    for w in words:
+        t += w.len()
+    t
+static let total: usize = lengths()
+machine def others(at: *mut int64) -> int64:
+    let none: array[d, 0] = []
+    for x in none:
+        keep(x)
+    let lists: array[list[string], 2] = [[], ["a" + "b", "c" + "d"]]
+    var t: int64 = 0
+    for l in lists:
+        t = t * 10 + l.len() as int64
+    var a = mk(at, 1)
+    var b = mk(at, 2)
+    let ends: array[&mut d, 2] = [&mut a, &mut b]
+    for r in ends:
+        r.n += 5
+    let calls: array[fn() -> int64, 2] = [() => 3, () => 4]
+    for f in calls:
+        t = t * 10 + f()
+    t * 10 + total as int64
+
+machine async def main() -> int32:
+    var log: list[int64] = [0]
+    let at = log.as_mut_ptr()
+    var r = 0
+    var bit = 1
+    let texts = [
+        (shown(at, moves(at)), "919293 6"),
+        (shown(at, leaves(at)), "1923 2"),
+        (shown(at, breaks(at)), "231 1"),
+        (shown(at, fails(at, @none).or_zero()), "912 0"),
+        (shown(at, collected(at)), "2013 2"),
+        (shown(at, nested(at)), "912934 0"),
+        (shown(at, changed(at)), "456 0"),
+        (shown(at, field(at)), "91923 0"),
+        (shown(at, generic(at)), "919293 36"),
+        (shown(at, bound(at)), "919293 66"),
+        (shown(at, generated(at)), "1923 2"),
+        (shown(at, await waits(at)), "919293 3"),
+        (shown(at, by_hand(at)), "312 131"),
+        (shown(at, others(at)), "76 2345"),
+        (shown(at, fails(at, @some(1)).or_zero()), "9192 6"),
+    ]
+    for (have, want) in &texts:
+        println("{have} | {want}")
+        if have == want:
+            r += bit
+        bit *= 2
+    r
+extend option[int64]:
+    def or_zero(self) -> int64: *self or else 0

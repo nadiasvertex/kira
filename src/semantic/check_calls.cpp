@@ -2440,15 +2440,16 @@ auto checker::solve_impl_value_params(const method_entry &method,
       continue;
     }
     const auto found = solved.find(value_var(param_id(type_param)));
-    if (found == solved.end() || !found->second.is_constant()) {
+    if (found == solved.end()) {
       continue;
     }
+    // Inside a generic body the answer can be written in the body's own
+    // parameters, as `n` is in a call on `self`.
     if (const auto underlying =
             value_param_underlying(type_param, method.owner)) {
-      bindings.emplace(
-          param_id(type_param),
-          session_.types_.const_value(
-              *underlying, static_cast<uint64_t>(found->second.constant)));
+      bindings.emplace(param_id(type_param),
+                       session_.types_.symbolic_value(*underlying,
+                                                      found->second));
     }
   }
 }

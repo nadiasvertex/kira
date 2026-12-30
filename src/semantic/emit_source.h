@@ -199,6 +199,10 @@ struct emit_source {
   /// Settles a type read from a record: leaves replaced by their solutions
   /// and refinements erased. Empty when the records are settled already.
   std::function<type_id(type_id)> settle_type;
+  /// Settles a type that an instance keeps in its template's parameters
+  /// (`semantic::pattern_name`), which `settle_type` reports as unfinished
+  /// when the code runs at compile time. Empty to use `settle_type`.
+  std::function<type_id(type_id)> settle_template_type;
   /// Runs before the emitter reads a callee's signature records, so a
   /// callee the checker has not reached yet is checked first. Empty when
   /// checking is over.
@@ -247,7 +251,8 @@ struct emit_source {
   auto settle_in_place(semantic::lending &record) const -> void;
   auto settle_in_place(semantic::resolved_callee &callee) const -> void;
   auto settle_in_place(semantic::pattern_name &name) const -> void {
-    settle_in_place(name.type);
+    name.type = settle_template_type ? settle_template_type(name.type)
+                                     : settle(name.type);
   }
   /// A record that holds no type the emitter reads.
   template <typename Record> auto settle_in_place(Record &) const -> void {}

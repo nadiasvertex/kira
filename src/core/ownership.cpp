@@ -3435,7 +3435,7 @@ private:
       if (is_receiver && c.target.receiver == receiver_mode::consuming &&
           c.key != node_key::none && moves(arg)) {
         cfg_.consumed_receivers.push_back(
-            {.span = arg.span, .method = c.target.decl->name});
+            {.span = arg.span, .method = method_spelling(c.target)});
       }
       auto passed = eval(arg);
       if (crew.has_value() && i == 1) {
@@ -4740,6 +4740,18 @@ private:
                             .form = check_points::point::where::returned});
   }
 
+  /// A `for` loop calls `into_iter` itself, so an error about the value it
+  /// took names the loop's move and no method.
+  auto forget_loop_receiver(const call &made) -> void {
+    if (made.args.empty() || cfg_.consumed_receivers.empty()) {
+      return;
+    }
+    const auto &last = cfg_.consumed_receivers.back();
+    if (last.span == made.args.front()->span) {
+      cfg_.consumed_receivers.pop_back();
+    }
+  }
+
   auto eval_let(const let &l) -> void {
     auto v = value{};
     const std::string spelled = base_name(l.name);
@@ -4751,6 +4763,12 @@ private:
           keep_with_let(*l.value);
         }
         v = eval(*l.value);
+        // The loop's own call has the span of the loop, which a call written
+        // in its head does not.
+        if (spelled == "<for iterator>" &&
+            l.value->kind == node_kind::call && l.value->span == l.span) {
+          forget_loop_receiver(static_cast<const call &>(*l.value));
+        }
       }
     }
     const auto local = declare(l.name, l.type, l.span, /*whole=*/true,

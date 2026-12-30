@@ -1207,12 +1207,17 @@ auto checker::resolve_loop_iterable(const ast::expr &iterable_expr,
   }
   const auto element =
       resolve_loop_route(iterable_expr, iterable, nullptr, route);
-  if (route.decl == nullptr) {
+  // Whether an array gives its elements away waits for what they are.
+  const auto is_array =
+      session_.types_.entry(session_.types_.strip_refinement(iterable)).kind ==
+      type_kind::array_kind;
+  if (route.decl == nullptr && !is_array) {
     return require_iterable(iterable_expr, iterable, element);
   }
   record_loop_route(site, std::move(route));
   defer_method_call("a `for` loop's iterator", iterable, std::vector<type_id>{},
-                    [this, &iterable_expr, &site](type_id settled) -> void {
+                    [this, &iterable_expr, &site,
+                     is_array](type_id settled) -> void {
                       if (const auto held = range_element_type(settled);
                           held.has_value() && can_be_float(*held)) {
                         return; // Reported by `require_next_value`.
@@ -1221,6 +1226,10 @@ auto checker::resolve_loop_iterable(const ast::expr &iterable_expr,
                       auto routed = iterator_loop_dispatch{};
                       (void)resolve_loop_route(iterable_expr, settled, &site,
                                                routed);
+                      if (is_array) {
+                        record_loop_route(site, std::move(routed));
+                        return;
+                      }
                       if (routed.decl == nullptr) {
                         // `held[int32]` can be looped over where
                         // `held[int64]`, which it became, cannot.
@@ -1273,6 +1282,13 @@ auto checker::reject_shared_generator(const ast::expr &iterable_expr,
 auto checker::record_loop_route(const ast::node &site,
                                 iterator_loop_dispatch route) -> void {
   if (route.decl == nullptr) {
+    // An instance is given its template's route first, which can be for an
+    // array whose elements move.
+    session_.comprehension_iterator_dispatches_.erase(&site);
+    if (site.kind == ast::node_kind::for_stmt) {
+      session_.for_iterator_dispatches_.erase(
+          &ast::cast<const ast::for_stmt>(site));
+    }
     return;
   }
   if (site.kind == ast::node_kind::for_stmt) {
@@ -2643,6 +2659,16 @@ auto checker::loop_method(type_id type, std::string_view trait_name,
   return find_method(entry, name, type);
 }
 
+/// Whether a loop over `iterable` takes the elements out of an array that it
+/// owns. The elements then go through the array's iterator, which drops those
+/// that the loop does not reach. A loop over a borrowed array, or one whose
+/// elements copy, counts through the array instead.
+auto checker::gives_away_elements(type_id iterable) -> bool {
+  const auto owned = session_.types_.strip_refinement(iterable);
+  const auto &entry = session_.types_.entry(owned);
+  return entry.kind == type_kind::array_kind && !type_is_copy(entry.result);
+}
+
 /// Resolves a *collection*'s `std.iter.into_iterator[T]` conformance for a
 /// `for` loop: finds `into_iter(self) -> I`, resolves `I`, and returns the
 /// dispatch for iterating that `I` with the adapter call recorded on it.
@@ -2658,7 +2684,7 @@ auto checker::try_resolve_into_iterator(type_id iterable, const ast::node *site)
     -> std::optional<iterator_loop_dispatch> {
   const auto stripped = strip_refs(iterable);
   const auto &entry = session_.types_.entry(stripped);
-  if (entry.decl == nullptr) {
+  if (entry.decl == nullptr && !gives_away_elements(iterable)) {
     return std::nullopt;
   }
   const auto *method = loop_method(stripped, "into_iterator", "into_iter");
@@ -2690,6 +2716,7 @@ auto checker::iterator_from_method(const method_entry &found, type_id stripped,
   auto bindings = param_subst{};
   if (method->block_type_params != nullptr) {
     match_params(method->impl_target_pattern, stripped, bindings);
+    solve_impl_value_params(*method, stripped, bindings);
   }
   const auto iter_type =
       substitute_solved(signature_return_type(*method->decl, method->owner,
@@ -2724,6 +2751,7 @@ auto checker::iterator_from_method(const method_entry &found, type_id stripped,
     scoped_params.merge(bindings_by_name(bindings));
     auto solution = generic_solution{};
     solution.suffix = std::format("${}", mangle_type_for_instance(stripped));
+    carry_impl_value_slots(*method, bindings, solution);
     const auto name =
         method_instance_name(entry.name, method->decl->name, solution.suffix);
     if (const auto *instance = find_or_check_generic_instance(
@@ -2763,6 +2791,7 @@ auto checker::try_resolve_iterator(type_id iterable, const ast::node *site)
   auto bindings = param_subst{};
   if (method->block_type_params != nullptr) {
     match_params(method->impl_target_pattern, stripped, bindings);
+    solve_impl_value_params(*method, stripped, bindings);
   }
   const auto ret =
       substitute_solved(signature_return_type(*method->decl, method->owner,
@@ -2795,6 +2824,7 @@ auto checker::try_resolve_iterator(type_id iterable, const ast::node *site)
   scoped_params.merge(bindings_by_name(bindings));
   auto solution = generic_solution{};
   solution.suffix = std::format("${}", mangle_type_for_instance(stripped));
+  carry_impl_value_slots(*method, bindings, solution);
   const auto name =
       method_instance_name(entry.name, method->decl->name, solution.suffix);
   const auto *instance = find_or_check_generic_instance(

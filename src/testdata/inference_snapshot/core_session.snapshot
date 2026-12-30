@@ -34353,6 +34353,406 @@ function std.io.writable
                   step field name=value index=0 type=int64 in_bounds=no
   parameters_scope=k8
 module std.iter file=yes
+function std.iter.array::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=array_into_iter[T, n] body_type=array_into_iter[T, n] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: array[T, n] origin=k1
+  body
+    block : array_into_iter[T, n] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        struct_init : array_into_iter[T, n] origin=k4 continues=no
+          field_names=[src, at, end] field_indices=[0, 1, 2] repeat=-
+          element
+            variant_init : option[array[T, n]] origin=k5 continues=no
+              variant=some index=0
+              payload
+                use : array[T, n] origin=k6 continues=no
+                  mode=move
+                  place root=local symbol=%0 name=self module= type=array[T, n]
+          element
+            literal : usize origin=k7 continues=no
+              token=integer literal spelling=0
+          element
+            value_param : usize origin=k8 continues=no
+              param=n name=n
+  parameters_scope=k9
+function std.iter.array_into_iter::drop
+  declared_name=drop decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=exclusive coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &mut array_into_iter[T, n] origin=k1
+  body
+    block : unit origin=k2 continues=no
+      expr_stmt origin=k3 continues=no
+        match : unit origin=- continues=no
+          form=if_let subject_origin=k4 subject_derefs=1 tail_statement=no
+          subject
+            place root=temporary symbol=- name= module= type=&mut option[array[T, n]]
+              root_value
+                borrow : &mut option[array[T, n]] origin=k4 continues=no
+                  is_mut=yes inserted=no two_phase=no
+                  place root=local symbol=%0 name=self module= type=&mut array_into_iter[T, n]
+                    step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+                    step field name=src index=0 type=option[array[T, n]] in_bounds=no
+              step deref name= index=0 type=option[array[T, n]] in_bounds=no
+          arm origin=k5
+            disjoint=yes
+            alternative
+              test variant subject_type=option[array[T, n]] high_inclusive=no variant_index=0 field_indices=[] origin=k5
+                disjoint=yes leaves=none named_fields=[]
+                test any subject_type=array[T, n] high_inclusive=no variant_index=0 field_indices=[] origin=k6
+                  disjoint=yes leaves=none named_fields=[]
+              binding %1 xs: array[T, n] mode=alias writable=yes origin=k6
+                step variant_payload name=some index=0 type=array[T, n] in_bounds=no
+            body
+              block : unit origin=k7 continues=no
+                expr_stmt origin=k8 continues=no
+                  call : unit origin=k9 continues=no
+                    context_origin=-
+                    callee form=function name=drop_range owner_module=std.mem impl_target= trait_name= decl=drop_range instance_of=null
+                      generic_args=[T]
+                      signature=fn(*mut T, usize) -> unit receiver=none
+                    arg
+                      call : *mut T origin=k10 continues=no
+                        context_origin=-
+                        callee form=intrinsic name=ptr_offset owner_module= impl_target= trait_name= decl=null instance_of=null
+                          generic_args=[T]
+                          signature=fn(*mut T, usize) -> *mut T receiver=none
+                        arg
+                          call : *mut T origin=k11 continues=no
+                            context_origin=-
+                            callee form=intrinsic name=container_data owner_module= impl_target= trait_name= decl=null instance_of=null
+                              generic_args=[]
+                              signature=fn(&mut array[T, n]) -> *mut T receiver=none
+                            arg
+                              borrow : &mut array[T, n] origin=k12 continues=no
+                                is_mut=yes inserted=yes two_phase=yes
+                                place root=local symbol=%1 name=xs module= type=array[T, n]
+                        arg
+                          use : usize origin=k13 continues=no
+                            mode=copy
+                            place root=local symbol=%0 name=self module= type=&mut array_into_iter[T, n]
+                              step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+                              step field name=at index=1 type=usize in_bounds=no
+                    arg
+                      primitive : usize origin=k14 continues=no
+                        binary=- unary=-
+                        operand
+                          use : usize origin=k15 continues=no
+                            mode=copy
+                            place root=local symbol=%0 name=self module= type=&mut array_into_iter[T, n]
+                              step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+                              step field name=end index=2 type=usize in_bounds=no
+                        operand
+                          use : usize origin=k16 continues=no
+                            mode=copy
+                            place root=local symbol=%0 name=self module= type=&mut array_into_iter[T, n]
+                              step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+                              step field name=at index=1 type=usize in_bounds=no
+          arm origin=-
+            disjoint=yes
+            alternative
+              test any subject_type=option[array[T, n]] high_inclusive=no variant_index=0 field_indices=[] origin=-
+                disjoint=yes leaves=none named_fields=[]
+            body
+              block : unit origin=k17 continues=no
+      expr_stmt origin=k18 continues=no
+        call : unit origin=k19 continues=no
+          context_origin=-
+          callee form=function name=forget owner_module=std.mem impl_target= trait_name= decl=forget instance_of=null
+            generic_args=[option[array[T, n]]]
+            signature=fn(option[array[T, n]]) -> unit receiver=none
+          arg
+            call : option[array[T, n]] origin=k20 continues=no
+              context_origin=-
+              callee form=function name=replace owner_module=std.traits impl_target= trait_name= decl=replace instance_of=null
+                generic_args=[option[array[T, n]]]
+                signature=fn(&mut option[array[T, n]], option[array[T, n]]) -> option[array[T, n]] receiver=none
+              arg
+                borrow : &mut option[array[T, n]] origin=k21 continues=no
+                  is_mut=yes inserted=no two_phase=no
+                  place root=local symbol=%0 name=self module= type=&mut array_into_iter[T, n]
+                    step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+                    step field name=src index=0 type=option[array[T, n]] in_bounds=no
+              arg
+                variant_init : option[array[T, n]] origin=k22 continues=no
+                  variant=none index=1
+  parameters_scope=k23
+function std.iter.array_into_iter::element
+  declared_name=element decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=option[T] body_type=option[T] yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &array_into_iter[T, n] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : option[T] origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        match : option[T] origin=k5 continues=no
+          form=match subject_origin=k6 subject_derefs=1 tail_statement=no
+          subject
+            place root=temporary symbol=- name= module= type=&option[array[T, n]]
+              root_value
+                borrow : &option[array[T, n]] origin=k6 continues=no
+                  is_mut=no inserted=no two_phase=no
+                  place root=local symbol=%0 name=self module= type=&array_into_iter[T, n]
+                    step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+                    step field name=src index=0 type=option[array[T, n]] in_bounds=no
+              step deref name= index=0 type=option[array[T, n]] in_bounds=no
+          arm origin=k7
+            disjoint=yes
+            alternative
+              test variant subject_type=option[array[T, n]] high_inclusive=no variant_index=0 field_indices=[] origin=k7
+                disjoint=yes leaves=none named_fields=[]
+                test any subject_type=array[T, n] high_inclusive=no variant_index=0 field_indices=[] origin=k8
+                  disjoint=yes leaves=none named_fields=[]
+              binding %2 xs: array[T, n] mode=alias writable=no origin=k8
+                step variant_payload name=some index=0 type=array[T, n] in_bounds=no
+            body
+              block : option[T] origin=k9 continues=no
+                result
+                  variant_init : option[T] origin=k10 continues=no
+                    variant=some index=0
+                    payload
+                      use : T origin=k11 continues=no
+                        mode=move
+                        place root=temporary symbol=- name= module= type=*T
+                          root_value
+                            call : *T origin=k12 continues=no
+                              context_origin=-
+                              callee form=intrinsic name=container_data owner_module= impl_target= trait_name= decl=null instance_of=null
+                                generic_args=[]
+                                signature=fn(&array[T, n]) -> *T receiver=none
+                              arg
+                                borrow : &array[T, n] origin=k13 continues=no
+                                  is_mut=no inserted=yes two_phase=no
+                                  place root=local symbol=%2 name=xs module= type=array[T, n]
+                          step element name= index=0 type=T in_bounds=no
+                            subscript
+                              use : usize origin=k14 continues=no
+                                mode=copy
+                                place root=local symbol=%1 name=i module= type=usize
+          arm origin=k15
+            disjoint=yes
+            alternative
+              test variant subject_type=option[array[T, n]] high_inclusive=no variant_index=1 field_indices=[] origin=k15
+                disjoint=yes leaves=none named_fields=[]
+            body
+              block : option[T] origin=k16 continues=no
+                result
+                  variant_init : option[T] origin=k17 continues=no
+                    variant=none index=1
+  parameters_scope=k18
+function std.iter.array_into_iter::exact_len
+  declared_name=exact_len decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=usize body_type=usize yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &array_into_iter[T, n] origin=k1
+  body
+    block : usize origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        primitive : usize origin=k4 continues=no
+          binary=- unary=-
+          operand
+            use : usize origin=k5 continues=no
+              mode=copy
+              place root=local symbol=%0 name=self module= type=&array_into_iter[T, n]
+                step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+                step field name=end index=2 type=usize in_bounds=no
+          operand
+            use : usize origin=k6 continues=no
+              mode=copy
+              place root=local symbol=%0 name=self module= type=&array_into_iter[T, n]
+                step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+                step field name=at index=1 type=usize in_bounds=no
+  parameters_scope=k7
+function std.iter.array_into_iter::next
+  declared_name=next decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=option[T] body_type=option[T] yield_type=<unknown>
+  receiver=exclusive coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &mut array_into_iter[T, n] origin=k1
+  body
+    block : option[T] origin=k2 continues=no
+      expr_stmt origin=k3 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k4 continues=no
+              binary=>= unary=-
+              operand
+                use : usize origin=k5 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&mut array_into_iter[T, n]
+                    step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+                    step field name=at index=1 type=usize in_bounds=no
+              operand
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&mut array_into_iter[T, n]
+                    step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+                    step field name=end index=2 type=usize in_bounds=no
+          then
+            block : unit origin=k7 continues=no
+              return origin=k8 continues=no
+                suspension=-
+                variant_init : option[T] origin=k9 continues=no
+                  variant=none index=1
+      let origin=k10 continues=no
+        %1 i: usize is_mut=no binding_origin=k11
+        use : usize origin=k12 continues=no
+          mode=copy
+          place root=local symbol=%0 name=self module= type=&mut array_into_iter[T, n]
+            step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+            step field name=at index=1 type=usize in_bounds=no
+      assign origin=k13 continues=no
+        compound=no
+        target
+          place root=local symbol=%0 name=self module= type=&mut array_into_iter[T, n]
+            step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+            step field name=at index=1 type=usize in_bounds=no
+        primitive : usize origin=k14 continues=no
+          binary=+ unary=-
+          operand
+            use : usize origin=k15 continues=no
+              mode=copy
+              place root=local symbol=%0 name=self module= type=&mut array_into_iter[T, n]
+                step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+                step field name=at index=1 type=usize in_bounds=no
+          operand
+            literal : usize origin=k16 continues=no
+              token=integer literal spelling=1
+      return origin=k17 continues=no
+        suspension=-
+        call : option[T] origin=k18 continues=no
+          context_origin=-
+          callee form=function name=array_into_iter::element owner_module=std.iter impl_target=array_into_iter trait_name= decl=element instance_of=null
+            generic_args=[T, n]
+            signature=fn(&array_into_iter[T, n], usize) -> option[T] receiver=shared
+          arg
+            borrow : &array_into_iter[T, n] origin=k19 continues=no
+              is_mut=no inserted=yes two_phase=no
+              place root=local symbol=%0 name=self module= type=&mut array_into_iter[T, n]
+                step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+          arg
+            use : usize origin=k20 continues=no
+              mode=copy
+              place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k21
+function std.iter.array_into_iter::next_back
+  declared_name=next_back decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=option[T] body_type=option[T] yield_type=<unknown>
+  receiver=exclusive coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &mut array_into_iter[T, n] origin=k1
+  body
+    block : option[T] origin=k2 continues=no
+      expr_stmt origin=k3 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k4 continues=no
+              binary=>= unary=-
+              operand
+                use : usize origin=k5 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&mut array_into_iter[T, n]
+                    step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+                    step field name=at index=1 type=usize in_bounds=no
+              operand
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&mut array_into_iter[T, n]
+                    step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+                    step field name=end index=2 type=usize in_bounds=no
+          then
+            block : unit origin=k7 continues=no
+              return origin=k8 continues=no
+                suspension=-
+                variant_init : option[T] origin=k9 continues=no
+                  variant=none index=1
+      assign origin=k10 continues=no
+        compound=no
+        target
+          place root=local symbol=%0 name=self module= type=&mut array_into_iter[T, n]
+            step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+            step field name=end index=2 type=usize in_bounds=no
+        primitive : usize origin=k11 continues=no
+          binary=- unary=-
+          operand
+            use : usize origin=k12 continues=no
+              mode=copy
+              place root=local symbol=%0 name=self module= type=&mut array_into_iter[T, n]
+                step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+                step field name=end index=2 type=usize in_bounds=no
+          operand
+            literal : usize origin=k13 continues=no
+              token=integer literal spelling=1
+      return origin=k14 continues=no
+        suspension=-
+        call : option[T] origin=k15 continues=no
+          context_origin=-
+          callee form=function name=array_into_iter::element owner_module=std.iter impl_target=array_into_iter trait_name= decl=element instance_of=null
+            generic_args=[T, n]
+            signature=fn(&array_into_iter[T, n], usize) -> option[T] receiver=shared
+          arg
+            borrow : &array_into_iter[T, n] origin=k16 continues=no
+              is_mut=no inserted=yes two_phase=no
+              place root=local symbol=%0 name=self module= type=&mut array_into_iter[T, n]
+                step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+          arg
+            use : usize origin=k17 continues=no
+              mode=copy
+              place root=local symbol=%0 name=self module= type=&mut array_into_iter[T, n]
+                step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+                step field name=end index=2 type=usize in_bounds=no
+  parameters_scope=k18
+function std.iter.array_into_iter::size_hint
+  declared_name=size_hint decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=usize body_type=usize yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &array_into_iter[T, n] origin=k1
+  body
+    block : usize origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        primitive : usize origin=k4 continues=no
+          binary=- unary=-
+          operand
+            use : usize origin=k5 continues=no
+              mode=copy
+              place root=local symbol=%0 name=self module= type=&array_into_iter[T, n]
+                step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+                step field name=end index=2 type=usize in_bounds=no
+          operand
+            use : usize origin=k6 continues=no
+              mode=copy
+              place root=local symbol=%0 name=self module= type=&array_into_iter[T, n]
+                step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
+                step field name=at index=1 type=usize in_bounds=no
+  parameters_scope=k7
 function std.iter.closed_range::into_iter
   declared_name=into_iter decl=set instance_of=null
   generic_params=[T]
@@ -62246,6 +62646,1328 @@ function std.time.sleep_until
                   step field name=nanos index=0 type=uint64 in_bounds=no
   parameters_scope=k8
 module std.traits file=yes
+function std.traits.array::contains
+  declared_name=contains decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=bool body_type=bool yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &array[T, n] origin=k1
+  param %1 item: &T origin=k2
+  body
+    block : bool origin=k3 continues=no
+      let origin=k4 continues=no
+        %2 i: usize is_mut=yes binding_origin=k4
+        literal : usize origin=k5 continues=no
+          token=integer literal spelling=0
+      while origin=k6 continues=no
+        condition
+          primitive : bool origin=k7 continues=no
+            binary=< unary=-
+            operand
+              use : usize origin=k8 continues=no
+                mode=copy
+                place root=local symbol=%2 name=i module= type=usize
+            operand
+              value_param : usize origin=k9 continues=no
+                param=n name=n
+        body
+          block : unit origin=k10 continues=no
+            expr_stmt origin=k11 continues=no
+              if : unit origin=- continues=no
+                tail_statement=no
+                condition
+                  call : bool origin=k12 continues=no
+                    context_origin=-
+                    callee form=trait_method name=eq owner_module=std.traits impl_target= trait_name=eq decl=eq instance_of=null
+                      generic_args=[]
+                      signature=fn(&T, &T) -> bool receiver=shared
+                      self_type=T trait_args=[]
+                    arg
+                      borrow : &T origin=k13 continues=no
+                        is_mut=no inserted=yes two_phase=no
+                        place root=local symbol=%0 name=self module= type=&array[T, n]
+                          step deref name= index=0 type=array[T, n] in_bounds=no
+                          step element name= index=0 type=T in_bounds=no
+                            subscript
+                              use : usize origin=k14 continues=no
+                                mode=copy
+                                place root=local symbol=%2 name=i module= type=usize
+                    arg
+                      borrow : &T origin=k15 continues=no
+                        is_mut=no inserted=yes two_phase=no
+                        place root=local symbol=%1 name=item module= type=&T
+                          step deref name= index=0 type=T in_bounds=no
+                then
+                  block : unit origin=k16 continues=no
+                    return origin=k17 continues=no
+                      suspension=-
+                      literal : bool origin=k18 continues=no
+                        token=`true` spelling=true
+            assign origin=k19 continues=no
+              compound=no
+              target
+                place root=local symbol=%2 name=i module= type=usize
+              primitive : usize origin=k20 continues=no
+                binary=+ unary=-
+                operand
+                  use : usize origin=k21 continues=no
+                    mode=copy
+                    place root=local symbol=%2 name=i module= type=usize
+                operand
+                  literal : usize origin=k22 continues=no
+                    token=integer literal spelling=1
+      return origin=k23 continues=no
+        suspension=-
+        literal : bool origin=k24 continues=no
+          token=`false` spelling=false
+  parameters_scope=k25
+function std.traits.closed_range::contains
+  declared_name=contains decl=set instance_of=null
+  generic_params=[T]
+  return_type=bool body_type=bool yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &closed_range[T] origin=k1
+  param %1 item: &T origin=k2
+  body
+    block : bool origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        primitive : bool origin=k5 continues=no
+          binary=and unary=-
+          operand
+            match : bool origin=k6 continues=no
+              form=match subject_origin=- subject_derefs=0 tail_statement=no
+              subject
+                place root=temporary symbol=- name= module= type=ordering
+                  root_value
+                    call : ordering origin=k7 continues=no
+                      context_origin=-
+                      callee form=trait_method name=cmp owner_module=std.traits impl_target= trait_name=ord decl=cmp instance_of=null
+                        generic_args=[]
+                        signature=fn(&T, &T) -> ordering receiver=shared
+                        self_type=T trait_args=[]
+                      arg
+                        borrow : &T origin=k8 continues=no
+                          is_mut=no inserted=yes two_phase=no
+                          place root=local symbol=%0 name=self module= type=&closed_range[T]
+                            step deref name= index=0 type=closed_range[T] in_bounds=no
+                            step field name=start index=0 type=T in_bounds=no
+                      arg
+                        borrow : &T origin=k9 continues=no
+                          is_mut=no inserted=yes two_phase=no
+                          place root=local symbol=%1 name=item module= type=&T
+                            step deref name= index=0 type=T in_bounds=no
+              arm origin=-
+                disjoint=yes
+                alternative
+                  test variant subject_type=ordering high_inclusive=no variant_index=0 field_indices=[] origin=-
+                    disjoint=yes leaves=none named_fields=[]
+                body
+                  block : bool origin=- continues=no
+                    result
+                      literal : bool origin=- continues=no
+                        token=`true` spelling=true
+              arm origin=-
+                disjoint=yes
+                alternative
+                  test variant subject_type=ordering high_inclusive=no variant_index=1 field_indices=[] origin=-
+                    disjoint=yes leaves=none named_fields=[]
+                body
+                  block : bool origin=- continues=no
+                    result
+                      literal : bool origin=- continues=no
+                        token=`true` spelling=true
+              arm origin=-
+                disjoint=yes
+                alternative
+                  test variant subject_type=ordering high_inclusive=no variant_index=2 field_indices=[] origin=-
+                    disjoint=yes leaves=none named_fields=[]
+                body
+                  block : bool origin=- continues=no
+                    result
+                      literal : bool origin=- continues=no
+                        token=`false` spelling=false
+          operand
+            match : bool origin=k10 continues=no
+              form=match subject_origin=- subject_derefs=0 tail_statement=no
+              subject
+                place root=temporary symbol=- name= module= type=ordering
+                  root_value
+                    call : ordering origin=k11 continues=no
+                      context_origin=-
+                      callee form=trait_method name=cmp owner_module=std.traits impl_target= trait_name=ord decl=cmp instance_of=null
+                        generic_args=[]
+                        signature=fn(&T, &T) -> ordering receiver=shared
+                        self_type=T trait_args=[]
+                      arg
+                        borrow : &T origin=k12 continues=no
+                          is_mut=no inserted=yes two_phase=no
+                          place root=local symbol=%1 name=item module= type=&T
+                            step deref name= index=0 type=T in_bounds=no
+                      arg
+                        borrow : &T origin=k13 continues=no
+                          is_mut=no inserted=yes two_phase=no
+                          place root=local symbol=%0 name=self module= type=&closed_range[T]
+                            step deref name= index=0 type=closed_range[T] in_bounds=no
+                            step field name=last index=1 type=T in_bounds=no
+              arm origin=-
+                disjoint=yes
+                alternative
+                  test variant subject_type=ordering high_inclusive=no variant_index=0 field_indices=[] origin=-
+                    disjoint=yes leaves=none named_fields=[]
+                body
+                  block : bool origin=- continues=no
+                    result
+                      literal : bool origin=- continues=no
+                        token=`true` spelling=true
+              arm origin=-
+                disjoint=yes
+                alternative
+                  test variant subject_type=ordering high_inclusive=no variant_index=1 field_indices=[] origin=-
+                    disjoint=yes leaves=none named_fields=[]
+                body
+                  block : bool origin=- continues=no
+                    result
+                      literal : bool origin=- continues=no
+                        token=`true` spelling=true
+              arm origin=-
+                disjoint=yes
+                alternative
+                  test variant subject_type=ordering high_inclusive=no variant_index=2 field_indices=[] origin=-
+                    disjoint=yes leaves=none named_fields=[]
+                body
+                  block : bool origin=- continues=no
+                    result
+                      literal : bool origin=- continues=no
+                        token=`false` spelling=false
+  parameters_scope=k14
+function std.traits.drop$_int64__int32_
+  declared_name=drop$_int64__int32_ decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: (int64, int32) origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$_usize__usize_
+  declared_name=drop$_usize__usize_ decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: (usize, usize) origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$bag
+  declared_name=drop$bag decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: bag origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$byte
+  declared_name=drop$byte decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: byte origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$field_info
+  declared_name=drop$field_info decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: field_info origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$int32
+  declared_name=drop$int32 decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: int32 origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$int64
+  declared_name=drop$int64 decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: int64 origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$list_int32_
+  declared_name=drop$list_int32_ decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: list[int32] origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$list_int64_
+  declared_name=drop$list_int64_ decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: list[int64] origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$money
+  declared_name=drop$money decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: money origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$shape
+  declared_name=drop$shape decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: shape origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$str
+  declared_name=drop$str decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: str origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$test_case
+  declared_name=drop$test_case decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: test_case origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$test_suite
+  declared_name=drop$test_suite decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: test_suite origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$uint32
+  declared_name=drop$uint32 decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: uint32 origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$usize
+  declared_name=drop$usize decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: usize origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$variant_info
+  declared_name=drop$variant_info decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: variant_info origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.range::contains
+  declared_name=contains decl=set instance_of=null
+  generic_params=[T]
+  return_type=bool body_type=bool yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &range[T] origin=k1
+  param %1 item: &T origin=k2
+  body
+    block : bool origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        primitive : bool origin=k5 continues=no
+          binary=and unary=-
+          operand
+            match : bool origin=k6 continues=no
+              form=match subject_origin=- subject_derefs=0 tail_statement=no
+              subject
+                place root=temporary symbol=- name= module= type=ordering
+                  root_value
+                    call : ordering origin=k7 continues=no
+                      context_origin=-
+                      callee form=trait_method name=cmp owner_module=std.traits impl_target= trait_name=ord decl=cmp instance_of=null
+                        generic_args=[]
+                        signature=fn(&T, &T) -> ordering receiver=shared
+                        self_type=T trait_args=[]
+                      arg
+                        borrow : &T origin=k8 continues=no
+                          is_mut=no inserted=yes two_phase=no
+                          place root=local symbol=%0 name=self module= type=&range[T]
+                            step deref name= index=0 type=range[T] in_bounds=no
+                            step field name=start index=0 type=T in_bounds=no
+                      arg
+                        borrow : &T origin=k9 continues=no
+                          is_mut=no inserted=yes two_phase=no
+                          place root=local symbol=%1 name=item module= type=&T
+                            step deref name= index=0 type=T in_bounds=no
+              arm origin=-
+                disjoint=yes
+                alternative
+                  test variant subject_type=ordering high_inclusive=no variant_index=0 field_indices=[] origin=-
+                    disjoint=yes leaves=none named_fields=[]
+                body
+                  block : bool origin=- continues=no
+                    result
+                      literal : bool origin=- continues=no
+                        token=`true` spelling=true
+              arm origin=-
+                disjoint=yes
+                alternative
+                  test variant subject_type=ordering high_inclusive=no variant_index=1 field_indices=[] origin=-
+                    disjoint=yes leaves=none named_fields=[]
+                body
+                  block : bool origin=- continues=no
+                    result
+                      literal : bool origin=- continues=no
+                        token=`true` spelling=true
+              arm origin=-
+                disjoint=yes
+                alternative
+                  test variant subject_type=ordering high_inclusive=no variant_index=2 field_indices=[] origin=-
+                    disjoint=yes leaves=none named_fields=[]
+                body
+                  block : bool origin=- continues=no
+                    result
+                      literal : bool origin=- continues=no
+                        token=`false` spelling=false
+          operand
+            match : bool origin=k10 continues=no
+              form=match subject_origin=- subject_derefs=0 tail_statement=no
+              subject
+                place root=temporary symbol=- name= module= type=ordering
+                  root_value
+                    call : ordering origin=k11 continues=no
+                      context_origin=-
+                      callee form=trait_method name=cmp owner_module=std.traits impl_target= trait_name=ord decl=cmp instance_of=null
+                        generic_args=[]
+                        signature=fn(&T, &T) -> ordering receiver=shared
+                        self_type=T trait_args=[]
+                      arg
+                        borrow : &T origin=k12 continues=no
+                          is_mut=no inserted=yes two_phase=no
+                          place root=local symbol=%1 name=item module= type=&T
+                            step deref name= index=0 type=T in_bounds=no
+                      arg
+                        borrow : &T origin=k13 continues=no
+                          is_mut=no inserted=yes two_phase=no
+                          place root=local symbol=%0 name=self module= type=&range[T]
+                            step deref name= index=0 type=range[T] in_bounds=no
+                            step field name=end index=1 type=T in_bounds=no
+              arm origin=-
+                disjoint=yes
+                alternative
+                  test variant subject_type=ordering high_inclusive=no variant_index=0 field_indices=[] origin=-
+                    disjoint=yes leaves=none named_fields=[]
+                body
+                  block : bool origin=- continues=no
+                    result
+                      literal : bool origin=- continues=no
+                        token=`true` spelling=true
+              arm origin=-
+                disjoint=yes
+                alternative
+                  test variant subject_type=ordering high_inclusive=no variant_index=1 field_indices=[] origin=-
+                    disjoint=yes leaves=none named_fields=[]
+                body
+                  block : bool origin=- continues=no
+                    result
+                      literal : bool origin=- continues=no
+                        token=`false` spelling=false
+              arm origin=-
+                disjoint=yes
+                alternative
+                  test variant subject_type=ordering high_inclusive=no variant_index=2 field_indices=[] origin=-
+                    disjoint=yes leaves=none named_fields=[]
+                body
+                  block : bool origin=- continues=no
+                    result
+                      literal : bool origin=- continues=no
+                        token=`false` spelling=false
+  parameters_scope=k14
+function std.traits.range_from::contains
+  declared_name=contains decl=set instance_of=null
+  generic_params=[T]
+  return_type=bool body_type=bool yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &range_from[T] origin=k1
+  param %1 item: &T origin=k2
+  body
+    block : bool origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        match : bool origin=k5 continues=no
+          form=match subject_origin=- subject_derefs=0 tail_statement=no
+          subject
+            place root=temporary symbol=- name= module= type=ordering
+              root_value
+                call : ordering origin=k6 continues=no
+                  context_origin=-
+                  callee form=trait_method name=cmp owner_module=std.traits impl_target= trait_name=ord decl=cmp instance_of=null
+                    generic_args=[]
+                    signature=fn(&T, &T) -> ordering receiver=shared
+                    self_type=T trait_args=[]
+                  arg
+                    borrow : &T origin=k7 continues=no
+                      is_mut=no inserted=yes two_phase=no
+                      place root=local symbol=%0 name=self module= type=&range_from[T]
+                        step deref name= index=0 type=range_from[T] in_bounds=no
+                        step field name=start index=0 type=T in_bounds=no
+                  arg
+                    borrow : &T origin=k8 continues=no
+                      is_mut=no inserted=yes two_phase=no
+                      place root=local symbol=%1 name=item module= type=&T
+                        step deref name= index=0 type=T in_bounds=no
+          arm origin=-
+            disjoint=yes
+            alternative
+              test variant subject_type=ordering high_inclusive=no variant_index=0 field_indices=[] origin=-
+                disjoint=yes leaves=none named_fields=[]
+            body
+              block : bool origin=- continues=no
+                result
+                  literal : bool origin=- continues=no
+                    token=`true` spelling=true
+          arm origin=-
+            disjoint=yes
+            alternative
+              test variant subject_type=ordering high_inclusive=no variant_index=1 field_indices=[] origin=-
+                disjoint=yes leaves=none named_fields=[]
+            body
+              block : bool origin=- continues=no
+                result
+                  literal : bool origin=- continues=no
+                    token=`true` spelling=true
+          arm origin=-
+            disjoint=yes
+            alternative
+              test variant subject_type=ordering high_inclusive=no variant_index=2 field_indices=[] origin=-
+                disjoint=yes leaves=none named_fields=[]
+            body
+              block : bool origin=- continues=no
+                result
+                  literal : bool origin=- continues=no
+                    token=`false` spelling=false
+  parameters_scope=k9
+function std.traits.slice::contains
+  declared_name=contains decl=set instance_of=null
+  generic_params=[T]
+  return_type=bool body_type=bool yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &slice[T] origin=k1
+  param %1 item: &T origin=k2
+  body
+    block : bool origin=k3 continues=no
+      let origin=k4 continues=no
+        %2 i: usize is_mut=yes binding_origin=k4
+        literal : usize origin=k5 continues=no
+          token=integer literal spelling=0
+      while origin=k6 continues=no
+        condition
+          primitive : bool origin=k7 continues=no
+            binary=< unary=-
+            operand
+              use : usize origin=k8 continues=no
+                mode=copy
+                place root=local symbol=%2 name=i module= type=usize
+            operand
+              call : usize origin=k9 continues=no
+                context_origin=-
+                callee form=intrinsic name=len owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[]
+                  signature=fn(slice[T]) -> usize receiver=none
+                arg
+                  use : slice[T] origin=k10 continues=no
+                    mode=copy
+                    place root=local symbol=%0 name=self module= type=&slice[T]
+                      step deref name= index=0 type=slice[T] in_bounds=no
+        body
+          block : unit origin=k11 continues=no
+            expr_stmt origin=k12 continues=no
+              if : unit origin=- continues=no
+                tail_statement=no
+                condition
+                  call : bool origin=k13 continues=no
+                    context_origin=-
+                    callee form=trait_method name=eq owner_module=std.traits impl_target= trait_name=eq decl=eq instance_of=null
+                      generic_args=[]
+                      signature=fn(&T, &T) -> bool receiver=shared
+                      self_type=T trait_args=[]
+                    arg
+                      borrow : &T origin=k14 continues=no
+                        is_mut=no inserted=yes two_phase=no
+                        place root=local symbol=%0 name=self module= type=&slice[T]
+                          step deref name= index=0 type=slice[T] in_bounds=no
+                          step element name= index=0 type=T in_bounds=no
+                            subscript
+                              use : usize origin=k15 continues=no
+                                mode=copy
+                                place root=local symbol=%2 name=i module= type=usize
+                    arg
+                      borrow : &T origin=k16 continues=no
+                        is_mut=no inserted=yes two_phase=no
+                        place root=local symbol=%1 name=item module= type=&T
+                          step deref name= index=0 type=T in_bounds=no
+                then
+                  block : unit origin=k17 continues=no
+                    return origin=k18 continues=no
+                      suspension=-
+                      literal : bool origin=k19 continues=no
+                        token=`true` spelling=true
+            assign origin=k20 continues=no
+              compound=no
+              target
+                place root=local symbol=%2 name=i module= type=usize
+              primitive : usize origin=k21 continues=no
+                binary=+ unary=-
+                operand
+                  use : usize origin=k22 continues=no
+                    mode=copy
+                    place root=local symbol=%2 name=i module= type=usize
+                operand
+                  literal : usize origin=k23 continues=no
+                    token=integer literal spelling=1
+      return origin=k24 continues=no
+        suspension=-
+        literal : bool origin=k25 continues=no
+          token=`false` spelling=false
+  parameters_scope=k26
+function std.traits.slice_mut::contains
+  declared_name=contains decl=set instance_of=null
+  generic_params=[T]
+  return_type=bool body_type=bool yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &slice_mut[T] origin=k1
+  param %1 item: &T origin=k2
+  body
+    block : bool origin=k3 continues=no
+      let origin=k4 continues=no
+        %2 i: usize is_mut=yes binding_origin=k4
+        literal : usize origin=k5 continues=no
+          token=integer literal spelling=0
+      while origin=k6 continues=no
+        condition
+          primitive : bool origin=k7 continues=no
+            binary=< unary=-
+            operand
+              use : usize origin=k8 continues=no
+                mode=copy
+                place root=local symbol=%2 name=i module= type=usize
+            operand
+              call : usize origin=k9 continues=no
+                context_origin=-
+                callee form=intrinsic name=len owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[]
+                  signature=fn(&slice_mut[T]) -> usize receiver=none
+                arg
+                  borrow : &slice_mut[T] origin=k10 continues=no
+                    is_mut=no inserted=yes two_phase=no
+                    place root=local symbol=%0 name=self module= type=&slice_mut[T]
+                      step deref name= index=0 type=slice_mut[T] in_bounds=no
+        body
+          block : unit origin=k11 continues=no
+            expr_stmt origin=k12 continues=no
+              if : unit origin=- continues=no
+                tail_statement=no
+                condition
+                  call : bool origin=k13 continues=no
+                    context_origin=-
+                    callee form=trait_method name=eq owner_module=std.traits impl_target= trait_name=eq decl=eq instance_of=null
+                      generic_args=[]
+                      signature=fn(&T, &T) -> bool receiver=shared
+                      self_type=T trait_args=[]
+                    arg
+                      borrow : &T origin=k14 continues=no
+                        is_mut=no inserted=yes two_phase=no
+                        place root=local symbol=%0 name=self module= type=&slice_mut[T]
+                          step deref name= index=0 type=slice_mut[T] in_bounds=no
+                          step element name= index=0 type=T in_bounds=no
+                            subscript
+                              use : usize origin=k15 continues=no
+                                mode=copy
+                                place root=local symbol=%2 name=i module= type=usize
+                    arg
+                      borrow : &T origin=k16 continues=no
+                        is_mut=no inserted=yes two_phase=no
+                        place root=local symbol=%1 name=item module= type=&T
+                          step deref name= index=0 type=T in_bounds=no
+                then
+                  block : unit origin=k17 continues=no
+                    return origin=k18 continues=no
+                      suspension=-
+                      literal : bool origin=k19 continues=no
+                        token=`true` spelling=true
+            assign origin=k20 continues=no
+              compound=no
+              target
+                place root=local symbol=%2 name=i module= type=usize
+              primitive : usize origin=k21 continues=no
+                binary=+ unary=-
+                operand
+                  use : usize origin=k22 continues=no
+                    mode=copy
+                    place root=local symbol=%2 name=i module= type=usize
+                operand
+                  literal : usize origin=k23 continues=no
+                    token=integer literal spelling=1
+      return origin=k24 continues=no
+        suspension=-
+        literal : bool origin=k25 continues=no
+          token=`false` spelling=false
+  parameters_scope=k26
+module std.traits file=yes
+function std.traits.array::eq
+  declared_name=eq decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=bool body_type=bool yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &array[T, n] origin=k1
+  param %1 other: &array[T, n] origin=k2
+  body
+    block : bool origin=k3 continues=no
+      let origin=k4 continues=no
+        %2 i: usize is_mut=yes binding_origin=k4
+        literal : usize origin=k5 continues=no
+          token=integer literal spelling=0
+      while origin=k6 continues=no
+        condition
+          primitive : bool origin=k7 continues=no
+            binary=< unary=-
+            operand
+              use : usize origin=k8 continues=no
+                mode=copy
+                place root=local symbol=%2 name=i module= type=usize
+            operand
+              value_param : usize origin=k9 continues=no
+                param=n name=n
+        body
+          block : unit origin=k10 continues=no
+            expr_stmt origin=k11 continues=no
+              if : unit origin=- continues=no
+                tail_statement=no
+                condition
+                  primitive : bool origin=k12 continues=no
+                    binary=- unary=not
+                    operand
+                      call : bool origin=k13 continues=no
+                        context_origin=-
+                        callee form=trait_method name=eq owner_module=std.traits impl_target= trait_name=eq decl=eq instance_of=null
+                          generic_args=[]
+                          signature=fn(&T, &T) -> bool receiver=shared
+                          self_type=T trait_args=[]
+                        arg
+                          borrow : &T origin=k14 continues=no
+                            is_mut=no inserted=yes two_phase=no
+                            place root=local symbol=%0 name=self module= type=&array[T, n]
+                              step deref name= index=0 type=array[T, n] in_bounds=no
+                              step element name= index=0 type=T in_bounds=no
+                                subscript
+                                  use : usize origin=k15 continues=no
+                                    mode=copy
+                                    place root=local symbol=%2 name=i module= type=usize
+                        arg
+                          borrow : &T origin=k16 continues=no
+                            is_mut=no inserted=yes two_phase=no
+                            place root=local symbol=%1 name=other module= type=&array[T, n]
+                              step deref name= index=0 type=array[T, n] in_bounds=no
+                              step element name= index=0 type=T in_bounds=no
+                                subscript
+                                  use : usize origin=k17 continues=no
+                                    mode=copy
+                                    place root=local symbol=%2 name=i module= type=usize
+                then
+                  block : unit origin=k18 continues=no
+                    return origin=k19 continues=no
+                      suspension=-
+                      literal : bool origin=k20 continues=no
+                        token=`false` spelling=false
+            assign origin=k21 continues=no
+              compound=no
+              target
+                place root=local symbol=%2 name=i module= type=usize
+              primitive : usize origin=k22 continues=no
+                binary=+ unary=-
+                operand
+                  use : usize origin=k23 continues=no
+                    mode=copy
+                    place root=local symbol=%2 name=i module= type=usize
+                operand
+                  literal : usize origin=k24 continues=no
+                    token=integer literal spelling=1
+      return origin=k25 continues=no
+        suspension=-
+        literal : bool origin=k26 continues=no
+          token=`true` spelling=true
+  parameters_scope=k27
+function std.traits.drop$_int64__int32_
+  declared_name=drop$_int64__int32_ decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: (int64, int32) origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$_usize__usize_
+  declared_name=drop$_usize__usize_ decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: (usize, usize) origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$bag
+  declared_name=drop$bag decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: bag origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$byte
+  declared_name=drop$byte decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: byte origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$field_info
+  declared_name=drop$field_info decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: field_info origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$int32
+  declared_name=drop$int32 decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: int32 origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$int64
+  declared_name=drop$int64 decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: int64 origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$list_int32_
+  declared_name=drop$list_int32_ decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: list[int32] origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$list_int64_
+  declared_name=drop$list_int64_ decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: list[int64] origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$money
+  declared_name=drop$money decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: money origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$shape
+  declared_name=drop$shape decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: shape origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$str
+  declared_name=drop$str decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: str origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$test_case
+  declared_name=drop$test_case decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: test_case origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$test_suite
+  declared_name=drop$test_suite decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: test_suite origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$uint32
+  declared_name=drop$uint32 decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: uint32 origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$usize
+  declared_name=drop$usize decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: usize origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$variant_info
+  declared_name=drop$variant_info decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: variant_info origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.option::eq
+  declared_name=eq decl=set instance_of=null
+  generic_params=[T]
+  return_type=bool body_type=bool yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &option[T] origin=k1
+  param %1 other: &option[T] origin=k2
+  body
+    block : bool origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        match : bool origin=k5 continues=no
+          form=match subject_origin=k6 subject_derefs=1 tail_statement=no
+          subject
+            place root=local symbol=%0 name=self module= type=&option[T]
+              step deref name= index=0 type=option[T] in_bounds=no
+          arm origin=k7
+            disjoint=yes
+            alternative
+              test variant subject_type=option[T] high_inclusive=no variant_index=0 field_indices=[] origin=k7
+                disjoint=yes leaves=none named_fields=[]
+                test any subject_type=T high_inclusive=no variant_index=0 field_indices=[] origin=k8
+                  disjoint=yes leaves=none named_fields=[]
+              binding %2 x: T mode=alias writable=no origin=k8
+                step variant_payload name=some index=0 type=T in_bounds=no
+            body
+              block : bool origin=k9 continues=no
+                result
+                  match : bool origin=k10 continues=no
+                    form=match subject_origin=k11 subject_derefs=1 tail_statement=no
+                    subject
+                      place root=local symbol=%1 name=other module= type=&option[T]
+                        step deref name= index=0 type=option[T] in_bounds=no
+                    arm origin=k12
+                      disjoint=yes
+                      alternative
+                        test variant subject_type=option[T] high_inclusive=no variant_index=0 field_indices=[] origin=k12
+                          disjoint=yes leaves=none named_fields=[]
+                          test any subject_type=T high_inclusive=no variant_index=0 field_indices=[] origin=k13
+                            disjoint=yes leaves=none named_fields=[]
+                        binding %3 y: T mode=alias writable=no origin=k13
+                          step variant_payload name=some index=0 type=T in_bounds=no
+                      body
+                        block : bool origin=k14 continues=no
+                          result
+                            call : bool origin=k15 continues=no
+                              context_origin=-
+                              callee form=trait_method name=eq owner_module=std.traits impl_target= trait_name=eq decl=eq instance_of=null
+                                generic_args=[]
+                                signature=fn(&T, &T) -> bool receiver=shared
+                                self_type=T trait_args=[]
+                              arg
+                                borrow : &T origin=k16 continues=no
+                                  is_mut=no inserted=yes two_phase=no
+                                  place root=local symbol=%2 name=x module= type=T
+                              arg
+                                borrow : &T origin=k17 continues=no
+                                  is_mut=no inserted=yes two_phase=no
+                                  place root=local symbol=%3 name=y module= type=T
+                    arm origin=k18
+                      disjoint=yes
+                      alternative
+                        test variant subject_type=option[T] high_inclusive=no variant_index=1 field_indices=[] origin=k18
+                          disjoint=yes leaves=none named_fields=[]
+                      body
+                        block : bool origin=k19 continues=no
+                          result
+                            literal : bool origin=k20 continues=no
+                              token=`false` spelling=false
+          arm origin=k21
+            disjoint=yes
+            alternative
+              test variant subject_type=option[T] high_inclusive=no variant_index=1 field_indices=[] origin=k21
+                disjoint=yes leaves=none named_fields=[]
+            body
+              block : bool origin=k22 continues=no
+                result
+                  match : bool origin=k23 continues=no
+                    form=match subject_origin=k24 subject_derefs=1 tail_statement=no
+                    subject
+                      place root=local symbol=%1 name=other module= type=&option[T]
+                        step deref name= index=0 type=option[T] in_bounds=no
+                    arm origin=k25
+                      disjoint=yes
+                      alternative
+                        test variant subject_type=option[T] high_inclusive=no variant_index=0 field_indices=[] origin=k25
+                          disjoint=yes leaves=none named_fields=[]
+                          test any subject_type=T high_inclusive=no variant_index=0 field_indices=[] origin=k26
+                            disjoint=yes leaves=whole named_fields=[]
+                      body
+                        block : bool origin=k27 continues=no
+                          result
+                            literal : bool origin=k28 continues=no
+                              token=`false` spelling=false
+                    arm origin=k29
+                      disjoint=yes
+                      alternative
+                        test variant subject_type=option[T] high_inclusive=no variant_index=1 field_indices=[] origin=k29
+                          disjoint=yes leaves=none named_fields=[]
+                      body
+                        block : bool origin=k30 continues=no
+                          result
+                            literal : bool origin=k31 continues=no
+                              token=`true` spelling=true
+  parameters_scope=k32
+function std.traits.result::eq
+  declared_name=eq decl=set instance_of=null
+  generic_params=[T, E]
+  return_type=bool body_type=bool yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &result[T, E] origin=k1
+  param %1 other: &result[T, E] origin=k2
+  body
+    block : bool origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        match : bool origin=k5 continues=no
+          form=match subject_origin=k6 subject_derefs=1 tail_statement=no
+          subject
+            place root=local symbol=%0 name=self module= type=&result[T, E]
+              step deref name= index=0 type=result[T, E] in_bounds=no
+          arm origin=k7
+            disjoint=yes
+            alternative
+              test variant subject_type=result[T, E] high_inclusive=no variant_index=0 field_indices=[] origin=k7
+                disjoint=yes leaves=none named_fields=[]
+                test any subject_type=T high_inclusive=no variant_index=0 field_indices=[] origin=k8
+                  disjoint=yes leaves=none named_fields=[]
+              binding %2 x: T mode=alias writable=no origin=k8
+                step variant_payload name=ok index=0 type=T in_bounds=no
+            body
+              block : bool origin=k9 continues=no
+                result
+                  match : bool origin=k10 continues=no
+                    form=match subject_origin=k11 subject_derefs=1 tail_statement=no
+                    subject
+                      place root=local symbol=%1 name=other module= type=&result[T, E]
+                        step deref name= index=0 type=result[T, E] in_bounds=no
+                    arm origin=k12
+                      disjoint=yes
+                      alternative
+                        test variant subject_type=result[T, E] high_inclusive=no variant_index=0 field_indices=[] origin=k12
+                          disjoint=yes leaves=none named_fields=[]
+                          test any subject_type=T high_inclusive=no variant_index=0 field_indices=[] origin=k13
+                            disjoint=yes leaves=none named_fields=[]
+                        binding %3 y: T mode=alias writable=no origin=k13
+                          step variant_payload name=ok index=0 type=T in_bounds=no
+                      body
+                        block : bool origin=k14 continues=no
+                          result
+                            call : bool origin=k15 continues=no
+                              context_origin=-
+                              callee form=trait_method name=eq owner_module=std.traits impl_target= trait_name=eq decl=eq instance_of=null
+                                generic_args=[]
+                                signature=fn(&T, &T) -> bool receiver=shared
+                                self_type=T trait_args=[]
+                              arg
+                                borrow : &T origin=k16 continues=no
+                                  is_mut=no inserted=yes two_phase=no
+                                  place root=local symbol=%2 name=x module= type=T
+                              arg
+                                borrow : &T origin=k17 continues=no
+                                  is_mut=no inserted=yes two_phase=no
+                                  place root=local symbol=%3 name=y module= type=T
+                    arm origin=k18
+                      disjoint=yes
+                      alternative
+                        test variant subject_type=result[T, E] high_inclusive=no variant_index=1 field_indices=[] origin=k18
+                          disjoint=yes leaves=none named_fields=[]
+                          test any subject_type=E high_inclusive=no variant_index=0 field_indices=[] origin=k19
+                            disjoint=yes leaves=whole named_fields=[]
+                      body
+                        block : bool origin=k20 continues=no
+                          result
+                            literal : bool origin=k21 continues=no
+                              token=`false` spelling=false
+          arm origin=k22
+            disjoint=yes
+            alternative
+              test variant subject_type=result[T, E] high_inclusive=no variant_index=1 field_indices=[] origin=k22
+                disjoint=yes leaves=none named_fields=[]
+                test any subject_type=E high_inclusive=no variant_index=0 field_indices=[] origin=k23
+                  disjoint=yes leaves=none named_fields=[]
+              binding %4 x: E mode=alias writable=no origin=k23
+                step variant_payload name=err index=0 type=E in_bounds=no
+            body
+              block : bool origin=k24 continues=no
+                result
+                  match : bool origin=k25 continues=no
+                    form=match subject_origin=k26 subject_derefs=1 tail_statement=no
+                    subject
+                      place root=local symbol=%1 name=other module= type=&result[T, E]
+                        step deref name= index=0 type=result[T, E] in_bounds=no
+                    arm origin=k27
+                      disjoint=yes
+                      alternative
+                        test variant subject_type=result[T, E] high_inclusive=no variant_index=0 field_indices=[] origin=k27
+                          disjoint=yes leaves=none named_fields=[]
+                          test any subject_type=T high_inclusive=no variant_index=0 field_indices=[] origin=k28
+                            disjoint=yes leaves=whole named_fields=[]
+                      body
+                        block : bool origin=k29 continues=no
+                          result
+                            literal : bool origin=k30 continues=no
+                              token=`false` spelling=false
+                    arm origin=k31
+                      disjoint=yes
+                      alternative
+                        test variant subject_type=result[T, E] high_inclusive=no variant_index=1 field_indices=[] origin=k31
+                          disjoint=yes leaves=none named_fields=[]
+                          test any subject_type=E high_inclusive=no variant_index=0 field_indices=[] origin=k32
+                            disjoint=yes leaves=none named_fields=[]
+                        binding %5 y: E mode=alias writable=no origin=k32
+                          step variant_payload name=err index=0 type=E in_bounds=no
+                      body
+                        block : bool origin=k33 continues=no
+                          result
+                            call : bool origin=k34 continues=no
+                              context_origin=-
+                              callee form=trait_method name=eq owner_module=std.traits impl_target= trait_name=eq decl=eq instance_of=null
+                                generic_args=[]
+                                signature=fn(&E, &E) -> bool receiver=shared
+                                self_type=E trait_args=[]
+                              arg
+                                borrow : &E origin=k35 continues=no
+                                  is_mut=no inserted=yes two_phase=no
+                                  place root=local symbol=%4 name=x module= type=E
+                              arg
+                                borrow : &E origin=k36 continues=no
+                                  is_mut=no inserted=yes two_phase=no
+                                  place root=local symbol=%5 name=y module= type=E
+  parameters_scope=k37
+module std.traits file=yes
 function std.traits.bool::debug
   declared_name=debug decl=set instance_of=null
   generic_params=[]
@@ -68865,708 +70587,6 @@ function std.traits.usize::hash
                 place root=local symbol=%0 name=self module= type=usize
   parameters_scope=k8
 module std.traits file=yes
-function std.traits.closed_range::contains
-  declared_name=contains decl=set instance_of=null
-  generic_params=[T]
-  return_type=bool body_type=bool yield_type=<unknown>
-  receiver=shared coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 self: &closed_range[T] origin=k1
-  param %1 item: &T origin=k2
-  body
-    block : bool origin=k3 continues=no
-      return origin=k4 continues=no
-        suspension=-
-        primitive : bool origin=k5 continues=no
-          binary=and unary=-
-          operand
-            match : bool origin=k6 continues=no
-              form=match subject_origin=- subject_derefs=0 tail_statement=no
-              subject
-                place root=temporary symbol=- name= module= type=ordering
-                  root_value
-                    call : ordering origin=k7 continues=no
-                      context_origin=-
-                      callee form=trait_method name=cmp owner_module=std.traits impl_target= trait_name=ord decl=cmp instance_of=null
-                        generic_args=[]
-                        signature=fn(&T, &T) -> ordering receiver=shared
-                        self_type=T trait_args=[]
-                      arg
-                        borrow : &T origin=k8 continues=no
-                          is_mut=no inserted=yes two_phase=no
-                          place root=local symbol=%0 name=self module= type=&closed_range[T]
-                            step deref name= index=0 type=closed_range[T] in_bounds=no
-                            step field name=start index=0 type=T in_bounds=no
-                      arg
-                        borrow : &T origin=k9 continues=no
-                          is_mut=no inserted=yes two_phase=no
-                          place root=local symbol=%1 name=item module= type=&T
-                            step deref name= index=0 type=T in_bounds=no
-              arm origin=-
-                disjoint=yes
-                alternative
-                  test variant subject_type=ordering high_inclusive=no variant_index=0 field_indices=[] origin=-
-                    disjoint=yes leaves=none named_fields=[]
-                body
-                  block : bool origin=- continues=no
-                    result
-                      literal : bool origin=- continues=no
-                        token=`true` spelling=true
-              arm origin=-
-                disjoint=yes
-                alternative
-                  test variant subject_type=ordering high_inclusive=no variant_index=1 field_indices=[] origin=-
-                    disjoint=yes leaves=none named_fields=[]
-                body
-                  block : bool origin=- continues=no
-                    result
-                      literal : bool origin=- continues=no
-                        token=`true` spelling=true
-              arm origin=-
-                disjoint=yes
-                alternative
-                  test variant subject_type=ordering high_inclusive=no variant_index=2 field_indices=[] origin=-
-                    disjoint=yes leaves=none named_fields=[]
-                body
-                  block : bool origin=- continues=no
-                    result
-                      literal : bool origin=- continues=no
-                        token=`false` spelling=false
-          operand
-            match : bool origin=k10 continues=no
-              form=match subject_origin=- subject_derefs=0 tail_statement=no
-              subject
-                place root=temporary symbol=- name= module= type=ordering
-                  root_value
-                    call : ordering origin=k11 continues=no
-                      context_origin=-
-                      callee form=trait_method name=cmp owner_module=std.traits impl_target= trait_name=ord decl=cmp instance_of=null
-                        generic_args=[]
-                        signature=fn(&T, &T) -> ordering receiver=shared
-                        self_type=T trait_args=[]
-                      arg
-                        borrow : &T origin=k12 continues=no
-                          is_mut=no inserted=yes two_phase=no
-                          place root=local symbol=%1 name=item module= type=&T
-                            step deref name= index=0 type=T in_bounds=no
-                      arg
-                        borrow : &T origin=k13 continues=no
-                          is_mut=no inserted=yes two_phase=no
-                          place root=local symbol=%0 name=self module= type=&closed_range[T]
-                            step deref name= index=0 type=closed_range[T] in_bounds=no
-                            step field name=last index=1 type=T in_bounds=no
-              arm origin=-
-                disjoint=yes
-                alternative
-                  test variant subject_type=ordering high_inclusive=no variant_index=0 field_indices=[] origin=-
-                    disjoint=yes leaves=none named_fields=[]
-                body
-                  block : bool origin=- continues=no
-                    result
-                      literal : bool origin=- continues=no
-                        token=`true` spelling=true
-              arm origin=-
-                disjoint=yes
-                alternative
-                  test variant subject_type=ordering high_inclusive=no variant_index=1 field_indices=[] origin=-
-                    disjoint=yes leaves=none named_fields=[]
-                body
-                  block : bool origin=- continues=no
-                    result
-                      literal : bool origin=- continues=no
-                        token=`true` spelling=true
-              arm origin=-
-                disjoint=yes
-                alternative
-                  test variant subject_type=ordering high_inclusive=no variant_index=2 field_indices=[] origin=-
-                    disjoint=yes leaves=none named_fields=[]
-                body
-                  block : bool origin=- continues=no
-                    result
-                      literal : bool origin=- continues=no
-                        token=`false` spelling=false
-  parameters_scope=k14
-function std.traits.drop$_int64__int32_
-  declared_name=drop$_int64__int32_ decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: (int64, int32) origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$_usize__usize_
-  declared_name=drop$_usize__usize_ decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: (usize, usize) origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$bag
-  declared_name=drop$bag decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: bag origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$byte
-  declared_name=drop$byte decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: byte origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$field_info
-  declared_name=drop$field_info decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: field_info origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$int32
-  declared_name=drop$int32 decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: int32 origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$int64
-  declared_name=drop$int64 decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: int64 origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$list_int32_
-  declared_name=drop$list_int32_ decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: list[int32] origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$list_int64_
-  declared_name=drop$list_int64_ decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: list[int64] origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$money
-  declared_name=drop$money decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: money origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$shape
-  declared_name=drop$shape decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: shape origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$str
-  declared_name=drop$str decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: str origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$test_case
-  declared_name=drop$test_case decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: test_case origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$test_suite
-  declared_name=drop$test_suite decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: test_suite origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$uint32
-  declared_name=drop$uint32 decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: uint32 origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$usize
-  declared_name=drop$usize decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: usize origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$variant_info
-  declared_name=drop$variant_info decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: variant_info origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.range::contains
-  declared_name=contains decl=set instance_of=null
-  generic_params=[T]
-  return_type=bool body_type=bool yield_type=<unknown>
-  receiver=shared coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 self: &range[T] origin=k1
-  param %1 item: &T origin=k2
-  body
-    block : bool origin=k3 continues=no
-      return origin=k4 continues=no
-        suspension=-
-        primitive : bool origin=k5 continues=no
-          binary=and unary=-
-          operand
-            match : bool origin=k6 continues=no
-              form=match subject_origin=- subject_derefs=0 tail_statement=no
-              subject
-                place root=temporary symbol=- name= module= type=ordering
-                  root_value
-                    call : ordering origin=k7 continues=no
-                      context_origin=-
-                      callee form=trait_method name=cmp owner_module=std.traits impl_target= trait_name=ord decl=cmp instance_of=null
-                        generic_args=[]
-                        signature=fn(&T, &T) -> ordering receiver=shared
-                        self_type=T trait_args=[]
-                      arg
-                        borrow : &T origin=k8 continues=no
-                          is_mut=no inserted=yes two_phase=no
-                          place root=local symbol=%0 name=self module= type=&range[T]
-                            step deref name= index=0 type=range[T] in_bounds=no
-                            step field name=start index=0 type=T in_bounds=no
-                      arg
-                        borrow : &T origin=k9 continues=no
-                          is_mut=no inserted=yes two_phase=no
-                          place root=local symbol=%1 name=item module= type=&T
-                            step deref name= index=0 type=T in_bounds=no
-              arm origin=-
-                disjoint=yes
-                alternative
-                  test variant subject_type=ordering high_inclusive=no variant_index=0 field_indices=[] origin=-
-                    disjoint=yes leaves=none named_fields=[]
-                body
-                  block : bool origin=- continues=no
-                    result
-                      literal : bool origin=- continues=no
-                        token=`true` spelling=true
-              arm origin=-
-                disjoint=yes
-                alternative
-                  test variant subject_type=ordering high_inclusive=no variant_index=1 field_indices=[] origin=-
-                    disjoint=yes leaves=none named_fields=[]
-                body
-                  block : bool origin=- continues=no
-                    result
-                      literal : bool origin=- continues=no
-                        token=`true` spelling=true
-              arm origin=-
-                disjoint=yes
-                alternative
-                  test variant subject_type=ordering high_inclusive=no variant_index=2 field_indices=[] origin=-
-                    disjoint=yes leaves=none named_fields=[]
-                body
-                  block : bool origin=- continues=no
-                    result
-                      literal : bool origin=- continues=no
-                        token=`false` spelling=false
-          operand
-            match : bool origin=k10 continues=no
-              form=match subject_origin=- subject_derefs=0 tail_statement=no
-              subject
-                place root=temporary symbol=- name= module= type=ordering
-                  root_value
-                    call : ordering origin=k11 continues=no
-                      context_origin=-
-                      callee form=trait_method name=cmp owner_module=std.traits impl_target= trait_name=ord decl=cmp instance_of=null
-                        generic_args=[]
-                        signature=fn(&T, &T) -> ordering receiver=shared
-                        self_type=T trait_args=[]
-                      arg
-                        borrow : &T origin=k12 continues=no
-                          is_mut=no inserted=yes two_phase=no
-                          place root=local symbol=%1 name=item module= type=&T
-                            step deref name= index=0 type=T in_bounds=no
-                      arg
-                        borrow : &T origin=k13 continues=no
-                          is_mut=no inserted=yes two_phase=no
-                          place root=local symbol=%0 name=self module= type=&range[T]
-                            step deref name= index=0 type=range[T] in_bounds=no
-                            step field name=end index=1 type=T in_bounds=no
-              arm origin=-
-                disjoint=yes
-                alternative
-                  test variant subject_type=ordering high_inclusive=no variant_index=0 field_indices=[] origin=-
-                    disjoint=yes leaves=none named_fields=[]
-                body
-                  block : bool origin=- continues=no
-                    result
-                      literal : bool origin=- continues=no
-                        token=`true` spelling=true
-              arm origin=-
-                disjoint=yes
-                alternative
-                  test variant subject_type=ordering high_inclusive=no variant_index=1 field_indices=[] origin=-
-                    disjoint=yes leaves=none named_fields=[]
-                body
-                  block : bool origin=- continues=no
-                    result
-                      literal : bool origin=- continues=no
-                        token=`false` spelling=false
-              arm origin=-
-                disjoint=yes
-                alternative
-                  test variant subject_type=ordering high_inclusive=no variant_index=2 field_indices=[] origin=-
-                    disjoint=yes leaves=none named_fields=[]
-                body
-                  block : bool origin=- continues=no
-                    result
-                      literal : bool origin=- continues=no
-                        token=`false` spelling=false
-  parameters_scope=k14
-function std.traits.range_from::contains
-  declared_name=contains decl=set instance_of=null
-  generic_params=[T]
-  return_type=bool body_type=bool yield_type=<unknown>
-  receiver=shared coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 self: &range_from[T] origin=k1
-  param %1 item: &T origin=k2
-  body
-    block : bool origin=k3 continues=no
-      return origin=k4 continues=no
-        suspension=-
-        match : bool origin=k5 continues=no
-          form=match subject_origin=- subject_derefs=0 tail_statement=no
-          subject
-            place root=temporary symbol=- name= module= type=ordering
-              root_value
-                call : ordering origin=k6 continues=no
-                  context_origin=-
-                  callee form=trait_method name=cmp owner_module=std.traits impl_target= trait_name=ord decl=cmp instance_of=null
-                    generic_args=[]
-                    signature=fn(&T, &T) -> ordering receiver=shared
-                    self_type=T trait_args=[]
-                  arg
-                    borrow : &T origin=k7 continues=no
-                      is_mut=no inserted=yes two_phase=no
-                      place root=local symbol=%0 name=self module= type=&range_from[T]
-                        step deref name= index=0 type=range_from[T] in_bounds=no
-                        step field name=start index=0 type=T in_bounds=no
-                  arg
-                    borrow : &T origin=k8 continues=no
-                      is_mut=no inserted=yes two_phase=no
-                      place root=local symbol=%1 name=item module= type=&T
-                        step deref name= index=0 type=T in_bounds=no
-          arm origin=-
-            disjoint=yes
-            alternative
-              test variant subject_type=ordering high_inclusive=no variant_index=0 field_indices=[] origin=-
-                disjoint=yes leaves=none named_fields=[]
-            body
-              block : bool origin=- continues=no
-                result
-                  literal : bool origin=- continues=no
-                    token=`true` spelling=true
-          arm origin=-
-            disjoint=yes
-            alternative
-              test variant subject_type=ordering high_inclusive=no variant_index=1 field_indices=[] origin=-
-                disjoint=yes leaves=none named_fields=[]
-            body
-              block : bool origin=- continues=no
-                result
-                  literal : bool origin=- continues=no
-                    token=`true` spelling=true
-          arm origin=-
-            disjoint=yes
-            alternative
-              test variant subject_type=ordering high_inclusive=no variant_index=2 field_indices=[] origin=-
-                disjoint=yes leaves=none named_fields=[]
-            body
-              block : bool origin=- continues=no
-                result
-                  literal : bool origin=- continues=no
-                    token=`false` spelling=false
-  parameters_scope=k9
-function std.traits.slice::contains
-  declared_name=contains decl=set instance_of=null
-  generic_params=[T]
-  return_type=bool body_type=bool yield_type=<unknown>
-  receiver=shared coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 self: &slice[T] origin=k1
-  param %1 item: &T origin=k2
-  body
-    block : bool origin=k3 continues=no
-      let origin=k4 continues=no
-        %2 i: usize is_mut=yes binding_origin=k4
-        literal : usize origin=k5 continues=no
-          token=integer literal spelling=0
-      while origin=k6 continues=no
-        condition
-          primitive : bool origin=k7 continues=no
-            binary=< unary=-
-            operand
-              use : usize origin=k8 continues=no
-                mode=copy
-                place root=local symbol=%2 name=i module= type=usize
-            operand
-              call : usize origin=k9 continues=no
-                context_origin=-
-                callee form=intrinsic name=len owner_module= impl_target= trait_name= decl=null instance_of=null
-                  generic_args=[]
-                  signature=fn(slice[T]) -> usize receiver=none
-                arg
-                  use : slice[T] origin=k10 continues=no
-                    mode=copy
-                    place root=local symbol=%0 name=self module= type=&slice[T]
-                      step deref name= index=0 type=slice[T] in_bounds=no
-        body
-          block : unit origin=k11 continues=no
-            expr_stmt origin=k12 continues=no
-              if : unit origin=- continues=no
-                tail_statement=no
-                condition
-                  call : bool origin=k13 continues=no
-                    context_origin=-
-                    callee form=trait_method name=eq owner_module=std.traits impl_target= trait_name=eq decl=eq instance_of=null
-                      generic_args=[]
-                      signature=fn(&T, &T) -> bool receiver=shared
-                      self_type=T trait_args=[]
-                    arg
-                      borrow : &T origin=k14 continues=no
-                        is_mut=no inserted=yes two_phase=no
-                        place root=local symbol=%0 name=self module= type=&slice[T]
-                          step deref name= index=0 type=slice[T] in_bounds=no
-                          step element name= index=0 type=T in_bounds=no
-                            subscript
-                              use : usize origin=k15 continues=no
-                                mode=copy
-                                place root=local symbol=%2 name=i module= type=usize
-                    arg
-                      borrow : &T origin=k16 continues=no
-                        is_mut=no inserted=yes two_phase=no
-                        place root=local symbol=%1 name=item module= type=&T
-                          step deref name= index=0 type=T in_bounds=no
-                then
-                  block : unit origin=k17 continues=no
-                    return origin=k18 continues=no
-                      suspension=-
-                      literal : bool origin=k19 continues=no
-                        token=`true` spelling=true
-            assign origin=k20 continues=no
-              compound=no
-              target
-                place root=local symbol=%2 name=i module= type=usize
-              primitive : usize origin=k21 continues=no
-                binary=+ unary=-
-                operand
-                  use : usize origin=k22 continues=no
-                    mode=copy
-                    place root=local symbol=%2 name=i module= type=usize
-                operand
-                  literal : usize origin=k23 continues=no
-                    token=integer literal spelling=1
-      return origin=k24 continues=no
-        suspension=-
-        literal : bool origin=k25 continues=no
-          token=`false` spelling=false
-  parameters_scope=k26
-function std.traits.slice_mut::contains
-  declared_name=contains decl=set instance_of=null
-  generic_params=[T]
-  return_type=bool body_type=bool yield_type=<unknown>
-  receiver=shared coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 self: &slice_mut[T] origin=k1
-  param %1 item: &T origin=k2
-  body
-    block : bool origin=k3 continues=no
-      let origin=k4 continues=no
-        %2 i: usize is_mut=yes binding_origin=k4
-        literal : usize origin=k5 continues=no
-          token=integer literal spelling=0
-      while origin=k6 continues=no
-        condition
-          primitive : bool origin=k7 continues=no
-            binary=< unary=-
-            operand
-              use : usize origin=k8 continues=no
-                mode=copy
-                place root=local symbol=%2 name=i module= type=usize
-            operand
-              call : usize origin=k9 continues=no
-                context_origin=-
-                callee form=intrinsic name=len owner_module= impl_target= trait_name= decl=null instance_of=null
-                  generic_args=[]
-                  signature=fn(&slice_mut[T]) -> usize receiver=none
-                arg
-                  borrow : &slice_mut[T] origin=k10 continues=no
-                    is_mut=no inserted=yes two_phase=no
-                    place root=local symbol=%0 name=self module= type=&slice_mut[T]
-                      step deref name= index=0 type=slice_mut[T] in_bounds=no
-        body
-          block : unit origin=k11 continues=no
-            expr_stmt origin=k12 continues=no
-              if : unit origin=- continues=no
-                tail_statement=no
-                condition
-                  call : bool origin=k13 continues=no
-                    context_origin=-
-                    callee form=trait_method name=eq owner_module=std.traits impl_target= trait_name=eq decl=eq instance_of=null
-                      generic_args=[]
-                      signature=fn(&T, &T) -> bool receiver=shared
-                      self_type=T trait_args=[]
-                    arg
-                      borrow : &T origin=k14 continues=no
-                        is_mut=no inserted=yes two_phase=no
-                        place root=local symbol=%0 name=self module= type=&slice_mut[T]
-                          step deref name= index=0 type=slice_mut[T] in_bounds=no
-                          step element name= index=0 type=T in_bounds=no
-                            subscript
-                              use : usize origin=k15 continues=no
-                                mode=copy
-                                place root=local symbol=%2 name=i module= type=usize
-                    arg
-                      borrow : &T origin=k16 continues=no
-                        is_mut=no inserted=yes two_phase=no
-                        place root=local symbol=%1 name=item module= type=&T
-                          step deref name= index=0 type=T in_bounds=no
-                then
-                  block : unit origin=k17 continues=no
-                    return origin=k18 continues=no
-                      suspension=-
-                      literal : bool origin=k19 continues=no
-                        token=`true` spelling=true
-            assign origin=k20 continues=no
-              compound=no
-              target
-                place root=local symbol=%2 name=i module= type=usize
-              primitive : usize origin=k21 continues=no
-                binary=+ unary=-
-                operand
-                  use : usize origin=k22 continues=no
-                    mode=copy
-                    place root=local symbol=%2 name=i module= type=usize
-                operand
-                  literal : usize origin=k23 continues=no
-                    token=integer literal spelling=1
-      return origin=k24 continues=no
-        suspension=-
-        literal : bool origin=k25 continues=no
-          token=`false` spelling=false
-  parameters_scope=k26
-module std.traits file=yes
 function std.traits.drop
   declared_name=drop decl=set instance_of=null
   generic_params=[T]
@@ -71420,464 +72440,6 @@ function std.traits.usize::zero
         literal : usize origin=k3 continues=no
           token=integer literal spelling=0
   parameters_scope=k4
-module std.traits file=yes
-function std.traits.drop$_int64__int32_
-  declared_name=drop$_int64__int32_ decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: (int64, int32) origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$_usize__usize_
-  declared_name=drop$_usize__usize_ decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: (usize, usize) origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$bag
-  declared_name=drop$bag decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: bag origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$byte
-  declared_name=drop$byte decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: byte origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$field_info
-  declared_name=drop$field_info decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: field_info origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$int32
-  declared_name=drop$int32 decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: int32 origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$int64
-  declared_name=drop$int64 decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: int64 origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$list_int32_
-  declared_name=drop$list_int32_ decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: list[int32] origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$list_int64_
-  declared_name=drop$list_int64_ decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: list[int64] origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$money
-  declared_name=drop$money decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: money origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$shape
-  declared_name=drop$shape decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: shape origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$str
-  declared_name=drop$str decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: str origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$test_case
-  declared_name=drop$test_case decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: test_case origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$test_suite
-  declared_name=drop$test_suite decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: test_suite origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$uint32
-  declared_name=drop$uint32 decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: uint32 origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$usize
-  declared_name=drop$usize decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: usize origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.drop$variant_info
-  declared_name=drop$variant_info decl=set instance_of=std.traits.drop
-  generic_params=[]
-  return_type=unit body_type=unit yield_type=<unknown>
-  receiver=none coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 x: variant_info origin=k1
-  body
-    block : unit origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-  parameters_scope=k4
-function std.traits.option::eq
-  declared_name=eq decl=set instance_of=null
-  generic_params=[T]
-  return_type=bool body_type=bool yield_type=<unknown>
-  receiver=shared coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 self: &option[T] origin=k1
-  param %1 other: &option[T] origin=k2
-  body
-    block : bool origin=k3 continues=no
-      return origin=k4 continues=no
-        suspension=-
-        match : bool origin=k5 continues=no
-          form=match subject_origin=k6 subject_derefs=1 tail_statement=no
-          subject
-            place root=local symbol=%0 name=self module= type=&option[T]
-              step deref name= index=0 type=option[T] in_bounds=no
-          arm origin=k7
-            disjoint=yes
-            alternative
-              test variant subject_type=option[T] high_inclusive=no variant_index=0 field_indices=[] origin=k7
-                disjoint=yes leaves=none named_fields=[]
-                test any subject_type=T high_inclusive=no variant_index=0 field_indices=[] origin=k8
-                  disjoint=yes leaves=none named_fields=[]
-              binding %2 x: T mode=alias writable=no origin=k8
-                step variant_payload name=some index=0 type=T in_bounds=no
-            body
-              block : bool origin=k9 continues=no
-                result
-                  match : bool origin=k10 continues=no
-                    form=match subject_origin=k11 subject_derefs=1 tail_statement=no
-                    subject
-                      place root=local symbol=%1 name=other module= type=&option[T]
-                        step deref name= index=0 type=option[T] in_bounds=no
-                    arm origin=k12
-                      disjoint=yes
-                      alternative
-                        test variant subject_type=option[T] high_inclusive=no variant_index=0 field_indices=[] origin=k12
-                          disjoint=yes leaves=none named_fields=[]
-                          test any subject_type=T high_inclusive=no variant_index=0 field_indices=[] origin=k13
-                            disjoint=yes leaves=none named_fields=[]
-                        binding %3 y: T mode=alias writable=no origin=k13
-                          step variant_payload name=some index=0 type=T in_bounds=no
-                      body
-                        block : bool origin=k14 continues=no
-                          result
-                            call : bool origin=k15 continues=no
-                              context_origin=-
-                              callee form=trait_method name=eq owner_module=std.traits impl_target= trait_name=eq decl=eq instance_of=null
-                                generic_args=[]
-                                signature=fn(&T, &T) -> bool receiver=shared
-                                self_type=T trait_args=[]
-                              arg
-                                borrow : &T origin=k16 continues=no
-                                  is_mut=no inserted=yes two_phase=no
-                                  place root=local symbol=%2 name=x module= type=T
-                              arg
-                                borrow : &T origin=k17 continues=no
-                                  is_mut=no inserted=yes two_phase=no
-                                  place root=local symbol=%3 name=y module= type=T
-                    arm origin=k18
-                      disjoint=yes
-                      alternative
-                        test variant subject_type=option[T] high_inclusive=no variant_index=1 field_indices=[] origin=k18
-                          disjoint=yes leaves=none named_fields=[]
-                      body
-                        block : bool origin=k19 continues=no
-                          result
-                            literal : bool origin=k20 continues=no
-                              token=`false` spelling=false
-          arm origin=k21
-            disjoint=yes
-            alternative
-              test variant subject_type=option[T] high_inclusive=no variant_index=1 field_indices=[] origin=k21
-                disjoint=yes leaves=none named_fields=[]
-            body
-              block : bool origin=k22 continues=no
-                result
-                  match : bool origin=k23 continues=no
-                    form=match subject_origin=k24 subject_derefs=1 tail_statement=no
-                    subject
-                      place root=local symbol=%1 name=other module= type=&option[T]
-                        step deref name= index=0 type=option[T] in_bounds=no
-                    arm origin=k25
-                      disjoint=yes
-                      alternative
-                        test variant subject_type=option[T] high_inclusive=no variant_index=0 field_indices=[] origin=k25
-                          disjoint=yes leaves=none named_fields=[]
-                          test any subject_type=T high_inclusive=no variant_index=0 field_indices=[] origin=k26
-                            disjoint=yes leaves=whole named_fields=[]
-                      body
-                        block : bool origin=k27 continues=no
-                          result
-                            literal : bool origin=k28 continues=no
-                              token=`false` spelling=false
-                    arm origin=k29
-                      disjoint=yes
-                      alternative
-                        test variant subject_type=option[T] high_inclusive=no variant_index=1 field_indices=[] origin=k29
-                          disjoint=yes leaves=none named_fields=[]
-                      body
-                        block : bool origin=k30 continues=no
-                          result
-                            literal : bool origin=k31 continues=no
-                              token=`true` spelling=true
-  parameters_scope=k32
-function std.traits.result::eq
-  declared_name=eq decl=set instance_of=null
-  generic_params=[T, E]
-  return_type=bool body_type=bool yield_type=<unknown>
-  receiver=shared coroutine=none
-  generated=no compile_time=no expression_body=no start=-
-  machine=no
-  param %0 self: &result[T, E] origin=k1
-  param %1 other: &result[T, E] origin=k2
-  body
-    block : bool origin=k3 continues=no
-      return origin=k4 continues=no
-        suspension=-
-        match : bool origin=k5 continues=no
-          form=match subject_origin=k6 subject_derefs=1 tail_statement=no
-          subject
-            place root=local symbol=%0 name=self module= type=&result[T, E]
-              step deref name= index=0 type=result[T, E] in_bounds=no
-          arm origin=k7
-            disjoint=yes
-            alternative
-              test variant subject_type=result[T, E] high_inclusive=no variant_index=0 field_indices=[] origin=k7
-                disjoint=yes leaves=none named_fields=[]
-                test any subject_type=T high_inclusive=no variant_index=0 field_indices=[] origin=k8
-                  disjoint=yes leaves=none named_fields=[]
-              binding %2 x: T mode=alias writable=no origin=k8
-                step variant_payload name=ok index=0 type=T in_bounds=no
-            body
-              block : bool origin=k9 continues=no
-                result
-                  match : bool origin=k10 continues=no
-                    form=match subject_origin=k11 subject_derefs=1 tail_statement=no
-                    subject
-                      place root=local symbol=%1 name=other module= type=&result[T, E]
-                        step deref name= index=0 type=result[T, E] in_bounds=no
-                    arm origin=k12
-                      disjoint=yes
-                      alternative
-                        test variant subject_type=result[T, E] high_inclusive=no variant_index=0 field_indices=[] origin=k12
-                          disjoint=yes leaves=none named_fields=[]
-                          test any subject_type=T high_inclusive=no variant_index=0 field_indices=[] origin=k13
-                            disjoint=yes leaves=none named_fields=[]
-                        binding %3 y: T mode=alias writable=no origin=k13
-                          step variant_payload name=ok index=0 type=T in_bounds=no
-                      body
-                        block : bool origin=k14 continues=no
-                          result
-                            call : bool origin=k15 continues=no
-                              context_origin=-
-                              callee form=trait_method name=eq owner_module=std.traits impl_target= trait_name=eq decl=eq instance_of=null
-                                generic_args=[]
-                                signature=fn(&T, &T) -> bool receiver=shared
-                                self_type=T trait_args=[]
-                              arg
-                                borrow : &T origin=k16 continues=no
-                                  is_mut=no inserted=yes two_phase=no
-                                  place root=local symbol=%2 name=x module= type=T
-                              arg
-                                borrow : &T origin=k17 continues=no
-                                  is_mut=no inserted=yes two_phase=no
-                                  place root=local symbol=%3 name=y module= type=T
-                    arm origin=k18
-                      disjoint=yes
-                      alternative
-                        test variant subject_type=result[T, E] high_inclusive=no variant_index=1 field_indices=[] origin=k18
-                          disjoint=yes leaves=none named_fields=[]
-                          test any subject_type=E high_inclusive=no variant_index=0 field_indices=[] origin=k19
-                            disjoint=yes leaves=whole named_fields=[]
-                      body
-                        block : bool origin=k20 continues=no
-                          result
-                            literal : bool origin=k21 continues=no
-                              token=`false` spelling=false
-          arm origin=k22
-            disjoint=yes
-            alternative
-              test variant subject_type=result[T, E] high_inclusive=no variant_index=1 field_indices=[] origin=k22
-                disjoint=yes leaves=none named_fields=[]
-                test any subject_type=E high_inclusive=no variant_index=0 field_indices=[] origin=k23
-                  disjoint=yes leaves=none named_fields=[]
-              binding %4 x: E mode=alias writable=no origin=k23
-                step variant_payload name=err index=0 type=E in_bounds=no
-            body
-              block : bool origin=k24 continues=no
-                result
-                  match : bool origin=k25 continues=no
-                    form=match subject_origin=k26 subject_derefs=1 tail_statement=no
-                    subject
-                      place root=local symbol=%1 name=other module= type=&result[T, E]
-                        step deref name= index=0 type=result[T, E] in_bounds=no
-                    arm origin=k27
-                      disjoint=yes
-                      alternative
-                        test variant subject_type=result[T, E] high_inclusive=no variant_index=0 field_indices=[] origin=k27
-                          disjoint=yes leaves=none named_fields=[]
-                          test any subject_type=T high_inclusive=no variant_index=0 field_indices=[] origin=k28
-                            disjoint=yes leaves=whole named_fields=[]
-                      body
-                        block : bool origin=k29 continues=no
-                          result
-                            literal : bool origin=k30 continues=no
-                              token=`false` spelling=false
-                    arm origin=k31
-                      disjoint=yes
-                      alternative
-                        test variant subject_type=result[T, E] high_inclusive=no variant_index=1 field_indices=[] origin=k31
-                          disjoint=yes leaves=none named_fields=[]
-                          test any subject_type=E high_inclusive=no variant_index=0 field_indices=[] origin=k32
-                            disjoint=yes leaves=none named_fields=[]
-                        binding %5 y: E mode=alias writable=no origin=k32
-                          step variant_payload name=err index=0 type=E in_bounds=no
-                      body
-                        block : bool origin=k33 continues=no
-                          result
-                            call : bool origin=k34 continues=no
-                              context_origin=-
-                              callee form=trait_method name=eq owner_module=std.traits impl_target= trait_name=eq decl=eq instance_of=null
-                                generic_args=[]
-                                signature=fn(&E, &E) -> bool receiver=shared
-                                self_type=E trait_args=[]
-                              arg
-                                borrow : &E origin=k35 continues=no
-                                  is_mut=no inserted=yes two_phase=no
-                                  place root=local symbol=%4 name=x module= type=E
-                              arg
-                                borrow : &E origin=k36 continues=no
-                                  is_mut=no inserted=yes two_phase=no
-                                  place root=local symbol=%5 name=y module= type=E
-  parameters_scope=k37
 module std.traits file=yes
 function std.traits.drop$_int64__int32_
   declared_name=drop$_int64__int32_ decl=set instance_of=std.traits.drop

@@ -167,9 +167,9 @@ const auto k_forms = std::vector<form>{
 /// Forms that are reported only when every type is known, so a template that
 /// nothing calls is not reported.
 const auto k_built_forms = std::vector<form>{
-    {"array_loop_moves_element",
+    {"slice_loop_moves_element",
      "let ys: array[list[int32], 2] = [[1], [2]]\n"
-     "for y in ys:\n    let z = y # mistake"},
+     "for y in ys[0..]:\n    let z = y # mistake"},
     {"moved_in_guard",
      "let k: option[list[int32]] = @some([x])\nlet r = match k:\n"
      "    @some(v) if @some(v) == k => 1 # mistake\n    _ => 2"},

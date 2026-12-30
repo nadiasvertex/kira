@@ -576,6 +576,9 @@ auto checker::live_source(bool compile_time) -> core::emit_source {
   // the shapes were added, so both are answered as the emitter meets them.
   source.copy_type = [this](type_id id, std::span<const type_id> here)
       -> bool { return copies(id, here); };
+  source.settle_template_type = [this](type_id id) -> type_id {
+    return lowering_type(id);
+  };
   source.add_shapes = [this]() -> void {
     add_aggregate_shapes(comptime_.shapes, /*settled_only=*/true);
   };
