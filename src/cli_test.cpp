@@ -923,7 +923,8 @@ auto test_compile_sources_typechecks_stdlib_io_and_console() -> void {
   // `main.cpp` does for every real invocation (this alone now pulls in
   // `intrinsics.cn`, `traits.cn`, `traits.ord.cn`, `traits.show.cn`,
   // `traits.numeric.cn`, `traits.conversion.cn`, `traits.category.cn`,
-  // `traits.contains.cn`, `traits.hash.cn`, `traits.scalar.cn`,
+  // `traits.contains.cn`, `traits.sequence.cn`, `traits.hash.cn`,
+  // `traits.scalar.cn`,
   // `traits.structural.cn`, `membership.cn`,
   // `limits.cn`, `iter.cn`,
   // `prelude.cn`,
@@ -944,8 +945,8 @@ auto test_compile_sources_typechecks_stdlib_io_and_console() -> void {
   expect(report->error_count == 0, "expected stdlib source to typecheck "
                                    "cleanly: " +
                                        report->diagnostics);
-  expect(report->modules.size() == 35,
-         "expected std.io, std.console, std.traits (across its 11 files), "
+  expect(report->modules.size() == 36,
+         "expected std.io, std.console, std.traits (across its 12 files), "
          "std.membership, std.limits, std.iter, std.algo, std.fmt, std.string, "
          "std.unicode_tables, std.unicode, std.derive, std.fs.path, "
          "std.test, std.platform, std.panic, std.option, std.result, "

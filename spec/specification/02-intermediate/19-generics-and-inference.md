@@ -171,6 +171,38 @@ A generic body is checked **once**, against the facts its signature declares —
 
 An instance is made by substitution: its types are the template's with the type arguments filled in, and only the decisions the template could not make without them — which impl an operator or method call on `T` dispatches to, which branch of a type-dependent `static if` is taken — are made per instance. The exception is a function that calls one which can only be [checked per instance](../01-core/04-functions.md#uses-that-imply-no-bound), when the call has no known type in the template: its body is checked for each instance.
 
+### Bounds that the built-in types meet
+
+The built-in types have standard impls of the indexing and iteration traits, so a written bound takes them.
+
+| Type | Indexing | `into_iterator[E]`, with `E` |
+|---|---|---|
+| `array[T, n]`, `list[T]` | `index`, `index_ref`, `index_mut` and `index_set` at `usize`; `index` and `index_view_mut` at the three range types | `T` |
+| `slice[T]` | `index` and `index_ref` at `usize`; `index` at the three range types | `T`, if `T` is `copy` |
+| `slice_mut[T]` | as an array | `T`, if `T` is `copy` |
+| `str` | `index` at `usize`, whose `output` is `byte`; `index` at the three range types, whose `output` is `str` | `char` |
+| `option[T]` | none | `T` |
+| a generator of `T` | none | `T`; it is an `iterator[T]` too |
+| a range | none | the type of its bounds |
+| the iterators of `std.iter`, `std.option` and `std.algo` | none | what they give; `into_iter` gives the iterator itself |
+
+- A range of an array, a `list` or a `slice[T]` reads as a `slice[T]`. Through a bound this is so for a `slice_mut[T]` as well, because `index` only borrows it. `xs[a..b]` written on a `slice_mut[T]` itself is a `slice_mut[T]`.
+- A slice only lends its elements, so one of elements that are not `copy` does not meet `into_iterator`.
+- A `&` of an iterator or a generator does not meet `into_iterator`, since taking a value changes it. A `&mut` of one does, and a loop over it takes the values that are left.
+- A program's own iterator meets `into_iterator` only by an impl of its own ([The Iterator Protocol](../04-stdlib/algorithms/48-iterator-protocol.md#iterators-as-collections)).
+
+```cinder
+def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+    var t = 0
+    for x in xs:
+        t += x
+    t
+
+total(xs[0..2])               # a slice
+total(@some(3))
+total((1..4).iter().map(x => x * 2))
+```
+
 ## Implementation status
 
 Implemented in `src/semantic/check.cpp`:

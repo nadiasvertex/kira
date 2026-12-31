@@ -1,0 +1,173 @@
+# Loops and indexing over the built-in collections, written directly, through
+# an unannotated parameter, and through written bounds. Each line gives the
+# time for one element.
+#
+# From the repo root (the stdlib is found relative to cwd):
+#   ./bazel-bin/src/cinder bench/loops_and_indexing.cn
+#   ./bazel-bin/src/cinder -c -O2 -o /tmp/loops bench/loops_and_indexing.cn
+module loops_and_indexing
+
+use std.time.{now}
+
+# Runs `work` for at least 40 ms and prints the time for each of the `count`
+# elements that one run goes through. The sum of the results is printed too, so
+# the work cannot be removed.
+def measure(name: str, count: usize, work: fn(int64) -> int64) -> unit:
+    var sum = work(0)
+    var runs: uint64 = 0
+    var batch: uint64 = 1
+    let start = now()
+    var spent: uint64 = 0
+    while spent < 40000000:
+        var i: uint64 = 0
+        while i < batch:
+            sum = (sum + work((runs + i) as int64)) % 1000003
+            i += 1
+        runs += batch
+        batch = batch * 2
+        spent = now().duration_since(&start).as_nanos()
+    let picos = spent * 1000 / (runs * (count as uint64))
+    println("{name} {picos} ps ({sum})")
+
+def loop_array(xs: &array[int64, 256], z: int64) -> int64:
+    var t = z
+    for v in xs:
+        t += v ^ z
+    return t
+
+def loop_slice(xs: slice[int64], z: int64) -> int64:
+    var t = z
+    for v in xs:
+        t += v ^ z
+    return t
+
+def loop_list(xs: &list[int64], z: int64) -> int64:
+    var t = z
+    for v in xs:
+        t += v ^ z
+    return t
+
+def loop_str(s: str, z: int64) -> int64:
+    var t = z
+    for c in s:
+        if c == 'o':
+            t += 1
+    return t
+
+def loop_range(n: int64, z: int64) -> int64:
+    var t = z
+    for v in 0..n:
+        t += v ^ z
+    return t
+
+def index_array(xs: &array[int64, 256], z: int64) -> int64:
+    var t = z
+    for i in 0..256:
+        t += xs[i] ^ z
+    return t
+
+def index_slice(xs: slice[int64], z: int64) -> int64:
+    var t = z
+    for i in 0..xs.len():
+        t += xs[i] ^ z
+    return t
+
+def index_list(xs: &list[int64], z: int64) -> int64:
+    var t = z
+    for i in 0..xs.len():
+        t += xs[i] ^ z
+    return t
+
+def index_str(s: str, z: int64) -> int64:
+    var t = z
+    for i in 0..s.len():
+        t += (s[i] as int64) ^ z
+    return t
+
+def store_array(xs: &mut array[int64, 256], z: int64) -> int64:
+    for i in 0..256:
+        xs[i] = z
+    return xs[7]
+
+def store_list(xs: &mut list[int64], z: int64) -> int64:
+    for i in 0..xs.len():
+        xs[i] = z
+    return xs[7]
+
+# Unannotated parameters: checked for each argument type.
+def any_loop(xs, z: int64) -> int64:
+    var t = z
+    for v in xs:
+        t += v ^ z
+    return t
+
+def any_index(xs, n: usize, z: int64) -> int64:
+    var t = z
+    for i in 0..n:
+        t += xs[i] ^ z
+    return t
+
+# Written bounds: checked once.
+def bound_loop[C](xs: C, z: int64) -> int64 where C: into_iterator[int64]:
+    var t = z
+    for v in xs:
+        t += v ^ z
+    return t
+
+def bound_loop_str[C](xs: C, z: int64) -> int64 where C: into_iterator[char]:
+    var t = z
+    for c in xs:
+        if c == 'o':
+            t += 1
+    return t
+
+def bound_index[C](xs: &C, n: usize, z: int64) -> int64 where C: index[usize], C.output: copy + numeric_convertible:
+    var t = z
+    for i in 0..n:
+        t += int64(xs[i]) ^ z
+    return t
+
+def main() -> int32:
+    var xs: list[int64] = []
+    var a: array[int64, 256] = [0; 256]
+    for i in 0..256:
+        xs.push(((i * 7919) % 1009) as int64)
+        a[i] = xs[i]
+    let text = "the quick brown fox jumps over the lazy dog and so on, over and over"
+    let len = text.len()
+
+    let _ = measure("loop.array", 256, z => loop_array(&a, z))
+    let _ = measure("loop.slice", 256, z => loop_slice(xs[0..256], z))
+    let _ = measure("loop.list", 256, z => loop_list(&xs, z))
+    let _ = measure("loop.str", len, z => loop_str(text, z))
+    let _ = measure("loop.range", 256, z => loop_range(256, z))
+    let _ = measure("index.array", 256, z => index_array(&a, z))
+    let _ = measure("index.slice", 256, z => index_slice(xs[0..256], z))
+    let _ = measure("index.list", 256, z => index_list(&xs, z))
+    let _ = measure("index.str", len, z => index_str(text, z))
+
+    let _ = measure("any.loop.array", 256, z => any_loop(&a, z))
+    let _ = measure("any.loop.slice", 256, z => any_loop(xs[0..256], z))
+    let _ = measure("any.loop.list", 256, z => any_loop(&xs, z))
+    let _ = measure("any.loop.range", 256, z => any_loop(0..(256 as int64), z))
+    let _ = measure("any.index.array", 256, z => any_index(&a, 256, z))
+    let _ = measure("any.index.slice", 256, z => any_index(xs[0..256], 256, z))
+    let _ = measure("any.index.list", 256, z => any_index(&xs, 256, z))
+
+    let _ = measure("bound.loop.array", 256, z => bound_loop(&a, z))
+    let _ = measure("bound.loop.list", 256, z => bound_loop(&xs, z))
+    let _ = measure("bound.loop.range", 256, z => bound_loop(0..(256 as int64), z))
+    let _ = measure("bound.loop.slice", 256, z => bound_loop(xs[0..256], z))
+    let _ = measure("bound.loop.str", len, z => bound_loop_str(text, z))
+    let _ = measure("bound.index.array", 256, z => bound_index(&a, 256, z))
+    let _ = measure("bound.index.slice", 256, z => bound_index(&xs[0..256], 256, z))
+    let _ = measure("bound.index.str", len, z => bound_index(&text, len, z))
+    let _ = measure("bound.index.list", 256, z => bound_index(&xs, 256, z))
+
+    var out: array[int64, 256] = [0; 256]
+    var ys: list[int64] = []
+    for v in &xs:
+        ys.push(*v)
+    let _ = measure("store.array", 256, z => store_array(&mut out, z))
+    let _ = measure("store.list", 256, z => store_list(&mut ys, z))
+    return 0

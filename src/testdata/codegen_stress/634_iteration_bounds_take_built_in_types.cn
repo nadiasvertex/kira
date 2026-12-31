@@ -1,0 +1,93 @@
+module codegen_stress.iteration_bounds_take_built_in_types
+
+# A slice, a `slice_mut`, a `str`, an `option`, a generator and the standard
+# iterators meet `into_iterator`. A generator is an `iterator` too. The
+# expected value is worked out by hand.
+# expect: 0
+# max-live-blocks: 0
+
+# A loop in an instance goes straight through a built-in type.
+def looped[C, E](xs: C, size: fn(E) -> int32) -> int32 where C: into_iterator[E]:
+    var t = 0
+    for x in xs:
+        t = t * 10 + size(x)
+    t
+
+# The iterator itself, called by name.
+def pulled[C, E](xs: C, size: fn(E) -> int32) -> int32 where C: into_iterator[E]:
+    var it = xs.into_iter()
+    var t = 0
+    while let @some(x) = it.next():
+        t = t * 10 + size(x)
+    t
+
+def first[I, T](it: I) -> option[T] where I: iterator[T]:
+    var from = it
+    from.next()
+
+generator def three() -> some iterator[int32]:
+    yield 1
+    yield 2
+    yield 3
+
+generator def words() -> some iterator[string]:
+    yield "a".to_string()
+    yield "bb".to_string()
+
+def same(x: int32) -> int32: x
+def long(s: string) -> int32: s.len() as int32
+
+# How many bytes a character takes.
+def wide(c: char) -> int32:
+    let n = c as uint32
+    if n < 0x80:
+        return 1
+    elif n < 0x800:
+        return 2
+    elif n < 0x10000:
+        return 3
+    return 4
+
+def check(name: str, found: int32, wanted: int32) -> int32:
+    if found == wanted:
+        return 0
+    println("{name}: {found}, not {wanted}")
+    return 1
+
+def main() -> int32:
+    var bad = 0
+    let xs = [4, 5, 6]
+    bad += check("slice", looped(xs[1..3], same) + pulled(xs[0..3], same), 512)
+    var a: array[int32, 3] = [7, 8, 9]
+    bad += check("slice_mut", looped(&mut a[0..2], same), 78)
+    var ys = [7, 8, 9]
+    bad += check("slice_mut, by name", pulled(ys.as_mut_slice(), same), 789)
+    bad += check("slice_mut, by value", looped(ys.as_mut_slice(), same), 789)
+    bad += check("str", looped("aé€😀", wide), 1234)
+    bad += check("str, by name", pulled("aé€😀", wide), 1234)
+    # The start of a character, cut off: the loop and the iterator agree.
+    let cut = "é"[0..1]
+    bad += check("cut off", pulled(cut, wide), looped(cut, wide))
+    let one: option[string] = @some("four".to_string())
+    let two: option[string] = @some("fives".to_string())
+    let none: option[string] = @none
+    bad += check("option", looped(one, long) + pulled(two, long), 9)
+    bad += check("no value", pulled(none, long), 0)
+    let lent: option[int32] = @some(6)
+    bad += check("a lent option", looped(&lent, same), 6)
+    bad += check("generator", looped(three(), same), 123)
+    bad += check("generator, by name", pulled(three(), same), 123)
+    bad += check("generator of strings", looped(words(), long), 12)
+    # The strings that are not asked for are dropped with the generator.
+    bad += check("first", long(first(words()) or else "".to_string()), 1)
+    let tens: int32 = three().map(x => x * 10).sum()
+    bad += check("an adapter over a generator", tens, 60)
+    bad += check("map", looped((1..4).iter().map(x => x * 2), same), 246)
+    bad += check("map, by name", pulled((1..9).iter().skip(2).take(2), same), 34)
+    var it = (1..5).iter()
+    let _ = it.next()
+    # Through a `&mut`, the loop takes what is left.
+    bad += check("a lent iterator", looped(&mut it, same), 234)
+    bad += check("what is left", looped(it, same), 0)
+    bad += check("list iterator", looped(xs.into_iter(), same), 456)
+    bad

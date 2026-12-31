@@ -1,0 +1,85 @@
+module codegen_stress.index_bounds_take_built_in_sequences
+
+# An array, a slice, a `slice_mut` and a `str` meet the indexing bounds that a
+# `list` meets. The expected value is worked out by hand.
+# expect: 4822106
+# max-live-blocks: 0
+
+def read[C](xs: &C, i: usize) -> C.output where C: index[usize], C.output: copy:
+    xs[i]
+
+def lend[C](xs: &C, i: usize) -> &C.output where C: index_ref[usize]:
+    &xs[i]
+
+def put[C](xs: &mut C, i: usize, v: C.output) -> unit where C: index_set[usize]:
+    xs[i] = v
+
+def bump[C](xs: &mut C, i: usize) -> unit where C: index_mut[usize], C.output: numeric:
+    xs[i] += 1
+
+def part[C](xs: &C, r: range[usize]) -> C.output where C: index[range[usize]], C.output: copy:
+    xs[r]
+
+def closed_part[C](xs: &C) -> C.output where C: index[closed_range[usize]], C.output: copy:
+    xs[1..=2]
+
+def rest[C](xs: &C) -> C.output where C: index[range_from[usize]], C.output: copy:
+    xs[1..]
+
+def change_part[C](xs: &mut C, f: fn(&mut C.view) -> unit) -> unit where C: index_view_mut[range[usize]]:
+    f(&mut xs[1..3])
+
+def change_closed[C](xs: &mut C, f: fn(&mut C.view) -> unit) -> unit where C: index_view_mut[closed_range[usize]]:
+    f(&mut xs[1..=2])
+
+def change_rest[C](xs: &mut C, f: fn(&mut C.view) -> unit) -> unit where C: index_view_mut[range_from[usize]]:
+    f(&mut xs[1..])
+
+def add_ten(s: &mut slice_mut[int32]) -> unit:
+    for i in 0..s.len():
+        s[i] += 10
+
+def total(s: slice[int32]) -> int32:
+    var t = 0
+    for x in s:
+        t += x
+    t
+
+def numbers() -> int32:
+    var a: array[int32, 3] = [1, 2, 3]
+    var t = read(&a, 2) + *lend(&a, 1)                  # 5
+    t += total(part(&a, 0..2)) + total(closed_part(&a)) + total(rest(&a))
+    # 5 + 3 + 5 + 5 = 18
+    let s = a[1..3]
+    t += read(&s, 0) + *lend(&s, 1) + total(part(&s, 0..1)) + total(rest(&s))
+    # 18 + 2 + 3 + 2 + 3 = 28
+    put(&mut a, 0, 7)
+    bump(&mut a, 0)                                      # 8, 2, 3
+    change_part(&mut a, add_ten)                         # 8, 12, 13
+    change_closed(&mut a, add_ten)                       # 8, 22, 23
+    change_rest(&mut a, add_ten)                         # 8, 32, 33
+    t += a[0] + a[1] + a[2]                              # 28 + 73 = 101
+    let m = &mut a[0..3]
+    put(m, 0, 1)
+    bump(m, 1)                                           # 1, 33, 33
+    change_part(m, add_ten)                              # 1, 43, 43
+    change_closed(m, add_ten)                            # 1, 53, 53
+    change_rest(m, add_ten)                              # 1, 63, 63
+    t += read(&*m, 0) + *lend(&*m, 1) + total(part(&*m, 0..2)) # 101 + 1 + 63 + 64 = 229
+    t + total(closed_part(&*m)) + total(rest(&*m))           # 229 + 126 + 126 = 481
+
+# Elements that own memory: each old one is dropped once.
+def strings() -> int32:
+    var a: array[string, 3] = ["a".to_string(), "bb".to_string(), "ccc".to_string()]
+    put(&mut a, 0, "dddd".to_string())
+    let s = &mut a[0..2]
+    put(s, 1, "eeeee".to_string())
+    (lend(&a, 0).len() + lend(&a, 1).len() + lend(&a[1..3], 1).len()) as int32  # 12
+
+def text() -> int32:
+    let s = "abcde"
+    let both = part(s, 1..3).len() + closed_part(s).len() + rest(s).len()   # 8
+    (read(s, 1) as int32) + both as int32               # 98 + 8 = 106
+
+def main() -> int32:
+    numbers() * 10000 + strings() * 1000 + text()

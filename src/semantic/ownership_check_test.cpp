@@ -81,6 +81,7 @@ auto prelude_fixtures() -> std::vector<source_fixture> {
                                "traits.category.cn",
                                "traits.index.cn",
                                "traits.contains.cn",
+                               "traits.sequence.cn",
                                "traits.hash.cn",
                                "traits.scalar.cn",
                                "membership.cn",

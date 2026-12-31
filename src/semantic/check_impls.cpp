@@ -629,6 +629,18 @@ auto checker::choose_trait_method(const ast::call_expr &call,
            (session_.types_.is_unknown(instance) ||
             !has_impl(strip_refs(target), trait));
   });
+  // The library's impls for a built-in type come after any other.
+  if (!found.gives_way) {
+    std::erase_if(traits, [&](const ast::trait_decl *trait) -> bool {
+      return trait != found.impl->trait &&
+             std::ranges::any_of(named, [&](const method_entry *method) {
+               return method->impl->trait == trait;
+             }) &&
+             std::ranges::all_of(named, [&](const method_entry *method) {
+               return method->impl->trait != trait || method->gives_way;
+             });
+    });
+  }
   // What names the type comes before what is for every type.
   if (!is_blanket_target(found.impl->target)) {
     std::erase_if(traits, [&](const ast::trait_decl *trait) -> bool {

@@ -1,0 +1,45 @@
+module codegen_stress.built_in_impls_give_way
+
+# The standard library implements indexing and iteration for the built-in types
+# so that they meet bounds. A program's own methods and functions of those names
+# come first in a call by name.
+# expect: 12345678
+
+trait feed:
+    def into_iter(self) -> int32
+    def index_at(self, i: int32) -> int32
+
+impl feed for slice[int32]:
+    def into_iter(self) -> int32: 1
+    def index_at(self, i: int32) -> int32: 2
+
+impl feed for str:
+    def into_iter(self) -> int32: 3
+    def index_at(self, i: int32) -> int32: 4
+
+trait feed_all:
+    def view_mut(self) -> int32
+
+impl[T] feed_all for T:
+    def view_mut(self) -> int32: 5
+
+extend str:
+    def at_mut(self) -> int32: 6
+
+def set_at(s: &array[int32, 2], i: int32) -> int32: i
+
+def into_iter(o: &option[int32]) -> int32: 8
+
+def main() -> int32:
+    let xs: list[int32] = [3, 4, 5]
+    let s = xs[0..2]
+    let a: array[int32, 2] = [1, 2]
+    let o: option[int32] = @some(3)
+    var t = 0
+    for d in [s.into_iter(), s.index_at(0), "a".into_iter(), "a".index_at(0),
+              a.view_mut(), "a".at_mut(), a.set_at(7), o.into_iter()]:
+        t = t * 10 + d
+    # What the names mean for the library's own traits is unchanged.
+    for x in s:
+        t += x - x
+    t + (into_iterator.into_iter(s).next() or else 0) - 3

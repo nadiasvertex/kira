@@ -107,6 +107,35 @@ Trait coverage of each, exactly as implemented:
 
 `array[T, n]` implements `into_iterator[T]`. `ys.into_iter()` takes the array and gives an `array_into_iter[T, n]`, which yields owned elements, is an `iterator`, a `double_ended` and an `exact_size`, and drops the elements it has not yielded when it is dropped. A `for` over an array uses it when the elements are not `copy`. A loop over an array of `copy` elements needs no iterator.
 
+## Slices, `str`, `option` and generators
+
+These implement `into_iterator` too, so that generic code can take them ([Bounds that the built-in types meet](../../02-intermediate/19-generics-and-inference.md#bounds-that-the-built-in-types-meet)).
+
+| Type | `iter` | Yields |
+|---|---|---|
+| `slice[T]`, `slice_mut[T]`, with `T: copy` | `slice_into_iter[T]` | copies of the elements |
+| `str` | `str_into_iter` | the characters |
+| `option[T]` | `option_into_iter[T]` | the value, if there is one |
+| a generator of `T` | the generator | its values |
+
+A generator is an `iterator[T]` as well, so the [lazy adapters](49-lazy-adapters.md) take it: `numbers().map(x => x * 2)`.
+
+A `for` over one of these types does not use its iterator. It goes through the value directly.
+
+## Iterators as collections
+
+Each iterator of the standard library implements `into_iterator`, and its `into_iter` gives the iterator itself. A function with the bound `C: into_iterator[E]` therefore takes `xs.iter().values()` as well as `xs`. A `for` over such an iterator calls `next` directly.
+
+A program's own iterator needs its own impl for this:
+
+```cinder
+impl into_iterator[int32] for countdown:
+    type iter = countdown
+    def into_iter(self: self) -> countdown: self
+```
+
+One impl for every iterator is not possible. It would overlap every other impl of `into_iterator`, because bounds do not keep two impls apart ([Coherence](../../02-intermediate/21-coherence-and-orphan-rule.md#coherence)).
+
 ## Example
 
 ```cinder

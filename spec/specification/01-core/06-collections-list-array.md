@@ -95,7 +95,7 @@ This differs from a number in the literal, whose type a later use does decide: a
 
 ### Indexing and iteration are traits
 
-`v[i]`, `v[i] = x` and `for x in v` are not reserved for the built-in sequences. A user type provides them by implementing `std.traits.index`, `std.traits.index_set`, and `std.iter.into_iterator`; a literal builds one through `std.traits.from_array`. See [The `machine` Layer](../03-advanced/38-machine-layer.md) — `std.list`'s `list[T]` is a growable sequence written entirely in Cinder over exactly those traits.
+`v[i]`, `v[i] = x` and `for x in v` are not reserved for the built-in sequences. A user type provides them by implementing `std.traits.index`, `std.traits.index_set`, and `std.iter.into_iterator`; a literal builds one through `std.traits.from_array`. The built-in types meet these traits too, so a function with the bound `C: index[usize]` or `C: into_iterator[E]` takes an array, a slice or a `str` as it takes a `list` ([Bounded Generics](../02-intermediate/19-generics-and-inference.md#bounds-that-the-built-in-types-meet)). See [The `machine` Layer](../03-advanced/38-machine-layer.md) — `std.list`'s `list[T]` is a growable sequence written entirely in Cinder over exactly those traits.
 
 ## See also
 

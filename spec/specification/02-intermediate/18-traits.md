@@ -180,6 +180,8 @@ Naming the trait says which is meant: `shape.describe(c)` ([Naming the Trait in 
 
 A method that an `extend` block adds is not in question here: a trait's method comes before it ([Extension Methods](22-extension-methods.md)). Nor is one from an impl for every type when an impl names the type: that one comes first ([Impls for Every Type](21-coherence-and-orphan-rule.md#impls-for-every-type)).
 
+The standard library's impls of the indexing and iteration traits for the built-in types are there for bounds. In a call by name, such as `s.into_iter()` on a `str`, their methods come last: after every other method, and after a free function that takes the receiver. So a program's own trait can have an `into_iter` for `str`.
+
 ## Naming the Trait in a Call
 
 A call may name the trait of the method, with the receiver as the first argument:

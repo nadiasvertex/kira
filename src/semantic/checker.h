@@ -2252,6 +2252,11 @@ private:
   /// `missing`, with or without its arguments.
   auto lends_what_is_taken(type_id subject, std::string_view missing) -> bool;
 
+  /// The element that keeps `subject` from the `into_iterator` a diagnostic
+  /// spells `missing`, because its impl is only for elements that copy.
+  auto uncopied_element(type_id subject, std::string_view missing)
+      -> std::optional<type_id>;
+
   auto type_is_copy(type_id subject) -> bool;
 
   [[nodiscard]] auto is_sum_like(type_id id) const -> bool;
@@ -6184,6 +6189,11 @@ private:
                              const ast::field_expr &field,
                              const ast::expr &receiver) -> type_id;
 
+  /// Whether a visible free function named by `field` takes a receiver of this
+  /// type.
+  auto ufcs_accepts(const ast::field_expr &field, type_id receiver_type)
+      -> bool;
+
   auto pin_literal_receiver_by_ufcs(const ast::field_expr &field,
                                     type_id receiver) -> bool;
 
@@ -7175,6 +7185,12 @@ private:
       -> std::optional<iterator_loop_dispatch>;
 
   auto gives_away_elements(type_id iterable) -> bool;
+
+  auto is_own_iterator(type_id type) -> bool;
+
+  /// Whether `type` is a reference with a `&` in any of its layers, so that
+  /// the value it leads to cannot be changed through it.
+  auto lends_shared(type_id type) -> bool;
 
   auto try_resolve_into_iterator(type_id iterable, const ast::node *site)
       -> std::optional<iterator_loop_dispatch>;

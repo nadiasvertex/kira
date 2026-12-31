@@ -1,6 +1,7 @@
 #include "src/semantic/method_resolution.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace cinder::semantic::detail {
 
@@ -146,6 +147,11 @@ auto method_resolver::resolve(const type_entry &entry, type_id instance,
   // (a static call's signature, a receiver's `deref`) is not asking which
   // one a method call would dispatch to.
   const auto *impl = resolve_builtin_impl(entry, instance, name, accepts);
+  // One that gives way is put aside until everything else was looked at. When
+  // `accepts` names the impl wanted, there is nothing else.
+  const auto *last = impl != nullptr && impl->gives_way && accepts == nullptr
+                         ? std::exchange(impl, nullptr)
+                         : nullptr;
   const auto *extend =
       impl == nullptr ? resolve_extension(entry, instance, name, accepts)
                       : nullptr;
@@ -155,6 +161,9 @@ auto method_resolver::resolve(const type_entry &entry, type_id instance,
       entry.kind != type_kind::error_kind &&
       entry.kind != type_kind::type_var_kind) {
     impl = resolve_blanket(instance, name, accepts);
+  }
+  if (impl == nullptr && extend == nullptr) {
+    impl = last;
   }
   const auto *declared = impl != nullptr ? impl : extend;
   if (has_inherent_ != nullptr && has_inherent_(entry, name)) {
@@ -318,12 +327,17 @@ auto method_resolver::resolve_builtin_impl(const type_entry &entry,
     return nullptr;
   }
   const method_entry *trait_fallback = nullptr;
+  const method_entry *last = nullptr;
   for (const auto &method : it->second) {
     if (method.decl->name != name || (accepts && !accepts(method))) {
       continue;
     }
     if (!types_->is_unknown(instance) &&
         !target_pattern_matches(method.impl_target_pattern, instance)) {
+      continue;
+    }
+    if (method.gives_way) {
+      last = last == nullptr ? &method : last;
       continue;
     }
     if (method.from_trait == nullptr) {
@@ -333,7 +347,7 @@ auto method_resolver::resolve_builtin_impl(const type_entry &entry,
       trait_fallback = &method;
     }
   }
-  return trait_fallback;
+  return trait_fallback != nullptr ? trait_fallback : last;
 }
 
 auto method_resolver::constructor_method(std::string_view constructor,

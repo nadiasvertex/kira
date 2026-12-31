@@ -1,0 +1,30 @@
+error: `total` needs `C: into_iterator[int32]`, and `&generator[int32]` does not satisfy it
+  --> 064_built_in_types_that_do_not_meet_into_iterator.cn:24:5
+   24 |     total(&g)
+      |     ^^^^^^^^^ `C` is `&generator[int32]` in this call
+  note: `total`'s bound on `C` is declared here
+    --> 064_built_in_types_that_do_not_meet_into_iterator.cn:5:39
+      5 | def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+        |                                       ^^^^^^^^^^^^^^^^^^^^ the bound
+  help: `&generator[int32]` only lends the value, and `into_iterator[int32]` can take it for itself. Pass the value instead of a borrow of it, or a copy made for the call.
+
+error: `show_all` needs `C: into_iterator[string]`, and `slice[string]` does not satisfy it
+  --> 064_built_in_types_that_do_not_meet_into_iterator.cn:27:5
+   27 |     show_all(xs)
+      |     ^^^^^^^^^^^^ `C` is `slice[string]` in this call
+  note: `show_all`'s bound on `C` is declared here
+    --> 064_built_in_types_that_do_not_meet_into_iterator.cn:11:41
+     11 | def show_all[C](xs: C) -> unit where C: into_iterator[string]:
+        |                                         ^^^^^^^^^^^^^^^^^^^^^ the bound
+  help: A loop over a `slice[string]` copies each element out, and a `string` is not `copy`. Pass the collection that owns the elements, or write a function that takes a `slice[string]`: a loop there names each element in place.
+
+error: `total` needs `C: into_iterator[int32]`, and `&range_iter[int32]` does not satisfy it
+  --> 064_built_in_types_that_do_not_meet_into_iterator.cn:20:5
+   20 |     total(&it)
+      |     ^^^^^^^^^^ `C` is `&range_iter[int32]` in this call
+  note: `total`'s bound on `C` is declared here
+    --> 064_built_in_types_that_do_not_meet_into_iterator.cn:5:39
+      5 | def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+        |                                       ^^^^^^^^^^^^^^^^^^^^ the bound
+  help: `&range_iter[int32]` only lends the value, and `into_iterator[int32]` can take it for itself. Pass the value instead of a borrow of it, or a copy made for the call.
+

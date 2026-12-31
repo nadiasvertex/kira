@@ -477,6 +477,7 @@ auto checker::register_impl_methods(
                    is_builtin_scalar_target || is_structural_target)
                       ? cache_.method_tables_.impl_by_builtin[target_entry.name]
                       : cache_.method_tables_.declared[target_entry.decl];
+  const auto already = methods.size();
   auto overridden_names = std::unordered_set<std::string>{};
   // Owned: `target_entry` is a reference into `type_table`, which reading
   // the impl's header can grow.
@@ -553,6 +554,18 @@ auto checker::register_impl_methods(
         methods);
     if (copy != nullptr) {
       defaults.push_back(copy);
+    }
+  }
+  static constexpr auto k_for_bounds = std::array<std::string_view, 7>{
+      "index",         "index_ref", "index_mut",    "index_view_mut",
+      "index_set",     "iterator",  "into_iterator"};
+  if (!is_blanket && session_.types_.entry(target).decl == nullptr &&
+      in_standard_library(members.module_name) &&
+      std::ranges::any_of(k_for_bounds, [&](std::string_view name) -> bool {
+        return trait_decl == standard_trait(name);
+      })) {
+    for (auto i = already; i < methods.size(); ++i) {
+      methods[i].gives_way = methods[i].impl == record;
     }
   }
 }

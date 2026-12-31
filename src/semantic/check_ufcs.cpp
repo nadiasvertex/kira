@@ -279,6 +279,21 @@ auto checker::literal_receiver_type(const ast::call_expr &call,
 /// when no free function of this name is visible at all, leaving the
 /// caller to report its own not-found error; otherwise this call is UFCS's
 /// to answer, successfully or with a diagnostic.
+auto checker::ufcs_accepts(const ast::field_expr &field, type_id receiver_type)
+    -> bool {
+  const auto mutable_receiver =
+      receiver_is_mutable_lvalue(*field.object, receiver_type);
+  return std::ranges::any_of(
+      collect_ufcs_candidates(field.field_name),
+      [&](const ufcs_candidate &candidate) -> bool {
+        const auto params = signature_params(*candidate.decl, candidate.owner,
+                                             /*skip_self=*/false);
+        return !params.empty() &&
+               classify_receiver_fit(params.front().type, receiver_type,
+                                     mutable_receiver) == receiver_fit::fits;
+      });
+}
+
 auto checker::try_ufcs_call(const ast::call_expr &call,
                             const ast::field_expr &field, type_id receiver_type)
     -> std::optional<type_id> {
@@ -601,8 +616,14 @@ auto checker::infer_receiver_call(const ast::call_expr &call,
     if (bound_provides(type, field.field_name, prefix)) {
       return true;
     }
-    return prefix != nullptr ? has_prefixed_method(type, *prefix)
-                             : resolve_method(type, field.field_name).found();
+    if (prefix != nullptr) {
+      return has_prefixed_method(type, *prefix);
+    }
+    const auto found = resolve_method(type, field.field_name);
+    // The program may have a method for the element type that is to come.
+    return found.found() &&
+           (found.origin == method_origin::builtin_inherent ||
+            !found.method->gives_way || !mentions_type_var(settle(type)));
   };
   // Deliberately *not* a point of demand. A receiver still open here is
   // waited on rather than defaulted: the dispatch registers a `method_call`
@@ -871,6 +892,11 @@ auto checker::find_method_callee(const ast::call_expr &call,
     const auto resolved = resolve_method(entry, object, field.field_name);
     if (resolved.origin == method_origin::builtin_impl ||
         resolved.origin == method_origin::builtin_extend) {
+      if (resolved.method->gives_way && ufcs_accepts(field, object)) {
+        if (const auto ufcs = try_ufcs_call(call, field, object)) {
+          return *ufcs;
+        }
+      }
       // A generic impl or `extend` on a prelude generic or a structural
       // type (`impl[T] eq for option[T]`, `extend[T] option[T]`) is
       // compiled once per receiver type, by the call pipeline.

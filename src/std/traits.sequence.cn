@@ -1,0 +1,160 @@
+module std.traits
+
+# Indexing for the built-in sequences, so that generic code can ask for it in
+# a bound: `where C: index[usize]` takes an array, a slice or a `str` as it
+# takes a `list`, whose impls are next to its type.
+#
+# Code that indexes a built-in sequence directly does not call these. The
+# compiler reads and writes the element in place.
+#
+# A read of an element is a raw read, as it is for `list`: the collection
+# keeps the element, and the ownership check refuses `v[i]` by value unless
+# the element is `copy`.
+
+impl[T, n: usize] index[usize] for array[T, n]:
+    type output = T
+    machine def index_at(self, i: usize) -> T:
+        if i >= n:
+            panic("index out of bounds")
+        return self.as_ptr()[i]
+
+impl[T, n: usize] index_ref[usize] for array[T, n]:
+    def at_ref(self, i: usize) -> &T:
+        return &self[i]
+
+impl[T, n: usize] index_mut[usize] for array[T, n]:
+    def at_mut(mut self, i: usize) -> &mut T:
+        return &mut self[i]
+
+impl[T, n: usize] index_set[usize] for array[T, n]:
+    type output = T
+    def set_at(mut self, i: usize, value: T) -> unit:
+        self[i] = value
+
+impl[T, n: usize] index[range[usize]] for array[T, n]:
+    type output = slice[T]
+    def index_at(self, i: range[usize]) -> slice[T]:
+        return self[i.start..i.end]
+
+impl[T, n: usize] index_view_mut[range[usize]] for array[T, n]:
+    type view = slice_mut[T]
+    def view_mut(mut self, i: range[usize]) -> slice_mut[T]:
+        return &mut self[i.start..i.end]
+
+impl[T, n: usize] index[closed_range[usize]] for array[T, n]:
+    type output = slice[T]
+    def index_at(self, i: closed_range[usize]) -> slice[T]:
+        return self[i.start..=i.last]
+
+impl[T, n: usize] index_view_mut[closed_range[usize]] for array[T, n]:
+    type view = slice_mut[T]
+    def view_mut(mut self, i: closed_range[usize]) -> slice_mut[T]:
+        return &mut self[i.start..=i.last]
+
+impl[T, n: usize] index[range_from[usize]] for array[T, n]:
+    type output = slice[T]
+    def index_at(self, i: range_from[usize]) -> slice[T]:
+        return self[i.start..]
+
+impl[T, n: usize] index_view_mut[range_from[usize]] for array[T, n]:
+    type view = slice_mut[T]
+    def view_mut(mut self, i: range_from[usize]) -> slice_mut[T]:
+        return &mut self[i.start..]
+
+impl[T] index[usize] for slice[T]:
+    type output = T
+    machine def index_at(self, i: usize) -> T:
+        if i >= self.len():
+            panic("index out of bounds")
+        return self.as_ptr()[i]
+
+impl[T] index_ref[usize] for slice[T]:
+    def at_ref(self, i: usize) -> &T:
+        return &self[i]
+
+impl[T] index[range[usize]] for slice[T]:
+    type output = slice[T]
+    def index_at(self, i: range[usize]) -> slice[T]:
+        return self[i.start..i.end]
+
+impl[T] index[closed_range[usize]] for slice[T]:
+    type output = slice[T]
+    def index_at(self, i: closed_range[usize]) -> slice[T]:
+        return self[i.start..=i.last]
+
+impl[T] index[range_from[usize]] for slice[T]:
+    type output = slice[T]
+    def index_at(self, i: range_from[usize]) -> slice[T]:
+        return self[i.start..]
+
+impl[T] index[usize] for slice_mut[T]:
+    type output = T
+    machine def index_at(self, i: usize) -> T:
+        if i >= self.len():
+            panic("index out of bounds")
+        return self.as_ptr()[i]
+
+impl[T] index_ref[usize] for slice_mut[T]:
+    def at_ref(self, i: usize) -> &T:
+        return &self[i]
+
+impl[T] index_mut[usize] for slice_mut[T]:
+    def at_mut(mut self, i: usize) -> &mut T:
+        return &mut self[i]
+
+impl[T] index_set[usize] for slice_mut[T]:
+    type output = T
+    def set_at(mut self, i: usize, value: T) -> unit:
+        self[i] = value
+
+impl[T] index[range[usize]] for slice_mut[T]:
+    type output = slice[T]
+    machine def index_at(self, i: range[usize]) -> slice[T]:
+        return slice_from_raw_parts(self.as_ptr(), self.len())[i.start..i.end]
+
+impl[T] index_view_mut[range[usize]] for slice_mut[T]:
+    type view = slice_mut[T]
+    def view_mut(mut self, i: range[usize]) -> slice_mut[T]:
+        return &mut self[i.start..i.end]
+
+impl[T] index[closed_range[usize]] for slice_mut[T]:
+    type output = slice[T]
+    machine def index_at(self, i: closed_range[usize]) -> slice[T]:
+        return slice_from_raw_parts(self.as_ptr(), self.len())[i.start..=i.last]
+
+impl[T] index_view_mut[closed_range[usize]] for slice_mut[T]:
+    type view = slice_mut[T]
+    def view_mut(mut self, i: closed_range[usize]) -> slice_mut[T]:
+        return &mut self[i.start..=i.last]
+
+impl[T] index[range_from[usize]] for slice_mut[T]:
+    type output = slice[T]
+    machine def index_at(self, i: range_from[usize]) -> slice[T]:
+        return slice_from_raw_parts(self.as_ptr(), self.len())[i.start..]
+
+impl[T] index_view_mut[range_from[usize]] for slice_mut[T]:
+    type view = slice_mut[T]
+    def view_mut(mut self, i: range_from[usize]) -> slice_mut[T]:
+        return &mut self[i.start..]
+
+#: `s[i]` is a byte of the text. There is no `index_ref`: `str` lends its text
+#: as a whole.
+impl index[usize] for str:
+    type output = byte
+    def index_at(self, i: usize) -> byte:
+        return self[i]
+
+impl index[range[usize]] for str:
+    type output = str
+    def index_at(self, i: range[usize]) -> str:
+        return self[i.start..i.end]
+
+impl index[closed_range[usize]] for str:
+    type output = str
+    def index_at(self, i: closed_range[usize]) -> str:
+        return self[i.start..=i.last]
+
+impl index[range_from[usize]] for str:
+    type output = str
+    def index_at(self, i: range_from[usize]) -> str:
+        return self[i.start..]

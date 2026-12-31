@@ -1250,6 +1250,17 @@ auto checker::resolve_loop_iterable(const ast::expr &iterable_expr,
   return element;
 }
 
+auto checker::lends_shared(type_id type) -> bool {
+  for (auto layer = type;
+       session_.types_.entry(layer).kind == type_kind::ref_kind;
+       layer = session_.types_.entry(layer).result) {
+    if (!session_.types_.entry(layer).is_mut) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /// A loop takes each value of a generator by running it on, which a shared
 /// borrow does not allow. Whether the loop over `iterable` is refused for it.
 auto checker::reject_shared_generator(const ast::expr &iterable_expr,
@@ -1259,13 +1270,7 @@ auto checker::reject_shared_generator(const ast::expr &iterable_expr,
       generator.name != "generator") {
     return false;
   }
-  auto shared = false;
-  for (auto layer = iterable;
-       session_.types_.entry(layer).kind == type_kind::ref_kind;
-       layer = session_.types_.entry(layer).result) {
-    shared = shared || !session_.types_.entry(layer).is_mut;
-  }
-  if (!shared) {
+  if (!lends_shared(iterable)) {
     return false;
   }
   const auto *borrow = ast::as<const ast::unary_expr>(&iterable_expr);
@@ -2733,6 +2738,17 @@ auto checker::gives_away_elements(type_id iterable) -> bool {
   return entry.kind == type_kind::array_kind && !type_is_copy(entry.result);
 }
 
+/// Whether `type` is one of the standard library's iterators, whose
+/// `into_iter` gives the iterator itself. A loop calls its `next` directly.
+/// A program's type that has both traits is not one: its `into_iter` may do
+/// anything.
+auto checker::is_own_iterator(type_id type) -> bool {
+  const auto made = find_impl(type, standard_trait("into_iterator"));
+  return made.has_value() &&
+         in_standard_library(made->impl->ref.module_name) &&
+         has_impl(type, standard_trait("iterator"));
+}
+
 /// Resolves a *collection*'s `std.iter.into_iterator[T]` conformance for a
 /// `for` loop: finds `into_iter(self) -> I`, resolves `I`, and returns the
 /// dispatch for iterating that `I` with the adapter call recorded on it.
@@ -2749,6 +2765,9 @@ auto checker::try_resolve_into_iterator(type_id iterable, const ast::node *site)
   const auto stripped = strip_refs(iterable);
   const auto &entry = session_.types_.entry(stripped);
   if (entry.decl == nullptr && !gives_away_elements(iterable)) {
+    return std::nullopt;
+  }
+  if (is_own_iterator(stripped)) {
     return std::nullopt;
   }
   const auto *method = loop_method(stripped, "into_iterator", "into_iter");

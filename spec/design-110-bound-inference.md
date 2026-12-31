@@ -2,14 +2,15 @@
 
 ## Status
 
-Phases 1 and 2 are built. Phases 3 to 6 are not approved, and nothing of them is built. The rest of this document is the proposal of 2026-12-30, written before phases 1 and 2. Where it says "today" or "now", it describes the compiler before them. These parts are no longer current:
+Phases 1, 2 and 3 are built. Phases 4 to 6 are not approved, and nothing of them is built. The rest of this document is the proposal of 2026-12-30, written before phases 1 and 2. Where it says "today" or "now", it describes the compiler before them. These parts are no longer current:
 
 - Written bounds now check `copy` for a loop over a borrowed collection, and a result of type `C.output` is judged by the type the call solves it to. The internal compiler error and the false borrow error in the text are gone.
 - `+=` implies the bound of its operator.
 - A generic caller can use the result of a per-instance function, and its ownership is checked once. This closes 537 and the second half of 539 for every kind of use. A callee that cannot be checked at the caller's type parameters still leaves the caller checked per instance.
 - A sum over elements that are not `int32` works, without inferred bounds.
 - Arithmetic borrows both operands.
-- An array taken by value gives its elements away in a loop, and arrays meet `into_iterator`. Phase 3 is smaller by that part.
+- An array taken by value gives its elements away in a loop, and arrays meet `into_iterator`.
+- Arrays, slices and `str` meet the indexing traits. Slices, `str`, `option`, generators and the iterators of the standard library meet `into_iterator`. Chapter 19 lists them. "Phase 3 as built" below says where this differs from the proposal.
 - `impl` for a reference is an error with a message, and chapter 4 no longer describes unannotated functions declared inside another function. A written parameter beside an unannotated one works as well.
 
 ## Summary
@@ -180,12 +181,22 @@ Bounds are also checked for functions that stay per instance, so the first two r
 |---|---|---|---|---|
 | 1 | Built | Correct written bounds: the `copy` check for a borrowed collection, and borrows judged by the solved result type. Let `+=` imply its operator's bound. | Medium | Medium. The borrow rule must stay sound for an `output` that is a view. |
 | 2 | Built | Check a per-instance callee at the caller's type parameters. Closes 537 and the second half of 539 for every kind of use. | Medium to large | Medium. Recursion must end, and instances with parameters in them are new to the instance queue. |
-| 3 | Not approved | Standard impls of `index` and its relatives and of `into_iterator` for arrays, slices, `str`, `option` and generators. Iterators meet `into_iterator`. | Medium to large | Medium to high. It touches coherence, and native loops must keep their speed. Item 540 overlaps for arrays taken by value. |
+| 3 | Built, except for a program's own iterators | Standard impls of `index` and its relatives and of `into_iterator` for arrays, slices, `str`, `option` and generators. Iterators meet `into_iterator`. | Medium to large | Medium to high. It touches coherence, and native loops must keep their speed. Item 540 overlaps for arrays taken by value. |
 | 4 | Not approved | Inferred signatures with element parameters, trait arguments and projections. Loops, tuple patterns and element uses. | Large | High. It changes the signature that calls, templates, the core and compile-time code all read. |
 | 5 | Not approved | Indexing: read first, then borrow, set and change. Known `output` types. | Medium | Medium |
 | 6 | Not approved | Groups of functions that call each other, the signature printer, chapters 4, 19, 63 and 70, and removal of unused fallback paths. | Medium | Low to medium |
 
 Each phase can land alone. Phases 1 and 3 also improve written bounds. In phases 4 and 5, tests should check each function's inferred bounds by name, as the present tests do, because a clean check also passes when a function falls back to per-instance checking. Programs with an expected result should run each function at two element types in both back ends. A trace of all test programs before and after each phase shows which functions changed class.
+
+### Phase 3 as built
+
+The impls are written in Cinder, in `std.traits`, `std.iter`, `std.option`, `std.list` and `std.algo`. Direct loops and indexing keep their own code.
+
+- **Not every iterator meets `into_iterator`.** One impl for all iterators overlaps every impl of `into_iterator`, in the library and in programs, because chapter 21 leaves bounds out of the overlap test. The library's iterators have an impl each. A program's iterator needs a short impl of its own, and a type parameter bounded only by `iterator[E]` does not meet `into_iterator[E]` (todo 569). Phase 4 depends on this for loops over a program's iterators.
+- **Slices need `copy` elements.** A slice lends its elements, so it has `into_iterator[T]` only when `T` is `copy`. Phase 4 would refuse a function that loops over a slice of other elements, which works per instance today.
+- **The new methods come last by name.** Without this rule, a program with its own trait that has an `into_iter` or `index_at` for a built-in type would have become ambiguous.
+- **A range of a `slice_mut` read through a bound is a `slice`.** Direct indexing gives a `slice_mut`.
+- **A generator is an `iterator`.** It was not before, although chapter 27 says so.
 
 ## Decisions
 

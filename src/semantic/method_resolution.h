@@ -58,6 +58,11 @@ struct method_entry {
   const ast::trait_decl *trait_decl = nullptr;
   /// The impl the method comes from, when it has a trait.
   const impl_record *impl = nullptr;
+  /// Whether this is the standard library's indexing or iteration of a
+  /// built-in type. Such an impl is there for bounds, so a call by name finds
+  /// its methods only when nothing else has the name. A program's own trait
+  /// may then have an `into_iter` for `str`.
+  bool gives_way = false;
   /// File the method was written in. Every per-call instance of this method
   /// is re-checked, and name resolution reads imports out of the file being
   /// checked — so an instance checked under the *caller's* file cannot see

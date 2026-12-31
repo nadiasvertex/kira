@@ -53,6 +53,11 @@ impl[I, T, U] iterator[U] for map_iter[I, T, U] where I: iterator[T]:
     def size_hint(self) -> usize:
         return self.inner.size_hint()
 
+impl[I, T, U] into_iterator[U] for map_iter[I, T, U] where I: iterator[T]:
+    type iter = map_iter[I, T, U]
+    def into_iter(self: self) -> map_iter[I, T, U]:
+        return self
+
 #: An iterator that yields only the elements of another iterator satisfying a
 #: predicate.
 #: Type Params:
@@ -79,6 +84,11 @@ impl[I, T] iterator[T] for filter_iter[I, T] where I: iterator[T]:
 
     # No `size_hint` override: `filter` may drop every element, so the only
     # lower bound it can honestly promise is 0, which is the trait's default.
+
+impl[I, T] into_iterator[T] for filter_iter[I, T] where I: iterator[T]:
+    type iter = filter_iter[I, T]
+    def into_iter(self: self) -> filter_iter[I, T]:
+        return self
 
 #: Applies a function to every element of an iterator, lazily.
 #:
@@ -148,6 +158,11 @@ impl[I, T] iterator[T] for take_iter[I, T] where I: iterator[T]:
             return inner
         return self.left
 
+impl[I, T] into_iterator[T] for take_iter[I, T] where I: iterator[T]:
+    type iter = take_iter[I, T]
+    def into_iter(self: self) -> take_iter[I, T]:
+        return self
+
 #: An iterator that discards the first `n` elements of another iterator.
 #: Type Params:
 #:   I: the source iterator's type.
@@ -185,6 +200,11 @@ impl[I, T] iterator[T] for skip_iter[I, T] where I: iterator[T]:
             return 0
         return inner - self.left
 
+impl[I, T] into_iterator[T] for skip_iter[I, T] where I: iterator[T]:
+    type iter = skip_iter[I, T]
+    def into_iter(self: self) -> skip_iter[I, T]:
+        return self
+
 #: An iterator that yields elements until a predicate first fails.
 #: Type Params:
 #:   I: the source iterator's type.
@@ -220,6 +240,11 @@ impl[I, T] iterator[T] for take_while_iter[I, T] where I: iterator[T]:
         self.done = true
         return @none
 
+impl[I, T] into_iterator[T] for take_while_iter[I, T] where I: iterator[T]:
+    type iter = take_while_iter[I, T]
+    def into_iter(self: self) -> take_while_iter[I, T]:
+        return self
+
 #: An iterator that discards elements until a predicate first fails, then
 #: yields the rest.
 #: Type Params:
@@ -253,6 +278,11 @@ impl[I, T] iterator[T] for skip_while_iter[I, T] where I: iterator[T]:
                 return @some(x)
         return @none
 
+impl[I, T] into_iterator[T] for skip_while_iter[I, T] where I: iterator[T]:
+    type iter = skip_while_iter[I, T]
+    def into_iter(self: self) -> skip_while_iter[I, T]:
+        return self
+
 #: An iterator that yields every `n`th element of another iterator, starting
 #: with the first.
 #: Type Params:
@@ -283,6 +313,11 @@ impl[I, T] iterator[T] for step_by_iter[I, T] where I: iterator[T]:
                 @none => return @none
         return self.inner.next()
 
+impl[I, T] into_iterator[T] for step_by_iter[I, T] where I: iterator[T]:
+    type iter = step_by_iter[I, T]
+    def into_iter(self: self) -> step_by_iter[I, T]:
+        return self
+
 #: An iterator that applies a function returning `option` and keeps the
 #: elements for which it yields `some`.
 #: Type Params:
@@ -307,6 +342,11 @@ impl[I, T, U] iterator[U] for filter_map_iter[I, T, U] where I: iterator[T]:
             if let @some(y) = (self.f)(x):
                 return @some(y)
         return @none
+
+impl[I, T, U] into_iterator[U] for filter_map_iter[I, T, U] where I: iterator[T]:
+    type iter = filter_map_iter[I, T, U]
+    def into_iter(self: self) -> filter_map_iter[I, T, U]:
+        return self
 
 #: Yields at most the first `n` elements of an iterator, lazily.
 #: Type Params:
@@ -423,6 +463,11 @@ impl[I, J, T] iterator[T] for chain_iter[I, J, T] where I: iterator[T], J: itera
     def size_hint(self) -> usize:
         return self.first.size_hint() + self.second.size_hint()
 
+impl[I, J, T] into_iterator[T] for chain_iter[I, J, T] where I: iterator[T], J: iterator[T]:
+    type iter = chain_iter[I, J, T]
+    def into_iter(self: self) -> chain_iter[I, J, T]:
+        return self
+
 #: An iterator that yields another iterator's elements back to front.
 #: Type Params:
 #:   I: the source iterator's type; must implement `double_ended[T]`.
@@ -450,6 +495,11 @@ impl[I, T] iterator[T] for rev_iter[I, T] where I: double_ended[T]:
     #:   the source's own lower bound; reversing does not change the count.
     def size_hint(self) -> usize:
         return self.inner.size_hint()
+
+impl[I, T] into_iterator[T] for rev_iter[I, T] where I: double_ended[T]:
+    type iter = rev_iter[I, T]
+    def into_iter(self: self) -> rev_iter[I, T]:
+        return self
 
 #: An iterator whose next element can be examined without consuming it.
 #: Type Params:
@@ -483,6 +533,11 @@ impl[I, T] iterator[T] for peekable_iter[I, T] where I: iterator[T]:
     def size_hint(self) -> usize:
         return self.inner.size_hint()
 
+impl[I, T] into_iterator[T] for peekable_iter[I, T] where I: iterator[T]:
+    type iter = peekable_iter[I, T]
+    def into_iter(self: self) -> peekable_iter[I, T]:
+        return self
+
 #: An iterator that yields a running accumulation over another iterator.
 #: Type Params:
 #:   I: the source iterator's type.
@@ -508,6 +563,11 @@ impl[I, T, S] iterator[S] for scan_iter[I, T, S] where I: iterator[T], S: copy:
             self.state = (self.f)(self.state, x)
             return @some(self.state)
         return @none
+
+impl[I, T, S] into_iterator[S] for scan_iter[I, T, S] where I: iterator[T], S: copy:
+    type iter = scan_iter[I, T, S]
+    def into_iter(self: self) -> scan_iter[I, T, S]:
+        return self
 
 #: An iterator that runs a function on each element as it passes through,
 #: yielding the element unchanged.
@@ -539,6 +599,11 @@ impl[I, T] iterator[T] for inspect_iter[I, T] where I: iterator[T]:
     #:   the source's own lower bound.
     def size_hint(self) -> usize:
         return self.inner.size_hint()
+
+impl[I, T] into_iterator[T] for inspect_iter[I, T] where I: iterator[T]:
+    type iter = inspect_iter[I, T]
+    def into_iter(self: self) -> inspect_iter[I, T]:
+        return self
 
 #: Yields all of one iterator's elements, then all of another's, lazily.
 #:
@@ -679,6 +744,11 @@ impl[I, J, T, U] iterator[(T, U)] for zip_iter[I, J, T, U] where I: iterator[T],
             return a
         return b
 
+impl[I, J, T, U] into_iterator[(T, U)] for zip_iter[I, J, T, U] where I: iterator[T], J: iterator[U]:
+    type iter = zip_iter[I, J, T, U]
+    def into_iter(self: self) -> zip_iter[I, J, T, U]:
+        return self
+
 #: An iterator that pairs each element with its position.
 #: Type Params:
 #:   I: the source iterator's type.
@@ -708,6 +778,11 @@ impl[I, T] iterator[(usize, T)] for enumerate_iter[I, T] where I: iterator[T]:
     #:   the source's own lower bound.
     def size_hint(self) -> usize:
         return self.inner.size_hint()
+
+impl[I, T] into_iterator[(usize, T)] for enumerate_iter[I, T] where I: iterator[T]:
+    type iter = enumerate_iter[I, T]
+    def into_iter(self: self) -> enumerate_iter[I, T]:
+        return self
 
 #: Pairs the elements of two iterators, lazily.
 #:
@@ -796,6 +871,11 @@ impl[I, J, T] iterator[T] for flatten_iter[I, J, T] where I: iterator[J], J: ite
                 return @none
         return @none
 
+impl[I, J, T] into_iterator[T] for flatten_iter[I, J, T] where I: iterator[J], J: iterator[T]:
+    type iter = flatten_iter[I, J, T]
+    def into_iter(self: self) -> flatten_iter[I, J, T]:
+        return self
+
 #: An iterator that maps each element to an iterator and yields the elements
 #: of each in turn.
 #: Type Params:
@@ -831,6 +911,11 @@ impl[I, T, J, U] iterator[U] for flat_map_iter[I, T, J, U] where I: iterator[T],
             else:
                 return @none
         return @none
+
+impl[I, T, J, U] into_iterator[U] for flat_map_iter[I, T, J, U] where I: iterator[T], J: iterator[U]:
+    type iter = flat_map_iter[I, T, J, U]
+    def into_iter(self: self) -> flat_map_iter[I, T, J, U]:
+        return self
 
 #: Yields the elements of each of an iterator's iterators, in order.
 #:

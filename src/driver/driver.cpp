@@ -280,6 +280,7 @@ auto inject_stdlib_prelude(cli_config &cfg) -> void {
                                "traits.category.cn",
                                "traits.index.cn",
                                "traits.contains.cn",
+                               "traits.sequence.cn",
                                "traits.hash.cn",
                                "traits.scalar.cn",
                                "traits.structural.cn",

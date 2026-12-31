@@ -96,6 +96,7 @@ inline auto stdlib_filenames() -> std::span<const char *const> {
       "traits.category.cn",
       "traits.index.cn",
       "traits.contains.cn",
+      "traits.sequence.cn",
       "traits.hash.cn",
       "traits.scalar.cn",
       "traits.structural.cn",

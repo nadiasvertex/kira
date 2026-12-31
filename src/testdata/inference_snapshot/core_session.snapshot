@@ -18396,6 +18396,22 @@ function std.algo.chain
             literal : bool origin=k8 continues=no
               token=`true` spelling=true
   parameters_scope=k9
+function std.algo.chain_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[I, J, T]
+  return_type=chain_iter[I, J, T] body_type=chain_iter[I, J, T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: chain_iter[I, J, T] origin=k1
+  body
+    block : chain_iter[I, J, T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : chain_iter[I, J, T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=chain_iter[I, J, T]
+  parameters_scope=k5
 function std.algo.chain_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, J, T]
@@ -19364,6 +19380,22 @@ function std.algo.enumerate
             literal : usize origin=k6 continues=no
               token=integer literal spelling=0
   parameters_scope=k7
+function std.algo.enumerate_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[I, T]
+  return_type=enumerate_iter[I, T] body_type=enumerate_iter[I, T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: enumerate_iter[I, T] origin=k1
+  body
+    block : enumerate_iter[I, T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : enumerate_iter[I, T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=enumerate_iter[I, T]
+  parameters_scope=k5
 function std.algo.enumerate_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -19732,6 +19764,22 @@ function std.algo.filter
               mode=move
               place root=local symbol=%1 name=pred module= type=fn(&T) -> bool
   parameters_scope=k8
+function std.algo.filter_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[I, T]
+  return_type=filter_iter[I, T] body_type=filter_iter[I, T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: filter_iter[I, T] origin=k1
+  body
+    block : filter_iter[I, T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : filter_iter[I, T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=filter_iter[I, T]
+  parameters_scope=k5
 function std.algo.filter_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -19842,6 +19890,22 @@ function std.algo.filter_map
               mode=move
               place root=local symbol=%1 name=f module= type=fn(T) -> option[U]
   parameters_scope=k8
+function std.algo.filter_map_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[I, T, U]
+  return_type=filter_map_iter[I, T, U] body_type=filter_map_iter[I, T, U] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: filter_map_iter[I, T, U] origin=k1
+  body
+    block : filter_map_iter[I, T, U] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : filter_map_iter[I, T, U] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=filter_map_iter[I, T, U]
+  parameters_scope=k5
 function std.algo.filter_map_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T, U]
@@ -20445,6 +20509,22 @@ function std.algo.flat_map
             variant_init : option[J] origin=k8 continues=no
               variant=none index=1
   parameters_scope=k9
+function std.algo.flat_map_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[I, T, J, U]
+  return_type=flat_map_iter[I, T, J, U] body_type=flat_map_iter[I, T, J, U] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: flat_map_iter[I, T, J, U] origin=k1
+  body
+    block : flat_map_iter[I, T, J, U] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : flat_map_iter[I, T, J, U] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=flat_map_iter[I, T, J, U]
+  parameters_scope=k5
 function std.algo.flat_map_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T, J, U]
@@ -20632,6 +20712,22 @@ function std.algo.flatten
             variant_init : option[J] origin=k6 continues=no
               variant=none index=1
   parameters_scope=k7
+function std.algo.flatten_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[I, J, T]
+  return_type=flatten_iter[I, J, T] body_type=flatten_iter[I, J, T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: flatten_iter[I, J, T] origin=k1
+  body
+    block : flatten_iter[I, J, T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : flatten_iter[I, J, T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=flatten_iter[I, J, T]
+  parameters_scope=k5
 function std.algo.flatten_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, J, T]
@@ -21349,6 +21445,22 @@ function std.algo.inspect
               mode=move
               place root=local symbol=%1 name=f module= type=fn(&T) -> unit
   parameters_scope=k8
+function std.algo.inspect_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[I, T]
+  return_type=inspect_iter[I, T] body_type=inspect_iter[I, T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: inspect_iter[I, T] origin=k1
+  body
+    block : inspect_iter[I, T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : inspect_iter[I, T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=inspect_iter[I, T]
+  parameters_scope=k5
 function std.algo.inspect_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -22259,6 +22371,22 @@ function std.algo.map
               mode=move
               place root=local symbol=%1 name=f module= type=fn(T) -> U
   parameters_scope=k8
+function std.algo.map_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[I, T, U]
+  return_type=map_iter[I, T, U] body_type=map_iter[I, T, U] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: map_iter[I, T, U] origin=k1
+  body
+    block : map_iter[I, T, U] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : map_iter[I, T, U] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=map_iter[I, T, U]
+  parameters_scope=k5
 function std.algo.map_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T, U]
@@ -24746,6 +24874,22 @@ function std.algo.peekable
             literal : bool origin=k7 continues=no
               token=`false` spelling=false
   parameters_scope=k8
+function std.algo.peekable_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[I, T]
+  return_type=peekable_iter[I, T] body_type=peekable_iter[I, T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: peekable_iter[I, T] origin=k1
+  body
+    block : peekable_iter[I, T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : peekable_iter[I, T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=peekable_iter[I, T]
+  parameters_scope=k5
 function std.algo.peekable_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -25214,6 +25358,22 @@ function std.algo.rev
               mode=move
               place root=local symbol=%0 name=it module= type=I
   parameters_scope=k6
+function std.algo.rev_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[I, T]
+  return_type=rev_iter[I, T] body_type=rev_iter[I, T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: rev_iter[I, T] origin=k1
+  body
+    block : rev_iter[I, T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : rev_iter[I, T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=rev_iter[I, T]
+  parameters_scope=k5
 function std.algo.rev_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -25532,6 +25692,22 @@ function std.algo.scan
               mode=move
               place root=local symbol=%2 name=f module= type=fn(S, T) -> S
   parameters_scope=k10
+function std.algo.scan_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[I, T, S]
+  return_type=scan_iter[I, T, S] body_type=scan_iter[I, T, S] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: scan_iter[I, T, S] origin=k1
+  body
+    block : scan_iter[I, T, S] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : scan_iter[I, T, S] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=scan_iter[I, T, S]
+  parameters_scope=k5
 function std.algo.scan_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T, S]
@@ -26572,6 +26748,22 @@ function std.algo.skip
               mode=copy
               place root=local symbol=%1 name=n module= type=usize
   parameters_scope=k8
+function std.algo.skip_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[I, T]
+  return_type=skip_iter[I, T] body_type=skip_iter[I, T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: skip_iter[I, T] origin=k1
+  body
+    block : skip_iter[I, T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : skip_iter[I, T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=skip_iter[I, T]
+  parameters_scope=k5
 function std.algo.skip_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -26761,6 +26953,22 @@ function std.algo.skip_while
             literal : bool origin=k8 continues=no
               token=`true` spelling=true
   parameters_scope=k9
+function std.algo.skip_while_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[I, T]
+  return_type=skip_while_iter[I, T] body_type=skip_while_iter[I, T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: skip_while_iter[I, T] origin=k1
+  body
+    block : skip_while_iter[I, T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : skip_while_iter[I, T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=skip_while_iter[I, T]
+  parameters_scope=k5
 function std.algo.skip_while_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -27840,6 +28048,22 @@ function std.algo.step_by
             literal : bool origin=k8 continues=no
               token=`true` spelling=true
   parameters_scope=k9
+function std.algo.step_by_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[I, T]
+  return_type=step_by_iter[I, T] body_type=step_by_iter[I, T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: step_by_iter[I, T] origin=k1
+  body
+    block : step_by_iter[I, T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : step_by_iter[I, T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=step_by_iter[I, T]
+  parameters_scope=k5
 function std.algo.step_by_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -28156,6 +28380,22 @@ function std.algo.take
               mode=copy
               place root=local symbol=%1 name=n module= type=usize
   parameters_scope=k8
+function std.algo.take_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[I, T]
+  return_type=take_iter[I, T] body_type=take_iter[I, T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: take_iter[I, T] origin=k1
+  body
+    block : take_iter[I, T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : take_iter[I, T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=take_iter[I, T]
+  parameters_scope=k5
 function std.algo.take_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -28301,6 +28541,22 @@ function std.algo.take_while
             literal : bool origin=k8 continues=no
               token=`false` spelling=false
   parameters_scope=k9
+function std.algo.take_while_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[I, T]
+  return_type=take_while_iter[I, T] body_type=take_while_iter[I, T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: take_while_iter[I, T] origin=k1
+  body
+    block : take_while_iter[I, T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : take_while_iter[I, T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=take_while_iter[I, T]
+  parameters_scope=k5
 function std.algo.take_while_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -28785,6 +29041,22 @@ function std.algo.zip
               mode=move
               place root=local symbol=%1 name=other module= type=J
   parameters_scope=k8
+function std.algo.zip_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[I, J, T, U]
+  return_type=zip_iter[I, J, T, U] body_type=zip_iter[I, J, T, U] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: zip_iter[I, J, T, U] origin=k1
+  body
+    block : zip_iter[I, J, T, U] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : zip_iter[I, J, T, U] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=zip_iter[I, J, T, U]
+  parameters_scope=k5
 function std.algo.zip_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, J, T, U]
@@ -34581,6 +34853,22 @@ function std.iter.array_into_iter::exact_len
                 step deref name= index=0 type=array_into_iter[T, n] in_bounds=no
                 step field name=at index=1 type=usize in_bounds=no
   parameters_scope=k7
+function std.iter.array_into_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=array_into_iter[T, n] body_type=array_into_iter[T, n] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: array_into_iter[T, n] origin=k1
+  body
+    block : array_into_iter[T, n] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : array_into_iter[T, n] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=array_into_iter[T, n]
+  parameters_scope=k5
 function std.iter.array_into_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[T, n]
@@ -34856,6 +35144,22 @@ function std.iter.closed_range::iter
                       literal : bool origin=- continues=no
                         token=`true` spelling=true
   parameters_scope=k11
+function std.iter.closed_range_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[T]
+  return_type=closed_range_iter[T] body_type=closed_range_iter[T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: closed_range_iter[T] origin=k1
+  body
+    block : closed_range_iter[T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : closed_range_iter[T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=closed_range_iter[T]
+  parameters_scope=k5
 function std.iter.closed_range_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]
@@ -35086,6 +35390,60 @@ function std.iter.flatten_iter::size_hint
   generated=no compile_time=no expression_body=no start=-
   machine=no
   param %0 self: &flatten_iter[I, J, T] origin=k1
+  body
+    block : usize origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        literal : usize origin=k4 continues=no
+          token=integer literal spelling=0
+  parameters_scope=k5
+function std.iter.generator::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[T]
+  return_type=generator[T] body_type=generator[T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: generator[T] origin=k1
+  body
+    block : generator[T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : generator[T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=generator[T]
+  parameters_scope=k5
+function std.iter.generator::next
+  declared_name=next decl=set instance_of=null
+  generic_params=[T]
+  return_type=option[T] body_type=option[T] yield_type=<unknown>
+  receiver=exclusive coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &mut generator[T] origin=k1
+  body
+    block : option[T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        call : option[T] origin=k4 continues=no
+          context_origin=-
+          callee form=intrinsic name=generator_next owner_module= impl_target= trait_name= decl=null instance_of=null
+            generic_args=[]
+            signature=fn(&mut generator[T]) -> option[T] receiver=none
+          arg
+            borrow : &mut generator[T] origin=k5 continues=no
+              is_mut=yes inserted=yes two_phase=yes
+              place root=local symbol=%0 name=self module= type=&mut generator[T]
+                step deref name= index=0 type=generator[T] in_bounds=no
+  parameters_scope=k6
+function std.iter.generator::size_hint
+  declared_name=size_hint decl=set instance_of=null
+  generic_params=[T]
+  return_type=usize body_type=usize yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &generator[T] origin=k1
   body
     block : usize origin=k2 continues=no
       return origin=k3 continues=no
@@ -35364,6 +35722,22 @@ function std.iter.list_iter::exact_len
                 step deref name= index=0 type=list_iter[T] in_bounds=no
                 step field name=at index=1 type=usize in_bounds=no
   parameters_scope=k7
+function std.iter.list_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[T]
+  return_type=list_iter[T] body_type=list_iter[T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: list_iter[T] origin=k1
+  body
+    block : list_iter[T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : list_iter[T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=list_iter[T]
+  parameters_scope=k5
 function std.iter.list_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]
@@ -35702,6 +36076,22 @@ function std.iter.list_iter::size_hint
                 step deref name= index=0 type=list_iter[T] in_bounds=no
                 step field name=at index=1 type=usize in_bounds=no
   parameters_scope=k7
+function std.iter.list_iter_mut::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[T]
+  return_type=list_iter_mut[T] body_type=list_iter_mut[T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: list_iter_mut[T] origin=k1
+  body
+    block : list_iter_mut[T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : list_iter_mut[T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=list_iter_mut[T]
+  parameters_scope=k5
 function std.iter.list_iter_mut::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]
@@ -35809,6 +36199,21 @@ function std.iter.list_iter_mut::size_hint
                 step deref name= index=0 type=list_iter_mut[T] in_bounds=no
                 step field name=at index=1 type=usize in_bounds=no
   parameters_scope=k7
+function std.iter.option_into_iter::size_hint
+  declared_name=size_hint decl=set instance_of=null
+  generic_params=[T]
+  return_type=usize body_type=usize yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &option_into_iter[T] origin=k1
+  body
+    block : usize origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        literal : usize origin=k4 continues=no
+          token=integer literal spelling=0
+  parameters_scope=k5
 function std.iter.option_iter::size_hint
   declared_name=size_hint decl=set instance_of=null
   generic_params=[T]
@@ -35938,6 +36343,22 @@ function std.iter.range_from::iter
             literal : bool origin=k6 continues=no
               token=`false` spelling=false
   parameters_scope=k7
+function std.iter.range_from_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[T]
+  return_type=range_from_iter[T] body_type=range_from_iter[T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: range_from_iter[T] origin=k1
+  body
+    block : range_from_iter[T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : range_from_iter[T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=range_from_iter[T]
+  parameters_scope=k5
 function std.iter.range_from_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]
@@ -36010,6 +36431,22 @@ function std.iter.range_from_iter::size_hint
         suspension=-
         literal : usize origin=k4 continues=no
           token=integer literal spelling=0
+  parameters_scope=k5
+function std.iter.range_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[T]
+  return_type=range_iter[T] body_type=range_iter[T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: range_iter[T] origin=k1
+  body
+    block : range_iter[T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : range_iter[T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=range_iter[T]
   parameters_scope=k5
 function std.iter.range_iter::next
   declared_name=next decl=set instance_of=null
@@ -36161,6 +36598,201 @@ function std.iter.skip_while_iter::size_hint
         literal : usize origin=k4 continues=no
           token=integer literal spelling=0
   parameters_scope=k5
+function std.iter.slice::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[T]
+  return_type=slice_into_iter[T] body_type=slice_into_iter[T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: slice[T] origin=k1
+  body
+    block : slice_into_iter[T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        struct_init : slice_into_iter[T] origin=k4 continues=no
+          field_names=[src, at] field_indices=[0, 1] repeat=-
+          element
+            use : slice[T] origin=k5 continues=no
+              mode=copy
+              place root=local symbol=%0 name=self module= type=slice[T]
+          element
+            literal : usize origin=k6 continues=no
+              token=integer literal spelling=0
+  parameters_scope=k7
+function std.iter.slice_into_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[T]
+  return_type=slice_into_iter[T] body_type=slice_into_iter[T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: slice_into_iter[T] origin=k1
+  body
+    block : slice_into_iter[T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : slice_into_iter[T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=slice_into_iter[T]
+  parameters_scope=k5
+function std.iter.slice_into_iter::next
+  declared_name=next decl=set instance_of=null
+  generic_params=[T]
+  return_type=option[T] body_type=option[T] yield_type=<unknown>
+  receiver=exclusive coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &mut slice_into_iter[T] origin=k1
+  body
+    block : option[T] origin=k2 continues=no
+      expr_stmt origin=k3 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k4 continues=no
+              binary=>= unary=-
+              operand
+                use : usize origin=k5 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&mut slice_into_iter[T]
+                    step deref name= index=0 type=slice_into_iter[T] in_bounds=no
+                    step field name=at index=1 type=usize in_bounds=no
+              operand
+                call : usize origin=k6 continues=no
+                  context_origin=-
+                  callee form=intrinsic name=len owner_module= impl_target= trait_name= decl=null instance_of=null
+                    generic_args=[]
+                    signature=fn(slice[T]) -> usize receiver=none
+                  arg
+                    use : slice[T] origin=k7 continues=no
+                      mode=copy
+                      place root=local symbol=%0 name=self module= type=&mut slice_into_iter[T]
+                        step deref name= index=0 type=slice_into_iter[T] in_bounds=no
+                        step field name=src index=0 type=slice[T] in_bounds=no
+          then
+            block : unit origin=k8 continues=no
+              return origin=k9 continues=no
+                suspension=-
+                variant_init : option[T] origin=k10 continues=no
+                  variant=none index=1
+      let origin=k11 continues=no
+        %1 i: usize is_mut=no binding_origin=k12
+        use : usize origin=k13 continues=no
+          mode=copy
+          place root=local symbol=%0 name=self module= type=&mut slice_into_iter[T]
+            step deref name= index=0 type=slice_into_iter[T] in_bounds=no
+            step field name=at index=1 type=usize in_bounds=no
+      assign origin=k14 continues=no
+        compound=no
+        target
+          place root=local symbol=%0 name=self module= type=&mut slice_into_iter[T]
+            step deref name= index=0 type=slice_into_iter[T] in_bounds=no
+            step field name=at index=1 type=usize in_bounds=no
+        primitive : usize origin=k15 continues=no
+          binary=+ unary=-
+          operand
+            use : usize origin=k16 continues=no
+              mode=copy
+              place root=local symbol=%0 name=self module= type=&mut slice_into_iter[T]
+                step deref name= index=0 type=slice_into_iter[T] in_bounds=no
+                step field name=at index=1 type=usize in_bounds=no
+          operand
+            literal : usize origin=k17 continues=no
+              token=integer literal spelling=1
+      return origin=k18 continues=no
+        suspension=-
+        variant_init : option[T] origin=k19 continues=no
+          variant=some index=0
+          payload
+            use : T origin=k20 continues=no
+              mode=copy
+              place root=local symbol=%0 name=self module= type=&mut slice_into_iter[T]
+                step deref name= index=0 type=slice_into_iter[T] in_bounds=no
+                step field name=src index=0 type=slice[T] in_bounds=no
+                step element name= index=0 type=T in_bounds=no
+                  subscript
+                    use : usize origin=k21 continues=no
+                      mode=copy
+                      place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k22
+function std.iter.slice_into_iter::size_hint
+  declared_name=size_hint decl=set instance_of=null
+  generic_params=[T]
+  return_type=usize body_type=usize yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &slice_into_iter[T] origin=k1
+  body
+    block : usize origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        primitive : usize origin=k4 continues=no
+          binary=- unary=-
+          operand
+            call : usize origin=k5 continues=no
+              context_origin=-
+              callee form=intrinsic name=len owner_module= impl_target= trait_name= decl=null instance_of=null
+                generic_args=[]
+                signature=fn(slice[T]) -> usize receiver=none
+              arg
+                use : slice[T] origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&slice_into_iter[T]
+                    step deref name= index=0 type=slice_into_iter[T] in_bounds=no
+                    step field name=src index=0 type=slice[T] in_bounds=no
+          operand
+            use : usize origin=k7 continues=no
+              mode=copy
+              place root=local symbol=%0 name=self module= type=&slice_into_iter[T]
+                step deref name= index=0 type=slice_into_iter[T] in_bounds=no
+                step field name=at index=1 type=usize in_bounds=no
+  parameters_scope=k8
+function std.iter.slice_mut::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[T]
+  return_type=slice_into_iter[T] body_type=slice_into_iter[T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: slice_mut[T] origin=k1
+  body
+    block : slice_into_iter[T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        struct_init : slice_into_iter[T] origin=k4 continues=no
+          field_names=[src, at] field_indices=[0, 1] repeat=-
+          element
+            call : slice[T] origin=k5 continues=no
+              context_origin=-
+              callee form=intrinsic name=slice_from_raw_parts owner_module= impl_target= trait_name= decl=null instance_of=null
+                generic_args=[]
+                signature=fn(*T, usize) -> slice[T] receiver=none
+              arg
+                call : *T origin=k6 continues=no
+                  context_origin=-
+                  callee form=intrinsic name=container_data owner_module= impl_target= trait_name= decl=null instance_of=null
+                    generic_args=[]
+                    signature=fn(&slice_mut[T]) -> *T receiver=none
+                  arg
+                    borrow : &slice_mut[T] origin=k7 continues=no
+                      is_mut=no inserted=yes two_phase=no
+                      place root=local symbol=%0 name=self module= type=slice_mut[T]
+              arg
+                call : usize origin=k8 continues=no
+                  context_origin=-
+                  callee form=intrinsic name=len owner_module= impl_target= trait_name= decl=null instance_of=null
+                    generic_args=[]
+                    signature=fn(&slice_mut[T]) -> usize receiver=none
+                  arg
+                    borrow : &slice_mut[T] origin=k9 continues=no
+                      is_mut=no inserted=yes two_phase=no
+                      place root=local symbol=%0 name=self module= type=slice_mut[T]
+          element
+            literal : usize origin=k10 continues=no
+              token=integer literal spelling=0
+  parameters_scope=k11
 function std.iter.step_by_iter::size_hint
   declared_name=size_hint decl=set instance_of=null
   generic_params=[I, T]
@@ -36176,6 +36808,361 @@ function std.iter.step_by_iter::size_hint
         literal : usize origin=k4 continues=no
           token=integer literal spelling=0
   parameters_scope=k5
+function std.iter.str::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[]
+  return_type=str_into_iter body_type=str_into_iter yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: str origin=k1
+  body
+    block : str_into_iter origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        struct_init : str_into_iter origin=k4 continues=no
+          field_names=[src, at] field_indices=[0, 1] repeat=-
+          element
+            use : str origin=k5 continues=no
+              mode=copy
+              place root=local symbol=%0 name=self module= type=str
+          element
+            literal : usize origin=k6 continues=no
+              token=integer literal spelling=0
+  parameters_scope=k7
+function std.iter.str_into_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[]
+  return_type=str_into_iter body_type=str_into_iter yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: str_into_iter origin=k1
+  body
+    block : str_into_iter origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : str_into_iter origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=str_into_iter
+  parameters_scope=k5
+function std.iter.str_into_iter::next
+  declared_name=next decl=set instance_of=null
+  generic_params=[]
+  return_type=option[char] body_type=option[char] yield_type=<unknown>
+  receiver=exclusive coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &mut str_into_iter origin=k1
+  body
+    block : option[char] origin=k2 continues=no
+      expr_stmt origin=k3 continues=no
+        block : unit origin=k4 continues=no
+          let origin=k5 continues=no
+            %1 <for container>: str is_mut=yes binding_origin=k4
+            use : str origin=k6 continues=no
+              mode=copy
+              place root=temporary symbol=- name= module= type=str
+                root_value
+                  call : str origin=k7 continues=no
+                    context_origin=-
+                    callee form=intrinsic name=range_view_from owner_module= impl_target= trait_name= decl=null instance_of=null
+                      generic_args=[]
+                      signature=fn(&str, usize) -> str receiver=none
+                    arg
+                      borrow : &str origin=k8 continues=no
+                        is_mut=no inserted=yes two_phase=no
+                        place root=local symbol=%0 name=self module= type=&mut str_into_iter
+                          step deref name= index=0 type=str_into_iter in_bounds=no
+                          step field name=src index=0 type=str in_bounds=no
+                    arg
+                      use : usize origin=k9 continues=no
+                        mode=copy
+                        place root=local symbol=%0 name=self module= type=&mut str_into_iter
+                          step deref name= index=0 type=str_into_iter in_bounds=no
+                          step field name=at index=1 type=usize in_bounds=no
+          let origin=k10 continues=no
+            %2 <for cursor>: usize is_mut=yes binding_origin=-
+            literal : usize origin=- continues=no
+              token=integer literal spelling=0
+          while origin=k3 continues=no
+            condition
+              primitive : bool origin=k11 continues=no
+                binary=< unary=-
+                operand
+                  use : usize origin=k12 continues=no
+                    mode=copy
+                    place root=local symbol=%2 name=<for cursor> module= type=usize
+                operand
+                  call : usize origin=k13 continues=no
+                    context_origin=-
+                    callee form=intrinsic name=len owner_module= impl_target= trait_name= decl=null instance_of=null
+                      generic_args=[]
+                      signature=fn(&str) -> usize receiver=none
+                    arg
+                      borrow : &str origin=k14 continues=no
+                        is_mut=no inserted=yes two_phase=no
+                        place root=local symbol=%1 name=<for container> module= type=str
+            body
+              block : unit origin=- continues=no
+                expr_stmt origin=k15 continues=no
+                  match : unit origin=- continues=no
+                    form=for_element subject_origin=- subject_derefs=0 tail_statement=no
+                    subject
+                      place root=temporary symbol=- name= module= type=char
+                        root_value
+                          call : char origin=k16 continues=no
+                            context_origin=-
+                            callee form=intrinsic name=str_decode_scalar owner_module= impl_target= trait_name= decl=null instance_of=null
+                              generic_args=[]
+                              signature=fn(str, usize) -> char receiver=none
+                            arg
+                              use : str origin=k17 continues=no
+                                mode=copy
+                                place root=local symbol=%1 name=<for container> module= type=str
+                            arg
+                              use : usize origin=k18 continues=no
+                                mode=copy
+                                place root=local symbol=%2 name=<for cursor> module= type=usize
+                    arm origin=-
+                      disjoint=yes
+                      alternative
+                        test any subject_type=char high_inclusive=no variant_index=0 field_indices=[] origin=k19
+                          disjoint=yes leaves=none named_fields=[]
+                        binding %3 c: char mode=copy writable=no origin=k19
+                      body
+                        block : unit origin=k20 continues=no
+                          assign origin=k21 continues=no
+                            compound=no
+                            target
+                              place root=local symbol=%0 name=self module= type=&mut str_into_iter
+                                step deref name= index=0 type=str_into_iter in_bounds=no
+                                step field name=at index=1 type=usize in_bounds=no
+                            primitive : usize origin=k22 continues=no
+                              binary=+ unary=-
+                              operand
+                                use : usize origin=k23 continues=no
+                                  mode=copy
+                                  place root=local symbol=%0 name=self module= type=&mut str_into_iter
+                                    step deref name= index=0 type=str_into_iter in_bounds=no
+                                    step field name=at index=1 type=usize in_bounds=no
+                              operand
+                                call : usize origin=k24 continues=no
+                                  context_origin=-
+                                  callee form=function name=str_into_iter::width owner_module=std.iter impl_target=str_into_iter trait_name= decl=width instance_of=null
+                                    generic_args=[]
+                                    signature=fn(&str_into_iter) -> usize receiver=shared
+                                  arg
+                                    borrow : &str_into_iter origin=k25 continues=no
+                                      is_mut=no inserted=yes two_phase=no
+                                      place root=local symbol=%0 name=self module= type=&mut str_into_iter
+                                        step deref name= index=0 type=str_into_iter in_bounds=no
+                          return origin=k26 continues=no
+                            suspension=-
+                            variant_init : option[char] origin=k27 continues=no
+                              variant=some index=0
+                              payload
+                                use : char origin=k28 continues=no
+                                  mode=copy
+                                  place root=local symbol=%3 name=c module= type=char
+            step
+              block : unit origin=- continues=no
+                assign origin=k29 continues=no
+                  compound=no
+                  target
+                    place root=local symbol=%2 name=<for cursor> module= type=usize
+                  primitive : usize origin=k30 continues=no
+                    binary=+ unary=-
+                    operand
+                      use : usize origin=k31 continues=no
+                        mode=copy
+                        place root=local symbol=%2 name=<for cursor> module= type=usize
+                    operand
+                      call : usize origin=k32 continues=no
+                        context_origin=-
+                        callee form=intrinsic name=str_scalar_width owner_module= impl_target= trait_name= decl=null instance_of=null
+                          generic_args=[]
+                          signature=fn(str, usize) -> usize receiver=none
+                        arg
+                          use : str origin=k33 continues=no
+                            mode=copy
+                            place root=local symbol=%1 name=<for container> module= type=str
+                        arg
+                          use : usize origin=k34 continues=no
+                            mode=copy
+                            place root=local symbol=%2 name=<for cursor> module= type=usize
+      return origin=k35 continues=no
+        suspension=-
+        variant_init : option[char] origin=k36 continues=no
+          variant=none index=1
+  parameters_scope=k37
+function std.iter.str_into_iter::size_hint
+  declared_name=size_hint decl=set instance_of=null
+  generic_params=[]
+  return_type=usize body_type=usize yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &str_into_iter origin=k1
+  body
+    block : usize origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        literal : usize origin=k4 continues=no
+          token=integer literal spelling=0
+  parameters_scope=k5
+function std.iter.str_into_iter::width
+  declared_name=width decl=set instance_of=null
+  generic_params=[]
+  return_type=usize body_type=usize yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &str_into_iter origin=k1
+  body
+    block : usize origin=k2 continues=no
+      let origin=k3 continues=no
+        %1 first: byte is_mut=no binding_origin=k4
+        use : byte origin=k5 continues=no
+          mode=copy
+          place root=local symbol=%0 name=self module= type=&str_into_iter
+            step deref name= index=0 type=str_into_iter in_bounds=no
+            step field name=src index=0 type=str in_bounds=no
+            step element name= index=0 type=byte in_bounds=no
+              subscript
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%0 name=self module= type=&str_into_iter
+                    step deref name= index=0 type=str_into_iter in_bounds=no
+                    step field name=at index=1 type=usize in_bounds=no
+      let origin=k7 continues=no
+        %2 width: usize is_mut=no binding_origin=k8
+        if : usize origin=k9 continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k10 continues=no
+              binary=< unary=-
+              operand
+                use : byte origin=k11 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=first module= type=byte
+              operand
+                literal : byte origin=k12 continues=no
+                  token=integer literal spelling=0xC0
+          then
+            block : usize origin=k13 continues=no
+              result
+                literal : usize origin=k14 continues=no
+                  token=integer literal spelling=1
+          else
+            block : usize origin=- continues=no
+              result
+                if : usize origin=- continues=no
+                  tail_statement=no
+                  condition
+                    primitive : bool origin=k15 continues=no
+                      binary=< unary=-
+                      operand
+                        use : byte origin=k16 continues=no
+                          mode=copy
+                          place root=local symbol=%1 name=first module= type=byte
+                      operand
+                        literal : byte origin=k17 continues=no
+                          token=integer literal spelling=0xE0
+                  then
+                    block : usize origin=k18 continues=no
+                      result
+                        literal : usize origin=k19 continues=no
+                          token=integer literal spelling=2
+                  else
+                    block : usize origin=- continues=no
+                      result
+                        if : usize origin=- continues=no
+                          tail_statement=no
+                          condition
+                            primitive : bool origin=k20 continues=no
+                              binary=< unary=-
+                              operand
+                                use : byte origin=k21 continues=no
+                                  mode=copy
+                                  place root=local symbol=%1 name=first module= type=byte
+                              operand
+                                literal : byte origin=k22 continues=no
+                                  token=integer literal spelling=0xF0
+                          then
+                            block : usize origin=k23 continues=no
+                              result
+                                literal : usize origin=k24 continues=no
+                                  token=integer literal spelling=3
+                          else
+                            block : usize origin=- continues=no
+                              result
+                                if : usize origin=- continues=no
+                                  tail_statement=no
+                                  condition
+                                    primitive : bool origin=k25 continues=no
+                                      binary=< unary=-
+                                      operand
+                                        use : byte origin=k26 continues=no
+                                          mode=copy
+                                          place root=local symbol=%1 name=first module= type=byte
+                                      operand
+                                        literal : byte origin=k27 continues=no
+                                          token=integer literal spelling=0xF8
+                                  then
+                                    block : usize origin=k28 continues=no
+                                      result
+                                        literal : usize origin=k29 continues=no
+                                          token=integer literal spelling=4
+                                  else
+                                    block : usize origin=k30 continues=no
+                                      result
+                                        literal : usize origin=k31 continues=no
+                                          token=integer literal spelling=1
+      return origin=k32 continues=no
+        suspension=-
+        if : usize origin=k33 continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k34 continues=no
+              binary=> unary=-
+              operand
+                primitive : usize origin=k35 continues=no
+                  binary=+ unary=-
+                  operand
+                    use : usize origin=k36 continues=no
+                      mode=copy
+                      place root=local symbol=%0 name=self module= type=&str_into_iter
+                        step deref name= index=0 type=str_into_iter in_bounds=no
+                        step field name=at index=1 type=usize in_bounds=no
+                  operand
+                    use : usize origin=k37 continues=no
+                      mode=copy
+                      place root=local symbol=%2 name=width module= type=usize
+              operand
+                call : usize origin=k38 continues=no
+                  context_origin=-
+                  callee form=intrinsic name=len owner_module= impl_target= trait_name= decl=null instance_of=null
+                    generic_args=[]
+                    signature=fn(&str) -> usize receiver=none
+                  arg
+                    borrow : &str origin=k39 continues=no
+                      is_mut=no inserted=yes two_phase=no
+                      place root=local symbol=%0 name=self module= type=&str_into_iter
+                        step deref name= index=0 type=str_into_iter in_bounds=no
+                        step field name=src index=0 type=str in_bounds=no
+          then
+            block : usize origin=k40 continues=no
+              result
+                literal : usize origin=k41 continues=no
+                  token=integer literal spelling=1
+          else
+            block : usize origin=k42 continues=no
+              result
+                use : usize origin=k43 continues=no
+                  mode=copy
+                  place root=local symbol=%2 name=width module= type=usize
+  parameters_scope=k44
 function std.iter.take_while_iter::size_hint
   declared_name=size_hint decl=set instance_of=null
   generic_params=[I, T]
@@ -47141,6 +48128,22 @@ function std.list.list_into_iter::exact_len
                 step deref name= index=0 type=list_into_iter[T] in_bounds=no
                 step field name=at index=1 type=usize in_bounds=no
   parameters_scope=k7
+function std.list.list_into_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[T]
+  return_type=list_into_iter[T] body_type=list_into_iter[T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: list_into_iter[T] origin=k1
+  body
+    block : list_into_iter[T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : list_into_iter[T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=list_into_iter[T]
+  parameters_scope=k5
 function std.list.list_into_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]
@@ -53707,6 +54710,25 @@ function std.membership.is_member$string$str
               place root=local symbol=%0 name=item module= type=&string
   parameters_scope=k8
 module std.option file=yes
+function std.option.option::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[T]
+  return_type=option_into_iter[T] body_type=option_into_iter[T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: option[T] origin=k1
+  body
+    block : option_into_iter[T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        struct_init : option_into_iter[T] origin=k4 continues=no
+          field_names=[held] field_indices=[0] repeat=-
+          element
+            use : option[T] origin=k5 continues=no
+              mode=move
+              place root=local symbol=%0 name=self module= type=option[T]
+  parameters_scope=k6
 function std.option.option::is_none
   declared_name=is_none decl=set instance_of=null
   generic_params=[T]
@@ -53831,6 +54853,65 @@ function std.option.option::iter_mut
             literal : bool origin=k6 continues=no
               token=`false` spelling=false
   parameters_scope=k7
+function std.option.option_into_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[T]
+  return_type=option_into_iter[T] body_type=option_into_iter[T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: option_into_iter[T] origin=k1
+  body
+    block : option_into_iter[T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : option_into_iter[T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=option_into_iter[T]
+  parameters_scope=k5
+function std.option.option_into_iter::next
+  declared_name=next decl=set instance_of=null
+  generic_params=[T]
+  return_type=option[T] body_type=option[T] yield_type=<unknown>
+  receiver=exclusive coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &mut option_into_iter[T] origin=k1
+  body
+    block : option[T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        call : option[T] origin=k4 continues=no
+          context_origin=-
+          callee form=function name=replace owner_module=std.traits impl_target= trait_name= decl=replace instance_of=null
+            generic_args=[option[T]]
+            signature=fn(&mut option[T], option[T]) -> option[T] receiver=none
+          arg
+            borrow : &mut option[T] origin=k5 continues=no
+              is_mut=yes inserted=no two_phase=no
+              place root=local symbol=%0 name=self module= type=&mut option_into_iter[T]
+                step deref name= index=0 type=option_into_iter[T] in_bounds=no
+                step field name=held index=0 type=option[T] in_bounds=no
+          arg
+            variant_init : option[T] origin=k6 continues=no
+              variant=none index=1
+  parameters_scope=k7
+function std.option.option_iter::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[T]
+  return_type=option_iter[T] body_type=option_iter[T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: option_iter[T] origin=k1
+  body
+    block : option_iter[T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : option_iter[T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=option_iter[T]
+  parameters_scope=k5
 function std.option.option_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]
@@ -53902,6 +54983,22 @@ function std.option.option_iter::next
                   variant_init : option[&T] origin=k20 continues=no
                     variant=none index=1
   parameters_scope=k21
+function std.option.option_iter_mut::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[T]
+  return_type=option_iter_mut[T] body_type=option_iter_mut[T] yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: option_iter_mut[T] origin=k1
+  body
+    block : option_iter_mut[T] origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+        use : option_iter_mut[T] origin=k4 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=option_iter_mut[T]
+  parameters_scope=k5
 function std.option.option_iter_mut::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]
@@ -62645,6 +63742,1316 @@ function std.time.sleep_until
                 place root=local symbol=%0 name=t module= type=instant
                   step field name=nanos index=0 type=uint64 in_bounds=no
   parameters_scope=k8
+module std.traits file=yes
+function std.traits.array::at_mut
+  declared_name=at_mut decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=&mut T body_type=&mut T yield_type=<unknown>
+  receiver=exclusive coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &mut array[T, n] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : &mut T origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        borrow : &mut T origin=k5 continues=no
+          is_mut=yes inserted=no two_phase=no
+          place root=local symbol=%0 name=self module= type=&mut array[T, n]
+            step deref name= index=0 type=array[T, n] in_bounds=no
+            step element name= index=0 type=T in_bounds=no
+              subscript
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k7
+function std.traits.array::at_ref
+  declared_name=at_ref decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=&T body_type=&T yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &array[T, n] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : &T origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        borrow : &T origin=k5 continues=no
+          is_mut=no inserted=no two_phase=no
+          place root=local symbol=%0 name=self module= type=&array[T, n]
+            step deref name= index=0 type=array[T, n] in_bounds=no
+            step element name= index=0 type=T in_bounds=no
+              subscript
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k7
+function std.traits.array::index_at
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=T body_type=T yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &array[T, n] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : T origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k5 continues=no
+              binary=>= unary=-
+              operand
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+              operand
+                value_param : usize origin=k7 continues=no
+                  param=n name=n
+          then
+            block : unit origin=k8 continues=no
+              expr_stmt origin=k9 continues=no
+                call : never origin=k10 continues=no
+                  context_origin=-
+                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+                    generic_args=[]
+                    signature=fn(str) -> never receiver=none
+                  arg
+                    literal : str origin=k11 continues=no
+                      token=string literal spelling="index out of bounds"
+      return origin=k12 continues=no
+        suspension=-
+        use : T origin=k13 continues=no
+          mode=move
+          place root=temporary symbol=- name= module= type=*T
+            root_value
+              call : *T origin=k14 continues=no
+                context_origin=-
+                callee form=intrinsic name=container_data owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[]
+                  signature=fn(&array[T, n]) -> *T receiver=none
+                arg
+                  borrow : &array[T, n] origin=k15 continues=no
+                    is_mut=no inserted=yes two_phase=no
+                    place root=local symbol=%0 name=self module= type=&array[T, n]
+                      step deref name= index=0 type=array[T, n] in_bounds=no
+            step element name= index=0 type=T in_bounds=no
+              subscript
+                use : usize origin=k16 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k17
+function std.traits.array::index_at#2
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=slice[T] body_type=slice[T] yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &array[T, n] origin=k1
+  param %1 i: range[usize] origin=k2
+  body
+    block : slice[T] origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        use : slice[T] origin=k5 continues=no
+          mode=copy
+          place root=temporary symbol=- name= module= type=slice[T]
+            root_value
+              call : slice[T] origin=k6 continues=no
+                context_origin=-
+                callee form=intrinsic name=range_view owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[]
+                  signature=fn(&array[T, n], usize, usize) -> slice[T] receiver=none
+                arg
+                  borrow : &array[T, n] origin=k7 continues=no
+                    is_mut=no inserted=yes two_phase=no
+                    place root=local symbol=%0 name=self module= type=&array[T, n]
+                      step deref name= index=0 type=array[T, n] in_bounds=no
+                arg
+                  use : usize origin=k8 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=range[usize]
+                      step field name=start index=0 type=usize in_bounds=no
+                arg
+                  use : usize origin=k9 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=range[usize]
+                      step field name=end index=1 type=usize in_bounds=no
+  parameters_scope=k10
+function std.traits.array::index_at#3
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=slice[T] body_type=slice[T] yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &array[T, n] origin=k1
+  param %1 i: closed_range[usize] origin=k2
+  body
+    block : slice[T] origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        use : slice[T] origin=k5 continues=no
+          mode=copy
+          place root=temporary symbol=- name= module= type=slice[T]
+            root_value
+              call : slice[T] origin=k6 continues=no
+                context_origin=-
+                callee form=intrinsic name=range_view_inclusive owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[]
+                  signature=fn(&array[T, n], usize, usize) -> slice[T] receiver=none
+                arg
+                  borrow : &array[T, n] origin=k7 continues=no
+                    is_mut=no inserted=yes two_phase=no
+                    place root=local symbol=%0 name=self module= type=&array[T, n]
+                      step deref name= index=0 type=array[T, n] in_bounds=no
+                arg
+                  use : usize origin=k8 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=closed_range[usize]
+                      step field name=start index=0 type=usize in_bounds=no
+                arg
+                  use : usize origin=k9 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=closed_range[usize]
+                      step field name=last index=1 type=usize in_bounds=no
+  parameters_scope=k10
+function std.traits.array::index_at#4
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=slice[T] body_type=slice[T] yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &array[T, n] origin=k1
+  param %1 i: range_from[usize] origin=k2
+  body
+    block : slice[T] origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        use : slice[T] origin=k5 continues=no
+          mode=copy
+          place root=temporary symbol=- name= module= type=slice[T]
+            root_value
+              call : slice[T] origin=k6 continues=no
+                context_origin=-
+                callee form=intrinsic name=range_view_from owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[]
+                  signature=fn(&array[T, n], usize) -> slice[T] receiver=none
+                arg
+                  borrow : &array[T, n] origin=k7 continues=no
+                    is_mut=no inserted=yes two_phase=no
+                    place root=local symbol=%0 name=self module= type=&array[T, n]
+                      step deref name= index=0 type=array[T, n] in_bounds=no
+                arg
+                  use : usize origin=k8 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=range_from[usize]
+                      step field name=start index=0 type=usize in_bounds=no
+  parameters_scope=k9
+function std.traits.array::set_at
+  declared_name=set_at decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=exclusive coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &mut array[T, n] origin=k1
+  param %1 i: usize origin=k2
+  param %2 value: T origin=k3
+  body
+    block : unit origin=k4 continues=no
+      assign origin=k5 continues=no
+        compound=no
+        target
+          place root=local symbol=%0 name=self module= type=&mut array[T, n]
+            step deref name= index=0 type=array[T, n] in_bounds=no
+            step element name= index=0 type=T in_bounds=no
+              subscript
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+        use : T origin=k7 continues=no
+          mode=move
+          place root=local symbol=%2 name=value module= type=T
+  parameters_scope=k8
+function std.traits.array::view_mut
+  declared_name=view_mut decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=slice_mut[T] body_type=slice_mut[T] yield_type=<unknown>
+  receiver=exclusive coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &mut array[T, n] origin=k1
+  param %1 i: range[usize] origin=k2
+  body
+    block : slice_mut[T] origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        call : slice_mut[T] origin=k5 continues=no
+          context_origin=-
+          callee form=intrinsic name=range_view owner_module= impl_target= trait_name= decl=null instance_of=null
+            generic_args=[]
+            signature=fn(&mut array[T, n], usize, usize) -> slice_mut[T] receiver=none
+          arg
+            borrow : &mut array[T, n] origin=k6 continues=no
+              is_mut=yes inserted=yes two_phase=yes
+              place root=local symbol=%0 name=self module= type=&mut array[T, n]
+                step deref name= index=0 type=array[T, n] in_bounds=no
+          arg
+            use : usize origin=k7 continues=no
+              mode=copy
+              place root=local symbol=%1 name=i module= type=range[usize]
+                step field name=start index=0 type=usize in_bounds=no
+          arg
+            use : usize origin=k8 continues=no
+              mode=copy
+              place root=local symbol=%1 name=i module= type=range[usize]
+                step field name=end index=1 type=usize in_bounds=no
+  parameters_scope=k9
+function std.traits.array::view_mut#2
+  declared_name=view_mut decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=slice_mut[T] body_type=slice_mut[T] yield_type=<unknown>
+  receiver=exclusive coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &mut array[T, n] origin=k1
+  param %1 i: closed_range[usize] origin=k2
+  body
+    block : slice_mut[T] origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        call : slice_mut[T] origin=k5 continues=no
+          context_origin=-
+          callee form=intrinsic name=range_view_inclusive owner_module= impl_target= trait_name= decl=null instance_of=null
+            generic_args=[]
+            signature=fn(&mut array[T, n], usize, usize) -> slice_mut[T] receiver=none
+          arg
+            borrow : &mut array[T, n] origin=k6 continues=no
+              is_mut=yes inserted=yes two_phase=yes
+              place root=local symbol=%0 name=self module= type=&mut array[T, n]
+                step deref name= index=0 type=array[T, n] in_bounds=no
+          arg
+            use : usize origin=k7 continues=no
+              mode=copy
+              place root=local symbol=%1 name=i module= type=closed_range[usize]
+                step field name=start index=0 type=usize in_bounds=no
+          arg
+            use : usize origin=k8 continues=no
+              mode=copy
+              place root=local symbol=%1 name=i module= type=closed_range[usize]
+                step field name=last index=1 type=usize in_bounds=no
+  parameters_scope=k9
+function std.traits.array::view_mut#3
+  declared_name=view_mut decl=set instance_of=null
+  generic_params=[T, n]
+  return_type=slice_mut[T] body_type=slice_mut[T] yield_type=<unknown>
+  receiver=exclusive coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &mut array[T, n] origin=k1
+  param %1 i: range_from[usize] origin=k2
+  body
+    block : slice_mut[T] origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        call : slice_mut[T] origin=k5 continues=no
+          context_origin=-
+          callee form=intrinsic name=range_view_from owner_module= impl_target= trait_name= decl=null instance_of=null
+            generic_args=[]
+            signature=fn(&mut array[T, n], usize) -> slice_mut[T] receiver=none
+          arg
+            borrow : &mut array[T, n] origin=k6 continues=no
+              is_mut=yes inserted=yes two_phase=yes
+              place root=local symbol=%0 name=self module= type=&mut array[T, n]
+                step deref name= index=0 type=array[T, n] in_bounds=no
+          arg
+            use : usize origin=k7 continues=no
+              mode=copy
+              place root=local symbol=%1 name=i module= type=range_from[usize]
+                step field name=start index=0 type=usize in_bounds=no
+  parameters_scope=k8
+function std.traits.drop$_int64__int32_
+  declared_name=drop$_int64__int32_ decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: (int64, int32) origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$_usize__usize_
+  declared_name=drop$_usize__usize_ decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: (usize, usize) origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$bag
+  declared_name=drop$bag decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: bag origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$byte
+  declared_name=drop$byte decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: byte origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$field_info
+  declared_name=drop$field_info decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: field_info origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$int32
+  declared_name=drop$int32 decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: int32 origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$int64
+  declared_name=drop$int64 decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: int64 origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$list_int32_
+  declared_name=drop$list_int32_ decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: list[int32] origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$list_int64_
+  declared_name=drop$list_int64_ decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: list[int64] origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$money
+  declared_name=drop$money decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: money origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$shape
+  declared_name=drop$shape decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: shape origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$str
+  declared_name=drop$str decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: str origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$test_case
+  declared_name=drop$test_case decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: test_case origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$test_suite
+  declared_name=drop$test_suite decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: test_suite origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$uint32
+  declared_name=drop$uint32 decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: uint32 origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$usize
+  declared_name=drop$usize decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: usize origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.drop$variant_info
+  declared_name=drop$variant_info decl=set instance_of=std.traits.drop
+  generic_params=[]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=none coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 x: variant_info origin=k1
+  body
+    block : unit origin=k2 continues=no
+      return origin=k3 continues=no
+        suspension=-
+  parameters_scope=k4
+function std.traits.slice::at_ref
+  declared_name=at_ref decl=set instance_of=null
+  generic_params=[T]
+  return_type=&T body_type=&T yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &slice[T] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : &T origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        borrow : &T origin=k5 continues=no
+          is_mut=no inserted=no two_phase=no
+          place root=local symbol=%0 name=self module= type=&slice[T]
+            step deref name= index=0 type=slice[T] in_bounds=no
+            step element name= index=0 type=T in_bounds=no
+              subscript
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k7
+function std.traits.slice::index_at
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[T]
+  return_type=T body_type=T yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &slice[T] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : T origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k5 continues=no
+              binary=>= unary=-
+              operand
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+              operand
+                call : usize origin=k7 continues=no
+                  context_origin=-
+                  callee form=intrinsic name=len owner_module= impl_target= trait_name= decl=null instance_of=null
+                    generic_args=[]
+                    signature=fn(slice[T]) -> usize receiver=none
+                  arg
+                    use : slice[T] origin=k8 continues=no
+                      mode=copy
+                      place root=local symbol=%0 name=self module= type=&slice[T]
+                        step deref name= index=0 type=slice[T] in_bounds=no
+          then
+            block : unit origin=k9 continues=no
+              expr_stmt origin=k10 continues=no
+                call : never origin=k11 continues=no
+                  context_origin=-
+                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+                    generic_args=[]
+                    signature=fn(str) -> never receiver=none
+                  arg
+                    literal : str origin=k12 continues=no
+                      token=string literal spelling="index out of bounds"
+      return origin=k13 continues=no
+        suspension=-
+        use : T origin=k14 continues=no
+          mode=move
+          place root=temporary symbol=- name= module= type=*T
+            root_value
+              call : *T origin=k15 continues=no
+                context_origin=-
+                callee form=intrinsic name=container_data owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[]
+                  signature=fn(slice[T]) -> *T receiver=none
+                arg
+                  use : slice[T] origin=k16 continues=no
+                    mode=copy
+                    place root=local symbol=%0 name=self module= type=&slice[T]
+                      step deref name= index=0 type=slice[T] in_bounds=no
+            step element name= index=0 type=T in_bounds=no
+              subscript
+                use : usize origin=k17 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k18
+function std.traits.slice::index_at#2
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[T]
+  return_type=slice[T] body_type=slice[T] yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &slice[T] origin=k1
+  param %1 i: range[usize] origin=k2
+  body
+    block : slice[T] origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        use : slice[T] origin=k5 continues=no
+          mode=copy
+          place root=temporary symbol=- name= module= type=slice[T]
+            root_value
+              call : slice[T] origin=k6 continues=no
+                context_origin=-
+                callee form=intrinsic name=range_view owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[]
+                  signature=fn(slice[T], usize, usize) -> slice[T] receiver=none
+                arg
+                  use : slice[T] origin=k7 continues=no
+                    mode=copy
+                    place root=local symbol=%0 name=self module= type=&slice[T]
+                      step deref name= index=0 type=slice[T] in_bounds=no
+                arg
+                  use : usize origin=k8 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=range[usize]
+                      step field name=start index=0 type=usize in_bounds=no
+                arg
+                  use : usize origin=k9 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=range[usize]
+                      step field name=end index=1 type=usize in_bounds=no
+  parameters_scope=k10
+function std.traits.slice::index_at#3
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[T]
+  return_type=slice[T] body_type=slice[T] yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &slice[T] origin=k1
+  param %1 i: closed_range[usize] origin=k2
+  body
+    block : slice[T] origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        use : slice[T] origin=k5 continues=no
+          mode=copy
+          place root=temporary symbol=- name= module= type=slice[T]
+            root_value
+              call : slice[T] origin=k6 continues=no
+                context_origin=-
+                callee form=intrinsic name=range_view_inclusive owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[]
+                  signature=fn(slice[T], usize, usize) -> slice[T] receiver=none
+                arg
+                  use : slice[T] origin=k7 continues=no
+                    mode=copy
+                    place root=local symbol=%0 name=self module= type=&slice[T]
+                      step deref name= index=0 type=slice[T] in_bounds=no
+                arg
+                  use : usize origin=k8 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=closed_range[usize]
+                      step field name=start index=0 type=usize in_bounds=no
+                arg
+                  use : usize origin=k9 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=closed_range[usize]
+                      step field name=last index=1 type=usize in_bounds=no
+  parameters_scope=k10
+function std.traits.slice::index_at#4
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[T]
+  return_type=slice[T] body_type=slice[T] yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &slice[T] origin=k1
+  param %1 i: range_from[usize] origin=k2
+  body
+    block : slice[T] origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        use : slice[T] origin=k5 continues=no
+          mode=copy
+          place root=temporary symbol=- name= module= type=slice[T]
+            root_value
+              call : slice[T] origin=k6 continues=no
+                context_origin=-
+                callee form=intrinsic name=range_view_from owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[]
+                  signature=fn(slice[T], usize) -> slice[T] receiver=none
+                arg
+                  use : slice[T] origin=k7 continues=no
+                    mode=copy
+                    place root=local symbol=%0 name=self module= type=&slice[T]
+                      step deref name= index=0 type=slice[T] in_bounds=no
+                arg
+                  use : usize origin=k8 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=range_from[usize]
+                      step field name=start index=0 type=usize in_bounds=no
+  parameters_scope=k9
+function std.traits.slice_mut::at_mut
+  declared_name=at_mut decl=set instance_of=null
+  generic_params=[T]
+  return_type=&mut T body_type=&mut T yield_type=<unknown>
+  receiver=exclusive coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &mut slice_mut[T] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : &mut T origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        borrow : &mut T origin=k5 continues=no
+          is_mut=yes inserted=no two_phase=no
+          place root=local symbol=%0 name=self module= type=&mut slice_mut[T]
+            step deref name= index=0 type=slice_mut[T] in_bounds=no
+            step element name= index=0 type=T in_bounds=no
+              subscript
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k7
+function std.traits.slice_mut::at_ref
+  declared_name=at_ref decl=set instance_of=null
+  generic_params=[T]
+  return_type=&T body_type=&T yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &slice_mut[T] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : &T origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        borrow : &T origin=k5 continues=no
+          is_mut=no inserted=no two_phase=no
+          place root=local symbol=%0 name=self module= type=&slice_mut[T]
+            step deref name= index=0 type=slice_mut[T] in_bounds=no
+            step element name= index=0 type=T in_bounds=no
+              subscript
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k7
+function std.traits.slice_mut::index_at
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[T]
+  return_type=T body_type=T yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &slice_mut[T] origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : T origin=k3 continues=no
+      expr_stmt origin=k4 continues=no
+        if : unit origin=- continues=no
+          tail_statement=no
+          condition
+            primitive : bool origin=k5 continues=no
+              binary=>= unary=-
+              operand
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+              operand
+                call : usize origin=k7 continues=no
+                  context_origin=-
+                  callee form=intrinsic name=len owner_module= impl_target= trait_name= decl=null instance_of=null
+                    generic_args=[]
+                    signature=fn(&slice_mut[T]) -> usize receiver=none
+                  arg
+                    borrow : &slice_mut[T] origin=k8 continues=no
+                      is_mut=no inserted=yes two_phase=no
+                      place root=local symbol=%0 name=self module= type=&slice_mut[T]
+                        step deref name= index=0 type=slice_mut[T] in_bounds=no
+          then
+            block : unit origin=k9 continues=no
+              expr_stmt origin=k10 continues=no
+                call : never origin=k11 continues=no
+                  context_origin=-
+                  callee form=function name=panic owner_module=std.panic impl_target= trait_name= decl=panic instance_of=null
+                    generic_args=[]
+                    signature=fn(str) -> never receiver=none
+                  arg
+                    literal : str origin=k12 continues=no
+                      token=string literal spelling="index out of bounds"
+      return origin=k13 continues=no
+        suspension=-
+        use : T origin=k14 continues=no
+          mode=move
+          place root=temporary symbol=- name= module= type=*T
+            root_value
+              call : *T origin=k15 continues=no
+                context_origin=-
+                callee form=intrinsic name=container_data owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[]
+                  signature=fn(&slice_mut[T]) -> *T receiver=none
+                arg
+                  borrow : &slice_mut[T] origin=k16 continues=no
+                    is_mut=no inserted=yes two_phase=no
+                    place root=local symbol=%0 name=self module= type=&slice_mut[T]
+                      step deref name= index=0 type=slice_mut[T] in_bounds=no
+            step element name= index=0 type=T in_bounds=no
+              subscript
+                use : usize origin=k17 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k18
+function std.traits.slice_mut::index_at#2
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[T]
+  return_type=slice[T] body_type=slice[T] yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &slice_mut[T] origin=k1
+  param %1 i: range[usize] origin=k2
+  body
+    block : slice[T] origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        use : slice[T] origin=k5 continues=no
+          mode=copy
+          place root=temporary symbol=- name= module= type=slice[T]
+            root_value
+              call : slice[T] origin=k6 continues=no
+                context_origin=-
+                callee form=intrinsic name=range_view owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[]
+                  signature=fn(slice[T], usize, usize) -> slice[T] receiver=none
+                arg
+                  use : slice[T] origin=k7 continues=no
+                    mode=copy
+                    place root=temporary symbol=- name= module= type=slice[T]
+                      root_value
+                        call : slice[T] origin=k8 continues=no
+                          context_origin=-
+                          callee form=intrinsic name=slice_from_raw_parts owner_module= impl_target= trait_name= decl=null instance_of=null
+                            generic_args=[]
+                            signature=fn(*T, usize) -> slice[T] receiver=none
+                          arg
+                            call : *T origin=k9 continues=no
+                              context_origin=-
+                              callee form=intrinsic name=container_data owner_module= impl_target= trait_name= decl=null instance_of=null
+                                generic_args=[]
+                                signature=fn(&slice_mut[T]) -> *T receiver=none
+                              arg
+                                borrow : &slice_mut[T] origin=k10 continues=no
+                                  is_mut=no inserted=yes two_phase=no
+                                  place root=local symbol=%0 name=self module= type=&slice_mut[T]
+                                    step deref name= index=0 type=slice_mut[T] in_bounds=no
+                          arg
+                            call : usize origin=k11 continues=no
+                              context_origin=-
+                              callee form=intrinsic name=len owner_module= impl_target= trait_name= decl=null instance_of=null
+                                generic_args=[]
+                                signature=fn(&slice_mut[T]) -> usize receiver=none
+                              arg
+                                borrow : &slice_mut[T] origin=k12 continues=no
+                                  is_mut=no inserted=yes two_phase=no
+                                  place root=local symbol=%0 name=self module= type=&slice_mut[T]
+                                    step deref name= index=0 type=slice_mut[T] in_bounds=no
+                arg
+                  use : usize origin=k13 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=range[usize]
+                      step field name=start index=0 type=usize in_bounds=no
+                arg
+                  use : usize origin=k14 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=range[usize]
+                      step field name=end index=1 type=usize in_bounds=no
+  parameters_scope=k15
+function std.traits.slice_mut::index_at#3
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[T]
+  return_type=slice[T] body_type=slice[T] yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &slice_mut[T] origin=k1
+  param %1 i: closed_range[usize] origin=k2
+  body
+    block : slice[T] origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        use : slice[T] origin=k5 continues=no
+          mode=copy
+          place root=temporary symbol=- name= module= type=slice[T]
+            root_value
+              call : slice[T] origin=k6 continues=no
+                context_origin=-
+                callee form=intrinsic name=range_view_inclusive owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[]
+                  signature=fn(slice[T], usize, usize) -> slice[T] receiver=none
+                arg
+                  use : slice[T] origin=k7 continues=no
+                    mode=copy
+                    place root=temporary symbol=- name= module= type=slice[T]
+                      root_value
+                        call : slice[T] origin=k8 continues=no
+                          context_origin=-
+                          callee form=intrinsic name=slice_from_raw_parts owner_module= impl_target= trait_name= decl=null instance_of=null
+                            generic_args=[]
+                            signature=fn(*T, usize) -> slice[T] receiver=none
+                          arg
+                            call : *T origin=k9 continues=no
+                              context_origin=-
+                              callee form=intrinsic name=container_data owner_module= impl_target= trait_name= decl=null instance_of=null
+                                generic_args=[]
+                                signature=fn(&slice_mut[T]) -> *T receiver=none
+                              arg
+                                borrow : &slice_mut[T] origin=k10 continues=no
+                                  is_mut=no inserted=yes two_phase=no
+                                  place root=local symbol=%0 name=self module= type=&slice_mut[T]
+                                    step deref name= index=0 type=slice_mut[T] in_bounds=no
+                          arg
+                            call : usize origin=k11 continues=no
+                              context_origin=-
+                              callee form=intrinsic name=len owner_module= impl_target= trait_name= decl=null instance_of=null
+                                generic_args=[]
+                                signature=fn(&slice_mut[T]) -> usize receiver=none
+                              arg
+                                borrow : &slice_mut[T] origin=k12 continues=no
+                                  is_mut=no inserted=yes two_phase=no
+                                  place root=local symbol=%0 name=self module= type=&slice_mut[T]
+                                    step deref name= index=0 type=slice_mut[T] in_bounds=no
+                arg
+                  use : usize origin=k13 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=closed_range[usize]
+                      step field name=start index=0 type=usize in_bounds=no
+                arg
+                  use : usize origin=k14 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=closed_range[usize]
+                      step field name=last index=1 type=usize in_bounds=no
+  parameters_scope=k15
+function std.traits.slice_mut::index_at#4
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[T]
+  return_type=slice[T] body_type=slice[T] yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=yes
+  param %0 self: &slice_mut[T] origin=k1
+  param %1 i: range_from[usize] origin=k2
+  body
+    block : slice[T] origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        use : slice[T] origin=k5 continues=no
+          mode=copy
+          place root=temporary symbol=- name= module= type=slice[T]
+            root_value
+              call : slice[T] origin=k6 continues=no
+                context_origin=-
+                callee form=intrinsic name=range_view_from owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[]
+                  signature=fn(slice[T], usize) -> slice[T] receiver=none
+                arg
+                  use : slice[T] origin=k7 continues=no
+                    mode=copy
+                    place root=temporary symbol=- name= module= type=slice[T]
+                      root_value
+                        call : slice[T] origin=k8 continues=no
+                          context_origin=-
+                          callee form=intrinsic name=slice_from_raw_parts owner_module= impl_target= trait_name= decl=null instance_of=null
+                            generic_args=[]
+                            signature=fn(*T, usize) -> slice[T] receiver=none
+                          arg
+                            call : *T origin=k9 continues=no
+                              context_origin=-
+                              callee form=intrinsic name=container_data owner_module= impl_target= trait_name= decl=null instance_of=null
+                                generic_args=[]
+                                signature=fn(&slice_mut[T]) -> *T receiver=none
+                              arg
+                                borrow : &slice_mut[T] origin=k10 continues=no
+                                  is_mut=no inserted=yes two_phase=no
+                                  place root=local symbol=%0 name=self module= type=&slice_mut[T]
+                                    step deref name= index=0 type=slice_mut[T] in_bounds=no
+                          arg
+                            call : usize origin=k11 continues=no
+                              context_origin=-
+                              callee form=intrinsic name=len owner_module= impl_target= trait_name= decl=null instance_of=null
+                                generic_args=[]
+                                signature=fn(&slice_mut[T]) -> usize receiver=none
+                              arg
+                                borrow : &slice_mut[T] origin=k12 continues=no
+                                  is_mut=no inserted=yes two_phase=no
+                                  place root=local symbol=%0 name=self module= type=&slice_mut[T]
+                                    step deref name= index=0 type=slice_mut[T] in_bounds=no
+                arg
+                  use : usize origin=k13 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=range_from[usize]
+                      step field name=start index=0 type=usize in_bounds=no
+  parameters_scope=k14
+function std.traits.slice_mut::set_at
+  declared_name=set_at decl=set instance_of=null
+  generic_params=[T]
+  return_type=unit body_type=unit yield_type=<unknown>
+  receiver=exclusive coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &mut slice_mut[T] origin=k1
+  param %1 i: usize origin=k2
+  param %2 value: T origin=k3
+  body
+    block : unit origin=k4 continues=no
+      assign origin=k5 continues=no
+        compound=no
+        target
+          place root=local symbol=%0 name=self module= type=&mut slice_mut[T]
+            step deref name= index=0 type=slice_mut[T] in_bounds=no
+            step element name= index=0 type=T in_bounds=no
+              subscript
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+        use : T origin=k7 continues=no
+          mode=move
+          place root=local symbol=%2 name=value module= type=T
+  parameters_scope=k8
+function std.traits.slice_mut::view_mut
+  declared_name=view_mut decl=set instance_of=null
+  generic_params=[T]
+  return_type=slice_mut[T] body_type=slice_mut[T] yield_type=<unknown>
+  receiver=exclusive coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &mut slice_mut[T] origin=k1
+  param %1 i: range[usize] origin=k2
+  body
+    block : slice_mut[T] origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        call : slice_mut[T] origin=k5 continues=no
+          context_origin=-
+          callee form=intrinsic name=range_view owner_module= impl_target= trait_name= decl=null instance_of=null
+            generic_args=[]
+            signature=fn(&mut slice_mut[T], usize, usize) -> slice_mut[T] receiver=none
+          arg
+            borrow : &mut slice_mut[T] origin=k6 continues=no
+              is_mut=yes inserted=yes two_phase=yes
+              place root=local symbol=%0 name=self module= type=&mut slice_mut[T]
+                step deref name= index=0 type=slice_mut[T] in_bounds=no
+          arg
+            use : usize origin=k7 continues=no
+              mode=copy
+              place root=local symbol=%1 name=i module= type=range[usize]
+                step field name=start index=0 type=usize in_bounds=no
+          arg
+            use : usize origin=k8 continues=no
+              mode=copy
+              place root=local symbol=%1 name=i module= type=range[usize]
+                step field name=end index=1 type=usize in_bounds=no
+  parameters_scope=k9
+function std.traits.slice_mut::view_mut#2
+  declared_name=view_mut decl=set instance_of=null
+  generic_params=[T]
+  return_type=slice_mut[T] body_type=slice_mut[T] yield_type=<unknown>
+  receiver=exclusive coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &mut slice_mut[T] origin=k1
+  param %1 i: closed_range[usize] origin=k2
+  body
+    block : slice_mut[T] origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        call : slice_mut[T] origin=k5 continues=no
+          context_origin=-
+          callee form=intrinsic name=range_view_inclusive owner_module= impl_target= trait_name= decl=null instance_of=null
+            generic_args=[]
+            signature=fn(&mut slice_mut[T], usize, usize) -> slice_mut[T] receiver=none
+          arg
+            borrow : &mut slice_mut[T] origin=k6 continues=no
+              is_mut=yes inserted=yes two_phase=yes
+              place root=local symbol=%0 name=self module= type=&mut slice_mut[T]
+                step deref name= index=0 type=slice_mut[T] in_bounds=no
+          arg
+            use : usize origin=k7 continues=no
+              mode=copy
+              place root=local symbol=%1 name=i module= type=closed_range[usize]
+                step field name=start index=0 type=usize in_bounds=no
+          arg
+            use : usize origin=k8 continues=no
+              mode=copy
+              place root=local symbol=%1 name=i module= type=closed_range[usize]
+                step field name=last index=1 type=usize in_bounds=no
+  parameters_scope=k9
+function std.traits.slice_mut::view_mut#3
+  declared_name=view_mut decl=set instance_of=null
+  generic_params=[T]
+  return_type=slice_mut[T] body_type=slice_mut[T] yield_type=<unknown>
+  receiver=exclusive coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &mut slice_mut[T] origin=k1
+  param %1 i: range_from[usize] origin=k2
+  body
+    block : slice_mut[T] origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        call : slice_mut[T] origin=k5 continues=no
+          context_origin=-
+          callee form=intrinsic name=range_view_from owner_module= impl_target= trait_name= decl=null instance_of=null
+            generic_args=[]
+            signature=fn(&mut slice_mut[T], usize) -> slice_mut[T] receiver=none
+          arg
+            borrow : &mut slice_mut[T] origin=k6 continues=no
+              is_mut=yes inserted=yes two_phase=yes
+              place root=local symbol=%0 name=self module= type=&mut slice_mut[T]
+                step deref name= index=0 type=slice_mut[T] in_bounds=no
+          arg
+            use : usize origin=k7 continues=no
+              mode=copy
+              place root=local symbol=%1 name=i module= type=range_from[usize]
+                step field name=start index=0 type=usize in_bounds=no
+  parameters_scope=k8
+function std.traits.str::index_at
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[]
+  return_type=byte body_type=byte yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &str origin=k1
+  param %1 i: usize origin=k2
+  body
+    block : byte origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        use : byte origin=k5 continues=no
+          mode=copy
+          place root=local symbol=%0 name=self module= type=&str
+            step deref name= index=0 type=str in_bounds=no
+            step element name= index=0 type=byte in_bounds=no
+              subscript
+                use : usize origin=k6 continues=no
+                  mode=copy
+                  place root=local symbol=%1 name=i module= type=usize
+  parameters_scope=k7
+function std.traits.str::index_at#2
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[]
+  return_type=str body_type=str yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &str origin=k1
+  param %1 i: range[usize] origin=k2
+  body
+    block : str origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        use : str origin=k5 continues=no
+          mode=copy
+          place root=temporary symbol=- name= module= type=str
+            root_value
+              call : str origin=k6 continues=no
+                context_origin=-
+                callee form=intrinsic name=range_view owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[]
+                  signature=fn(&str, usize, usize) -> str receiver=none
+                arg
+                  borrow : &str origin=k7 continues=no
+                    is_mut=no inserted=yes two_phase=no
+                    place root=local symbol=%0 name=self module= type=&str
+                      step deref name= index=0 type=str in_bounds=no
+                arg
+                  use : usize origin=k8 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=range[usize]
+                      step field name=start index=0 type=usize in_bounds=no
+                arg
+                  use : usize origin=k9 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=range[usize]
+                      step field name=end index=1 type=usize in_bounds=no
+  parameters_scope=k10
+function std.traits.str::index_at#3
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[]
+  return_type=str body_type=str yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &str origin=k1
+  param %1 i: closed_range[usize] origin=k2
+  body
+    block : str origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        use : str origin=k5 continues=no
+          mode=copy
+          place root=temporary symbol=- name= module= type=str
+            root_value
+              call : str origin=k6 continues=no
+                context_origin=-
+                callee form=intrinsic name=range_view_inclusive owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[]
+                  signature=fn(&str, usize, usize) -> str receiver=none
+                arg
+                  borrow : &str origin=k7 continues=no
+                    is_mut=no inserted=yes two_phase=no
+                    place root=local symbol=%0 name=self module= type=&str
+                      step deref name= index=0 type=str in_bounds=no
+                arg
+                  use : usize origin=k8 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=closed_range[usize]
+                      step field name=start index=0 type=usize in_bounds=no
+                arg
+                  use : usize origin=k9 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=closed_range[usize]
+                      step field name=last index=1 type=usize in_bounds=no
+  parameters_scope=k10
+function std.traits.str::index_at#4
+  declared_name=index_at decl=set instance_of=null
+  generic_params=[]
+  return_type=str body_type=str yield_type=<unknown>
+  receiver=shared coroutine=none
+  generated=no compile_time=no expression_body=no start=-
+  machine=no
+  param %0 self: &str origin=k1
+  param %1 i: range_from[usize] origin=k2
+  body
+    block : str origin=k3 continues=no
+      return origin=k4 continues=no
+        suspension=-
+        use : str origin=k5 continues=no
+          mode=copy
+          place root=temporary symbol=- name= module= type=str
+            root_value
+              call : str origin=k6 continues=no
+                context_origin=-
+                callee form=intrinsic name=range_view_from owner_module= impl_target= trait_name= decl=null instance_of=null
+                  generic_args=[]
+                  signature=fn(&str, usize) -> str receiver=none
+                arg
+                  borrow : &str origin=k7 continues=no
+                    is_mut=no inserted=yes two_phase=no
+                    place root=local symbol=%0 name=self module= type=&str
+                      step deref name= index=0 type=str in_bounds=no
+                arg
+                  use : usize origin=k8 continues=no
+                    mode=copy
+                    place root=local symbol=%1 name=i module= type=range_from[usize]
+                      step field name=start index=0 type=usize in_bounds=no
+  parameters_scope=k9
 module std.traits file=yes
 function std.traits.array::contains
   declared_name=contains decl=set instance_of=null
@@ -128929,6 +131336,7 @@ module std.string file=yes
 module std.sync file=yes
 module std.test file=yes
 module std.time file=yes
+module std.traits file=yes
 module std.traits file=yes
 module std.traits file=yes
 module std.traits file=yes

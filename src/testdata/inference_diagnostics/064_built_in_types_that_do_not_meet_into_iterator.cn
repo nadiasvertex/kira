@@ -1,0 +1,33 @@
+module built_in_types_that_do_not_meet_into_iterator
+
+# A `&` cannot run an iterator on, and a slice cannot give its elements away.
+
+def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+    var t = 0
+    for x in xs:
+        t += x
+    t
+
+def show_all[C](xs: C) -> unit where C: into_iterator[string]:
+    for x in xs:
+        println("{x}")
+
+generator def one() -> some iterator[int32]:
+    yield 1
+
+def lent_iterator() -> int32:
+    let it = (0..5).iter()
+    total(&it)
+
+def lent_generator() -> int32:
+    let g = one()
+    total(&g)
+
+def lent_strings(xs: slice[string]) -> unit:
+    show_all(xs)
+
+# These are fine.
+def through_mut() -> int32:
+    var it = (0..5).iter()
+    var g = one()
+    total(&mut it) + total(&mut g) + total(it)

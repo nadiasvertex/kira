@@ -2745,6 +2745,11 @@ auto checker::borrow_lacks_ownership(type_id subject,
     return false;
   }
   const auto referent = strip_refs(subject);
+  // Taking a value from an iterator changes it, also one that is `copy`. A loop
+  // over a `&mut` of one takes the values it gives.
+  if (&trait == standard_trait("into_iterator") && is_own_iterator(referent)) {
+    return lends_shared(subject);
+  }
   if (type_is_copy(referent)) {
     return false;
   }
@@ -2761,6 +2766,21 @@ auto checker::borrow_lacks_ownership(type_id subject,
       impls_for(referent, &trait), [this](const impl_match &match) -> bool {
         return !match.args.empty() && !type_is_copy(match.args.front());
       });
+}
+
+auto checker::uncopied_element(type_id subject, std::string_view missing)
+    -> std::optional<type_id> {
+  if (!missing.starts_with("into_iterator")) {
+    return std::nullopt;
+  }
+  for (const auto &match :
+       impls_for(subject, standard_trait("into_iterator"))) {
+    if (const auto unmet = unmet_impl_bound(match);
+        unmet.has_value() && unmet->second == "copy") {
+      return unmet->first;
+    }
+  }
+  return std::nullopt;
 }
 
 auto checker::lends_what_is_taken(type_id subject, std::string_view missing)
@@ -3339,6 +3359,15 @@ auto checker::check_call_bounds(const ast::call_expr &call,
     // `(int64, fn() -> int64)` for `T: eq`: the tuple's `eq` comes from
     // `std.traits`, and what keeps it from applying is an element.
     diag.with_help(*structural);
+  } else if (const auto kept = uncopied_element(failed->subject,
+                                                failed->missing.front())) {
+    const auto element = session_.types_.display(*kept);
+    diag.with_help(std::format(
+        "A loop over a `{0}` copies each element out, and a `{1}` is not "
+        "`copy`. Pass the collection that owns the elements, or write a "
+        "function that takes a `{0}`: a loop there names each element in "
+        "place.",
+        subject_name, element));
   } else if (const auto short_of = blanket_shortfall(
                  failed->subject,
                  [&](const ast::trait_decl &trait) -> bool {

@@ -1,6 +1,7 @@
 module std.option
 
-use std.iter.iterator
+use std.iter.{into_iterator, iterator}
+use std.traits.replace
 
 # Inherent methods on `option[T]`.
 #
@@ -56,6 +57,11 @@ impl[T] iterator[&T] for option_iter[T]:
             @some(x) => @some(x)
             @none => @none
 
+impl[T] into_iterator[&T] for option_iter[T]:
+    type iter = option_iter[T]
+    def into_iter(self: self) -> option_iter[T]:
+        return self
+
 impl[T] iterator[&mut T] for option_iter_mut[T]:
     def next(mut self) -> option[&mut T]:
         if self.done:
@@ -64,3 +70,25 @@ impl[T] iterator[&mut T] for option_iter_mut[T]:
         return match self.src:
             @some(mut x) => @some(x)
             @none => @none
+
+impl[T] into_iterator[&mut T] for option_iter_mut[T]:
+    type iter = option_iter_mut[T]
+    def into_iter(self: self) -> option_iter_mut[T]:
+        return self
+
+#: An iterator over an option's value, if there is one, by value.
+pub type option_into_iter[T] = { held: option[T] }
+
+impl[T] iterator[T] for option_into_iter[T]:
+    def next(mut self) -> option[T]:
+        return replace(&mut self.held, @none)
+
+impl[T] into_iterator[T] for option_into_iter[T]:
+    type iter = option_into_iter[T]
+    def into_iter(self: self) -> option_into_iter[T]:
+        return self
+
+impl[T] into_iterator[T] for option[T]:
+    type iter = option_into_iter[T]
+    def into_iter(self: self) -> option_into_iter[T]:
+        return option_into_iter { held: self }
