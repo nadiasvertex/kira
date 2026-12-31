@@ -116,7 +116,31 @@ def lead[T: copy + show](xs: &list[T]) -> string:
 
 The caller is checked once, for types and for ownership, whether or not the program calls it. If the called function cannot be checked at those type parameters, because its body uses something not every `T` has, that is not a mistake by itself. The caller is checked for each instance instead, and a type that lacks what the body uses is reported there.
 
+The result of such a call has its type before a number literal beside it takes a default, and a literal in an argument can still get its type from the result:
+
+```cinder
+def size_of(x): x.len()
+def value_of(p): p.v
+type cell_of[T] = { v: T }
+
+size_of(xs) == 3                            # the 3 is a usize
+let e: int64 = value_of(cell_of { v: 3 })   # the 3 is an int64
+```
+
 The bounds it does imply are still checked at the call. A method with an unannotated parameter is an implicit generic in the same way, and so is a trait default. A call through a bound (`x.tag(1)` with `x: &T` and `T: tagged`) is checked against the bounds that the default's body implies.
+
+A function can write some type parameters in brackets and leave the types of other parameters out. A call answers the written ones as for any generic function, from its arguments, its brackets or the type it is expected to have. The others work as described above, and their bounds are added to the written ones:
+
+```cinder
+def repeat[T: copy](x: T, n) -> list[T]:
+    var out: list[T] = []
+    for _ in 0..n.len():
+        out.push(x)
+    out
+
+repeat(7, "abc")            # T is int32, and `n` is a str
+repeat[int64](7, "abc")     # T is int64
+```
 
 #### Literals and open types
 

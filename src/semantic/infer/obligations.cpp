@@ -14,6 +14,8 @@ auto obligation_kind_name(obligation_kind kind) -> std::string_view {
     return "trait bound";
   case obligation_kind::refinement:
     return "refinement";
+  case obligation_kind::call_result:
+    return "call result";
   case obligation_kind::defaulting:
     return "defaulting";
   }
@@ -147,7 +149,10 @@ auto obligation_queue::run_fixpoint()
       // `flush`, once this fixpoint has settled — a default asked here would
       // answer before the constraint that was about to arrive, which is
       // indistinguishable from a wrong inference and impossible to explain.
-      if (records_[id].goal.kind == obligation_kind::defaulting) {
+      // A call's result is asked for there too.
+      if (const auto kind = records_[id].goal.kind;
+          kind == obligation_kind::defaulting ||
+          kind == obligation_kind::call_result) {
         continue;
       }
       auto attempted = attempt(id);
@@ -193,27 +198,32 @@ auto obligation_queue::flush(const std::function<bool(type_id)> &may_default)
     return settled;
   }
 
-  // Only now, with everything else stalled, may a default be applied — and
+  // Only now, with everything else stalled, may a call be asked for its
+  // result, and only with those stalled too may a default be applied — and
   // one at a time, each followed by another full fixpoint. A default that
   // won a race against a constraint which had not yet arrived would be
   // indistinguishable from a wrong inference, and impossible to explain.
   while (true) {
-    auto applied = false;
-    for (size_t i = 0; i < records_.size(); ++i) {
-      const auto id = static_cast<obligation_id>(i);
-      if (records_[i].discharged ||
-          records_[i].goal.kind != obligation_kind::defaulting ||
-          records_[i].goal.watches.empty() ||
-          !may_default(records_[i].goal.watches.front())) {
-        continue;
-      }
-      auto attempted = attempt(id);
-      if (!attempted.has_value()) {
-        return std::unexpected(std::move(attempted.error()));
-      }
-      if (*attempted) {
-        applied = true;
-        break;
+    auto asked = ask_calls(may_default);
+    if (!asked.has_value()) {
+      return std::unexpected(std::move(asked.error()));
+    }
+    auto applied = *asked;
+    // The leaves a decision may still solve come second.
+    for (const auto awaited : {false, true}) {
+      for (size_t i = 0; i < records_.size() && !applied; ++i) {
+        const auto &goal = records_[i].goal;
+        if (records_[i].discharged ||
+            goal.kind != obligation_kind::defaulting || goal.watches.empty() ||
+            !may_default(goal.watches.front()) ||
+            is_awaited(goal.watches.front()) != awaited) {
+          continue;
+        }
+        auto attempted = attempt(static_cast<obligation_id>(i));
+        if (!attempted.has_value()) {
+          return std::unexpected(std::move(attempted.error()));
+        }
+        applied = *attempted;
       }
     }
     if (!applied) {
@@ -226,6 +236,46 @@ auto obligation_queue::flush(const std::function<bool(type_id)> &may_default)
       return again;
     }
   }
+}
+
+auto obligation_queue::ask_calls(const std::function<bool(type_id)> &wanted)
+    -> std::expected<bool, obligation_failure> {
+  const auto any_wanted = [&](const std::vector<type_id> &types) -> bool {
+    return std::ranges::any_of(types, [&](type_id type) -> bool {
+      return std::ranges::any_of(ctx_->open_vars(type), wanted);
+    });
+  };
+  for (size_t i = 0; i < records_.size(); ++i) {
+    const auto &goal = records_[i].goal;
+    if (records_[i].discharged || records_[i].running ||
+        goal.kind != obligation_kind::call_result ||
+        (!any_wanted(goal.watches) &&
+         !(goal.binds.has_value() && any_wanted(*goal.binds)))) {
+      continue;
+    }
+    auto attempted = attempt(static_cast<obligation_id>(i));
+    if (!attempted.has_value() || *attempted) {
+      return attempted;
+    }
+  }
+  return false;
+}
+
+auto obligation_queue::is_awaited(type_id leaf) const -> bool {
+  const auto root = ctx_->find(leaf);
+  const auto mentions = [&](const std::vector<type_id> &types) -> bool {
+    return std::ranges::any_of(types, [&](type_id type) -> bool {
+      return std::ranges::any_of(
+          ctx_->open_vars(type),
+          [&](type_id open) -> bool { return ctx_->find(open) == root; });
+    });
+  };
+  return std::ranges::any_of(records_, [&](const record &entry) -> bool {
+    const auto &goal = entry.goal;
+    return !entry.discharged && goal.kind != obligation_kind::defaulting &&
+           goal.binds.has_value() && mentions(*goal.binds) &&
+           !mentions(goal.watches);
+  });
 }
 
 } // namespace cinder::semantic::infer

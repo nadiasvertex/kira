@@ -1,0 +1,20 @@
+module codegen_stress.functions_checked_per_instance_at_compile_time
+
+# A `static let` can call a function whose parameters have no types, wherever
+# the function is written, and run-time code can call the same function.
+# expect: 114
+
+def plus_first(x, ys): x + ys[0]
+def total(x, y): x + y
+def mixed[T: copy](x: T, ys): (x, ys.len())
+static let two: list[int32] = [2]
+static let same = 3 == plus_first(1, [2])
+static let first = plus_first(1, two)
+static let both = total(first, 4)
+static let pair = mixed(both, "abcd")
+def main() -> int32:
+    let (seven, four) = pair
+    var out = first + seven + int32(four)
+    if same:
+        out += plus_first(40, [60])
+    out

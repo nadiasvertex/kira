@@ -938,6 +938,28 @@ auto checker::copy_projection_sites(const ast::clone_map &pairs) -> void {
                           steps);
     }
   }
+  // A type that is written as an expression (`C.output.from(1)`) is read into
+  // a node of its own, for the clone as for the original.
+  auto as_expressions = std::vector<
+      std::pair<const ast::expr *, std::vector<projection_step>>>{};
+  for (const auto &[written, type] : session_.written_types_) {
+    const auto clone = pairs.find(written);
+    const auto *named = ast::as<const ast::named_type>(type);
+    if (clone == pairs.end() || named == nullptr) {
+      continue;
+    }
+    if (const auto site = projection_sites_.find(named);
+        site != projection_sites_.end()) {
+      as_expressions.emplace_back(static_cast<const ast::expr *>(clone->second),
+                                  site->second);
+    }
+  }
+  for (const auto &[clone, steps] : as_expressions) {
+    if (const auto *type =
+            ast::as<const ast::named_type>(type_written_as(*clone))) {
+      copied.emplace_back(type, steps);
+    }
+  }
   for (auto &[clone, steps] : copied) {
     projection_sites_.insert_or_assign(clone, std::move(steps));
   }

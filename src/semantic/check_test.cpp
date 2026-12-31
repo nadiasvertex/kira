@@ -7,6 +7,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -19,6 +20,7 @@
 #include "src/parser/parser.h"
 #include "src/semantic/check.h"
 #include "src/semantic/checker_results.h"
+#include "src/semantic/emit.h"
 #include "src/testing/shard.h"
 #include "src/testing/stdlib_fixtures.h"
 #include "src/testing/test_assert.h"
@@ -93,12 +95,17 @@ auto prelude_fixtures() -> std::vector<source_fixture> {
   return fixtures;
 }
 
+/// With `as_the_driver`, the program is checked as `cinder` does it, up to the
+/// core, where a type that nothing settled is reported.
 auto analyze_sources(
     const std::vector<source_fixture> &extra_fixtures,
     const std::function<void(const cinder::semantic::checker_output &)>
-        &inspect_output = {}) -> analyzed_session {
+        &inspect_output = {},
+    bool as_the_driver = false) -> analyzed_session {
   auto fixtures = prelude_fixtures();
-  fixtures.insert(fixtures.end(), extra_fixtures.begin(), extra_fixtures.end());
+  // The driver puts the program before the library.
+  fixtures.insert(as_the_driver ? fixtures.begin() : fixtures.end(),
+                  extra_fixtures.begin(), extra_fixtures.end());
 
   auto sources = cinder::source_manager{};
   auto diag = cinder::diagnostic_bag{};
@@ -141,11 +148,18 @@ auto analyze_sources(
     fail("expected check test fixtures to parse");
   }
   auto comptime = cinder::comptime_vm::vm_backend{};
-  const auto checked = cinder::semantic::validate_semantics(
-      parsed_modules, diag, file_has_errors,
-      cinder::semantic::semantic_options{.comptime = &comptime});
-  if (inspect_output) {
-    inspect_output(checked);
+  const auto options =
+      cinder::semantic::semantic_options{.comptime = &comptime,
+                                         .report_unsettled_types = as_the_driver};
+  if (as_the_driver) {
+    (void)cinder::core::validate_program(parsed_modules, diag, file_has_errors,
+                                         options);
+  } else {
+    const auto checked = cinder::semantic::validate_semantics(
+        parsed_modules, diag, file_has_errors, options);
+    if (inspect_output) {
+      inspect_output(checked);
+    }
   }
 
   return analyzed_session{
@@ -185,9 +199,78 @@ auto analyze_test_data_directory(std::string_view dirname) -> analyzed_session {
   return analyze_sources(fixtures);
 }
 
+/// The declarations of a program at module level, each with the lines it
+/// spans. The `module` line and comments are left out.
+auto declarations_of(const std::string &text) -> std::vector<std::string> {
+  auto out = std::vector<std::string>{};
+  auto lines = std::istringstream{text};
+  for (auto line = std::string{}; std::getline(lines, line);) {
+    if (line.empty() || line.front() == '#' || line.starts_with("module ")) {
+      continue;
+    }
+    if (line.front() != ' ' || out.empty()) {
+      out.emplace_back();
+    }
+    out.back() += line + '\n';
+  }
+  return out;
+}
+
+/// Checks `filename` of the codegen corpus with its declarations in many
+/// orders: each one first, forwards and backwards. What a program means does
+/// not depend on where its functions stand.
+auto expect_clean_in_any_order(std::string_view filename) -> void {
+  const auto dir = cinder::testing::find_test_data_dir("codegen_stress");
+  auto declarations = declarations_of(
+      cinder::testing::load_test_data_file(dir.string(), filename));
+  expect(declarations.size() > 2, "expected a program with declarations");
+  for (const auto backwards : {false, true}) {
+    if (backwards) {
+      std::ranges::reverse(declarations);
+    }
+    for (std::size_t turn = 0; turn < declarations.size(); ++turn) {
+      std::ranges::rotate(declarations, declarations.begin() + 1);
+      auto text = std::string{"module any_order\n"};
+      for (const auto &declaration : declarations) {
+        text += declaration;
+      }
+      expect_clean(
+          analyze_sources({{.path = std::string(filename), .text = text}}, {},
+                          /*as_the_driver=*/true),
+          std::format("expected {} to check in any order; it does not as\n{}",
+                      filename, text));
+    }
+  }
+}
+
 // ==========================================================================
 //  Programs that must check cleanly
 // ==========================================================================
+
+auto test_work_of_other_functions_in_any_order() -> void {
+  expect_clean_in_any_order(
+      "615_work_deferred_by_one_function_is_kept_by_the_next.cn");
+}
+
+auto test_call_results_in_any_order() -> void {
+  expect_clean_in_any_order(
+      "616_a_call_says_its_result_before_numbers_default.cn");
+}
+
+auto test_hidden_types_in_any_order() -> void {
+  expect_clean_in_any_order(
+      "617_hidden_types_wait_for_functions_checked_per_instance.cn");
+}
+
+auto test_compile_time_calls_in_any_order() -> void {
+  expect_clean_in_any_order(
+      "620_functions_checked_per_instance_at_compile_time.cn");
+}
+
+auto test_written_and_unwritten_types_in_any_order() -> void {
+  expect_clean_in_any_order(
+      "618_written_type_parameters_beside_parameters_without_types.cn");
+}
 
 auto test_accepts_typed_core_program() -> void {
   const auto analyzed = analyze_test_data_file("accept_typed_core_program.cn");
@@ -9900,6 +9983,14 @@ auto main() -> int {
          test_struct_literal_settles_from_expected_type},
         {"test_none_argument_settles_from_solution",
          test_none_argument_settles_from_solution},
+        {"test_work_of_other_functions_in_any_order",
+         test_work_of_other_functions_in_any_order},
+        {"test_call_results_in_any_order", test_call_results_in_any_order},
+        {"test_hidden_types_in_any_order", test_hidden_types_in_any_order},
+        {"test_compile_time_calls_in_any_order",
+         test_compile_time_calls_in_any_order},
+        {"test_written_and_unwritten_types_in_any_order",
+         test_written_and_unwritten_types_in_any_order},
     };
 
     const auto shard = cinder::testing::current_shard();

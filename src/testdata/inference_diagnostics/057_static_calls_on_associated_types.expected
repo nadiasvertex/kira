@@ -1,0 +1,20 @@
+error: no static member `from` on `C.output`
+  --> 057_static_calls_on_associated_types.cn:6:5
+    6 |     C.output.from(1)
+      |     ^^^^^^^^^^^^^ not provided by any bound
+  note: `C.output` is a type parameter with no bounds, so nothing is known about it: a body can only call methods its bounds promise
+  help: `from` is a method of the trait `from[T]`. Add the bound — `where C.output: from[T]`, with `T` replaced by the type this code means — and every caller must then pass a type that implements it.
+
+error: no bound on `C` has an associated type `nosuch`
+  --> 057_static_calls_on_associated_types.cn:7:5
+    7 |     C.nosuch.from(1)
+      |     ^^^^^^^^ unknown associated type
+  help: `C.nosuch` is the type that a trait's `type nosuch` stands for on `C`. Bound `C` by the trait that declares it.
+
+error: no static member `nosuch` on `C.output`
+  --> 057_static_calls_on_associated_types.cn:8:5
+    8 |     C.output.nosuch(1)
+      |     ^^^^^^^^^^^^^^^ not provided by any bound
+  note: `C.output` is a type parameter with no bounds, so nothing is known about it: a body can only call methods its bounds promise
+  help: No trait declares a method `nosuch`. Declare one that does, bound `C.output` by it, and implement it for the types you pass.
+

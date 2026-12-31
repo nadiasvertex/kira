@@ -1,0 +1,50 @@
+error: `added` needs `T: add`, and `str` does not satisfy it
+  --> 056_written_and_unwritten_types.cn:20:13
+   20 |     let b = added("s", 1)
+      |             ^^^^^^^^^^^^^ `T` is `str` in this call
+  note: `added`'s bound on `T` is declared here
+    --> 056_written_and_unwritten_types.cn:12:14
+     12 | def added[T: add + copy](x: T, y): (x + x, y + y)
+        |              ^^^^^^^^^^ the bound
+  help: `str` implements `add`, but its `output` is `string`. A bound on `add` fixes `output` to `str`, so code written against the bound expects a `str`. Call the operation on `str` directly, or write the function for `str` with an annotated parameter.
+
+error: cannot tell what `T` is in this call to `none`
+  --> 056_written_and_unwritten_types.cn:22:13
+   22 |     let d = none(3)
+      |             ^^^^^^^ `T` is a type parameter this call leaves unsolved
+  help: `none` is compiled once per concrete type, so every type parameter has to be pinned down. Either give it outright in brackets (`none[int32](...)`), or annotate the value that should determine `T` — an annotated `let`, a declared return type, or any other context with a known type is used to solve a parameter the arguments leave open.
+
+error: missing argument `n` in call to `pinned`
+  --> 056_written_and_unwritten_types.cn:24:13
+   24 |     let f = pinned(1)
+      |             ^^^^^^^^^ call is missing a required argument
+  note: `pinned` is declared here
+    --> 056_written_and_unwritten_types.cn:8:1
+      8 | def pinned[T: copy](x: T, n):
+        | ^^^ declaration
+
+error: argument for `n` has type `str`, but `pinned`'s body needs `int64`
+  --> 056_written_and_unwritten_types.cn:19:13
+   19 |     let a = pinned("s", "t")
+      |             ^^^^^^^^^^^^^^^^ wrong type for this parameter
+  help: `n` has no annotation, so its type comes from how `pinned`'s own body uses it — never from a call. Here the body requires `int64`.
+
+error: `door` does not satisfy `add`, which `added` needs for `+`
+  --> 056_written_and_unwritten_types.cn:21:13
+   21 |     let c = added(1, door { n: 1 })
+      |             ^^^^^^^^^^^^^^^^^^^^^^^ `door` is passed here
+  note: `added`'s parameter has no annotation, so its bounds come from how the body uses it
+    --> 056_written_and_unwritten_types.cn:12:44
+     12 | def added[T: add + copy](x: T, y): (x + x, y + y)
+        |                                            ^^^^^ this needs `add`
+  help: Pass a type that implements `add`, or implement it for `door` — `impl add for door:`.
+
+error: cannot index a value of type `int32`
+  --> 056_written_and_unwritten_types.cn:16:25
+   16 | def first[T](x: T, ys): ys[0]
+      |                         ^^^^^ not an indexable value
+  note: instantiated from here, as `first$int32$int32`
+    --> 056_written_and_unwritten_types.cn:23:13
+     23 |     let e = first(1, 2)
+        |             ^^^^^^^^^^^ this call needs that copy
+

@@ -49,7 +49,8 @@ auto facts_of(semantic::checker_output &out) -> program_facts {
       .static_global_owners = &out.static_global_owners,
       .fmt_types = &out.fmt_types,
       .bounds = &out.bounds,
-      .overrides = &out.overrides});
+      .overrides = &out.overrides,
+      .instance_sites = &out.instance_sites});
 }
 
 auto checked_program::facts() const -> program_facts {
@@ -249,7 +250,8 @@ public:
     // In every scope: only the one that builds its template builds it.
     auto symbolic = std::vector<const ast::func_decl *>{};
     for (const auto &[decl, instance] : src_.symbolic_instances) {
-      if (instance.owner_module == module_name && instance.usable()) {
+      if (instance.owner_module == module_name && instance.usable() &&
+          !instance.for_result) {
         symbolic.push_back(decl);
       }
     }
@@ -508,10 +510,6 @@ public:
       case template_kind::declared:
         templates_.insert_or_assign(
             planned.decl, declared_params(*planned.decl, planned.block_params));
-        if (planned.over_self) {
-          auto &params = templates_.at(planned.decl);
-          params.insert(params.begin(), src_.types.type_param("self"));
-        }
         break;
       case template_kind::implicit:
         templates_.insert_or_assign(planned.decl,
@@ -521,6 +519,10 @@ public:
       case template_kind::symbolic:
         // Those of its template, once every plan is read (`open_symbolic`).
         break;
+      }
+      if (planned.over_self) {
+        auto &params = templates_.at(planned.decl);
+        params.insert(params.begin(), src_.types.type_param("self"));
       }
       if (planned.generic != template_kind::none) {
         planned_templates_.insert_or_assign(planned.decl, planned);

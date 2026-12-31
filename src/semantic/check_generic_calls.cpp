@@ -259,6 +259,8 @@ auto checker::find_or_check_generic_instance(
   });
   sites.push_back(std::move(frame));
 
+  session_.instance_sites_.emplace(instance, sites);
+
   auto queued = pending_instance{
       .instance = instance,
       .tmpl = &decl,
@@ -1385,6 +1387,11 @@ auto checker::wire_leaf_queue() -> void {
         return resolve_deferred_method_call(
             pending_method_calls_[goal.payload]);
       });
+  leaf_queue_.set_resolver(
+      infer::obligation_kind::call_result,
+      [this](const infer::obligation &goal) -> infer::obligation_report {
+        return resolve_call_result(asked_calls_[goal.payload]);
+      });
 }
 
 /// Runs one deferred call, under the context it was deferred from.
@@ -1554,7 +1561,9 @@ auto checker::classify_probe(
     }
   }
   const auto &param_types = param_types_for(*probe.decl, file_.module_);
-  const auto open = has_open_param(*probe.decl, param_types);
+  // One that writes parameters in brackets needs an instance either way.
+  const auto open = has_open_param(*probe.decl, param_types) ||
+                    is_generic_template(*probe.decl);
   open_param_decls_[probe.decl] = open;
   if (!open) {
     return;
@@ -1659,7 +1668,9 @@ auto checker::type_group_call(pending_open_param_call &call) -> void {
   }
   if (const auto found = open_returns_.find(call.decl);
       found != open_returns_.end() && call.result_leaf != k_unknown_type) {
-    (void)leaf_engine_.unify(found->second, call.result_leaf,
+    (void)leaf_engine_.unify(substitute_solved(found->second,
+                                               open_call_bindings(call)),
+                             call.result_leaf,
                              infer::k_no_cause);
   }
   call.typed = true;
@@ -1718,7 +1729,9 @@ auto checker::resolve_open_param_calls() -> void {
     if (!item.typed) {
       type_open_param_call(item);
     }
-    if (classified->second) {
+    if (item.refused) {
+      // Reported; there is no instance to make.
+    } else if (classified->second) {
       name_open_param_instance(std::move(item));
     } else if (item.block_generic) {
       // An ordinary method after all: its instance is the block's alone.
@@ -1759,9 +1772,30 @@ auto checker::type_open_param_call(pending_open_param_call &item) -> void {
   const auto &decl = *item.decl;
   const auto saved_file = std::exchange(file_.file_id_, item.file);
   const auto *saved_module = std::exchange(file_.module_, item.module);
-  // A method of a generic block states its signature in the block's
-  // parameters (`T`); this call's receiver says what they are.
-  const auto block = open_call_block_bindings(item);
+  // The signature is stated in the parameters the function writes and those
+  // of its block; this call's arguments and receiver say what they are.
+  const auto block = open_call_bindings(item);
+  // An argument for a parameter whose type the body says outright.
+  const auto meet_pinned = [&](size_t i, type_id pinned) -> void {
+    if (leaf_engine_.unify(pinned, item.call_params[i], infer::k_no_cause)
+            .has_value()) {
+      return;
+    }
+    item.refused = true;
+    error_with_help(
+        item.call->span,
+        std::format("argument for `{}` has type `{}`, but `{}`'s body needs "
+                    "`{}`",
+                    param_name_of(decl.params[i]),
+                    session_.types_.display(settle(item.call_params[i])),
+                    decl.name, session_.types_.display(pinned)),
+        "wrong type for this parameter",
+        std::format("`{}` has no annotation, so its type comes from how "
+                    "`{}`'s own body uses it — never from a call. Here the "
+                    "body requires `{}`.",
+                    param_name_of(decl.params[i]), decl.name,
+                    session_.types_.display(pinned)));
+  };
   if (!open_param_decls_.at(item.decl)) {
     const auto &callee_types = param_types_for(decl, item.owner);
     for (size_t i = 0; i < decl.params.size() && i < item.call_params.size() &&
@@ -1771,23 +1805,7 @@ auto checker::type_open_param_call(pending_open_param_call &item) -> void {
           callee_types[i] == k_unknown_type) {
         continue;
       }
-      const auto pinned = substitute_solved(settle(callee_types[i]), block);
-      if (!leaf_engine_.unify(pinned, item.call_params[i], infer::k_no_cause)
-               .has_value()) {
-        error_with_help(
-            item.call->span,
-            std::format("argument for `{}` has type `{}`, but `{}`'s "
-                        "body needs `{}`",
-                        param_name_of(decl.params[i]),
-                        session_.types_.display(settle(item.call_params[i])),
-                        decl.name, session_.types_.display(pinned)),
-            "wrong type for this parameter",
-            std::format("`{}` has no annotation, so its type comes from "
-                        "how `{}`'s own body uses it — never from a "
-                        "call. Here the body requires `{}`.",
-                        param_name_of(decl.params[i]), decl.name,
-                        session_.types_.display(pinned)));
-      }
+      meet_pinned(i, substitute_solved(settle(callee_types[i]), block));
     }
     if (item.result_leaf != k_unknown_type) {
       const auto found = inferred_returns_.find(item.decl);
@@ -1835,6 +1853,10 @@ auto checker::type_open_param_call(pending_open_param_call &item) -> void {
         signature.params[i] == k_unknown_type) {
       continue;
     }
+    if (!mentions_type_var(signature.params[i])) {
+      meet_pinned(i, substitute_solved(signature.params[i], block));
+      continue;
+    }
     // A failure is the instance's to report, against a concrete type.
     (void)leaf_engine_.unify(instantiate(signature.params[i]),
                              item.call_params[i], infer::k_no_cause);
@@ -1848,6 +1870,7 @@ auto checker::type_open_param_call(pending_open_param_call &item) -> void {
         return fresh.contains(var);
       })) {
     settle_result(*item.call, item.result_leaf, instantiate(signature.result));
+    item.result_stated = true;
   }
   // In a probed body, the callee's bounds on its parameters are bounds on
   // the arguments (chapter 4: they are part of its signature). One checked
@@ -1925,8 +1948,7 @@ auto checker::record_open_param_template_args(
   if (!item.bound.has_value() &&
       (found == session_.resolved_callees_.end() ||
        found->second.decl != item.decl ||
-       !found->second.template_args.empty() ||
-       !item.decl->type_params.empty())) {
+       !found->second.template_args.empty())) {
     return;
   }
   auto args = std::vector<type_id>{};
@@ -1945,6 +1967,13 @@ auto checker::record_open_param_template_args(
         return;
       }
     }
+  }
+  for (const auto &param : item.decl->type_params) {
+    const auto answer = block.find(param_id(param));
+    if (answer == block.end()) {
+      return;
+    }
+    args.push_back(answer->second);
   }
   if (const auto signature = implicit_signatures_.find(item.decl);
       signature != implicit_signatures_.end()) {
@@ -1989,16 +2018,24 @@ auto checker::name_open_param_instance(pending_open_param_call item) -> void {
   if (item.block_generic && mentions_type_var(settle(item.self_type))) {
     open.push_back(item.self_type);
   }
+  for (const auto &[name, type] : item.own.type_slots) {
+    if (mentions_type_var(settle(type))) {
+      open.push_back(type);
+    }
+  }
   // In the calling file and module, and in no template's body: the
   // queue may run the naming from anywhere.
   const auto saved_file = std::exchange(file_.file_id_, item.file);
   const auto *saved_module = std::exchange(file_.module_, item.module);
   const auto *saved_template =
       std::exchange(function_.current_template_, nullptr);
+  if (item.result_leaf != k_unknown_type && !item.result_stated &&
+      (!open.empty() || mentions_type_var(settle(item.result_leaf)))) {
+    ask_for_result(item, open);
+  }
   if (open.empty()) {
     instantiate_open_param_call(item, param_types_for(decl, item.owner));
   } else {
-    waiting_open_calls_.emplace_back(item.result_leaf, open);
     defer_method_call(decl.name, session_.types_.tuple_of(std::move(open)),
                       std::vector<type_id>{},
                       [this, item = std::move(item)](type_id) -> void {
@@ -2026,6 +2063,26 @@ auto checker::open_call_block_bindings(const pending_open_param_call &item)
     solve_impl_value_params(*item.method, self, bindings);
   }
   return bindings;
+}
+
+/// Those, and the answers to the parameters the callee writes in brackets.
+auto checker::open_call_bindings(const pending_open_param_call &item)
+    -> param_subst {
+  auto bindings = open_call_block_bindings(item);
+  for (const auto &[id, type] :
+       solution_subst(item.decl->type_params, item.own)) {
+    bindings.insert_or_assign(id, type);
+  }
+  return bindings;
+}
+
+auto checker::own_answers_mention_template_param(
+    const pending_open_param_call &item) -> bool {
+  const auto mentions = [&](const auto &slot) -> bool {
+    return mentions_template_param(settle(slot.second));
+  };
+  return std::ranges::any_of(item.own.type_slots, mentions) ||
+         std::ranges::any_of(item.own.const_slots, mentions);
 }
 
 /// Names the block's instance for a call to a method of a generic block
@@ -2116,6 +2173,7 @@ auto checker::queue_open_param_call(pending_open_param_call item) -> void {
     defer_to_instances(*item.call, [this, item](instance_subst &subst) -> void {
       const auto written_in_template_params =
           mentions_template_param(settle(item.self_type)) ||
+          own_answers_mention_template_param(item) ||
           std::ranges::any_of(item.call_params, [&](type_id type) -> bool {
             return mentions_template_param(settle(type));
           });
@@ -2133,6 +2191,11 @@ auto checker::queue_open_param_call(pending_open_param_call item) -> void {
       }
       if (replay.self_type != k_unknown_type) {
         replay.self_type = substitute_type(replay.self_type, subst);
+      }
+      for (auto *slots : {&replay.own.type_slots, &replay.own.const_slots}) {
+        for (auto &[name, type] : *slots) {
+          type = substitute_type(type, subst);
+        }
       }
       // The template already stated the call's types, and this instance's
       // body has to give the same.
@@ -2203,7 +2266,13 @@ auto checker::instantiate_open_param_call(
   // solved from it: one instance for both halves of the call.
   const auto block = open_call_block_bindings(item);
   const auto self_type = settle(item.self_type);
-  auto block_solution = generic_solution{};
+  const auto own = map_solution(
+      decl, item.own, [&](type_id type) -> type_id { return settle(type); },
+      /*allow_params=*/symbolic);
+  if (!own.has_value()) {
+    return;
+  }
+  auto solution = *own;
   auto scoped = type_scope{};
   if (item.method.has_value()) {
     scoped = item.method->fixed_type_params;
@@ -2216,33 +2285,36 @@ auto checker::instantiate_open_param_call(
       return;
     }
     scoped.merge(bindings_by_name(block));
-    carry_impl_value_slots(*item.method, block, block_solution);
-    block_solution.suffix =
-        std::format("${}", mangle_type_for_instance(self_type));
+    carry_impl_value_slots(*item.method, block, solution);
+    solution.suffix = std::format("${}{}", mangle_type_for_instance(self_type),
+                                  solution.suffix);
+  }
+  if ((item.block_generic || is_generic_template(decl)) && !symbolic) {
     const auto saved_file = file_.file_id_;
     file_.file_id_ = item.file;
     const auto bounds_hold =
         check_call_bounds(*item.call, decl, item.owner, item.decl_file,
-                          block_solution, &scoped, &*item.method);
+                          solution, &scoped,
+                          item.method.has_value() ? &*item.method : nullptr);
     file_.file_id_ = saved_file;
     if (!bounds_hold) {
       return;
     }
   }
   const auto *instance =
-      symbolic ? symbolic_instance_for(item, seeds, self_type, block)
+      symbolic ? symbolic_instance_for(item, seeds, self_type, block, *own)
       : item.method.has_value()
           ? find_or_check_generic_instance(
-                *item.call, decl, item.owner, item.decl_file, block_solution,
+                *item.call, decl, item.owner, item.decl_file, solution,
                 method_instance_name(
                     item.block_generic
                         ? std::string(session_.types_.entry(self_type).name)
                         : item.target_type_name,
-                    decl.name, block_solution.suffix + suffix),
+                    decl.name, solution.suffix + suffix),
                 &scoped, self_type, item.method->block_type_params, &seeds)
           : find_or_check_generic_instance(
-                *item.call, decl, item.owner, item.decl_file,
-                generic_solution{}, decl.name + suffix,
+                *item.call, decl, item.owner, item.decl_file, solution,
+                decl.name + solution.suffix + suffix,
                 /*fixed_type_params=*/nullptr, k_unknown_type,
                 /*block_type_params=*/nullptr, &seeds);
   if (instance == nullptr) {
@@ -2252,11 +2324,12 @@ auto checker::instantiate_open_param_call(
       item.method.has_value() ? item.method->block_type_params : nullptr;
   const auto declared = signature_params(decl, item.owner,
                                          /*skip_self=*/false, block_params);
+  const auto said = open_call_bindings(item);
   auto fn_params = std::vector<type_id>{};
   for (size_t i = 0; i < decl.params.size(); ++i) {
     fn_params.push_back(seeds[i] != k_unknown_type
                             ? seeds[i]
-                            : substitute_solved(declared[i].type, block));
+                            : substitute_solved(declared[i].type, said));
   }
   if (decl.return_type != nullptr) {
     if (item.call->callee != nullptr) {
@@ -2266,7 +2339,7 @@ auto checker::instantiate_open_param_call(
               std::move(fn_params),
               substitute_solved(
                   signature_return_type(decl, item.owner, block_params),
-                  block)));
+                  said)));
     }
   } else {
     // The instance's body may not have been checked yet — it is queued —
@@ -2365,70 +2438,44 @@ auto checker::waits_on_parameter(const ast::func_decl &decl, type_id number)
       });
 }
 
-auto checker::answer_from_instance(type_id open) -> bool {
-  if (held_.probing != nullptr || held_.diags != nullptr) {
-    return false;
-  }
-  const auto wanted = leaf_ctxt_.find(strip_refs(leaf_ctxt_.zonk(open)));
-  const auto is_wanted = [&](type_id leaf) -> bool {
-    const auto type = leaf_ctxt_.zonk(leaf);
-    return leaf != k_unknown_type &&
-           session_.types_.entry(type).kind == type_kind::type_var_kind &&
-           leaf_ctxt_.find(type) == wanted;
-  };
-  for (auto i = std::size_t{0}; i < waiting_open_calls_.size(); ++i) {
-    if (!is_wanted(waiting_open_calls_[i].first)) {
-      continue;
-    }
-    const auto arguments = waiting_open_calls_[i].second; // copy: can grow
-    for (const auto argument : arguments) {
-      (void)demand(argument);
-    }
-  }
-  const auto found =
-      std::ranges::find_if(pending_open_results_, [&](const auto &item) {
-        return is_wanted(item.leaf);
-      });
-  if (found == pending_open_results_.end()) {
-    return false;
-  }
-  make_instance_now(*found->instance);
-  finish_open_results();
-  return !is_wanted(open);
+auto checker::ask_for_result(const pending_open_param_call &item,
+                             std::vector<type_id> open) -> void {
+  wire_leaf_queue();
+  const auto payload = asked_calls_.size();
+  asked_calls_.push_back(item);
+  leaf_queue_.add(infer::obligation{
+      .kind = infer::obligation_kind::call_result,
+      .watches = std::move(open),
+      .binds = std::vector<type_id>{item.result_leaf},
+      .goal = std::format("the result of this call to `{}`", item.decl->name),
+      .why = infer::k_no_cause,
+      .payload = payload});
 }
 
-auto checker::result_from_instances(const ast::func_decl &decl, type_id open)
-    -> type_id {
-  if (held_.probing != nullptr || held_.diags != nullptr) {
-    return open;
-  }
-  const auto is_pending = [&](const ast::call_expr &call) -> bool {
-    const auto is_call = [&](const auto &item) -> bool {
-      return item.call == &call;
-    };
-    return std::ranges::any_of(pending_open_param_calls_, is_call) ||
-           std::ranges::any_of(pending_open_results_, is_call);
+auto checker::resolve_call_result(const pending_open_param_call &item)
+    -> infer::obligation_report {
+  const auto done = infer::obligation_report{
+      .outcome = infer::obligation_outcome::discharged};
+  // A body checked twice makes the same call with another result leaf.
+  const auto is_call = [&](const pending_open_result &pending) -> bool {
+    return pending.call == item.call && pending.leaf == item.result_leaf;
   };
-  auto waits = false;
-  ast::walk(decl, [&](const ast::node &node) -> bool {
-    const auto *call = ast::as<const ast::call_expr>(&node);
-    if (call != nullptr && !waits) {
-      const auto callee = session_.resolved_callees_.find(call);
-      waits = is_pending(*call) ||
-              (callee != session_.resolved_callees_.end() &&
-               (implicit_signatures_.contains(callee->second.decl) ||
-                instances_.queued_template(*callee->second.decl) != nullptr));
+  if (const auto found = std::ranges::find_if(pending_open_results_, is_call);
+      found != pending_open_results_.end()) {
+    if (!mentions_type_var(settle(item.result_leaf))) {
+      return done; // Known, and checked when the instance is made in turn.
     }
-    return !waits && node.kind != ast::node_kind::quote_expr;
-  });
-  if (!waits) {
-    return open;
+    make_instance_now(*found->instance);
+    finish_open_results();
+    if (std::ranges::none_of(pending_open_results_, is_call)) {
+      return done;
+    }
+  } else if (state_open_result(item)) {
+    return done;
   }
-  default_leaves_of(decl);
-  finish_open_results_of(decl);
-  // What waited for a result can be checked now.
-  default_leaves_of(decl);
-  return settle(open);
+  return infer::obligation_report{
+      .outcome = infer::obligation_outcome::waiting,
+      .detail = std::format("the instance of `{}`", item.decl->name)};
 }
 
 auto checker::finish_open_results_of(const ast::node &root) -> void {
@@ -2794,12 +2841,17 @@ auto checker::with_instance_context(pending_instance item, Body body) -> void {
       std::exchange(function_.current_template_, nullptr);
   auto saved_facts = std::exchange(scoped_facts_, {});
   auto saved_domains = std::exchange(scoped_domains_, {});
-  // Its own check, whatever check the code that asked for it is part of.
+  // Its own check, whatever check the code that asked for it is part of, and
+  // code that can be reached, whatever branch that code stands in.
   const auto held = held_scope{*this, 0};
+  const auto saved_speculative =
+      std::exchange(function_.in_speculative_static_branch_, 0);
+  const auto saved_unreachable =
+      std::exchange(function_.in_known_unreachable_code_, false);
   if (item.symbolic) {
-    const auto &known = symbolic_facts_.at(item.instance);
-    scoped_facts_ = known.first;
-    scoped_domains_ = known.second;
+    const auto &known = symbolic_contexts_.at(item.instance);
+    scoped_facts_ = known.facts;
+    scoped_domains_ = known.domains;
   }
 
   session_.enclosing_block_type_params_ = item.block_type_params;
@@ -2854,6 +2906,8 @@ auto checker::with_instance_context(pending_instance item, Body body) -> void {
 
   body();
 
+  function_.in_known_unreachable_code_ = saved_unreachable;
+  function_.in_speculative_static_branch_ = saved_speculative;
   function_.default_of_ = saved_default;
   function_.self_assoc_types_ = std::move(saved_assoc);
   function_.current_template_ = saved_template;

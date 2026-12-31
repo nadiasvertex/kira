@@ -40,6 +40,8 @@ auto instance_queue::make_now(pending_instance &item, instance_hooks &hooks)
     substitutions_.push_back(item);
     return;
   }
+  // Marked first: its own check can ask for it to be made.
+  made_.insert(item.instance);
   hooks.check_clone(item);
   hooks.record(item);
   hooks.walked(item);

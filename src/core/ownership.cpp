@@ -5744,7 +5744,8 @@ auto check_ownership(emitted_program &program,
         }
         placed = semantic::explain_override(placed, *cause);
       }
-      diag.emit(placed);
+      diag.emit(semantic::with_instantiation_notes(
+          placed, facts.sites_of(u.fn->decl)));
     }
     if (diag.error_count() > errors_before) {
       rejected.insert(u.fn);

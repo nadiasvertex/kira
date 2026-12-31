@@ -564,6 +564,10 @@ private:
         expected_solved_params_;
 
     std::vector<instantiation_frame> instantiation_sites_;
+    /// The chain that first asked for each instance, for what later stages
+    /// report in it.
+    std::unordered_map<const ast::func_decl *, std::vector<instantiation_frame>>
+        instance_sites_;
 
     /// Every module-qualified or type-qualified call resolved by
     /// `infer_qualified_call`. The emitter reads it (`core::emit_source`).
@@ -1623,7 +1627,6 @@ private:
     return body();
   }
 
-  auto with_instantiation_notes(const diagnostic &diag) -> diagnostic;
 
   auto error(source_span span, const std::string &message,
              const std::string &label) -> void;
@@ -4177,6 +4180,9 @@ private:
     /// The types this call checked its arguments against; an unannotated
     /// parameter's entry is this call's private copy of its leaf.
     std::vector<type_id> call_params{};
+    /// The answers to the parameters `decl` writes in brackets (`T` of
+    /// `def pair[T](x: T, y)`), solved from the arguments at the call.
+    generic_solution own{};
     source_context file{};
     const module_members *module = nullptr;
     /// The receiver of a UFCS call (`x.probe()`) or of a method call
@@ -4210,6 +4216,10 @@ private:
     /// Whether the call's types have been solved against its callee's
     /// signature (`type_open_param_call`).
     bool typed = false;
+    /// Whether that found an argument of the wrong type, and reported it.
+    bool refused = false;
+    /// Whether that said what the call returns.
+    bool result_stated = false;
     /// What a `static if` around the call says about the caller's type
     /// parameters (`scoped_facts_`, `scoped_domains_` when it was queued):
     /// the callee's inferred bounds are checked after the arm is gone.
@@ -4427,6 +4437,11 @@ private:
   auto open_call_block_bindings(const pending_open_param_call &item)
       -> param_subst;
 
+  auto open_call_bindings(const pending_open_param_call &item) -> param_subst;
+
+  auto own_answers_mention_template_param(const pending_open_param_call &item)
+      -> bool;
+
   auto name_block_method_instance(const pending_open_param_call &item) -> void;
 
   /// Makes the instances that calls in `root` wait on for their result type,
@@ -4470,20 +4485,21 @@ private:
   /// the type of a parameter and may then say what `number` is.
   auto waits_on_parameter(const ast::func_decl &decl, type_id number) -> bool;
 
-  /// The calls whose instance waits for the type of an argument, by the leaf
-  /// each one's result has.
-  std::vector<std::pair<type_id, std::vector<type_id>>> waiting_open_calls_;
+  /// The calls that the queue's `call_result` obligations ask, by payload.
+  /// A deque: asking one can add another.
+  std::deque<pending_open_param_call> asked_calls_;
 
-  /// Makes the instance whose result `open` is now, for code that has to know
-  /// what kind of type it is. The type of a literal it is called with is
-  /// decided first. True if that answers `open`.
-  auto answer_from_instance(type_id open) -> bool;
+  /// Has the queue ask `item`, a call to a function checked per instance, for
+  /// its result before it defaults anything the call has a part in. `open` is
+  /// what the call's instance still waits for.
+  auto ask_for_result(const pending_open_param_call &item,
+                      std::vector<type_id> open) -> void;
 
-  /// What `decl` returns when that is still `open` at the end of its body
-  /// because a function it calls is checked per instance: the instance is
-  /// made now.
-  auto result_from_instances(const ast::func_decl &decl, type_id open)
-      -> type_id;
+  /// Answers a `call_result`. A call whose argument types are known has its
+  /// instance made now, and one whose arguments hold open leaves is stated
+  /// in terms of them (`state_open_result`).
+  auto resolve_call_result(const pending_open_param_call &item)
+      -> infer::obligation_report;
 
   // ------------------------------------------------------------------------
   //  Symbolic instances (check_symbolic_instances.cpp)
@@ -4492,12 +4508,17 @@ private:
   /// By the copy's declaration.
   std::unordered_map<const ast::func_decl *, symbolic_instance>
       symbolic_instances_;
-  /// What the `static if`s around the calls that asked for each one say of
-  /// the template's parameters.
-  std::unordered_map<const ast::func_decl *,
-                     std::pair<scoped_type_facts,
-                               std::vector<std::pair<type_id, type_domain>>>>
-      symbolic_facts_;
+  /// What the check of a symbolic instance stands in.
+  struct symbolic_context {
+    /// What the `static if`s around the calls that asked for it say of the
+    /// template's parameters.
+    scoped_type_facts facts{};
+    std::vector<std::pair<type_id, type_domain>> domains{};
+    /// The parameters its types are written in.
+    type_scope params{};
+  };
+  std::unordered_map<const ast::func_decl *, symbolic_context>
+      symbolic_contexts_;
   /// By the template, the callee, its argument types and what is known of
   /// the template's parameters at the call.
   std::unordered_map<std::string, const ast::func_decl *>
@@ -4518,11 +4539,32 @@ private:
 
   /// The copy of `item`'s callee for argument types `param_types`, which
   /// mention the caller's type parameters, or null when there is to be none.
-  /// `block` answers the callee's block's parameters.
+  /// `block` answers the callee's block's parameters, and `own` those the
+  /// callee writes in brackets. `stand_ins` are the
+  /// parameters that stand for open leaves in those types, when the copy is
+  /// made to state a result (`state_open_result`).
   auto symbolic_instance_for(const pending_open_param_call &item,
                              const std::vector<type_id> &param_types,
-                             type_id self_type, const param_subst &block)
+                             type_id self_type, const param_subst &block,
+                             const generic_solution &own,
+                             const type_scope &stand_ins = {})
       -> const ast::func_decl *;
+
+  /// The type parameters that stand for the open leaves of a call's argument
+  /// types, by position and by what the leaf may be. Every call uses the same
+  /// ones, so calls of the same shape share a symbolic instance.
+  std::unordered_map<std::string, type_id> stand_in_params_;
+
+  /// The stand-in for the open leaf `leaf`, the `index`th of its call, or
+  /// nothing when no parameter can stand for it. One for a number literal's
+  /// leaf is a number.
+  auto stand_in_for(type_id leaf, std::size_t index) -> std::optional<type_id>;
+
+  /// States the result of `item`, some of whose argument types hold open
+  /// leaves, in terms of those leaves: `h(bx { v: 3 })` with `def h(p): p.v`
+  /// has the type of the `3`, whatever that will be. The callee is checked
+  /// with a parameter for each leaf. False if that says nothing.
+  auto state_open_result(const pending_open_param_call &item) -> bool;
 
   /// Points each call in a template at its symbolic instance, if that one
   /// and all that it calls were checked without an error.
@@ -6624,6 +6666,8 @@ private:
   /// is about to run `root`, so its types must be final now. Leaves of other
   /// functions are left for the flush: something later may still pin them.
   auto default_leaves_of(const ast::node &root) -> void;
+
+  auto settle_for_comptime(const ast::node &root) -> void;
 
   /// Makes the queued generic instance `instance` now — see
   /// `instance_queue::make_queued_now`.

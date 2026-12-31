@@ -2016,10 +2016,9 @@ auto checker::param_types_for(const ast::func_decl &decl,
 }
 
 /// Whether `decl` has an unannotated, non-`self` parameter to infer from
-/// its body. `pub` functions must annotate everything, and a generic
-/// function's parameters are its own type parameters' business.
+/// its body. `pub` functions must annotate everything.
 auto checker::has_unannotated_params(const ast::func_decl &decl) -> bool {
-  if (decl.visibility == ast::visibility::pub || !decl.type_params.empty()) {
+  if (decl.visibility == ast::visibility::pub) {
     return false;
   }
   for (size_t i = 0; i < decl.params.size(); ++i) {

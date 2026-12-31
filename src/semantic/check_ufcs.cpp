@@ -1173,26 +1173,23 @@ auto checker::find_static_callee(const ast::call_expr &call,
     infer_call_args_loosely(call);
     return k_error_type;
   };
-  if (root_path->size() != 1) {
-    return static_of_named_type();
-  }
-  const auto &root = root_path->front();
-
-  // A prelude constructor (`option.pure(...)`): an associated function an
-  // impl of a higher-kinded trait provides for that constructor. Its type
-  // parameters solve from the arguments.
-  if (builtin_generic_arity(root).has_value()) {
-    if (const auto *method = method_lookup().constructor_method(root, fn_name);
-        method != nullptr && !takes_self(*method)) {
-      return callee_for(*method, k_unknown_type, k_unknown_type, root);
-    }
-  }
-
   // A type parameter (`C.from_iter(it)` inside `def collect[I, C](self: I)
   // -> C`), substituted for whatever this instance solved it to; dispatch is
   // static and monomorphic, so nothing here needs the trait to be
-  // object-safe (§5.2).
-  if (const auto bound = lookup_type_param(root)) {
+  // object-safe (§5.2). So is an associated type of one
+  // (`C.output.from(1)`), whose bounds say what it has.
+  const auto *projection =
+      root_path->size() > 1 && lookup_type_param(root_path->front()).has_value()
+          ? ast::as<const ast::named_type>(type_written_as(object))
+          : nullptr;
+  if (const auto bound = projection != nullptr
+                             ? resolve_projection(*projection,
+                                                  current_resolve_ctx())
+                             : lookup_type_param(join_strings(*root_path, "."))) {
+    if (*bound == k_error_type) {
+      infer_call_args_loosely(call);
+      return k_error_type;
+    }
     // Still a template: `C` is the body's own parameter, and its static
     // members are what its bounds promise (phase 9, rule 2).
     if (is_rigid_param(*bound) &&
@@ -1218,9 +1215,25 @@ auto checker::find_static_callee(const ast::call_expr &call,
     // `C` is bound, so this is a type-parameter static that does not
     // resolve. Reported here: falling through would call the parameter
     // itself an undefined name and say nothing about the type it stands for.
-    report_missing_type_param_static(field, root, *bound, fn_name);
+    report_missing_type_param_static(field, join_strings(*root_path, "."),
+                                     *bound, fn_name);
     infer_call_args_loosely(call);
     return k_error_type;
+  }
+
+  if (root_path->size() != 1) {
+    return static_of_named_type();
+  }
+  const auto &root = root_path->front();
+
+  // A prelude constructor (`option.pure(...)`): an associated function an
+  // impl of a higher-kinded trait provides for that constructor. Its type
+  // parameters solve from the arguments.
+  if (builtin_generic_arity(root).has_value()) {
+    if (const auto *method = method_lookup().constructor_method(root, fn_name);
+        method != nullptr && !takes_self(*method)) {
+      return callee_for(*method, k_unknown_type, k_unknown_type, root);
+    }
   }
 
   // A builtin scalar (`int64.zero()`): its static members come from

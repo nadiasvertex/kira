@@ -43,7 +43,7 @@ error: type mismatch: expected `list[_]`, found `array[int32, 2]`
    32 |     rows.push(a)
       |               ^ expected `list[_]` for this argument
 
-error: type mismatch: expected `str`, found `list[int32]`
+error: type mismatch: expected `str`, found `list[_]`
   --> 050_array_literals_beside_others.cn:34:30
    34 | def wrong_argument() -> str: id([1, 2])
       |                              ^^^^^^^^^^ expected `str` as the function result

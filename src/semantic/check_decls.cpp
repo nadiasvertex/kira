@@ -776,7 +776,8 @@ auto checker::check_function_impl(const ast::func_decl &decl,
                              decl.body_stmts, decl.span, tail);
     }
     if (function_.checking_existential_return_) {
-      if (!session_.types_.is_unit(tail) && !session_.types_.is_unknown(tail)) {
+      // A type that is still open is asked for below.
+      if (!session_.types_.is_unit(tail) && !is_absent(tail)) {
         join_hidden_type(tail, decl.body_stmts.back() != nullptr
                                    ? decl.body_stmts.back()->span
                                    : decl.span);
@@ -899,9 +900,6 @@ auto checker::check_function_impl(const ast::func_decl &decl,
           defaulted_results_.insert(&decl);
         }
         result = demand(result);
-        if (mentions_type_var(result)) {
-          result = result_from_instances(decl, result);
-        }
       } else {
         // `return (x, 1)`: a literal beside a parameter is settled on its
         // own, so that the signature mentions only the parameters.

@@ -1,0 +1,39 @@
+module codegen_stress.hidden_types_wait_for_functions_checked_per_instance
+
+# The type that `some Trait` hides can come from a call of a function that is
+# checked per instance, directly or through a name or a method.
+# expect: 171
+
+def each(xs):
+    var out: list[int32] = []
+    for x in xs:
+        out.push(x)
+    out
+def same(xs): xs[0]
+def gen() -> some iterator[int32]:
+    let r = each(&[1, 2])
+    r.into_iter()
+def direct() -> some iterator[int32]: each(&[5]).into_iter()
+def early(c: bool) -> some iterator[int32]:
+    if c:
+        return each(&[10]).into_iter()
+    each(&[20, 30]).into_iter()
+def shown() -> some show: same(&[7])
+def of_param[T: copy](v: T) -> some iterator[int32]:
+    let r = each(&[1, 1, 1])
+    r.into_iter()
+def main() -> int32:
+    var t = 0
+    for v in gen():
+        t += v
+    for v in direct():
+        t += v
+    for v in early(true):
+        t += v
+    for v in early(false):
+        t += v
+    for v in of_param("a"):
+        t += v
+    if "{shown()}" == "7":
+        t += 100
+    t

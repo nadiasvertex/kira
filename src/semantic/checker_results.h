@@ -14,6 +14,7 @@
 #include "src/parser/ast.h"
 #include "src/semantic/aggregate_shape.h"
 #include "src/semantic/checker_facts.h"
+#include "src/semantic/instantiation_notes.h"
 #include "src/semantic/program_override.h"
 #include "src/semantic/conversion.h"
 #include "src/semantic/type_table.h"
@@ -484,6 +485,12 @@ struct symbolic_instance {
   /// Its body, checked at these types, has no error.
   bool checked = false;
   bool failed = false;
+  /// Made to say what a call returns whose argument types are not settled
+  /// (`checker::state_open_result`), or for a call in such a copy. No call
+  /// names it, so it has no core.
+  bool for_result = false;
+  /// The first copy of the chain of calls that asked for this one.
+  const ast::func_decl *origin = nullptr;
 
   [[nodiscard]] auto usable() const -> bool { return checked && !failed; }
 };
@@ -626,6 +633,9 @@ struct checker_output {
   /// Where the library reached a method of the program by name; see
   /// `program_override`.
   std::vector<program_override> overrides{};
+  /// The calls that led to each instance, outermost first.
+  std::unordered_map<const ast::func_decl *, std::vector<instantiation_frame>>
+      instance_sites{};
   /// The impl table and the trait and concept definitions; see
   /// `core::bound_table`.
   core::bound_table bounds{};

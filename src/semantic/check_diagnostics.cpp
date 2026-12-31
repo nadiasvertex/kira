@@ -77,7 +77,7 @@ auto checker::emit_diag(const diagnostic &diag) -> void {
               .emplace(cause->program_file, cause->block.start, cause->method)
               .second) {
         ++errors_emitted_;
-        diag_.emit(explain_override(with_instantiation_notes(diag), *cause));
+        diag_.emit(explain_override(with_instantiation_notes(diag, session_.instantiation_sites_), *cause));
       }
       return;
     }
@@ -85,71 +85,7 @@ auto checker::emit_diag(const diagnostic &diag) -> void {
   if (diag.level == diagnostic_level::error) {
     ++errors_emitted_;
   }
-  diag_.emit(with_instantiation_notes(diag));
-}
-
-/// Appends the §5.4 instantiation-site notes to an error raised while
-/// checking a monomorphized body.
-///
-/// A generic instance is compiled because some call asked for it, and the
-/// user wrote that call — not the template. Without these notes a failure
-/// inside `collect`'s body reads as an error in the standard library at a
-/// line the user has never seen, and the type the parameter was solved to
-/// appears to come from nowhere at all. Innermost frame first, so the
-/// nearest call is the one read first.
-auto checker::with_instantiation_notes(const diagnostic &diag) -> diagnostic {
-  if (session_.instantiation_sites_.empty() ||
-      diag.level != diagnostic_level::error) {
-    return diag;
-  }
-  // A long chain repeats itself, so only its ends are shown: the copies
-  // nearest the error, and the call the user made first.
-  constexpr auto k_nearest = std::size_t{3};
-  const auto &sites = session_.instantiation_sites_;
-  const auto shortened = [](std::string_view name) -> std::string {
-    constexpr auto k_longest = std::size_t{100};
-    return name.size() <= k_longest
-               ? std::string(name)
-               : std::format("{}...", name.substr(0, k_longest));
-  };
-  auto annotated = diag;
-  for (auto from_error = std::size_t{0}; from_error < sites.size();
-       ++from_error) {
-    if (from_error == k_nearest && sites.size() > 2 * k_nearest + 2) {
-      const auto skipped = sites.size() - k_nearest - 1;
-      annotated.children.emplace_back(
-          diagnostic_level::note,
-          std::format("{} more calls like these lead here from the first one",
-                      skipped),
-          diag.file_id);
-      from_error += skipped;
-    }
-    const auto &frame = sites[sites.size() - 1 - from_error];
-    const auto instance_name = shortened(frame.instance_name);
-    if (frame.lambda_use) {
-      annotated.children.push_back(
-          diagnostic(diagnostic_level::note,
-                     std::format("found in the copy of `{}` checked for "
-                                 "this use",
-                                 instance_name),
-                     frame.call_file)
-              .with_label(frame.call_span,
-                          std::format("this use of `{}` needs that copy",
-                                      instance_name)));
-      continue;
-    }
-    annotated.children.push_back(
-        diagnostic(
-            diagnostic_level::note,
-            std::format("instantiated from here, as `{}`", instance_name),
-            frame.call_file)
-            .with_label(frame.call_span, "this call needs that copy"));
-    for (const auto &solution : frame.context_solutions) {
-      annotated.children.emplace_back(diagnostic_level::note, solution,
-                                      frame.call_file);
-    }
-  }
-  return annotated;
+  diag_.emit(with_instantiation_notes(diag, session_.instantiation_sites_));
 }
 
 /// Emits a single-label error at `span` in the current file.
@@ -480,9 +416,6 @@ auto checker::demand_shape(type_id id) -> type_id {
     }
     const auto answer =
         demand_until(settled, [&]() -> bool { return !head_open(); });
-    if (head_open() && answer_from_instance(answer)) {
-      return leaf_ctxt_.zonk(answer);
-    }
     // Nothing checked so far says what this lambda parameter is, and the
     // body cannot go on without it.
     if (const auto params = open_lambda_params_at(answer); !params.empty()) {

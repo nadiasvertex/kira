@@ -362,6 +362,19 @@ auto test_yields_and_spawns_are_checked() -> void {
       "rejected");
 }
 
+/// A mistake in an instance names the calls that asked for it, as an error in
+/// its types does.
+auto test_error_in_an_instance_names_its_calls() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_move_twice_in_instance.cn");
+  for (const auto *needle :
+       {"use of moved value `x`", "instantiated from here, as `inner$string`",
+        "instantiated from here, as `outer$string`"}) {
+    expect_diagnostic(analyzed, needle,
+                      "expected the error in `inner` to name both calls");
+  }
+}
+
 auto test_escaping_closure_moves_its_captures() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_use_after_escaping_closure.cn");
@@ -2217,6 +2230,7 @@ auto main() -> int {
   test_call_results_follow_summaries();
     test_yields_and_spawns_are_checked();
     test_escaping_closure_moves_its_captures();
+    test_error_in_an_instance_names_its_calls();
     test_assign_while_reference_live_is_rejected();
     test_assign_while_aggregate_holds_reference_is_rejected();
     test_returning_a_borrow_of_a_local_is_rejected();

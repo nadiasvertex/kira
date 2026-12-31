@@ -1,0 +1,25 @@
+# bar: AT BAR. A function that writes some type parameters and leaves other
+# types out reports an argument against the bound or the type its body needs,
+# at the call.
+module infer_diag.written_and_unwritten_types
+
+type door = { n: int32 }
+
+def pinned[T: copy](x: T, n):
+    let k: int64 = n
+    (x, k + 1)
+
+def added[T: add + copy](x: T, y): (x + x, y + y)
+
+def none[T](y): y
+
+def first[T](x: T, ys): ys[0]
+
+def main() -> int32:
+    let a = pinned("s", "t")
+    let b = added("s", 1)
+    let c = added(1, door { n: 1 })
+    let d = none(3)
+    let e = first(1, 2)
+    let f = pinned(1)
+    0

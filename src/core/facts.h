@@ -1,13 +1,16 @@
 #pragma once
 
+#include <span>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "src/core/bounds.h"
 #include "src/parser/ast.h"
 #include "src/semantic/aggregate_shape.h"
 #include "src/semantic/checker_facts.h"
 #include "src/semantic/ids.h"
+#include "src/semantic/instantiation_notes.h"
 #include "src/semantic/program_override.h"
 #include "src/semantic/type_table.h"
 
@@ -57,6 +60,11 @@ public:
     /// Where the library reached a method of the program by name. Null reads
     /// as none.
     const std::vector<semantic::program_override> *overrides = nullptr;
+    /// The calls that led to each instance, outermost first. Null reads as
+    /// none.
+    const std::unordered_map<const ast::func_decl *,
+                             std::vector<semantic::instantiation_frame>>
+        *instance_sites = nullptr;
   };
 
   program_facts() = default;
@@ -69,6 +77,16 @@ public:
       -> const std::vector<semantic::program_override> & {
     static const auto none = std::vector<semantic::program_override>{};
     return tables_.overrides != nullptr ? *tables_.overrides : none;
+  }
+  [[nodiscard]] auto sites_of(const ast::func_decl *instance) const
+      -> std::span<const semantic::instantiation_frame> {
+    if (tables_.instance_sites == nullptr) {
+      return {};
+    }
+    const auto found = tables_.instance_sites->find(instance);
+    return found != tables_.instance_sites->end()
+               ? std::span<const semantic::instantiation_frame>{found->second}
+               : std::span<const semantic::instantiation_frame>{};
   }
   [[nodiscard]] auto shapes() const -> const semantic::aggregate_shapes & {
     return *tables_.shapes;

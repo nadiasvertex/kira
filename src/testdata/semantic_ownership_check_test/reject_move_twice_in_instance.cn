@@ -1,0 +1,12 @@
+module ownership.reject_move_twice_in_instance
+
+def inner(x):
+    let a = x
+    let b = x
+    a.len() + b.len()
+
+def outer(x): inner(x)
+
+def main() -> int32:
+    let n = outer("ab".to_string())
+    0

@@ -153,7 +153,7 @@ The ownership check builds its graphs from the core (`src/core/ownership.cpp`). 
 - **Writes.** A write, `&mut` or `mut self` call is checked against the place's root: a `static`, a `let` binding or pattern binding that may not change, a capture in a task block, and any shared reference, pointer or view on the way.
 - **Generated code.** An impl from a `deriving` clause or an item splice is checked like written code. Its diagnostics are placed at the `deriving` clause (`function::derived_from`) with a note that the method was generated there.
 
-A function the emitter could not build (a gap, or a template in the allowed class of [Template forms](#template-forms)) is not ownership-checked; a template of that class is checked through its instances. An implicit generic's template is built but not ownership-checked on its own (`function::ownership_per_instance`, and `checked_per_instance` for the per-instance class): no `copy` bound is inferred, so each of its instances is checked as an ordinary function, and the template's body only gives the summary that a call to the template reads.
+A function the emitter could not build (a gap, or a template in the allowed class of [Template forms](#template-forms)) is not ownership-checked; a template of that class is checked through its instances, and an error found in an instance is reported with the calls that led to it (`program_facts::sites_of`). An implicit generic's template is built but not ownership-checked on its own (`function::ownership_per_instance`, and `checked_per_instance` for the per-instance class): no `copy` bound is inferred, so each of its instances is checked as an ordinary function, and the template's body only gives the summary that a call to the template reads.
 
 ## Running and testing
 

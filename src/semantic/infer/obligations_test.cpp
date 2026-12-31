@@ -219,6 +219,52 @@ auto test_defaulting_is_last_resort() -> void {
   expect(!default_took, "expected the default to have had nothing left to do");
 }
 
+/// A call that can say what it returns is asked before anything is
+/// defaulted, and a leaf that a waiting call may solve is defaulted after the
+/// leaves it waits for: `3 == size([1])`, where the `3` is first in line.
+auto test_calls_answer_before_defaults() -> void {
+  auto g = fixture{};
+  const auto left = g.ctx.fresh_type("the `3`", {});
+  const auto element = g.ctx.fresh_type("the `1`", {});
+  const auto usize = g.table.builtin("usize");
+  auto defaulted = std::vector<type_id>{};
+  g.queue.set_resolver(
+      obligation_kind::defaulting,
+      [&](const obligation &goal) -> obligation_report {
+        const auto leaf = goal.watches.front();
+        if (g.ctx.bind(leaf, g.table.builtin("int32"), k_no_cause)) {
+          defaulted.push_back(leaf);
+        }
+        return {.outcome = obligation_outcome::discharged};
+      });
+  g.queue.set_resolver(
+      obligation_kind::call_result,
+      [&](const obligation &goal) -> obligation_report {
+        if (g.ctx.is_meta(g.ctx.zonk(goal.watches.front()))) {
+          return {.outcome = obligation_outcome::waiting, .detail = "the `1`"};
+        }
+        expect(g.ctx.bind(goal.binds->front(), usize, k_no_cause).has_value(),
+               "expected the call to say what the `3` is");
+        return {.outcome = obligation_outcome::discharged};
+      });
+  for (const auto leaf : {left, element}) {
+    g.queue.add(obligation{.kind = obligation_kind::defaulting,
+                           .watches = {leaf},
+                           .goal = "a type for a literal"});
+  }
+  g.queue.add(obligation{.kind = obligation_kind::call_result,
+                         .watches = {element},
+                         .binds = std::vector<type_id>{left},
+                         .goal = "the result of `size`"});
+  expect(g.queue.flush([&](type_id) -> bool { return false; }).has_value() &&
+             defaulted.empty(),
+         "expected nothing asked for to default nothing");
+  expect(g.queue.flush().has_value(), "expected the flush to settle");
+  expect(g.ctx.zonk(left) == usize, "expected the call to type the `3`");
+  expect(defaulted == std::vector<type_id>{element},
+         "expected only the element to take its default");
+}
+
 /// A failing resolver stops the flush and names the obligation, rather than
 /// being retried forever.
 auto test_failure_is_reported() -> void {
@@ -366,6 +412,7 @@ auto main() -> int {
   test_chained_obligations_settle_in_one_flush();
   test_defaulting_is_last_resort();
   test_scoped_flush_defaults_only_what_is_asked();
+  test_calls_answer_before_defaults();
   test_failure_is_reported();
   test_missing_resolver_stalls();
   test_deferred_constraints_are_part_of_the_fixpoint();

@@ -1,0 +1,76 @@
+module codegen_stress.written_type_parameters_beside_parameters_without_types
+
+# A function can write some type parameters in brackets and leave the types of
+# other parameters out. A call answers both: the written ones from its
+# arguments, its brackets or the type it is expected to have, and the others
+# from what the body does. Free functions, methods, methods of generic blocks,
+# trait defaults and calls through a bound do this alike, and so does a call
+# from a generic function, at that function's own parameters.
+# expect: 18
+
+type cell[T] = { v: T }
+trait tagged:
+    def tag[U: show](self, u: U, extra) -> string: "{u}{extra}"
+    def base(self) -> int32
+impl tagged for cell[int32]:
+    def base(self) -> int32: self.v
+extend[T] cell[T]:
+    def pair[U](self, u: U, other): (u, other.len())
+type point = { x: int32 }
+extend point:
+    def scale[N: numeric + copy](self, by: N, ys): by * ys[0]
+def mixed[T: copy](x: T, ys): (x, ys[0])
+def added[T: add + copy](x: T, y): (x + x, y + y)
+def show_both[T: show](x: T, y) -> string: "{x}-{y}"
+def pinned[T: copy](x: T, n): 
+    let k: int64 = n
+    (x, k + 1)
+def nth[n: usize](xs): xs[n]
+def through[A: copy + show](a: A, xs: &list[A]) -> string:
+    let (p, q) = mixed(a, xs)
+    let (r, s) = mixed(3, xs)
+    "{p}{q}{r + 1}{s}"
+def bounded_caller[A: add + copy + show](a: A) -> string:
+    let (p, q) = added(a, a)
+    "{p}|{q}"
+def loop_it[T: copy](x: T, n) -> T:
+    if n == 0:
+        x
+    else:
+        loop_it(x, n - 1)
+def apply_to[T, U](x: T, f: fn(T) -> U, extra): (f(x), extra.len())
+def tag_all[Q: tagged](q: &Q) -> string: q.tag(7, "z")
+def size_eq[T](x: T, ys): ys.len()
+def main() -> int32:
+    var score = 0
+    let (a, b) = mixed("a", [3])
+    score += won(a == "a" and b == 3)
+    let (c, d) = mixed(5_000, [2.5])
+    score += won(c == 5_000 and d == 2.5)
+    let (e, f) = added(1.5, 2)
+    score += won(e == 3.0 and f == 4)
+    score += won(show_both(1, "q") == "1-q")
+    let (g, h) = pinned("s", 5_000_000_000)
+    score += won(h == 5_000_000_001)
+    score += won(nth[1]([4, 5]) == 5)
+    score += won(through("k", &["m", "n"]) == "km4m")
+    score += won(bounded_caller(4) == "8|8")
+    score += won(loop_it("w", 3) == "w")
+    let (i, j) = apply_to(3, x => x + 1, "four")
+    score += won(i == 4 and j == 4)
+    score += won(cell { v: 1 }.pair("u", "abc") == ("u", 3))
+    score += won(point { x: 1 }.scale(3, [2, 5]) == 6)
+    score += won(tagged_cell().tag(7, "z") == "7z")
+    score += won(tag_all(&cell { v: 1 }) == "7z")
+    score += won("a".show_both(2) == "a-2")
+    score += won(mixed[int64](3, ["r"]) == (3, "r"))
+    let m: (int64, uint8) = mixed(3, [4])
+    score += won(m == (3, 4))
+    score += won(3 == size_eq(1, [1, 2, 3]))
+    score
+def won(yes: bool) -> int32:
+    if yes:
+        1
+    else:
+        0
+def tagged_cell() -> cell[int32]: cell { v: 1 }

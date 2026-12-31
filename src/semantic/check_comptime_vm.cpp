@@ -773,13 +773,7 @@ auto checker::prepare_for_comptime(const ast::func_decl &decl)
   if (!checked()) {
     return std::unexpected(std::string("its body has not been checked yet"));
   }
-  // A call in it to a function with an unannotated parameter names its
-  // instance, and gets its result from that instance, at the end of a file.
-  classify_param_decls();
-  resolve_open_param_calls();
-  default_leaves_of(decl);
-  finish_open_results_of(decl);
-  default_leaves_of(decl);
+  settle_for_comptime(decl);
   if (report_early_read(decl)) {
     return std::unexpected(
         std::string("it reads a value that is still being worked out"));
@@ -871,7 +865,7 @@ auto checker::emit_expression_for_comptime(const comptime_expression &expr,
   if (expr.expr == nullptr) {
     return not_ready("there is no expression");
   }
-  default_leaves_of(*expr.expr);
+  settle_for_comptime(*expr.expr);
   if (report_early_read(*expr.expr)) {
     return not_ready("it reads a value that is still being worked out");
   }
@@ -1136,6 +1130,17 @@ auto checker::check_out_of_turn(const item_home &home) -> void {
     check_item(*item, /*at_module_scope=*/true);
   });
   checking_item_early_ = saved_item;
+}
+
+/// Settles what the end of a file would settle in `root`: a call in it to a
+/// function with an unannotated parameter names its instance, and gets its
+/// result from that instance.
+auto checker::settle_for_comptime(const ast::node &root) -> void {
+  classify_param_decls();
+  resolve_open_param_calls();
+  default_leaves_of(root);
+  finish_open_results_of(root);
+  default_leaves_of(root);
 }
 
 auto checker::default_leaves_of(const ast::node &root) -> void {

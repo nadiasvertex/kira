@@ -41,6 +41,11 @@ enum class obligation_kind : uint8_t {
   /// goal)` — already written, and plugged in behind this kind rather than
   /// reimplemented.
   refinement,
+  /// The result of a call whose callee is checked once per instance: the
+  /// instance says what it is. Asked when nothing else can go on and before
+  /// anything is defaulted, since a check of a body is dear and a default is
+  /// a guess.
+  call_result,
   /// A last-resort candidate, Idris 2 `%defaulthint` style. Deliberately
   /// *not* a rule inside the solver: an unconstrained integer literal
   /// becomes `int32` because a declaration says that candidate loses to
@@ -131,10 +136,14 @@ public:
   /// Runs to fixpoint: retry woken obligations and postponed constraints
   /// until neither makes progress.
   ///
-  /// Defaulting runs only once everything else has stalled, and then one
-  /// candidate at a time, each followed by another full fixpoint. That
-  /// ordering is the whole meaning of "last resort": a default must never
-  /// win a race against a real constraint that had not yet arrived.
+  /// When that stalls, calls say what they return (`call_result`), one at a
+  /// time, each followed by another full fixpoint. Defaulting runs only once
+  /// that has stalled too, again one candidate at a time. That ordering is
+  /// the whole meaning of "last resort": a default must never win a race
+  /// against a real constraint that had not yet arrived. A leaf that a
+  /// stalled decision may still solve is defaulted after those that none
+  /// may: in `3 == size([1])`, the `1` is what the call waits for, and the
+  /// call is what says what the `3` is.
   auto flush() -> std::expected<void, obligation_failure>;
 
   /// `flush`, but a default is spent only on a leaf `may_default` accepts.
@@ -146,7 +155,8 @@ public:
   /// obligation still runs to fixpoint as usual — only the last resort is
   /// rationed. `may_default` is asked about the leaf a defaulting obligation
   /// watches, and is asked afresh each round, since a default applied in one
-  /// round can merge or solve what the next is asking about.
+  /// round can merge or solve what the next is asking about. A `call_result`
+  /// is asked for only if a leaf it watches or binds is accepted.
   auto flush(const std::function<bool(type_id)> &may_default)
       -> std::expected<void, obligation_failure>;
 
@@ -165,6 +175,13 @@ private:
   auto index_watches(obligation_id id) -> void;
   /// Marks every obligation watching a newly-solved variable as dirty.
   auto wake_from(const std::vector<type_id> &solved) -> void;
+  /// Attempts the `call_result`s that `wanted` accepts a leaf of, until one
+  /// of them says something.
+  auto ask_calls(const std::function<bool(type_id)> &wanted)
+      -> std::expected<bool, obligation_failure>;
+  /// Whether a stalled decision may solve `leaf` and is not itself waiting
+  /// for it.
+  [[nodiscard]] auto is_awaited(type_id leaf) const -> bool;
   /// Retries postponed constraints and obligations until neither moves.
   auto run_fixpoint() -> std::expected<void, obligation_failure>;
 

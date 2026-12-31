@@ -10,7 +10,7 @@ Phases 1 and 2 are built. Phases 3 to 6 are not approved, and nothing of them is
 - A sum over elements that are not `int32` works, without inferred bounds.
 - Arithmetic borrows both operands.
 - An array taken by value gives its elements away in a loop, and arrays meet `into_iterator`. Phase 3 is smaller by that part.
-- `impl` for a reference is an error with a message, and chapter 4 no longer describes unannotated functions declared inside another function. The case of a written parameter beside an unannotated one is todo 549.
+- `impl` for a reference is an error with a message, and chapter 4 no longer describes unannotated functions declared inside another function. A written parameter beside an unannotated one works as well.
 
 ## Summary
 
@@ -144,7 +144,7 @@ For a borrowed list whose elements are not `copy`, the call says that the loop t
 - **537** (a generic caller cannot type the result). Closed where loops, indexing and element uses were the only reason. It remains for `xs.len()`, fields, called parameters and groups of functions. The accumulator case with `list[int64]` is closed as well.
 - **539, second half** (an uncalled caller is not checked for ownership). The same split applies. A caller of a bounded function is a normal template: a double move beside a call of `twice` is already reported when nothing calls the function.
 - **539, first half** (`static for`). Unchanged.
-- **523** (`len_of(xs) == 3`). Unchanged, since `len` is not a trait method.
+- **523** (`len_of(xs) == 3`). Unchanged by a bound, since `len` is not a trait method. Fixed since: a call of a per-instance function is asked for its result before a number takes its default.
 
 The remaining cases need the callee to be checked at the caller's own type parameters. For `first_of(xs)` with `xs: &list[T]`, the compiler would check the body of `first_of` once with `&list[T]` and the caller's facts about `T`. The result type and the ownership summary would then be known in the template. This is what 539 suggests. It covers every kind of use and needs no bound, but it does not check a function that nothing calls, and it reports mistakes in the callee's body.
 

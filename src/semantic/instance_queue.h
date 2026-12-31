@@ -10,6 +10,7 @@
 #include "src/parser/ast.h"
 #include "src/parser/ast_clone.h"
 #include "src/parser/source_location.h"
+#include "src/semantic/instantiation_notes.h"
 #include "src/semantic/method_resolution.h"
 #include "src/semantic/program_index.h"
 #include "src/semantic/type_table.h"
@@ -30,24 +31,6 @@ namespace cinder::semantic::detail {
 //  the body check, the substitution — belongs to the checker and is reached
 //  through `instance_hooks`. The queue never reads checker state.
 // ==========================================================================
-
-/// One link in the chain of generic instantiations being checked. A
-/// diagnostic raised inside a monomorphized body points back at the call that
-/// asked for that body.
-struct instantiation_frame {
-  source_span call_span{};      ///< The call that demanded this instance.
-  file_id_type call_file = 0; ///< File that call was written in.
-  std::string instance_name{};  ///< e.g. `collect$list_iter_int32_$int32`.
-  /// One line per parameter solved from the expected type rather than from
-  /// an argument.
-  std::vector<std::string> context_solutions{};
-  /// The frame is a use of the generic lambda `instance_name`, which checks
-  /// its own copy of the lambda (`instantiate_generic_lambda`).
-  bool lambda_use = false;
-  /// The frame is the check of this symbolic instance (`symbolic_instance`),
-  /// which reports nothing.
-  const ast::func_decl *symbolic = nullptr;
-};
 
 /// What one call pins a template's parameters down to: a constant per value
 /// parameter, a concrete type per type parameter, and the name suffix the
@@ -184,7 +167,8 @@ private:
   /// Templates whose own check reported an error. Their instances are never
   /// made: an instance can only repeat what the template already said.
   std::unordered_set<const ast::func_decl *> failed_;
-  /// Instances `make_queued_now` made early, which the flushes skip.
+  /// Instances walked, or made early by `make_queued_now`, which the flushes
+  /// skip.
   std::unordered_set<const ast::func_decl *> made_;
 };
 

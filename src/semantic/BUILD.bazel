@@ -17,6 +17,7 @@ cc_library(
         "checker_facts.h",
         "conversion.h",
         "ids.h",
+        "instantiation_notes.h",
         "linear_poly.h",
         "program_override.h",
         "receiver.h",
@@ -182,6 +183,7 @@ cc_test(
     srcs = ["check_test.cpp"],
     shard_count = 4,
     data = [
+        "//src:codegen_stress_corpus",
         "//src:semantic_check_test_files",
         "//src:std_sources",
     ],
