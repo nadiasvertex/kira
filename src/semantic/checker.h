@@ -5483,6 +5483,8 @@ private:
                                    type_id expected) -> std::optional<type_id>;
 
   auto infer_unary(const ast::unary_expr &unary, type_id expected) -> type_id;
+  /// Records `type` for `place` and for what is in its parentheses.
+  auto record_place_type(const ast::expr &place, type_id type) -> void;
 
   /// `-v` where `v`'s type is `target`. A builtin signed number or float has
   /// the operator itself, and an unsigned integer is reported. For any other

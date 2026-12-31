@@ -1465,7 +1465,8 @@ auto checker::resolve_loop_route(const ast::expr &iterable_expr,
   // else so it never falls back to `into_iterator`'s always-consuming
   // `into_iter` for a collection the caller explicitly did not want
   // moved (spec/todo.md #20).
-  const auto *borrow = ast::as<const ast::unary_expr>(&iterable_expr);
+  const auto *borrow =
+      ast::as<const ast::unary_expr>(ast::without_groups(&iterable_expr));
   const auto is_top_level_borrow = borrow != nullptr &&
                                    borrow->operand != nullptr &&
                                    (borrow->op == ast::unary_op::addr_of ||

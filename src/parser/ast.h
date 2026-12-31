@@ -970,6 +970,16 @@ struct group_expr : expr {
   group_expr() : expr(node_kind::group_expr) {}
 };
 
+/// `expression` without the parentheses around it. Null stays null.
+[[nodiscard]] inline auto without_groups(const expr *expression)
+    -> const expr * {
+  while (expression != nullptr &&
+         expression->kind == node_kind::group_expr) {
+    expression = static_cast<const group_expr &>(*expression).inner.get();
+  }
+  return expression;
+}
+
 /// `if expr: ... elif ...: ... else: ...` (expression form)
 struct if_branch {
   source_span span;      ///< Full source range of the branch header and body.

@@ -1,0 +1,38 @@
+module codegen_stress.parentheses_around_a_borrowed_place
+
+# Parentheses around a place do not change what `&` and `&mut` lend.
+# expect: 246
+
+def fill(s: &mut slice_mut[int32], v: int32) -> unit:
+    s[0] = v
+
+def set(x: &mut int32, v: int32) -> unit:
+    *x = v
+
+def total(s: &slice[int32]) -> int32:
+    var sum = 0
+    for x in s:
+        sum = sum + x
+    sum
+
+machine def second(p: *int32) -> int32:
+    let q = &(p[1])
+    *q
+
+def main() -> int32:
+    var xs = [1, 2, 3]
+    fill(&mut (xs[0..2]), 10)
+    fill(&mut ((xs[2..3])), 20)
+    set(&mut (xs[1]), 30)
+    let one = &(xs[1])
+    let of_list = total(&(xs[0..3])) + *one              # 60 + 30
+    var a: array[int32, 3] = [1, 2, 3]
+    fill(&mut (a[1..2]), 40)
+    set(&mut (a[0]), 50)
+    let of_array = total(&(a[0..3]))                       # 93
+    for x in (&mut xs):
+        *x = *x + 1
+    var sum = 0
+    for x in (&xs):
+        sum = sum + *x                                   # 63
+    of_list + of_array + sum

@@ -1660,14 +1660,15 @@ auto checker::infer_binary(const ast::binary_expr &binary, type_id expected)
 auto checker::raw_pointer_element_address(const ast::unary_expr &unary,
                                           type_id expected)
     -> std::optional<type_id> {
-  if (unary.operand == nullptr ||
-      unary.operand->kind != ast::node_kind::index_expr) {
+  const auto *index_node =
+      ast::as<const ast::index_expr>(ast::without_groups(unary.operand.get()));
+  if (index_node == nullptr) {
     return std::nullopt;
   }
   if (session_.types_.entry(expected).kind == type_kind::ref_kind) {
     return std::nullopt;
   }
-  const auto &index = ast::cast<const ast::index_expr>(*unary.operand);
+  const auto &index = *index_node;
   if (index.object == nullptr) {
     return std::nullopt;
   }
@@ -1774,6 +1775,14 @@ auto checker::borrow_decided_by_bound(const ast::index_expr &index) -> bool {
          index_decided_by_bound(object, "index_view_mut", key);
 }
 
+auto checker::record_place_type(const ast::expr &place, type_id type) -> void {
+  record_expr_type(place, type);
+  if (const auto *group = ast::as<const ast::group_expr>(&place);
+      group != nullptr && group->inner != nullptr) {
+    record_place_type(*group->inner, type);
+  }
+}
+
 auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
     -> type_id {
   // `-<number literal>` is checked as a unit rather than inferring the
@@ -1812,7 +1821,9 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
       }
     }
   }
-  if (const auto *index = ast::as<const ast::index_expr>(unary.operand.get());
+  // Parentheses around a place do not change what `&` or `&mut` lends.
+  const auto *place = ast::without_groups(unary.operand.get());
+  if (const auto *index = ast::as<const ast::index_expr>(place);
       unary.op == ast::unary_op::addr_of_mut && index != nullptr &&
       index->object != nullptr &&
       borrow_decided_by_bound(*index)) {
@@ -1825,15 +1836,11 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
     }
     const auto borrowed =
         infer_bound_index_mut(*index, object, key, unary.span);
-    record_expr_type(*index, borrowed);
+    record_place_type(*unary.operand, borrowed);
     return borrowed;
   }
   if (unary.op == ast::unary_op::addr_of) {
-    const auto *lent = unary.operand.get();
-    while (const auto *group = ast::as<const ast::group_expr>(lent)) {
-      lent = group->inner.get();
-    }
-    cache_.borrowed_operand_ = lent;
+    cache_.borrowed_operand_ = place;
   }
   const auto operand =
       unary.operand != nullptr
@@ -2006,11 +2013,10 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
     // `index_ref`'s single-element `at_ref` and report a bogus key-type
     // mismatch.
     const auto &stripped_entry_for_index = session_.types_.entry(stripped);
-    if (unary.operand != nullptr &&
-        unary.operand->kind == ast::node_kind::index_expr &&
+    if (place != nullptr && place->kind == ast::node_kind::index_expr &&
         !(stripped_entry_for_index.kind == type_kind::builtin_generic_kind &&
           stripped_entry_for_index.name == "slice")) {
-      const auto &index = ast::cast<const ast::index_expr>(*unary.operand);
+      const auto &index = ast::cast<const ast::index_expr>(*place);
       if (index.object != nullptr) {
         // Chosen from the head alone; the instance waits for the
         // elements (`dispatch_index_when_settled`).
@@ -2020,7 +2026,8 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
         if (has_open_shape(object_type)) {
           return infer_when_known(unary, "`&` on an element", object_type,
                                   known_enough::shape,
-                                  {&index, index.object.get(), index.key()});
+                                  {unary.operand.get(), &index,
+                                   index.object.get(), index.key()});
         }
         const auto &object_entry =
             session_.types_.entry(strip_refs(object_type));
@@ -2038,7 +2045,7 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
             const auto result = require_index_ref_trait(
                 index, object_type, recorded_key_type(index));
             if (!session_.types_.is_unknown(result)) {
-              record_expr_type(index, result);
+              record_place_type(*unary.operand, result);
               // `at_ref`'s `&T` is the address of the element, so it
               // stands as the whole `&v[i]`.
               return result;
@@ -2074,7 +2081,8 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
       if (const auto wait = place_wait(*unary.operand)) {
         auto parts = std::vector<const ast::expr *>{unary.operand.get()};
         if (const auto *index =
-                ast::as<const ast::index_expr>(unary.operand.get())) {
+                ast::as<const ast::index_expr>(place)) {
+          parts.push_back(index);
           parts.push_back(index->object.get());
           parts.push_back(index->key());
         }
@@ -2105,13 +2113,12 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
     // upgrade it to `slice_mut[T]` here rather than teaching `infer_index`
     // about an enclosing-expression context it otherwise has no reason to
     // know about.
-    if (unary.operand != nullptr &&
-        unary.operand->kind == ast::node_kind::index_expr) {
+    if (place != nullptr && place->kind == ast::node_kind::index_expr) {
       // A user type (a `list`) hands out its mutable sub-view through its
       // own `index_view_mut`, below; only a builtin container is upgraded here.
       const auto user_object = [&] -> bool {
         const auto &operand_index =
-            ast::cast<const ast::index_expr>(*unary.operand);
+            ast::cast<const ast::index_expr>(*place);
         if (operand_index.object == nullptr) {
           return false;
         }
@@ -2138,7 +2145,7 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
             session_.types_.builtin_generic("slice_mut", {element});
         // The sub-view itself is the mutable one, so lowering builds a
         // `slice_mut[T]` and lends it.
-        record_expr_type(*unary.operand, view);
+        record_place_type(*unary.operand, view);
         return session_.types_.ref_to(view, true);
       }
       // `&mut v[i]` on a user type: `v[i]` alone already dispatched to
@@ -2149,7 +2156,7 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
       // Re-dispatch here rather than in `infer_index`, which has no way to know
       // about this enclosing
       // `&mut` at the point it runs.
-      const auto &index = ast::cast<const ast::index_expr>(*unary.operand);
+      const auto &index = ast::cast<const ast::index_expr>(*place);
       if (index.object != nullptr) {
         // Chosen from the head alone; the instance waits for the
         // elements (`dispatch_index_when_settled`).
@@ -2173,7 +2180,7 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
             const auto result = require_index_mut_trait(
                 index, object_type, recorded_key_type(index));
             if (!session_.types_.is_unknown(result)) {
-              record_expr_type(index, result);
+              record_place_type(*unary.operand, result);
               return result;
             }
           } else if (has_impl(object_type, standard_trait("index"))) {

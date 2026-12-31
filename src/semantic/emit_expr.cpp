@@ -65,13 +65,6 @@ namespace {
   return binding != nullptr && binding->name == "self";
 }
 
-[[nodiscard]] auto strip_groups(const ast::expr *expr) -> const ast::expr * {
-  while (expr != nullptr && expr->kind == ast::node_kind::group_expr) {
-    expr = ast::cast<const ast::group_expr>(*expr).inner.get();
-  }
-  return expr;
-}
-
 /// The substitution of `args` for a template's `params`, one each. A value
 /// parameter's argument (a constant, `n + 1`, or another value parameter) is
 /// also substituted into the polynomials that mention it, as an instance's
@@ -1771,8 +1764,9 @@ auto body_builder::unary_of(const ast::unary_expr &un) -> result<ptr<expr>> {
         operand.has_value() && src_.types.is_never(*operand)) {
       return value_of(*un.operand); // Nothing to lend.
     }
-    if (un.operand->kind == ast::node_kind::index_expr) {
-      const auto &index = ast::cast<const ast::index_expr>(*un.operand);
+    if (const auto *lent = ast::without_groups(un.operand.get());
+        lent != nullptr && lent->kind == ast::node_kind::index_expr) {
+      const auto &index = ast::cast<const ast::index_expr>(*lent);
       if (const auto found = index_callee(
               index, is_mut ? &semantic::place_record::at_mut
                             : &semantic::place_record::at_ref);
@@ -1849,7 +1843,7 @@ auto body_builder::element_address(const ast::unary_expr &un, type_id type)
   // `&p[i]` / `&mut p[i]` on a raw pointer is the offset address
   // `p + i * size_of[T]()` (the machine layer), a raw pointer rather than a
   // borrow: an intrinsic, as lowering leaves it to the backends.
-  const auto *operand = strip_groups(un.operand.get());
+  const auto *operand = ast::without_groups(un.operand.get());
   if (operand == nullptr || operand->kind != ast::node_kind::index_expr) {
     return fail("unary_expr",
                 std::format("`&` of a place typed as the raw pointer `{}`",
@@ -1979,7 +1973,7 @@ auto body_builder::range_index(const ast::index_expr &index, type_id type,
     args.push_back(std::move(lent));
   }
   auto name = std::string{};
-  if (const auto *key = strip_groups(index.key());
+  if (const auto *key = ast::without_groups(index.key());
       key != nullptr && key->kind == ast::node_kind::binary_expr &&
       ast::is_range(ast::cast<const ast::binary_expr>(*key).op)) {
     const auto &range = ast::cast<const ast::binary_expr>(*key);
@@ -2925,7 +2919,7 @@ auto body_builder::argument_of(const ast::expr &arg, type_id param,
   }
   // A written `&e` / `&mut e`, or an argument already a reference, is passed
   // as it is (a shared reference is copied; `&mut` to `&` reborrows).
-  const auto *bare = strip_groups(&arg);
+  const auto *bare = ast::without_groups(&arg);
   if (bare != nullptr && bare->kind == ast::node_kind::unary_expr) {
     const auto op = ast::cast<const ast::unary_expr>(*bare).op;
     if (op == ast::unary_op::addr_of || op == ast::unary_op::addr_of_mut) {
@@ -3031,7 +3025,7 @@ auto body_builder::operand_argument_of(const ast::expr &operand,
   // A written `&e`, or an operand passed by value, is its value: read
   // through its references, a `string` lent as its `str`, a `&mut` passed
   // as a `&`.
-  const auto *bare = strip_groups(&operand);
+  const auto *bare = ast::without_groups(&operand);
   const auto written_borrow =
       bare != nullptr && bare->kind == ast::node_kind::unary_expr &&
       (ast::cast<const ast::unary_expr>(*bare).op == ast::unary_op::addr_of ||
