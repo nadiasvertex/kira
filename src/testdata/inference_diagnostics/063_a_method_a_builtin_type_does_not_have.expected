@@ -1,0 +1,43 @@
+error: no method `nosuch` on type `array[int32, 2]`
+  --> 063_a_method_a_builtin_type_does_not_have.cn:14:5
+   14 |     xs.nosuch()
+      |     ^^^^^^^^^ method not found
+  note: `array[int32, 2]` provides `as_mut_ptr`, `as_ptr`, `len`
+  help: A builtin type's methods come from the compiler itself and from `extend array:` blocks in the standard library. To add one of your own, write a free function whose first parameter is `array[int32, 2]` — it is then callable as a method.
+
+error: no method `as_pt` on type `array[int32, 2]`
+  --> 063_a_method_a_builtin_type_does_not_have.cn:17:13
+   17 |     let y = xs.as_pt()
+      |             ^^^^^^^^ method not found
+  help: did you mean `as_ptr`?
+
+error: no method `far_len` on type `array[int32, 2]`
+  --> 063_a_method_a_builtin_type_does_not_have.cn:19:44
+   19 | def hidden(xs: &array[int32, 2]) -> usize: xs.far_len()
+      |                                            ^^^^^^^^^^ method not found
+  help: `a_method_a_builtin_type_does_not_have.far` gives `array[T, n]` a method `far_len`. To call it here, write `use a_method_a_builtin_type_does_not_have.far`.
+
+error: no field `nosuch` on tuple `(int32, int32)`
+  --> 063_a_method_a_builtin_type_does_not_have.cn:22:5
+   22 |     t.nosuch()
+      |     ^^^^^^^^ a tuple's elements have positions, not names
+  help: Select an element by position instead, like `.0` through `.1`.
+
+error: no method `far_sum` on type `(int32, int32)`
+  --> 063_a_method_a_builtin_type_does_not_have.cn:24:47
+   24 | def hidden_tuple(t: (int32, int32)) -> int32: t.far_sum()
+      |                                               ^^^^^^^^^ method not found
+  help: `a_method_a_builtin_type_does_not_have.far` gives `(int32, int32)` a method `far_sum`. To call it here, write `use a_method_a_builtin_type_does_not_have.far`.
+
+error: no field `nosuch` on a function of type `fn() -> int32`
+  --> 063_a_method_a_builtin_type_does_not_have.cn:27:5
+   27 |     f.nosuch()
+      |     ^^^^^^^^ a function has no fields
+  help: To read `nosuch` from what the function returns, call it first: `f().nosuch`.
+
+error: no field `nosuch` on the raw pointer `*int32`
+  --> 063_a_method_a_builtin_type_does_not_have.cn:30:5
+   30 |     p.nosuch()
+      |     ^^^^^^^^ a raw pointer has no fields or methods
+  help: To reach `nosuch` of the value it points at, dereference it first: `(*p).nosuch`.
+

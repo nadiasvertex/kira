@@ -1,0 +1,30 @@
+module a_method_a_builtin_type_does_not_have
+
+# A missing method is named on every type, and one from a module that is not
+# imported is offered.
+
+module far:
+    pub type mark = { v: int32 }
+    extend[T, n: usize] array[T, n]:
+        pub def far_len(self) -> usize: n
+    extend (int32, int32):
+        pub def far_sum(self) -> int32: self.0 + self.1
+
+def of_array(xs: array[int32, 2]) -> unit:
+    xs.nosuch()
+
+def bound(xs: array[int32, 2]) -> unit:
+    let y = xs.as_pt()
+
+def hidden(xs: &array[int32, 2]) -> usize: xs.far_len()
+
+def of_tuple(t: (int32, int32)) -> unit:
+    t.nosuch()
+
+def hidden_tuple(t: (int32, int32)) -> int32: t.far_sum()
+
+def of_function(f: fn() -> int32) -> unit:
+    f.nosuch()
+
+machine def of_pointer(p: *int32) -> unit:
+    p.nosuch()

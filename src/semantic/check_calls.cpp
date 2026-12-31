@@ -2376,11 +2376,15 @@ auto checker::report_unknown_builtin_method(const ast::call_expr &call,
                                             const type_entry &entry,
                                             type_id object)
     -> std::optional<type_id> {
-  // Restricting to these two kinds is what keeps an unresolved receiver
+  // Restricting to these kinds is what keeps an unresolved receiver
   // silent: `k_unknown_type` is `unknown_kind`, and a type parameter is
-  // `type_param_kind`, so neither reaches the report below.
+  // `type_param_kind`, so neither reaches the report below. A tuple, a function
+  // or a raw pointer has no methods of its own, and is reported as one with no
+  // such field unless an `extend` that is not imported gives it the method.
   if (entry.kind != type_kind::builtin_kind &&
-      entry.kind != type_kind::builtin_generic_kind) {
+      entry.kind != type_kind::builtin_generic_kind &&
+      entry.kind != type_kind::array_kind &&
+      !hidden_extension_help(entry, object, field.field_name).has_value()) {
     return std::nullopt;
   }
 
