@@ -169,7 +169,7 @@ A generic body is checked **once**, against the facts its signature declares —
 
    Both branches of a type-dependent `static if` are checked, each under its own facts; the code after a branch that returns is checked under the negation. For a condition that does not mention a type parameter, the branch not taken is not type-checked ([31](../03-advanced/31-compile-time-execution.md)).
 
-An instance is made by substitution: its types are the template's with the type arguments filled in, and only the decisions the template could not make without them — which impl an operator or method call on `T` dispatches to, which branch of a type-dependent `static if` is taken — are made per instance.
+An instance is made by substitution: its types are the template's with the type arguments filled in, and only the decisions the template could not make without them — which impl an operator or method call on `T` dispatches to, which branch of a type-dependent `static if` is taken — are made per instance. The exception is a function that calls one which can only be [checked per instance](../01-core/04-functions.md#uses-that-imply-no-bound), when the call has no known type in the template: its body is checked for each instance.
 
 ## Implementation status
 

@@ -693,6 +693,9 @@ auto checker::live_source(bool compile_time, const emit_tables &tables)
         const auto found = open_param_decls_.find(&decl);
         return found != open_param_decls_.end() && found->second;
       },
+      .has_unsaid_call = [this](const ast::func_decl &decl) -> bool {
+        return has_unsaid_call(decl);
+      },
       .comptime_only_functions = session_.comptime_only_functions_,
       .functor_instances = functor_.functor_instance_decls_,
       .synthesized_item_splices = session_.synthesized_item_splices_,

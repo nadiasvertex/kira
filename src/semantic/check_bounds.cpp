@@ -3394,6 +3394,7 @@ auto checker::name_generic_call(const ast::call_expr &call,
       }
     }
     if (result == k_unknown_type) {
+      note_unsaid_call(call);
       return std::nullopt;
     }
     return record_expr_type(call, result);
@@ -3405,6 +3406,7 @@ auto checker::name_generic_call(const ast::call_expr &call,
       result = leaf_ctxt_.fresh_type(
           std::format("the result of this call to `{}`", decl.name),
           source_location{.file_id = file_.file_id_, .span = call.span});
+      note_unsaid_call(call);
     }
     if (call.callee != nullptr) {
       record_expr_type(*call.callee,
@@ -3676,12 +3678,8 @@ auto checker::instantiate_solved_call(const ast::call_expr &call,
     record_expr_type(*call.callee, session_.types_.fn_of(param_types, result));
   }
   if (result_pending) {
-    pending_open_results_.push_back(
-        pending_open_result{.call = &call,
-                            .instance = instance,
-                            .leaf = result,
-                            .fn_params = std::move(param_types),
-                            .file = file_.file_id_});
+    await_instance_result(call, decl, *instance, result,
+                          std::move(param_types));
   }
   // A comptime-only instance (todo item 8) has no compiled function for an
   // ordinary call site to reach — `hir::lower_module` deliberately never

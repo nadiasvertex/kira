@@ -160,6 +160,12 @@ auto instance_queue::make_by_substitution(pending_instance &item,
   if (!hooks.answers_are_concrete(item)) {
     return;
   }
+  // Whether the instances of a template are walked can depend on what its
+  // own check found, which was not known when this one was queued.
+  if (hooks.walks(item)) {
+    make_now(item, hooks);
+    return;
+  }
   hooks.substitute(item);
   hooks.record(item);
 }

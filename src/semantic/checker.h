@@ -4493,6 +4493,35 @@ private:
 
   std::vector<pending_open_result> pending_open_results_;
 
+  /// The calls in each generic template whose result the template could not
+  /// say when it was checked: of a function checked per instance, or of
+  /// another template that has such a call.
+  std::unordered_map<const ast::func_decl *, std::vector<const ast::call_expr *>>
+      unsaid_calls_;
+
+  /// Notes that the body being checked, if it is a template's, does not know
+  /// what `call` returns.
+  auto note_unsaid_call(const ast::call_expr &call) -> void;
+
+  /// Whether a call in `tmpl` still has no known result. Only a check of the
+  /// body at concrete types says what it returns, so each instance of `tmpl`
+  /// is checked and not substituted.
+  auto has_unsaid_call(const ast::func_decl &tmpl) -> bool;
+
+  /// Whether what the method `decl` returns is known only at each instance.
+  auto awaits_member_result(const ast::func_decl &decl) -> bool;
+
+  /// Has the result of `call`, which names `instance` of the template `decl`,
+  /// read from the instance: `leaf` stands for it until then.
+  auto await_instance_result(const ast::call_expr &call,
+                             const ast::func_decl &decl,
+                             const ast::func_decl &instance, type_id leaf,
+                             std::vector<type_id> fn_params) -> void;
+
+  /// The leaf that stands for the result of a member call until its instance
+  /// is named and says what it is.
+  std::unordered_map<const ast::call_expr *, type_id> member_result_leaves_;
+
   /// Probed functions that return a number whose type is a default, although
   /// a use of an unannotated parameter that is still waiting may say what it
   /// is (`var t = 0` with `t += v` for each element `v`). If such a function

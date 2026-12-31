@@ -1416,13 +1416,14 @@ namespace {
   return found == source.implicit_signatures.end() ? nullptr : &found->second;
 }
 
-/// Whether the body of `decl` uses a function that is checked per instance.
+/// Whether the body of `decl` uses a function that is checked per instance,
+/// or a template that does and cannot say what it returns.
 /// What that function returns is known only for the types it is called with,
 /// so `decl` is checked per instance too (chapter 4, "Uses that imply no
 /// bound").
 [[nodiscard]] auto uses_per_instance(const emit_source &source,
                                      const ast::func_decl &decl) -> bool {
-  auto found = false;
+  auto found = source.has_unsaid_call && source.has_unsaid_call(decl);
   const auto check = [&](const auto &records, const auto *node) -> void {
     if (node == nullptr) {
       return;

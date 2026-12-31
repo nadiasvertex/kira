@@ -1471,6 +1471,7 @@ auto checker::mint_open_result(const ast::func_decl &decl, source_span span)
   open_param_results_.insert_or_assign(
       pending_open_param_calls_.back().call,
       pending_open_param_calls_.back().result_leaf);
+  note_unsaid_call(*pending_open_param_calls_.back().call);
 }
 
 /// The type a call answers with: its result leaf if it has one.
@@ -2475,6 +2476,46 @@ auto checker::ask_for_result(const pending_open_param_call &item,
       .payload = payload});
 }
 
+auto checker::note_unsaid_call(const ast::call_expr &call) -> void {
+  if (function_.current_template_ != nullptr) {
+    unsaid_calls_[function_.current_template_].push_back(&call);
+  }
+}
+
+auto checker::has_unsaid_call(const ast::func_decl &tmpl) -> bool {
+  const auto calls = unsaid_calls_.find(&tmpl);
+  return calls != unsaid_calls_.end() &&
+         std::ranges::any_of(calls->second, [&](const auto *call) -> bool {
+           const auto found = session_.node_types_.find(call);
+           if (found == session_.node_types_.end()) {
+             return false;
+           }
+           const auto type = settle(found->second);
+           return type == k_unknown_type || mentions_type_var(type);
+         });
+}
+
+auto checker::awaits_member_result(const ast::func_decl &decl) -> bool {
+  return decl.return_type == nullptr && has_unsaid_call(decl);
+}
+
+auto checker::await_instance_result(const ast::call_expr &call,
+                                    const ast::func_decl &decl,
+                                    const ast::func_decl &instance,
+                                    type_id leaf,
+                                    std::vector<type_id> fn_params) -> void {
+  pending_open_results_.push_back(
+      pending_open_result{.call = &call,
+                          .instance = &instance,
+                          .leaf = leaf,
+                          .fn_params = std::move(fn_params),
+                          .file = file_.file_id_});
+  ask_for_result(
+      pending_open_param_call{
+          .call = &call, .decl = &decl, .result_leaf = leaf},
+      {});
+}
+
 auto checker::resolve_call_result(const pending_open_param_call &item)
     -> infer::obligation_report {
   const auto done = infer::obligation_report{
@@ -2488,8 +2529,12 @@ auto checker::resolve_call_result(const pending_open_param_call &item)
     if (!mentions_type_var(settle(item.result_leaf))) {
       return done; // Known, and checked when the instance is made in turn.
     }
-    make_instance_now(*found->instance);
-    finish_open_results();
+    // A template in the middle of its own check has no instance to ask.
+    if (!bodies_in_progress_.contains(item.decl) ||
+        implicit_signatures_.contains(item.decl)) {
+      make_instance_now(*found->instance);
+      finish_open_results();
+    }
     if (std::ranges::none_of(pending_open_results_, is_call)) {
       return done;
     }
@@ -2632,14 +2677,16 @@ auto checker::flush_leaf_values() -> void {
 }
 
 /// Whether `item` is checked by walking its clone rather than substituted
-/// from its template. Two kinds are: a function with unannotated
+/// from its template. Three kinds are: a function with unannotated
 /// parameters (phase 8b), whose template is a probe rather than a check —
-/// each instance is where its body is actually checked; and a
+/// each instance is where its body is actually checked; a template that
+/// calls such a function and cannot say what the call returns; and a
 /// compile-time-only function, whose instance is the answer to a call
 /// being checked right now and is evaluated, never compiled.
 auto checker::walks_instance(const pending_instance &item) -> bool {
   if (item.clone_pairs == nullptr || item.open_params ||
-      session_.comptime_only_functions_.contains(item.tmpl)) {
+      session_.comptime_only_functions_.contains(item.tmpl) ||
+      has_unsaid_call(*item.tmpl)) {
     return true;
   }
   const auto open = open_param_decls_.find(item.tmpl);

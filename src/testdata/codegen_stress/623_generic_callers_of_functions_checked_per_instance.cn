@@ -1,0 +1,54 @@
+module codegen_stress.generic_callers_of_functions_checked_per_instance
+
+# `nosuch` is a method of `p` and `q` only, so `parts` has no type at a caller's
+# own `T`. Such a caller is checked for each instance, and so is one that
+# returns what it returns. The first group is declared callers first, the second
+# callees first.
+# expect: 1249
+
+def main() -> int32:
+    let far = outermost(&p { v: 3 }).0 + outermost(&q { w: 30 }).0  # 3 + 31
+    let b = bag { x: p { v: 5 } }
+    let own = b.twice_removed().0 + b.with(7).0 + b.with(true).0    # 5 + 5 + 5
+    let g = grid[4] { v: 3 }
+    let sized = g.length_of("abc").0 + through(&g).0                # 3 + 3
+    let last = late_outer(&p { v: 100 }) + late_far(&q { w: 199 }, 3).0
+    let picked = only_p(&p { v: 890 }) + only_p(&2)                 # 890 + 1
+    far + own + int32(sized) + last + picked + top
+
+static let top: int32 = outermost(&p { v: 2 }).0
+
+def outermost[T](x: &T): outer(x)
+def outer[T](x: &T):
+    let r = parts(x, "abc")
+    r
+type bag[T] = { x: T }
+extend[T] bag[T]:
+    def twice_removed(self): self.once_removed()
+    def once_removed(self): parts(&self.x, "abc")
+    def with[U](self, u: U): (parts(&self.x, "abc").0, u)
+def through[n: usize](g: &grid[n]): g.length_of("abc")
+type grid[n: usize] = { v: int32 }
+extend[n: usize] grid[n]:
+    def length_of(self, ys): (ys.len(), self.v)
+def only_p[T](x: &T) -> int32:
+    static if T.name() == "p":
+        parts(x, "abc").0
+    else:
+        1
+def parts(x, ys): (x.nosuch(), ys.len())
+type p = { v: int32 }
+type q = { w: int32 }
+extend p:
+    def nosuch(self) -> int32: self.v
+extend q:
+    def nosuch(self) -> int32: self.w + 1
+
+def late_parts(x, ys): (x.nosuch(), ys.len())
+def late_outer[T](x: &T) -> int32:
+    let r = late_parts(x, "abc")
+    r.0 + 1
+def late_far[T](x: &T, n: int32):
+    if n == 0:
+        return late_parts(x, "abc")
+    late_far(x, n - 1)

@@ -130,6 +130,8 @@ struct emit_source {
       &symbolic_instances;
   /// Whether a function is generic over its unannotated parameters.
   std::function<bool(const ast::func_decl &)> is_open_param_template;
+  /// Whether a template holds a call whose result only its instances know.
+  std::function<bool(const ast::func_decl &)> has_unsaid_call;
   const std::unordered_set<const ast::func_decl *> &comptime_only_functions;
   const std::vector<semantic::functor_instance> &functor_instances;
   const std::vector<semantic::synthesized_item_splice>

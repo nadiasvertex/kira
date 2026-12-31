@@ -1020,6 +1020,19 @@ auto checker::name_member_instance(const ast::call_expr &call,
                       .impl_target_type = "",
                       .receiver = callee.receiver_expr,
                       .trait = method.trait_decl};
+  if (const auto leaf = member_result_leaves_.find(&call);
+      leaf != member_result_leaves_.end()) {
+    auto params = std::vector<type_id>{};
+    if (callee.callee_node != nullptr) {
+      if (const auto typed = session_.node_types_.find(callee.callee_node);
+          typed != session_.node_types_.end()) {
+        params = session_.types_.entry(settle(typed->second)).args;
+      }
+    }
+    await_instance_result(call, decl, *instance, leaf->second,
+                          std::move(params));
+    member_result_leaves_.erase(leaf);
+  }
   return instance;
 }
 
@@ -1637,7 +1650,7 @@ auto checker::name_call(const ast::call_expr &call, const call_callee &callee,
   // A generic callee reaching here unsolved (and said why): its own
   // parameters in the result stand for nothing, and must not surface in
   // the caller as a second, confusing mismatch against `T`.
-  const auto result = open_foreign_params(
+  auto result = open_foreign_params(
       result_under(decl, owner,
                    member ? callee.method->block_type_params : nullptr, subst));
   file_.file_id_ = saved_signature_file;
@@ -1654,6 +1667,9 @@ auto checker::name_call(const ast::call_expr &call, const call_callee &callee,
           return mentions_template_param(slot.second);
         });
     if (function_.current_template_ != nullptr && in_template_terms) {
+      if (result == k_unknown_type) {
+        note_unsaid_call(call);
+      }
       // `list[T].new()` in a template: the instance is each instance's,
       // for its own `T`.
       if (solution->bounds_hold) {
@@ -1687,6 +1703,13 @@ auto checker::name_call(const ast::call_expr &call, const call_callee &callee,
     }
     if (!solution->bounds_hold) {
       return record_expr_type(call, result);
+    }
+    if (result == k_unknown_type && awaits_member_result(decl)) {
+      result = leaf_ctxt_.fresh_type(
+          std::format("the result of this call to `{}`", decl.name),
+          source_location{.file_id = file_.file_id_, .span = call.span});
+      member_result_leaves_.insert_or_assign(&call, result);
+      note_unsaid_call(call);
     }
     name_member_solution(call, callee, sig.seed, *solution,
                          /*check_bounds=*/false);
