@@ -1,0 +1,87 @@
+module trait_defaults_through_a_bound
+# expect: 1144
+
+# A call through a bound that leaves out an argument uses the trait's default,
+# at the types of the call, whatever the impl's own default is.
+
+def main() -> int32:
+    let one = again(5)                                         # 2
+    let two = again(point { v: 7 }) + chain(point { v: 40 })   # 27 + 40
+    let brackets = room(point { v: 1 })                        # 3
+    let of_trait = joined(point { v: 1 })                      # 8
+    let nested = through(&point { v: 20 })                     # 28
+    let copied = counted(point { v: 3 }, 5)                    # 29
+    let inner = in_lambda(point { v: 10 })                     # 30
+    let both = open_join(point { v: 1 }, "s", 1)               # 10
+    let generic = again(crate { v: 900 })                      # 902
+    one + two + brackets + of_trait + nested + copied + inner + both + generic + at_compile_time
+
+static let at_compile_time: int32 = again(point { v: 45 })     # 65
+
+type point = { v: int32 }
+type crate[T] = { v: T }
+
+trait picks:
+    def pick(self, other: option[self] = @none) -> int32
+
+impl picks for int32:
+    def pick(self, other: option[int32] = @some(9)) -> int32:
+        match other:
+            @some(_) => 1
+            @none => 2
+
+impl picks for point:
+    def pick(self, other: option[point]) -> int32:
+        match other:
+            @some(q) => q.v
+            @none => self.v + 20
+
+impl[T: picks + copy] picks for crate[T]:
+    def pick(self, other: option[crate[T]]) -> int32:
+        match other:
+            @some(_) => 1
+            @none => self.v.pick() + 900
+
+def again[T: picks](x: T) -> int32: x.pick()
+def chain[T: picks](x: T) -> int32: again(x) - 20
+
+# Checked once per instance, because of `k`.
+def counted[T: picks](x: T, k) -> int32:
+    let more = k + 1
+    x.pick() + more
+
+def in_lambda[T: picks](x: T) -> int32:
+    let f = (y: &T) => y.pick()
+    f(&x)
+
+trait sized:
+    def fit[U, n: usize](self, u: U, more: option[U] = @none, k: usize = n + 1) -> int32
+
+impl sized for point:
+    def fit[V, m: usize](self, u: V, more: option[V], k: usize) -> int32: int32(k)
+
+def room[T: sized](x: T) -> int32: x.fit[str, 2]("a")
+
+trait joins[A]:
+    def join(self, xs: list[A] = [], n: int32 = 8, a: option[A] = @none) -> int32
+
+impl joins[str] for point:
+    def join(self, xs: list[str], n: int32 = 9, a: option[str]) -> int32: int32(xs.len()) + n
+
+def joined[T: joins[str]](x: T) -> int32: x.join()
+def open_join[B, T: joins[B]](x: T, b: B, k) -> int32:
+    let more = k + 1
+    x.join() + more
+
+# A default that is itself a call through a bound, with a default of its own.
+trait made:
+    def make(n: int32 = 4) -> self
+    def via[U: made](self, u: U = U.make(), other: option[self] = @none) -> int32
+    def get(self) -> int32
+
+impl made for point:
+    def make(n: int32) -> self: point { v: n }
+    def via[U: made](self, u: U, other: option[point]) -> int32: u.get() + self.v
+    def get(self) -> int32: self.v
+
+def through[T: made](x: &T) -> int32: x.via[T]() + T.make().get()

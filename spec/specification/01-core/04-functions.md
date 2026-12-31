@@ -189,7 +189,11 @@ pad[8]("x")      # width is 8
 held(5)          # b is an empty `option[int32]`
 ```
 
+A default that needs itself, as in `def f(a: int32 = f()) -> int32`, is an error at a call that uses it.
+
 A default never helps to find what a parameter is. The arguments, the brackets and the expected type decide that first, and a call that leaves a parameter open is an error. The default is checked once, against the declaration: `def f[T](a: T, b: T = 3)` needs a bound such as `T: numeric`.
+
+A call through a bound uses the defaults of the trait, not those of the impl. With `def pick(self, other: option[self] = @none)` in the trait `picks`, `x.pick()` for `x: T` and `T: picks` passes an empty `option[T]`, whatever the impl of `picks` writes. A trait's default may name `self` as a type, the parameters of the trait and those of the method. A call on a known type uses the defaults the impl writes.
 
 ## The pipe
 
@@ -252,8 +256,6 @@ A `static let` can hold a function too ([Compile-Time Execution](../03-advanced/
 - Generic Functions (Intermediate) — the Layer 2 formalization of unannotated-parameter inference as implicit generics.
 
 ## Implementation status
-
-A call through a bound (`x.pick()` with `x: T` and `T: picks`) that leaves out an argument cannot use a default that depends on `self` or on a parameter in brackets yet. The checker reports it as not supported yet (todo 460).
 
 Bounds of implicit generics (the section above) are implemented. The differences from the section are these:
 

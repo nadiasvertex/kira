@@ -2547,6 +2547,25 @@ auto body_builder::default_argument(
     const callee &target, std::size_t index, const ast::expr &recorded,
     type_id param, std::optional<semantic::param_passing> passing)
     -> result<ptr<expr>> {
+  if (std::ranges::contains(defaults_being_read_, &recorded)) {
+    return std::unexpected(failure{
+        .construct = "default value",
+        .detail = std::format("a default value of `{}` needs itself",
+                              target.decl != nullptr ? target.decl->name
+                                                     : target.name),
+        .span = recorded.span,
+        .unsettled = unsettled_part::endless_default});
+  }
+  defaults_being_read_.push_back(&recorded);
+  auto built = read_default(target, index, recorded, param, passing);
+  defaults_being_read_.pop_back();
+  return built;
+}
+
+auto body_builder::read_default(
+    const callee &target, std::size_t index, const ast::expr &recorded,
+    type_id param, std::optional<semantic::param_passing> passing)
+    -> result<ptr<expr>> {
   // An instance has a copy of its template's defaults, checked at its
   // arguments.
   if (target.instance_of != nullptr && target.decl != nullptr &&
@@ -2556,24 +2575,39 @@ auto body_builder::default_argument(
     const auto *own = target.decl->params[index].default_value.get();
     return argument(own != nullptr ? *own : recorded, param, passing);
   }
-  if (target.decl == nullptr || templates_ == nullptr) {
+  if (target.decl == nullptr) {
     return argument(recorded, param, passing);
   }
-  // Inside a template the callee can be a template too. Its default is
-  // written in the callee's parameters, so it is read under the arguments
-  // of this call.
-  const auto found = templates_->find(target.decl);
-  if (found == templates_->end() ||
-      found->second.size() != target.generic_args.size()) {
+  // Inside a template the callee can be a template too, or a trait's method
+  // that a bound gives. Its default is written in the callee's parameters, so
+  // it is read under the arguments of this call.
+  auto params = std::vector<type_id>{};
+  auto args = std::vector<type_id>{};
+  if (target.kind == callee::form::trait_method) {
+    if (const auto declared =
+            src_.settled(src_.trait_method_signatures, target.decl)) {
+      params = declared->generic_params;
+    }
+    args.push_back(target.self_type);
+    args.insert(args.end(), target.trait_args.begin(), target.trait_args.end());
+    args.insert(args.end(), target.generic_args.begin(),
+                target.generic_args.end());
+  } else if (templates_ != nullptr) {
+    if (const auto found = templates_->find(target.decl);
+        found != templates_->end()) {
+      params = found->second;
+    }
+    args = target.generic_args;
+  }
+  if (params.empty() || params.size() != args.size()) {
     return argument(recorded, param, passing);
   }
+  auto leaves = arguments_for(src_.types, params, args);
   auto saved_scope = std::exchange(
-      default_scope_, default_value_scope{.params = found->second,
-                                          .args = target.generic_args,
+      default_scope_, default_value_scope{.params = std::move(params),
+                                          .args = std::move(args),
                                           .depth = scopes_.size()});
-  auto saved_leaves =
-      std::exchange(implicit_leaves_, arguments_for(src_.types, found->second,
-                                                    target.generic_args));
+  auto saved_leaves = std::exchange(implicit_leaves_, std::move(leaves));
   auto built = argument(recorded, param, passing);
   implicit_leaves_ = std::move(saved_leaves);
   default_scope_ = std::move(saved_scope);
@@ -3503,8 +3537,15 @@ auto body_builder::call_alone(const ast::call_expr &call)
           return fail("missing record: call_argument_mappings",
                       "an omitted argument with no default", call.span);
         }
-        CORE_TRY(value, default_argument(target, offset + i, *recorded,
-                                         params[offset + i], passing));
+        auto given = default_argument(target, offset + i, *recorded,
+                                      params[offset + i], passing);
+        if (!given.has_value() && defaults_being_read_.empty() &&
+            given.error().unsettled == unsettled_part::endless_default) {
+          // Reported where this function starts it: the default can be in
+          // another file.
+          given.error().span = call.span;
+        }
+        CORE_TRY(value, std::move(given));
         args.push_back(std::move(value));
         continue;
       }

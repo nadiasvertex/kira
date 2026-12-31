@@ -2693,6 +2693,23 @@ auto checker::walks_instance(const pending_instance &item) -> bool {
   return open != open_param_decls_.end() && open->second;
 }
 
+template <typename Known>
+auto checker::find_copied_bound_calls(const ast::clone_map &copies,
+                                      Known &&known) -> void {
+  for (const auto &[written, copy] : copies) {
+    const auto call = bound_calls_.find(written);
+    if (call == bound_calls_.end()) {
+      continue;
+    }
+    auto bound = call->second;
+    for (auto &arg : bound.trait_args) {
+      arg = known(arg);
+    }
+    copied_bound_calls_.insert_or_assign(
+        static_cast<const ast::call_expr *>(copy), std::move(bound));
+  }
+}
+
 /// The checker's half of `instance_queue`.
 class checker::instance_maker final : public instance_hooks {
 public:
@@ -2707,6 +2724,13 @@ public:
   }
 
   auto check_clone(const pending_instance &item) -> void override {
+    if (item.clone_pairs != nullptr) {
+      auto subst = checker_->instance_subst_for(item);
+      checker_->find_copied_bound_calls(
+          *item.clone_pairs, [&](type_id type) -> type_id {
+            return checker_->substitute_type(type, subst);
+          });
+    }
     checker_->with_instance_context(item, [&] -> void {
       checker_->check_function(*item.instance, /*at_module_scope=*/false);
     });
@@ -2995,6 +3019,121 @@ auto checker::with_instance_context(pending_instance item, Body body) -> void {
   file_.file_id_ = saved_file_id;
   file_.module_name_ = saved_module_name;
   file_.module_ = saved_module;
+}
+
+auto checker::restate_trait_defaults(const ast::call_expr &call,
+                                     const call_callee &bound, type_id self,
+                                     std::vector<type_id> trait_args,
+                                     const ast::func_decl &impl_method,
+                                     const generic_solution &own) -> void {
+  if (bound.trait == nullptr || !session_.call_argument_mappings_.contains(&call)) {
+    return;
+  }
+  const auto &trait = *bound.trait;
+  const auto &method = *bound.decl;
+  // The answers to the parameters of the trait and of the method, under the
+  // names the trait gives them.
+  auto answers = generic_solution{};
+  auto by_id = param_subst{};
+  const auto answer = [&](const ast::type_param &param, type_id type) -> void {
+    by_id.emplace(param_id(param), type);
+    const auto entry = session_.types_.entry(type); // copy: binding can intern
+    if (entry.kind == type_kind::const_value_kind) {
+      bind_generic_constant(answers, param, entry.result, entry.value.constant);
+    } else {
+      bind_generic_type(answers, param, type);
+    }
+  };
+  if (trait_args.size() == trait.type_params.size()) {
+    for (size_t i = 0; i < trait_args.size(); ++i) {
+      answer(trait.type_params[i], trait_args[i]);
+    }
+  } else if (!trait.type_params.empty() &&
+             trait.type_params.front().higher_kinded_arity > 0) {
+    answer(trait.type_params.front(), self);
+  }
+  for (size_t i = 0;
+       i < method.type_params.size() && i < impl_method.type_params.size();
+       ++i) {
+    const auto &name = impl_method.type_params[i].name;
+    for (const auto *slots : {&own.type_slots, &own.const_slots}) {
+      if (const auto found = slots->find(name); found != slots->end()) {
+        answer(method.type_params[i], found->second);
+      }
+    }
+  }
+
+  const auto count =
+      session_.call_argument_mappings_.at(&call).args_by_param.size();
+  for (size_t i = 0; i < count; ++i) {
+    const auto &mapping = session_.call_argument_mappings_.at(&call);
+    const auto *value = mapping.defaults_by_param[i];
+    if (mapping.args_by_param[i] != nullptr || value == nullptr) {
+      continue;
+    }
+    const auto param =
+        std::ranges::find_if(method.params, [&](const auto &item) -> bool {
+          return item.default_value.get() == value;
+        });
+    if (param == method.params.end() || param->type_annotation == nullptr ||
+        !trait_default_is_open(*param, method, trait)) {
+      continue;
+    }
+    if (std::ranges::contains(restating_, value)) {
+      error_with_help(value->span, "this default value needs itself",
+                      std::format("a call here leaves out `{}` again",
+                                  param_name_of(*param)),
+                      "Pass the argument in that call.");
+      return;
+    }
+    auto copies = ast::clone_map{};
+    auto restated = ast::clone_expr(*value, &copies);
+    if (!restated.has_value()) {
+      error_with_help(
+          call.span,
+          std::format("cannot use the default of `{}` in a call through a "
+                      "bound",
+                      param_name_of(*param)),
+          restated.error().message, "Pass the argument.");
+      return;
+    }
+    const auto *written = restated->get();
+    session_.restated_defaults_.push_back(std::move(*restated));
+    find_copied_bound_calls(copies, [&](type_id type) -> type_id {
+      return substitute_solved(type, by_id);
+    });
+    restating_.push_back(value);
+    at_module_level(*bound.owner, bound.decl_file, [&] -> void {
+      with_instance_context(
+          pending_instance{.tmpl = &method,
+                           .owner = bound.owner,
+                           .decl_file = bound.decl_file,
+                           .solution = answers,
+                           .fixed_type_params = std::nullopt,
+                           .self_type = self,
+                           .block_type_params = &trait.type_params,
+                           .sites = session_.instantiation_sites_,
+                           .enclosing_type_params = {},
+                           .clone_pairs = nullptr},
+          [&] -> void {
+            push_type_params(trait.type_params);
+            push_type_params(method.type_params);
+            bind_value_params(trait.type_params);
+            bind_value_params(method.type_params);
+            function_.self_assoc_types_ =
+                assoc_types_for(self, trait, trait_args);
+            const auto wanted =
+                resolve_type(*param->type_annotation, declared_resolve_ctx());
+            const auto found = infer_expr(*written, wanted);
+            type_mismatch(value->span, wanted, found, "for this default value",
+                          nullptr, written);
+            pop_type_params();
+            pop_type_params();
+          });
+    });
+    restating_.pop_back();
+    session_.call_argument_mappings_.at(&call).defaults_by_param[i] = written;
+  }
 }
 
 } // namespace cinder::semantic::detail

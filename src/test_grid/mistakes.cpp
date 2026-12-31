@@ -349,9 +349,13 @@ const auto k_declarations = std::vector<form>{
     {"default_does_not_infer",
      "def g[T](a: int32, b: option[T] = @none) -> int32: a\n"
      "def f() -> int32: g(1) # mistake\n"},
-    {"default_names_self_through_bound",
-     "trait size:\n    def size(self, b: option[self] = @none) -> int32\n"
-     "def f[T: size](a: T) -> int32: a.size() # unbuilt\n"},
+    {"default_needs_itself",
+     "def g(a: int32 = g()) -> int32: a\n"
+     "def f() -> int32: g() # mistake\n"},
+    {"default_needs_itself_through_bound",
+     "trait size:\n    def size[U: size](b: option[U] = @some(U.size[U]())) "
+     "-> self\n"
+     "def f[T: size](a: T) -> T: T.size[T]() # mistake\n"},
     {"try_moves_from_reference",
      "def f(o: &option[string]) -> option[string]:\n"
      "    return @some(o?) # mistake\n"},

@@ -343,6 +343,12 @@ public:
                    const ast::expr &recorded, type_id param,
                    std::optional<semantic::param_passing> passing)
       -> result<ptr<expr>>;
+  /// `default_argument` without the check that the default does not need itself.
+  [[nodiscard]] auto
+  read_default(const callee &target, std::size_t index,
+                   const ast::expr &recorded, type_id param,
+                   std::optional<semantic::param_passing> passing)
+      -> result<ptr<expr>>;
 
   /// `ident` as the argument a call gives it, when it names a value
   /// parameter of the template whose default is being built.
@@ -1100,6 +1106,8 @@ public:
     std::size_t depth = 0;
   };
   std::optional<default_value_scope> default_scope_;
+  /// The defaults being read, outermost first.
+  std::vector<const ast::expr *> defaults_being_read_;
   /// The parameters that bounds limit to builtin types in this function.
   std::vector<generic_domain> domains_;
   /// The parameters known to be `copy` here and not in every body: those of

@@ -1,0 +1,18 @@
+error: a default value of `make` needs itself
+  --> 060_default_that_needs_itself.cn:17:31
+   17 | def one[T: makes](x: T) -> T: T.make[T]()
+      |                               ^^^^^^^^^^^ this call leaves out the argument
+  help: Each call that leaves the argument out reads the default, and the default makes such a call itself. Pass the argument in the default's own call.
+
+error: a default value of `first` needs itself
+  --> 060_default_that_needs_itself.cn:19:33
+   19 | def through_another() -> int32: first()
+      |                                 ^^^^^^^ this call leaves out the argument
+  help: Each call that leaves the argument out reads the default, and the default makes such a call itself. Pass the argument in the default's own call.
+
+error: a default value of `direct` needs itself
+  --> 060_default_that_needs_itself.cn:21:22
+   21 | def main() -> int32: direct() + fine()
+      |                      ^^^^^^^^ this call leaves out the argument
+  help: Each call that leaves the argument out reads the default, and the default makes such a call itself. Pass the argument in the default's own call.
+

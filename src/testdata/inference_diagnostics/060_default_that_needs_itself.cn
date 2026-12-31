@@ -1,0 +1,21 @@
+module default_that_needs_itself
+
+# A call that leaves out an argument reads its default, so a default may not
+# make such a call itself, directly or through another function.
+
+def direct(a: int32 = direct()) -> int32: a
+
+def first(a: int32 = second()) -> int32: a
+def second(a: int32 = first()) -> int32: a
+
+# This one has an end.
+def fine(a: int32 = fine(1)) -> int32: a
+
+trait makes:
+    def make[U: makes](from: option[U] = @some(U.make[U]())) -> self
+
+def one[T: makes](x: T) -> T: T.make[T]()
+
+def through_another() -> int32: first()
+
+def main() -> int32: direct() + fine()

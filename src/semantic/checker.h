@@ -1001,6 +1001,9 @@ private:
     /// `spliced_fragments` points into these and later stages run after the
     /// checker is gone.
     ast::ptr_vec<ast::node> proof_fragments_;
+    /// The copies of trait defaults that calls through a bound use
+    /// (`restate_trait_defaults`).
+    ast::ptr_vec<ast::expr> restated_defaults_;
     /// The `static if`s and `static for`s a `static def` runs as ordinary
     /// code (`rewrite_call_time_static`), kept alive in case anything still
     /// points at them.
@@ -4503,6 +4506,20 @@ private:
   std::unordered_map<const ast::func_decl *, std::vector<const ast::call_expr *>>
       unsaid_calls_;
 
+  /// The calls through a bound, as written.
+  std::unordered_map<const void *, call_callee> bound_calls_;
+  /// The same calls in code checked from a copy at known types, with the
+  /// trait's arguments as they are there. The method is found on a known type,
+  /// but an argument left out is still the trait's default.
+  std::unordered_map<const ast::call_expr *, call_callee> copied_bound_calls_;
+  /// Finds the calls through a bound in a copy. `known` answers the parameters
+  /// the original is written in.
+  template <typename Known>
+  auto find_copied_bound_calls(const ast::clone_map &copies, Known &&known)
+      -> void;
+  /// The trait defaults being copied now. One that needs itself has no end.
+  std::vector<const ast::expr *> restating_;
+
   /// Notes that the body being checked, if it is a template's, does not know
   /// what `call` returns.
   auto note_unsaid_call(const ast::call_expr &call) -> void;
@@ -7932,8 +7949,16 @@ private:
                                                   const ast::trait_decl &trait)
       -> bool;
 
-  auto reject_open_trait_defaults(const ast::call_expr &call,
-                                  const call_callee &callee) -> void;
+  /// `call` is a call through the bound `bound`, made where the type behind
+  /// the bound is known to be `self`. Each argument it leaves out whose default
+  /// depends on that type, or on a parameter in brackets, gets a copy of the
+  /// trait's default, checked at the types of this call. `own` answers the
+  /// parameters of `impl_method`, the impl's method for the trait's.
+  auto restate_trait_defaults(const ast::call_expr &call,
+                              const call_callee &bound, type_id self,
+                              std::vector<type_id> trait_args,
+                              const ast::func_decl &impl_method,
+                              const generic_solution &own) -> void;
 
   auto reads_run_time_value(const ast::expr &condition) -> bool;
 

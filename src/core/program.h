@@ -24,6 +24,8 @@ enum class unsettled_part : std::uint8_t {
   branch,
   /// A value compile-time code reads and only the running program has.
   run_time_value,
+  /// A default value that needs itself: a call in it leaves it out again.
+  endless_default,
 };
 
 /// A function the emitter could not build.

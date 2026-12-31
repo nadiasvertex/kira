@@ -1,0 +1,6 @@
+error: this default value needs itself
+  --> 059_trait_default_that_needs_itself.cn:6:35
+    6 |     def make(from: option[self] = @some(self.make())) -> self
+      |                                   ^^^^^^^^^^^^^^^^^^ a call here leaves out `from` again
+  help: Pass the argument in that call.
+

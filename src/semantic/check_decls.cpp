@@ -313,35 +313,6 @@ auto checker::trait_default_is_open(const ast::param &param,
   return found;
 }
 
-/// Reports a call through a bound that leaves out an argument whose default
-/// depends on the trait's parameters: the call does not know the impl, and
-/// the trait's default is written for every one.
-auto checker::reject_open_trait_defaults(const ast::call_expr &call,
-                                         const call_callee &callee) -> void {
-  const auto mapping = session_.call_argument_mappings_.find(&call);
-  if (callee.form != callee_form::bound_member || callee.trait == nullptr ||
-      mapping == session_.call_argument_mappings_.end()) {
-    return;
-  }
-  const auto &map = mapping->second;
-  for (size_t i = 0; i < map.args_by_param.size(); ++i) {
-    const auto *value = map.defaults_by_param[i];
-    if (map.args_by_param[i] != nullptr || value == nullptr) {
-      continue;
-    }
-    const auto param =
-        std::ranges::find_if(callee.decl->params, [&](const auto &item) {
-          return item.default_value.get() == value;
-        });
-    if (param != callee.decl->params.end() &&
-        trait_default_is_open(*param, *callee.decl, *callee.trait)) {
-      report_unbuilt(core::unbuilt::generic_default, call.span);
-      mark_error();
-      return;
-    }
-  }
-}
-
 /// Emits the held diagnostics of every probed function whose parameters
 /// the body fully determined, and drops the rest.
 auto checker::finish_param_probes() -> void {

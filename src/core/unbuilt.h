@@ -18,7 +18,6 @@ enum class unbuilt : std::uint8_t {
   destructuring_in_spliced_code,
   early_value_in_type,
   float128,
-  generic_default,
   infallible_result_task,
   owned_array_task_result,
   static_if_declaration,

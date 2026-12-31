@@ -642,7 +642,6 @@ auto checker::check_call_arguments(const ast::call_expr &call,
       sig.generic && (is_generic_template(decl) || !has_unannotated_params(decl))
           ? &generic
           : nullptr);
-  reject_open_trait_defaults(call, callee);
   // A self method's `all_params` leave `self` out, so the receiver is not
   // the first of them.
   check_call_preconditions(call, decl, sig.all_params,
@@ -1478,6 +1477,21 @@ auto checker::replay_call(const ast::call_expr &clone, const call_callee &tmpl,
     return;
   }
 
+  // The trait's defaults, for the type behind the bound. While that is still
+  // a parameter the emitter reads them in its terms.
+  const auto restate = [&](const generic_solution &own) -> void {
+    if (tmpl.form != callee_form::bound_member ||
+        mentions_template_param(callee.self_type)) {
+      return;
+    }
+    auto args = tmpl.trait_args;
+    for (auto &arg : args) {
+      arg = substitute_type(arg, subst);
+    }
+    restate_trait_defaults(clone, tmpl, strip_refs(callee.self_type),
+                           std::move(args), decl, own);
+  };
+
   // A free function is the same declaration in every instance, so its
   // solution is the template's with the instance's answers in it.
   if (callee.form == callee_form::free_function) {
@@ -1528,6 +1542,7 @@ auto checker::replay_call(const ast::call_expr &clone, const call_callee &tmpl,
         return;
       }
     }
+    restate(*own);
     // The method itself, when its body says what every parameter is.
     session_.resolved_callees_[&clone] =
         resolved_callee{.decl = &decl,
@@ -1547,6 +1562,7 @@ auto checker::replay_call(const ast::call_expr &clone, const call_callee &tmpl,
   // Stage 1.
   auto sig = callee_signature(callee);
   if (!sig.generic) {
+    restate(generic_solution{});
     session_.resolved_callees_[&clone] =
         resolved_callee{.decl = &decl,
                         .owner_module = callee.owner->module_name,
@@ -1587,6 +1603,7 @@ auto checker::replay_call(const ast::call_expr &clone, const call_callee &tmpl,
     }
     own = std::move(*solved);
   }
+  restate(own);
   // Stage 5, with the bounds checked at the instance's answers.
   name_member_solution(clone, callee, block, own, /*check_bounds=*/true);
 }
@@ -1751,6 +1768,7 @@ auto checker::name_bound_call(const ast::call_expr &call,
                               const std::optional<generic_solution> &solution)
     -> type_id {
   const auto &decl = *callee.decl;
+  bound_calls_.insert_or_assign(&call, callee);
   if (sig.generic && !solution.has_value()) {
     return k_error_type;
   }
@@ -2135,6 +2153,26 @@ auto checker::check_call(const ast::call_expr &call, const call_callee &found)
     infer_call_args_loosely(call);
     return k_error_type;
   }
+  const auto copied = copied_bound_calls_.find(&call);
+  const auto *bound = callee.form == callee_form::member &&
+                              copied != copied_bound_calls_.end()
+                          ? &copied->second
+                          : nullptr;
+  if (bound != nullptr) {
+    const auto offset = self_param ? size_t{1} : size_t{0};
+    const auto &params = bound->decl->params;
+    for (size_t i = 0;
+         i < sig.params.size() && i + offset < params.size(); ++i) {
+      sig.params[i].default_value = params[i + offset].default_value.get();
+      sig.params[i].has_default = sig.params[i].default_value != nullptr;
+    }
+  }
+  const auto restate = [&](const generic_solution &own) -> void {
+    if (bound != nullptr) {
+      restate_trait_defaults(call, *bound, strip_refs(settle(callee.self_type)),
+                             bound->trait_args, decl, own);
+    }
+  };
   const auto solved = check_call_arguments(call, callee, sig);
   // The arguments may have pinned a receiver that was open: `out.push(i)`
   // on a `list[?a]` solves `?a` from `i`, and the block is solved as what
@@ -2158,6 +2196,7 @@ auto checker::check_call(const ast::call_expr &call, const call_callee &found)
   }
 
   if (callee.form == callee_form::member && has_unannotated_params(decl)) {
+    restate(generic_solution{});
     return check_open_member_call(call, callee, sig, solved);
   }
   if (callee.form == callee_form::bound_member &&
@@ -2254,6 +2293,9 @@ auto checker::check_call(const ast::call_expr &call, const call_callee &found)
     return k_error_type;
   }
   const auto solution = solve_call_callee(call, callee, sig, solved);
+  if (solution.has_value() || !sig.generic) {
+    restate(solution.value_or(generic_solution{}));
+  }
   return name_call(call, callee, sig, solution);
 }
 

@@ -34,11 +34,6 @@ auto describe(unbuilt feature) -> unbuilt_feature {
                     "made of numbers."};
   case unbuilt::float128:
     return {.what = "`float128`", .help = "Use `float64`."};
-  case unbuilt::generic_default:
-    return {.what = "a call through a bound that leaves out an argument "
-                    "whose default value depends on `self` or on a parameter "
-                    "in brackets",
-            .help = "Pass the argument."};
   case unbuilt::infallible_result_task:
     return {.what = "a task that returns a `result` whose error is "
                     "`never`",

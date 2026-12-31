@@ -1,0 +1,13 @@
+module trait_default_that_needs_itself
+
+# The default leaves out the argument it is the default of, so it has no end.
+
+trait makes:
+    def make(from: option[self] = @some(self.make())) -> self
+
+impl makes for int32:
+    def make(from: option[int32]) -> self: 1
+
+def one[T: makes](x: T) -> T: T.make()
+
+def main() -> int32: one(5)

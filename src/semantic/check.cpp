@@ -67,6 +67,10 @@ auto checker::take_synthesized_fragments() -> ast::ptr_vec<ast::node> {
     fragments.push_back(std::move(fragment));
   }
   session_.proof_fragments_.clear();
+  for (auto &restated : session_.restated_defaults_) {
+    fragments.push_back(std::move(restated));
+  }
+  session_.restated_defaults_.clear();
   for (auto &retired : session_.retired_static_nodes_) {
     fragments.push_back(std::move(retired));
   }
@@ -166,6 +170,18 @@ auto checker::report_gaps(std::span<const core::emission_gap> gaps,
                           "values, and functions that can run at compile "
                           "time. Use an ordinary `if` for anything else.");
       emit_diag(undecided);
+      if (static_cast<size_t>(file) < file_has_errors_.size()) {
+        file_has_errors_[file] = true;
+      }
+      continue;
+    }
+    if (gap.unsettled == core::unsettled_part::endless_default) {
+      auto endless = diagnostic(diagnostic_level::error, gap.detail, file);
+      endless.with_label(gap.span, "this call leaves out the argument");
+      endless.with_help("Each call that leaves the argument out reads the "
+                        "default, and the default makes such a call itself. "
+                        "Pass the argument in the default's own call.");
+      emit_diag(endless);
       if (static_cast<size_t>(file) < file_has_errors_.size()) {
         file_has_errors_[file] = true;
       }
