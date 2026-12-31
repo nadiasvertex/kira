@@ -2926,7 +2926,8 @@ auto checker::infer_expr(const ast::expr &expr, type_id expected) -> type_id {
   // to be then.
   if (const auto replayed = replayed_exprs_.find(&expr);
       replayed != replayed_exprs_.end()) {
-    if (!session_.types_.is_unknown(expected)) {
+    if (!session_.types_.is_unknown(expected) &&
+        !operand_to_await(expected, replayed->second).has_value()) {
       solve_leaves(session_.types_.strip_refinement(expected),
                    replayed->second);
     }
@@ -4619,7 +4620,8 @@ auto checker::check_alike(
       if (session_.types_.entry(found[part]).name != "never") {
         known = found[part];
       }
-    } else if (!says_nothing(found[part])) {
+    } else if (!says_nothing(found[part]) &&
+               !operand_to_await(known, found[part]).has_value()) {
       solve_leaves(known, found[part]);
     }
     known = settle(known);

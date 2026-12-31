@@ -773,6 +773,14 @@ auto checker::infer_arithmetic(const ast::binary_expr &binary, type_id expected)
   // (phase 11, defect 2). The operator is chosen from the operand type,
   // so that choice waits — see `defer_open_arithmetic` below.
   auto lhs_settled = lhs;
+  if (const auto awaited = operand_to_await(lhs, rhs)) {
+    const auto result = infer_when_known(
+        binary, std::format("the `{}` operator", ast::binary_op_name(binary.op)),
+        *awaited, known_enough::shape, {binary.lhs.get(), binary.rhs.get()});
+    pending_method_calls_.back().accounted = true;
+    relate_operands(*awaited, lhs, rhs, result);
+    return result;
+  }
   if (leaf_ctxt_.meta_count() != 0) {
     solve_leaves(lhs_settled, rhs);
     lhs_settled = leaf_ctxt_.zonk(lhs_settled);
@@ -887,6 +895,21 @@ auto checker::infer_comparison(const ast::binary_expr &binary, bool is_equality)
   const auto raw_rhs = raw[1];
   auto lhs = as_view(base_shape(raw_lhs));
   auto rhs = as_view(base_shape(raw_rhs));
+  const auto check_once_known = [&](type_id subject) -> void {
+    check_when_known(std::format("`{}`", ast::binary_op_name(binary.op)),
+                     subject, known_enough::shape,
+                     {binary.lhs.get(), binary.rhs.get()},
+                     std::vector<type_id>{},
+                     [this, &binary, is_equality]() -> void {
+                       (void)infer_comparison(binary, is_equality);
+                     });
+    pending_method_calls_.back().accounted = true;
+  };
+  if (const auto awaited = operand_to_await(lhs, rhs)) {
+    check_once_known(*awaited);
+    relate_operands(*awaited, lhs, rhs, std::nullopt);
+    return session_.types_.builtin("bool");
+  }
   // The operands are one type (`i == 7` says `7` is whatever `i` is), so
   // their leaves are tied now. A later use that solves `i` then solves the
   // literal too, instead of leaving it at its `int32` default.
@@ -901,13 +924,7 @@ auto checker::infer_comparison(const ast::binary_expr &binary, bool is_equality)
     note_probe_use(lhs, standard_trait(is_equality ? "eq" : "ord"),
                    std::format("`{}`", ast::binary_op_name(binary.op)),
                    binary.span);
-    check_when_known(std::format("`{}`", ast::binary_op_name(binary.op)), lhs,
-                     known_enough::shape, {binary.lhs.get(), binary.rhs.get()},
-                     std::vector<type_id>{},
-                     [this, &binary, is_equality]() -> void {
-                       (void)infer_comparison(binary, is_equality);
-                     });
-    pending_method_calls_.back().accounted = true;
+    check_once_known(lhs);
     return bool_type;
   }
   // A `&int32` operand is an address, and comparing it compiles a compare

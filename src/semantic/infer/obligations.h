@@ -41,6 +41,9 @@ enum class obligation_kind : uint8_t {
   /// goal)` — already written, and plugged in behind this kind rather than
   /// reimplemented.
   refinement,
+  /// Operands of one operator that agree only if they are numbers. A `str`
+  /// beside an open type does not say that it is a `str`.
+  agreement,
   /// The result of a call whose callee is checked once per instance: the
   /// instance says what it is. Asked when nothing else can go on and before
   /// anything is defaulted, since a check of a body is dear and a default is
@@ -166,6 +169,9 @@ public:
   [[nodiscard]] auto at(obligation_id id) const -> const obligation &;
   /// What the last attempt on `id` said it was waiting for.
   [[nodiscard]] auto waiting_for(obligation_id id) const -> const std::string &;
+  /// Whether a stalled decision may solve `leaf` and is not itself waiting
+  /// for it.
+  [[nodiscard]] auto is_awaited(type_id leaf) const -> bool;
 
 private:
   /// One attempt at one obligation, updating the wake index.
@@ -179,9 +185,6 @@ private:
   /// of them says something.
   auto ask_calls(const std::function<bool(type_id)> &wanted)
       -> std::expected<bool, obligation_failure>;
-  /// Whether a stalled decision may solve `leaf` and is not itself waiting
-  /// for it.
-  [[nodiscard]] auto is_awaited(type_id leaf) const -> bool;
   /// Retries postponed constraints and obligations until neither moves.
   auto run_fixpoint() -> std::expected<void, obligation_failure>;
 

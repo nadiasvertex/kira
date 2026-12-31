@@ -1392,6 +1392,29 @@ auto checker::wire_leaf_queue() -> void {
       [this](const infer::obligation &goal) -> infer::obligation_report {
         return resolve_call_result(asked_calls_[goal.payload]);
       });
+  leaf_queue_.set_resolver(
+      infer::obligation_kind::agreement,
+      [this](const infer::obligation &goal) -> infer::obligation_report {
+        const auto number =
+            std::ranges::find_if(goal.watches, [&](type_id type) -> bool {
+              const auto known = settle(type);
+              return session_.types_.is_numeric(known) ||
+                     leaf_ctxt_.is_open_number(known);
+            });
+        if (number == goal.watches.end()) {
+          return {.outcome = std::ranges::any_of(goal.watches,
+                                                 [&](type_id type) -> bool {
+                                                   return has_open_shape(type);
+                                                 })
+                                 ? infer::obligation_outcome::waiting
+                                 : infer::obligation_outcome::discharged,
+                  .detail = "a type for either operand"};
+        }
+        for (const auto type : goal.watches) {
+          solve_leaves(*number, type);
+        }
+        return {.outcome = infer::obligation_outcome::discharged};
+      });
 }
 
 /// Runs one deferred call, under the context it was deferred from.

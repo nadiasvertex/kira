@@ -1,0 +1,47 @@
+module codegen_stress.operators_wait_for_the_answers_of_calls
+
+# `cell { v: 1 }.tag(7)` is answered once the literal has its type. The operand
+# beside it does not say what the answer is: a `str` may stand beside a
+# `string`, which is lent to the operator. Numbers do agree, so `z` and `w`
+# say what the literals in the cells are.
+# expect: 1023
+
+type cell[T] = { v: T }
+trait tagged:
+    def tag(self, n: int32) -> string
+    def view(self) -> str
+impl tagged for cell[int32]:
+    def tag(self, n: int32) -> string: "7".to_string()
+    def view(self) -> str: "7"
+trait held[T]:
+    def held(self, n: int32) -> T
+impl[T: copy] held[T] for cell[T]:
+    def held(self, n: int32) -> T: self.v
+def one(x): x.held(1)
+
+def bit(yes: bool, n: int32) -> int32:
+    if yes:
+        return n
+    return 0
+
+def main() -> int32:
+    let owned = "7".to_string()
+    var joined = "a".to_string()
+    joined += cell { v: 1 }.tag(7)
+    let later = cell { v: 1 }.tag(7)
+    let same = later == "7"
+    let both = cell { v: 1 }.view() + cell { v: 1 }.tag(7)
+    let text: string = cell { v: 1 }.view() + cell { v: 1 }.view()
+    let is_it = (s) => cell { v: 1 }.tag(1) == s
+    let z: int64 = one(cell { v: 1 }) + one(cell { v: 1 })
+    let w = cell { v: 4 }.held(1)
+    let agree = w == cell { v: 4 }.held(1)
+    let wide: int64 = w
+    return (bit(cell { v: 1 }.tag(7) == "7", 1) + bit("7" == cell { v: 1 }.tag(7), 2) +
+        bit(cell { v: 1 }.tag(7) < "8", 4) + bit(cell { v: 1 }.tag(7) + "8" == "78", 8) +
+        bit(cell { v: 1 }.view() == cell { v: 1 }.tag(7), 16) +
+        bit(cell { v: 1 }.tag(7) == cell { v: 2 }.view() and cell { v: 1 }.tag(7) == owned, 32) +
+        bit(joined == "a7" and same and later.len() == 1, 64) +
+        bit(both == text and "8" + cell { v: 1 }.tag(7) == "87", 128) +
+        bit(is_it("7") and not is_it("8"), 256) +
+        bit(z == 2 and agree and wide == 4, 512))

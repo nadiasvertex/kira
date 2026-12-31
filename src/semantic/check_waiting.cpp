@@ -155,6 +155,69 @@ auto checker::accept_when_known(type_id have, type_id need,
   pending_method_calls_.back().accounted = true;
 }
 
+auto checker::is_awaited_answer(type_id have) -> bool {
+  if (leaf_ctxt_.meta_count() == 0) {
+    return false;
+  }
+  const auto open = base_shape(settle(have));
+  return session_.types_.entry(open).kind == type_kind::type_var_kind &&
+         !leaf_ctxt_.is_open_number(open) && !is_probed_param(open) &&
+         leaf_queue_.is_awaited(open);
+}
+
+auto checker::operand_to_await(type_id lhs, type_id rhs)
+    -> std::optional<type_id> {
+  const auto left_waits = is_awaited_answer(lhs);
+  const auto right_waits = is_awaited_answer(rhs);
+  if (!left_waits && !right_waits) {
+    return std::nullopt;
+  }
+  const auto awaited = left_waits ? lhs : rhs;
+  const auto other = base_shape(settle(left_waits ? rhs : lhs));
+  if (session_.types_.entry(other).kind == type_kind::type_var_kind) {
+    return leaf_ctxt_.is_open_number(other) || held_.probing != nullptr ||
+                   leaf_ctxt_.find(other) ==
+                       leaf_ctxt_.find(base_shape(settle(awaited)))
+               ? std::nullopt
+               : std::optional{awaited};
+  }
+  return !is_absent(other) && !session_.types_.is_never(other) &&
+                 session_.types_.reference_is_transparent(other) &&
+                 type_params_in_scope(other)
+             ? std::optional{awaited}
+             : std::nullopt;
+}
+
+auto checker::relate_operands(type_id awaited, type_id lhs, type_id rhs,
+                              std::optional<type_id> result) -> void {
+  wire_leaf_queue();
+  awaited = base_shape(settle(awaited));
+  lhs = base_shape(settle(lhs));
+  rhs = base_shape(settle(rhs));
+  const auto other = lhs == awaited ? rhs : lhs;
+  if (session_.types_.entry(other).kind != type_kind::type_var_kind) {
+    leaf_queue_.add(infer::obligation{
+        .kind = infer::obligation_kind::defaulting,
+        .watches = {awaited},
+        .goal = "an operand",
+        .why = infer::k_no_cause,
+        .payload = static_cast<uint64_t>(other),
+    });
+    return;
+  }
+  auto alike = std::vector<type_id>{lhs, rhs};
+  if (result.has_value()) {
+    alike.push_back(*result);
+  }
+  leaf_queue_.add(infer::obligation{
+      .kind = infer::obligation_kind::agreement,
+      .watches = alike,
+      .binds = alike,
+      .goal = "operands that agree if they are numbers",
+      .why = infer::k_no_cause,
+  });
+}
+
 auto checker::settle_as_bool(type_id type) -> type_id {
   type = strip_refs(settle(type));
   solve_leaves(session_.types_.builtin("bool"), type);

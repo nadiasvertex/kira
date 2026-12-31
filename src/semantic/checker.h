@@ -3978,6 +3978,23 @@ private:
   auto accept_when_known(type_id have, type_id need,
                          std::function<void()> again) -> void;
 
+  /// Whether the open type `have` is what a call or another waiting construct
+  /// gives. That construct says what it is, and may say `string` or `&T`
+  /// where the code around it reads a `str` or a `T`.
+  [[nodiscard]] auto is_awaited_answer(type_id have) -> bool;
+
+  /// Which of two operands of one operator has to be known before the
+  /// operator is checked, because the other does not say what it is: an
+  /// awaited answer beside a `str` or a compound value, or two of them.
+  [[nodiscard]] auto operand_to_await(type_id lhs, type_id rhs)
+      -> std::optional<type_id>;
+
+  /// Notes what the operands of the operator that waits for `awaited` still
+  /// say of each other: those that are numbers have one type, which `result`
+  /// has too, and one that nothing else types is what the other is.
+  auto relate_operands(type_id awaited, type_id lhs, type_id rhs,
+                       std::optional<type_id> result) -> void;
+
   /// `type`, without its references, where only a `bool` will do: an open
   /// type is settled to `bool`, and a literal's to its default.
   auto settle_as_bool(type_id type) -> type_id;

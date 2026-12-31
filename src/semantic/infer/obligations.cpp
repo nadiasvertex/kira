@@ -14,6 +14,8 @@ auto obligation_kind_name(obligation_kind kind) -> std::string_view {
     return "trait bound";
   case obligation_kind::refinement:
     return "refinement";
+  case obligation_kind::agreement:
+    return "agreement";
   case obligation_kind::call_result:
     return "call result";
   case obligation_kind::defaulting:

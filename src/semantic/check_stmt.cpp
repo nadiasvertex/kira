@@ -496,6 +496,17 @@ auto checker::check_compound_dispatch(const ast::assign_stmt &stmt,
     report();
     return;
   }
+  if (const auto awaited = operand_to_await(target, value)) {
+    check_when_known("an assignment", *awaited, known_enough::shape,
+                     {stmt.target.get(), stmt.value.get()},
+                     std::vector<type_id>{},
+                     [this, &stmt, target, value]() -> void {
+                       check_compound_dispatch(stmt, target, settle(value));
+                     });
+    pending_method_calls_.back().accounted = true;
+    relate_operands(*awaited, target, value, std::nullopt);
+    return;
+  }
   // An operator a bound decides is checked once against it, as `+` is
   // (`check_bound_arithmetic`).
   if (decided_by_bound(target, standard_trait(trait_name))) {
