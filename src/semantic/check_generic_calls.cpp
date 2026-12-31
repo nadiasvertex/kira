@@ -352,6 +352,7 @@ auto checker::flush_leaf_literals() -> void {
 /// context; the caller restores its own.
 auto checker::settle_leaf_literal(const pending_leaf_literal &leaf) -> void {
   const auto element = leaf_ctxt_.zonk(leaf.element);
+  const auto held = held_scope{*this, leaf.held};
   file_.file_id_ = leaf.file;
   file_.module_ = leaf.module;
   function_.current_template_ = leaf.current_template;
@@ -405,7 +406,8 @@ auto checker::defer_method_call(std::string_view name, type_id receiver_type,
                           .current_template = function_.current_template_,
                           .scoped_facts = scoped_facts_,
                           .sites = session_.instantiation_sites_,
-                          .probe = probing_decl_});
+                          .probe = held_.probing,
+                          .held = held_.id});
   auto watches = std::vector<type_id>{};
   auto seen = std::unordered_set<type_id>{};
   collect_type_vars(receiver_type, watches, seen);
@@ -1246,7 +1248,7 @@ auto checker::defer_open_receiver_call(const ast::call_expr &call,
   // call with its own `extend` method, as a user iterator answers `next`).
   // Otherwise it implies nothing (`accounted` stays unset), and the body is
   // checked per instance. A call that names the trait implies that one.
-  if (probing_decl_ != nullptr &&
+  if (held_.probing != nullptr &&
       session_.types_.entry(leaf_ctxt_.zonk(receiver)).kind ==
           type_kind::type_var_kind &&
       (prefix != nullptr || !has_inherent_method_named(field.field_name))) {
@@ -1411,6 +1413,7 @@ auto checker::resolve_deferred_method_call(pending_method_call &deferred)
       std::exchange(scoped_facts_, std::move(deferred.scoped_facts));
   auto saved_sites =
       std::exchange(session_.instantiation_sites_, std::move(deferred.sites));
+  const auto held = held_scope{*this, deferred.held};
 
   // Moved out first: running the call can defer another, which grows
   // `pending_method_calls_` and would free this closure while it runs.
@@ -1627,13 +1630,17 @@ auto checker::classify_probe(
                     return segment.probe == probe.decl;
                   });
   }
-  for (auto i = probe.literal_begin;
-       i < probe.literal_end && i < pending_leaf_literals_.size(); ++i) {
-    pending_leaf_literals_[i].skip = true;
+  drop_deferred_of(probe.held);
+}
+
+auto checker::drop_deferred_of(uint32_t held) -> void {
+  for (auto &literal : pending_leaf_literals_) {
+    literal.skip = literal.skip || literal.held == held;
   }
-  for (auto i = probe.call_begin;
-       i < probe.call_end && i < pending_method_calls_.size(); ++i) {
-    pending_method_calls_[i].finish = [](type_id) -> void {};
+  for (auto &call : pending_method_calls_) {
+    if (call.held == held) {
+      call.finish = [](type_id) -> void {};
+    }
   }
 }
 
@@ -1683,6 +1690,7 @@ auto checker::resolve_open_param_calls() -> void {
   auto pending = std::vector<pending_open_param_call>{};
   pending.swap(pending_open_param_calls_);
   for (auto &item : pending) {
+    const auto held = held_scope{*this, item.held};
     if (item.probe != nullptr) {
       const auto enclosing = open_param_decls_.find(item.probe);
       if (enclosing == open_param_decls_.end()) {
@@ -2101,6 +2109,7 @@ auto checker::queue_open_param_call(pending_open_param_call item) -> void {
   item.scoped_domains = scoped_domains_;
   item.caller = function_.current_template_;
   item.sites = session_.instantiation_sites_;
+  item.held = held_.id;
   // A call through a bound is replayed by `defer_call`, which finds the
   // method of each instance's receiver.
   if (function_.current_template_ != nullptr && !item.bound.has_value()) {
@@ -2134,6 +2143,7 @@ auto checker::queue_open_param_call(pending_open_param_call item) -> void {
       replay.caller = nullptr;
       replay.sites = session_.instantiation_sites_;
       replay.probe = nullptr;
+      replay.held = held_.id;
       replay.typed = true;
       pending_open_param_calls_.push_back(std::move(replay));
     });
@@ -2270,7 +2280,8 @@ auto checker::instantiate_open_param_call(
                             .scoped_facts = item.scoped_facts,
                             .scoped_domains = item.scoped_domains,
                             .caller = item.caller,
-                            .sites = item.sites});
+                            .sites = item.sites,
+                            .held = item.held});
   }
   auto record = resolved_callee{.decl = instance,
                                 .owner_module = item.owner->module_name,
@@ -2314,6 +2325,7 @@ auto checker::finish_open_results(bool last) -> void {
           std::exchange(session_.instantiation_sites_, item.sites);
       // Directly, since the caller's type parameters are not in scope here.
       (void)leaf_engine_.unify(item.leaf, result, infer::k_no_cause);
+      const auto held = held_scope{*this, item.held};
       type_mismatch(item.call->span, item.leaf, result,
                     "as the result of this call");
       session_.instantiation_sites_ = std::move(saved_sites);
@@ -2332,7 +2344,7 @@ auto checker::finish_open_results(bool last) -> void {
 
 auto checker::waits_on_parameter(const ast::func_decl &decl, type_id number)
     -> bool {
-  if (probing_decl_ != &decl || !leaf_ctxt_.is_open_number(number)) {
+  if (held_.probing != &decl || !leaf_ctxt_.is_open_number(number)) {
     return false;
   }
   return std::ranges::any_of(
@@ -2354,7 +2366,7 @@ auto checker::waits_on_parameter(const ast::func_decl &decl, type_id number)
 }
 
 auto checker::answer_from_instance(type_id open) -> bool {
-  if (probing_decl_ != nullptr || probe_capture_ != nullptr) {
+  if (held_.probing != nullptr || held_.diags != nullptr) {
     return false;
   }
   const auto wanted = leaf_ctxt_.find(strip_refs(leaf_ctxt_.zonk(open)));
@@ -2387,7 +2399,7 @@ auto checker::answer_from_instance(type_id open) -> bool {
 
 auto checker::result_from_instances(const ast::func_decl &decl, type_id open)
     -> type_id {
-  if (probing_decl_ != nullptr || probe_capture_ != nullptr) {
+  if (held_.probing != nullptr || held_.diags != nullptr) {
     return open;
   }
   const auto is_pending = [&](const ast::call_expr &call) -> bool {
@@ -2529,6 +2541,7 @@ auto checker::flush_leaf_values() -> void {
         defaulted_leaves_.contains(leaf_ctxt_.find(value.leaf))) {
       continue;
     }
+    const auto held = held_scope{*this, value.held};
     file_.file_id_ = value.file;
     function_.current_template_ = value.current_template;
     const auto type = strip_refs(leaf_ctxt_.zonk(value.leaf));
@@ -2781,6 +2794,8 @@ auto checker::with_instance_context(pending_instance item, Body body) -> void {
       std::exchange(function_.current_template_, nullptr);
   auto saved_facts = std::exchange(scoped_facts_, {});
   auto saved_domains = std::exchange(scoped_domains_, {});
+  // Its own check, whatever check the code that asked for it is part of.
+  const auto held = held_scope{*this, 0};
   if (item.symbolic) {
     const auto &known = symbolic_facts_.at(item.instance);
     scoped_facts_ = known.first;

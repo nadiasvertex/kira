@@ -13,7 +13,7 @@ namespace cinder::semantic::detail {
 auto checker::mark_error() -> void {
   // Held with the diagnostics it belongs to: `finish_param_probes` marks
   // the file if it replays them, and a discarded probe must not fail it.
-  if (probe_capture_ != nullptr) {
+  if (held_.diags != nullptr) {
     return;
   }
   if (auto *symbolic = checking_symbolic(); symbolic != nullptr) {
@@ -41,8 +41,8 @@ auto checker::emit_diag(const diagnostic &diag) -> void {
   if (diag.level == diagnostic_level::error) {
     ++errors_reported_;
   }
-  if (probe_capture_ != nullptr) {
-    probe_capture_->push_back(diag);
+  if (held_.diags != nullptr) {
+    held_.diags->push_back(diag);
     return;
   }
   // The instance for the types of a real call reports it.
@@ -475,8 +475,8 @@ auto checker::demand_shape(type_id id) -> type_id {
   if (head_open()) {
     // In a probed body, a parameter whose shape is needed is used in a way
     // no bound describes (a field, an index, a loop).
-    if (probing_decl_ != nullptr) {
-      probe_demands_.emplace_back(probing_decl_, settled);
+    if (held_.probing != nullptr) {
+      probe_demands_.emplace_back(held_.probing, settled);
     }
     const auto answer =
         demand_until(settled, [&]() -> bool { return !head_open(); });

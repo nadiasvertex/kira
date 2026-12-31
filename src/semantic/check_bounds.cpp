@@ -3415,15 +3415,15 @@ auto checker::name_generic_call(const ast::call_expr &call,
     // (the emitter reads each through what it settled to). A leaf that
     // settles names an instance, which replaces this record.
     if (const auto found = session_.resolved_callees_.find(&call);
-        probing_decl_ != nullptr && found != session_.resolved_callees_.end() &&
+        held_.probing != nullptr && found != session_.resolved_callees_.end() &&
         found->second.decl == &decl && found->second.template_args.empty()) {
       if (auto args = template_call_args(callee, param_subst{}, *solution,
                                          /*allow_leaves=*/true)) {
         found->second.template_args = std::move(*args);
-        probe_template_calls_.emplace_back(&call, probing_decl_);
+        probe_template_calls_.emplace_back(&call, held_.probing);
       }
     }
-    if (probing_decl_ != nullptr) {
+    if (held_.probing != nullptr) {
       note_probe_callee_bounds(decl, *solution, call.span);
     }
     const auto deferred_before = pending_method_calls_.size();
@@ -3449,7 +3449,7 @@ auto checker::name_generic_call(const ast::call_expr &call,
         });
     // Naming the instance says nothing about what the leaves are; the
     // bounds it waits to check are noted above.
-    if (probing_decl_ != nullptr &&
+    if (held_.probing != nullptr &&
         pending_method_calls_.size() > deferred_before) {
       pending_method_calls_.back().accounted = true;
     }
@@ -3495,7 +3495,7 @@ auto checker::when_solution_settles(
       [this, &decl, solution,
        name_instance = std::move(name_instance)](type_id) -> void {
         const auto in_template = function_.current_template_ != nullptr &&
-                                 probing_decl_ == nullptr;
+                                 held_.probing == nullptr;
         if (const auto settled =
                 map_solution(decl, solution, [&](type_id type) -> type_id {
                   return leaf_ctxt_.zonk(type);

@@ -239,7 +239,7 @@ auto checker::check_function(const ast::func_decl &decl, bool at_module_scope)
   // are held. If the body pinned every parameter the function is ordinary
   // and they are emitted (`finish_param_probes`); if one stayed open, each
   // instance is checked against a concrete type and reports for real.
-  if (decl.has_error || probe_capture_ != nullptr ||
+  if (decl.has_error || held_.diags != nullptr ||
       decl.modifiers.is_intrinsic ||
       !has_unannotated_params(decl) ||
       !cache_.never_probe_.insert(&decl).second) {
@@ -247,10 +247,6 @@ auto checker::check_function(const ast::func_decl &decl, bool at_module_scope)
     return;
   }
   auto held = std::vector<diagnostic>{};
-  auto mark =
-      unclassified_param_decl{.decl = &decl,
-                              .literal_begin = pending_leaf_literals_.size(),
-                              .call_begin = pending_method_calls_.size()};
   // Kept to check the body again as a template, if it turns out to be an
   // implicit generic with bounds. Only a function declared outside any
   // other body and outside an instance: a nested one's scope is gone by
@@ -268,11 +264,9 @@ auto checker::check_function(const ast::func_decl &decl, bool at_module_scope)
                                 .at_module_scope = at_module_scope,
                                 .probe_held_errors = false});
   }
-  probe_capture_ = &held;
-  probing_decl_ = &decl;
-  check_function_impl(decl, at_module_scope);
-  probing_decl_ = nullptr;
-  probe_capture_ = nullptr;
+  const auto held_id = with_held_check(held, &decl, [&]() -> void {
+    check_function_impl(decl, at_module_scope);
+  });
   if (const auto context = implicit_recheck_contexts_.find(&decl);
       context != implicit_recheck_contexts_.end()) {
     context->second.probe_held_errors =
@@ -280,9 +274,8 @@ auto checker::check_function(const ast::func_decl &decl, bool at_module_scope)
           return diag.level == diagnostic_level::error;
         });
   }
-  mark.literal_end = pending_leaf_literals_.size();
-  mark.call_end = pending_method_calls_.size();
-  unclassified_param_decls_.push_back(mark);
+  unclassified_param_decls_.push_back(
+      unclassified_param_decl{.decl = &decl, .held = held_id});
   if (!held.empty()) {
     param_probes_.push_back(param_probe{
         .decl = &decl, .diags = std::move(held), .file = file_.file_id_});

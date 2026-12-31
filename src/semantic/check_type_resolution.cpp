@@ -2273,16 +2273,14 @@ auto checker::check_body_early(const ast::func_decl &decl,
     return false;
   }
   early_checked_.insert(&decl);
-  auto *const outer_probe = std::exchange(probe_capture_, nullptr);
-  const auto *const outer_probing = std::exchange(probing_decl_, nullptr);
+  const auto outer_held = std::exchange(held_, {});
   // A method is checked in its block, for what `self` and the block's
   // parameters are.
   const auto *const outer_only =
       std::exchange(only_method_, listed != nullptr ? nullptr : &decl);
   check_out_of_turn(home);
   only_method_ = outer_only;
-  probe_capture_ = outer_probe;
-  probing_decl_ = outer_probing;
+  held_ = outer_held;
   return true;
 }
 

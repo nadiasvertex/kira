@@ -144,10 +144,11 @@ auto checker::open_number_literal(const ast::literal_expr &lit,
       .leaf = leaf,
       .negated = negated,
       .file = file_.file_id_,
-      .domains = probing_decl_ == nullptr && probe_capture_ == nullptr
+      .domains = held_.probing == nullptr && held_.diags == nullptr
                      ? std::optional{scoped_domains_}
                      : std::nullopt,
-      .probed = probing_decl_ != nullptr,
+      .probed = held_.probing != nullptr,
+      .held = held_.id,
       .current_template = function_.current_template_});
   leaf_queue_.add(infer::obligation{
       .kind = infer::obligation_kind::defaulting,
@@ -624,7 +625,7 @@ auto checker::defer_open_arithmetic(const ast::binary_expr &binary,
       });
   // In a probed body the operator implies its trait on the operand.
   if (const auto trait = ast::overload_trait_of(binary.op);
-      probing_decl_ != nullptr && !trait.empty()) {
+      held_.probing != nullptr && !trait.empty()) {
     note_probe_use(open, standard_trait(trait),
                    std::format("`{}`", ast::binary_op_name(binary.op)),
                    binary.span);
@@ -1834,7 +1835,7 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
                             ? settle_as_bool(operand)
                             : strip_refs(operand);
   const auto open_operand = has_open_shape(stripped);
-  if (probing_decl_ != nullptr && open_operand &&
+  if (held_.probing != nullptr && open_operand &&
       unary.op == ast::unary_op::bit_not) {
     note_probe_use(stripped, standard_concept("integer"), "`~`", unary.span);
   }
@@ -1864,7 +1865,7 @@ auto checker::infer_unary(const ast::unary_expr &unary, type_id expected)
               solve_leaves(output, result);
             }
           });
-      if (probing_decl_ != nullptr) {
+      if (held_.probing != nullptr) {
         note_probe_use(stripped, standard_trait("neg"), "unary `-`",
                        unary.span);
         pending_method_calls_.back().accounted = true;

@@ -1,0 +1,23 @@
+module codegen_stress.work_deferred_by_one_function_is_kept_by_the_next
+
+# `total` calls `probe`, which is checked per instance, with a list whose
+# element type is still open. The functions after it make the compiler settle
+# the program's open types while it finds out what their own parameters need.
+# The call in `total` is no part of those functions, and is kept.
+# expect: 1005
+
+trait leads:
+    def front(self) -> int32
+    def total(self) -> int32:
+        let r = probe(self, &[1])
+        r
+type held = { n: int32 }
+impl leads for held:
+    def front(self) -> int32: self.n
+def probe(x, ys): x.front() + ys[0]
+def first_of(xs): xs[0]
+def one(xs): 1
+def size_of(xs): xs.len()
+
+def main() -> int32:
+    held { n: 4 }.total() + first_of([1000])

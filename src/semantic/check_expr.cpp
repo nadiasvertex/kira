@@ -633,7 +633,8 @@ auto checker::lambda_param_types(const ast::lambda_expr &lambda,
         .file = file_.file_id_,
         .module = file_.module_,
         .sites = session_.instantiation_sites_,
-        .probe = probing_decl_});
+        .probe = held_.probing,
+        .held = held_.id});
     types.push_back(leaf);
   }
   return types;
@@ -663,10 +664,10 @@ auto checker::is_open_value(type_id type) -> bool {
 }
 
 auto checker::is_probed_param(type_id open) -> bool {
-  if (probing_decl_ == nullptr) {
+  if (held_.probing == nullptr) {
     return false;
   }
-  const auto params = cache_.inferred_param_types_.find(probing_decl_);
+  const auto params = cache_.inferred_param_types_.find(held_.probing);
   return params != cache_.inferred_param_types_.end() &&
          std::ranges::any_of(params->second, [&](type_id param) -> bool {
            return leaf_ctxt_.find(strip_refs(leaf_ctxt_.zonk(param))) ==
@@ -3744,6 +3745,7 @@ auto checker::finish_pending_interp_segments() -> void {
     if (session_.types_.is_unknown(value_type)) {
       continue;
     }
+    const auto held = held_scope{*this, item.held};
     const auto saved_file = std::exchange(file_.file_id_, item.file);
     const auto *saved_module = std::exchange(file_.module_, item.module);
     const auto *saved_template =
@@ -3849,7 +3851,8 @@ auto checker::check_interpolated_string(
       pending_interp_segments_.push_back(pending_interp_segment{
           .seg = &seg,
           .leaf = value_type,
-          .probe = probing_decl_,
+          .probe = held_.probing,
+          .held = held_.id,
           .file = file_.file_id_,
           .module = file_.module_,
           .current_template = function_.current_template_,
@@ -4097,6 +4100,7 @@ auto checker::fill_target_holes(const ast::array_expr &array,
                                .file = file_.file_id_,
                                .module = file_.module_,
                                .current_template = function_.current_template_,
+                               .held = held_.id,
                                .report_only = true});
     }
   }
@@ -4780,7 +4784,8 @@ auto checker::defer_open_literal(const ast::array_expr &array, type_id element,
                            .span = array.span,
                            .file = file_.file_id_,
                            .module = file_.module_,
-                           .current_template = function_.current_template_});
+                           .current_template = function_.current_template_,
+                           .held = held_.id});
   return true;
 }
 
@@ -5139,7 +5144,8 @@ auto checker::infer_array(const ast::array_expr &array, type_id expected)
                              .span = array.span,
                              .file = file_.file_id_,
                              .module = file_.module_,
-                             .current_template = function_.current_template_});
+                             .current_template = function_.current_template_,
+                             .held = held_.id});
     return resolve_list_type(leaf);
   }
   return wire_default_list(array, element, array.elements.size());

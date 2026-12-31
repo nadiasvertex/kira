@@ -646,8 +646,8 @@ auto checker::infer_receiver_call(const ast::call_expr &call,
     if (const auto waiting = defer_open_receiver_call(call, field, receiver, prefix)) {
       return *waiting;
     }
-    if (probing_decl_ != nullptr) {
-      probe_demands_.emplace_back(probing_decl_, settle(object));
+    if (held_.probing != nullptr) {
+      probe_demands_.emplace_back(held_.probing, settle(object));
     }
     object = strip_refs(demand(object));
   }

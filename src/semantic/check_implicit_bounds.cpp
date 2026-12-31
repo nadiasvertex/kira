@@ -66,7 +66,7 @@ namespace {
 
 auto checker::note_probe_use(type_id subject, const ast::trait_decl *trait,
                              std::string use, source_span span) -> void {
-  if (probing_decl_ == nullptr ||
+  if (held_.probing == nullptr ||
       !mentions_type_var(leaf_ctxt_.zonk(subject))) {
     return;
   }
@@ -74,7 +74,7 @@ auto checker::note_probe_use(type_id subject, const ast::trait_decl *trait,
     note_probe_unbounded(subject);
     return;
   }
-  probe_uses_.push_back(probe_use{.probe = probing_decl_,
+  probe_uses_.push_back(probe_use{.probe = held_.probing,
                                   .subject = subject,
                                   .trait = trait,
                                   .concept_decl = nullptr,
@@ -86,7 +86,7 @@ auto checker::note_probe_use(type_id subject, const ast::trait_decl *trait,
 auto checker::note_probe_use(type_id subject,
                              const ast::concept_decl *concept_decl,
                              std::string use, source_span span) -> void {
-  if (probing_decl_ == nullptr ||
+  if (held_.probing == nullptr ||
       !mentions_type_var(leaf_ctxt_.zonk(subject))) {
     return;
   }
@@ -94,7 +94,7 @@ auto checker::note_probe_use(type_id subject,
     note_probe_unbounded(subject);
     return;
   }
-  probe_uses_.push_back(probe_use{.probe = probing_decl_,
+  probe_uses_.push_back(probe_use{.probe = held_.probing,
                                   .subject = subject,
                                   .trait = nullptr,
                                   .concept_decl = concept_decl,
@@ -104,8 +104,8 @@ auto checker::note_probe_use(type_id subject,
 }
 
 auto checker::note_probe_unbounded(type_id type) -> void {
-  if (probing_decl_ != nullptr && mentions_type_var(leaf_ctxt_.zonk(type))) {
-    probe_demands_.emplace_back(probing_decl_, type);
+  if (held_.probing != nullptr && mentions_type_var(leaf_ctxt_.zonk(type))) {
+    probe_demands_.emplace_back(held_.probing, type);
   }
 }
 
@@ -269,10 +269,8 @@ auto checker::infer_implicit_bounds(const unclassified_param_decl &probe,
                         session_.types_.display(leaf_ctxt_.zonk(type)));
     }
   }
-  for (auto i = probe.call_begin;
-       i < probe.call_end && i < pending_method_calls_.size(); ++i) {
-    const auto &deferred = pending_method_calls_[i];
-    if (deferred.probe != &decl || deferred.accounted) {
+  for (const auto &deferred : pending_method_calls_) {
+    if (deferred.held != probe.held || deferred.accounted) {
       continue;
     }
     const auto receiver = base_shape(leaf_ctxt_.zonk(deferred.receiver_type));
@@ -403,8 +401,6 @@ auto checker::run_implicit_rechecks() -> void {
       const auto *saved_module = file_.module_;
       const auto saved_module_name = file_.module_name_;
       const auto saved_file = file_.file_id_;
-      auto *saved_capture = std::exchange(probe_capture_, nullptr);
-      const auto *saved_probing = std::exchange(probing_decl_, nullptr);
       const auto *saved_template = std::exchange(function_.current_template_,
                                                  recheck.current_template);
       auto context = recheck.context;
@@ -444,13 +440,11 @@ auto checker::run_implicit_rechecks() -> void {
               : std::nullopt;
 
       auto diags = std::vector<diagnostic>{};
-      probe_capture_ = &diags;
-      const auto literal_begin = pending_leaf_literals_.size();
-      const auto call_begin = pending_method_calls_.size();
-      const auto param_begin = open_lambda_params_.size();
-      const auto value_begin = pending_leaf_values_.size();
-      check_function_impl(*decl, recheck.at_module_scope);
-      probe_capture_ = nullptr;
+      const auto held =
+          with_held_check(diags, /*probing=*/nullptr, [&]() -> void {
+            check_function_impl(*decl, recheck.at_module_scope);
+          });
+      const auto outer_held = std::exchange(held_, {});
 
       cache_.inferred_param_types_[decl] = saved_types;
       if (saved_return.has_value()) {
@@ -468,7 +462,6 @@ auto checker::run_implicit_rechecks() -> void {
       scoped_facts_ = std::move(saved_facts);
       scoped_domains_ = std::move(saved_domains);
       function_.current_template_ = saved_template;
-      probing_decl_ = saved_probing;
 
       const auto failed =
           std::ranges::any_of(diags, [](const diagnostic &diag) -> bool {
@@ -483,18 +476,13 @@ auto checker::run_implicit_rechecks() -> void {
                        decl->name.c_str(), diags.front().message.c_str());
         }
         signature.per_instance = true;
-        for (auto i = literal_begin; i < pending_leaf_literals_.size(); ++i) {
-          pending_leaf_literals_[i].skip = true;
+        drop_deferred_of(held);
+        for (auto &param : open_lambda_params_) {
+          param.done = param.done || param.held == held;
         }
-        for (auto i = param_begin; i < open_lambda_params_.size(); ++i) {
-          open_lambda_params_[i].done = true;
-        }
-        for (auto i = call_begin; i < pending_method_calls_.size(); ++i) {
-          pending_method_calls_[i].finish = [](type_id) -> void {};
-        }
-        // Checking the body can have emptied the queue.
-        pending_leaf_values_.resize(
-            std::min(value_begin, pending_leaf_values_.size()));
+        std::erase_if(pending_leaf_values_, [&](const auto &value) -> bool {
+          return value.held == held;
+        });
       } else {
         if (failed && tracing()) {
           std::fprintf(stderr,
@@ -514,7 +502,7 @@ auto checker::run_implicit_rechecks() -> void {
           instances_.template_checked(*decl, /*failed=*/true);
         }
       }
-      probe_capture_ = saved_capture;
+      held_ = outer_held;
       file_.module_ = saved_module;
       file_.module_name_ = saved_module_name;
       file_.file_id_ = saved_file;

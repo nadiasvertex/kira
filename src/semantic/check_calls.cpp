@@ -1929,7 +1929,7 @@ auto checker::check_open_member_call(const ast::call_expr &call,
     params.push_back(param.type);
   }
   auto queued = open_member_call(call, callee, target, params);
-  queued.probe = probing_decl_;
+  queued.probe = held_.probing;
   queue_open_param_call(std::move(queued));
   mint_open_result(decl, call.span);
   if (!block_generic) {
@@ -2126,7 +2126,7 @@ auto checker::check_call(const ast::call_expr &call, const call_callee &found)
                                 .receiver = callee.receiver_expr,
                                 .self_type = callee.self_type,
                                 .bound = callee,
-                                .probe = probing_decl_});
+                                .probe = held_.probing});
     mint_open_result(decl, call.span);
     return name_call(call, callee, sig, std::nullopt);
   }
@@ -2156,7 +2156,7 @@ auto checker::check_call(const ast::call_expr &call, const call_callee &found)
                                 .file = file_.file_id_,
                                 .module = file_.module_,
                                 .receiver = callee.receiver_expr,
-                                .probe = probing_decl_});
+                                .probe = held_.probing});
     mint_open_result(decl, call.span);
   }
 

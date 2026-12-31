@@ -3704,6 +3704,8 @@ private:
     /// time the walk is long over.
     const module_members *module = nullptr;
     const ast::func_decl *current_template = nullptr;
+    /// The held check whose body the literal is in (`held_check`), if any.
+    uint32_t held = 0;
     /// Set when the body this literal is in turned out to be an implicit
     /// generic (`classify_param_decls`): its instances mint their own.
     bool skip = false;
@@ -3734,6 +3736,8 @@ private:
     std::vector<instantiation_frame> sites;
     /// The probed function whose body holds the lambda, if any.
     const ast::func_decl *probe = nullptr;
+    /// The held check that body is in (`held_check`), if any.
+    uint32_t held = 0;
     /// Reported already, or left open by an error reported elsewhere.
     bool done = false;
   };
@@ -3838,6 +3842,8 @@ private:
     std::vector<instantiation_frame> sites;
     /// The probed function whose body deferred this call, if any.
     const ast::func_decl *probe = nullptr;
+    /// The held check whose body deferred it (`held_check`), if any.
+    uint32_t held = 0;
     /// Set when the deferral is accounted for in a probe: a use that implies
     /// a bound (`probe_uses_`) or one that says nothing about the
     /// parameter's own type (naming an instance, a check on the operand).
@@ -3879,6 +3885,8 @@ private:
     std::optional<std::vector<std::pair<type_id, type_domain>>> domains{};
     /// Found while a function's unannotated parameters were being probed.
     bool probed = false;
+    /// The held check whose body the literal is in (`held_check`), if any.
+    uint32_t held = 0;
     const ast::func_decl *current_template = nullptr;
   };
 
@@ -4197,6 +4205,8 @@ private:
     /// The probed function whose body made this call, if any: its verdict
     /// decides whether the call stands (`resolve_open_param_calls`).
     const ast::func_decl *probe = nullptr;
+    /// The held check whose body made it (`held_check`), if any.
+    uint32_t held = 0;
     /// Whether the call's types have been solved against its callee's
     /// signature (`type_open_param_call`).
     bool typed = false;
@@ -4241,16 +4251,13 @@ private:
   /// pending call is only resolved once its callee is in here.
   std::unordered_map<const ast::func_decl *, bool> open_param_decls_;
 
-  /// A probed function not classified yet, and the deferred work its body
-  /// queued (as index ranges into the two queues), which has to be dropped
-  /// if the function turns out to be an implicit generic: that work is about
-  /// a body checked against an open leaf, and each instance queues its own.
+  /// A probed function not classified yet. The work its body deferred, which
+  /// carries the probe's `held` id, has to be dropped if the function turns
+  /// out to be an implicit generic: that work is about a body checked against
+  /// an open leaf, and each instance queues its own.
   struct unclassified_param_decl {
     const ast::func_decl *decl = nullptr;
-    size_t literal_begin = 0;
-    size_t literal_end = 0;
-    size_t call_begin = 0;
-    size_t call_end = 0;
+    uint32_t held = 0;
     /// Set when it and another function with unannotated parameters call each
     /// other. Their parameters are the same leaves, so naming one's leaves as
     /// its own parameters would name the other's too: such a function is
@@ -4395,6 +4402,9 @@ private:
 
   auto classify_param_decls() -> void;
 
+  /// Drops what the body checked in the held check `held` left to be done.
+  auto drop_deferred_of(uint32_t held) -> void;
+
   auto classify_probe(
       const unclassified_param_decl &probe,
       const std::function<bool(const ast::func_decl *)> &unclassified) -> void;
@@ -4445,6 +4455,7 @@ private:
     std::vector<std::pair<type_id, std::vector<type_id>>> scoped_domains{};
     const ast::func_decl *caller = nullptr;
     std::vector<instantiation_frame> sites{};
+    uint32_t held = 0;
   };
 
   std::vector<pending_open_result> pending_open_results_;
@@ -6373,15 +6384,13 @@ private:
         std::exchange(function_.static_for_block_depth_, 0);
     const auto saved_only =
         std::exchange(function_.in_comptime_only_function_, false);
-    auto *const saved_probe = std::exchange(probe_capture_, nullptr);
-    const auto *const saved_probing = std::exchange(probing_decl_, nullptr);
+    const auto saved_held = std::exchange(held_, {});
     const auto saved_silent = comptime_eval_.set_silent(false);
     const auto saved_survey = std::exchange(cache_.surveying_types_, false);
     std::forward<F>(body)();
     cache_.surveying_types_ = saved_survey;
     comptime_eval_.set_silent(saved_silent);
-    probing_decl_ = saved_probing;
-    probe_capture_ = saved_probe;
+    held_ = saved_held;
     function_.in_comptime_only_function_ = saved_only;
     function_.static_for_block_depth_ = saved_blocks;
     comptime_expr_depth_ = saved_depth;
@@ -6983,6 +6992,8 @@ private:
     type_id leaf = k_unknown_type;
     /// The probed function whose body has the segment, if any.
     const ast::func_decl *probe = nullptr;
+    /// The held check that body is in (`held_check`), if any.
+    uint32_t held = 0;
     /// Where the segment is written, restored to finish it.
     source_context file{};
     const module_members *module = nullptr;
@@ -7420,10 +7431,60 @@ private:
     source_context file{};
   };
 
-  std::vector<diagnostic> *probe_capture_ = nullptr;
+  /// A check of a body whose verdict is not known yet: the probe of a
+  /// function with unannotated parameters, or its check as a template. The
+  /// body's diagnostics and the work it defers belong to it, and are dropped
+  /// with it.
+  struct held_check {
+    /// Zero for code no such check holds.
+    uint32_t id = 0;
+    std::vector<diagnostic> *diags = nullptr;
+    /// The function, while it is being probed.
+    const ast::func_decl *probing = nullptr;
+  };
 
-  /// The function being probed, while its body is checked.
-  const ast::func_decl *probing_decl_ = nullptr;
+  /// The held check that the code being checked is part of. Deferred work
+  /// carries the id of its own and runs in that one: the body whose check
+  /// happens to need the work done has no part in it.
+  held_check held_{};
+  /// The ones in progress, innermost last.
+  std::vector<held_check> held_checks_;
+  uint32_t last_held_id_ = 0;
+
+  /// Runs `body` as a held check with its diagnostics in `diags`.
+  template <typename F>
+  auto with_held_check(std::vector<diagnostic> &diags,
+                       const ast::func_decl *probing, F &&body) -> uint32_t {
+    const auto id = ++last_held_id_;
+    const auto outer = std::exchange(
+        held_, held_check{.id = id, .diags = &diags, .probing = probing});
+    held_checks_.push_back(held_);
+    std::forward<F>(body)();
+    held_checks_.pop_back();
+    held_ = outer;
+    return id;
+  }
+
+  /// Stands in the held check `id` for a scope, to run work deferred there.
+  class held_scope {
+  public:
+    held_scope(checker &owner, uint32_t id)
+        : held_(owner.held_), outer_(std::exchange(held_, owner.held_check_of(id))) {}
+    ~held_scope() { held_ = outer_; }
+    held_scope(const held_scope &) = delete;
+    auto operator=(const held_scope &) -> held_scope & = delete;
+
+  private:
+    held_check &held_;
+    held_check outer_;
+  };
+
+  /// The held check `id`, if it is still in progress. One that is over has a
+  /// verdict, and what is left of its work stands on its own.
+  [[nodiscard]] auto held_check_of(uint32_t id) const -> held_check {
+    const auto found = std::ranges::find(held_checks_, id, &held_check::id);
+    return found != held_checks_.end() ? *found : held_check{};
+  }
 
   std::vector<param_probe> param_probes_;
 

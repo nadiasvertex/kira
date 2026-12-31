@@ -154,7 +154,7 @@ auto checker::note_probe_compound(const ast::assign_stmt &stmt, type_id target)
   const auto op = ast::compound_assign_op(stmt.op);
   const auto trait =
       op.has_value() ? ast::overload_trait_of(*op) : std::string_view{};
-  if (probing_decl_ == nullptr || trait.empty() || stmt.value == nullptr) {
+  if (held_.probing == nullptr || trait.empty() || stmt.value == nullptr) {
     return;
   }
   const auto is_leaf = [this](type_id type) -> bool {
