@@ -857,7 +857,11 @@ auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
       std::exchange(function_.inferred_return_, k_unknown_type);
   const auto saved_inferred_seen =
       std::exchange(function_.inferred_return_seen_, false);
+  const auto saved_exits = std::exchange(
+      function_.try_exits_,
+      std::make_shared<try_exits>(try_exits{.owner = "lambda"}));
   const auto restore_return = [&] -> void {
+    function_.try_exits_ = saved_exits;
     function_.inferred_return_ = saved_inferred;
     function_.inferred_return_seen_ = saved_inferred_seen;
     function_.return_type_ = saved_return;
@@ -900,6 +904,7 @@ auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
                                 ? body_expectation
                                 : body_result);
   }
+  const auto exits = function_.try_exits_;
   restore_return();
   warn_unused_captures(lambda, function_.capture_barriers_.back());
   {
@@ -926,7 +931,8 @@ auto checker::infer_lambda(const ast::lambda_expr &lambda, type_id expected)
       !mentions_abstract_type(body_result, /*leaves_are_answers=*/true)) {
     result = body_result;
   }
-  return session_.types_.fn_of(std::move(param_types), result);
+  settle_try_exits(*exits, result);
+  return session_.types_.fn_of(std::move(param_types), settle(result));
 }
 
 auto checker::require_lambda_value(const ast::lambda_expr &lambda,
@@ -1731,10 +1737,9 @@ auto checker::require_copied_try(const ast::try_expr &expr, type_id wrapper)
   }
 }
 
-/// Types `expr?`: the operand must be `result`/`option`, and (when the
-/// enclosing function's return type is known) that return type must also
-/// be `result`/`option` for the early-return side of `?` to make sense.
-/// When the operand's error type differs from the enclosing function's,
+/// Types `expr?`: the operand must be `result`/`option`, and what the body it
+/// is in returns must be the same one for the early-return side of `?` to make
+/// sense (`check_try_exit`). When the operand's error type differs from the enclosing function's,
 /// a `from`-conversion is required and applied automatically (see
 /// `maybe_wire_try_conversion`). Yields the wrapped success type.
 auto checker::infer_try(const ast::try_expr &expr) -> type_id {
@@ -1770,49 +1775,106 @@ auto checker::infer_try(const ast::try_expr &expr) -> type_id {
     require_copied_try(expr, operand);
   }
 
-  if (function_.return_annotated_) {
-    // Through a `&` there would be nothing to point at but the failure itself,
-    // which ends with the call.
-    const auto return_type = settle(function_.return_type_);
-    const auto &return_entry = session_.types_.entry(return_type);
-    const auto returns_wrapper =
-        return_entry.kind == type_kind::builtin_generic_kind &&
-        (return_entry.name == "result" || return_entry.name == "option");
-    if (!returns_wrapper &&
-        !session_.types_.is_unknown(function_.return_type_)) {
-      error_with_help(
-          expr.span,
-          std::format("cannot use `?` in a function that returns `{}`",
-                      session_.types_.display(function_.return_type_)),
-          "`?` needs a `result` or `option` return type to propagate into",
-          "Change the function to return `result[T, E]` (or `option[T]`), "
-          "or handle the failure here with `match`.");
-    } else if (is_wrapper && returns_wrapper &&
-               entry.name != return_entry.name) {
-      const auto drops_error = entry.name == "result";
-      error_with_help(
-          expr.span,
-          std::format("cannot use `?` on `{}` in a function that returns `{}`",
-                      session_.types_.display(operand),
-                      session_.types_.display(return_type)),
-          drops_error ? "an `@err` here has no place in an `option`"
-                      : "a `@none` here carries no error to return",
-          drops_error
-              ? "Handle the `@err` here, for example with `let @ok(v) = ... "
-                "else: return @none`, or change the function to return a "
-                "`result`."
-              : "Say which error a `@none` stands for, for example with `let "
-                "@some(v) = ... else: return @err(...)`, or change the "
-                "function to return an `option`.");
-    } else if (is_wrapper && entry.name == "result" &&
-               return_entry.name == "result" && entry.args.size() > 1 &&
-               return_entry.args.size() > 1) {
-      maybe_wire_try_conversion(expr, entry.args[1], return_entry.args[1],
-                                return_type);
-    }
+  const auto success =
+      is_wrapper && !entry.args.empty() ? entry.args[0] : k_unknown_type;
+  if (is_wrapper) {
+    check_try_exit(expr, operand);
   }
+  return success;
+}
 
-  return is_wrapper && !entry.args.empty() ? entry.args[0] : k_unknown_type;
+auto checker::check_try_exit(const ast::try_expr &expr, type_id operand)
+    -> void {
+  const auto &exits = function_.try_exits_;
+  if (exits == nullptr) {
+    error_with_help(
+        expr.span, "`?` needs a function to return from",
+        "a failure here has nowhere to go",
+        "`?` returns `@err` or `@none` from the function or lambda whose body "
+        "it is in. Handle the failure here with `match` or `or else`.");
+    return;
+  }
+  if (function_.return_annotated_ &&
+      !mentions_type_var(settle(function_.return_type_))) {
+    check_try_against(expr, operand, function_.return_type_, exits->owner);
+  } else if (exits->result.has_value()) {
+    check_try_against(expr, operand, *exits->result, exits->owner);
+  } else {
+    exits->waiting.push_back({.expr = &expr, .operand = operand});
+  }
+}
+
+auto checker::settle_try_exits(try_exits &exits, type_id result) -> void {
+  exits.result = result;
+  for (const auto &[expr, operand] : std::exchange(exits.waiting, {})) {
+    check_try_against(*expr, settle(operand), result, exits.owner);
+  }
+}
+
+auto checker::check_try_against(const ast::try_expr &expr, type_id operand,
+                                type_id return_type, std::string_view owner)
+    -> void {
+  // Through a `&` there would be nothing to point at but the failure itself,
+  // which ends with the call.
+  return_type = settle(return_type);
+  if (has_open_shape(return_type) && !leaf_ctxt_.is_open_number(return_type)) {
+    check_when_known("`?`", return_type, known_enough::shape, {},
+                     std::vector<type_id>{},
+                     [this, &expr, operand, return_type, owner] -> void {
+                       if (!has_open_shape(return_type)) {
+                         check_try_against(expr, settle(operand), return_type,
+                                           owner);
+                       }
+                     });
+    return;
+  }
+  if (is_absent(return_type)) {
+    return;
+  }
+  // Copies: solving and naming a conversion may intern.
+  const auto entry = session_.types_.entry(operand);
+  const auto return_entry = session_.types_.entry(return_type);
+  if (return_entry.kind != type_kind::builtin_generic_kind ||
+      (return_entry.name != "result" && return_entry.name != "option")) {
+    error_with_help(
+        expr.span,
+        std::format("cannot use `?` in a {} that returns `{}`", owner,
+                    session_.types_.display(demand(return_type))),
+        "`?` needs a `result` or `option` return type to propagate into",
+        std::format("Change the {} to return `result[T, E]` (or `option[T]`), "
+                    "or handle the failure here with `match`.",
+                    owner));
+    return;
+  }
+  if (entry.name != return_entry.name) {
+    const auto drops_error = entry.name == "result";
+    error_with_help(
+        expr.span,
+        std::format("cannot use `?` on `{}` in a {} that returns `{}`",
+                    session_.types_.display(operand), owner,
+                    session_.types_.display(demand(return_type))),
+        drops_error ? "an `@err` here has no place in an `option`"
+                    : "a `@none` here carries no error to return",
+        std::format(
+            "{}, or change the {} to return {}.",
+            drops_error
+                ? "Handle the `@err` here, for example with `let @ok(v) = ... "
+                  "else: return @none`"
+                : "Say which error a `@none` stands for, for example with `let "
+                  "@some(v) = ... else: return @err(...)`",
+            owner, drops_error ? "a `result`" : "an `option`"));
+    return;
+  }
+  if (entry.name == "result" && entry.args.size() > 1 &&
+      return_entry.args.size() > 1) {
+    // An error type that nothing has said yet is the other one.
+    if (has_open_shape(entry.args[1]) || has_open_shape(return_entry.args[1])) {
+      solve_leaves(return_entry.args[1], entry.args[1]);
+    }
+    maybe_wire_try_conversion(expr, settle(entry.args[1]),
+                              settle(return_entry.args[1]),
+                              settle(return_type));
+  }
 }
 
 /// Types `operand or else fallback`. The operand must be an `option[T]` or

@@ -543,6 +543,8 @@ auto checker::check_function_impl(const ast::func_decl &decl,
                                 !decl.modifiers.is_generator &&
                                 !decl.modifiers.is_intrinsic;
   function_.inferred_return_ = k_unknown_type;
+  function_.try_exits_ =
+      std::make_shared<try_exits>(try_exits{.owner = "function"});
   auto return_ctx = declared_resolve_ctx();
   return_ctx.existential_allowed = true;
   return_ctx.returned_by = &decl;
@@ -826,6 +828,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
     const auto found = function_.inferred_return_seen_
                            ? function_.inferred_return_
                            : session_.types_.builtin("unit");
+    settle_try_exits(*function_.try_exits_, found);
     if (const auto own = recursive_returns_.find(&decl);
         own != recursive_returns_.end()) {
       solve_leaves(own->second, found);

@@ -52,6 +52,16 @@ The checker (`infer_try` in `src/semantic/check.cpp`) requires:
 2. The enclosing function's return type (when known) is also `result`/`option` — otherwise: `` cannot use `?` in a function that returns `{type}` ``.
 3. The two are of the same kind: a `result` in a function that returns a `result`, an `option` in one that returns an `option` — otherwise: `` cannot use `?` on `{type}` in a function that returns `{type}` ``. An `option` has no place for the error, and a `@none` carries none.
 
+The rules hold for a function or a lambda with no written return type too. The failure is one of the values the body returns, so it is held against the type that the other values give, and it says the error type when nothing else does:
+
+```cinder
+def next(text: str):
+    let n = parse(text)?     # `parse` returns `result[int32, parse_error]`
+    @ok(n + 1)               # so `next` returns `result[int32, parse_error]`
+```
+
+`?` leaves the function or lambda whose body it is in. In a `static` initializer or a parameter's default value there is none, and it is an error (`` `?` needs a function to return from ``).
+
 `?` on `option` behaves the same way: `e?` yields the inner value on `@some`, and returns `@none` from the function on `@none`.
 
 ### `?` on a reference

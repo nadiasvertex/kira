@@ -1,0 +1,48 @@
+error: cannot use `?` on `result[int32, str]` in a function that returns `option[int32]`
+  --> 061_question_marks_no_body_can_return.cn:10:13
+   10 |     let a = fallible()?
+      |             ^^^^^^^^^^^ an `@err` here has no place in an `option`
+  help: Handle the `@err` here, for example with `let @ok(v) = ... else: return @none`, or change the function to return a `result`.
+
+error: cannot use `?` in a function that returns `unit`
+  --> 061_question_marks_no_body_can_return.cn:14:13
+   14 |     let a = maybe()?
+      |             ^^^^^^^^ `?` needs a `result` or `option` return type to propagate into
+  help: Change the function to return `result[T, E]` (or `option[T]`), or handle the failure here with `match`.
+
+error: cannot use `?` in a function that returns `int32`
+  --> 061_question_marks_no_body_can_return.cn:17:14
+   17 | def plain(): maybe()? + 1
+      |              ^^^^^^^^ `?` needs a `result` or `option` return type to propagate into
+  help: Change the function to return `result[T, E]` (or `option[T]`), or handle the failure here with `match`.
+
+error: cannot propagate `str` with `?` in a function that returns `result[_, int32]`
+  --> 061_question_marks_no_body_can_return.cn:22:13
+   22 |     let a = fallible()?
+      |             ^^^^^^^^^^^ no conversion from this error type exists
+  help: Add `impl from[str] for int32` with a `from` method to convert between error types.
+
+error: cannot use `?` in a lambda that returns `int32`
+  --> 061_question_marks_no_body_can_return.cn:28:19
+   28 |     let f = () => maybe()? + 1
+      |                   ^^^^^^^^ `?` needs a `result` or `option` return type to propagate into
+  help: Change the lambda to return `result[T, E]` (or `option[T]`), or handle the failure here with `match`.
+
+error: cannot use `?` in a lambda that returns `int32`
+  --> 061_question_marks_no_body_can_return.cn:29:25
+   29 |     let b = apply(() => maybe()? + 1)
+      |                         ^^^^^^^^ `?` needs a `result` or `option` return type to propagate into
+  help: Change the lambda to return `result[T, E]` (or `option[T]`), or handle the failure here with `match`.
+
+error: `?` needs a function to return from
+  --> 061_question_marks_no_body_can_return.cn:31:29
+   31 | def in_a_default(x: int32 = maybe()?) -> int32: x
+      |                             ^^^^^^^^ a failure here has nowhere to go
+  help: `?` returns `@err` or `@none` from the function or lambda whose body it is in. Handle the failure here with `match` or `or else`.
+
+error: `?` needs a function to return from
+  --> 061_question_marks_no_body_can_return.cn:33:22
+   33 | static let nowhere = maybe()?
+      |                      ^^^^^^^^ a failure here has nowhere to go
+  help: `?` returns `@err` or `@none` from the function or lambda whose body it is in. Handle the failure here with `match` or `or else`.
+

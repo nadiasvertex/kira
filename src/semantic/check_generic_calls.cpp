@@ -439,6 +439,7 @@ auto checker::capture_body_context() const -> body_context {
       .in_machine_function = function_.in_machine_function_,
       .return_type = function_.return_type_,
       .return_annotated = function_.return_annotated_,
+      .exits = function_.try_exits_,
       .in_async = function_.in_async_,
       .async_context = function_.async_context_,
       .task_block_depth = function_.task_block_depth_,
@@ -465,6 +466,7 @@ auto checker::swap_body_context(body_context &context) -> void {
   std::swap(function_.in_machine_function_, context.in_machine_function);
   std::swap(function_.return_type_, context.return_type);
   std::swap(function_.return_annotated_, context.return_annotated);
+  std::swap(function_.try_exits_, context.exits);
   std::swap(function_.in_async_, context.in_async);
   std::swap(function_.async_context_, context.async_context);
   std::swap(function_.task_block_depth_, context.task_block_depth);

@@ -1,0 +1,71 @@
+module codegen_stress.a_question_mark_where_no_return_type_is_written
+
+# `?` in a function or lambda that writes no return type: the failure it
+# returns is one of the values that say what the body returns.
+# expect: 147
+
+type small = { a: int32 }
+type large = { b: int32 }
+impl from[small] for large:
+    def from(e: small) -> self: large { b: e.a * 10 }
+
+def parse(n: int32) -> result[int32, small]:
+    if n < 0:
+        @err(small { a: n })
+    else:
+        @ok(n)
+
+def pick(n: int32) -> option[int32]:
+    if n < 0:
+        @none
+    else:
+        @some(n)
+
+# Only the `?` says what the error is.
+def error_from_the_mark(n: int32):
+    let a = parse(n)?
+    @ok(a + 1)
+
+# A later `return` says what the error is, and the `?` converts.
+def converts(n: int32, k: bool):
+    let a = parse(n)?
+    if k:
+        return @err(large { b: 1 })
+    @ok(a)
+
+def of_option(n: int32):
+    let a = pick(n)?
+    @some(a + 2)
+
+def expression(n: int32): @some(pick(n)? + 3)
+
+def calls_itself(n: int32):
+    if n == 0:
+        return @ok(0)
+    let r = calls_itself(n - 1)?
+    @ok(r + parse(n)?)
+
+def untyped(o):
+    let v = o?
+    @some(v)
+
+def apply[R](f: fn(int32) -> R) -> R: f(4)
+
+def value(r: result[int32, small]) -> int32:
+    match r:
+        @ok(x) => x
+        @err(e) => e.a
+
+def main() -> int32:
+    var sum = value(error_from_the_mark(9)) + value(error_from_the_mark(-3))   # 7
+    sum = sum + match converts(-4, false):
+        @ok(x) => 0
+        @err(e) => e.b                                                         # -40
+    sum = sum + (of_option(5) or else 0) + (of_option(-1) or else 100)         # 107
+    sum = sum + (expression(1) or else 0)                                      # 4
+    sum = sum + value(calls_itself(4))                                         # 10
+    sum = sum + (untyped(@some(6)) or else 0)                                  # 6
+    let block = (n: int32) => @ok(parse(n)? + 20)
+    sum = sum + value(block(1)) + value(block(-2))                             # 19
+    sum = sum + value(apply((n) => @ok(parse(n)? + 30)))                       # 34
+    sum

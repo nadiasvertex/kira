@@ -1130,6 +1130,20 @@ private:
     bool opaque = false;
   };
 
+  /// The `?`s of a body whose result was not known where they were read. Each
+  /// returns a failure from the body, so it is held against the result once
+  /// the end of the body, or what the body is given to, says what that is.
+  struct try_exits {
+    struct exit {
+      const ast::try_expr *expr = nullptr;
+      type_id operand = k_unknown_type;
+    };
+    /// "function" or "lambda", for diagnostics.
+    std::string_view owner;
+    std::vector<exit> waiting{};
+    std::optional<type_id> result{};
+  };
+
   /// State for the function, lambda, or block currently being checked.
   /// `check_function_impl` saves this whole value on entry and restores it
   /// on exit.
@@ -1179,6 +1193,10 @@ private:
     bool inferred_return_seen_ = false;
 
     type_id inferred_return_ = k_unknown_type;
+
+    /// The body a `?` here leaves. Null outside every body, and in a
+    /// parameter's default value, which has no function to leave.
+    std::shared_ptr<try_exits> try_exits_{};
 
     bool in_contract_ = false;
 
@@ -4030,6 +4048,7 @@ private:
     bool in_machine_function = false;
     type_id return_type = k_unknown_type;
     bool return_annotated = false;
+    std::shared_ptr<try_exits> exits;
     bool in_async = false;
     type_id async_context = k_unknown_type;
     unsigned task_block_depth = 0;
@@ -7113,6 +7132,14 @@ private:
 
   auto require_copied_try(const ast::try_expr &expr, type_id wrapper) -> void;
   auto infer_try(const ast::try_expr &expr) -> type_id;
+  /// Holds the failure that `expr` returns against what its body returns, now
+  /// or when that is known.
+  auto check_try_exit(const ast::try_expr &expr, type_id operand) -> void;
+  /// `check_try_exit` where the body returns `return_type`.
+  auto check_try_against(const ast::try_expr &expr, type_id operand,
+                         type_id return_type, std::string_view owner) -> void;
+  /// Checks the `?`s of a body that waited for `result`, what it returns.
+  auto settle_try_exits(try_exits &exits, type_id result) -> void;
 
   /// Types `operand or else fallback` (see `ast::or_else_expr`).
   auto infer_or_else(const ast::or_else_expr &expr, type_id expected)

@@ -1,0 +1,33 @@
+module question_marks_no_body_can_return
+
+# A `?` returns a failure from its body, so what the body returns has to have
+# a place for it, whether or not a return type is written.
+
+def fallible() -> result[int32, str]: @ok(3)
+def maybe() -> option[int32]: @some(3)
+
+def other_wrapper():
+    let a = fallible()?
+    @some(a)
+
+def no_value():
+    let a = maybe()?
+    println("{a}")
+
+def plain(): maybe()? + 1
+
+def two_errors(k: bool):
+    if k:
+        return @err(1)
+    let a = fallible()?
+    @ok(a)
+
+def apply[R](f: fn() -> R) -> R: f()
+
+def in_lambdas():
+    let f = () => maybe()? + 1
+    let b = apply(() => maybe()? + 1)
+
+def in_a_default(x: int32 = maybe()?) -> int32: x
+
+static let nowhere = maybe()?
