@@ -375,6 +375,22 @@ auto test_error_in_an_instance_names_its_calls() -> void {
   }
 }
 
+/// Compile-time code runs before the ownership check, which still says why a
+/// lambda in it could not run.
+auto test_moves_in_compile_time_lambdas_are_checked() -> void {
+  const auto analyzed = analyze_test_data_file(
+      "reject_use_after_move_in_compile_time_lambda.cn");
+  for (const auto *needle :
+       {"use of moved value `a`", "use of moved value `b`",
+        "use of moved value `c`"}) {
+    expect_diagnostic(analyzed, needle,
+                      "expected the second use in the lambda to be reported");
+  }
+  expect(analyzed.diagnostics.find("internal compiler error") ==
+             std::string::npos,
+         "expected no internal compiler error:\n" + analyzed.diagnostics);
+}
+
 auto test_escaping_closure_moves_its_captures() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_use_after_escaping_closure.cn");
@@ -2338,6 +2354,7 @@ auto main() -> int {
     test_repeated_autoref_calls_are_accepted();
     test_repeated_autoref_function_value_calls_are_accepted();
     test_autoref_aliasing_is_rejected();
+    test_moves_in_compile_time_lambdas_are_checked();
     test_names_of_borrowed_parts();
     test_at_does_not_copy_an_owned_element();
     test_assign_while_view_live_is_rejected();

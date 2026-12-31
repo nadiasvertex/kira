@@ -69,6 +69,8 @@ A compile-time run uses functions while checking is still in progress. The check
 
 Run-time emission at the end of checking emits every run-time function again. Only the module-level `static def`s the VM ran are taken from the cache, for the ownership check. A record a function reads is final once the function is ready, so emitting a cached function again from the final records gives the same core; a transition check of the adapter-removal plan did this over the whole test suite and found no difference.
 
+Code the ownership check would reject can fail to lower, since a value moved twice is read after it is gone. When a run cannot be prepared, the error is held (`evaluator::held_errors`) and an expression's core is kept (`checker::hold_expression`). The ownership check reads that core with the `static def`s, and the held errors are reported only if it finds no mistake.
+
 ## See also
 
 - [Compile-Time Semantics](../03-advanced/32-compile-time-semantics.md) — the language-level evaluation model.

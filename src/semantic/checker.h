@@ -3,6 +3,7 @@
 #include "check.h"
 
 #include <algorithm>
+#include <iterator>
 #include <array>
 #include <cctype>
 #include <charconv>
@@ -6538,6 +6539,10 @@ private:
     /// code, by module: the compile-time cache. Each function is emitted
     /// once (`emit_for_comptime`).
     std::map<std::string, core::module> modules;
+    /// The expressions whose run could not be prepared, each a module with
+    /// one function. The ownership check reads them, since a mistake it finds
+    /// may be the reason (`emitted_program::held_errors`).
+    std::vector<core::ptr<core::module>> held_expressions;
     /// The cached function of each declaration.
     std::unordered_map<const ast::func_decl *, core::function *>
         functions;
@@ -6633,6 +6638,10 @@ private:
   auto emit_expression_for_comptime(const comptime_expression &expr,
                                     std::string name)
       -> std::expected<core::ptr<core::function>, comptime_emit_failure>;
+
+  /// Keeps the core of `expr`, which could not be prepared to run, for the
+  /// ownership check (`comptime_emission::held_expressions`).
+  auto hold_expression(const comptime_expression &expr) -> void;
 
   /// The core of the reified global `name` (`comptime_program::emit_static`).
   auto emit_static_for_comptime(std::string_view name)

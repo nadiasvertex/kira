@@ -237,7 +237,10 @@ auto checker::finish(const std::vector<parsed_module> &inputs,
         &comptime_.modules);
     out.core.held_errors = comptime_eval_.held_errors();
     // A static whose value is missing would be reported as a gap.
-    if (out.core.held_errors.empty()) {
+    if (!out.core.held_errors.empty()) {
+      std::ranges::move(comptime_.held_expressions,
+                        std::back_inserter(out.core.compile_time_modules));
+    } else {
       report_gaps(out.core.gaps, inputs, options);
       report_gaps(out.core.compile_time_gaps, inputs, options);
       report_gaps(out.core.trait_default_gaps, inputs, options);
@@ -245,6 +248,7 @@ auto checker::finish(const std::vector<parsed_module> &inputs,
   }
   comptime_.functions.clear();
   comptime_.modules.clear();
+  comptime_.held_expressions.clear();
   if (options.inspect) {
     options.inspect(session_records{.source = source,
                                     .node_files = session_.node_files_});

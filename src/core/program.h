@@ -79,8 +79,9 @@ struct emitted_program {
   std::vector<emission_gap> gaps;
   /// The module-level `static def`s (and their instances) the compile-time
   /// VM runs, one module per module that declares any: those that ran come
-  /// from the compile-time cache, the rest are emitted at the end. Only the
-  /// ownership check reads them; lowering never does.
+  /// from the compile-time cache, the rest are emitted at the end. With
+  /// `held_errors`, also each compile-time expression one of them is about.
+  /// Only the ownership check reads them; lowering never does.
   std::vector<ptr<module>> compile_time_modules;
   /// The default bodies of traits, with `self` a type parameter. Only the
   /// ownership check reads them: what runs is each impl's copy.

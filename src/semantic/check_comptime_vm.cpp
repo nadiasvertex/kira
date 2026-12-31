@@ -435,7 +435,12 @@ auto checker::run_comptime_expr_on_vm(const ast::expr &expr)
                    .result = *std::move(result)};
   }
   if (result.error().reason == comptime_failure::kind::unsupported) {
-    return not_prepared(std::move(result.error().message), diag_.has_errors());
+    auto unprepared =
+        not_prepared(std::move(result.error().message), diag_.has_errors());
+    if (unprepared.held) {
+      hold_expression(request);
+    }
+    return unprepared;
   }
   // An expression that is one call fails as that call.
   auto what = std::string("compile-time evaluation");
@@ -892,6 +897,18 @@ auto checker::emit_expression_for_comptime(const comptime_expression &expr,
     return std::unexpected(std::move(*missing));
   }
   return std::move(*built);
+}
+
+auto checker::hold_expression(const comptime_expression &expr) -> void {
+  auto built = emit_expression_for_comptime(expr, "<compile-time>");
+  if (!built.has_value()) {
+    return;
+  }
+  auto held = std::make_unique<core::module>();
+  held->name = expr.owner_module;
+  held->file_id = expr.file;
+  held->functions.push_back(*std::move(built));
+  comptime_.held_expressions.push_back(std::move(held));
 }
 
 auto checker::emit_static_for_comptime(std::string_view name)

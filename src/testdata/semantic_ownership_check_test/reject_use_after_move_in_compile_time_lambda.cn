@@ -1,0 +1,13 @@
+module ownership.use_after_move_in_compile_time_lambda
+
+type handler = { f: fn(string) -> int32 }
+
+def eat(s: string) -> int32: 1
+
+static let twice = (a: string) => eat(a) + eat(a)
+static let held = handler { f: (b: string) => eat(b) + eat(b) }
+
+def main() -> int32:
+    static if ((c: string) => eat(c) + eat(c))("x".to_string()) == 2:
+        return 1
+    return twice("a".to_string()) + (held.f)("b".to_string())
