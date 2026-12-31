@@ -172,12 +172,8 @@ auto core_lowerer::expr(const core::expr &source)
     }
     case k::if_expr: {
       const auto type = hir_type(source.type);
-      const auto lower = [&]() -> core_result<ptr<hir_expr>> {
-        auto made = if_expr(static_cast<const core::if_expr &>(source), type);
-        if (!made.has_value()) {
-          return std::unexpected(made.error());
-        }
-        return ptr<hir_expr>(std::move(*made));
+      const auto lower = [&] {
+        return if_expr(static_cast<const core::if_expr &>(source), type);
       };
       if (static_cast<const core::if_expr &>(source).tail_statement) {
         return lower();

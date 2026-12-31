@@ -1,0 +1,106 @@
+module codegen_stress.an_if_that_only_runs_its_else
+
+# An `if` whose conditions are the constant `false` gives the value of its
+# `else`, wherever its value is used.
+# expect: 1279
+
+trait shown:
+    def code(self) -> int32
+
+type quiet = { v: int32 }
+
+def tail() -> int32:
+    if false:
+        3
+    else:
+        4
+
+def value() -> int32:
+    let x = if false: 30 else: 40
+    x + 1
+
+def returned() -> int32:
+    return if false: 1 else: 2
+
+def leaves(n: int32) -> int32:
+    if false:
+        return 1
+    else:
+        return n + 1
+
+def all_false(n: int32) -> int32:
+    if false:
+        1
+    elif false:
+        2
+    else:
+        let k = n * 2
+        k + 5
+
+def first_false(n: int32) -> int32:
+    if false:
+        1
+    elif n > 3:
+        100
+    else:
+        200
+
+def last_false(n: int32) -> int32:
+    if n > 3:
+        100
+    elif false:
+        1
+    else:
+        200
+
+def reflected[T](x: &T) -> int32:
+    if implements[T, shown]():
+        1
+    else:
+        10
+
+def owned() -> string:
+    if needs_drop[int32]():
+        "a".to_string()
+    else:
+        let s = "bcd".to_string()
+        s
+
+def as_statement(n: int32) -> int32:
+    var total = 0
+    if false:
+        total = 1
+    if false:
+        total = 2
+    else:
+        total = total + n
+    total
+
+generator def steps() -> some iterator[int32]:
+    if false:
+        yield 1
+    else:
+        yield 2
+        yield 3
+
+def reported() -> int32:
+    if false:
+        return 1
+    elif false:
+        return 2
+    else:
+        if false:
+            0
+        else:
+            return 9
+
+def main() -> int32:
+    let s = owned()
+    var sum = 0
+    for v in steps():
+        sum = sum + v
+    let f = (n: int32) => if false: n else: n * 3
+    let q = quiet { v: 1 }
+    let first = tail() + value() + returned() + leaves(6) + all_false(4)
+    let second = first_false(4) + first_false(1) + last_false(4) + last_false(1)
+    first + second + reflected(&q) + (s.len() as int32) + as_statement(20) + sum + f(10) + reported() + 535

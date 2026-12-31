@@ -264,10 +264,9 @@ auto core_lowerer::for_block_into(const core::block &source,
 }
 
 auto core_lowerer::if_expr(const core::if_expr &source, type_id type)
-    -> core_result<ptr<hir_if>> {
+    -> core_result<ptr<hir_expr>> {
   auto branches = std::vector<hir_if_branch>{};
   auto else_body = ptr<hir_block>{};
-  auto dead_condition_type = std::optional<type_id>{};
   // An `elif` chain arrives as an `else` block holding the next `if`; the
   // old lowerer keeps the chain as the branches of one `hir_if`.
   for (const auto *current = &source; current != nullptr;) {
@@ -286,9 +285,7 @@ auto core_lowerer::if_expr(const core::if_expr &source, type_id type)
         (*condition)->kind == hir_node_kind::hir_literal &&
         dynamic_cast<const hir_literal &>(**condition).lit_kind ==
             token_kind::kw_false;
-    if (dead) {
-      dead_condition_type = (*condition)->type;
-    } else {
+    if (!dead) {
       auto body = block(*current->then_branch, type);
       if (!body.has_value()) {
         return std::unexpected(body.error());
@@ -331,20 +328,14 @@ auto core_lowerer::if_expr(const core::if_expr &source, type_id type)
     else_body = std::move(*fallback);
   }
   if (branches.empty()) {
-    // Every branch was dead: the fallback stays an `hir_if` guarded by a
-    // constant `true`, as the old lowerer leaves it.
-    auto fallback = else_body != nullptr
-                        ? std::move(else_body)
-                        : hir::make<hir_block>(source.span, type,
-                                               ptr_vec<hir_node>{});
-    branches.push_back(hir_if_branch{
-        .condition = hir::make<hir_literal>(
-            source.span, dead_condition_type.value_or(k_unknown_type),
-            token_kind::kw_true, "true"),
-        .body = std::move(fallback)});
+    // No branch can run, so the whole is its `else`.
+    return ptr<hir_expr>(else_body != nullptr
+                             ? std::move(else_body)
+                             : hir::make<hir_block>(source.span, type,
+                                                    ptr_vec<hir_node>{}));
   }
-  return hir::make<hir_if>(source.span, type, std::move(branches),
-                      std::move(else_body));
+  return ptr<hir_expr>(hir::make<hir_if>(
+      source.span, type, std::move(branches), std::move(else_body)));
 }
 
 auto core_lowerer::stmt_into(const core::stmt &source, ptr_vec<hir_node> &out,

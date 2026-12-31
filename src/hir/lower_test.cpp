@@ -1094,8 +1094,12 @@ auto test_needs_drop_folds_dead_branch() -> void {
 
   auto plain = lower_named(fixture, "plain");
   expect(plain.has_value(), "expected the guarded function to lower");
-  const auto &dead = first_if(**plain);
-  expect(dead.branches.size() == 1 && dead.branches[0].body->stmts.empty(),
+  const auto *left = (*plain)->body->stmts.front().get();
+  if (const auto *stmt = dynamic_cast<const hir::hir_expr_stmt *>(left)) {
+    left = stmt->expr.get();
+  }
+  const auto *dead = dynamic_cast<const hir::hir_block *>(left);
+  expect(dead != nullptr && dead->stmts.empty(),
          "expected `needs_drop[int32]()` to leave no loop behind: the guarded "
          "body is dead");
 

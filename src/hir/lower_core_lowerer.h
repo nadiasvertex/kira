@@ -96,9 +96,10 @@ public:
       -> core_result<ptr<hir_expr>>;
   [[nodiscard]] auto variant(const core::variant_init &source)
       -> core_result<ptr<hir_expr>>;
-  /// An `if`, typed `type` in HIR (see `hir_type_in`).
+  /// An `if`, typed `type` in HIR (see `hir_type_in`): an `hir_if`, or the
+  /// `else` alone when every condition is the constant `false`.
   [[nodiscard]] auto if_expr(const core::if_expr &source, type_id type)
-      -> core_result<ptr<hir_if>>;
+      -> core_result<ptr<hir_expr>>;
   /// The place `source` names, as the chain of projections HIR reads and
   /// writes through.
   [[nodiscard]] auto place(const core::place &source, source_span span)
