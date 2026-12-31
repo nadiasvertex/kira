@@ -1774,8 +1774,7 @@ auto checker::name_bound_call(const ast::call_expr &call,
     });
   }
   if (returns_some) {
-    report_unbuilt(core::unbuilt::some_result_through_bound, call.span);
-    return k_error_type;
+    return k_error_type; // `refuse_some_result` reports the declaration.
   }
   if (decl.return_type == nullptr) {
     // Inferred from the default's body, so in the trait's own terms.

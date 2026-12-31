@@ -21,6 +21,8 @@ def inside() -> (some show, int32): (int32(1), 2)
 
 trait labelled:
     def label(self) -> some show: "l"
+    def bare(self) -> some show + eq
+    def nested(self) -> option[some show]
 
 def through_bound[T: labelled](x: &T) -> string: "{x.label()}"
 

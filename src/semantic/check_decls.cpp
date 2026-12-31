@@ -2230,6 +2230,49 @@ auto checker::report_required_copy(const ast::impl_decl &impl,
 /// self-referential `self` type parameter, resolves its `requires` bound
 /// and associated-type defaults, and checks each method declaration
 /// (including any default body) as an ordinary function.
+namespace {
+
+/// The `some` in what `method` is written to return. A generator's is not
+/// counted: every generator of one item type has the same type, whichever
+/// impl it is of.
+[[nodiscard]] auto some_in_result(const ast::func_decl &method)
+    -> const ast::node * {
+  const ast::node *found = nullptr;
+  if (method.return_type != nullptr && !method.modifiers.is_generator) {
+    ast::walk(*method.return_type, [&](const ast::node &part) -> bool {
+      if (found == nullptr && part.kind == ast::node_kind::existential_type) {
+        found = &part;
+      }
+      return found == nullptr;
+    });
+  }
+  return found;
+}
+
+} // namespace
+
+auto checker::refuse_some_result(const ast::trait_decl &trait,
+                                 const ast::func_decl &method,
+                                 const ast::node &some) -> void {
+  // `some show` reads as the bound of the associated type to write instead.
+  auto bound = std::string("...");
+  if (&some == method.return_type.get()) {
+    const auto shown = session_.types_.display(
+        signature_return_type(method, file_.module_, &trait.type_params));
+    if (shown.starts_with("some ")) {
+      bound = shown.substr(std::string_view("some ").size());
+    }
+  }
+  error_with_help(
+      some.span, "a method of a trait cannot return `some`",
+      std::format("each impl of `{}` would hide a type of its own here",
+                  trait.name),
+      std::format("Give the trait an associated type and return that. Write "
+                  "`type {0}_result: {1}` in `{2}`, and `self.{0}_result` in "
+                  "place of the `some`. Each impl then says which type it is.",
+                  method.name, bound, trait.name));
+}
+
 auto checker::check_trait_decl(const ast::trait_decl &decl) -> void {
   const auto *const only = std::exchange(only_method_, nullptr);
   push_type_params(decl.type_params);
@@ -2314,6 +2357,12 @@ auto checker::check_trait_decl(const ast::trait_decl &decl) -> void {
     if (item->kind == ast::node_kind::func_decl) {
       const auto &method = ast::cast<const ast::func_decl>(*item);
       record_trait_method_signature(decl, method);
+      if (const auto *some = some_in_result(method); some != nullptr) {
+        if (only == nullptr) {
+          refuse_some_result(decl, method, *some);
+        }
+        continue;
+      }
       check_function(method, /*at_module_scope=*/false);
       if (method.return_type == nullptr) {
         // The body has said what it returns.

@@ -49,11 +49,6 @@ auto describe(unbuilt feature) -> unbuilt_feature {
     return {.what = "a task whose result holds an array of elements "
                     "that need a drop",
             .help = "Return a `list` of the elements."};
-  case unbuilt::some_result_through_bound:
-    return {.what = "a call through a bound of a method that returns "
-                    "`some`",
-            .help = "Each impl may hide another type. Declare the result as "
-                    "an associated type of the trait, with a bound on it."};
   case unbuilt::static_if_declaration:
     return {.what = "a declaration inside a `static if` at the top level",
             .help = "Move the declaration out of the `static if`. To choose "

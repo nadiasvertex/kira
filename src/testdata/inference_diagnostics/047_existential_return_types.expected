@@ -28,12 +28,23 @@ error: `some` cannot be inside another type in what `inside` returns
       |                 ^^^^^^^^^^^^^^^^^^ this is `(some show, int32)`
   help: `some Trait` hides the type of the whole result, which the compiler reads off the function's body. Name the type of this part instead.
 
-error: a call through a bound of a method that returns `some` is not supported yet
-  --> 047_existential_return_types.cn:25:52
-   25 | def through_bound[T: labelled](x: &T) -> string: "{x.label()}"
-      |                                                    ^^^^^^^^^ not supported yet
-  note: this is a gap in the compiler, not a mistake in your program
-  help: Each impl may hide another type. Declare the result as an associated type of the trait, with a bound on it.
+error: a method of a trait cannot return `some`
+  --> 047_existential_return_types.cn:23:24
+   23 |     def label(self) -> some show: "l"
+      |                        ^^^^^^^^^ each impl of `labelled` would hide a type of its own here
+  help: Give the trait an associated type and return that. Write `type label_result: show` in `labelled`, and `self.label_result` in place of the `some`. Each impl then says which type it is.
+
+error: a method of a trait cannot return `some`
+  --> 047_existential_return_types.cn:24:23
+   24 |     def bare(self) -> some show + eq
+      |                       ^^^^^^^^^^^^^^ each impl of `labelled` would hide a type of its own here
+  help: Give the trait an associated type and return that. Write `type bare_result: show + eq` in `labelled`, and `self.bare_result` in place of the `some`. Each impl then says which type it is.
+
+error: a method of a trait cannot return `some`
+  --> 047_existential_return_types.cn:25:32
+   25 |     def nested(self) -> option[some show]
+      |                                ^^^^^^^^^ each impl of `labelled` would hide a type of its own here
+  help: Give the trait an associated type and return that. Write `type nested_result: ...` in `labelled`, and `self.nested_result` in place of the `some`. Each impl then says which type it is.
 
 error: the type `unwritten` returns depends on `x`, which has no written type
   --> 047_existential_return_types.cn:18:15

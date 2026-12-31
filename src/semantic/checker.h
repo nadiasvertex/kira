@@ -7730,6 +7730,11 @@ private:
       -> void;
 
   auto check_trait_decl(const ast::trait_decl &decl) -> void;
+  /// Reports a trait's method that is written to return `some`. Each impl
+  /// would hide another type, which a call through a bound cannot name.
+  auto refuse_some_result(const ast::trait_decl &trait,
+                          const ast::func_decl &method,
+                          const ast::node &some) -> void;
   /// Records `method`'s signature in the trait's own terms
   /// (`trait_method_signatures_`), unless a parameter or the result does not
   /// settle there: an associated type (`self.item`) reads as unknown with

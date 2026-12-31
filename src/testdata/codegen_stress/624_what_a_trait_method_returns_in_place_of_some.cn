@@ -1,0 +1,46 @@
+module codegen_stress.what_a_trait_method_returns_in_place_of_some
+
+# A trait's method cannot return `some`. It returns an associated type with a
+# bound, or is a generator, which has the same type in every impl.
+# expect: 1059
+
+trait walks:
+    type steps_result: iterator[int32]
+    def steps(self) -> self.steps_result
+    generator def twice(self) -> some iterator[int32]:
+        for s in self.steps():
+            yield s
+            yield s
+    generator def own(self) -> some iterator[int32]
+
+type p = { v: int32 }
+type count = { left: int32 }
+impl iterator[int32] for count:
+    def next(mut self) -> option[int32]:
+        if self.left == 0:
+            return @none
+        self.left -= 1
+        @some(self.left + 1)
+impl walks for p:
+    type steps_result = count
+    def steps(self) -> self.steps_result: count { left: self.v }
+    generator def own(self) -> some iterator[int32]:
+        yield 1000
+
+def total[T: walks](x: &T) -> int32:
+    var sum = 0
+    for s in x.steps():
+        sum += s
+    for s in x.twice():
+        sum += s
+    for s in x.own():
+        sum += s
+    sum
+
+def main() -> int32:
+    let four = p { v: 4 }
+    let three = p { v: 3 }
+    var extra = 0
+    for s in three.steps():
+        extra += s
+    total(&four) + extra + 23

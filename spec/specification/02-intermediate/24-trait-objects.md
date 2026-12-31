@@ -39,7 +39,7 @@ The hidden type is read from the function's body, with these limits:
 - `some` stands for the whole result. `(some show, int32)` is an error.
 - Every path returns the same type, and that type cannot contain the `some A` itself. A path may return the result of a call of the same function.
 - It can depend on the function's type parameters. It cannot depend on a parameter with no written type.
-- A trait's method can return `some` when it has a default body. Each type then has a hidden type of its own, so such a method can be called on a value of a known type, and a call through a bound is not supported yet (todo 518).
+- A method declared in a trait cannot return `some`, with or without a default body. Each impl would hide another type, so generic code could not name what the call returns. This is an error at the declaration. Give the trait an associated type with the bound, as in `type items: iterator[int32]`, and return `self.items`. A `generator def` in a trait is written with `some` all the same, because all generators of one item type have the same type.
 
 ## Trait Objects: `unique[trait]`
 

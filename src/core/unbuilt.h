@@ -21,7 +21,6 @@ enum class unbuilt : std::uint8_t {
   generic_default,
   infallible_result_task,
   owned_array_task_result,
-  some_result_through_bound,
   static_if_declaration,
   static_reference_read,
   too_many_alternatives,
