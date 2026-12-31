@@ -1014,11 +1014,8 @@ auto checker::check_body_node(const ast::node &node, type_id expected_tail)
     const auto &stmt = ast::cast<const ast::match_stmt>(node);
     const auto joined =
         check_match(stmt.subject.get(), stmt.arms, expected_tail, stmt.span);
-    // Like an `if`, a `match` whose every arm leaves is left too.
-    if (session_.types_.entry(joined).name == "never") {
-      return joined;
-    }
-    return expected_tail != k_unknown_type ? expected_tail : unit;
+    // As a block's tail statement it is the block's value, like an `if`.
+    return joined != k_unknown_type ? joined : unit;
   }
 
   case ast::node_kind::crew_stmt: {

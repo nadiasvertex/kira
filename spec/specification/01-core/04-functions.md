@@ -13,7 +13,7 @@ def add(a: int32, b: int32) -> int32:
     return a + b
 ```
 
-The last expression of the body is the return value when no explicit `return` is reached (functions are expression-bodied like blocks generally are).
+The last expression of the body is the return value when no explicit `return` is reached (functions are expression-bodied like blocks generally are). A last `if` with an `else`, and a last `match`, are such an expression: the function returns what the branch or arm that runs gives, whether or not a return type is written.
 
 ## Type inference
 

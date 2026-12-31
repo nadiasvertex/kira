@@ -1,0 +1,68 @@
+module codegen_stress.a_last_match_is_the_value_of_its_function
+
+# A `match` that ends a body gives the body's value, as an `if` with an `else`
+# does, where no return type is written.
+# expect: 109
+
+def pick(o: option[int32]):
+    match o:
+        @some(x) => x
+        @none => 0
+
+def nested(o: option[int32], k: bool):
+    if k:
+        match o:
+            @some(x) =>:
+                let y = x * 2
+                y
+            @none => return 7
+    else:
+        9
+
+def in_match(n: int32, o: option[int32]):
+    match n:
+        0 => 1
+        _ =>:
+            match o:
+                @some(x) if x > 3 => x + n
+                _ => n
+
+def wide(o: option[int64]):
+    match o:
+        @some(x) => x
+        @none => 0
+
+def owned(o: option[string]):
+    match o:
+        @some(s) => s
+        @none => "none".to_string()
+
+def untyped(o):
+    match o:
+        @some(x) => @some(x)
+        @none => @none
+
+async def later(o: option[int32]):
+    match o:
+        @some(x) => x
+        @none => 1
+
+def store(out: &mut int32, x: int32) -> unit:
+    *out = x
+
+# Arms that give no value leave the function without one.
+def nothing(o: option[int32], out: &mut int32):
+    match o:
+        @some(x) => store(out, x)
+        @none => store(out, 1)
+
+def main() -> int32:
+    var set = 0
+    nothing(@some(50), &mut set)
+    let f = (o: option[int32]) => pick(o) + 1
+    let big = wide(@some(3000000000)) - 2999999999                      # 1
+    let first = pick(@some(3)) + pick(@none) + nested(@some(4), true)   # 11
+    let second = nested(@none, true) + nested(@none, false)             # 16
+    let third = in_match(0, @none) + in_match(2, @some(8)) + in_match(3, @some(1))   # 14
+    let text = owned(@none).len() + owned(@some("ab".to_string())).len()   # 6
+    first + second + third + f(@some(5)) + (big as int32) + (text as int32) + set + (untyped(@some(5)) or else 0)
