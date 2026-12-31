@@ -1136,7 +1136,8 @@ auto test_by_value_capture_is_not_a_borrow() -> void {
   const auto analyzed =
       analyze_test_data_file("accept_by_value_capture_is_not_a_borrow.cn");
   expect(analyzed.error_count == 0,
-         std::string("expected bare by-value captures to borrow nothing:\n") +
+         std::string("expected `move [...]` captures of a `copy` value to "
+                     "borrow nothing:\n") +
              analyzed.diagnostics);
 }
 
@@ -1570,7 +1571,7 @@ auto test_reuse_after_plain_value_capture_is_accepted() -> void {
       analyze_test_data_file("accept_reuse_after_plain_value_capture.cn");
   expect(analyzed.error_count == 0,
          std::string("expected a bare capture-list entry without `move` to "
-                     "stay a copy:\n") +
+                     "leave the binding usable:\n") +
              analyzed.diagnostics);
 }
 
@@ -1622,7 +1623,7 @@ auto test_implicit_capture_borrows() -> void {
                     "expected moving a value a live closure borrows to be "
                     "rejected");
   expect_diagnostic(rejected,
-                    "a closure without a capture list borrows each value it "
+                    "a closure that is not `move` borrows each value it "
                     "uses",
                     "expected the note to explain the implicit borrow");
   expect_diagnostic(rejected, "`ws` borrowed as mutable here",
@@ -1759,6 +1760,19 @@ auto test_assign_while_capture_live_is_rejected() -> void {
                     "use",
                     "expected assigning a variable a live closure borrows to "
                     "conflict");
+}
+
+auto test_assign_while_bare_capture_live_is_rejected() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_assign_while_bare_capture_live.cn");
+  expect_diagnostic(analyzed,
+                    "cannot assign to `n` while the closure `c` is still in "
+                    "use",
+                    "expected a bare name in a capture list to borrow a "
+                    "`copy` value");
+  expect(analyzed.error_count == 1,
+         std::string("expected the `move` capture to borrow nothing:\n") +
+             analyzed.diagnostics);
 }
 
 // ==========================================================================
@@ -2362,6 +2376,7 @@ auto main() -> int {
     test_move_while_view_live_is_rejected();
     test_read_under_mut_view_is_rejected();
     test_assign_while_capture_live_is_rejected();
+    test_assign_while_bare_capture_live_is_rejected();
     test_view_assigned_in_branch_is_rejected();
     test_loop_carried_view_is_rejected();
     test_view_dead_before_reassign_in_loop_is_accepted();

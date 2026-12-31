@@ -616,10 +616,10 @@ auto test_reports_ref_capture_through_by_value_capture() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_capture_ref_through_by_value.cn");
   expect(analyzed.error_count != 0,
-         "expected a `&mut` reaching through a by-value capture to be "
+         "expected a `&mut` reaching through a `move` capture to be "
          "rejected rather than silently writing into the copy");
-  expect_diagnostic(analyzed, "through an enclosing by-value capture",
-                    "expected the intervening copy to be named as the cause");
+  expect_diagnostic(analyzed, "through an enclosing `move` capture",
+                    "expected the intervening move to be named as the cause");
 }
 
 auto test_accepts_collections_and_lambdas() -> void {

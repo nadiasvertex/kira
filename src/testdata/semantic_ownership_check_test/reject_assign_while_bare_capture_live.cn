@@ -1,0 +1,15 @@
+module ownership.assign_while_bare_capture_live
+
+# A name written bare in a capture list borrows, as a use without a list does,
+# also when its type is `copy`. `move` takes a copy.
+def borrowed() -> int32:
+    var n = 5
+    let c = [n] () -> int32 => n
+    n = 6
+    return c()
+
+def moved() -> int32:
+    var n = 5
+    let c = move [n] () -> int32 => n
+    n = 6
+    return c()

@@ -11,7 +11,7 @@ module codegen_stress.value_and_ref_capture_of_one_local
 
 def main() -> int32:
     let n = 5
-    let copy = () => n
+    let copy = move () => n
     let borrowed = [&n] () => n
     let t = (x: int32) => x + x
     let by_value = [t] () => t(100)

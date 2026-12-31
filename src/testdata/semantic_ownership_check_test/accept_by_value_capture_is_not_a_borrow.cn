@@ -1,12 +1,16 @@
 module borrow_by_value_capture
 
-# A bare `total` entry is a by-value copy, which borrows nothing — so two of
-# them coexist freely. This is the control for
-# `reject_two_mut_capture_closures`: if by-value entries were tracked as
-# borrows too, this would be rejected and the mode distinction would mean
-# nothing.
+# `move [total]` takes a copy, which borrows nothing, so two closures that each
+# change `total` coexist and the original can change under them. This is the
+# control for `reject_two_mut_capture_closures`: if a moved entry were tracked
+# as a borrow too, this would be rejected.
 def run() -> int32:
     var total = 0
-    let a = [total] (x: int32) -> int32 => x + total
-    let b = [total] (x: int32) -> int32 => x + total
+    let a = move [total] (x: int32) -> int32 =>:
+        total = total + x
+        return total
+    let b = move [total] (x: int32) -> int32 =>:
+        total = total + x
+        return total
+    total = 5
     return a(1) + b(2)

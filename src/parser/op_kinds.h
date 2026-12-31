@@ -149,7 +149,9 @@ enum class unary_op : uint8_t {
 
 /// How one entry of an explicit capture list reaches its variable.
 enum class capture_mode : uint8_t {
-  by_value,   ///< `name` — a copy of the enclosing local.
+  by_value,   ///< `name` — written in a list, borrowed, or moved when the
+              ///< closure escapes. In HIR, where that is decided, the
+              ///< closure's environment holds the value itself.
   by_ref,     ///< `&name` — reads go through the enclosing local's storage.
   by_mut_ref, ///< `&mut name` — reads *and* writes go through it.
   by_move,    ///< `name` inside a `move [...]` list — ownership transfers

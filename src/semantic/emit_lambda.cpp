@@ -3,10 +3,11 @@
 // A lambda's body is built in scopes of its own. A name it uses that is
 // declared outside it becomes a capture the first time it is used: a fresh
 // symbol inside the body, with `from` naming the outer place (rule E10).
-// How each capture holds its value comes from the written capture list.
-// Without one, each value is borrowed, mutably when the body changes it; that
-// is settled from the built body (`settle_captures`). A `move` lambda moves
-// each, which copies a `copy` value.
+// `[&x]` and `[&mut x]` in a written capture list say how the value is held.
+// Any other value, listed bare or used with no list, is borrowed, mutably when
+// the body changes it; that is settled from the built body
+// (`settle_captures`). A `move` lambda moves each, which copies a `copy`
+// value.
 
 #include <algorithm>
 #include <unordered_set>
@@ -42,12 +43,11 @@ auto body_builder::capture_mode_of(const lambda_frame &frame,
       }
     }
   }
-  // A lambda without a capture list borrows whatever it uses, of every type.
-  // The capture is moved for now, and settled once the body is built
-  // (`settle_captures`). A listed name, a `move` lambda and a task block copy
-  // a `copy` value.
-  if (frame.source != nullptr && !frame.source->captures.has_value() &&
-      !frame.source->is_move) {
+  // A lambda borrows what it uses, of every type, whether its capture list
+  // names the value bare or it has no list. The capture is moved for now, and
+  // settled once the body is built (`settle_captures`). A `move` lambda and a
+  // task block copy a `copy` value.
+  if (frame.source != nullptr && !frame.source->is_move) {
     return capture::mode::move;
   }
   return is_copy(type) && !hides_copy ? capture::mode::copy

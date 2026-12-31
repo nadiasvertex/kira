@@ -20,7 +20,7 @@ let add = (x: int32, y: int32) -> int32 => x + y
 
 By default a lambda captures every outer-scope name its body uses (`capture` in [Closures and Capture](../02-intermediate/16-closures-and-capture.md)). A capture list, written `[...]` immediately before the parameters, overrides this: only the listed names may be used from the enclosing scope, and each name's capture mode is stated explicitly rather than inferred.
 
-- `name` — capture by the default rule (borrow, or move if the closure escapes; `move` forces move for every bare name in the list).
+- `name` — capture by the default rule (borrow, or move if the closure escapes; `move` forces move for every bare name in the list). The borrow is mutable when the body changes the value, so `[n] () => n = n + 1` changes the `n` outside. `move [n]` gives the closure a copy of a `copy` value.
 - `&name` — capture by borrow, regardless of escape.
 - `&mut name` — capture by mutable borrow.
 - `[]` — capture nothing; the body may reference only its own parameters and globals.

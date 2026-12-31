@@ -1,8 +1,8 @@
 module main
 
 # Guardrail against over-correcting: a bare capture-list entry *without* a
-# `move` prefix stays a by-value copy, exactly as before this feature landed.
-# Reusing the original binding afterward must still check cleanly.
+# `move` prefix only borrows, so reusing the original binding afterward must
+# still check cleanly.
 
 def main() -> int32:
     let name = "cinder"

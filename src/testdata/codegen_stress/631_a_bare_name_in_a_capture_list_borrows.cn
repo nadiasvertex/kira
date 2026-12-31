@@ -1,0 +1,61 @@
+module codegen_stress.a_bare_name_in_a_capture_list_borrows
+
+# A name written bare in a capture list is captured as a lambda without a list
+# captures it: borrowed, a `copy` value included, and moved when the closure
+# escapes. `move` copies a `copy` value.
+# expect: 1361
+
+type c = { v: int32 }
+extend c:
+    def up(mut self) -> unit:
+        self.v = self.v + 1
+
+def changed() -> int32:
+    var a = c { v: 1 }
+    let f = [a] () => a.up()
+    f()
+    f()
+    a.v                                       # 3
+
+def assigned() -> int32:
+    var n = 0
+    let add = [n] (x: int32) =>:
+        n = n + x
+    add(10)
+    add(20)
+    n                                         # 30
+
+def moved() -> int32:
+    var n = 100
+    let add = move [n] (x: int32) =>:
+        n = n + x
+        n
+    let first = add(1)
+    first + add(1) + n                        # 101 + 102 + 100
+
+def nested() -> int32:
+    var n = 1
+    let outer = [n] () =>:
+        let inner = [&mut n] () =>:
+            n = n * 2
+        inner()
+        inner()
+    outer()
+    n                                         # 4
+
+def escapes(n: int32) -> fn(int32) -> int32:
+    [n] (x: int32) => n + x
+
+def generic[T: copy](x: T) -> fn() -> T:
+    [x] () => x
+
+def through[T: copy](x: T) -> (T, T):
+    var held = x
+    let f = [held] () => held
+    let first = f()
+    (first, held)
+
+def main() -> int32:
+    let g = generic(6)
+    let (a, b) = through(7)
+    changed() + assigned() + moved() + nested() + escapes(1000)(1) + g() + a + b

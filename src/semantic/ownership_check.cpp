@@ -2392,7 +2392,7 @@ private:
                           root));
     if (is_capture && loan.implicit) {
       d.with_note(std::format(
-          "a closure without a capture list borrows each value it uses, for as "
+          "a closure that is not `move` borrows each value it uses, for as "
           "long as the closure is live (mutably when its body changes the "
           "value); while it does, `{}` allows at most one `&mut` and no "
           "`&mut` alongside any `&`, exactly like a direct borrow",
@@ -2407,8 +2407,8 @@ private:
                   "variable allows at most one `&mut` and no `&mut` alongside "
                   "any `&`, exactly like a direct borrow");
       d.with_help(std::format(
-          "finish using the closure before touching `{0}` again, or "
-          "capture `{0}` by value so the closure no longer aliases it",
+          "finish using the closure before touching `{0}` again, or write "
+          "`move [{0}]` so the closure owns a value of its own",
           root));
     } else if (loan.origin == loan_origin::pattern) {
       d.with_note(std::format(

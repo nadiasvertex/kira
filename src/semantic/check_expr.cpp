@@ -538,10 +538,10 @@ auto checker::check_capture_list(const ast::lambda_expr &lambda)
     // before it can reach further in.
     note_capture_use(entry.name, found.depth);
 
-    // Capturing by reference through an enclosing lambda that captured the
-    // same name *by value* would write into that intermediate copy, not
-    // into the original. The by-value copy is where the chain breaks, so
-    // point at it rather than letting the write silently go nowhere.
+    // Capturing by reference through an enclosing lambda that moved the same
+    // name into itself would write into the value that closure holds, not
+    // into the original. The move is where the chain breaks, so point at it
+    // rather than letting the write silently go nowhere.
     if (ast::is_reference_capture(entry.mode)) {
       for (const auto &barrier : function_.capture_barriers_) {
         if (barrier.scope_floor <= found.depth ||
@@ -550,13 +550,13 @@ auto checker::check_capture_list(const ast::lambda_expr &lambda)
         }
         const auto outer = barrier.allowed->find(entry.name);
         if (outer == barrier.allowed->end() ||
-            ast::is_reference_capture(outer->second)) {
+            outer->second != ast::capture_mode::by_move) {
           continue;
         }
         auto diag = diagnostic(
             diagnostic_level::error,
             std::format("cannot capture `{}` by reference through an "
-                        "enclosing by-value capture",
+                        "enclosing `move` capture",
                         entry.name),
             file_.file_id_);
         diag.with_label(
@@ -565,8 +565,8 @@ auto checker::check_capture_list(const ast::lambda_expr &lambda)
         if (barrier.lambda != nullptr) {
           diag.with_secondary_label(
               barrier.lambda->captures_span,
-              std::format("but this enclosing lambda captured `{}` by "
-                          "value, so only its own copy is reachable here",
+              std::format("but this enclosing lambda moves `{}` into itself, "
+                          "so only the value it holds is reachable here",
                           entry.name));
         }
         diag.with_help(std::format(
@@ -594,8 +594,8 @@ auto checker::check_capture_list(const ast::lambda_expr &lambda)
       diag.with_help(std::format(
           "`&mut {0}` lets the lambda write through to the original "
           "binding, so `{0}` has to be mutable. Declare it with `var` "
-          "instead of `let`, or capture it by value as `{0}` or by shared "
-          "reference as `&{0}`.",
+          "instead of `let`, or capture it as `{0}`, which only reads it "
+          "when the body does not change it.",
           entry.name));
       emit_diag(diag);
       mark_error();
