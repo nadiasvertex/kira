@@ -1,0 +1,31 @@
+error: `self` is a value only in a method that has a `self` parameter
+  --> 062_self_where_there_is_no_value.cn:8:34
+    8 |     static def field() -> int32: self.v
+      |                                  ^^^^^^ this function is called with no value of the type
+  help: Make `self` the first parameter, or take the value as a parameter with a name of its own. Without a `self` parameter, `self` names the type: `self.make()` calls a function of the type that has no `self` either.
+
+error: `self` is a value only in a method that has a `self` parameter
+  --> 062_self_where_there_is_no_value.cn:9:34
+    9 |     static def whole() -> point: self
+      |                                  ^^^^ this function is called with no value of the type
+  help: Make `self` the first parameter, or take the value as a parameter with a name of its own. Without a `self` parameter, `self` names the type: `self.make()` calls a function of the type that has no `self` either.
+
+error: `get` takes `self`, so it is called on a value of `point`
+  --> 062_self_where_there_is_no_value.cn:10:35
+   10 |     static def method() -> int32: self.get()
+      |                                   ^^^^^^^^ called on the type `point`
+  help: Call it on a value instead: `value.get(...)`.
+
+error: `point` has no static function `nosuch`
+  --> 062_self_where_there_is_no_value.cn:11:36
+   11 |     static def missing() -> int32: self.nosuch()
+      |                                    ^^^^^^^^^^^ no such static function
+  help: A function called on a type name is a `static def` declared in an `extend point` block or in an impl of a trait for `point`.
+
+error: no static member `get2` on `self`
+  --> 062_self_where_there_is_no_value.cn:15:32
+   15 |     static def bad() -> int32: self.get2()
+      |                                ^^^^^^^^^ not provided by any bound
+  note: `self` is only known to implement `makes`
+  help: `get2` is a method of the trait `makes`. Add the bound — `where self: makes` — and every caller must then pass a type that implements it.
+

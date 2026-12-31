@@ -3006,7 +3006,7 @@ auto checker::function_owner(const ast::func_decl &fn)
 auto checker::infer_value_rooted_path(const ast::module_path_expr &path)
     -> type_id {
   const auto &root = path.segments.front();
-  auto base = function_.self_type_;
+  auto base = k_unknown_type;
   auto module_value = std::optional<module_value_ref>{};
   if (const auto *binding = lookup_value(root)) {
     if (reject_parameter_in_default(root, path.span)) {
@@ -3022,7 +3022,10 @@ auto checker::infer_value_rooted_path(const ast::module_path_expr &path)
   } else if (const auto *barrier = capture_barrier_blocking(root)) {
     emit_capture_not_listed(path.span, root, *barrier);
     return k_error_type;
-  } else if (root != "self" || function_.self_type_ == k_unknown_type) {
+  } else if (root == "self" && function_.self_type_ != k_unknown_type) {
+    report_self_is_no_value(path.span);
+    return k_error_type;
+  } else {
     module_value = find_module_scope_value(root);
     if (!module_value.has_value()) {
       return k_unknown_type;

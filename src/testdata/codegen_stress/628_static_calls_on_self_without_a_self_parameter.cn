@@ -1,0 +1,58 @@
+module codegen_stress.static_calls_on_self_without_a_self_parameter
+
+# In a method with no `self` parameter, `self` names the type, so
+# `self.zero()` calls a static method of it, as `self.item.make(1)` does.
+# expect: 1264
+
+type c = { v: int32 }
+extend c:
+    static def five() -> self: c { v: 5 }
+    static def made(n: int32) -> self: c { v: n }
+    static def tail() -> int32: self.five().v                         # 5
+    static def block() -> int32:
+        let z = self.five()
+        let f = () => self.made(z.v + 1).v
+        f() + self.tail()                                             # 11
+    static def given(n: int32 = self.tail()) -> int32: n + 1          # 6
+    static def typed[T](x: T) -> T: x
+    static def brackets() -> int32: self.typed[int32](7)              # 7
+
+type box[T] = { v: T }
+extend[T] box[T]:
+    static def wrap(v: T) -> self: box { v: v }
+    static def twice(v: T) -> self:
+        let first = self.wrap(v)
+        self.wrap(first.v)
+    static def mapped[U](v: T, u: U) -> (self, U): (self.wrap(v), u)
+
+extend int32:
+    static def nine() -> int32: 9
+    static def ten() -> int32: self.nine() + 1                        # 10
+
+trait base:
+    static def zero() -> int32
+trait counts requires base:
+    static def step() -> int32
+    static def two(n: int32 = self.step()) -> int32: n + self.step()
+    static def more() -> int32: self.two() + self.zero()
+    static def lam() -> int32:
+        let f = (k: int32) => self.step() + k
+        f(1)
+
+impl base for c:
+    static def zero() -> int32: 100
+impl counts for c:
+    static def step() -> int32: 20
+
+impl[T] base for box[T]:
+    static def zero() -> int32: 300
+impl[T] counts for box[T]:
+    static def step() -> int32: self.zero() + 1
+
+def through[T: counts](x: &T) -> int32: T.two() + T.lam()
+
+def main() -> int32:
+    let own = c.tail() + c.block() + c.given() + c.brackets() + int32.ten()
+    let inner = box[int32].twice(30).v
+    let (b, u) = box[int32].mapped(40, 50)
+    own + inner + b.v + u + c.more() + through(&c { v: 1 }) + through(&b)

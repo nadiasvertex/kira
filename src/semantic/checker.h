@@ -6297,6 +6297,13 @@ private:
   auto report_missing_type_static(const ast::field_expr &field, type_id type,
                                   const std::string &type_name) -> void;
 
+  /// Whether `self` names the type here and no value: the body of a method,
+  /// or a default value, with no `self` parameter.
+  auto self_names_type() -> bool;
+
+  /// Reports `self` read as a value where it names only the type.
+  auto report_self_is_no_value(source_span span) -> void;
+
   /// The associated type `path` names when it is `self.item`, in a trait or
   /// an impl. A field of `self` by that name hides it, except in a trait's
   /// default body.

@@ -1182,7 +1182,9 @@ auto checker::find_static_callee(const ast::call_expr &call,
       root_path->size() > 1 && lookup_type_param(root_path->front()).has_value()
           ? ast::as<const ast::named_type>(type_written_as(object))
           : nullptr;
-  const auto of_self = associated_type_of_self(*root_path);
+  const auto is_self = root_path->size() == 1 && root_path->front() == "self";
+  const auto of_self = is_self ? std::optional{function_.self_type_}
+                               : associated_type_of_self(*root_path);
   if (const auto bound = of_self.has_value() ? of_self
                          : projection != nullptr
                              ? resolve_projection(*projection,
@@ -1213,6 +1215,12 @@ auto checker::find_static_callee(const ast::call_expr &call,
     if (const auto *method = static_of(*bound)) {
       return callee_for(*method, *bound, *bound,
                         session_.types_.display(*bound));
+    }
+    if (is_self) {
+      report_missing_type_static(field, *bound,
+                                 session_.types_.display(*bound));
+      infer_call_args_loosely(call);
+      return k_error_type;
     }
     // `C` is bound, so this is a type-parameter static that does not
     // resolve. Reported here: falling through would call the parameter
@@ -1396,7 +1404,8 @@ auto checker::qualified_call_root(const ast::expr &object)
     -> std::optional<std::vector<std::string>> {
   if (object.kind == ast::node_kind::ident_expr) {
     const auto &ident = ast::cast<const ast::ident_expr>(object);
-    if (dotted_root_is_value(ident.name)) {
+    if (dotted_root_is_value(ident.name) &&
+        !(ident.name == "self" && self_names_type())) {
       return std::nullopt; // a real value, not a module/type reference
     }
     return std::vector<std::string>{ident.name};

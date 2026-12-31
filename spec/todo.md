@@ -65,4 +65,3 @@ Items 260 to 271 were found by the grids added in step 1 of the second root-caus
 
 563. A call of a method that an array does not have gives the wrong error. With `xs: array[int32, 2]`, `xs.nosuch()` reports "cannot tell the type of this expression" instead of the missing method, and a method given by a module that is not imported gets no `use` hint. A `list` reports both properly.
 
-564. `self.zero()` in a method that has no `self` parameter stops with an internal error, though the checker accepts it as a call of the static method of the type. It fails in the body (`def mk() -> int32: self.zero().v`), in a default value of the method, and in a trait's default value used through a bound ("`self` names no local and no recorded function").

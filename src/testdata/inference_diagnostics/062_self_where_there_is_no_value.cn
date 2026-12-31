@@ -1,0 +1,15 @@
+module self_where_there_is_no_value
+
+# Without a `self` parameter, `self` names the type and no value.
+
+type point = { v: int32 }
+extend point:
+    def get(self) -> int32: self.v
+    static def field() -> int32: self.v
+    static def whole() -> point: self
+    static def method() -> int32: self.get()
+    static def missing() -> int32: self.nosuch()
+
+trait makes:
+    def get2(self) -> int32
+    static def bad() -> int32: self.get2()

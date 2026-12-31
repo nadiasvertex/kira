@@ -157,6 +157,21 @@ auto checker::capture_barrier_blocking(std::string_view name)
   return find_value_in_scopes(name).blocked_by;
 }
 
+auto checker::self_names_type() -> bool {
+  const auto found = find_value_in_scopes("self");
+  return function_.self_type_ != k_unknown_type && found.binding == nullptr &&
+         found.blocked_by == nullptr;
+}
+
+auto checker::report_self_is_no_value(source_span span) -> void {
+  error_with_help(
+      span, "`self` is a value only in a method that has a `self` parameter",
+      "this function is called with no value of the type",
+      "Make `self` the first parameter, or take the value as a parameter with "
+      "a name of its own. Without a `self` parameter, `self` names the type: "
+      "`self.make()` calls a function of the type that has no `self` either.");
+}
+
 /// Reports a reference to an outer name a capture list left out. Separate
 /// from `emit_undefined_name` because the cause and the fix are different:
 /// the name is perfectly well defined, it is just not reachable from
@@ -814,7 +829,8 @@ auto checker::resolve_ident(const ast::ident_expr &ident, type_id expected)
     return k_error_type;
   }
   if (name == "self" && function_.self_type_ != k_unknown_type) {
-    return function_.self_type_;
+    report_self_is_no_value(ident.span);
+    return k_error_type;
   }
 
   if (const auto value = find_module_scope_value(name)) {

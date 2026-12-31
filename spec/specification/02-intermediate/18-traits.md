@@ -43,7 +43,7 @@ trait sized:
     def default_size() -> int32: 1
 ```
 
-A method without `self` can be called on the type (`point.default_size()`, `T.default_size()`) or on a value of it (`p.default_size()`, and `self.default_size()` in a default). The value is no argument of the method; it says which type is meant. This holds for a value of a known type and of a type parameter.
+A method without `self` can be called on the type (`point.default_size()`, `T.default_size()`) or on a value of it (`p.default_size()`, and `self.default_size()` in a default). The value is no argument of the method; it says which type is meant. This holds for a value of a known type and of a type parameter. In a method that has no `self` parameter, `self` names the type and no value: `self.default_size()` calls the method of the type, and reading `self` or `self.v` is an error.
 
 The value is still evaluated, once and before the arguments. In `make().default_size()`, `make` runs, and what it returns is dropped before the arguments are evaluated. A place, such as `p` or `xs[i]`, is read and not moved, so `p` must still hold its value and may not be mutably borrowed at that point.
 
