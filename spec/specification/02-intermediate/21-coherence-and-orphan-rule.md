@@ -57,6 +57,22 @@ A blanket impl's method is the last one a call by name finds. A bound of the typ
 
 A loop follows the same order: a type that implements `iterator` is looped over by that impl, whatever `into_iter` an impl for every type gives it.
 
+## Values in the First Line
+
+The first line of an `impl` or an `extend` may hold a value that has to be computed, as any other type may:
+
+```cinder
+def lanes() -> usize: 4
+
+extend array[float32, lanes()]:
+    def sum(self) -> float32: self[0] + self[1] + self[2] + self[3]
+```
+
+The blocks whose first line needs nothing computed are added first. The values in the others are then computed, and those blocks are added together. The order of declarations makes no difference:
+
+- The code that computes such a value sees every block of the first group, and every impl that a `deriving` clause or a splice makes.
+- It cannot use a block of the second group. Code that needs one, or that might need one because its value is not known yet, is an error. This holds for a method call, a bound, `implements[T, C]()` and an impl of `drop`. The message names the block and the line whose value was being computed.
+
 ## Overriding a Call in the Standard Library
 
 Names in the standard library are looked up by the same rules as names in a program. A method the program gives a type, in an impl of a trait of its own, is found by the library's calls too, and can take the place of the function the library meant:
@@ -102,7 +118,7 @@ impl show for my_id:                    # allowed — my_id is yours
 
 ## Implementation status
 
-Coherence and blanket impls are implemented (`checker::record_impl_coherence`, `checker::impl_headers_overlap`). Corpus programs `450_impl_for_every_type` and `451_impls_apart_in_one_argument` cover them.
+Coherence and blanket impls are implemented (`checker::record_impl_coherence`, `checker::impl_headers_overlap`). Corpus programs `450_impl_for_every_type` and `451_impls_apart_in_one_argument` cover them. Computed values in the first line are implemented (`checker::read_late_headers`), and corpus program `625_headers_that_call_functions` and diagnostics `058` cover them.
 
 - The orphan rule is checked for every impl (`checker::report_orphan_impl`). All modules of a program count as one package, since the compiler does not read a dependency's package yet.
 - An error in the standard library that a program's method leads to is reported at the program's block (`checker::note_program_override`, `src/semantic/program_override.h`).

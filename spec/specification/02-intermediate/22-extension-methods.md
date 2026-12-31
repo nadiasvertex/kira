@@ -32,6 +32,7 @@ extend str:
 - A call like `s.is_palindrome()` compiles to a direct static call, never a virtual one.
 - Resolution priority: methods from an impl take priority; extensions fill in only when no such method matches. A method from an impl for every type (`impl[T] tr for T`) comes after both.
 - Between extensions with a method of one name, that of the module itself comes first, then those of the modules around it from the inside out, then that of a module it uses or of the type's own module, then that of the prelude. In one of these groups a block for one instance of a type (`extend box[int32]`) comes before one for all of them. Two blocks that are still equal make the call ambiguous, which is an error at the call. Importing only one of the modules resolves it.
+- **The target may hold a computed value**, as in `extend array[int32, n()]`. See [Coherence](21-coherence-and-orphan-rule.md#values-in-the-first-line).
 
 Use `impl` to say a type *is* something (coherent, orphan-restricted); use `extend` to *add convenience* to a type (unrestricted, import-scoped).
 

@@ -279,9 +279,12 @@ const auto k_declarations = std::vector<form>{
     {"length_call_on_parameter",
      "def k(n: usize) -> usize: n\n"
      "def f[n: usize](v: array[int32, k(n)]) -> int32: 1 # mistake\n"},
-    {"length_call_in_extend",
-     "def k() -> usize: 1\nextend array[int32, k()]: # unbuilt\n"
-     "    def one(self) -> int32: 1\n"},
+    {"length_needs_its_own_extend",
+     "def k() -> usize:\n"
+     "    let a: array[int32, 1] = [1]\n"
+     "    a.one()\n"
+     "extend array[int32, k()]: # mistake\n"
+     "    def one(self) -> usize: 1\n"},
     {"static_cycle", "static let a = b # mistake\nstatic let b = a\n"},
     {"static_cycle_through_function",
      "static let a: int32 = g() # mistake\ndef g() -> int32: a + 1\n"},

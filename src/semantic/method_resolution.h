@@ -38,9 +38,10 @@ struct impl_record {
   type_id target = k_unknown_type;
   std::vector<type_id> args{};
   enum class stage : uint8_t { unread, reading, read } header = stage::unread;
-  /// Whether the header holds a value that only compile-time code can work
-  /// out, which cannot run yet when headers are read.
-  bool needs_early_value = false;
+  /// Whether the header holds a value that only compile-time code can work out
+  /// and that has not been worked out yet (`checker::read_late_headers`). The
+  /// target then has a hole where the value belongs.
+  bool late = false;
 };
 
 struct method_entry {

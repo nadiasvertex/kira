@@ -29,8 +29,7 @@ auto describe(unbuilt feature) -> unbuilt_feature {
             .help = "Bind the value to one name, and read its parts "
                     "from that."};
   case unbuilt::early_value_in_type:
-    return {.what = "a value that has to be computed in the first line of an "
-                    "`impl` or an `extend`",
+    return {.what = "a value that has to be computed, in a type at this place,",
             .help = "Write a number, or the name of a `static let` that is "
                     "made of numbers."};
   case unbuilt::float128:

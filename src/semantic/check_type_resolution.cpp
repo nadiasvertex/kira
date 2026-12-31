@@ -291,7 +291,7 @@ auto checker::constant_in_type(const ast::node &node, const resolve_ctx &ctx,
   if (!path.empty() && !names_static(path)) {
     return std::nullopt;
   }
-  if (!bodies_phase_) {
+  if (!bodies_phase_ || cache_.values_wait_) {
     if (const auto early = early_constant(node)) {
       return comptime::value::make_int(*early);
     }

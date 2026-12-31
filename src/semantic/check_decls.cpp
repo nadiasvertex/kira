@@ -231,6 +231,9 @@ auto checker::check_function(const ast::func_decl &decl, bool at_module_scope)
       inferred_returns_.contains(&decl)) {
     return;
   }
+  if (methods_checked_early_.contains(&decl) && early_method_ != &decl) {
+    return;
+  }
   // A function with an unannotated parameter is checked once against that
   // parameter's leaf to find out whether the body pins it. The answer is
   // only known afterwards, and what the body says about a still-open leaf
@@ -3461,13 +3464,7 @@ auto checker::validate_extend_methods() -> void {
     auto methods = std::map<std::pair<std::string, std::string>,
                             std::vector<method_record>>{};
     for (const auto &ext : members.extends) {
-      const auto missing_before = cache_.missing_constants_;
       const auto target = strip_refs(resolve_extend_target(ext));
-      if (cache_.missing_constants_ != missing_before) {
-        report_unbuilt(core::unbuilt::early_value_in_type, ext.file_id,
-                       ext.decl->for_type->span);
-        continue;
-      }
       if (ext.decl->has_error || session_.types_.is_unknown(target)) {
         continue;
       }
@@ -3596,14 +3593,6 @@ auto checker::record_impl_coherence(const impl_ref &impl) -> void {
                      ? add_impl_record(*members, impl)
                      : nullptr;
   const auto readable = record != nullptr && read_impl_header(*record);
-  if (record != nullptr && record->needs_early_value) {
-    report_unbuilt(core::unbuilt::early_value_in_type, impl.file_id,
-                   impl.decl->for_type != nullptr
-                       ? impl.decl->trait_type->span.merge(
-                             impl.decl->for_type->span)
-                       : impl.decl->trait_type->span);
-    return;
-  }
   if (!readable ||
       (session_.types_.is_unknown(record->target) &&
        !is_blanket_target(record->target))) {

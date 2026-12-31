@@ -1,0 +1,84 @@
+module codegen_stress.headers_that_call_functions
+use codegen_stress.headers_that_call_functions.inner
+
+# The first line of an `impl` or an `extend` may call a function. Such blocks
+# are added after the others, wherever they are written, so what a value needs
+# can stand before or after it.
+# expect: 1153
+
+extend array[int32, three()]:
+    def total(self) -> int32: self[0] + self[1] + self[2]
+
+def three() -> usize: double(1) + pair { v: 1 }.get()
+def double(n: usize) -> usize: n * 2
+
+impl area for array[int32, three() + 1]:
+    def size(self) -> int32: self[3]
+
+# Checking `get` for the line above does not check `uses_late`, which needs it.
+type pair = { v: usize }
+extend pair:
+    def get(self) -> usize: self.v
+    def uses_late(self) -> int32:
+        let a: array[int32, 3] = [100, 200, 300]
+        a.total()
+
+trait area:
+    def size(self) -> int32
+    def twice(self) -> int32: self.size() * 2
+def through[T: area](x: &T) -> int32: x.twice()
+
+# A default body that uses a late block.
+trait shown:
+    def both(self) -> array[int32, 3]
+    def all(self): self.both().total()
+impl shown for pair:
+    def both(self) -> array[int32, 3]: [int32(self.v), 1, 1]
+
+type grid[n: usize] = { v: int32 }
+extend[m: usize] grid[m + base]:
+    def above_base(self) -> int32: int32(m)
+static let base: usize = double(2)
+
+type wrap[T] = { v: T }
+extend[T] wrap[array[T, double(1)]]:
+    def last(self) -> &T: &self.v[1]
+
+trait converts[T]:
+    def convert(self) -> T
+impl converts[array[int32, double(1)]] for int32:
+    def convert(self) -> array[int32, 2]: [self, self + 1]
+
+trait holds:
+    type item
+    def held(self) -> self.item
+impl holds for pair:
+    type item = array[int32, three()]
+    def held(self) -> self.item: [1, 2, int32(self.v)]
+
+module inner:
+    extend array[int32, five()]:
+        pub def middle(self) -> int32: self[2]
+    pub def five() -> usize: 5
+
+# The value sees every impl whose first line calls nothing, a derived one too.
+type key = { v: int32 } deriving eq
+def by_key() -> usize:
+    if key { v: 1 } == key { v: 1 }:
+        return 7
+    1
+extend array[int32, by_key()]:
+    def seventh(self) -> int32: self[6]
+
+def main() -> int32:
+    let xs: array[int32, 3] = [1, 2, 3]
+    let ys: array[int32, 4] = [1, 2, 3, 4]
+    let zs: array[int32, 2] = [8, 9]
+    let fives: array[int32, 5] = [0, 0, 50, 0, 0]
+    let sevens: array[int32, 7] = [0, 0, 0, 0, 0, 0, 400]
+    let p = pair { v: 3 }
+    var sum = xs.total() + ys.twice() + through(&ys)            # 6 + 8 + 8
+    sum += p.uses_late() + p.all() + p.held().total()           # 600 + 5 + 6
+    sum += grid[9] { v: 0 }.above_base()                        # 5
+    sum += *wrap { v: zs }.last() + int32(60).convert()[1] - 5  # 9 + 61 - 5
+    sum + fives.middle() + sevens.seventh()                     # 50 + 400

@@ -1,0 +1,20 @@
+error: this `impl` is needed before its first line can be read
+  --> 058_headers_that_need_each_other.cn:20:6
+   20 | impl sized for array[int32, two()]:
+      |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a value here has to be computed, so this block is added after the others
+  note: it is needed to compute a value in this line
+    --> 058_headers_that_need_each_other.cn:17:8
+     17 | extend array[int32, by_size()]:
+        |        ^^^^^^^^^^^^^^^^^^^^^^^ computed first
+  help: Write the value as a number or as a `static let` made of numbers, or compute it with code that does not use what this `impl` adds.
+
+error: this `extend` is needed before its first line can be read
+  --> 058_headers_that_need_each_other.cn:23:8
+   23 | extend array[str, by_total()]:
+      |        ^^^^^^^^^^^^^^^^^^^^^^ a value here has to be computed, so this block is added after the others
+  note: it is needed to compute a value in this line
+    --> 058_headers_that_need_each_other.cn:23:8
+     23 | extend array[str, by_total()]:
+        |        ^^^^^^^^^^^^^^^^^^^^^^ computed first
+  help: Write the value as a number or as a `static let` made of numbers, or compute it with code that does not use what this `extend` adds.
+

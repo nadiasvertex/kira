@@ -352,52 +352,70 @@ auto checker::build_method_table() -> void {
 
   for (const auto &[module_name, members] : index_.modules) {
     for (const auto &ext : members.extends) {
+      const auto missing_before = cache_.missing_constants_;
       const auto target = strip_refs(resolve_extend_target(ext));
-      const auto &target_entry = session_.types_.entry(target);
-      auto extend_methods = std::deque<method_entry>{};
-      for (const auto &item : ext.decl->items) {
-        if (item == nullptr || item->has_error ||
-            item->kind != ast::node_kind::func_decl) {
-          continue;
-        }
-        const auto *method = ast::as<const ast::func_decl>(item.get());
-        method_selves_.emplace(method, method_self{.type = target});
-        extend_methods.push_back(method_entry{
-            .decl = method,
-            .owner = &members,
-            .from_trait = nullptr,
-            .is_extension = true,
-            // An `extend` block is an inherent impl, and gets the same
-            // per-receiver instance discipline: without these two an
-            // `extend` on a generic type type-checked and then compiled
-            // nothing at all (spec/todo.md items 7 and 11).
-            .file_id = ext.file_id,
-            .block_type_params = &ext.decl->type_params,
-            .impl_target_pattern = target,
-        });
-      }
-      if (extend_methods.empty()) {
+      if (cache_.missing_constants_ != missing_before) {
+        late_blocks_.push_back(late_block{
+            .members = &members, .extend = ext, .target = target});
         continue;
       }
-      if (target_entry.decl != nullptr) {
-        auto &methods = cache_.method_tables_.declared[target_entry.decl];
-        methods.insert(methods.end(), extend_methods.begin(),
-                       extend_methods.end());
-      } else if (!target_entry.name.empty()) {
-        auto &methods =
-            cache_.method_tables_.extend_by_builtin[target_entry.name];
-        methods.insert(methods.end(), extend_methods.begin(),
-                       extend_methods.end());
-      }
+      register_extend_methods(members, ext);
     }
 
     for (const auto &impl : members.impls) {
-      register_impl_methods(members, impl, defaults);
+      if (!put_off_late_impl(members, impl)) {
+        register_impl_methods(members, impl, defaults);
+      }
     }
   }
 
+  if (!late_blocks_.empty()) {
+    late_defaults_ = std::move(defaults);
+    return;
+  }
   for (const auto *decl : defaults) {
     check_trait_default(*decl);
+  }
+}
+
+auto checker::register_extend_methods(const module_members &members,
+                                      const extend_ref &ext) -> void {
+  const auto target = strip_refs(resolve_extend_target(ext));
+  const auto &target_entry = session_.types_.entry(target);
+  auto extend_methods = std::deque<method_entry>{};
+  for (const auto &item : ext.decl->items) {
+    if (item == nullptr || item->has_error ||
+        item->kind != ast::node_kind::func_decl) {
+      continue;
+    }
+    const auto *method = ast::as<const ast::func_decl>(item.get());
+    method_selves_.emplace(method, method_self{.type = target});
+    extend_methods.push_back(method_entry{
+        .decl = method,
+        .owner = &members,
+        .from_trait = nullptr,
+        .is_extension = true,
+        // An `extend` block is an inherent impl, and gets the same
+        // per-receiver instance discipline: without these two an
+        // `extend` on a generic type type-checked and then compiled
+        // nothing at all (spec/todo.md items 7 and 11).
+        .file_id = ext.file_id,
+        .block_type_params = &ext.decl->type_params,
+        .impl_target_pattern = target,
+    });
+  }
+  if (extend_methods.empty()) {
+    return;
+  }
+  if (target_entry.decl != nullptr) {
+    auto &methods = cache_.method_tables_.declared[target_entry.decl];
+    methods.insert(methods.end(), extend_methods.begin(),
+                   extend_methods.end());
+  } else if (!target_entry.name.empty()) {
+    auto &methods =
+        cache_.method_tables_.extend_by_builtin[target_entry.name];
+    methods.insert(methods.end(), extend_methods.begin(),
+                   extend_methods.end());
   }
 }
 
@@ -562,10 +580,17 @@ auto checker::add_synthesized_impl(impl_ref impl) -> void {
   auto &members = index_.modules[impl.module_name];
   members.impls.push_back(std::move(impl));
   const auto &added = members.impls.back();
+  if (put_off_late_impl(members, added)) {
+    return;
+  }
   auto defaults = std::vector<const ast::func_decl *>{};
   register_impl_methods(members, added, defaults);
-  for (const auto *decl : defaults) {
-    check_trait_default(*decl);
+  if (late_blocks_.empty()) {
+    for (const auto *decl : defaults) {
+      check_trait_default(*decl);
+    }
+  } else {
+    std::ranges::copy(defaults, std::back_inserter(late_defaults_));
   }
   record_impl_coherence(added);
 }
@@ -892,6 +917,7 @@ auto checker::resolve_method(const type_entry &instance, type_id id,
                              const method_filter &accepts)
     -> method_resolution {
   build_method_table();
+  need_late_methods(instance, name);
   const auto found = method_lookup().resolve(instance, id, name, accepts);
   // A derived method comes before a blanket impl's, as a written one does.
   const auto blanket = found.method != nullptr &&

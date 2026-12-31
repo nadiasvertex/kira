@@ -3577,10 +3577,6 @@ auto test_reports_unbuilt_feature_at_the_construct() -> void {
                  "    let x: float128 = 1.0\n"
                  "    return 0\n",
                  float128, "4:12");
-  expect_unbuilt("def n() -> usize: 2\n"
-                 "extend array[int32, n()]:\n"
-                 "    def one(self) -> int32: self[0]\n",
-                 early_value_in_type, "4:8");
 }
 
 auto test_check_program_persists_expression_types() -> void {

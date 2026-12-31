@@ -382,6 +382,37 @@ public:
     emit(diag);
   }
 
+  // -- Taking back --
+
+  /// @brief How much the bag held at one moment (`mark`).
+  struct bag_mark {
+    std::size_t diagnostics = 0;
+    uint32_t errors = 0;
+    uint32_t warnings = 0;
+    bool cascade_reported = false;
+  };
+
+  /// @brief Returns a mark that `take_back_to` can return the bag to.
+  [[nodiscard]] auto mark() const noexcept -> bag_mark {
+    return {.diagnostics = diagnostics_.size(),
+            .errors = error_count_,
+            .warnings = warning_count_,
+            .cascade_reported = cascade_reported_};
+  }
+
+  /// @brief Drops what was emitted since `mark`.
+  ///
+  /// For errors that all follow from one mistake, which the caller reports in
+  /// their place.
+  void take_back_to(const bag_mark &mark) {
+    diagnostics_.erase(diagnostics_.begin() +
+                           static_cast<std::ptrdiff_t>(mark.diagnostics),
+                       diagnostics_.end());
+    error_count_ = mark.errors;
+    warning_count_ = mark.warnings;
+    cascade_reported_ = mark.cascade_reported;
+  }
+
   // -- Queries --
 
   /// @brief Returns whether any error-level diagnostics have been observed.

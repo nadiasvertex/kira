@@ -546,6 +546,8 @@ auto checker::comptime_type(type_id id) -> type_id {
     if (!seen.insert(current).second) {
       continue;
     }
+    // Dropping a value of it would do without an impl still to be read.
+    need_late_impls(current, standard_trait("drop"));
     const auto &entry = session_.types_.entry(current);
     switch (entry.kind) {
     case type_kind::type_var_kind:
@@ -1003,8 +1005,15 @@ auto checker::refresh_comptime_facts() -> void {
     impl_count += members.impls.size();
   }
   if (impl_count != comptime_.bound_table_impls) {
+    const auto surveying = std::exchange(cache_.surveying_types_, true);
+    const auto missing_before = cache_.missing_constants_;
     comptime_.bounds = build_bound_table();
-    comptime_.bound_table_impls = impl_count;
+    // Built again if it holds a value that is still being worked out
+    // (`type item = array[int32, n()]`, asked for while `n()` runs).
+    comptime_.bound_table_impls = cache_.missing_constants_ == missing_before
+                                      ? impl_count
+                                      : static_cast<std::size_t>(-1);
+    cache_.surveying_types_ = surveying;
   }
   if (comptime_.derived_type_count == session_.types_.count()) {
     return;
@@ -1125,10 +1134,22 @@ auto checker::check_item_for_comptime(const ast::func_decl &decl) -> void {
   }
   // Marked first, so a compile-time call back into this item while it is
   // being checked does not start a second check of it.
-  if (can_check_out_of_turn(home)) {
-    items_checked_early_.insert(home.item);
-    check_out_of_turn(home);
+  if (!can_check_out_of_turn(home)) {
+    return;
   }
+  if (!late_blocks_.empty() && home.item != &decl) {
+    // The block's other methods may use one whose header is still to be read.
+    if (methods_checked_early_.insert(&decl).second) {
+      const auto *const outer_only = std::exchange(only_method_, &decl);
+      const auto *const outer_method = std::exchange(early_method_, &decl);
+      check_out_of_turn(home);
+      early_method_ = outer_method;
+      only_method_ = outer_only;
+    }
+    return;
+  }
+  items_checked_early_.insert(home.item);
+  check_out_of_turn(home);
 }
 
 auto checker::can_check_out_of_turn(const item_home &home) const -> bool {

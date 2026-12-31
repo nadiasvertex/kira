@@ -546,6 +546,7 @@ auto checker::impl_target_at_args(const trait_prefix &prefix,
   auto target = std::optional<type_id>{};
   // A copy: reading a header can add the impls of another module.
   const auto records = known->second;
+  need_late_impls(k_unknown_type, prefix.trait);
   for (auto *record : records) {
     if (record->ref.decl == nullptr || !read_impl_header(*record) ||
         record->args.size() != args.size()) {

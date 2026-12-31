@@ -1510,6 +1510,10 @@ private:
     /// not count as needing a value that is being worked out.
     bool surveying_types_ = false;
 
+    /// Set while a header is read whose values must wait for
+    /// `checker::read_late_headers`.
+    bool values_wait_ = false;
+
     /// The names in types, as the expressions they are evaluated as.
     ast::ptr_vec<ast::expr> names_in_types_;
 
@@ -5491,6 +5495,67 @@ private:
   /// Resolves the record's target and trait arguments. False while they are
   /// being resolved further up.
   auto read_impl_header(impl_record &record) -> bool;
+
+  /// Reads the target and the trait arguments of `record`; false when a
+  /// value in them cannot be worked out yet.
+  auto resolve_impl_header(impl_record &record) -> bool;
+
+  // -- Late headers (check_late_headers.cpp) --
+
+  /// An `impl` or `extend` block with a value in its first line that only
+  /// compile-time code can work out. Its header is read after all the others,
+  /// and until then nothing may be answered as if the block were not there.
+  struct late_block {
+    const module_members *members = nullptr;
+    /// One of the two is set.
+    extend_ref extend{};
+    impl_record *impl = nullptr;
+    /// The target, with a hole where the value belongs.
+    type_id target = k_unknown_type;
+  };
+  std::vector<late_block> late_blocks_;
+  bool late_headers_read_ = false;
+  /// Trait defaults whose check waits for the late blocks.
+  std::vector<const ast::func_decl *> late_defaults_;
+  /// Where a late block was needed before it was read, and the header that was
+  /// being worked out then, if one was.
+  struct late_need {
+    source_location block{};
+    std::string_view keyword;
+    std::optional<source_location> reader;
+    auto operator==(const late_need &other) const -> bool {
+      return block.file_id == other.block.file_id &&
+             block.span.start == other.block.span.start;
+    }
+  };
+  std::vector<late_need> late_needs_;
+  std::optional<source_location> reading_late_;
+  /// The method compile-time code is checking on its own.
+  const ast::func_decl *early_method_ = nullptr;
+  std::unordered_set<const ast::func_decl *> methods_checked_early_;
+
+  /// Keeps `impl` for `read_late_headers` when its header has to wait.
+  auto put_off_late_impl(const module_members &members, const impl_ref &impl)
+      -> bool;
+  [[nodiscard]] static auto header_of(const late_block &block)
+      -> source_location;
+  auto need_late_block(const late_block &block) -> void;
+  /// Notes each late block that may be an impl of `trait` for `type`.
+  auto need_late_impls(type_id type, const ast::trait_decl *trait) -> void;
+  /// Notes each late block that may give `type` a method called `name`.
+  auto need_late_methods(const type_entry &type, std::string_view name) -> void;
+  /// Whether a value of `concrete` may have the type `pattern`, whatever
+  /// belongs in the holes of either.
+  auto may_be_type(type_id pattern, type_id concrete) -> bool;
+  auto may_be_type(const type_entry &pattern, const type_entry &concrete)
+      -> bool;
+  auto report_late_needs() -> void;
+  /// Works out the values in the late headers and adds their blocks. Every
+  /// value is worked out before any block is added, so that their order in the
+  /// program makes no difference.
+  auto read_late_headers() -> void;
+  auto register_extend_methods(const module_members &members,
+                               const extend_ref &ext) -> void;
 
   auto impl_owns_param(const impl_record &impl, type_id param) -> bool;
 

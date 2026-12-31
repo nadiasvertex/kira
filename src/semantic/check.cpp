@@ -997,7 +997,9 @@ auto checker::run_impl(const std::vector<parsed_module> &inputs) -> void {
 
   build_method_table();
   validate_impl_coherence();
-  validate_extend_methods();
+  if (late_blocks_.empty()) {
+    validate_extend_methods();
+  }
   check_type_declarations_end();
   // From here on the method table and coherence records hold every written
   // declaration, so compile-time code may check functions out of turn to run
@@ -1026,6 +1028,7 @@ auto checker::run_impl(const std::vector<parsed_module> &inputs) -> void {
     pop_scope();
   }
 
+  read_late_headers();
   check_pending_functor_bodies();
 
   for (const auto &input : inputs) {

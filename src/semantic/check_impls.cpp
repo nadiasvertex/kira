@@ -87,7 +87,7 @@ auto checker::derived_record(const ast::type_decl &type, std::string_view trait)
 
 auto checker::read_impl_header(impl_record &record) -> bool {
   if (record.header == impl_record::stage::read) {
-    return true;
+    return !record.late;
   }
   if (record.header == impl_record::stage::reading) {
     // The header needs this same impl to be read; the lookup inside it does
@@ -95,6 +95,12 @@ auto checker::read_impl_header(impl_record &record) -> bool {
     return false;
   }
   record.header = impl_record::stage::reading;
+  record.late = !resolve_impl_header(record);
+  record.header = impl_record::stage::read;
+  return !record.late;
+}
+
+auto checker::resolve_impl_header(impl_record &record) -> bool {
   const auto missing_before = cache_.missing_constants_;
   record.target = strip_refs(resolve_impl_target(record.ref));
   if (const auto *named =
@@ -117,9 +123,7 @@ auto checker::read_impl_header(impl_record &record) -> bool {
                       : resolve_type_args(named->type_args, ctx);
     function_.self_type_ = saved_self;
   }
-  record.needs_early_value = cache_.missing_constants_ != missing_before;
-  record.header = impl_record::stage::read;
-  return true;
+  return cache_.missing_constants_ == missing_before;
 }
 
 auto checker::impl_owns_param(const impl_record &impl, type_id param) -> bool {
@@ -299,6 +303,7 @@ auto checker::impls_for(type_id type, const ast::trait_decl *trait,
   }
   // A copy: reading a header can add the impls of another module.
   const auto records = known->second;
+  need_late_impls(subject, trait);
   for (auto *record : records) {
     if (is_param && (record->ref.decl == nullptr || !read_impl_header(*record) ||
                      !is_blanket_target(record->target))) {

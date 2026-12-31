@@ -1,0 +1,26 @@
+module headers_that_need_each_other
+
+# A value in the first line of a block may not depend on a block that has such
+# a value itself, whichever is written first.
+
+trait sized:
+    def size(self) -> usize
+
+def two() -> usize: 2
+def by_size() -> usize:
+    let a: array[int32, 2] = [1, 2]
+    a.size()
+def by_total() -> usize:
+    let a: array[str, 3] = ["a", "b", "c"]
+    a.total()
+
+extend array[int32, by_size()]:
+    def first_two(self) -> int32: self[0] + self[1]
+
+impl sized for array[int32, two()]:
+    def size(self) -> usize: 3
+
+extend array[str, by_total()]:
+    def total(self) -> usize: 3
+
+def main() -> int32: 0
