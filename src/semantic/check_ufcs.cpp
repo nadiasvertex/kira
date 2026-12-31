@@ -1182,7 +1182,9 @@ auto checker::find_static_callee(const ast::call_expr &call,
       root_path->size() > 1 && lookup_type_param(root_path->front()).has_value()
           ? ast::as<const ast::named_type>(type_written_as(object))
           : nullptr;
-  if (const auto bound = projection != nullptr
+  const auto of_self = associated_type_of_self(*root_path);
+  if (const auto bound = of_self.has_value() ? of_self
+                         : projection != nullptr
                              ? resolve_projection(*projection,
                                                   current_resolve_ctx())
                              : lookup_type_param(join_strings(*root_path, "."))) {
@@ -1366,6 +1368,30 @@ auto checker::find_callable_decl(std::string_view name)
   return std::nullopt;
 }
 
+auto checker::associated_type_of_self(const std::vector<std::string> &path)
+    -> std::optional<type_id> {
+  if (path.size() != 2 || path.front() != "self") {
+    return std::nullopt;
+  }
+  const auto found = function_.self_assoc_types_.find(path.back());
+  if (found == function_.self_assoc_types_.end()) {
+    return std::nullopt;
+  }
+  // The author of a trait cannot see the fields of the types that use its
+  // default bodies, so there the name is always the associated type.
+  if (function_.default_of_ == nullptr) {
+    const auto self = session_.types_.entry(strip_refs(function_.self_type_));
+    const auto *fields = struct_fields_of(self);
+    if (fields != nullptr &&
+        std::ranges::any_of(*fields, [&](const auto &field) -> bool {
+          return field.name == path.back();
+        })) {
+      return std::nullopt;
+    }
+  }
+  return found->second;
+}
+
 auto checker::qualified_call_root(const ast::expr &object)
     -> std::optional<std::vector<std::string>> {
   if (object.kind == ast::node_kind::ident_expr) {
@@ -1377,6 +1403,9 @@ auto checker::qualified_call_root(const ast::expr &object)
   }
   if (object.kind == ast::node_kind::module_path_expr) {
     const auto &path = ast::cast<const ast::module_path_expr>(object);
+    if (associated_type_of_self(path.segments).has_value()) {
+      return path.segments;
+    }
     if (path.segments.empty() || dotted_root_is_value(path.segments.front())) {
       return std::nullopt; // a value-rooted field chain, not a module path
     }

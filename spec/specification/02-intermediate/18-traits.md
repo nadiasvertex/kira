@@ -76,7 +76,7 @@ type held[S: source] = { v: S.item }
 ```
 
 - Inside the generic, `T.item` is a type about which only its bounds are known. It is equal to no other type, `U.item` included. At each call it is the type that the impl for `T` sets.
-- `T.item.make(1)` calls a method of `T.item` that has no receiver, as `T.make(1)` does for `T`. A bound on `T.item` must promise it.
+- `T.item.make(1)` calls a method of `T.item` that has no receiver, as `T.make(1)` does for `T`. A bound on `T.item` must promise it. In a trait or an impl, `self.item.make(1)` does so for `self`. A field of `self` called `item` is what the name means in an impl's own method, and never in a trait's default body.
 - `T.item.item` is the associated type of `T.item`, which then needs a bound that declares it (`where T.item: source`, or a bound in the trait).
 - When no bound on `T` declares `item`, or two bounds do, `T.item` is an error.
 - A default (`type output = self`) is what a bound on the trait fixes the type to, so `T.output` under `T: add` is `T` ([Operator Overloading](20-operator-overloading.md)).

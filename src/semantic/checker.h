@@ -6167,6 +6167,12 @@ private:
   auto report_missing_type_static(const ast::field_expr &field, type_id type,
                                   const std::string &type_name) -> void;
 
+  /// The associated type `path` names when it is `self.item`, in a trait or
+  /// an impl. A field of `self` by that name hides it, except in a trait's
+  /// default body.
+  auto associated_type_of_self(const std::vector<std::string> &path)
+      -> std::optional<type_id>;
+
   /// The module path `object` spells when it is the left side of a
   /// qualified call (`limits` in `limits.max()`, `std.io` in
   /// `std.io.open()`), or nullopt when it is rooted at a value.

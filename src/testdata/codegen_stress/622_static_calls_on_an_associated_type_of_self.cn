@@ -1,0 +1,50 @@
+module codegen_stress.static_calls_on_an_associated_type_of_self
+
+# `self.item.from(4)` in a trait's default body calls a static function of the
+# associated type, though `m` has a field `item` too. In an impl's own method
+# the field of `self` is meant.
+# expect: 1136
+
+type w = { n: int32 }
+impl from[int32] for w:
+    def from(x: int32) -> self: w { n: x }
+trait base:
+    def nought() -> self
+impl base for w:
+    def nought() -> self: w { n: 100 }
+trait maker:
+    type item: from[int32] + base
+    def mk(self) -> self.item: self.item.from(4)
+    def stat() -> self.item: self.item.nought()
+    def bound(self) -> self.item:
+        let x = self.item.from(5)
+        x
+    def lam(self) -> self.item:
+        let f = (k) => self.item.from(k)
+        f(6)
+type m = { item: int32 }
+impl maker for m:
+    type item = w
+type g[T] = { v: T }
+impl[T] maker for g[T]:
+    type item = w
+    def mk(self) -> self.item: self.item.from(1000)
+trait pair[T]:
+    type item: from[T]
+    def two(self, t: T) -> self.item: self.item.from(t)
+impl pair[int32] for m:
+    type item = w
+trait bumped:
+    type item: from[int32]
+    def bumped(self) -> int32
+extend w:
+    def bump(self, k: int32) -> int32: self.n + k
+type box_w = { item: w }
+impl bumped for box_w:
+    type item = w
+    def bumped(self) -> int32: self.item.bump(4)
+def viam[M: maker](x: &M) -> M.item: x.mk()
+def main() -> int32:
+    let x = m { item: 9 }
+    return (x.mk().n + m.stat().n + x.bound().n + x.lam().n + (g { v: 1 }).mk().n + x.two(7).n + viam(&x).n +
+        box_w { item: w { n: 6 } }.bumped())
