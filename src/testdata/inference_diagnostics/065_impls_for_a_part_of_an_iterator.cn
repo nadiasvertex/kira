@@ -1,0 +1,25 @@
+module inference.partial_collections
+
+# An iterator is its own collection unless an impl of `into_iterator` says
+# otherwise, and that impl has to speak for all that the impl of `iterator` is
+# for.
+
+type once[T] = { held: option[T] }
+
+impl[T] iterator[T] for once[T]:
+    def next(mut self) -> option[T]: replace(&mut self.held, @none)
+
+impl into_iterator[int32] for once[int32]:
+    type iter = list_into_iter[int32]
+    def into_iter(self: self) -> list_into_iter[int32]: [1].into_iter()
+
+type twice[T] = { held: option[T] }
+
+impl[T] iterator[T] for twice[T]:
+    def next(mut self) -> option[T]: replace(&mut self.held, @none)
+
+impl[T] into_iterator[T] for twice[T] where T: copy:
+    type iter = option_into_iter[T]
+    def into_iter(self: self) -> option_into_iter[T]: self.held.into_iter()
+
+def main() -> int32: 0

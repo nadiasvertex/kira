@@ -44,9 +44,10 @@ pub trait exact_size[T] requires iterator[T]:
 
 #: A type that can be converted into an iterator.
 #:
-#: `for` does not require this: it resolves iterators structurally, so a type
-#: with a suitable `next` is already usable in a loop. This trait is for the
-#: types where iterating means handing back something *else*.
+#: This is for the types where iterating means handing back something *else*.
+#: An iterator has it without an impl, and its `into_iter` gives the iterator
+#: itself. `for` does not require it: a type with a suitable `next` in an
+#: `extend` block is usable in a loop too.
 pub trait into_iterator[T]:
     #: The iterator type this converts into.
     type iter: iterator[T]
@@ -151,11 +152,6 @@ impl[T] iterator[&T] for list_iter[T]:
     def size_hint(self) -> usize:
         return self.end - self.at
 
-impl[T] into_iterator[&T] for list_iter[T]:
-    type iter = list_iter[T]
-    def into_iter(self: self) -> list_iter[T]:
-        return self
-
 impl[T] iterator[&mut T] for list_iter_mut[T]:
     def next(mut self) -> option[&mut T]:
         if self.at >= self.end:
@@ -166,11 +162,6 @@ impl[T] iterator[&mut T] for list_iter_mut[T]:
 
     def size_hint(self) -> usize:
         return self.end - self.at
-
-impl[T] into_iterator[&mut T] for list_iter_mut[T]:
-    type iter = list_iter_mut[T]
-    def into_iter(self: self) -> list_iter_mut[T]:
-        return self
 
 impl[T] double_ended[&T] for list_iter[T]:
     def next_back(mut self) -> option[&T]:
@@ -213,11 +204,6 @@ impl[T, n: usize] iterator[T] for array_into_iter[T, n]:
     def size_hint(self) -> usize:
         return self.end - self.at
 
-impl[T, n: usize] into_iterator[T] for array_into_iter[T, n]:
-    type iter = array_into_iter[T, n]
-    def into_iter(self: self) -> array_into_iter[T, n]:
-        return self
-
 impl[T, n: usize] double_ended[T] for array_into_iter[T, n]:
     machine def next_back(mut self) -> option[T]:
         if self.at >= self.end:
@@ -259,11 +245,6 @@ impl[T] iterator[T] for slice_into_iter[T] where T: copy:
     def size_hint(self) -> usize:
         return self.src.len() - self.at
 
-impl[T] into_iterator[T] for slice_into_iter[T] where T: copy:
-    type iter = slice_into_iter[T]
-    def into_iter(self: self) -> slice_into_iter[T]:
-        return self
-
 impl[T] into_iterator[T] for slice[T] where T: copy:
     type iter = slice_into_iter[T]
     def into_iter(self: self) -> slice_into_iter[T]:
@@ -294,11 +275,6 @@ impl iterator[char] for str_into_iter:
             return @some(c)
         return @none
 
-impl into_iterator[char] for str_into_iter:
-    type iter = str_into_iter
-    def into_iter(self: self) -> str_into_iter:
-        return self
-
 impl into_iterator[char] for str:
     type iter = str_into_iter
     def into_iter(self: self) -> str_into_iter:
@@ -307,11 +283,6 @@ impl into_iterator[char] for str:
 impl[T] iterator[T] for generator[T]:
     def next(mut self) -> option[T]:
         return self.next()
-
-impl[T] into_iterator[T] for generator[T]:
-    type iter = generator[T]
-    def into_iter(self: self) -> generator[T]:
-        return self
 
 #: An iterator over the values of a `range`.
 pub type range_iter[T] = { at: T, end: T }
@@ -336,11 +307,6 @@ impl[T] iterator[T] for range_iter[T] where T: step + ord + copy:
         self.at = value.step_after()
         return @some(value)
 
-impl[T] into_iterator[T] for range_iter[T] where T: step + ord + copy:
-    type iter = range_iter[T]
-    def into_iter(self: self) -> range_iter[T]:
-        return self
-
 impl[T] iterator[T] for closed_range_iter[T] where T: step + ord + copy:
     def next(mut self) -> option[T]:
         if self.done:
@@ -352,22 +318,12 @@ impl[T] iterator[T] for closed_range_iter[T] where T: step + ord + copy:
             self.done = true
         return @some(value)
 
-impl[T] into_iterator[T] for closed_range_iter[T] where T: step + ord + copy:
-    type iter = closed_range_iter[T]
-    def into_iter(self: self) -> closed_range_iter[T]:
-        return self
-
 impl[T] iterator[T] for range_from_iter[T] where T: step + copy:
     def next(mut self) -> option[T]:
         if self.started:
             self.at = self.at.step_after()
         self.started = true
         return @some(self.at)
-
-impl[T] into_iterator[T] for range_from_iter[T] where T: step + copy:
-    type iter = range_from_iter[T]
-    def into_iter(self: self) -> range_from_iter[T]:
-        return self
 
 impl[T] into_iterator[T] for range[T] where T: step + ord + copy:
     type iter = range_iter[T]

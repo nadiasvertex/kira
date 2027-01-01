@@ -2171,6 +2171,21 @@ function codegen_stress.elaboration_snapshot_gaps.convert
                 literal : int32 origin=k16 continues=no
                   token=integer literal spelling=1
   parameters_scope=k17
+function codegen_stress.elaboration_snapshot_gaps.countdown::into_iter
+  declared_name=into_iter decl=set instance_of=null
+  generic_params=[]
+  return_type=countdown body_type=countdown yield_type=<unknown>
+  receiver=consuming coroutine=none
+  generated=yes compile_time=no expression_body=yes start=-
+  machine=no
+  param %0 self: countdown origin=k1
+  body
+    block : countdown origin=- continues=no
+      result
+        use : countdown origin=k2 continues=no
+          mode=move
+          place root=local symbol=%0 name=self module= type=countdown
+  parameters_scope=k3
 function codegen_stress.elaboration_snapshot_gaps.countdown::next
   declared_name=next decl=set instance_of=null
   generic_params=[]
@@ -18401,17 +18416,16 @@ function std.algo.chain_iter::into_iter
   generic_params=[I, J, T]
   return_type=chain_iter[I, J, T] body_type=chain_iter[I, J, T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: chain_iter[I, J, T] origin=k1
   body
-    block : chain_iter[I, J, T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : chain_iter[I, J, T] origin=k4 continues=no
+    block : chain_iter[I, J, T] origin=- continues=no
+      result
+        use : chain_iter[I, J, T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=chain_iter[I, J, T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.algo.chain_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, J, T]
@@ -19385,17 +19399,16 @@ function std.algo.enumerate_iter::into_iter
   generic_params=[I, T]
   return_type=enumerate_iter[I, T] body_type=enumerate_iter[I, T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: enumerate_iter[I, T] origin=k1
   body
-    block : enumerate_iter[I, T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : enumerate_iter[I, T] origin=k4 continues=no
+    block : enumerate_iter[I, T] origin=- continues=no
+      result
+        use : enumerate_iter[I, T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=enumerate_iter[I, T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.algo.enumerate_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -19769,17 +19782,16 @@ function std.algo.filter_iter::into_iter
   generic_params=[I, T]
   return_type=filter_iter[I, T] body_type=filter_iter[I, T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: filter_iter[I, T] origin=k1
   body
-    block : filter_iter[I, T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : filter_iter[I, T] origin=k4 continues=no
+    block : filter_iter[I, T] origin=- continues=no
+      result
+        use : filter_iter[I, T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=filter_iter[I, T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.algo.filter_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -19895,17 +19907,16 @@ function std.algo.filter_map_iter::into_iter
   generic_params=[I, T, U]
   return_type=filter_map_iter[I, T, U] body_type=filter_map_iter[I, T, U] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: filter_map_iter[I, T, U] origin=k1
   body
-    block : filter_map_iter[I, T, U] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : filter_map_iter[I, T, U] origin=k4 continues=no
+    block : filter_map_iter[I, T, U] origin=- continues=no
+      result
+        use : filter_map_iter[I, T, U] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=filter_map_iter[I, T, U]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.algo.filter_map_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T, U]
@@ -20514,17 +20525,16 @@ function std.algo.flat_map_iter::into_iter
   generic_params=[I, T, J, U]
   return_type=flat_map_iter[I, T, J, U] body_type=flat_map_iter[I, T, J, U] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: flat_map_iter[I, T, J, U] origin=k1
   body
-    block : flat_map_iter[I, T, J, U] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : flat_map_iter[I, T, J, U] origin=k4 continues=no
+    block : flat_map_iter[I, T, J, U] origin=- continues=no
+      result
+        use : flat_map_iter[I, T, J, U] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=flat_map_iter[I, T, J, U]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.algo.flat_map_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T, J, U]
@@ -20717,17 +20727,16 @@ function std.algo.flatten_iter::into_iter
   generic_params=[I, J, T]
   return_type=flatten_iter[I, J, T] body_type=flatten_iter[I, J, T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: flatten_iter[I, J, T] origin=k1
   body
-    block : flatten_iter[I, J, T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : flatten_iter[I, J, T] origin=k4 continues=no
+    block : flatten_iter[I, J, T] origin=- continues=no
+      result
+        use : flatten_iter[I, J, T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=flatten_iter[I, J, T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.algo.flatten_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, J, T]
@@ -21450,17 +21459,16 @@ function std.algo.inspect_iter::into_iter
   generic_params=[I, T]
   return_type=inspect_iter[I, T] body_type=inspect_iter[I, T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: inspect_iter[I, T] origin=k1
   body
-    block : inspect_iter[I, T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : inspect_iter[I, T] origin=k4 continues=no
+    block : inspect_iter[I, T] origin=- continues=no
+      result
+        use : inspect_iter[I, T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=inspect_iter[I, T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.algo.inspect_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -22376,17 +22384,16 @@ function std.algo.map_iter::into_iter
   generic_params=[I, T, U]
   return_type=map_iter[I, T, U] body_type=map_iter[I, T, U] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: map_iter[I, T, U] origin=k1
   body
-    block : map_iter[I, T, U] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : map_iter[I, T, U] origin=k4 continues=no
+    block : map_iter[I, T, U] origin=- continues=no
+      result
+        use : map_iter[I, T, U] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=map_iter[I, T, U]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.algo.map_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T, U]
@@ -24879,17 +24886,16 @@ function std.algo.peekable_iter::into_iter
   generic_params=[I, T]
   return_type=peekable_iter[I, T] body_type=peekable_iter[I, T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: peekable_iter[I, T] origin=k1
   body
-    block : peekable_iter[I, T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : peekable_iter[I, T] origin=k4 continues=no
+    block : peekable_iter[I, T] origin=- continues=no
+      result
+        use : peekable_iter[I, T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=peekable_iter[I, T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.algo.peekable_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -25363,17 +25369,16 @@ function std.algo.rev_iter::into_iter
   generic_params=[I, T]
   return_type=rev_iter[I, T] body_type=rev_iter[I, T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: rev_iter[I, T] origin=k1
   body
-    block : rev_iter[I, T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : rev_iter[I, T] origin=k4 continues=no
+    block : rev_iter[I, T] origin=- continues=no
+      result
+        use : rev_iter[I, T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=rev_iter[I, T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.algo.rev_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -25697,17 +25702,16 @@ function std.algo.scan_iter::into_iter
   generic_params=[I, T, S]
   return_type=scan_iter[I, T, S] body_type=scan_iter[I, T, S] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: scan_iter[I, T, S] origin=k1
   body
-    block : scan_iter[I, T, S] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : scan_iter[I, T, S] origin=k4 continues=no
+    block : scan_iter[I, T, S] origin=- continues=no
+      result
+        use : scan_iter[I, T, S] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=scan_iter[I, T, S]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.algo.scan_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T, S]
@@ -26753,17 +26757,16 @@ function std.algo.skip_iter::into_iter
   generic_params=[I, T]
   return_type=skip_iter[I, T] body_type=skip_iter[I, T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: skip_iter[I, T] origin=k1
   body
-    block : skip_iter[I, T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : skip_iter[I, T] origin=k4 continues=no
+    block : skip_iter[I, T] origin=- continues=no
+      result
+        use : skip_iter[I, T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=skip_iter[I, T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.algo.skip_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -26958,17 +26961,16 @@ function std.algo.skip_while_iter::into_iter
   generic_params=[I, T]
   return_type=skip_while_iter[I, T] body_type=skip_while_iter[I, T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: skip_while_iter[I, T] origin=k1
   body
-    block : skip_while_iter[I, T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : skip_while_iter[I, T] origin=k4 continues=no
+    block : skip_while_iter[I, T] origin=- continues=no
+      result
+        use : skip_while_iter[I, T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=skip_while_iter[I, T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.algo.skip_while_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -28053,17 +28055,16 @@ function std.algo.step_by_iter::into_iter
   generic_params=[I, T]
   return_type=step_by_iter[I, T] body_type=step_by_iter[I, T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: step_by_iter[I, T] origin=k1
   body
-    block : step_by_iter[I, T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : step_by_iter[I, T] origin=k4 continues=no
+    block : step_by_iter[I, T] origin=- continues=no
+      result
+        use : step_by_iter[I, T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=step_by_iter[I, T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.algo.step_by_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -28385,17 +28386,16 @@ function std.algo.take_iter::into_iter
   generic_params=[I, T]
   return_type=take_iter[I, T] body_type=take_iter[I, T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: take_iter[I, T] origin=k1
   body
-    block : take_iter[I, T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : take_iter[I, T] origin=k4 continues=no
+    block : take_iter[I, T] origin=- continues=no
+      result
+        use : take_iter[I, T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=take_iter[I, T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.algo.take_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -28546,17 +28546,16 @@ function std.algo.take_while_iter::into_iter
   generic_params=[I, T]
   return_type=take_while_iter[I, T] body_type=take_while_iter[I, T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: take_while_iter[I, T] origin=k1
   body
-    block : take_while_iter[I, T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : take_while_iter[I, T] origin=k4 continues=no
+    block : take_while_iter[I, T] origin=- continues=no
+      result
+        use : take_while_iter[I, T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=take_while_iter[I, T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.algo.take_while_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, T]
@@ -29046,17 +29045,16 @@ function std.algo.zip_iter::into_iter
   generic_params=[I, J, T, U]
   return_type=zip_iter[I, J, T, U] body_type=zip_iter[I, J, T, U] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: zip_iter[I, J, T, U] origin=k1
   body
-    block : zip_iter[I, J, T, U] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : zip_iter[I, J, T, U] origin=k4 continues=no
+    block : zip_iter[I, J, T, U] origin=- continues=no
+      result
+        use : zip_iter[I, J, T, U] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=zip_iter[I, J, T, U]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.algo.zip_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[I, J, T, U]
@@ -34858,17 +34856,16 @@ function std.iter.array_into_iter::into_iter
   generic_params=[T, n]
   return_type=array_into_iter[T, n] body_type=array_into_iter[T, n] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: array_into_iter[T, n] origin=k1
   body
-    block : array_into_iter[T, n] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : array_into_iter[T, n] origin=k4 continues=no
+    block : array_into_iter[T, n] origin=- continues=no
+      result
+        use : array_into_iter[T, n] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=array_into_iter[T, n]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.iter.array_into_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[T, n]
@@ -35149,17 +35146,16 @@ function std.iter.closed_range_iter::into_iter
   generic_params=[T]
   return_type=closed_range_iter[T] body_type=closed_range_iter[T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: closed_range_iter[T] origin=k1
   body
-    block : closed_range_iter[T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : closed_range_iter[T] origin=k4 continues=no
+    block : closed_range_iter[T] origin=- continues=no
+      result
+        use : closed_range_iter[T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=closed_range_iter[T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.iter.closed_range_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]
@@ -35402,17 +35398,16 @@ function std.iter.generator::into_iter
   generic_params=[T]
   return_type=generator[T] body_type=generator[T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: generator[T] origin=k1
   body
-    block : generator[T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : generator[T] origin=k4 continues=no
+    block : generator[T] origin=- continues=no
+      result
+        use : generator[T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=generator[T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.iter.generator::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]
@@ -35727,17 +35722,16 @@ function std.iter.list_iter::into_iter
   generic_params=[T]
   return_type=list_iter[T] body_type=list_iter[T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: list_iter[T] origin=k1
   body
-    block : list_iter[T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : list_iter[T] origin=k4 continues=no
+    block : list_iter[T] origin=- continues=no
+      result
+        use : list_iter[T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=list_iter[T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.iter.list_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]
@@ -36081,17 +36075,16 @@ function std.iter.list_iter_mut::into_iter
   generic_params=[T]
   return_type=list_iter_mut[T] body_type=list_iter_mut[T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: list_iter_mut[T] origin=k1
   body
-    block : list_iter_mut[T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : list_iter_mut[T] origin=k4 continues=no
+    block : list_iter_mut[T] origin=- continues=no
+      result
+        use : list_iter_mut[T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=list_iter_mut[T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.iter.list_iter_mut::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]
@@ -36348,17 +36341,16 @@ function std.iter.range_from_iter::into_iter
   generic_params=[T]
   return_type=range_from_iter[T] body_type=range_from_iter[T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: range_from_iter[T] origin=k1
   body
-    block : range_from_iter[T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : range_from_iter[T] origin=k4 continues=no
+    block : range_from_iter[T] origin=- continues=no
+      result
+        use : range_from_iter[T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=range_from_iter[T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.iter.range_from_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]
@@ -36437,17 +36429,16 @@ function std.iter.range_iter::into_iter
   generic_params=[T]
   return_type=range_iter[T] body_type=range_iter[T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: range_iter[T] origin=k1
   body
-    block : range_iter[T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : range_iter[T] origin=k4 continues=no
+    block : range_iter[T] origin=- continues=no
+      result
+        use : range_iter[T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=range_iter[T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.iter.range_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]
@@ -36625,17 +36616,16 @@ function std.iter.slice_into_iter::into_iter
   generic_params=[T]
   return_type=slice_into_iter[T] body_type=slice_into_iter[T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: slice_into_iter[T] origin=k1
   body
-    block : slice_into_iter[T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : slice_into_iter[T] origin=k4 continues=no
+    block : slice_into_iter[T] origin=- continues=no
+      result
+        use : slice_into_iter[T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=slice_into_iter[T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.iter.slice_into_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]
@@ -36835,17 +36825,16 @@ function std.iter.str_into_iter::into_iter
   generic_params=[]
   return_type=str_into_iter body_type=str_into_iter yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: str_into_iter origin=k1
   body
-    block : str_into_iter origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : str_into_iter origin=k4 continues=no
+    block : str_into_iter origin=- continues=no
+      result
+        use : str_into_iter origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=str_into_iter
-  parameters_scope=k5
+  parameters_scope=k3
 function std.iter.str_into_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[]
@@ -48133,17 +48122,16 @@ function std.list.list_into_iter::into_iter
   generic_params=[T]
   return_type=list_into_iter[T] body_type=list_into_iter[T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: list_into_iter[T] origin=k1
   body
-    block : list_into_iter[T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : list_into_iter[T] origin=k4 continues=no
+    block : list_into_iter[T] origin=- continues=no
+      result
+        use : list_into_iter[T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=list_into_iter[T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.list.list_into_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]
@@ -54858,17 +54846,16 @@ function std.option.option_into_iter::into_iter
   generic_params=[T]
   return_type=option_into_iter[T] body_type=option_into_iter[T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: option_into_iter[T] origin=k1
   body
-    block : option_into_iter[T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : option_into_iter[T] origin=k4 continues=no
+    block : option_into_iter[T] origin=- continues=no
+      result
+        use : option_into_iter[T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=option_into_iter[T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.option.option_into_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]
@@ -54901,17 +54888,16 @@ function std.option.option_iter::into_iter
   generic_params=[T]
   return_type=option_iter[T] body_type=option_iter[T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: option_iter[T] origin=k1
   body
-    block : option_iter[T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : option_iter[T] origin=k4 continues=no
+    block : option_iter[T] origin=- continues=no
+      result
+        use : option_iter[T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=option_iter[T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.option.option_iter::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]
@@ -54988,17 +54974,16 @@ function std.option.option_iter_mut::into_iter
   generic_params=[T]
   return_type=option_iter_mut[T] body_type=option_iter_mut[T] yield_type=<unknown>
   receiver=consuming coroutine=none
-  generated=no compile_time=no expression_body=no start=-
+  generated=yes compile_time=no expression_body=yes start=-
   machine=no
   param %0 self: option_iter_mut[T] origin=k1
   body
-    block : option_iter_mut[T] origin=k2 continues=no
-      return origin=k3 continues=no
-        suspension=-
-        use : option_iter_mut[T] origin=k4 continues=no
+    block : option_iter_mut[T] origin=- continues=no
+      result
+        use : option_iter_mut[T] origin=k2 continues=no
           mode=move
           place root=local symbol=%0 name=self module= type=option_iter_mut[T]
-  parameters_scope=k5
+  parameters_scope=k3
 function std.option.option_iter_mut::next
   declared_name=next decl=set instance_of=null
   generic_params=[T]

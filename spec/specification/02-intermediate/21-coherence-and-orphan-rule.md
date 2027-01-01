@@ -57,6 +57,15 @@ A blanket impl's method is the last one a call by name finds. A bound of the typ
 
 A loop follows the same order: a type that implements `iterator` is looped over by that impl, whatever `into_iter` an impl for every type gives it.
 
+## An Iterator Is Its Own Collection
+
+A type that implements `iterator[E]` also implements `into_iterator[E]`, with itself as `iter`, unless the program has an impl of `into_iterator` for it ([Iterators as collections](../04-stdlib/algorithms/48-iterator-protocol.md#iterators-as-collections)). No blanket impl can say this, since it would overlap the impl of every collection. The compiler adds one impl for each impl of `iterator`:
+
+- An impl of `into_iterator` that overlaps the one the compiler would add takes its place. That is not an overlap error, and the order of the two does not matter.
+- Such an impl has to be for everything the impl of `iterator` is for. `impl into_iterator[int32] for own[int32]` beside `impl[T] iterator[T] for own[T]` is an error, because generic code relies on every `own[T]` being a collection.
+- The elements are part of the trait. A type that is an `iterator[int32]` and has an impl of `into_iterator[str]` is a collection of both. A `for` over it uses the impl that was written.
+- The added `into_iter` comes after everything else in a call by name: a field, a method or a function of that name is found first.
+
 ## Values in the First Line
 
 The first line of an `impl` or an `extend` may hold a value that has to be computed, as any other type may:
@@ -120,6 +129,7 @@ impl show for my_id:                    # allowed — my_id is yours
 
 Coherence and blanket impls are implemented (`checker::record_impl_coherence`, `checker::impl_headers_overlap`). Corpus programs `450_impl_for_every_type` and `451_impls_apart_in_one_argument` cover them. Computed values in the first line are implemented (`checker::read_late_headers`), and corpus program `625_headers_that_call_functions` and diagnostics `058` cover them.
 
+- The impls that make each iterator its own collection are added by `checker::settle_own_collections` (`src/semantic/check_own_collections.cpp`). Corpus program `636_iterators_are_collections` and diagnostics `065` cover them.
 - The orphan rule is checked for every impl (`checker::report_orphan_impl`). All modules of a program count as one package, since the compiler does not read a dependency's package yet.
 - An error in the standard library that a program's method leads to is reported at the program's block (`checker::note_program_override`, `src/semantic/program_override.h`).
 - A blanket impl of a higher-kinded trait (`impl[M[_]] tr for M`) is not built, and the checker reports it as not supported yet (todo 323).

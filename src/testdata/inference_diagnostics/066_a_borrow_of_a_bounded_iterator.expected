@@ -1,0 +1,20 @@
+error: `total` needs `C: into_iterator[int32]`, and nothing says this function's `&mut I` is one
+  --> 066_a_borrow_of_a_bounded_iterator.cn:13:5
+   13 |     total(&mut i)
+      |     ^^^^^^^^^^^^^ `total`'s `C` is this function's `&mut I` here
+  note: `total`'s bound on `C` is declared here
+    --> 066_a_borrow_of_a_bounded_iterator.cn:5:39
+      5 | def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+        |                                       ^^^^^^^^^^^^^^^^^^^^ the bound
+  help: `&mut I` only lends the value, and `into_iterator[int32]` can take it for itself. Pass the value instead of a borrow of it, or a copy made for the call.
+
+error: `total` needs `C: into_iterator[int32]`, and nothing says this function's `&I` is one
+  --> 066_a_borrow_of_a_bounded_iterator.cn:16:5
+   16 |     total(&it)
+      |     ^^^^^^^^^^ `total`'s `C` is this function's `&I` here
+  note: `total`'s bound on `C` is declared here
+    --> 066_a_borrow_of_a_bounded_iterator.cn:5:39
+      5 | def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+        |                                       ^^^^^^^^^^^^^^^^^^^^ the bound
+  help: `&I` only lends the value, and `into_iterator[int32]` can take it for itself. Pass the value instead of a borrow of it, or a copy made for the call.
+

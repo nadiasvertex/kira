@@ -338,11 +338,6 @@ impl[T] iterator[T] for list_into_iter[T]:
     def size_hint(self) -> usize:
         return self.end - self.at
 
-impl[T] into_iterator[T] for list_into_iter[T]:
-    type iter = list_into_iter[T]
-    def into_iter(self: self) -> list_into_iter[T]:
-        return self
-
 # The elements in `at..end` were never yielded, so the iterator drops them;
 # the others already left by raw reads. `src.len` is zeroed first, so the
 # list's own drop, which runs next, frees the storage and nothing else.

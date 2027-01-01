@@ -328,6 +328,15 @@ auto checker::find_impl(type_id type, const ast::trait_decl *trait,
     std::erase_if(matches,
                   [](const impl_match &match) { return !match.certain; });
   }
+  // An impl that was written comes before what an iterator has by rule, which
+  // may be at another element type.
+  if (std::ranges::any_of(matches, [](const impl_match &match) -> bool {
+        return !match.impl->by_rule;
+      })) {
+    std::erase_if(matches, [](const impl_match &match) -> bool {
+      return match.impl->by_rule;
+    });
+  }
   if (matches.empty()) {
     return std::nullopt;
   }
@@ -449,7 +458,8 @@ auto checker::only_blanket_provides(type_id param, std::string_view name,
                                     const trait_prefix *prefix) -> bool {
   const auto by_bound =
       std::ranges::any_of(facts_of(param), [&](const type_fact &fact) -> bool {
-        return (prefix == nullptr ||
+        return !fact.by_rule &&
+               (prefix == nullptr ||
                 prefix_admits(*prefix, param, fact.trait, fact.args)) &&
                std::ranges::contains(traits_with_method(name, takes_self),
                                      fact.trait);
@@ -776,6 +786,11 @@ auto checker::choose_impl_method(const ast::call_expr &call,
                                &impl_match::impl))) {
       candidates.push_back(method);
     }
+  }
+  if (!found.gives_way && prefix == nullptr) {
+    std::erase_if(candidates, [](const method_entry *method) -> bool {
+      return method->gives_way;
+    });
   }
   if (candidates.size() < 2) {
     return &found;

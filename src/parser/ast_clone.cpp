@@ -1878,7 +1878,7 @@ clone_where_constraints(const std::vector<where_constraint> &constraints)
 
 } // namespace
 
-auto clone_impl_decl(const impl_decl &decl)
+auto clone_impl_header(const impl_decl &decl)
     -> std::expected<ptr<impl_decl>, clone_error> {
   auto type_params = clone_type_params(decl.type_params);
   if (!type_params.has_value()) {
@@ -1896,10 +1896,6 @@ auto clone_impl_decl(const impl_decl &decl)
   if (!where_constraints.has_value()) {
     return std::unexpected(where_constraints.error());
   }
-  auto items = clone_member_items(decl.items);
-  if (!items.has_value()) {
-    return std::unexpected(items.error());
-  }
 
   auto cloned = make<impl_decl>();
   cloned->span = decl.span;
@@ -1908,7 +1904,20 @@ auto clone_impl_decl(const impl_decl &decl)
   cloned->trait_type = std::move(*trait_type);
   cloned->for_type = std::move(*for_type);
   cloned->where_constraints = std::move(*where_constraints);
-  cloned->items = std::move(*items);
+  return cloned;
+}
+
+auto clone_impl_decl(const impl_decl &decl)
+    -> std::expected<ptr<impl_decl>, clone_error> {
+  auto cloned = clone_impl_header(decl);
+  if (!cloned.has_value()) {
+    return cloned;
+  }
+  auto items = clone_member_items(decl.items);
+  if (!items.has_value()) {
+    return std::unexpected(items.error());
+  }
+  (*cloned)->items = std::move(*items);
   return cloned;
 }
 

@@ -1193,11 +1193,11 @@ auto checker::resolve_loop_iterable(const ast::expr &iterable_expr,
               ? bound_loop_element(iterable)
               : std::nullopt;
       element.has_value()) {
-    with_revealed(iterable, [this, &iterable_expr,
-                             &site](type_id hidden) -> void {
+    with_revealed(iterable, [this, &iterable_expr, &site,
+                             element = *element](type_id hidden) -> void {
       defer_loop_route(iterable_expr, site, hidden);
       auto routed = iterator_loop_dispatch{};
-      (void)resolve_loop_route(iterable_expr, hidden, &site, routed);
+      (void)resolve_loop_route(iterable_expr, hidden, &site, routed, element);
       record_loop_route(site, std::move(routed));
     });
     return *element;
@@ -1420,9 +1420,13 @@ auto checker::defer_loop_route(const ast::expr &iterable_expr,
       !mentions_template_param(iterable)) {
     return;
   }
+  // The instance's type can be a collection of other elements as well.
+  const auto wanted =
+      bound_loop_element(strip_refs(iterable)).value_or(k_unknown_type);
   defer_to_instances(
       site,
-      [this, &iterable_expr, &site, iterable](instance_subst &subst) -> void {
+      [this, &iterable_expr, &site, iterable,
+       wanted](instance_subst &subst) -> void {
         const auto concrete = reveal(substitute_type(iterable, subst));
         if (mentions_template_param(concrete)) {
           return;
@@ -1430,7 +1434,8 @@ auto checker::defer_loop_route(const ast::expr &iterable_expr,
         const auto &clone_site = *clone_of(subst, &site);
         auto routed = iterator_loop_dispatch{};
         (void)resolve_loop_route(*clone_of(subst, &iterable_expr), concrete,
-                                 &clone_site, routed);
+                                 &clone_site, routed,
+                                 reveal(substitute_type(wanted, subst)));
         record_loop_route(clone_site, std::move(routed));
       });
 }
@@ -1442,10 +1447,12 @@ auto checker::is_borrowed_option(type_id type) -> bool {
 }
 
 /// `resolve_loop_iterable`'s routing half, for an iterable already typed.
-/// `site` null routes without requesting any instance.
+/// `site` null routes without requesting any instance. `wanted` is the element
+/// that a bound or a promise says the loop reads, when one does.
 auto checker::resolve_loop_route(const ast::expr &iterable_expr,
                                  type_id iterable, const ast::node *site,
-                                 iterator_loop_dispatch &out) -> type_id {
+                                 iterator_loop_dispatch &out, type_id wanted)
+    -> type_id {
   auto element = element_type_of(iterable, iterable_expr.span);
 
   // A bound on the iterable's type comes before the type's own impls.
@@ -1490,7 +1497,7 @@ auto checker::resolve_loop_route(const ast::expr &iterable_expr,
   if (borrowed) {
     element = borrowed->element_type;
     out = std::move(*borrowed);
-  } else if (auto into = try_resolve_into_iterator(iterable, site)) {
+  } else if (auto into = try_resolve_into_iterator(iterable, site, wanted)) {
     // A reference to a collection: `into_iter` would consume what the
     // reference only borrows, so the loop takes the borrowing `iter` and
     // copies each element out (todo 39).
@@ -1515,7 +1522,7 @@ auto checker::resolve_loop_route(const ast::expr &iterable_expr,
       element = into->element_type;
       out = std::move(*into);
     }
-  } else if (auto iter = try_resolve_iterator(iterable, site)) {
+  } else if (auto iter = try_resolve_iterator(iterable, site, wanted)) {
     out = std::move(*iter);
   } else if (is_borrowed_option(iterable)) {
     // As for a reference to a list, each value is copied out.
@@ -2717,12 +2724,14 @@ auto checker::try_resolve_iter_borrow(type_id operand, bool is_mut,
 
 /// The `next` or `into_iter` a `for` loop over `type` calls: the one of its
 /// impl of the standard `trait`, or, without such an impl, any method of the
-/// name. Null when several impls give the loop different elements.
+/// name. Null when several impls give the loop different elements and `wanted`
+/// does not say which.
 auto checker::loop_method(type_id type, std::string_view trait_name,
-                          std::string_view name) -> const method_entry * {
+                          std::string_view name, type_id wanted)
+    -> const method_entry * {
   const auto *trait = standard_trait(trait_name);
   if (has_impl(type, trait)) {
-    return trait_method(type, trait, {}, name);
+    return trait_method(type, trait, {wanted}, name);
   }
   const auto entry = session_.types_.entry(type); // copy: may derive below
   return find_method(entry, name, type);
@@ -2738,15 +2747,12 @@ auto checker::gives_away_elements(type_id iterable) -> bool {
   return entry.kind == type_kind::array_kind && !type_is_copy(entry.result);
 }
 
-/// Whether `type` is one of the standard library's iterators, whose
-/// `into_iter` gives the iterator itself. A loop calls its `next` directly.
-/// A program's type that has both traits is not one: its `into_iter` may do
-/// anything.
-auto checker::is_own_iterator(type_id type) -> bool {
-  const auto made = find_impl(type, standard_trait("into_iterator"));
-  return made.has_value() &&
-         in_standard_library(made->impl->ref.module_name) &&
-         has_impl(type, standard_trait("iterator"));
+/// Whether `type` is an iterator that is its own collection. A loop calls its
+/// `next` directly. One with an impl of `into_iterator` is not: its
+/// `into_iter` may do anything.
+auto checker::is_own_iterator(type_id type, type_id wanted) -> bool {
+  const auto made = find_impl(type, standard_trait("into_iterator"), {wanted});
+  return made.has_value() && made->impl->by_rule;
 }
 
 /// Resolves a *collection*'s `std.iter.into_iterator[T]` conformance for a
@@ -2760,17 +2766,19 @@ auto checker::is_own_iterator(type_id type) -> bool {
 /// `nullopt` when the type has no usable `into_iter`, or when what it
 /// returns is not itself iterable; the caller then falls through to the
 /// structural `next` path exactly as before.
-auto checker::try_resolve_into_iterator(type_id iterable, const ast::node *site)
+auto checker::try_resolve_into_iterator(type_id iterable, const ast::node *site,
+                                        type_id wanted)
     -> std::optional<iterator_loop_dispatch> {
   const auto stripped = strip_refs(iterable);
   const auto &entry = session_.types_.entry(stripped);
   if (entry.decl == nullptr && !gives_away_elements(iterable)) {
     return std::nullopt;
   }
-  if (is_own_iterator(stripped)) {
+  if (is_own_iterator(stripped, wanted)) {
     return std::nullopt;
   }
-  const auto *method = loop_method(stripped, "into_iterator", "into_iter");
+  const auto *method =
+      loop_method(stripped, "into_iterator", "into_iter", wanted);
   if (method == nullptr || method->decl->params.empty() ||
       param_name_of(method->decl->params.front()) != "self") {
     return std::nullopt;
@@ -2849,14 +2857,15 @@ auto checker::iterator_from_method(const method_entry &found, type_id stripped,
   return inner;
 }
 
-auto checker::try_resolve_iterator(type_id iterable, const ast::node *site)
+auto checker::try_resolve_iterator(type_id iterable, const ast::node *site,
+                                   type_id wanted)
     -> std::optional<iterator_loop_dispatch> {
   const auto stripped = strip_refs(iterable);
   const auto &entry = session_.types_.entry(stripped);
   if (entry.decl == nullptr) {
     return std::nullopt;
   }
-  const auto *method = loop_method(stripped, "iterator", "next");
+  const auto *method = loop_method(stripped, "iterator", "next", wanted);
   if (method == nullptr || method->decl->params.empty() ||
       param_name_of(method->decl->params.front()) != "self") {
     return std::nullopt;

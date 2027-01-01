@@ -732,6 +732,19 @@ auto checker::build_bound_table() -> core::bound_table {
       }
     }
   }
+  // An iterator is its own collection.
+  if (own_collections_on()) {
+    if (const auto iterator = table.traits.find(standard_trait("iterator"));
+        iterator != table.traits.end()) {
+      iterator->second.required.push_back(
+          core::bound{.kind = core::bound::form::trait,
+                      .subject = k_unknown_type,
+                      .trait = standard_trait("into_iterator"),
+                      .args = iterator->second.params,
+                      .members = {},
+                      .spelled = "into_iterator"});
+    }
+  }
   // `str` has `eq`, `ord`, `show` and `debug` through `std.string`'s own
   // methods rather than an impl (`builtin_has_trait`).
   for (const auto *name : {"eq", "ord", "show", "debug"}) {
@@ -2014,7 +2027,36 @@ auto checker::facts_of(type_id type) -> std::vector<type_fact> {
   if (const auto domain = domain_of(type)) {
     add(domain_facts(*domain));
   }
+  // An iterator is its own collection. What `iter` is stays open: a type with
+  // an impl of its own may have another.
+  if (const auto iterator = std::ranges::find_if(
+          facts, [&](const type_fact &fact) -> bool {
+            return fact.trait->name == "iterator" &&
+                   fact.trait == standard_trait("iterator");
+          });
+      iterator != facts.end() && own_collections_on()) {
+    const auto *trait = iterator->trait;
+    for (size_t i = 0, stated = facts.size(); i < stated; ++i) {
+      if (facts[i].trait != trait) {
+        continue;
+      }
+      auto implied =
+          type_fact{.trait = standard_trait("into_iterator"),
+                    .args = facts[i].args};
+      if (!std::ranges::contains(facts, implied)) {
+        implied.by_rule = true;
+        facts.push_back(std::move(implied));
+      }
+    }
+  }
   return facts;
+}
+
+auto checker::prefer_stated(std::vector<type_fact> &facts) -> void {
+  if (!std::ranges::all_of(facts, &type_fact::by_rule)) {
+    std::erase_if(facts,
+                  [](const type_fact &fact) { return fact.by_rule; });
+  }
 }
 
 auto checker::fact_on(type_id type, const ast::trait_decl *trait)
@@ -2759,7 +2801,9 @@ auto checker::borrow_lacks_ownership(type_id subject,
   // A loop over a borrowed collection copies its elements out.
   for (const auto &fact : facts_of(referent)) {
     if (fact.trait == &trait && !fact.args.empty()) {
-      return !type_is_copy(fact.args.front());
+      // Only known as an iterator: it may be its own collection, which a `&`
+      // cannot run on, or have an `into_iter` that takes it.
+      return fact.by_rule || !type_is_copy(fact.args.front());
     }
   }
   return std::ranges::any_of(
@@ -3874,6 +3918,13 @@ auto checker::find_bound_callee(const ast::call_expr &call,
     std::erase_if(providers,
                   [](const provider &one) { return !one.takes_self; });
   }
+  if (!std::ranges::all_of(providers, [](const provider &one) -> bool {
+        return one.fact.by_rule;
+      })) {
+    std::erase_if(providers, [](const provider &one) -> bool {
+      return one.fact.by_rule;
+    });
+  }
 
   // A call of the standard `drop` is refused, so it is no way out of an
   // ambiguity: the suggestion below names another trait.
@@ -4108,6 +4159,9 @@ auto checker::facts_note(const std::string &subject_name,
   }
   auto listed = std::string{};
   for (const auto &fact : facts) {
+    if (fact.by_rule) {
+      continue;
+    }
     if (!listed.empty()) {
       listed += ", ";
     }

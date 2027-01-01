@@ -36,7 +36,7 @@ pub trait into_iterator[T]:
     def into_iter(self: self) -> self.iter
 ```
 
-- For types where iterating means handing back something *else*. `for` does not require this trait — it resolves iterators structurally, so a type with a suitable `next` is already usable in a `for` loop without implementing `into_iterator`.
+- For types where iterating means handing back something *else*. An iterator has this trait without an impl ([Iterators as collections](#iterators-as-collections)). `for` does not require it: a type with a suitable `next` in an `extend` block can be looped over too.
 - The type an impl sets as `iter` must implement `iterator[T]`. A `next` method in an `extend` block is not enough here, because generic code calls `next` through the trait.
 
 `into_iter` takes `self` by value ([Receivers](../../02-intermediate/14-ownership-and-borrowing.md#receivers)), and an impl writes it `into_iter(self: self)` too. So `for x in v` over a type that only implements `into_iterator` moves `v`. The loop owns the iterator `into_iter` returns and drops it when the loop ends, which drops the elements it never yielded; the loop variable owns each element it is given. Through a reference (`for x in r` with `r: &list[T]`) there is no collection to consume, so the loop is rejected unless `T` is `copy`. Writing the loop's iterable as an explicit borrow instead — `for x in &v` / `for x in &mut v` — dispatches to a UFCS free function named `iter` / `iter_mut` (the same constructors described below for `list[T]`) rather than `into_iter`, so `v` is not moved and is fully usable again once the loop ends. This route is tried before `into_iterator`, so a type offering both never has its `&`/`&mut` iteration silently consume the collection.
@@ -124,17 +124,34 @@ A `for` over one of these types does not use its iterator. It goes through the v
 
 ## Iterators as collections
 
-Each iterator of the standard library implements `into_iterator`, and its `into_iter` gives the iterator itself. A function with the bound `C: into_iterator[E]` therefore takes `xs.iter().values()` as well as `xs`. A `for` over such an iterator calls `next` directly.
-
-A program's own iterator needs its own impl for this:
+A type that implements `iterator[E]` has `into_iterator[E]` too, unless it has an impl of its own. Its `into_iter` gives the iterator itself. A function with the bound `C: into_iterator[E]` therefore takes `xs.iter().values()`, and an iterator of the program, as well as `xs`. A `for` over such an iterator calls `next` directly.
 
 ```cinder
-impl into_iterator[int32] for countdown:
-    type iter = countdown
-    def into_iter(self: self) -> countdown: self
+type countdown = { n: int32 }
+
+impl iterator[int32] for countdown:
+    def next(mut self) -> option[int32]:
+        if self.n == 0:
+            return @none
+        self.n -= 1
+        @some(self.n + 1)
+
+def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+    var t = 0
+    for x in xs:
+        t += x
+    t
+
+def total_of[I](it: I) -> int32 where I: iterator[int32]: total(it)
+
+total(countdown { n: 3 })      # 6
+total_of(countdown { n: 3 })   # 6
 ```
 
-One impl for every iterator is not possible. It would overlap every other impl of `into_iterator`, because bounds do not keep two impls apart ([Coherence](../../02-intermediate/21-coherence-and-orphan-rule.md#coherence)).
+- This is a rule of the language, not an impl in the library. One impl for every iterator would overlap every other impl of `into_iterator`, because bounds do not keep two impls apart ([Coherence](../../02-intermediate/21-coherence-and-orphan-rule.md#an-iterator-is-its-own-collection)).
+- An impl of `into_iterator` for an iterator takes the place of the rule. A `for` over the iterator then calls its `into_iter`, as generic code does.
+- Under the bound `I: iterator[E]`, `I.iter` is not known to be `I`, since the type may have an impl of its own.
+- For the same reason a borrow of an `I`, `&I` or `&mut I`, does not meet `into_iterator[E]` in generic code. A `&mut` of an iterator whose type is known does.
 
 ## Example
 

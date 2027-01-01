@@ -1,0 +1,20 @@
+module inference.borrowed_iterators
+
+# An `I: iterator[E]` is a collection, and a borrow of one is not: the type may
+# have an `into_iter` of its own, which takes the value.
+def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+    var t = 0
+    for x in xs:
+        t += x
+    t
+
+def rest[I](it: I) -> int32 where I: iterator[int32]:
+    var i = it
+    total(&mut i)
+
+def seen[I](it: I) -> int32 where I: iterator[int32]:
+    total(&it)
+
+def whole[I](it: I) -> int32 where I: iterator[int32]: total(it)
+
+def main() -> int32: rest((1..4).iter()) + seen((1..4).iter()) + whole((1..4).iter())

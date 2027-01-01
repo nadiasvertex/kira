@@ -136,8 +136,9 @@ auto method_resolver::resolve(const type_entry &entry, type_id instance,
     -> method_resolution {
   if (entry.decl != nullptr) {
     const auto *found = resolve_declared(entry, instance, name, accepts);
-    if (found == nullptr) {
-      found = resolve_blanket(instance, name, accepts);
+    if (found == nullptr || (found->gives_way && accepts == nullptr)) {
+      const auto *blanket = resolve_blanket(instance, name, accepts);
+      found = blanket != nullptr ? blanket : found;
     }
     return found != nullptr ? method_resolution{method_origin::declared, found}
                             : method_resolution{};
@@ -178,6 +179,12 @@ auto method_resolver::resolve(const type_entry &entry, type_id instance,
   return {};
 }
 
+auto method_resolver::is_named(const method_entry &method,
+                               std::string_view name) -> bool {
+  return method.decl->name == name &&
+         (method.impl == nullptr || !method.impl->withdrawn);
+}
+
 auto method_resolver::trait_methods(const type_entry &entry, type_id instance,
                                     std::string_view name) const
     -> std::vector<const method_entry *> {
@@ -200,7 +207,7 @@ auto method_resolver::trait_methods(const type_entry &entry, type_id instance,
     return found;
   }
   for (const auto &method : *methods) {
-    if (method.impl != nullptr && method.decl->name == name &&
+    if (method.impl != nullptr && is_named(method, name) &&
         (types_->is_unknown(instance) ||
          target_pattern_matches(method.impl_target_pattern, instance))) {
       found.push_back(&method);
@@ -275,8 +282,9 @@ auto method_resolver::resolve_declared(const type_entry &entry,
   // instantiation beats one that merely covers it generically.
   const method_entry *generic_match = nullptr;
   const method_entry *trait_fallback = nullptr;
+  const method_entry *last = nullptr;
   for (const auto &method : it->second) {
-    if (method.is_extension || method.decl->name != name) {
+    if (method.is_extension || !is_named(method, name)) {
       continue;
     }
     if (accepts && !accepts(method)) {
@@ -286,6 +294,10 @@ auto method_resolver::resolve_declared(const type_entry &entry,
         types_->is_unknown(instance) ||
         target_pattern_matches(method.impl_target_pattern, instance);
     if (!applies) {
+      continue;
+    }
+    if (method.gives_way) {
+      last = last == nullptr ? &method : last;
       continue;
     }
     if (method.from_trait == nullptr) {
@@ -304,9 +316,11 @@ auto method_resolver::resolve_declared(const type_entry &entry,
   if (generic_match != nullptr) {
     return generic_match;
   }
-  return trait_fallback != nullptr
-             ? trait_fallback
-             : resolve_extension(entry, instance, name, accepts);
+  if (trait_fallback != nullptr) {
+    return trait_fallback;
+  }
+  const auto *extend = resolve_extension(entry, instance, name, accepts);
+  return extend != nullptr ? extend : last;
 }
 
 /// An impl-written method wins over a copied trait default, the same
@@ -329,7 +343,7 @@ auto method_resolver::resolve_builtin_impl(const type_entry &entry,
   const method_entry *trait_fallback = nullptr;
   const method_entry *last = nullptr;
   for (const auto &method : it->second) {
-    if (method.decl->name != name || (accepts && !accepts(method))) {
+    if (!is_named(method, name) || (accepts && !accepts(method))) {
       continue;
     }
     if (!types_->is_unknown(instance) &&

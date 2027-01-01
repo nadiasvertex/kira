@@ -1,0 +1,148 @@
+# expect: 22
+# max-live-blocks: 0
+module codegen_stress.iterators_are_collections
+
+# A type that implements `iterator` meets `into_iterator` without an impl, and
+# so does a type parameter bounded by `iterator`. An impl that is written takes
+# the place of the rule, in a loop and in generic code alike.
+
+type countdown = { n: int32 }
+impl iterator[int32] for countdown:
+    def next(mut self) -> option[int32]:
+        if self.n <= 0:
+            return @none
+        self.n = self.n - 1
+        return @some(self.n + 1)
+
+type rep[T] = { v: T, n: int32 }
+impl[T] iterator[T] for rep[T] where T: copy:
+    def next(mut self) -> option[T]:
+        if self.n <= 0:
+            return @none
+        self.n = self.n - 1
+        return @some(self.v)
+
+# Its own collection, started over.
+type both = { n: int32 }
+impl iterator[int32] for both:
+    def next(mut self) -> option[int32]:
+        if self.n <= 0:
+            return @none
+        self.n = self.n - 1
+        return @some(1)
+impl into_iterator[int32] for both:
+    type iter = countdown
+    def into_iter(self: self) -> countdown: countdown { n: self.n + 1 }
+
+def looped[C](xs: C) -> int32 where C: into_iterator[int32]:
+    var t = 0
+    for x in xs:
+        t = t * 10 + x
+    t
+
+def pulled[C, E](xs: C, f: fn(E) -> int32) -> int32 where C: into_iterator[E]:
+    var it = xs.into_iter()
+    var t = 0
+    while let @some(x) = it.next():
+        t = t * 10 + f(x)
+    t
+
+def through[I](it: I) -> int32 where I: iterator[int32]: looped(it)
+def through2[I, E](it: I, f: fn(E) -> int32) -> int32 where I: iterator[E]: pulled(it, f)
+def through3[I](it: I) -> int32 where I: iterator[int32]:
+    var i = it.into_iter()
+    i.next() or else 0
+def lent[I](it: I) -> int32 where I: iterator[int32]:
+    var i = it
+    let _ = i.next()
+    looped(i)
+
+# An iterator of one type and a collection of another.
+type mix = { n: int32 }
+impl iterator[int32] for mix:
+    def next(mut self) -> option[int32]:
+        if self.n <= 0:
+            return @none
+        self.n = self.n - 1
+        return @some(7)
+impl into_iterator[str] for mix:
+    type iter = rep[str]
+    def into_iter(self: self) -> rep[str]: rep { v: "ab", n: self.n }
+def letters[C](xs: C) -> int32 where C: into_iterator[str]:
+    var t = 0
+    for x in xs:
+        t = t * 10 + x.len() as int32
+    t
+
+# The header holds a value that a function computes.
+def lanes() -> usize: 4
+type late[n: usize] = { at: int32 }
+impl iterator[int32] for late[lanes()]:
+    def next(mut self) -> option[int32]:
+        if self.at == 0:
+            return @none
+        self.at -= 1
+        @some(5)
+
+# The call by name reaches a method of the type's own first.
+trait restart:
+    def into_iter(self: self) -> int32
+impl restart for late[3]:
+    def into_iter(self: self) -> int32: 9
+impl iterator[int32] for late[3]:
+    def next(mut self) -> option[int32]: @none
+
+def hidden(n: int32) -> some iterator[int32]: countdown { n: n }
+static let counted: int32 = looped(countdown { n: 4 })
+
+def main() -> int32:
+    var right = 0
+    if looped(countdown { n: 3 }) == 321:
+        right += 1
+    if pulled(countdown { n: 3 }, x => x) == 321:
+        right += 1
+    if looped(rep { v: 4, n: 2 }) == 44:
+        right += 1
+    if pulled(rep { v: "ab", n: 2 }, (s: str) => s.len() as int32) == 22:
+        right += 1
+    if looped(both { n: 3 }) == 4321:
+        right += 1
+    if pulled(both { n: 3 }, x => x) == 4321:
+        right += 1
+    if through(countdown { n: 3 }) == 321:
+        right += 1
+    if through2(rep { v: 4, n: 2 }, x => x) == 44:
+        right += 1
+    if through(both { n: 3 }) == 4321:
+        right += 1
+    if through2(both { n: 3 }, x => x) == 4321:
+        right += 1
+    if through3(countdown { n: 3 }) == 3:
+        right += 1
+    if through3(both { n: 3 }) == 4:
+        right += 1
+    if lent(countdown { n: 3 }) == 21:
+        right += 1
+    if lent((1..5).iter()) == 234:
+        right += 1
+    if looped(mix { n: 2 }) == 77:
+        right += 1
+    if letters(mix { n: 2 }) == 22:
+        right += 1
+    if looped(late[4] { at: 2 }) == 55:
+        right += 1
+    if looped(hidden(3)) == 321:
+        right += 1
+    if counted == 4321:
+        right += 1
+    if late[3] { at: 2 }.into_iter() == 9:
+        right += 1
+    var c = countdown { n: 3 }
+    if looped(&mut c) == 321 and looped(&mut c) == 0:
+        right += 1
+    var t = 0
+    for x in both { n: 3 }:
+        t = t * 10 + x
+    if t == 4321:
+        right += 1
+    right

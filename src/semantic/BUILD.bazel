@@ -76,6 +76,7 @@ cc_library(
         "check_impls.cpp",
         "check_late_headers.cpp",
         "check_methods.cpp",
+        "check_own_collections.cpp",
         "check_operators.cpp",
         "check_patterns.cpp",
         "check_reasoning.cpp",

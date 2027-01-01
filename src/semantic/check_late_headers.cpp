@@ -101,8 +101,12 @@ auto checker::need_late_block(const late_block &block) -> void {
 
 auto checker::need_late_impls(type_id type, const ast::trait_decl *trait)
     -> void {
-  if (late_headers_read_) {
+  if (late_headers_read_ || trait == nullptr) {
     return;
+  }
+  // An iterator is its own collection, so an impl of `iterator` may be one.
+  if (trait == standard_trait("into_iterator")) {
+    need_late_impls(type, standard_trait("iterator"));
   }
   const auto known = impls_by_trait_.find(trait);
   if (known == impls_by_trait_.end()) {
@@ -229,6 +233,7 @@ auto checker::read_late_headers() -> void {
       record_impl_coherence(ref);
     }
   }
+  settle_own_collections();
   for (const auto *decl : std::exchange(late_defaults_, {})) {
     check_trait_default(*decl);
   }

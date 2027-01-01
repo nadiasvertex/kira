@@ -2015,6 +2015,9 @@ private:
   struct type_fact {
     const ast::trait_decl *trait = nullptr;
     std::vector<type_id> args;
+    /// Not stated by a bound: an iterator is its own collection. A bound that
+    /// says something else comes first (`prefer_stated`).
+    bool by_rule = false;
 
     auto operator==(const type_fact &) const -> bool = default;
   };
@@ -5525,6 +5528,34 @@ private:
   auto add_impl_record(const module_members &members, const impl_ref &impl)
       -> impl_record *;
 
+  // -- Iterators as collections (check_own_collections.cpp) --
+
+  /// What became of each impl of `iterator`: the impl of `into_iterator` made
+  /// for it, or null where the program has one of its own.
+  std::unordered_map<const ast::impl_decl *, impl_record *> own_collections_;
+
+  /// Whether the program has the standard iteration traits.
+  auto own_collections_on() -> bool;
+  /// Whether the compiler made `impl` for an iterator.
+  [[nodiscard]] auto is_own_collection(const ast::impl_decl &impl) const
+      -> bool;
+  /// Gives each iterator without an impl of `into_iterator` one that returns
+  /// the iterator itself. Asked each time impls are added: an impl whose
+  /// header is still to be read, or that a splice adds, may be the
+  /// iterator's own.
+  auto settle_own_collections() -> void;
+  auto add_own_collection(const impl_record &iterator) -> impl_record *;
+  auto withdraw_own_collection(impl_record &made) -> void;
+  /// Whether `collection` serves everything the impl `iterator` is for.
+  auto covers_iterator(impl_record &collection, const impl_record &iterator)
+      -> bool;
+  auto report_partial_collection(const impl_record &collection,
+                                 const impl_record &iterator) -> void;
+  /// Checks an `impl` block, and the one made for it.
+  auto check_impl_item(const ast::impl_decl &decl) -> void;
+  /// Leaves out what holds by rule when something in `facts` was stated.
+  static auto prefer_stated(std::vector<type_fact> &facts) -> void;
+
   auto index_impls() -> void;
 
   /// The trait `deriving name` gives a type declared in `home`.
@@ -7140,8 +7171,8 @@ private:
                         iterator_loop_dispatch &out) -> void;
 
   auto resolve_loop_route(const ast::expr &iterable_expr, type_id iterable,
-                          const ast::node *site, iterator_loop_dispatch &out)
-      -> type_id;
+                          const ast::node *site, iterator_loop_dispatch &out,
+                          type_id wanted = k_unknown_type) -> type_id;
 
   auto infer_for_expr(const ast::for_expr &expr) -> type_id;
 
@@ -7176,7 +7207,8 @@ private:
       -> std::optional<iterator_loop_dispatch>;
 
   auto loop_method(type_id type, std::string_view trait_name,
-                   std::string_view name) -> const method_entry *;
+                   std::string_view name, type_id wanted)
+      -> const method_entry *;
 
   /// The loop over what `method`, called on a `stripped`, returns: its
   /// iterator type's `next`, and the call that makes it.
@@ -7186,16 +7218,18 @@ private:
 
   auto gives_away_elements(type_id iterable) -> bool;
 
-  auto is_own_iterator(type_id type) -> bool;
+  auto is_own_iterator(type_id type, type_id wanted = k_unknown_type) -> bool;
 
   /// Whether `type` is a reference with a `&` in any of its layers, so that
   /// the value it leads to cannot be changed through it.
   auto lends_shared(type_id type) -> bool;
 
-  auto try_resolve_into_iterator(type_id iterable, const ast::node *site)
+  auto try_resolve_into_iterator(type_id iterable, const ast::node *site,
+                                 type_id wanted = k_unknown_type)
       -> std::optional<iterator_loop_dispatch>;
 
-  auto try_resolve_iterator(type_id iterable, const ast::node *site = nullptr)
+  auto try_resolve_iterator(type_id iterable, const ast::node *site = nullptr,
+                            type_id wanted = k_unknown_type)
       -> std::optional<iterator_loop_dispatch>;
 
   auto element_type_of(type_id iterable, source_span span) -> type_id;

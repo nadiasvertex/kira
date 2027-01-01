@@ -42,6 +42,12 @@ struct impl_record {
   /// and that has not been worked out yet (`checker::read_late_headers`). The
   /// target then has a hole where the value belongs.
   bool late = false;
+  /// Made by the rule that an iterator is its own collection
+  /// (`checker::settle_own_collections`), with no impl written.
+  bool by_rule = false;
+  /// Made by that rule, and then replaced by an impl that a splice wrote. No
+  /// lookup finds it.
+  bool withdrawn = false;
 };
 
 struct method_entry {
@@ -59,9 +65,10 @@ struct method_entry {
   /// The impl the method comes from, when it has a trait.
   const impl_record *impl = nullptr;
   /// Whether this is the standard library's indexing or iteration of a
-  /// built-in type. Such an impl is there for bounds, so a call by name finds
-  /// its methods only when nothing else has the name. A program's own trait
-  /// may then have an `into_iter` for `str`.
+  /// built-in type, or the `into_iter` that every iterator has. Such an impl
+  /// is there for bounds, so a call by name finds its methods only when
+  /// nothing else has the name. A program's own trait may then have an
+  /// `into_iter` for `str`.
   bool gives_way = false;
   /// File the method was written in. Every per-call instance of this method
   /// is re-checked, and name resolution reads imports out of the file being
@@ -298,6 +305,9 @@ private:
   [[nodiscard]] auto pattern_matches(type_id pattern, type_id concrete,
                                      matched_params &matched) const -> bool;
   [[nodiscard]] auto mentions_open(type_id id) const -> bool;
+  /// Whether `method` is called `name` and still there.
+  [[nodiscard]] static auto is_named(const method_entry &method,
+                                     std::string_view name) -> bool;
   /// The methods of the `extend` blocks for the receiver, visible or not. An
   /// empty `name` asks for all of them.
   [[nodiscard]] auto extensions(const type_entry &entry, type_id instance,

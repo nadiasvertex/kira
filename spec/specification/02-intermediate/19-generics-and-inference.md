@@ -184,12 +184,12 @@ The built-in types have standard impls of the indexing and iteration traits, so 
 | `option[T]` | none | `T` |
 | a generator of `T` | none | `T`; it is an `iterator[T]` too |
 | a range | none | the type of its bounds |
-| the iterators of `std.iter`, `std.option` and `std.algo` | none | what they give; `into_iter` gives the iterator itself |
+| an iterator, of the library or of a program | none | what it gives; `into_iter` gives the iterator itself |
 
 - A range of an array, a `list` or a `slice[T]` reads as a `slice[T]`. Through a bound this is so for a `slice_mut[T]` as well, because `index` only borrows it. `xs[a..b]` written on a `slice_mut[T]` itself is a `slice_mut[T]`.
 - A slice only lends its elements, so one of elements that are not `copy` does not meet `into_iterator`.
 - A `&` of an iterator or a generator does not meet `into_iterator`, since taking a value changes it. A `&mut` of one does, and a loop over it takes the values that are left.
-- A program's own iterator meets `into_iterator` only by an impl of its own ([The Iterator Protocol](../04-stdlib/algorithms/48-iterator-protocol.md#iterators-as-collections)).
+- A type parameter with the bound `I: iterator[E]` meets `into_iterator[E]`, as the types it stands for do ([The Iterator Protocol](../04-stdlib/algorithms/48-iterator-protocol.md#iterators-as-collections)). A `&I` or `&mut I` does not.
 
 ```cinder
 def total[C](xs: C) -> int32 where C: into_iterator[int32]:

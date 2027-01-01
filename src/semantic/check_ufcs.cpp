@@ -808,7 +808,13 @@ auto checker::find_method_callee(const ast::call_expr &call,
   case type_kind::struct_kind:
   case type_kind::sum_kind:
   case type_kind::opaque_kind: {
-    if (const auto *named = find_method(entry, field.field_name, object)) {
+    const auto *named = find_method(entry, field.field_name, object);
+    if (named != nullptr && named->gives_way &&
+        (struct_field_type(entry, field.field_name).has_value() ||
+         ufcs_accepts(field, object))) {
+      named = nullptr;
+    }
+    if (named != nullptr) {
       const auto chosen =
           choose_impl_method(call, field, object, *named, object,
                              /*static_call=*/false);

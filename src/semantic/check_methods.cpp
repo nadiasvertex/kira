@@ -368,6 +368,7 @@ auto checker::build_method_table() -> void {
       }
     }
   }
+  settle_own_collections();
 
   if (!late_blocks_.empty()) {
     late_defaults_ = std::move(defaults);
@@ -559,11 +560,12 @@ auto checker::register_impl_methods(
   static constexpr auto k_for_bounds = std::array<std::string_view, 7>{
       "index",         "index_ref", "index_mut",    "index_view_mut",
       "index_set",     "iterator",  "into_iterator"};
-  if (!is_blanket && session_.types_.entry(target).decl == nullptr &&
-      in_standard_library(members.module_name) &&
-      std::ranges::any_of(k_for_bounds, [&](std::string_view name) -> bool {
-        return trait_decl == standard_trait(name);
-      })) {
+  if ((record != nullptr && record->by_rule) ||
+      (!is_blanket && session_.types_.entry(target).decl == nullptr &&
+       in_standard_library(members.module_name) &&
+       std::ranges::any_of(k_for_bounds, [&](std::string_view name) -> bool {
+         return trait_decl == standard_trait(name);
+       }))) {
     for (auto i = already; i < methods.size(); ++i) {
       methods[i].gives_way = methods[i].impl == record;
     }
@@ -606,6 +608,7 @@ auto checker::add_synthesized_impl(impl_ref impl) -> void {
     std::ranges::copy(defaults, std::back_inserter(late_defaults_));
   }
   record_impl_coherence(added);
+  settle_own_collections();
 }
 
 /// The copy exists so that its body can be checked with `self` as the impl's

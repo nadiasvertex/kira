@@ -96,6 +96,10 @@ using clone_map = std::unordered_map<const void *, const void *>;
 [[nodiscard]] auto clone_impl_decl(const impl_decl &decl)
     -> std::expected<ptr<impl_decl>, clone_error>;
 
+/// The same block without its members: what comes before the colon.
+[[nodiscard]] auto clone_impl_header(const impl_decl &decl)
+    -> std::expected<ptr<impl_decl>, clone_error>;
+
 /// Deep-clones an `extend Type:` block — its `for` target type expression and
 /// method items — for the same per-instantiation materialization reason as
 /// `clone_impl_decl`.

@@ -754,6 +754,7 @@ auto checker::facts_declaring(type_id param, std::string_view assoc)
       from.push_back(std::move(fact));
     }
   }
+  prefer_stated(from);
   return from;
 }
 

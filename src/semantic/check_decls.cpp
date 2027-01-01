@@ -1305,7 +1305,11 @@ auto checker::check_impl_decl(const ast::impl_decl &decl) -> void {
   auto trait_name = std::string{};
   if (decl.trait_type != nullptr) {
     const auto errors_before = diag_.error_count();
-    const auto named = resolve_type(*decl.trait_type, bound_resolve_ctx());
+    // The trait of an impl the compiler makes is known, whatever its name
+    // means in this module.
+    const auto named = is_own_collection(decl)
+                           ? k_unknown_type
+                           : resolve_type(*decl.trait_type, bound_resolve_ctx());
     if (const auto *found =
             trait_of_impl(impl_ref{.decl = &decl,
                                    .module_name = file_.module_name_,
@@ -3302,7 +3306,7 @@ auto checker::check_pending_functor_bodies() -> void {
       check_function(*fn, /*at_module_scope=*/true);
     }
     for (const auto *id : pending.impls) {
-      check_impl_decl(*id);
+      check_impl_item(*id);
     }
     for (const auto *ed : pending.extends) {
       check_extend_decl(*ed);
@@ -3337,7 +3341,7 @@ auto checker::check_item(const ast::node &item, bool at_module_scope) -> void {
     check_trait_decl(ast::cast<const ast::trait_decl>(item));
     return;
   case ast::node_kind::impl_decl:
-    check_impl_decl(ast::cast<const ast::impl_decl>(item));
+    check_impl_item(ast::cast<const ast::impl_decl>(item));
     return;
   case ast::node_kind::extend_decl:
     check_extend_decl(ast::cast<const ast::extend_decl>(item));
@@ -3569,8 +3573,11 @@ auto checker::record_impl_coherence(const impl_ref &impl) -> void {
   const auto readable = record != nullptr && read_impl_header(*record);
   if (!readable ||
       (session_.types_.is_unknown(record->target) &&
-       !is_blanket_target(record->target))) {
-    return; // an inherent impl, or one whose header is reported elsewhere
+       !is_blanket_target(record->target)) ||
+      record->by_rule) {
+    // An inherent impl, one whose header is reported elsewhere, or one that
+    // is made only where there is no other.
+    return;
   }
   const auto target = record->target;
   const auto &trait_name = record->trait->name;

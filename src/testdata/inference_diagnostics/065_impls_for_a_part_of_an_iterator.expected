@@ -1,0 +1,22 @@
+error: this impl of `into_iterator` is for only a part of what is an iterator as `once[T]`
+  --> 065_impls_for_a_part_of_an_iterator.cn:12:1
+   12 | impl into_iterator[int32] for once[int32]:
+      | ^^^^ does not serve all of them
+  note: `once[T]` is an iterator by this impl
+    --> 065_impls_for_a_part_of_an_iterator.cn:9:9
+      9 | impl[T] iterator[T] for once[T]:
+        |         ^^^^^^^^^^^ declared here
+  note: An iterator is its own collection unless an impl of `into_iterator` says otherwise, and generic code relies on every iterator being a collection. One impl has to say it for all that an impl of `iterator` is for.
+  help: Write `impl into_iterator[T] for once[T]` with the parameters and the bounds of the impl of `iterator`, or remove this impl.
+
+error: this impl of `into_iterator` is for only a part of what is an iterator as `twice[T]`
+  --> 065_impls_for_a_part_of_an_iterator.cn:21:1
+   21 | impl[T] into_iterator[T] for twice[T] where T: copy:
+      | ^^^^ does not serve all of them
+  note: `twice[T]` is an iterator by this impl
+    --> 065_impls_for_a_part_of_an_iterator.cn:18:9
+     18 | impl[T] iterator[T] for twice[T]:
+        |         ^^^^^^^^^^^ declared here
+  note: An iterator is its own collection unless an impl of `into_iterator` says otherwise, and generic code relies on every iterator being a collection. One impl has to say it for all that an impl of `iterator` is for.
+  help: Write `impl into_iterator[T] for twice[T]` with the parameters and the bounds of the impl of `iterator`, or remove this impl.
+
