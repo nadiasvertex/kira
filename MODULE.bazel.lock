@@ -261,7 +261,7 @@
     "//third_party/llvm:repo.bzl%llvm_extension": {
       "general": {
         "bzlTransitiveDigest": "dpCez1us5WCOe4yTtRlszTxp7o9BYMXD7/gKpyscLgs=",
-        "usagesDigest": "5sdm5ViZ/b2JbnEGfdYpto3I+n/Q1z5ykzUwXf7GkKc=",
+        "usagesDigest": "HWdPz2y9oMsP6YiBFCZgywE50FlOHKM9vBllzV0OYiU=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "llvm": {
