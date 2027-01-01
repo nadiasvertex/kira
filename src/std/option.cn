@@ -40,13 +40,15 @@ extend[T] option[T]:
 
     ## The `&mut` sibling of `iter`. A loop over `&mut o` calls this.
     pub def iter_mut(mut self) -> option_iter_mut[T]:
-        return option_iter_mut { src: self, done: false }
+        return match self:
+            @some(mut x) => option_iter_mut { held: @some(x) }
+            @none => option_iter_mut { held: @none }
 
 #: An iterator over the value in a borrowed option, if there is one.
 pub type option_iter[T] = { src: &option[T], done: bool }
 
 #: The `&mut` sibling of `option_iter`.
-pub type option_iter_mut[T] = { src: &mut option[T], done: bool }
+pub type option_iter_mut[T] = { held: option[&mut T] }
 
 impl[T] iterator[&T] for option_iter[T]:
     def next(mut self) -> option[&T]:
@@ -59,12 +61,7 @@ impl[T] iterator[&T] for option_iter[T]:
 
 impl[T] iterator[&mut T] for option_iter_mut[T]:
     def next(mut self) -> option[&mut T]:
-        if self.done:
-            return @none
-        self.done = true
-        return match self.src:
-            @some(mut x) => @some(x)
-            @none => @none
+        return replace(&mut self.held, @none)
 
 #: An iterator over an option's value, if there is one, by value.
 pub type option_into_iter[T] = { held: option[T] }

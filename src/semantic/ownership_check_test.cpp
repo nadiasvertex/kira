@@ -1309,6 +1309,40 @@ auto test_partial_moves_are_accepted() -> void {
              analyzed.diagnostics);
 }
 
+auto test_moves_out_of_written_borrows_are_rejected() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_moves_out_of_written_borrows.cn");
+  for (const auto *needle :
+       {"cannot move out of `*(&mut xs[…])`", "cannot move out of `*(&made(…))`",
+        "cannot move out of `*(&mut s)`", "cannot move out of `*(&both(…))`"}) {
+    expect(analyzed.diagnostics.find(needle) != std::string::npos,
+           std::string("expected `") + needle + "`:\n" + analyzed.diagnostics);
+  }
+  expect(analyzed.error_count == 7,
+         std::string("expected exactly the seven rejected moves:\n") +
+             analyzed.diagnostics);
+}
+
+auto test_views_of_mutable_views_keep_them_borrowed() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_use_behind_view_of_mutable_view.cn");
+  for (auto i = 1; i <= 14; ++i) {
+    // `r8.s` names the field, and every other one the variable.
+    const auto needle = std::format("`r{}{}` while ", i, i == 8 ? ".s" : "");
+    expect(analyzed.diagnostics.find(needle) != std::string::npos,
+           "expected a conflict on " + needle + ":\n" + analyzed.diagnostics);
+  }
+  expect(analyzed.error_count == 14,
+         "expected one conflict in each function:\n" + analyzed.diagnostics);
+  const auto outlives =
+      analyze_test_data_file("reject_mutable_view_outlives_variable.cn");
+  expect_diagnostic(outlives, "cannot return a borrow of the local `gone`",
+                    "expected a `&mut` of the view's variable to be rejected");
+  expect(outlives.error_count == 1,
+         "expected a range of the view to outlive its variable:\n" +
+             outlives.diagnostics);
+}
+
 auto test_moves_out_of_places_are_rejected() -> void {
   const auto analyzed = analyze_test_data_file("reject_moves_out_of_places.cn");
   for (const auto *needle :
@@ -2347,6 +2381,8 @@ auto main() -> int {
     test_copy_bound_of_other_method_is_not_used();
     test_partial_moves_are_accepted();
     test_moves_out_of_places_are_rejected();
+  test_moves_out_of_written_borrows_are_rejected();
+  test_views_of_mutable_views_keep_them_borrowed();
     test_outlived_temporaries_are_rejected();
     test_drops_that_read_a_borrow_are_rejected();
     test_drops_after_a_borrow_ends_are_accepted();

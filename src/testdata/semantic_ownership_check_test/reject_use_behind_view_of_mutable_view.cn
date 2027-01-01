@@ -1,0 +1,107 @@
+module main
+
+# What is reached through a `&mut` or a mutable view keeps it borrowed: a range
+# of a `slice_mut`, what a method gives of one, and a borrow through a `&mut`
+# that a lent value holds (ch. 14).
+
+type held = { s: slice_mut[int32] }
+type lent = { l: &mut list[int32] }
+
+def part(h: &mut held) -> slice_mut[int32]: h.s[0..1]
+def first(h: &mut lent) -> &mut int32: &mut h.l[0]
+def peek(h: &lent) -> &int32: &h.l[0]
+def view(h: &mut lent) -> slice_mut[int32]: h.l.as_mut_slice()
+def cut[C](c: &mut C) -> C.view where C: index_view_mut[range[usize]]:
+    c.view_mut(0..1)
+def keep(out: &mut list[&mut int32], h: &mut lent) -> unit:
+    out.push(&mut h.l[0])
+def change(s: &mut slice_mut[int32]) -> unit:
+    s[0] = 7
+
+def range_read(a: slice_mut[int32]) -> int32:
+    var r1 = a
+    let w = r1[0..2]
+    r1[0] = 9
+    w[0]
+
+def range_method(a: slice_mut[int32]) -> int32:
+    var r2 = a
+    let w = r2.index_at(0..2)
+    r2[0] = 9
+    w[0]
+
+def range_borrowed(a: slice_mut[int32]) -> int32:
+    var r3 = a
+    let w = &mut r3[0..2]
+    r3[0] = 9
+    w[0]
+
+def view_method(a: slice_mut[int32]) -> int32:
+    var r4 = a
+    let w = r4.view_mut(0..2)
+    r4[0] = 9
+    w[0]
+
+def range_of_range(a: slice_mut[int32]) -> int32:
+    var r5 = a
+    let w = r5[0..2][0..1]
+    r5[0..1][0] = 9
+    w[0]
+
+def given_away(a: slice_mut[int32]) -> int32:
+    var r6 = a
+    let w = r6[0..2]
+    change(&mut r6)
+    w[0]
+
+def moved(a: slice_mut[int32]) -> int32:
+    var r7 = a
+    let w = r7[0..2]
+    let v = r7
+    w[0] + v[0]
+
+def in_a_field(a: slice_mut[int32]) -> int32:
+    var r8 = held { s: a }
+    let w = r8.s[0..2]
+    r8.s[0] = 9
+    w[0]
+
+def from_a_call(a: slice_mut[int32]) -> int32:
+    var r9 = held { s: a }
+    let w = part(&mut r9)
+    r9.s[0] = 9
+    w[0]
+
+def through_a_bound(a: slice_mut[int32]) -> int32:
+    var r10 = a
+    let w = cut(&mut r10)
+    r10[0] = 9
+    w[0]
+
+def element_of_list(xs: &mut list[int32]) -> int32:
+    var r11 = lent { l: xs }
+    let w = first(&mut r11)
+    r11.l.push(9)
+    *w
+
+def element_read(xs: &mut list[int32]) -> int32:
+    var r12 = lent { l: xs }
+    let w = peek(&r12)
+    r12.l.push(9)
+    *w
+
+def view_of_list(xs: &mut list[int32]) -> int32:
+    var r13 = lent { l: xs }
+    let w = view(&mut r13)
+    r13.l.push(9)
+    w[0]
+
+def stored(xs: &mut list[int32]) -> int32:
+    var r14 = lent { l: xs }
+    var out: list[&mut int32] = []
+    keep(&mut out, &mut r14)
+    r14.l.push(9)
+    *out[0]
+
+def main() -> int32:
+    return 0

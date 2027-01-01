@@ -1,0 +1,44 @@
+module main
+
+# A borrow written where the value is used (`*(&mut s)`) lends the value as a
+# named one does, so what it lends cannot be moved (ch. 14).
+
+type pair = { a: string, b: int32 }
+
+def view(s: slice_mut[int32]) -> int32: s[0]
+def text(s: string) -> usize: s.len()
+def made() -> string: "abc".to_string()
+def both() -> pair: pair { a: made(), b: 1 }
+
+def range_of(xs: &mut array[int32, 3]) -> int32:
+    view(*(&mut xs[0..2]))
+
+def call_result() -> usize:
+    text(*(&made()))
+
+def variable() -> usize:
+    var s = made()
+    text(*(&mut s))
+
+def bound_by_let() -> usize:
+    let t = *(&made())
+    1
+
+def element() -> usize:
+    let all = [*(&made())]
+    1
+
+def field() -> usize:
+    text((*(&both())).a)
+
+def matched() -> usize:
+    match *(&made()):
+        t => text(t)
+
+def copies() -> int32:
+    var p = both()
+    (*(&mut p)).b = 4
+    (*(&p)).b + [1, 2][0]
+
+def main() -> int32:
+    return 0

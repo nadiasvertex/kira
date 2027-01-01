@@ -1,0 +1,64 @@
+# expect: 53
+# max-live-blocks: 0
+module codegen_stress.views_of_mutable_views
+
+# A range of a mutable view, and what is reached through a `&mut` in a lent
+# value, is good for as long as nothing else uses the view or the `&mut`. It
+# may outlive the variable that held it.
+type hv = { s: slice_mut[int32] }
+type hr = { q: &mut int32 }
+def c1(s: slice_mut[int32]) -> slice_mut[int32]: s[0..2]
+def c2(s: slice_mut[int32]) -> slice_mut[int32]:
+    var t = s
+    t.view_mut(0..2)
+def c3(s: slice_mut[int32]) -> slice[int32]: s.index_at(0..2)
+def c4(h: &mut hv) -> slice_mut[int32]: h.s[0..2]
+def c5(r: &mut int32) -> &mut int32: &mut *r
+def c6[C](c: &mut C) -> C.view where C: index_view_mut[range[usize]]: c.view_mut(0..2)
+def c7(h: &mut hr) -> &mut int32: &mut *h.q
+def main() -> int32:
+    var t = 0
+    var xs: array[int32, 4] = [1, 2, 3, 4]
+    let w = if xs[0] == 1:
+        var sm: slice_mut[int32] = &mut xs[0..3]
+        sm[1..3]
+    else:
+        var sm: slice_mut[int32] = &mut xs[0..3]
+        sm[0..1]
+    t += w[0]                                     # 2
+    t += c1(&mut xs[0..3])[1] + c2(&mut xs[0..3])[1] + c3(&mut xs[1..3])[1]   # 9
+    var h = hv { s: &mut xs[0..3] }
+    c4(&mut h)[0] = 8
+    c4(&mut h)[1] = 7
+    t += h.s[0] + h.s[1]                          # 24
+    var sm: slice_mut[int32] = &mut xs[0..3]
+    c6(&mut sm)[0] = 5
+    let a = sm[0..1]
+    t += a[0]                                     # 29
+    let b = sm[1..2]
+    t += b[0]                                     # 36
+    var n = 4
+    var r = hr { q: &mut n }
+    *c7(&mut r) += 1
+    *c7(&mut r) += 1
+    t += *c5(&mut n)                              # 42
+    var o = @some(3)
+    for x in &mut o:
+        *x += 1
+    for x in o.iter_mut():
+        *x -= 2
+    t += o or else 0                              # 44
+    var ls = [1, 2, 3]
+    for x in ls.iter_mut():
+        *x *= 2
+    t += ls[2]                                    # 50
+    # Two elements of one iterator are lent at once.
+    var vs = [[1], [2]]
+    var it = vs.iter_mut()
+    let p = it.next()
+    let q = it.next()
+    if let @some(x) = p:
+        if let @some(y) = q:
+            x.push(y[0])
+    t += vs[0][0] + vs[0][1]                      # 53
+    t

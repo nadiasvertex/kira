@@ -153,12 +153,16 @@ impl[T] iterator[&T] for list_iter[T]:
         return self.end - self.at
 
 impl[T] iterator[&mut T] for list_iter_mut[T]:
-    def next(mut self) -> option[&mut T]:
+    # A `&mut self.src[i]` would keep the iterator borrowed for as long as the
+    # element is in use. Each element is lent once, as `at` passes it, so it is
+    # lent through a raw pointer instead.
+    machine def next(mut self) -> option[&mut T]:
         if self.at >= self.end:
             return @none
+        let p = self.src.as_mut_ptr()
         let i = self.at
         self.at = self.at + 1
-        return @some(&mut self.src[i])
+        return @some(&mut p[i])
 
     def size_hint(self) -> usize:
         return self.end - self.at

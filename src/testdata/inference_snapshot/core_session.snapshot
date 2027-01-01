@@ -36091,7 +36091,7 @@ function std.iter.list_iter_mut::next
   return_type=option[&mut T] body_type=option[&mut T] yield_type=<unknown>
   receiver=exclusive coroutine=none
   generated=no compile_time=no expression_body=no start=-
-  machine=no
+  machine=yes
   param %0 self: &mut list_iter_mut[T] origin=k1
   body
     block : option[&mut T] origin=k2 continues=no
@@ -36120,51 +36120,57 @@ function std.iter.list_iter_mut::next
                 variant_init : option[&mut T] origin=k9 continues=no
                   variant=none index=1
       let origin=k10 continues=no
-        %1 i: usize is_mut=no binding_origin=k11
-        use : usize origin=k12 continues=no
+        %1 p: *mut T is_mut=no binding_origin=k11
+        call : *mut T origin=k12 continues=no
+          context_origin=-
+          callee form=function name=list::as_mut_ptr owner_module=std.list impl_target=list trait_name= decl=as_mut_ptr instance_of=null
+            generic_args=[T]
+            signature=fn(&mut list[T]) -> *mut T receiver=exclusive
+          arg
+            borrow : &mut list[T] origin=k13 continues=no
+              is_mut=yes inserted=yes two_phase=no
+              place root=local symbol=%0 name=self module= type=&mut list_iter_mut[T]
+                step deref name= index=0 type=list_iter_mut[T] in_bounds=no
+                step field name=src index=0 type=&mut list[T] in_bounds=no
+                step deref name= index=0 type=list[T] in_bounds=no
+      let origin=k14 continues=no
+        %2 i: usize is_mut=no binding_origin=k15
+        use : usize origin=k16 continues=no
           mode=copy
           place root=local symbol=%0 name=self module= type=&mut list_iter_mut[T]
             step deref name= index=0 type=list_iter_mut[T] in_bounds=no
             step field name=at index=1 type=usize in_bounds=no
-      assign origin=k13 continues=no
+      assign origin=k17 continues=no
         compound=no
         target
           place root=local symbol=%0 name=self module= type=&mut list_iter_mut[T]
             step deref name= index=0 type=list_iter_mut[T] in_bounds=no
             step field name=at index=1 type=usize in_bounds=no
-        primitive : usize origin=k14 continues=no
+        primitive : usize origin=k18 continues=no
           binary=+ unary=-
           operand
-            use : usize origin=k15 continues=no
+            use : usize origin=k19 continues=no
               mode=copy
               place root=local symbol=%0 name=self module= type=&mut list_iter_mut[T]
                 step deref name= index=0 type=list_iter_mut[T] in_bounds=no
                 step field name=at index=1 type=usize in_bounds=no
           operand
-            literal : usize origin=k16 continues=no
+            literal : usize origin=k20 continues=no
               token=integer literal spelling=1
-      return origin=k17 continues=no
+      return origin=k21 continues=no
         suspension=-
-        variant_init : option[&mut T] origin=k18 continues=no
+        variant_init : option[&mut T] origin=k22 continues=no
           variant=some index=0
           payload
-            call : &mut T origin=k19 continues=no
-              context_origin=-
-              callee form=function name=list::at_mut owner_module=std.list impl_target=list trait_name=index_mut decl=at_mut instance_of=null
-                generic_args=[T]
-                signature=fn(&mut list[T], usize) -> &mut T receiver=exclusive
-              arg
-                borrow : &mut list[T] origin=k20 continues=no
-                  is_mut=yes inserted=yes two_phase=no
-                  place root=local symbol=%0 name=self module= type=&mut list_iter_mut[T]
-                    step deref name= index=0 type=list_iter_mut[T] in_bounds=no
-                    step field name=src index=0 type=&mut list[T] in_bounds=no
-                    step deref name= index=0 type=list[T] in_bounds=no
-              arg
-                use : usize origin=k21 continues=no
-                  mode=copy
-                  place root=local symbol=%1 name=i module= type=usize
-  parameters_scope=k22
+            borrow : &mut T origin=k23 continues=no
+              is_mut=yes inserted=no two_phase=no
+              place root=local symbol=%1 name=p module= type=*mut T
+                step element name= index=0 type=T in_bounds=no
+                  subscript
+                    use : usize origin=k24 continues=no
+                      mode=copy
+                      place root=local symbol=%2 name=i module= type=usize
+  parameters_scope=k25
 function std.iter.list_iter_mut::size_hint
   declared_name=size_hint decl=set instance_of=null
   generic_params=[T]
@@ -54831,16 +54837,46 @@ function std.option.option::iter_mut
     block : option_iter_mut[T] origin=k2 continues=no
       return origin=k3 continues=no
         suspension=-
-        struct_init : option_iter_mut[T] origin=k4 continues=no
-          field_names=[src, done] field_indices=[0, 1] repeat=-
-          element
-            use : &mut option[T] origin=k5 continues=no
-              mode=move
-              place root=local symbol=%0 name=self module= type=&mut option[T]
-          element
-            literal : bool origin=k6 continues=no
-              token=`false` spelling=false
-  parameters_scope=k7
+        match : option_iter_mut[T] origin=k4 continues=no
+          form=match subject_origin=k5 subject_derefs=1 tail_statement=no
+          subject
+            place root=local symbol=%0 name=self module= type=&mut option[T]
+              step deref name= index=0 type=option[T] in_bounds=no
+          arm origin=k6
+            disjoint=yes
+            alternative
+              test variant subject_type=option[T] high_inclusive=no variant_index=0 field_indices=[] origin=k6
+                disjoint=yes leaves=none named_fields=[]
+                test any subject_type=T high_inclusive=no variant_index=0 field_indices=[] origin=k7
+                  disjoint=yes leaves=none named_fields=[]
+              binding %1 x: T mode=alias writable=yes origin=k7
+                step variant_payload name=some index=0 type=T in_bounds=no
+            body
+              block : option_iter_mut[T] origin=k8 continues=no
+                result
+                  struct_init : option_iter_mut[T] origin=k9 continues=no
+                    field_names=[held] field_indices=[0] repeat=-
+                    element
+                      variant_init : option[&mut T] origin=k10 continues=no
+                        variant=some index=0
+                        payload
+                          borrow : &mut T origin=k11 continues=no
+                            is_mut=yes inserted=yes two_phase=no
+                            place root=local symbol=%1 name=x module= type=T
+          arm origin=k12
+            disjoint=yes
+            alternative
+              test variant subject_type=option[T] high_inclusive=no variant_index=1 field_indices=[] origin=k12
+                disjoint=yes leaves=none named_fields=[]
+            body
+              block : option_iter_mut[T] origin=k13 continues=no
+                result
+                  struct_init : option_iter_mut[T] origin=k14 continues=no
+                    field_names=[held] field_indices=[0] repeat=-
+                    element
+                      variant_init : option[&mut T] origin=k15 continues=no
+                        variant=none index=1
+  parameters_scope=k16
 function std.option.option_into_iter::into_iter
   declared_name=into_iter decl=set instance_of=null
   generic_params=[T]
@@ -54994,67 +55030,23 @@ function std.option.option_iter_mut::next
   param %0 self: &mut option_iter_mut[T] origin=k1
   body
     block : option[&mut T] origin=k2 continues=no
-      expr_stmt origin=k3 continues=no
-        if : unit origin=- continues=no
-          tail_statement=no
-          condition
-            use : bool origin=k4 continues=no
-              mode=copy
+      return origin=k3 continues=no
+        suspension=-
+        call : option[&mut T] origin=k4 continues=no
+          context_origin=-
+          callee form=function name=replace owner_module=std.traits impl_target= trait_name= decl=replace instance_of=null
+            generic_args=[option[&mut T]]
+            signature=fn(&mut option[&mut T], option[&mut T]) -> option[&mut T] receiver=none
+          arg
+            borrow : &mut option[&mut T] origin=k5 continues=no
+              is_mut=yes inserted=no two_phase=no
               place root=local symbol=%0 name=self module= type=&mut option_iter_mut[T]
                 step deref name= index=0 type=option_iter_mut[T] in_bounds=no
-                step field name=done index=1 type=bool in_bounds=no
-          then
-            block : unit origin=k5 continues=no
-              return origin=k6 continues=no
-                suspension=-
-                variant_init : option[&mut T] origin=k7 continues=no
-                  variant=none index=1
-      assign origin=k8 continues=no
-        compound=no
-        target
-          place root=local symbol=%0 name=self module= type=&mut option_iter_mut[T]
-            step deref name= index=0 type=option_iter_mut[T] in_bounds=no
-            step field name=done index=1 type=bool in_bounds=no
-        literal : bool origin=k9 continues=no
-          token=`true` spelling=true
-      return origin=k10 continues=no
-        suspension=-
-        match : option[&mut T] origin=k11 continues=no
-          form=match subject_origin=k12 subject_derefs=1 tail_statement=no
-          subject
-            place root=local symbol=%0 name=self module= type=&mut option_iter_mut[T]
-              step deref name= index=0 type=option_iter_mut[T] in_bounds=no
-              step field name=src index=0 type=&mut option[T] in_bounds=no
-              step deref name= index=0 type=option[T] in_bounds=no
-          arm origin=k13
-            disjoint=yes
-            alternative
-              test variant subject_type=option[T] high_inclusive=no variant_index=0 field_indices=[] origin=k13
-                disjoint=yes leaves=none named_fields=[]
-                test any subject_type=T high_inclusive=no variant_index=0 field_indices=[] origin=k14
-                  disjoint=yes leaves=none named_fields=[]
-              binding %1 x: T mode=alias writable=yes origin=k14
-                step variant_payload name=some index=0 type=T in_bounds=no
-            body
-              block : option[&mut T] origin=k15 continues=no
-                result
-                  variant_init : option[&mut T] origin=k16 continues=no
-                    variant=some index=0
-                    payload
-                      borrow : &mut T origin=k17 continues=no
-                        is_mut=yes inserted=yes two_phase=no
-                        place root=local symbol=%1 name=x module= type=T
-          arm origin=k18
-            disjoint=yes
-            alternative
-              test variant subject_type=option[T] high_inclusive=no variant_index=1 field_indices=[] origin=k18
-                disjoint=yes leaves=none named_fields=[]
-            body
-              block : option[&mut T] origin=k19 continues=no
-                result
-                  variant_init : option[&mut T] origin=k20 continues=no
-                    variant=none index=1
-  parameters_scope=k21
+                step field name=held index=0 type=option[&mut T] in_bounds=no
+          arg
+            variant_init : option[&mut T] origin=k6 continues=no
+              variant=none index=1
+  parameters_scope=k7
 module std.panic file=yes
 intrinsic rt_panic signature=fn(str) -> never generic=no
 function std.panic.panic

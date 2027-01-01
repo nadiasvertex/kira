@@ -38,7 +38,8 @@ def make_window[T](xs: &list[T]) -> window[T]:
 
 `make_window` returns an ordinary struct, but the compiler traces the view stored in its `s` field back to `xs`: the returned `window[T]` keeps `xs` borrowed for as long as it lives, exactly as if `make_window` had returned the slice directly. This is what lets a hand-written iterator type carry a `slice[T]` cursor over a collection without a lifetime annotation.
 
-3. When a result needs to escape and stand on its own, return an owned value or a handle (an index) rather than a view.
+3. A range of a mutable view is a mutable view of the same elements, so it borrows the view it was made from as `&mut` borrows a variable. While `let w = sm[0..2]` is in use, `sm` cannot be read, written, lent or moved, and a second range of `sm` cannot be made. `w` may outlive the variable `sm`, since the elements are not in it.
+4. When a result needs to escape and stand on its own, return an owned value or a handle (an index) rather than a view.
 
 ## Single Elements
 

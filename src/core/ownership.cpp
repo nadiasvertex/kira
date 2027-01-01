@@ -198,6 +198,11 @@ struct resolved_place {
   bool projection_temp = false;
   /// That call reads an element (`xs[i]`), not through a handle's `deref`.
   bool projection_indexes = false;
+  /// The place is read through a borrow written in the place itself
+  /// (`*(&mut s)`): how the source spells what the borrow gives, and the
+  /// first step past it. Empty for any other place.
+  std::string lent_as;
+  std::size_t lent_at = 0;
   /// The type whose `deref`/`index` call made the projection temporary.
   type_id projection_owner = semantic::k_unknown_type;
   /// The place was named through an alias binding: how it is spelled.
@@ -221,6 +226,12 @@ struct resolved_place {
 
   [[nodiscard]] auto type() const -> type_id {
     return steps.empty() ? root_type : steps.back().type;
+  }
+
+  /// Whether the value is a part of another one or is only lent here, so that
+  /// taking it has to be allowed first.
+  [[nodiscard]] auto is_part() const -> bool {
+    return !steps.empty() || !lent_as.empty();
   }
 };
 
@@ -290,16 +301,26 @@ public:
   }
 
   /// The summary `fn`'s signature allows (`signature_summary`), held
-  /// `rigid` in its type parameters or not.
-  [[nodiscard]] auto declared_summary(const function &fn, bool rigid) const
+  /// `rigid` in its type parameters or not. `contract` is what the trait method
+  /// that `fn` implements allows, for a body whose word is taken: `next` hands
+  /// out each element once, so its `&mut T` does not keep the iterator lent,
+  /// though it is reached through the `&mut` the iterator holds.
+  [[nodiscard]] auto declared_summary(const function &fn, bool rigid,
+                                      const function_summary *contract) const
       -> function_summary {
     auto shapes = std::vector<param_shape>{};
     for (const auto &p : fn.params) {
       shapes.push_back(shape_of(p.type));
     }
-    return signature_summary(shapes, fn.return_type,
-                             fn.coroutine != coroutine_kind::none, rigid,
-                             rigid);
+    auto out = signature_summary(shapes, fn.return_type,
+                                 fn.coroutine != coroutine_kind::none, rigid,
+                                 rigid);
+    for (std::size_t i = 0; contract != nullptr && i < shapes.size(); ++i) {
+      if (holds_exclusive(shapes[i].type)) {
+        out.params[i].result &= contract->params[i].result;
+      }
+    }
+    return out;
   }
 
   auto build_function(const function &fn) -> void {
@@ -1227,14 +1248,54 @@ private:
            });
   }
 
-  /// A value of `type` holds what it stands for: it is not a reference or a
-  /// view, which only point at storage owned elsewhere. The variable of one
-  /// ends with its scope, and what it points at does not.
+  /// A value of `type` holds what it stands for: it is not a reference, a raw
+  /// pointer or a view, which only point at storage owned elsewhere. The
+  /// variable of one ends with its scope, and what it points at does not.
   [[nodiscard]] auto owns_storage(type_id type) const -> bool {
-    if (kind_of(type) == type_kind::ref_kind) {
+    if (kind_of(type) == type_kind::ref_kind ||
+        kind_of(type) == type_kind::ptr_kind) {
       return false;
     }
     return !facts_.types().is_view(referent(type));
+  }
+
+  /// Whether what a call gives a `holder` may be reached through a `&mut` or
+  /// mutable view that a lent value of type `from` holds (`h.view[a..b]` of a
+  /// `h: &mut t`). It is good for only as long as nothing else uses that
+  /// `&mut`, so it keeps the value lent, though it does not point at a part of
+  /// it. A `T` of `from` is not one: a value behind one is moved out.
+  [[nodiscard]] auto may_reborrow(type_id holder, type_id from) const -> bool {
+    return own_bears(holder) && holds_exclusive(from);
+  }
+
+  /// Whether a value of `type` holds a `&mut` or mutable view that is stated
+  /// in its type: not one behind a `&` or a raw pointer, which do not depend
+  /// on what holds them, nor one a closure captures.
+  [[nodiscard]] auto holds_exclusive(type_id type) const -> bool {
+    auto pending = std::vector<type_id>{type};
+    auto seen = std::set<type_id>{};
+    while (!pending.empty()) {
+      const auto at = facts_.types().strip_refinement(pending.back());
+      pending.pop_back();
+      if (!known(at) || !seen.insert(at).second) {
+        continue;
+      }
+      const auto &e = facts_.types().entry(at);
+      if (facts_.types().is_mut_view(at) ||
+          (e.kind == type_kind::ref_kind && e.is_mut)) {
+        return true;
+      }
+      const auto parts = parts_of(at);
+      pending.insert(pending.end(), parts.begin(), parts.end());
+      if (e.kind == type_kind::tuple_kind || e.kind == type_kind::array_kind ||
+          e.kind == type_kind::builtin_generic_kind) {
+        pending.insert(pending.end(), e.args.begin(), e.args.end());
+        if (e.result != k_unknown_type) {
+          pending.push_back(e.result);
+        }
+      }
+    }
+    return false;
   }
 
   // ------------------------------------------------------------------
@@ -1533,6 +1594,9 @@ private:
         static_cast<void>(check_write(out, static_write::borrow_mut, lent.span,
                                       {}, /*projected_only=*/false));
       }
+      out.lent_as = std::format("*(&{}{})", lent.is_mut ? "mut " : "",
+                                place_spelling(lent.of));
+      out.lent_at = out.steps.size();
       for (std::size_t i = 1; i < p.path.size(); ++i) {
         const auto &step = p.path[i];
         if (step.subscript != nullptr) {
@@ -1737,6 +1801,10 @@ private:
         out = "temporary";
       } else if (p.root.value->kind == node_kind::borrow) {
         out = place_spelling(static_cast<const borrow &>(*p.root.value).of);
+      } else if (p.root.value->kind == node_kind::call &&
+                 makes_view(static_cast<const call &>(*p.root.value))) {
+        out = indexed_spelling(static_cast<const call &>(*p.root.value)) +
+              "[…]";
       } else if (const auto *called = projection_call(*p.root.value);
                  called != nullptr && indexes(*called) &&
                  !indexed_spelling(*called).empty()) {
@@ -1831,6 +1899,25 @@ private:
       }
     }
     return count;
+  }
+
+  /// Whether `r` is reached through a `&` that the first reference on the way
+  /// leads to. A `&` is `copy`, so a borrow through it does not depend on what
+  /// holds it; one through a `&mut` lasts only while that `&mut` is not used.
+  [[nodiscard]] auto through_inner_shared(const resolved_place &r) const
+      -> bool {
+    auto first = true;
+    for (std::size_t i = 0; i < r.steps.size(); ++i) {
+      const auto before = type_before(r, i);
+      if (r.steps[i].kind != projection::step::deref ||
+          kind_of(before) != type_kind::ref_kind) {
+        continue;
+      }
+      if (!std::exchange(first, false) && is_shared_reference(before)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Whether `c` calls a method of `trait`, one of the standard traits
@@ -2181,7 +2268,7 @@ private:
     // A raw read (`p[i]`, `*p`) is a bitwise copy whose ownership is the
     // `machine` code's to track, however `p` was reached (ch. 38, Raw
     // memory and ownership).
-    for (std::size_t i = 0; i < r.steps.size(); ++i) {
+    for (auto i = r.lent_at; i < r.steps.size(); ++i) {
       if ((r.steps[i].kind == projection::step::deref ||
            r.steps[i].kind == projection::step::element) &&
           kind_of(type_before(r, i)) == type_kind::ptr_kind) {
@@ -2241,6 +2328,13 @@ private:
                                 .reason = move_block::pattern_name,
                                 .place = whole,
                                 .owner = r.alias_name};
+    }
+    // `*(&mut s)`: the owner of `s` may give it away, and a borrow may not.
+    if (!r.lent_as.empty()) {
+      return invalid_move_event{.span = span,
+                                .reason = move_block::deref,
+                                .place = r.lent_as,
+                                .owner = "<borrow>"};
     }
     if (r.kind == resolved_place::root::local && !r.steps.empty()) {
       const auto &root = cfg_.locals[r.local];
@@ -2303,7 +2397,7 @@ private:
       emit(guard_move(r, span));
       moving = false;
     }
-    if (moving && (!r.steps.empty() || !r.alias_name.empty())) {
+    if (moving && (r.is_part() || !r.alias_name.empty())) {
       if (auto blocked = move_blocker(r, span)) {
         emit(std::move(*blocked));
         moving = false;
@@ -2804,9 +2898,9 @@ private:
     cfg_.loans[loan].beyond = is_beyond(r);
     cfg_.loans[loan].reserved_mut = reserve;
     const auto through = reference_derefs(r);
-    // Through two references (`&self.src[i]` with `src: &list[T]`), the
+    // Through a second reference (`&self.src[i]` with `src: &list[T]`), the
     // place is one the root's referent points at, not part of the referent.
-    cfg_.loans[loan].deep = through > 1;
+    cfg_.loans[loan].deep = through_inner_shared(r);
     result.loans.push_back(loan);
     result.own = loan;
     if (is_mut) {
@@ -3044,6 +3138,9 @@ private:
   /// may point at every reference argument. A store into an argument of such
   /// a type may too, except in a trait's own method (`trait_method`), whose
   /// impls may not make one.
+  ///
+  /// What an argument holds may be reached through a `&mut` or mutable view in
+  /// a place that is lent, which then stays lent (`may_reborrow`).
   [[nodiscard]] auto signature_summary(const std::vector<param_shape> &params,
                                        type_id result, bool coroutine,
                                        bool rigid, bool rigid_places,
@@ -3073,7 +3170,8 @@ private:
         const auto contents = coroutine || holds(result, p.type);
         const auto referent =
             p.by_reference && result_owns &&
-            (coroutine || projected || points(result, p.type));
+            (coroutine || projected || points(result, p.type) ||
+             (contents && may_reborrow(result, p.type)));
         summarized.result = static_cast<std::uint8_t>(
             (contents ? k_contents : 0) | (referent ? k_referent : 0));
       }
@@ -3089,11 +3187,12 @@ private:
         if (j == i || !param_bears(params[j])) {
           continue;
         }
+        const auto contents = holds(params[i].type, params[j].type);
         const auto referent =
             params[j].by_reference &&
             ((!trait_method && mentions_projection(params[i].type)) ||
-             points(params[i].type, params[j].type));
-        const auto contents = holds(params[i].type, params[j].type);
+             points(params[i].type, params[j].type) ||
+             (contents && may_reborrow(params[i].type, params[j].type)));
         if (!referent && !contents) {
           continue;
         }
@@ -3192,7 +3291,8 @@ private:
              type_params_of(holder).has_value() &&
              !mentions_projection(holder) &&
              (!wraps_borrows_ || !mentions_params(holder)) &&
-             !may_point_into(holder, shape_of(c.args[from]->type).type);
+             !may_point_into(holder, shape_of(c.args[from]->type).type) &&
+             !may_reborrow(holder, shape_of(c.args[from]->type).type);
     };
     const auto held = static_cast<std::uint8_t>(~unsigned{k_referent});
     for (std::size_t i = 0; i < out.params.size(); ++i) {
@@ -3431,6 +3531,23 @@ private:
     return b.of.root.symbol;
   }
 
+  /// `loan` is the borrow that argument `index` of `c` makes. When it is of a
+  /// variable that is a `&mut` or a view, and nothing the call gives can point
+  /// at a value of that type, what the call gives points past the variable, and
+  /// may outlive it (`loan_info::beyond`): `sm[a..b]` of a mutable view `sm`.
+  auto note_beyond(const call &c, std::size_t index, loan_id loan) -> void {
+    const auto place = shape_of(c.args[index]->type).type;
+    if (loan == k_no_loan || owns_storage(place) || wraps_borrows_) {
+      return;
+    }
+    auto points = may_point_into(c.type, place);
+    for (std::size_t i = 0; i < c.args.size(); ++i) {
+      points = points || (i != index &&
+                          may_point_into(shape_of(c.args[i]->type).type, place));
+    }
+    cfg_.loans[loan].beyond = cfg_.loans[loan].beyond || !points;
+  }
+
   /// A call: the callee value, then each argument in order (the receiver
   /// first), then the call itself. Every borrow made along the way is held
   /// by a temporary until the call runs. A two-phase `&mut` receiver is
@@ -3533,6 +3650,7 @@ private:
                                  .index = index,
                                  .stores = is_receiver && stores};
           }
+          note_beyond(c, i, reserved.own);
           hold(index, reserved);
           continue;
         }
@@ -3543,6 +3661,7 @@ private:
                                 is_receiver && stores);
         index_read_ = false;
         receiver_of_.clear();
+        note_beyond(c, i, lent.own);
         hold(index, lent);
         continue;
       }
@@ -3581,6 +3700,7 @@ private:
         activated.own = new_loan(target, true, loan_origin::receiver,
                                  pending->receiver->span);
         cfg_.loans[activated.own].beyond = is_beyond(r);
+        note_beyond(c, pending->index - offset, activated.own);
         activated.loans.push_back(activated.own);
         open_guards(*pending->receiver, r, activated.own);
         if (!captured.empty()) {
@@ -3866,7 +3986,7 @@ private:
           emit(guard_move(r, span));
           break;
         }
-        if (taken && (!r.steps.empty() || !r.alias_name.empty())) {
+        if (taken && (r.is_part() || !r.alias_name.empty())) {
           // A name for a value, or a part of one, that stays where it is.
           if (auto blocked = move_blocker(r, span)) {
             if (report_captures_ && !later_copy) {
@@ -4032,8 +4152,8 @@ private:
           emit(guard_move(r, made.span));
           continue;
         }
-        if (auto blocked = r.steps.empty() ? std::nullopt
-                                           : move_blocker(r, made.span)) {
+        if (auto blocked = r.is_part() ? move_blocker(r, made.span)
+                                       : std::nullopt) {
           emit(std::move(*blocked));
           continue;
         }
@@ -4275,7 +4395,7 @@ private:
     if (subject.kind == resolved_place::root::local) {
       const auto movable_subject =
           moves && (movable(subject.type()) || hides_copy(m));
-      if (movable_subject && !subject.steps.empty()) {
+      if (movable_subject && subject.is_part()) {
         if (auto blocked = move_blocker(subject, m.span)) {
           emit(std::move(*blocked));
         }
@@ -5115,11 +5235,41 @@ auto join_summary(function_summary &into, const function_summary &from)
 
 /// The summary `fn`'s signature allows.
 auto declared_summary(const function &fn, const program_facts &facts,
-                      bool rigid) -> function_summary {
+                      bool rigid,
+                      const function_summary *contract = nullptr)
+    -> function_summary {
   auto scratch = std::vector<function_cfg>{};
   auto context = graph_context{};
   return graph_builder(facts, scratch, nullptr, context)
-      .declared_summary(fn, rigid);
+      .declared_summary(fn, rigid, contract);
+}
+
+/// The method of a trait that `fn` implements, and the summary its signature
+/// allows.
+struct trait_contract {
+  std::string trait_name;
+  function_summary allowed;
+};
+
+auto trait_contract_of(const function &fn, const program_facts &facts)
+    -> std::optional<trait_contract> {
+  const auto method = facts.impl_trait_methods().find(fn.decl);
+  if (fn.decl == nullptr || method == facts.impl_trait_methods().end()) {
+    return std::nullopt;
+  }
+  const auto signature = facts.trait_method_signatures().find(method->second);
+  if (signature == facts.trait_method_signatures().end()) {
+    return std::nullopt;
+  }
+  auto scratch = std::vector<function_cfg>{};
+  auto context = graph_context{};
+  auto allowed = graph_builder(facts, scratch, nullptr, context)
+                     .trait_method_summary(signature->second.signature);
+  if (!allowed.has_value() || allowed->params.size() != fn.params.size()) {
+    return std::nullopt;
+  }
+  return trait_contract{.trait_name = signature->second.trait_name,
+                        .allowed = *std::move(allowed)};
 }
 
 /// What a body shows its summary to be. A `machine` body moves memory
@@ -5131,7 +5281,10 @@ auto declared_summary(const function &fn, const program_facts &facts,
 auto inferred_summary(const unit &u, function_summary out,
                       const program_facts &facts) -> function_summary {
   if (u.fn->machine) {
-    join_summary(out, declared_summary(*u.fn, facts, /*rigid=*/true));
+    const auto contract = trait_contract_of(*u.fn, facts);
+    join_summary(out, declared_summary(*u.fn, facts, /*rigid=*/true,
+                                       contract.has_value() ? &contract->allowed
+                                                            : nullptr));
   }
   return out;
 }
@@ -5457,30 +5610,16 @@ auto share_capture_modes(const std::vector<module *> &modules,
 auto check_trait_fit(const unit &u, const function_summary &summary,
                      const program_facts &facts, diagnostic_bag &diag)
     -> void {
-  if (u.fn->decl == nullptr) {
+  const auto contract = trait_contract_of(*u.fn, facts);
+  if (!contract.has_value() ||
+      contract->allowed.params.size() != summary.params.size()) {
     return;
   }
-  const auto trait_method = facts.impl_trait_methods().find(u.fn->decl);
-  if (trait_method == facts.impl_trait_methods().end()) {
-    return;
-  }
-  const auto signature =
-      facts.trait_method_signatures().find(trait_method->second);
-  if (signature == facts.trait_method_signatures().end()) {
-    return;
-  }
-  auto scratch = std::vector<function_cfg>{};
-  auto context = graph_context{};
-  const auto allowed = graph_builder(facts, scratch, nullptr, context)
-                           .trait_method_summary(signature->second.signature);
-  if (!allowed.has_value() ||
-      allowed->params.size() != summary.params.size()) {
-    return;
-  }
+  const auto &allowed = contract->allowed;
   // A part of an argument the trait passes by value is all of it.
   const auto fits = [&](std::size_t j, std::uint8_t parts,
                         std::uint8_t permitted) {
-    if (!allowed->params[j].by_reference && permitted != 0) {
+    if (!allowed.params[j].by_reference && permitted != 0) {
       return true;
     }
     return (parts & ~permitted) == 0;
@@ -5491,17 +5630,17 @@ auto check_trait_fit(const unit &u, const function_summary &summary,
   };
   auto problem = std::optional<std::string>{};
   for (std::size_t j = 0; j < summary.params.size() && !problem; ++j) {
-    if (!fits(j, summary.params[j].result, allowed->params[j].result)) {
+    if (!fits(j, summary.params[j].result, allowed.params[j].result)) {
       problem = std::format(
           "`{}` returns a borrow of what `{}` points at, but the signature in "
           "trait `{}` lets the result borrow only what `{}` holds",
-          u.fn->declared_name, name(j), signature->second.trait_name, name(j));
+          u.fn->declared_name, name(j), contract->trait_name, name(j));
     } else if (!fits(j, summary.params[j].escapes,
-                     allowed->params[j].escapes)) {
+                     allowed.params[j].escapes)) {
       problem = std::format(
           "`{}` starts a task with `spawn()` that borrows `{}`, which the "
           "signature in trait `{}` does not allow",
-          u.fn->declared_name, name(j), signature->second.trait_name);
+          u.fn->declared_name, name(j), contract->trait_name);
     }
   }
   for (const auto &stored : summary.stores) {
@@ -5521,17 +5660,17 @@ auto check_trait_fit(const unit &u, const function_summary &summary,
       continue;
     }
     const auto permitted = std::ranges::find_if(
-        allowed->stores, [&](const auto &s) {
+        allowed.stores, [&](const auto &s) {
           return s.into == stored.into && s.from == stored.from;
         });
     if (!fits(stored.from, stored.parts,
-              permitted != allowed->stores.end() ? permitted->parts
+              permitted != allowed.stores.end() ? permitted->parts
                                                  : std::uint8_t{0})) {
       problem = std::format(
           "`{}` stores a borrow from `{}` where `{}` points, which the "
           "signature in trait `{}` does not allow",
           u.fn->declared_name, name(stored.from), name(stored.into),
-          signature->second.trait_name);
+          contract->trait_name);
     }
   }
   if (!problem.has_value()) {
@@ -5544,7 +5683,7 @@ auto check_trait_fit(const unit &u, const function_summary &summary,
       "{0}`), and knows only the trait's signature: a result typed by a type "
       "parameter borrows only what the arguments hold, never the arguments "
       "themselves",
-      signature->second.trait_name));
+      contract->trait_name));
   d.with_help("return a value the arguments hold, or a copy, rather than a "
               "borrow of the argument itself");
   diag.emit(d);

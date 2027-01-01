@@ -181,9 +181,10 @@ struct loan_info {
   /// storage (`summary_of`).
   std::uint32_t param = k_no_param;
   bool identity = false;
-  /// Made by borrowing a place reached through two or more references
+  /// Made by borrowing a place reached through a reference and then a `&`
   /// (`&self.src[i]` with `src: &list[T]`): it borrows what the parameter's
-  /// referent points at, not the referent itself.
+  /// referent points at, not the referent itself. Through a `&mut` in place of
+  /// the `&` it depends on the referent as well, which holds that `&mut`.
   bool deep = false;
   /// Of a place reached through a reference or a view: it borrows
   /// what that points at, so it may outlive the variable that holds it

@@ -1,0 +1,17 @@
+module main
+
+# A range of a mutable view may outlive the variable that holds the view. A
+# `&mut` of that variable may not.
+
+def same(r: &mut slice_mut[int32]) -> &mut slice_mut[int32]: r
+
+def part(s: slice_mut[int32]) -> slice_mut[int32]:
+    var fine = s
+    fine.view_mut(0..1)
+
+def variable(s: slice_mut[int32]) -> &mut slice_mut[int32]:
+    var gone = s
+    same(&mut gone)
+
+def main() -> int32:
+    return 0
