@@ -994,8 +994,11 @@ private:
   //  Calls: C1–C7
   // ------------------------------------------------------------------------
 
-  /// C3 and F3: why `mode` does not fit a first parameter in `params`.
-  [[nodiscard]] auto receiver_problem(receiver_mode mode, const std::vector<type_id> &params) const
+  /// C3 and F3: why `mode` does not fit a first parameter in `params`. `self`
+  /// is the type a trait method is called on, when it is a reference: taking it
+  /// by value takes the reference.
+  [[nodiscard]] auto receiver_problem(receiver_mode mode, const std::vector<type_id> &params,
+                                      type_id self = k_unknown_type) const
       -> std::optional<std::string> {
     if (mode == receiver_mode::none) {
       return std::nullopt;
@@ -1010,7 +1013,7 @@ private:
     const bool fits = mode == receiver_mode::shared      ? is_ref && !e.is_mut
                       : mode == receiver_mode::exclusive ? is_ref && e.is_mut
                       : mode == receiver_mode::by_value  ? !is_ref && is_copy(first)
-                                                         : !is_ref;
+                                                         : !is_ref || first == self;
     if (fits) {
       return std::nullopt;
     }
@@ -1210,7 +1213,12 @@ private:
   [[nodiscard]] auto projected(view v) const -> std::optional<view> {
     const auto &e = entry(v.type);
     const auto subject = resolve({e.result, v.env});
-    if (entry(subject.type).kind == type_kind::type_param_kind) {
+    auto referent = subject.type;
+    while (entry(referent).kind == type_kind::ref_kind) {
+      referent = entry(referent).result;
+    }
+    if (is_own_param(referent) ||
+        entry(subject.type).kind == type_kind::type_param_kind) {
       return std::nullopt;
     }
     const auto args = views_of(e.args, v.env);
@@ -1289,6 +1297,10 @@ private:
       return v.type;
     }
     const auto &e = entry(v.type);
+    if (e.kind == type_kind::ref_kind) {
+      const auto referent = closed({e.result, v.env});
+      return referent ? types_.find_ref(*referent, e.is_mut) : std::nullopt;
+    }
     if (e.trait == nullptr) {
       return std::nullopt;
     }
@@ -1574,6 +1586,16 @@ private:
       return !carrier_offender(subject, trait == facts_.bounds().share, visiting, depth);
     }
     subject = resolve(subject);
+    const auto has_fact = [&](view at) -> bool {
+      const auto id = closed(at);
+      return id && std::ranges::any_of(bound_facts_, [&](const bound_fact &f) {
+               return f.subject == *id && f.trait == trait && args_agree(args, f.args);
+             });
+    };
+    // `where &C: into_iterator[E]` is about the reference itself.
+    if (has_fact(subject)) {
+      return true;
+    }
     while (entry(subject.type).kind == type_kind::ref_kind) {
       const auto referent = view{entry(subject.type).result, subject.env};
       if (!transparent(referent)) {
@@ -1582,10 +1604,7 @@ private:
       subject = resolve(referent);
     }
     const auto id = closed(subject);
-    const auto by_fact = id && std::ranges::any_of(bound_facts_, [&](const bound_fact &f) {
-      return f.subject == *id && f.trait == trait && args_agree(args, f.args);
-    });
-    if (by_fact) {
+    if (has_fact(subject)) {
       return true;
     }
     if (id && is_own_param(*id)) {
@@ -2083,7 +2102,9 @@ private:
       report("C7", span, "a function_ref's callee is not a `function` callee");
     }
     if (sig != nullptr) {
-      if (const auto problem = receiver_problem(t.receiver, sig->args)) {
+      if (const auto problem = receiver_problem(
+              t.receiver, sig->args,
+              t.kind == callee::form::trait_method ? t.self_type : k_unknown_type)) {
         report("C3", span, std::format("callee `{}`: {}", t.name, *problem));
       }
     }

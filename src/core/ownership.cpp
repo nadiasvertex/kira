@@ -809,10 +809,11 @@ private:
 
   /// The type parameter an associated type is of (`T` for `T.item`), and
   /// any other type itself. What `T`'s impl hands out as an `item` may be
-  /// what a `T` holds, and the other way round.
+  /// what a `T` holds, and the other way round. One of a `&T` may hold that
+  /// too.
   [[nodiscard]] auto subject_of(type_id type) const -> type_id {
     while (facts_.types().entry(type).trait != nullptr) {
-      type = facts_.types().entry(type).result;
+      type = referent(facts_.types().entry(type).result);
     }
     return type;
   }

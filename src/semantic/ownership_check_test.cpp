@@ -1341,6 +1341,22 @@ auto test_generic_iterators_keep_their_source_borrowed() -> void {
          "expected one error in each function:\n" + analyzed.diagnostics);
 }
 
+auto test_loops_over_a_bound_borrow_keep_it_borrowed() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_change_in_loop_over_bound_borrow.cn");
+  for (const auto *needle :
+       {"cannot move `a` before a value that borrows it is dropped",
+        "cannot assign to `b` before a value that borrows it is dropped",
+        "cannot borrow `d` while the `for` loop over `d` is still running",
+        "cannot move `e` while `i`, which borrows `e`, is still in use",
+        "cannot move out of `*f`", "cannot move out of `*g`"}) {
+    expect_diagnostic(analyzed, needle,
+                      "expected a loop over a `&C` to keep `C` borrowed");
+  }
+  expect(analyzed.error_count == 6,
+         "expected one error in each function:\n" + analyzed.diagnostics);
+}
+
 auto test_views_of_mutable_views_keep_them_borrowed() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_use_behind_view_of_mutable_view.cn");
@@ -2399,9 +2415,10 @@ auto main() -> int {
     test_copy_bound_of_other_method_is_not_used();
     test_partial_moves_are_accepted();
     test_moves_out_of_places_are_rejected();
-  test_moves_out_of_written_borrows_are_rejected();
-  test_views_of_mutable_views_keep_them_borrowed();
-  test_generic_iterators_keep_their_source_borrowed();
+    test_moves_out_of_written_borrows_are_rejected();
+    test_views_of_mutable_views_keep_them_borrowed();
+    test_generic_iterators_keep_their_source_borrowed();
+    test_loops_over_a_bound_borrow_keep_it_borrowed();
     test_outlived_temporaries_are_rejected();
     test_drops_that_read_a_borrow_are_rejected();
     test_drops_after_a_borrow_ends_are_accepted();

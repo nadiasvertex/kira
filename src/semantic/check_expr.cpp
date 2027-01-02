@@ -1363,17 +1363,15 @@ auto checker::require_iterable(const ast::expr &iterable_expr, type_id iterable,
     if (session_.types_.entry(referent).kind == type_kind::type_param_kind) {
       const auto bound = display_fact(type_fact{
           .trait = standard_trait("into_iterator"), .args = {*stated}});
-      help = std::format("Loop over the value itself. Or add `where {0}: {1}`, "
-                         "and pass the borrow to a function that loops, like "
-                         "`def f[X](xs: X) where X: {1}`.",
+      help = std::format("Loop over the value itself. Or add `where {}: {}`, "
+                         "which says how to loop over the borrow.",
                          shown, bound);
     }
     error_with_help(
         iterable_expr.span,
         std::format("cannot loop over a borrowed `{}`",
                     session_.types_.display(referent)),
-        std::format("a bound says how to loop over the value, not over a `{}`",
-                    shown),
+        std::format("no bound says how to loop over a `{}`", shown),
         help);
     return k_error_type;
   }
@@ -1479,7 +1477,9 @@ auto checker::defer_loop_route(const ast::expr &iterable_expr,
   }
   // The instance's type can be a collection of other elements as well.
   const auto wanted =
-      bound_loop_element(strip_refs(iterable)).value_or(k_unknown_type);
+      bound_loop_element(iterable)
+          .or_else([&] { return bound_loop_element(strip_refs(iterable)); })
+          .value_or(k_unknown_type);
   defer_to_instances(
       site,
       [this, &iterable_expr, &site, iterable,
@@ -1516,8 +1516,16 @@ auto checker::resolve_loop_route(const ast::expr &iterable_expr,
   if (strip_refs(iterable) != iterable &&
       (only_bounds_say(strip_refs(iterable)) ||
        loop_decided_by_bound(iterable))) {
-    // The bound says how the value itself is iterated over, not a borrow.
-    return k_unknown_type;
+    // A bound on the value does not say how a borrow of it is looped over.
+    const auto stated = bound_loop_element(iterable);
+    if (stated.has_value() && site != nullptr) {
+      bound_loop_route(iterable, *stated, out);
+      if (out.adapter_decl != nullptr) {
+        out.adapter_borrows = true;
+        record_lending(iterable_expr, iterable, /*lends_str=*/false);
+      }
+    }
+    return stated.value_or(k_unknown_type);
   }
   if (!only_bounds_say(iterable) && loop_decided_by_bound(iterable)) {
     element = bound_loop_element(iterable).value_or(element);
@@ -1541,7 +1549,9 @@ auto checker::resolve_loop_route(const ast::expr &iterable_expr,
                                    borrow->operand != nullptr &&
                                    (borrow->op == ast::unary_op::addr_of ||
                                     borrow->op == ast::unary_op::addr_of_mut);
-  auto borrowed = is_top_level_borrow
+  // A bound on the borrow (`where &C: into_iterator[E]`) says what the loop
+  // reads, and the route is then the one that the bound was checked for.
+  auto borrowed = is_top_level_borrow && session_.types_.is_unknown(wanted)
                       ? try_resolve_iter_borrow(
                             strip_refs(iterable),
                             borrow->op == ast::unary_op::addr_of_mut, site)
@@ -1629,10 +1639,17 @@ auto checker::bound_loop_route(type_id param, type_id element,
     }
     return false;
   };
-  if (call_next(param)) {
+  const auto facts = facts_of(param);
+  // `next` is called on the iterator itself, also where the bound is on a
+  // `&mut` of it.
+  if (std::ranges::any_of(facts,
+                          [&](const type_fact &fact) -> bool {
+                            return standard(fact, "iterator");
+                          }) &&
+      call_next(strip_refs(param))) {
     return;
   }
-  for (const auto &fact : facts_of(param)) {
+  for (const auto &fact : facts) {
     if (!standard(fact, "into_iterator")) {
       continue;
     }

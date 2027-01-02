@@ -1,0 +1,43 @@
+module inference.bounds_on_a_borrow
+
+# `where &C: ...` says what a borrow of a `C` can do. It says nothing of the
+# other kind of borrow, and a bound on `C` says nothing of borrows.
+
+concept lends[C]:
+    &C: into_iterator[int32]
+
+def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+    var t = 0
+    for x in xs:
+        t += x
+    t
+
+def other_kind[C](c: &mut C) -> int32 where &C: into_iterator[int32]:
+    var t = 0
+    for x in c:
+        t += x
+    t
+def on_the_value[C](c: &C) -> int32 where C: into_iterator[int32]:
+    var t = 0
+    for x in c:
+        t += x
+    t
+def wrong_element[C](c: &C) -> string where &C: into_iterator[int32]:
+    for x in c:
+        return x
+    "".to_string()
+
+# These are fine.
+def stated[C](c: &C) -> int32 where &C: into_iterator[int32]:
+    var t = 0
+    for x in c:
+        t += x
+    t + total(c)
+def by_concept[C: lends](c: &C) -> int32:
+    var t = 0
+    for x in c:
+        t += x
+    t + total(c)
+
+type bag = { n: int32 }
+def main() -> int32: stated(&[1]) + by_concept(&bag { n: 1 })

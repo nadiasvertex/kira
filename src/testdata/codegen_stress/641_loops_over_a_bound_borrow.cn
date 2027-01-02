@@ -1,0 +1,188 @@
+# expect: 27
+# max-live-blocks: 0
+module codegen_stress.loops_over_a_bound_borrow
+
+# `where &C: into_iterator[E]` says how to loop over a borrow of a `C`, so a
+# loop may be written over the borrow itself. `shelf`, `both` and the built-in
+# collections are read by their `iter`, and the `copy` `pick` and `countdown`
+# by a copy.
+
+type countdown = { n: int32 }
+impl iterator[int32] for countdown:
+    def next(mut self) -> option[int32]:
+        if self.n <= 0:
+            return @none
+        self.n = self.n - 1
+        return @some(self.n + 1)
+
+type shelf = { name: string, n: int32 }
+impl into_iterator[int32] for shelf:
+    type iter = countdown
+    def into_iter(self: self) -> countdown: countdown { n: self.n }
+extend shelf:
+    def iter(self) -> countdown: countdown { n: self.n }
+
+type pick = @one(int32) | @nil
+impl into_iterator[int32] for pick:
+    type iter = countdown
+    def into_iter(self: self) -> countdown:
+        match self:
+            @one(n) => countdown { n: n }
+            @nil => countdown { n: 0 }
+
+# An iterator with a collection of its own, which can be borrowed.
+type both = { n: int32 }
+impl iterator[int32] for both:
+    def next(mut self) -> option[int32]: @none
+impl into_iterator[int32] for both:
+    type iter = countdown
+    def into_iter(self: self) -> countdown: countdown { n: self.n }
+extend both:
+    def iter(self) -> countdown: countdown { n: self.n + 1 }
+
+def twice[C](c: &C) -> int32 where &C: into_iterator[int32]:
+    var t = 0
+    for x in c:
+        t = t * 10 + x
+    for x in c:
+        t = t * 10 + x
+    t
+
+# The `&mut` is lent to each loop and not used up by the first.
+def twice_mut[C](c: &mut C) -> int32 where &mut C: into_iterator[int32]:
+    var t = 0
+    for x in c:
+        t = t * 10 + x
+    for x in c:
+        t = t * 10 + x
+    t
+
+def give[C](c: C) -> int32: 0
+
+# The loops leave `c` to be moved afterwards.
+def twice_own[C](c: C) -> int32 where &C: into_iterator[int32]:
+    var t = 0
+    for x in &c:
+        t = t * 10 + x
+    for x in &c:
+        t = t * 10 + x
+    t + give(c)
+
+def twice_own_mut[C](c: C) -> int32 where &mut C: into_iterator[int32]:
+    var d = c
+    var t = 0
+    for x in &mut d:
+        t = t * 10 + x
+    for x in &mut d:
+        t = t * 10 + x
+    t + give(d)
+
+def nested[C](c: &C) -> int32 where &C: into_iterator[int32]:
+    var t = 0
+    for x in c:
+        for y in c:
+            t += x * y
+    t
+
+def raised[C](c: &C) -> list[int32] where &C: into_iterator[int32]:
+    return for x in c => x + 1
+
+# Passed on to a function with the same bound, and to one that takes the borrow
+# as its collection.
+def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+    var t = 0
+    for x in xs:
+        t += x
+    t
+def passed[C](c: &C) -> int32 where &C: into_iterator[int32]:
+    nested(c) + total(c)
+
+# An iterator made from the borrow is not the one of a loop over the value.
+def start[C](c: C) -> C.iter where C: into_iterator[int32]: c.into_iter()
+def first[C](c: &C) -> int32 where &C: into_iterator[int32]:
+    var i = start(c)
+    i.next() or else 0
+
+# The bound can come from a concept, and be on a method or an impl.
+concept lends[C]:
+    &C: into_iterator[int32]
+def counted[C: lends](c: &C) -> int32:
+    var t = 0
+    for x in c:
+        t += x
+    t
+
+type held[C] = { c: C }
+extend[C] held[C]:
+    def sum(self) -> int32 where &C: into_iterator[int32]:
+        var t = 0
+        for x in &self.c:
+            t += x
+        t
+trait totals:
+    def both_ends(self) -> int32
+impl[C] totals for held[C] where &C: into_iterator[int32]:
+    def both_ends(self) -> int32:
+        var t = 0
+        for x in &self.c:
+            t += x
+        t * 2
+
+def of_list[T](xs: &list[T]) -> T where &list[T]: into_iterator[T], T: add + zero + copy:
+    var t = T.zero()
+    for x in xs:
+        t = t + x
+    t
+
+# `&mut I` is an iterator where `I` is one, and the loop runs the original.
+def run[I](it: &mut I) -> int32 where &mut I: iterator[int32]:
+    var t = 0
+    for x in it:
+        t = t * 10 + x
+    t
+
+def new_shelf() -> shelf: shelf { name: "a shelf with a long name".to_string(), n: 2 }
+
+def check(good: bool, n: int32) -> int32:
+    if not good:
+        println("check {n} failed")
+        return 0
+    1
+
+def main() -> int32:
+    let s = new_shelf()
+    let p: pick = @one(2)
+    let o: option[int32] = @some(3)
+    let ys: array[int32, 2] = [1, 2]
+    var good = 0
+    good += check(twice(&s) == 2121, 1)
+    good += check(twice(&p) == 2121, 2)
+    good += check(twice(&o) == 33, 3)
+    good += check(twice(&ys) == 1212, 4)
+    good += check(twice(&[1, 2]) == 1212, 5)
+    good += check(twice(&ys[0..2]) == 1212, 6)
+    good += check(twice(&(1..3)) == 1212, 7)
+    good += check(twice(&both { n: 2 }) == 321321, 8)
+    good += check(twice_own(new_shelf()) == 2121, 9)
+    good += check(twice_own(p) == 2121, 10)
+    good += check(twice_own([1, 2]) == 1212, 11)
+    good += check(twice_own_mut(new_shelf()) == 2121, 12)
+    good += check(twice_own_mut([1, 2]) == 1212, 13)
+    good += check(nested(&s) == 9, 14)
+    good += check(raised(&s)[0] == 3, 15)
+    good += check(passed(&s) == 12, 16)
+    good += check(passed(&[1, 2]) == 12, 17)
+    good += check(first(&p) == 2, 18)
+    good += check(counted(&s) == 3, 19)
+    good += check(held { c: [1, 2] }.sum() == 3, 20)
+    good += check(held { c: new_shelf() }.sum() == 3, 21)
+    good += check(held { c: new_shelf() }.both_ends() == 6, 22)
+    good += check(of_list(&[1, 2]) == 3, 23)
+    var sm = new_shelf()
+    good += check(twice_mut(&mut sm) == 2121, 24)
+    var cd = countdown { n: 2 }
+    good += check(twice_mut(&mut cd) == 21, 25)
+    cd = countdown { n: 2 }
+    good += check(run(&mut cd) == 21, 26)
+    good += check(cd.n == 0, 27)
+    good

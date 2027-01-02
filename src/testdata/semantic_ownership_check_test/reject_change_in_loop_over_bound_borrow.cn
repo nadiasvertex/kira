@@ -1,0 +1,34 @@
+module main
+
+# A loop over the `&C` of `where &C: into_iterator[E]` keeps `c` borrowed until
+# it ends, as does an iterator made from the `&C` (ch. 14). Such a bound gives no
+# value away: a method that takes `self` by value cannot be called on the `&C`.
+
+trait closes:
+    def close(self: self) -> int32
+def give[C](c: C) -> int32: 1
+def start[C](c: C) -> C.iter where C: into_iterator[int32]: c.into_iter()
+def moved[C](a: C) -> int32 where &C: into_iterator[int32]:
+    for x in &a:
+        return give(a)
+    0
+def assigned[C](b: &mut C, with: C) where &mut C: into_iterator[int32]:
+    for x in b:
+        *b = with
+        return
+def both_ways[C](c: C) -> int32 where &mut C: into_iterator[int32], &C: into_iterator[int32]:
+    var d = c
+    var t = 0
+    for x in &d:
+        for y in &mut d:
+            t += x + y
+    t
+def held_iterator[C](e: C) -> int32 where &C: into_iterator[int32]:
+    var i = start(&e)
+    let n = give(e)
+    n + (i.next() or else 0)
+def taken[C](f: &C) -> int32 where &C: into_iterator[int32]:
+    var i = f.into_iter()
+    i.next() or else 0
+def closed[C](g: &C) -> int32 where &C: closes: g.close()
+def main() -> int32: 0

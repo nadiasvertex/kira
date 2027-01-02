@@ -280,7 +280,7 @@ auto checker::add_concept_facts(type_id subject,
           const resolve_ctx &ctx) -> std::optional<type_id> {
         const auto constrained = resolve_type(*constraint.subject, ctx);
         if (constrained == subject ||
-            session_.types_.entry(constrained).kind ==
+            session_.types_.entry(strip_refs(constrained)).kind ==
                 type_kind::type_param_kind ||
             copies_with_parts(constrained)) {
           add_bound_facts(constrained, bound, ctx, reach);
@@ -522,6 +522,13 @@ auto checker::core_bound_terms(type_id subject, const ast::type_expr &bound,
     }
     if (auto made = core_bound_term(
             subject, ast::cast<const ast::named_type>(*term), ctx)) {
+      // As in `add_bound_facts`, a bound on a reference is on the reference
+      // and on what it refers to.
+      if (made->trait != nullptr && made->subject != subject) {
+        auto of_reference = *made;
+        of_reference.subject = subject;
+        out.push_back(std::move(of_reference));
+      }
       out.push_back(std::move(*made));
     }
   }
@@ -2996,8 +3003,17 @@ auto checker::impl_assoc_types(type_id subject, const ast::trait_decl &trait,
 auto checker::project(type_id subject, const ast::trait_decl &trait,
                       const std::vector<type_id> &args, std::string_view assoc)
     -> type_id {
-  const auto stripped = strip_refs(settle(subject));
+  const auto lent = settle(subject);
+  const auto stripped = strip_refs(lent);
   const auto kind = session_.types_.entry(stripped).kind;
+  // A loop over a borrow does not use the iterator of a loop over the value, so
+  // `(&C).iter` is not `C.iter`. Any other trait of a borrow is its value's.
+  if (lent != stripped && mentions_template_param(stripped) &&
+      &trait == standard_trait("into_iterator")) {
+    const auto projected = session_.types_.projection(lent, trait, args, assoc);
+    note_assoc_bound(projected);
+    return projected;
+  }
   const auto by_default = [&] -> type_id {
     return bound_assoc_type(type_fact{.trait = &trait, .args = args}, stripped,
                             assoc);

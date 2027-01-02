@@ -283,9 +283,9 @@ auto body_builder::settle(type_id type, source_span span) -> result<type_id> {
 }
 
 auto body_builder::is_open_param(type_id id) const -> bool {
-  // `T.item` is open where `T` is.
+  // `T.item` is open where `T` is, and so is `(&T).item`.
   while (src_.types.entry(id).trait != nullptr) {
-    id = src_.types.entry(id).result;
+    id = strip_refs(src_.types.entry(id).result);
   }
   return open_params_.contains(id);
 }

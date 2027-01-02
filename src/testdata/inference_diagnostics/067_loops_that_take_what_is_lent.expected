@@ -55,8 +55,8 @@ error: `total` needs `C: into_iterator[int32]`, and nothing says this function's
 error: cannot loop over a borrowed `C`
   --> 067_loops_that_take_what_is_lent.cn:64:14
    64 |     for x in &c:
-      |              ^^ a bound says how to loop over the value, not over a `&C`
-  help: Loop over the value itself. Or add `where &C: into_iterator[int32]`, and pass the borrow to a function that loops, like `def f[X](xs: X) where X: into_iterator[int32]`.
+      |              ^^ no bound says how to loop over a `&C`
+  help: Loop over the value itself. Or add `where &C: into_iterator[int32]`, which says how to loop over the borrow.
 
 error: cannot loop over a borrowed `bag`
   --> 067_loops_that_take_what_is_lent.cn:27:14

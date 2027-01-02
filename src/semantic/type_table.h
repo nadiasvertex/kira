@@ -233,10 +233,15 @@ public:
                                 const ast::type_param *decl = nullptr)
       -> type_id;
   /// Interns the associated type `assoc` of the type parameter `subject`'s
-  /// impl of `trait[args]`. See `type_entry::trait`.
+  /// impl of `trait[args]`. A subject that is a reference to one is for the
+  /// iterator of a loop over the borrow (`checker::project`). See
+  /// `type_entry::trait`.
   [[nodiscard]] auto projection(type_id subject, const ast::trait_decl &trait,
                                 std::vector<type_id> args,
                                 std::string_view assoc) -> type_id;
+  /// The id `ref_to` made for these, if it was asked for them.
+  [[nodiscard]] auto find_ref(type_id inner, bool is_mut) const
+      -> std::optional<type_id>;
   /// The id `projection` made for these, if it was asked for them.
   [[nodiscard]] auto find_projection(type_id subject,
                                      const ast::trait_decl &trait,

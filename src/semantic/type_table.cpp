@@ -153,9 +153,23 @@ auto type_table::fn_of(std::vector<type_id> params, type_id result) -> type_id {
                                            .result = result});
 }
 
-/// Interns using the inner id and mutability as the key.
+namespace {
+
+/// A reference's key: the inner id and mutability.
+auto ref_key(type_id inner, bool is_mut) -> std::string {
+  return std::format("r:{}:{}", inner, is_mut);
+}
+
+} // namespace
+
+auto type_table::find_ref(type_id inner, bool is_mut) const
+    -> std::optional<type_id> {
+  const auto found = interned_.find(ref_key(inner, is_mut));
+  return found != interned_.end() ? std::optional(found->second) : std::nullopt;
+}
+
 auto type_table::ref_to(type_id inner, bool is_mut) -> type_id {
-  return intern(std::format("r:{}:{}", inner, is_mut),
+  return intern(ref_key(inner, is_mut),
                 type_entry{.kind = type_kind::ref_kind,
                            .name = "ref",
                            .result = inner,
@@ -247,7 +261,10 @@ auto type_table::projection(type_id subject, const ast::trait_decl &trait,
                             std::vector<type_id> args, std::string_view assoc)
     -> type_id {
   auto key = projection_key(subject, trait, args, assoc);
-  auto name = std::format("{}.{}", display(subject), assoc);
+  const auto shown = display(subject);
+  auto name = entry(subject).kind == type_kind::ref_kind
+                  ? std::format("({}).{}", shown, assoc)
+                  : std::format("{}.{}", shown, assoc);
   return intern(std::move(key), type_entry{.kind = type_kind::type_param_kind,
                                            .name = std::move(name),
                                            .args = std::move(args),

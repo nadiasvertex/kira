@@ -161,10 +161,14 @@ A generic body is checked **once**, against the facts its signature declares —
    `into_iterator[E]` has a rule of its own, because a loop over a borrow copies the elements out and leaves the collection. A borrowed collection meets it when `E` is `copy` and the collection has an `iter` that gives those elements ([The Iterator Protocol](../04-stdlib/algorithms/48-iterator-protocol.md#loops-over-a-borrow)), as the built-in collections do, or is `copy` itself. A borrow of a type parameter, `&C` or `&mut C`, does not meet it under `C: into_iterator[E]`, because that bound says nothing of borrows. `where &C: into_iterator[E]` does:
 
    ```cinder
-   def total_twice[C](xs: &C) -> int32 where &C: into_iterator[int32]: total(xs) + total(xs)
+   def added[C](xs: &C) -> int32 where &C: into_iterator[int32]:
+       var t = 0
+       for x in xs:
+           t += x
+       t + total(xs)
    ```
 
-   A loop written over the `&C` itself is not built yet, so pass the borrow to a function that loops, as here. With `trait closes` and `def close(self: self)`, `shut(&door)` is an error for `def shut[T: closes](x: T)`, and `shut(door)` is not.
+   The loop leaves what `xs` refers to, and so does `total(xs)`. With `trait closes` and `def close(self: self)`, `shut(&door)` is an error for `def shut[T: closes](x: T)`, and `shut(door)` is not.
 
   `into_iter` itself takes the collection, so a generic function that calls it by name cannot be given a borrow of a collection that is not `copy`. The call of the function is accepted, since the bound holds, and the error is reported in the instance: "`into_iter` takes the value for itself, and a `&list[int32]` only lends it".
 4. **Category bounds** are builtin concepts — `integer`, `signed_integer`, `unsigned_integer`, `float`, `numeric`, and `numeric_convertible` (the `numeric` types and `bool`) (`std.traits`, prelude-visible) — satisfied by exactly the builtin scalar types their names say. They are what a literal or a numeric cast on `T` needs, and each implies the operator traits its members implement. A numeric conversion (`int64(x)`) needs only `numeric_convertible`.

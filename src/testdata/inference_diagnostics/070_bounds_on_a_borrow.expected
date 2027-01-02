@@ -1,0 +1,28 @@
+error: cannot loop over a borrowed `C`
+  --> 070_bounds_on_a_borrow.cn:17:14
+   17 |     for x in c:
+      |              ^ no bound says how to loop over a `&mut C`
+  help: Loop over the value itself. Or add `where &mut C: into_iterator[int32]`, which says how to loop over the borrow.
+
+error: cannot loop over a borrowed `C`
+  --> 070_bounds_on_a_borrow.cn:22:14
+   22 |     for x in c:
+      |              ^ no bound says how to loop over a `&C`
+  help: Loop over the value itself. Or add `where &C: into_iterator[int32]`, which says how to loop over the borrow.
+
+error: return type mismatch: expected `string`, found `int32`
+  --> 070_bounds_on_a_borrow.cn:27:16
+   27 |         return x
+      |                ^ this returns `int32`
+  note: the enclosing function is declared to return `string`
+
+error: `by_concept` needs `C: lends`, and `bag` does not satisfy it
+  --> 070_bounds_on_a_borrow.cn:43:37
+   43 | def main() -> int32: stated(&[1]) + by_concept(&bag { n: 1 })
+      |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^ `C` is `bag` in this call
+  note: `by_concept`'s bound on `C` is declared here
+    --> 070_bounds_on_a_borrow.cn:36:19
+     36 | def by_concept[C: lends](c: &C) -> int32:
+        |                   ^^^^^ the bound
+  help: Pass a type that implements `lends`, or implement it for `bag` — `impl lends for bag:`.
+
