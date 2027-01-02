@@ -2058,8 +2058,14 @@ private:
   /// The answers of `requires_copy`.
   std::unordered_map<const ast::trait_decl *, bool> requires_copy_;
 
-  /// The answers of `takes_ownership`.
-  std::unordered_map<const ast::trait_decl *, bool> takes_ownership_;
+  /// How the methods of a trait, and of the traits it requires, take `self`.
+  struct trait_receivers {
+    bool takes = false;   ///< One takes it by value.
+    bool changes = false; ///< One takes it as `mut self`.
+  };
+  /// The answers of `receivers_of`.
+  std::unordered_map<const ast::trait_decl *, trait_receivers>
+      trait_receivers_;
 
   // ==========================================================================
   //  check_bounds.cpp
@@ -2241,19 +2247,30 @@ private:
   /// type with the trait copies.
   auto requires_copy(const ast::trait_decl &trait) -> bool;
 
-  /// Whether `trait`, or a trait it requires, has a method that takes `self`
-  /// by value.
-  auto takes_ownership(const ast::trait_decl &trait) -> bool;
+  auto receivers_of(const ast::trait_decl &trait) -> trait_receivers;
 
-  /// Whether `subject` is a borrow of a value that `trait` has to take: it
-  /// lends the value and cannot give it away. A borrowed collection still
-  /// meets `into_iterator` when its elements copy.
-  auto borrow_lacks_ownership(type_id subject, const ast::trait_decl &trait)
-      -> bool;
+  /// Why a borrow does not have a trait that the value it lends has.
+  enum class borrow_gap : std::uint8_t {
+    none,
+    takes,   ///< The trait takes the value, which the borrow cannot give.
+    changes, ///< The trait changes the value, which a `&` does not allow.
+  };
 
-  /// `borrow_lacks_ownership` for the trait that a diagnostic spells
-  /// `missing`, with or without its arguments.
-  auto lends_what_is_taken(type_id subject, std::string_view missing) -> bool;
+  /// What keeps `subject`, if it is a borrow, from `trait[args]`. A borrowed
+  /// collection meets `into_iterator[E]` when a loop can go through the borrow
+  /// and give an `E` (`lent_loop_gap`).
+  auto borrow_gap_of(type_id subject, const ast::trait_decl &trait,
+                     const std::vector<type_id> &args) -> borrow_gap;
+  auto lent_loop_gap(type_id subject, type_id wanted) -> borrow_gap;
+
+  /// What to do about the `borrow_gap` that keeps `subject` from `bound`; none
+  /// when something else does.
+  auto borrow_gap_help(type_id subject, const ast::type_expr &bound,
+                       const resolve_ctx &ctx) -> std::optional<std::string>;
+  auto borrow_gap_help(type_id subject, const ast::trait_decl &trait,
+                       const std::vector<type_id> &args)
+      -> std::optional<std::string>;
+  auto iter_method_help(type_id collection) -> std::string;
 
   /// The element that keeps `subject` from the `into_iterator` a diagnostic
   /// spells `missing`, because its impl is only for elements that copy.
@@ -2268,9 +2285,11 @@ private:
   [[nodiscard]] auto copies_with_parts(type_id id) const -> bool;
 
   auto value_is_copy(type_id id) -> bool;
-  auto require_copied_elements(const ast::expr &iterable_expr,
-                               type_id iterable,
-                               const iterator_loop_dispatch &route) -> void;
+  /// Reports a loop over a borrow that needs more than the borrow lends: one
+  /// that would move the elements out, take the collection, or run an iterator
+  /// through a `&`.
+  auto check_lent_loop(const ast::expr &iterable_expr, type_id iterable,
+                       const iterator_loop_dispatch &route) -> void;
 
   /// `value_is_copy`, where `bound_says` answers for a type whose definition
   /// is not known: a parameter, `F[T]`, a `some A`, or one still open.
@@ -7141,6 +7160,9 @@ private:
 
   auto reject_shared_generator(const ast::expr &iterable_expr, type_id iterable)
       -> bool;
+  auto report_run_through_borrow(const ast::expr &iterable_expr,
+                                 type_id iterable, std::string_view what)
+      -> void;
 
   auto record_loop_route(const ast::node &site, iterator_loop_dispatch route)
       -> void;
@@ -7202,8 +7224,15 @@ private:
 
   auto infer_yield(const ast::yield_expr &expr) -> type_id;
 
+  /// With `from_bound`, a function `iter` of the program is not used: a bound
+  /// has to mean the same in every module, and a module sees only some of them.
   auto try_resolve_iter_borrow(type_id operand, bool is_mut,
-                               const ast::node *site)
+                               const ast::node *site, bool from_bound = false)
+      -> std::optional<iterator_loop_dispatch>;
+
+  /// The loop over a borrowed `referent` through its `iter`, which copies out
+  /// the elements that `iter` only lends.
+  auto lent_loop(type_id referent, const ast::node *site, bool from_bound)
       -> std::optional<iterator_loop_dispatch>;
 
   auto loop_method(type_id type, std::string_view trait_name,

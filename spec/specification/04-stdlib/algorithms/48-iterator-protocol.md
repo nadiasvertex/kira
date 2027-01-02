@@ -39,7 +39,15 @@ pub trait into_iterator[T]:
 - For types where iterating means handing back something *else*. An iterator has this trait without an impl ([Iterators as collections](#iterators-as-collections)). `for` does not require it: a type with a suitable `next` in an `extend` block can be looped over too.
 - The type an impl sets as `iter` must implement `iterator[T]`. A `next` method in an `extend` block is not enough here, because generic code calls `next` through the trait.
 
-`into_iter` takes `self` by value ([Receivers](../../02-intermediate/14-ownership-and-borrowing.md#receivers)), and an impl writes it `into_iter(self: self)` too. So `for x in v` over a type that only implements `into_iterator` moves `v`. The loop owns the iterator `into_iter` returns and drops it when the loop ends, which drops the elements it never yielded; the loop variable owns each element it is given. Through a reference (`for x in r` with `r: &list[T]`) there is no collection to consume, so the loop is rejected unless `T` is `copy`. Writing the loop's iterable as an explicit borrow instead — `for x in &v` / `for x in &mut v` — dispatches to a UFCS free function named `iter` / `iter_mut` (the same constructors described below for `list[T]`) rather than `into_iter`, so `v` is not moved and is fully usable again once the loop ends. This route is tried before `into_iterator`, so a type offering both never has its `&`/`&mut` iteration silently consume the collection.
+`into_iter` takes `self` by value ([Receivers](../../02-intermediate/14-ownership-and-borrowing.md#receivers)), and an impl writes it `into_iter(self: self)` too. So `for x in v` over a type that only implements `into_iterator` moves `v`. The loop owns the iterator `into_iter` returns and drops it when the loop ends, which drops the elements it never yielded; the loop variable owns each element it is given. Writing the loop's iterable as an explicit borrow instead — `for x in &v` / `for x in &mut v` — dispatches to a UFCS free function named `iter` / `iter_mut` (the same constructors described below for `list[T]`) rather than `into_iter`, so `v` is not moved and is fully usable again once the loop ends. This route is tried before `into_iterator`, so a type offering both never has its `&`/`&mut` iteration silently consume the collection.
+
+### Loops over a borrow
+
+Through a reference (`for x in r` with `r: &list[T]`) there is no collection to consume. The loop calls `iter` and copies each element out of the `&T` it gives, so it is rejected unless `T` is `copy`.
+
+- A type that only implements `into_iterator` cannot be looped over through a `&` or `&mut`: "cannot loop over a borrowed `bag`". Its `into_iter` would take the collection. A method `iter(self)` in an `extend` block makes the loop possible. A borrow of a `copy` collection is copied instead.
+- An iterator cannot be looped over through a `&`, since `next` changes it. Through a `&mut` the loop takes the values that are left.
+- Generic code follows the same rules: a borrow meets `into_iterator[E]` only when a loop over it can give an `E` ([Call sites](../../02-intermediate/19-generics-and-inference.md)). Only a method `iter`, or the library's function, counts there. A function `iter(b: &bag)` of the program serves the loops written where it can be seen, and a bound has to mean the same in every module.
 
 ```cinder
 pub trait from_iter[T]:
@@ -151,7 +159,7 @@ total_of(countdown { n: 3 })   # 6
 - This is a rule of the language, not an impl in the library. One impl for every iterator would overlap every other impl of `into_iterator`, because bounds do not keep two impls apart ([Coherence](../../02-intermediate/21-coherence-and-orphan-rule.md#an-iterator-is-its-own-collection)).
 - An impl of `into_iterator` for an iterator takes the place of the rule. A `for` over the iterator then calls its `into_iter`, as generic code does.
 - Under the bound `I: iterator[E]`, `I.iter` is not known to be `I`, since the type may have an impl of its own.
-- For the same reason a borrow of an `I`, `&I` or `&mut I`, does not meet `into_iterator[E]` in generic code. A `&mut` of an iterator whose type is known does.
+- For the same reason a borrow of an `I`, `&I` or `&mut I`, does not meet `into_iterator[E]` in generic code, unless a bound like `where &mut I: into_iterator[E]` says so. A `&mut` of an iterator whose type is known does.
 
 ## Example
 

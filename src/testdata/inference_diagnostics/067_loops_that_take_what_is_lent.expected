@@ -1,0 +1,70 @@
+error: cannot loop over a borrowed `bag`
+  --> 067_loops_that_take_what_is_lent.cn:34:14
+   34 |     for x in &b:
+      |              ^^ `into_iter` takes the `bag` for itself, and a `&bag` only lends it
+  help: Loop over the value itself. If a borrowed `bag` can be looped over too, give `bag` a method `iter(self)` that returns an iterator: a loop over a borrow calls it.
+
+error: cannot loop over a borrowed `bag`
+  --> 067_loops_that_take_what_is_lent.cn:41:14
+   41 |     for x in &mut g.b:
+      |              ^^^^^^^^ `into_iter` takes the `bag` for itself, and a `&mut bag` only lends it
+  help: Loop over the value itself. If a borrowed `bag` can be looped over too, give `bag` a method `iter(self)` that returns an iterator: a loop over a borrow calls it.
+
+error: cannot loop over a borrowed `bag`
+  --> 067_loops_that_take_what_is_lent.cn:47:14
+   47 |     for x in same(b):
+      |              ^^^^^^^ `into_iter` takes the `bag` for itself, and a `&bag` only lends it
+  help: Loop over the value itself. If a borrowed `bag` can be looped over too, give `bag` a method `iter(self)` that returns an iterator: a loop over a borrow calls it.
+
+error: `total` needs `C: into_iterator[int32]`, and `&bag` does not satisfy it
+  --> 067_loops_that_take_what_is_lent.cn:51:33
+   51 | def by_bound(b: &bag) -> int32: total(b)
+      |                                 ^^^^^^^^ `C` is `&bag` in this call
+  note: `total`'s bound on `C` is declared here
+    --> 067_loops_that_take_what_is_lent.cn:20:39
+     20 | def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+        |                                       ^^^^^^^^^^^^^^^^^^^^ the bound
+  help: `&bag` only lends the value, and `into_iterator[int32]` can take it for itself. Pass the value instead of a borrow of it, or a copy made for the call. If a borrowed `bag` can be looped over too, give `bag` a method `iter(self)` that returns an iterator: a loop over a borrow calls it.
+
+error: cannot loop over an iterator through a `&countdown`
+  --> 067_loops_that_take_what_is_lent.cn:56:14
+   56 |     for x in c:
+      |              ^ taking its next value changes the iterator
+  help: Lend it as a `&mut`, or loop over the iterator itself.
+
+error: `total` needs `C: into_iterator[int32]`, and nothing says this function's `&C` is one
+  --> 067_loops_that_take_what_is_lent.cn:60:61
+   60 | def outer[C](c: &C) -> int32 where C: into_iterator[int32]: total(c)
+      |                                                             ^^^^^^^^ `total`'s `C` is this function's `&C` here
+  note: `total`'s bound on `C` is declared here
+    --> 067_loops_that_take_what_is_lent.cn:20:39
+     20 | def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+        |                                       ^^^^^^^^^^^^^^^^^^^^ the bound
+  help: `&C` only lends the value, and `into_iterator[int32]` can take it for itself. Pass the value instead of a borrow of it, or a copy made for the call. If only collections that can be looped over through a borrow are meant, add `where &C: into_iterator[int32]`.
+
+error: `total` needs `C: into_iterator[int32]`, and nothing says this function's `&mut C` is one
+  --> 067_loops_that_take_what_is_lent.cn:61:69
+   61 | def outer_mut[C](c: &mut C) -> int32 where C: into_iterator[int32]: total(c)
+      |                                                                     ^^^^^^^^ `total`'s `C` is this function's `&mut C` here
+  note: `total`'s bound on `C` is declared here
+    --> 067_loops_that_take_what_is_lent.cn:20:39
+     20 | def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+        |                                       ^^^^^^^^^^^^^^^^^^^^ the bound
+  help: `&mut C` only lends the value, and `into_iterator[int32]` can take it for itself. Pass the value instead of a borrow of it, or a copy made for the call. If only collections that can be looped over through a borrow are meant, add `where &mut C: into_iterator[int32]`.
+
+error: cannot loop over a borrowed `C`
+  --> 067_loops_that_take_what_is_lent.cn:64:14
+   64 |     for x in &c:
+      |              ^^ a bound says how to loop over the value, not over a `&C`
+  help: Loop over the value itself. Or add `where &C: into_iterator[int32]`, and pass the borrow to a function that loops, like `def f[X](xs: X) where X: into_iterator[int32]`.
+
+error: cannot loop over a borrowed `bag`
+  --> 067_loops_that_take_what_is_lent.cn:27:14
+   27 |     for x in xs:
+      |              ^^ `into_iter` takes the `bag` for itself, and a `&bag` only lends it
+  help: Loop over the value itself. If a borrowed `bag` can be looped over too, give `bag` a method `iter(self)` that returns an iterator: a loop over a borrow calls it.
+  note: instantiated from here, as `added$_bag`
+    --> 067_loops_that_take_what_is_lent.cn:52:37
+     52 | def per_instance(b: &bag) -> int32: added(b)
+        |                                     ^^^^^^^^ this call needs that copy
+

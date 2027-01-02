@@ -1050,8 +1050,12 @@ auto checker::record_hidden_type(const ast::func_decl &decl,
     if (satisfies_trait(underlying, *required.trait, required.trait_args)) {
       continue;
     }
-    const auto help = assoc_override_help(underlying, *required.trait,
-                                          required.trait_args);
+    const auto lent = borrow_gap_help(underlying, *required.trait,
+                                      required.trait_args);
+    const auto help = lent.has_value()
+                          ? lent
+                          : assoc_override_help(underlying, *required.trait,
+                                                required.trait_args);
     error_with_help(
         decl.return_type->span,
         std::format("`{}` does not implement `{}`{}",

@@ -1,0 +1,46 @@
+module inference.borrows_of_changing_traits
+
+# A `&` of a value does not have a trait with a `mut self` method: generic code
+# would change the value through it.
+
+type countdown = { n: int32 }
+impl iterator[int32] for countdown:
+    def next(mut self) -> option[int32]:
+        if self.n <= 0:
+            return @none
+        self.n = self.n - 1
+        return @some(self.n + 1)
+
+trait bumps:
+    def bump(mut self) -> int32
+trait bumps_twice requires bumps:
+    def label(self) -> int32
+impl bumps for countdown:
+    def bump(mut self) -> int32:
+        self.n += 1
+        self.n
+impl bumps_twice for countdown:
+    def label(self) -> int32: self.n
+
+def first[I](it: I) -> int32 where I: iterator[int32]:
+    var i = it
+    i.next() or else 0
+def bumped[T: bumps](x: T) -> int32:
+    var y = x
+    y.bump()
+def labelled[T: bumps_twice](x: T) -> int32: x.label()
+
+def of_known(c: &countdown) -> int32: first(c)
+def of_parameter[I](it: &I) -> int32 where I: iterator[int32]: first(it)
+def by_name(c: &countdown) -> int32: c.sum()
+def of_program(c: &countdown) -> int32: bumped(c)
+def of_required(c: &countdown) -> int32: labelled(c)
+def promised(c: &countdown) -> some iterator[int32]: c
+
+# These are fine.
+def through_mut(c: &mut countdown) -> int32: first(c)
+def program_through_mut(c: &mut countdown) -> int32: bumped(c)
+def required_through_mut(c: &mut countdown) -> int32: labelled(c)
+def of_mut_parameter[I](it: &mut I) -> int32 where I: iterator[int32]: first(it)
+
+def main() -> int32: 0

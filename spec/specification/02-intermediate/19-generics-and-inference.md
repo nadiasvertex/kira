@@ -154,7 +154,17 @@ A generic body is checked **once**, against the facts its signature declares —
    ```
 3. **Call sites.** When a call solves `T := X`, every bound on `T` is checked against `X` there, and a failure names the bound and where it was declared. No instance of a function whose bounds do not hold is ever made. A method of a generic `impl` or `extend` block is called under its block's bounds too: the block's parameters are solved from the receiver or the target, and its inline bounds and an `impl` block's `where` clause are checked at the call. The bounds of a `type` declaration's parameters (`type held[S: source]`) are checked where the type is written with its arguments, and where a struct literal or a variant gives them.
 
-   A `&X` meets a bound that `X` meets, except for a trait with a method that takes `self` by value. Such a method could keep or drop the value, and the borrow does not own it, so only a borrow of a `copy` type meets the trait. `into_iterator[E]` is met by a borrowed collection when `E` is `copy`, because a loop over one copies its elements. With `trait closes` and `def close(self: self)`, `shut(&door)` is an error for `def shut[T: closes](x: T)`, and `shut(door)` is not.
+   A `&X` or `&mut X` meets a bound that `X` meets, with two exceptions. They count a method of a trait that the bound's trait requires, too.
+   - A trait with a method that takes `self` by value. Such a method could keep or drop the value, and the borrow does not own it, so only a borrow of a `copy` type meets the trait.
+   - A trait with a `mut self` method. A `&X` does not meet it, since the method would change a value that is only lent for reading. A `&mut X` does. So `&it` does not meet `iterator[E]` for an iterator `it`, and `(&it).sum()` is an error.
+
+   `into_iterator[E]` has a rule of its own, because a loop over a borrow copies the elements out and leaves the collection. A borrowed collection meets it when `E` is `copy` and the collection has an `iter` that gives those elements ([The Iterator Protocol](../04-stdlib/algorithms/48-iterator-protocol.md#loops-over-a-borrow)), as the built-in collections do, or is `copy` itself. A borrow of a type parameter, `&C` or `&mut C`, does not meet it under `C: into_iterator[E]`, because that bound says nothing of borrows. `where &C: into_iterator[E]` does:
+
+   ```cinder
+   def total_twice[C](xs: &C) -> int32 where &C: into_iterator[int32]: total(xs) + total(xs)
+   ```
+
+   A loop written over the `&C` itself is not built yet, so pass the borrow to a function that loops, as here. With `trait closes` and `def close(self: self)`, `shut(&door)` is an error for `def shut[T: closes](x: T)`, and `shut(door)` is not.
 
   `into_iter` itself takes the collection, so a generic function that calls it by name cannot be given a borrow of a collection that is not `copy`. The call of the function is accepted, since the bound holds, and the error is reported in the instance: "`into_iter` takes the value for itself, and a `&list[int32]` only lends it".
 4. **Category bounds** are builtin concepts — `integer`, `signed_integer`, `unsigned_integer`, `float`, `numeric`, and `numeric_convertible` (the `numeric` types and `bool`) (`std.traits`, prelude-visible) — satisfied by exactly the builtin scalar types their names say. They are what a literal or a numeric cast on `T` needs, and each implies the operator traits its members implement. A numeric conversion (`int64(x)`) needs only `numeric_convertible`.
@@ -188,7 +198,7 @@ The built-in types have standard impls of the indexing and iteration traits, so 
 
 - A range of an array, a `list` or a `slice[T]` reads as a `slice[T]`. Through a bound this is so for a `slice_mut[T]` as well, because `index` only borrows it. `xs[a..b]` written on a `slice_mut[T]` itself is a `slice_mut[T]`.
 - A slice only lends its elements, so one of elements that are not `copy` does not meet `into_iterator`.
-- A `&` of an iterator or a generator does not meet `into_iterator`, since taking a value changes it. A `&mut` of one does, and a loop over it takes the values that are left.
+- A `&` of an iterator or a generator does not meet `into_iterator` or `iterator`, since taking a value changes it. A `&mut` of one does, and a loop over it takes the values that are left.
 - A type parameter with the bound `I: iterator[E]` meets `into_iterator[E]`, as the types it stands for do ([The Iterator Protocol](../04-stdlib/algorithms/48-iterator-protocol.md#iterators-as-collections)). A `&I` or `&mut I` does not.
 
 ```cinder

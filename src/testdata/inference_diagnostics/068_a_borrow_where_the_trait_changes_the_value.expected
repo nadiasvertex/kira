@@ -1,0 +1,56 @@
+error: `first` needs `I: iterator[int32]`, and `&countdown` does not satisfy it
+  --> 068_a_borrow_where_the_trait_changes_the_value.cn:33:39
+   33 | def of_known(c: &countdown) -> int32: first(c)
+      |                                       ^^^^^^^^ `I` is `&countdown` in this call
+  note: `first`'s bound on `I` is declared here
+    --> 068_a_borrow_where_the_trait_changes_the_value.cn:25:39
+     25 | def first[I](it: I) -> int32 where I: iterator[int32]:
+        |                                       ^^^^^^^^^^^^^^^ the bound
+  help: `&countdown` only lends the value for reading, and `iterator[int32]` can change it. Lend it as a `&mut`, or pass the value instead of a borrow of it.
+
+error: `first` needs `I: iterator[int32]`, and nothing says this function's `&I` is one
+  --> 068_a_borrow_where_the_trait_changes_the_value.cn:34:64
+   34 | def of_parameter[I](it: &I) -> int32 where I: iterator[int32]: first(it)
+      |                                                                ^^^^^^^^^ `first`'s `I` is this function's `&I` here
+  note: `first`'s bound on `I` is declared here
+    --> 068_a_borrow_where_the_trait_changes_the_value.cn:25:39
+     25 | def first[I](it: I) -> int32 where I: iterator[int32]:
+        |                                       ^^^^^^^^^^^^^^^ the bound
+  help: `&I` only lends the value for reading, and `iterator[int32]` can change it. Lend it as a `&mut`, or pass the value instead of a borrow of it.
+
+error: `sum` needs `I: iterator[int32]`, and `&countdown` does not satisfy it
+  --> 068_a_borrow_where_the_trait_changes_the_value.cn:35:38
+   35 | def by_name(c: &countdown) -> int32: c.sum()
+      |                                      ^^^^^^^ `I` is `&countdown` in this call
+  note: `sum`'s bound on `I` is declared here
+    --> /Users/csnelson/Library/Caches/bazel/_bazel_csnelson/b98f3a165743d80bea1f0ec1274a4230/execroot/_main/bazel-out/darwin_arm64-fastbuild/bin/src/inference_diagnostics_test.runfiles/_main/src/std/algo.cn:1390:40
+    1390 | pub def sum[I, T](it: I) -> T where I: iterator[T], T: add + zero:
+         |                                        ^^^^^^^^^^^ the bound
+  help: `&countdown` only lends the value for reading, and `iterator[int32]` can change it. Lend it as a `&mut`, or pass the value instead of a borrow of it.
+
+error: `bumped` needs `T: bumps`, and `&countdown` does not satisfy it
+  --> 068_a_borrow_where_the_trait_changes_the_value.cn:36:41
+   36 | def of_program(c: &countdown) -> int32: bumped(c)
+      |                                         ^^^^^^^^^ `T` is `&countdown` in this call
+  note: `bumped`'s bound on `T` is declared here
+    --> 068_a_borrow_where_the_trait_changes_the_value.cn:28:15
+     28 | def bumped[T: bumps](x: T) -> int32:
+        |               ^^^^^ the bound
+  help: `&countdown` only lends the value for reading, and `bumps` can change it. Lend it as a `&mut`, or pass the value instead of a borrow of it.
+
+error: `labelled` needs `T: bumps_twice`, and `&countdown` does not satisfy it
+  --> 068_a_borrow_where_the_trait_changes_the_value.cn:37:42
+   37 | def of_required(c: &countdown) -> int32: labelled(c)
+      |                                          ^^^^^^^^^^^ `T` is `&countdown` in this call
+  note: `labelled`'s bound on `T` is declared here
+    --> 068_a_borrow_where_the_trait_changes_the_value.cn:31:17
+     31 | def labelled[T: bumps_twice](x: T) -> int32: x.label()
+        |                 ^^^^^^^^^^^ the bound
+  help: `&countdown` only lends the value for reading, and `bumps_twice` can change it. Lend it as a `&mut`, or pass the value instead of a borrow of it.
+
+error: `&countdown` does not implement `iterator` as the bound promises
+  --> 068_a_borrow_where_the_trait_changes_the_value.cn:38:32
+   38 | def promised(c: &countdown) -> some iterator[int32]: c
+      |                                ^^^^^^^^^^^^^^^^^^^^ existential bound not satisfied
+  help: `&countdown` only lends the value for reading, and `iterator[int32]` can change it. Lend it as a `&mut`, or pass the value instead of a borrow of it.
+

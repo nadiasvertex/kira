@@ -1206,7 +1206,7 @@ auto checker::resolve_loop_iterable(const ast::expr &iterable_expr,
     defer_loop_route(iterable_expr, site, iterable);
     const auto element =
         resolve_loop_route(iterable_expr, iterable, &site, route);
-    require_copied_elements(iterable_expr, iterable, route);
+    check_lent_loop(iterable_expr, iterable, route);
     const auto routed = route.decl != nullptr;
     record_loop_route(site, std::move(route));
     return routed ? element
@@ -1244,7 +1244,7 @@ auto checker::resolve_loop_iterable(const ast::expr &iterable_expr,
                                                k_unknown_type);
                         return;
                       }
-                      require_copied_elements(iterable_expr, settled, routed);
+                      check_lent_loop(iterable_expr, settled, routed);
                       record_loop_route(site, std::move(routed));
                     });
   return element;
@@ -1273,22 +1273,29 @@ auto checker::reject_shared_generator(const ast::expr &iterable_expr,
   if (!lends_shared(iterable)) {
     return false;
   }
+  report_run_through_borrow(iterable_expr, iterable, "generator");
+  return true;
+}
+
+auto checker::report_run_through_borrow(const ast::expr &iterable_expr,
+                                        type_id iterable, std::string_view what)
+    -> void {
   const auto *borrow = ast::as<const ast::unary_expr>(&iterable_expr);
   const auto *named =
       borrow != nullptr ? ast::as<const ast::ident_expr>(borrow->operand.get())
                         : nullptr;
   error_with_help(
       iterable_expr.span,
-      std::format("cannot loop over a generator through a `{}`",
+      std::format("cannot loop over {} {} through a `{}`",
+                  what == "iterator" ? "an" : "a", what,
                   session_.types_.display(iterable)),
-      "taking its next value changes the generator",
+      std::format("taking its next value changes the {}", what),
       named != nullptr
           ? std::format("Lend it mutably, like `for x in &mut {}`, or loop "
-                        "over the generator itself.",
-                        named->name)
-          : std::string("Lend it as a `&mut`, or loop over the generator "
-                        "itself."));
-  return true;
+                        "over the {} itself.",
+                        named->name, what)
+          : std::format("Lend it as a `&mut`, or loop over the {} itself.",
+                        what));
 }
 
 auto checker::record_loop_route(const ast::node &site,
@@ -1346,6 +1353,30 @@ auto checker::require_iterable(const ast::expr &iterable_expr, type_id iterable,
       kind == type_kind::param_app_kind) {
     return element;
   }
+  // A bound says how to loop over the value itself, not over a borrow of it.
+  const auto referent = strip_refs(iterable);
+  if (const auto stated = iterable != referent ? bound_loop_element(referent)
+                                               : std::nullopt;
+      stated.has_value()) {
+    const auto shown = session_.types_.display(iterable);
+    auto help = std::string("Loop over the value itself.");
+    if (session_.types_.entry(referent).kind == type_kind::type_param_kind) {
+      const auto bound = display_fact(type_fact{
+          .trait = standard_trait("into_iterator"), .args = {*stated}});
+      help = std::format("Loop over the value itself. Or add `where {0}: {1}`, "
+                         "and pass the borrow to a function that loops, like "
+                         "`def f[X](xs: X) where X: {1}`.",
+                         shown, bound);
+    }
+    error_with_help(
+        iterable_expr.span,
+        std::format("cannot loop over a borrowed `{}`",
+                    session_.types_.display(referent)),
+        std::format("a bound says how to loop over the value, not over a `{}`",
+                    shown),
+        help);
+    return k_error_type;
+  }
   for (const auto *name : {"into_iterator", "iterator"}) {
     const auto found = impls_for(iterable, standard_trait(name));
     if (found.size() < 2) {
@@ -1382,11 +1413,31 @@ auto checker::require_iterable(const ast::expr &iterable_expr, type_id iterable,
 /// A loop over a reference to a collection copies each element out
 /// (`iterator_loop_dispatch::copy_elements`), so the elements must be
 /// `copy`: a loop by value over what a reference only borrows would move
-/// every element out of it.
-auto checker::require_copied_elements(const ast::expr &iterable_expr,
-                                      type_id iterable,
-                                      const iterator_loop_dispatch &route)
-    -> void {
+/// every element out of it. Nor can it call an `into_iter` that takes the
+/// collection, or a `next` that changes what a `&` lends.
+auto checker::check_lent_loop(const ast::expr &iterable_expr, type_id iterable,
+                              const iterator_loop_dispatch &route) -> void {
+  if (!route.copy_elements && !route.adapter_borrows &&
+      route.decl != nullptr &&
+      session_.types_.entry(iterable).kind == type_kind::ref_kind) {
+    const auto &first =
+        route.adapter_decl != nullptr ? *route.adapter_decl : *route.decl;
+    const auto mode = declared_receiver(first);
+    const auto referent = strip_refs(iterable);
+    if (mode == receiver_mode::exclusive && lends_shared(iterable)) {
+      report_run_through_borrow(iterable_expr, iterable, "iterator");
+    } else if (mode == receiver_mode::consuming && !type_is_copy(referent)) {
+      const auto shown = session_.types_.display(referent);
+      error_with_help(
+          iterable_expr.span,
+          std::format("cannot loop over a borrowed `{}`", shown),
+          std::format("`{}` takes the `{}` for itself, and a `{}` only lends it",
+                      first.name, shown, session_.types_.display(iterable)),
+          std::format("Loop over the value itself. {}",
+                      iter_method_help(referent)));
+    }
+    return;
+  }
   if (!route.copy_elements || session_.types_.is_unknown(route.element_type) ||
       route.element_type == k_error_type || value_is_copy(route.element_type)) {
     return;
@@ -1456,8 +1507,9 @@ auto checker::resolve_loop_route(const ast::expr &iterable_expr,
   auto element = element_type_of(iterable, iterable_expr.span);
 
   // A bound on the iterable's type comes before the type's own impls.
-  if (mentions_existential(strip_refs(iterable)) &&
-      only_bounds_say(strip_refs(iterable)) && strip_refs(iterable) != iterable) {
+  if (strip_refs(iterable) != iterable &&
+      (only_bounds_say(strip_refs(iterable)) ||
+       loop_decided_by_bound(iterable))) {
     // The bound says how the value itself is iterated over, not a borrow.
     return k_unknown_type;
   }
@@ -1501,22 +1553,14 @@ auto checker::resolve_loop_route(const ast::expr &iterable_expr,
     // A reference to a collection: `into_iter` would consume what the
     // reference only borrows, so the loop takes the borrowing `iter` and
     // copies each element out (todo 39).
-    auto shared =
-        !session_.types_.is_unknown(iterable) &&
-                session_.types_.entry(iterable).kind == type_kind::ref_kind
-            ? try_resolve_iter_borrow(strip_refs(iterable), false, site)
-            : std::nullopt;
-    const auto yielded = shared.has_value() ? shared->element_type
-                                            : k_unknown_type;
-    if (shared.has_value() && !session_.types_.is_unknown(yielded) &&
-        session_.types_.entry(yielded).kind == type_kind::ref_kind) {
-      element = session_.types_.entry(yielded).result;
-      shared->element_type = element;
-      shared->copy_elements = true;
-      out = std::move(*shared);
-    } else if (shared.has_value() && !session_.types_.is_unknown(yielded)) {
-      // An iterator that makes its values, as a range's does.
-      element = yielded;
+    auto shared = !session_.types_.is_unknown(iterable) &&
+                          session_.types_.entry(iterable).kind ==
+                              type_kind::ref_kind
+                      ? lent_loop(strip_refs(iterable), site,
+                                  !session_.types_.is_unknown(wanted))
+                      : std::nullopt;
+    if (shared.has_value()) {
+      element = shared->element_type;
       out = std::move(*shared);
     } else {
       element = into->element_type;
@@ -2614,10 +2658,13 @@ auto checker::infer_yield(const ast::yield_expr &expr) -> type_id {
 /// `try_resolve_into_iterator`/`try_resolve_iterator` over the whole
 /// (still-referenced) iterable, exactly as before this route existed.
 auto checker::try_resolve_iter_borrow(type_id operand, bool is_mut,
-                                      const ast::node *site)
+                                      const ast::node *site, bool from_bound)
     -> std::optional<iterator_loop_dispatch> {
   const auto name = std::string(is_mut ? "iter_mut" : "iter");
   for (const auto &candidate : collect_ufcs_candidates(name)) {
+    if (from_bound && candidate.origin != ufcs_origin::prelude) {
+      continue;
+    }
     const auto params = signature_params(*candidate.decl, candidate.owner,
                                          /*skip_self=*/false);
     if (params.empty()) {
@@ -2720,6 +2767,22 @@ auto checker::try_resolve_iter_borrow(type_id operand, bool is_mut,
     route->adapter_borrows = true;
   }
   return route;
+}
+
+auto checker::lent_loop(type_id referent, const ast::node *site,
+                        bool from_bound)
+    -> std::optional<iterator_loop_dispatch> {
+  auto lent = try_resolve_iter_borrow(referent, false, site, from_bound);
+  if (!lent.has_value() || session_.types_.is_unknown(lent->element_type)) {
+    return std::nullopt;
+  }
+  const auto &yielded = session_.types_.entry(lent->element_type);
+  // An iterator that makes its values, as a range's does, lends nothing.
+  if (yielded.kind == type_kind::ref_kind) {
+    lent->element_type = yielded.result;
+    lent->copy_elements = true;
+  }
+  return lent;
 }
 
 /// The `next` or `into_iter` a `for` loop over `type` calls: the one of its

@@ -1,0 +1,72 @@
+module inference.loops_that_take_what_is_lent
+
+# `into_iter` takes a `bag`, and nothing says how to loop over a borrowed one.
+# A loop through a borrow of it is refused where the loop or the call is.
+
+type countdown = { n: int32 }
+impl iterator[int32] for countdown:
+    def next(mut self) -> option[int32]:
+        if self.n <= 0:
+            return @none
+        self.n = self.n - 1
+        return @some(self.n + 1)
+
+type bag = { n: int32 }
+impl into_iterator[int32] for bag:
+    type iter = countdown
+    def into_iter(self: self) -> countdown: countdown { n: self.n }
+type holder = { b: bag }
+
+def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+    var t = 0
+    for x in xs:
+        t += x
+    t
+def added(xs):
+    var t = 0
+    for x in xs:
+        t += x
+    t
+def same(b: &bag) -> &bag: b
+
+def written(b: bag) -> int32:
+    var t = 0
+    for x in &b:
+        t += x
+    t + b.n
+
+def changed(h: holder) -> int32:
+    var g = h
+    var t = 0
+    for x in &mut g.b:
+        t += x
+    t
+
+def through_call(b: &bag) -> int32:
+    var t = 0
+    for x in same(b):
+        t += x
+    t
+
+def by_bound(b: &bag) -> int32: total(b)
+def per_instance(b: &bag) -> int32: added(b)
+
+def of_iterator(c: &countdown) -> int32:
+    var t = 0
+    for x in c:
+        t += x
+    t
+
+def outer[C](c: &C) -> int32 where C: into_iterator[int32]: total(c)
+def outer_mut[C](c: &mut C) -> int32 where C: into_iterator[int32]: total(c)
+def looped[C](c: C) -> int32 where C: into_iterator[int32]:
+    var t = 0
+    for x in &c:
+        t += x
+    t
+
+# This is fine.
+def stated[C](c: &C) -> int32 where &C: into_iterator[int32]: total(c)
+def taken(b: bag) -> int32: total(b)
+
+def main() -> int32: 0

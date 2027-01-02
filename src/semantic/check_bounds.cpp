@@ -184,10 +184,13 @@ auto checker::add_bound_facts(type_id subject, const ast::type_expr &bound,
       continue;
     }
     if (const auto trait = find_trait_decl(named.path)) {
-      // A reference has the traits of what it refers to (`satisfies_trait`),
-      // so the bound is on that.
-      add_facts(strip_refs(subject), *trait->ref.decl,
-                resolve_trait_args(*trait->ref.decl, named, ctx), reach);
+      // A reference has a trait only when what it refers to does
+      // (`satisfies_trait`), so the bound is on that as well.
+      const auto args = resolve_trait_args(*trait->ref.decl, named, ctx);
+      add_facts(strip_refs(subject), *trait->ref.decl, args, reach);
+      if (strip_refs(subject) != subject) {
+        add_facts(subject, *trait->ref.decl, args, reach);
+      }
       continue;
     }
     const auto concept_ref = find_concept_decl(named.path);
@@ -2710,9 +2713,6 @@ auto checker::satisfies_trait(type_id subject, const ast::trait_decl &trait,
   if (stripped == k_error_type) {
     return true;
   }
-  if (borrow_lacks_ownership(subject, trait)) {
-    return false;
-  }
   const auto args_agree = [&](const std::vector<type_id> &have) -> bool {
     if (args.size() != have.size()) {
       return args.empty();
@@ -2725,10 +2725,18 @@ auto checker::satisfies_trait(type_id subject, const ast::trait_decl &trait,
     }
     return true;
   };
-  for (const auto &fact : facts_of(stripped)) {
-    if (fact.trait == &trait && args_agree(fact.args)) {
-      return true;
-    }
+  const auto stated = [&](const type_fact &fact) -> bool {
+    return fact.trait == &trait && args_agree(fact.args);
+  };
+  // `where &C: into_iterator[E]` is about the borrow itself.
+  if (stripped != subject && std::ranges::any_of(facts_of(subject), stated)) {
+    return true;
+  }
+  if (borrow_gap_of(subject, trait, args) != borrow_gap::none) {
+    return false;
+  }
+  if (std::ranges::any_of(facts_of(stripped), stated)) {
+    return true;
   }
   if (is_rigid_param(stripped)) {
     // An impl for every type serves this one too; its own bounds are among
@@ -2762,54 +2770,155 @@ auto checker::satisfies_trait(type_id subject, const ast::trait_decl &trait,
                              });
 }
 
-auto checker::takes_ownership(const ast::trait_decl &trait) -> bool {
-  if (const auto known = takes_ownership_.find(&trait);
-      known != takes_ownership_.end()) {
+auto checker::receivers_of(const ast::trait_decl &trait) -> trait_receivers {
+  if (const auto known = trait_receivers_.find(&trait);
+      known != trait_receivers_.end()) {
     return known->second;
   }
   auto closure = std::vector<type_fact>{};
   add_fact_closure(trait, {}, closure);
-  const auto takes = std::ranges::any_of(closure, [](const type_fact &fact) {
-    return std::ranges::any_of(fact.trait->items, [](const auto &item) {
-      const auto *method = ast::as<const ast::func_decl>(item.get());
-      return method != nullptr &&
-             declared_receiver(*method) == receiver_mode::consuming;
-    });
-  });
-  takes_ownership_.emplace(&trait, takes);
-  return takes;
-}
-
-auto checker::borrow_lacks_ownership(type_id subject,
-                                     const ast::trait_decl &trait) -> bool {
-  if (session_.types_.entry(subject).kind != type_kind::ref_kind ||
-      !takes_ownership(trait)) {
-    return false;
-  }
-  const auto referent = strip_refs(subject);
-  // Taking a value from an iterator changes it, also one that is `copy`. A loop
-  // over a `&mut` of one takes the values it gives.
-  if (&trait == standard_trait("into_iterator") && is_own_iterator(referent)) {
-    return lends_shared(subject);
-  }
-  if (type_is_copy(referent)) {
-    return false;
-  }
-  if (&trait != standard_trait("into_iterator")) {
-    return true;
-  }
-  // A loop over a borrowed collection copies its elements out.
-  for (const auto &fact : facts_of(referent)) {
-    if (fact.trait == &trait && !fact.args.empty()) {
-      // Only known as an iterator: it may be its own collection, which a `&`
-      // cannot run on, or have an `into_iter` that takes it.
-      return fact.by_rule || !type_is_copy(fact.args.front());
+  auto receivers = trait_receivers{};
+  for (const auto &fact : closure) {
+    for (const auto &item : fact.trait->items) {
+      if (const auto *method = ast::as<const ast::func_decl>(item.get())) {
+        const auto mode = declared_receiver(*method);
+        receivers.takes = receivers.takes || mode == receiver_mode::consuming;
+        receivers.changes =
+            receivers.changes || mode == receiver_mode::exclusive;
+      }
     }
   }
-  return std::ranges::any_of(
-      impls_for(referent, &trait), [this](const impl_match &match) -> bool {
-        return !match.args.empty() && !type_is_copy(match.args.front());
-      });
+  trait_receivers_.emplace(&trait, receivers);
+  return receivers;
+}
+
+auto checker::borrow_gap_of(type_id subject, const ast::trait_decl &trait,
+                            const std::vector<type_id> &args) -> borrow_gap {
+  if (session_.types_.entry(subject).kind != type_kind::ref_kind) {
+    return borrow_gap::none;
+  }
+  if (&trait == standard_trait("into_iterator")) {
+    return lent_loop_gap(subject,
+                         args.size() == 1 ? args.front() : k_unknown_type);
+  }
+  const auto receivers = receivers_of(trait);
+  if (receivers.takes && !type_is_copy(strip_refs(subject))) {
+    return borrow_gap::takes;
+  }
+  return receivers.changes && lends_shared(subject) ? borrow_gap::changes
+                                                    : borrow_gap::none;
+}
+
+auto checker::lent_loop_gap(type_id subject, type_id wanted) -> borrow_gap {
+  const auto *trait = standard_trait("into_iterator");
+  const auto referent = session_.types_.strip_refinement(strip_refs(subject));
+  // Taking a value from an iterator changes it, also one that is `copy`. A loop
+  // over a `&mut` of one takes the values it gives.
+  if (is_own_iterator(referent, wanted)) {
+    return lends_shared(subject) ? borrow_gap::changes : borrow_gap::none;
+  }
+  // The type a parameter stands for may be an iterator, which a `&` cannot
+  // run, or have an `into_iter` that takes it and nothing that lends it.
+  if (only_bounds_say(referent)) {
+    return !type_is_copy(referent)  ? borrow_gap::takes
+           : lends_shared(subject) ? borrow_gap::changes
+                                   : borrow_gap::none;
+  }
+  // A loop over a borrowed built-in collection copies its elements out.
+  if (session_.types_.entry(referent).decl == nullptr) {
+    return std::ranges::any_of(impls_for(referent, trait),
+                               [this](const impl_match &match) -> bool {
+                                 return !match.args.empty() &&
+                                        !type_is_copy(match.args.front());
+                               })
+               ? borrow_gap::takes
+               : borrow_gap::none;
+  }
+  // Any other is looped over as `resolve_loop_route` does it.
+  const auto into = try_resolve_into_iterator(referent, nullptr, wanted);
+  if (!into.has_value()) {
+    return fact_on(referent, trait).has_value() ? borrow_gap::takes
+                                                : borrow_gap::none;
+  }
+  if (const auto lent = lent_loop(referent, nullptr, /*from_bound=*/true)) {
+    const auto element = settle(lent->element_type);
+    return type_is_copy(element) && (element == settle(wanted) ||
+                                     session_.types_.is_unknown(element) ||
+                                     session_.types_.is_unknown(wanted))
+               ? borrow_gap::none
+               : borrow_gap::takes;
+  }
+  switch (declared_receiver(*into->adapter_decl)) {
+  case receiver_mode::consuming:
+    return type_is_copy(referent) ? borrow_gap::none : borrow_gap::takes;
+  case receiver_mode::exclusive:
+    return lends_shared(subject) ? borrow_gap::changes : borrow_gap::none;
+  default:
+    return borrow_gap::none;
+  }
+}
+
+auto checker::borrow_gap_help(type_id subject, const ast::type_expr &bound,
+                              const resolve_ctx &ctx)
+    -> std::optional<std::string> {
+  for (const auto *term : bound_terms(bound)) {
+    const auto *named = ast::as<const ast::named_type>(term);
+    const auto wanted = named != nullptr
+                            ? resolve_satisfaction_term(*named, ctx)
+                            : std::nullopt;
+    if (wanted.has_value() && wanted->trait != nullptr) {
+      if (auto help =
+              borrow_gap_help(subject, *wanted->trait, wanted->trait_args)) {
+        return help;
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+auto checker::borrow_gap_help(type_id subject, const ast::trait_decl &trait,
+                              const std::vector<type_id> &args)
+    -> std::optional<std::string> {
+  const auto referent = strip_refs(subject);
+  const auto gap = borrow_gap_of(subject, trait, args);
+  if (gap == borrow_gap::none || !satisfies_trait(referent, trait, args)) {
+    return std::nullopt;
+  }
+  const auto shown = session_.types_.display(subject);
+  const auto spelled = display_fact(type_fact{.trait = &trait, .args = args});
+  if (gap == borrow_gap::changes) {
+    return std::format("`{}` only lends the value for reading, and `{}` can "
+                       "change it. Lend it as a `&mut`, or pass the value "
+                       "instead of a borrow of it.",
+                       shown, spelled);
+  }
+  auto help = std::format("`{}` only lends the value, and `{}` can take it "
+                          "for itself. Pass the value instead of a borrow of "
+                          "it, or a copy made for the call.",
+                          shown, spelled);
+  if (&trait != standard_trait("into_iterator")) {
+    return help;
+  }
+  if (session_.types_.entry(referent).kind == type_kind::type_param_kind) {
+    // What is only known as an iterator has no loop over a borrow of it.
+    if (const auto fact = fact_on(referent, &trait);
+        fact.has_value() && !fact->by_rule) {
+      help += std::format(" If only collections that can be looped over "
+                          "through a borrow are meant, add `where {}: {}`.",
+                          shown, spelled);
+    }
+  } else if (session_.types_.entry(referent).decl != nullptr &&
+             !lent_loop(referent, nullptr, /*from_bound=*/true).has_value()) {
+    help += std::format(" {}", iter_method_help(referent));
+  }
+  return help;
+}
+
+auto checker::iter_method_help(type_id collection) -> std::string {
+  return std::format("If a borrowed `{0}` can be looped over too, give `{0}` a "
+                     "method `iter(self)` that returns an iterator: a loop over "
+                     "a borrow calls it.",
+                     session_.types_.display(collection));
 }
 
 auto checker::uncopied_element(type_id subject, std::string_view missing)
@@ -2825,15 +2934,6 @@ auto checker::uncopied_element(type_id subject, std::string_view missing)
     }
   }
   return std::nullopt;
-}
-
-auto checker::lends_what_is_taken(type_id subject, std::string_view missing)
-    -> bool {
-  const auto name = std::string(missing.substr(0, missing.find('[')));
-  const auto found = find_trait_decl({name});
-  const auto *trait =
-      found.has_value() ? found->ref.decl : standard_trait(name);
-  return trait != nullptr && borrow_lacks_ownership(subject, *trait);
 }
 
 /// The associated types the impl of `trait[args]` for `subject` sets, in
@@ -3186,6 +3286,7 @@ auto checker::check_call_bounds(const ast::call_expr &call,
     source_span bound_span;
     bool on_block = false;
     std::optional<std::string> assoc_help;
+    std::optional<std::string> borrow_help;
   };
   auto failed = std::optional<failure>{};
   // The block's bounds and `where` clause are written where the block was
@@ -3214,7 +3315,8 @@ auto checker::check_call_bounds(const ast::call_expr &call,
                        .bound_span = bound.span,
                        .on_block = on_block,
                        .assoc_help =
-                           bound_assoc_override_help(subject, bound, in)};
+                           bound_assoc_override_help(subject, bound, in),
+                       .borrow_help = borrow_gap_help(subject, bound, in)};
     }
   };
   const auto check = [&](const ast::type_expr &written,
@@ -3358,16 +3460,13 @@ auto checker::check_call_bounds(const ast::call_expr &call,
           .with_label(failed->bound_span, "the bound"));
   if (failed->assoc_help.has_value()) {
     diag.with_help(*failed->assoc_help);
+  } else if (failed->borrow_help.has_value()) {
+    diag.with_help(*failed->borrow_help);
   } else if (const auto help =
                  failed->missing.front() == "copy"
                      ? std::nullopt
                      : promise_help(failed->subject, failed->missing.front())) {
     diag.with_help(*help);
-  } else if (lends_what_is_taken(failed->subject, failed->missing.front())) {
-    diag.with_help(std::format(
-        "`{}` only lends the value, and `{}` can take it for itself. Pass the "
-        "value instead of a borrow of it, or a copy made for the call.",
-        subject_name, failed->missing.front()));
   } else if (rigid_subject) {
     diag.with_help(std::format(
         "`{}` is a type parameter here, so it only has the bounds written "
