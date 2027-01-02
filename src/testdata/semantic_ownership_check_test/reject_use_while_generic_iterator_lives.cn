@@ -1,0 +1,52 @@
+module main
+
+# An iterator made from a `&c` in generic code keeps `c` borrowed while it is in
+# use, and a `&mut` lets a call store in what it points at (ch. 14).
+
+trait walks:
+    type w: iterator[int32]
+    def walk(self) -> self.w
+trait walks_mut:
+    type m: iterator[int32]
+    def walk_mut(mut self) -> self.m
+trait stores[T]:
+    def put(mut self, x: T)
+type held[C] = { r: &mut C }
+
+def give[C](c: C) -> int32: 1
+def used_later[C: walks](c: C) -> int32:
+    var i = c.walk()
+    let n = give(c)
+    n + (i.next() or else 0)
+def dropped_later[C: walks](c: C) -> int32:
+    var i = c.walk()
+    i.next()
+    give(c)
+def changed_while[C: walks + walks_mut](c: C) -> int32:
+    var d = c
+    var t = 0
+    for x in d.walk():
+        for y in d.walk_mut():
+            t += x + y
+    t
+def read_while[C: walks + walks_mut](c: C) -> int32:
+    var d = c
+    var t = 0
+    for x in d.walk_mut():
+        for y in d.walk():
+            t += x + y
+    t
+def escapes[C: walks](c: C) -> C.w: c.walk()
+def put_through[C: stores[&int32]](p: &mut C):
+    let n: int32 = 4
+    p.put(&n)
+def put_in_part[C: stores[&int32]](q: &mut C):
+    let m: int32 = 4
+    let s = (held { r: q }, 1)
+    s.0.r.put(&m)
+def put_and_return[C: stores[&int32]](c: C) -> C:
+    var d = c
+    let k: int32 = 4
+    d.put(&k)
+    d
+def main() -> int32: 0

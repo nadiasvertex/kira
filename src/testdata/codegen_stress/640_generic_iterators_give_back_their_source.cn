@@ -1,0 +1,161 @@
+# expect: 17
+# max-live-blocks: 0
+module codegen_stress.generic_iterators_give_back_their_source
+
+# An iterator made from a `&c` keeps `c` borrowed while it is in use, and no
+# longer: calling `next` on it stores nothing in what `c` holds, since nothing is
+# written through a `&`.
+
+use std.algo.{sum, map}
+
+trait walks:
+    type w: iterator[int32]
+    def walk(self) -> self.w
+type countdown = { n: int32 }
+impl iterator[int32] for countdown:
+    def next(mut self) -> option[int32]:
+        if self.n <= 0:
+            return @none
+        self.n = self.n - 1
+        return @some(self.n + 1)
+type bag = { s: string, n: int32 }
+impl walks for bag:
+    type w = countdown
+    def walk(self) -> countdown: countdown { n: self.n }
+def give[C](c: C) -> int32: 1
+def once[C: walks](c: C) -> int32:
+    var t = 0
+    for x in c.walk():
+        t += x
+    t + give(c)
+def twice[C: walks](c: &C) -> int32:
+    var t = 0
+    for x in c.walk():
+        t += x
+    for x in c.walk():
+        t += x
+    t
+def twice_own[C: walks](c: C) -> int32:
+    var t = 0
+    for x in c.walk():
+        t += x
+    for x in c.walk():
+        t += x
+    t
+
+type pair[A, B] = { a: A, b: B }
+impl[A, B] iterator[int32] for pair[A, B] where A: iterator[int32], B: iterator[int32]:
+    def next(mut self) -> option[int32]:
+        match self.a.next():
+            @some(x) => @some(x)
+            @none => self.b.next()
+def scoped[C: walks](c: C) -> int32:
+    var t = 0
+    if true:
+        var i = c.walk()
+        t += i.next() or else 0
+        t += i.next() or else 0
+    t + give(c)
+def both[C: walks](c: C, d: C) -> int32:
+    var t = 0
+    for x in pair { a: c.walk(), b: d.walk() }:
+        t += x
+    t + give(d) + give(c)
+def nested[C: walks](c: C) -> int32:
+    var t = 0
+    for x in c.walk():
+        for y in c.walk():
+            t += x * y
+    t + give(c)
+def closure[C: walks](c: C) -> int32:
+    var t = 0
+    if true:
+        let f = () => c.walk()
+        for x in f():
+            t += x
+        for x in f():
+            t += x
+    t + give(c)
+def value[C: walks](c: C, f: fn(&C) -> C.w) -> int32:
+    var t = 0
+    for x in f(&c):
+        t += x
+    t + give(c)
+def named[C: walks](c: C) -> int32:
+    var t = 0
+    let r = &c
+    for x in r.walk():
+        t += x
+    for x in r.walk():
+        t += x
+    t + give(c)
+type holder[C] = { r: &C }
+def held[C: walks](c: C) -> int32:
+    var t = 0
+    let h = holder { r: &c }
+    for x in h.r.walk():
+        t += x
+    for x in h.r.walk():
+        t += x
+    t + give(c)
+def tupled[C: walks](c: C) -> int32:
+    var t = 0
+    let h = (&c, 1)
+    for x in h.0.walk():
+        t += x
+    t + give(c)
+def assigned[C: walks](c: C, d: C) -> int32:
+    var t = 0
+    var r = &c
+    r = &d
+    for x in r.walk():
+        t += x
+    t + give(c) + give(d)
+def adapted[C: walks](c: C) -> int32:
+    let t = sum(map(c.walk(), x => x + 1))
+    t + give(c)
+def implied(c):
+    var t = 0
+    for x in c.walk():
+        t += x
+    t + give(c)
+def matched[C: walks](c: option[C]) -> int32:
+    var t = 0
+    if let @some(h) = &c:
+        for x in h.walk():
+            t += x
+        for x in h.walk():
+            t += x
+    t + give(c)
+def grab[C: walks](c: &C) -> C.w: c.walk()
+def through[C: walks](c: C) -> int32:
+    var t = 0
+    for x in grab(&c):
+        t += x
+    t + give(c)
+def b() -> bag: bag { s: "a".to_string(), n: 2 }
+type only[A] = @it(A) | @nothing
+def in_literals[C: walks](c: C) -> int32:
+    var t = 0
+    var p = pair { a: c.walk(), b: c.walk() }
+    let o = @it(c.walk())
+    for x in p:
+        t += x
+    if let @it(w) = o:
+        for x in w:
+            t += x
+    t + give(c)
+def main() -> int32:
+    var right = 0
+    let got = [
+        once(b()), twice(&b()), twice_own(b()), scoped(b()), both(b(), b()), nested(b()),
+        closure(b()), value(b(), c => c.walk()), named(b()), held(b()), tupled(b()),
+        assigned(b(), b()), adapted(b()), implied(b()), matched(@some(b())), through(b()),
+        in_literals(b())]
+    let want = [4, 6, 6, 4, 8, 10, 7, 4, 7, 7, 4, 5, 6, 4, 7, 4, 10]
+    for i in 0..17:
+        if got[i] == want[i]:
+            right += 1
+        else:
+            println("{i}: {got[i]}")
+    right

@@ -303,6 +303,8 @@ struct store_event {
   /// The callee has only a `&` of what `through` holds, so the store reaches
   /// no storage but what the handles of a lock, channel or watch share.
   bool shared = false;
+  /// As `flow_event::read_only`, of the value stored.
+  bool read_only = false;
   source_span span = source_span::dummy();
 };
 

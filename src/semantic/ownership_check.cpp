@@ -442,7 +442,10 @@ auto store_step(const store_event &st, const function_cfg &cfg,
   if (stored.empty()) {
     return;
   }
-  auto writable = carried(st.loans, st.sources, st.strip, cfg, state.writable);
+  auto writable =
+      st.read_only
+          ? loan_set{}
+          : carried(st.loans, st.sources, st.strip, cfg, state.writable);
   std::erase_if(writable, itself);
   for (const auto holder : st.through) {
     merge_into(state.contents[holder], stored);

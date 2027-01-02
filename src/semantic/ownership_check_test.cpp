@@ -1323,6 +1323,24 @@ auto test_moves_out_of_written_borrows_are_rejected() -> void {
              analyzed.diagnostics);
 }
 
+auto test_generic_iterators_keep_their_source_borrowed() -> void {
+  const auto analyzed =
+      analyze_test_data_file("reject_use_while_generic_iterator_lives.cn");
+  for (const auto *needle :
+       {"cannot move `c` while `i`, which borrows `c`, is still in use",
+        "cannot move `c` before `i` is dropped",
+        "`d` borrowed as mutable here", "`d` borrowed as immutable here",
+        "cannot return a borrow of the local `c`",
+        "cannot store a borrow of the local `n` through parameter `p`",
+        "cannot store a borrow of the local `m` through parameter `q`",
+        "cannot return a borrow of the local `k`"}) {
+    expect_diagnostic(analyzed, needle,
+                      "expected a borrow in generic code to last");
+  }
+  expect(analyzed.error_count == 8,
+         "expected one error in each function:\n" + analyzed.diagnostics);
+}
+
 auto test_views_of_mutable_views_keep_them_borrowed() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_use_behind_view_of_mutable_view.cn");
@@ -2383,6 +2401,7 @@ auto main() -> int {
     test_moves_out_of_places_are_rejected();
   test_moves_out_of_written_borrows_are_rejected();
   test_views_of_mutable_views_keep_them_borrowed();
+  test_generic_iterators_keep_their_source_borrowed();
     test_outlived_temporaries_are_rejected();
     test_drops_that_read_a_borrow_are_rejected();
     test_drops_after_a_borrow_ends_are_accepted();

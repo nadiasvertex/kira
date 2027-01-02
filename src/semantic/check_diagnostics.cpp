@@ -236,7 +236,9 @@ auto checker::type_params_in_scope_impl(type_id id,
     return true;
   }
   const auto &entry = session_.types_.entry(id);
-  if (entry.kind == type_kind::type_param_kind && id != function_.self_type_ &&
+  // An associated type is in scope where the type it is of is (`C.item`).
+  if (entry.kind == type_kind::type_param_kind && entry.trait == nullptr &&
+      id != function_.self_type_ &&
       !std::ranges::any_of(
           function_.type_params_, [id](const auto &scope) -> bool {
             return std::ranges::any_of(scope, [id](const auto &pair) -> bool {

@@ -94,6 +94,10 @@ struct value {
   /// A reference into what a call's reference result points at: what it
   /// points at holds only what this holder holds (`referent_contents_`).
   local_id inside_from = k_no_local;
+  /// The value's type has no `&mut` or mutable view in it
+  /// (`flow_event::read_only`): `&c` carries what `c` holds, and nothing is
+  /// written through it.
+  bool read_only = false;
 
   [[nodiscard]] static auto from_holder(local_id holder) -> value {
     return value{.loans = {}, .sources = {holder}};
@@ -646,7 +650,7 @@ private:
                     .sources = v.sources,
                     .replace = replace,
                     .strip = v.strip,
-                    .read_only = read_only});
+                    .read_only = read_only || v.read_only});
   }
 
   auto stash(local_id temp, const value &v) -> void {
@@ -657,10 +661,12 @@ private:
   /// but the borrow of the place itself.
   [[nodiscard]] static auto inside_of(const value &v) -> value {
     if (v.inside_from != k_no_local) {
-      return value::from_holder(v.inside_from);
+      auto inside = value::from_holder(v.inside_from);
+      inside.read_only = v.read_only;
+      return inside;
     }
     auto inside = value{.loans = {}, .sources = v.sources,
-                        .strip = v.inside_strip};
+                        .strip = v.inside_strip, .read_only = v.read_only};
     std::ranges::copy_if(v.loans, std::back_inserter(inside.loans),
                          [&](loan_id loan) { return loan != v.own; });
     return inside;
@@ -2715,6 +2721,7 @@ private:
     if (!bears(e.type)) {
       return {};
     }
+    result.read_only = result.read_only || !mut_bears(e.type);
     return result;
   }
 
@@ -2894,6 +2901,7 @@ private:
                                      : access_kind::borrow_shared,
         b.span, node_key::none, exempt);
     auto result = value{};
+    result.read_only = !b.is_mut;
     const auto loan = new_loan(target, is_mut, origin, b.span);
     cfg_.loans[loan].beyond = is_beyond(r);
     cfg_.loans[loan].reserved_mut = reserve;
@@ -5128,6 +5136,7 @@ private:
                        .strip = v.strip,
                        .depth = static_cast<std::uint32_t>(derefs),
                        .transitive = false,
+                       .read_only = v.read_only,
                        .span = a.span});
     }
   }
@@ -5157,6 +5166,7 @@ private:
                      .strip = v.strip,
                      .depth = 0,
                      .transitive = true,
+                     .read_only = v.read_only,
                      .span = span});
   }
 };
