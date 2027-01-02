@@ -1,0 +1,78 @@
+# expect: 15
+# max-live-blocks: 0
+module codegen_stress.parameters_behind_two_references
+
+# A `&&C` takes a value, a `&` or a `&&`: the call lends what it is given as many
+# times as the parameter needs, and `C` is what is under the references. A
+# parameter `&C` takes a `&&string` too, and its `C` is then a `&string`.
+
+trait size:
+    def size(self) -> int32
+type a = { n: int32 }
+impl size for a:
+    def size(self) -> int32: self.n
+impl size for string:
+    def size(self) -> int32: self.len() as int32
+
+def twice[C](c: &&C) -> int32 where C: size: c.size() * 2
+def thrice[C](c: &&&C) -> int32 where C: size: c.size() * 3
+def once[C](c: &C) -> int32 where C: size: c.size()
+def items[C](c: &&list[C]) -> usize: c.len()
+def first[C: copy](c: &&list[C]) -> C: c[0]
+def of_mut[C](c: &&mut C) -> int32 where C: size: c.size() * 5
+def paired[C](x: &&C, y: C) -> C: y
+def passed[C](c: &&C) -> int32 where C: size: twice(c) + thrice(c)
+def is_string[C](c: &&C) -> bool:
+    static if is_same[C, string]():
+        true
+    else:
+        false
+
+# The same conversions without a type parameter.
+def known(r: &&string) -> usize: r.len()
+def deep(r: &&&int32) -> int32: ***r
+
+type held[T] = { v: T }
+extend[T] held[T]:
+    def with[U](self, u: &&U) -> int32 where U: size: u.size()
+
+def main() -> int32:
+    var right = 0
+    let s = "abc".to_string()
+    let q = &s
+    if twice(q) == 6 and twice(&q) == 6:
+        right += 1
+    if twice(s) == 6 and twice(&a { n: 4 }) == 8:
+        right += 1
+    if thrice(s) == 9 and thrice(q) == 9 and thrice(&q) == 9:
+        right += 1
+    if once(&q) == 3:
+        right += 1
+    let xs = [7, 8]
+    if items(&&xs) == 2 and items(xs) == 2:
+        right += 1
+    if first(&xs) == 7:
+        right += 1
+    var y = a { n: 2 }
+    let m = &mut y
+    if of_mut(m) == 10:
+        right += 1
+    if paired(&s, "z".to_string()) == "z":
+        right += 1
+    if passed(q) == 15 and passed(s) == 15:
+        right += 1
+    if is_string(q) and is_string(&&s) and is_string(s):
+        right += 1
+    if known(s) == 3 and known(q) == 3:
+        right += 1
+    let n: int32 = 41
+    let r = &n
+    if deep(n) == 41 and deep(r) == 41 and deep(&r) == 41:
+        right += 1
+    if held { v: 1 }.with(&s) == 3 and held { v: 1 }.with(s) == 3:
+        right += 1
+    if twice[string](&q) == 6:
+        right += 1
+    if s == "abc":
+        right += 1
+    right

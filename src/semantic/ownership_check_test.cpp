@@ -369,8 +369,8 @@ auto test_error_in_an_instance_names_its_calls() -> void {
   const auto analyzed =
       analyze_test_data_file("reject_move_twice_in_instance.cn");
   for (const auto *needle :
-       {"use of moved value `x`", "instantiated from here, as `inner$string`",
-        "instantiated from here, as `outer$string`"}) {
+       {"use of moved value `x`", "instantiated from here, as `inner` with `x: string`",
+        "instantiated from here, as `outer` with `x: string`"}) {
     expect_diagnostic(analyzed, needle,
                       "expected the error in `inner` to name both calls");
   }

@@ -1,0 +1,87 @@
+# expect: 10
+# max-live-blocks: 0
+module codegen_stress.generic_generators
+
+# A `generator def` can have type parameters, value parameters and the
+# parameters of its block. Each copy gives a `generator` of its own.
+
+generator def one_value[C](c: C) -> some iterator[int32]:
+    yield 1
+generator def repeated[T: copy](v: T, n: int32) -> some iterator[T]:
+    var i = 0
+    while i < n:
+        yield v
+        i += 1
+generator def sizes[n: usize](xs: array[int32, n]) -> some iterator[usize]:
+    yield n
+    for x in xs:
+        yield x as usize
+generator def moved[T](v: T) -> some iterator[T]:
+    yield v
+generator def pairs[A: copy, B: copy](a: A, b: B) -> some iterator[(A, B)]:
+    yield (a, b)
+    yield (a, b)
+
+type box[T] = { v: T, n: int32 }
+extend[T: copy] box[T]:
+    generator def all(self) -> some iterator[T]:
+        for x in repeated(self.v, self.n):
+            yield x
+    generator def with[U: copy](self, u: U) -> some iterator[(T, U)]:
+        yield (self.v, u)
+
+trait speaks:
+    def word(self) -> int32
+    generator def said[T: copy](self, t: T) -> some iterator[(int32, T)]:
+        yield (self.word(), t)
+type dog = { n: int32 }
+impl speaks for dog:
+    def word(self) -> int32: self.n
+
+def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+    var t = 0
+    for x in xs:
+        t = t * 10 + x
+    t
+def summed[T: copy + add](v: T, n: int32) -> T:
+    var t = v
+    for x in repeated(v, n):
+        t = t + x
+    t
+
+def main() -> int32:
+    var right = 0
+    var g = one_value("a".to_string())
+    if (g.next() or else 0) == 1 and g.next().is_none():
+        right += 1
+    if total(repeated(4, 3)) == 444:
+        right += 1
+    var t: usize = 0
+    for x in sizes([7, 8]):
+        t = t * 10 + x
+    if t == 278:
+        right += 1
+    for s in moved("abc".to_string()):
+        if s == "abc":
+            right += 1
+    var k = 0
+    for (a, b) in pairs(3, true):
+        if b:
+            k += a
+    if k == 6:
+        right += 1
+    let b = box { v: 5, n: 2 }
+    if total(b.all()) == 55:
+        right += 1
+    for (v, u) in b.with('x'):
+        if v == 5 and u == 'x':
+            right += 1
+    let d = dog { n: 9 }
+    for (w, u) in d.said(true):
+        if w == 9 and u:
+            right += 1
+    if summed(5, 3) == 20:
+        right += 1
+    if repeated(2 as int64, 2).map(x => x * 3).count() == 2:
+        right += 1
+    right

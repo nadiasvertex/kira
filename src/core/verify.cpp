@@ -437,7 +437,7 @@ private:
            same_view({a, &env}, {b, &env});
   }
 
-  [[nodiscard]] auto show(type_id id) const -> std::string { return types_.display(id); }
+  [[nodiscard]] auto show(type_id id) const -> std::string { return types_.spelling(id); }
   [[nodiscard]] auto entry(type_id id) const -> const type_entry & { return types_.entry(id); }
 
   [[nodiscard]] auto is_builtin(type_id id, std::string_view name) const -> bool {
@@ -1588,9 +1588,12 @@ private:
     subject = resolve(subject);
     const auto has_fact = [&](view at) -> bool {
       const auto id = closed(at);
-      return id && std::ranges::any_of(bound_facts_, [&](const bound_fact &f) {
-               return f.subject == *id && f.trait == trait && args_agree(args, f.args);
-             });
+      return std::ranges::any_of(bound_facts_, [&](const bound_fact &f) {
+        // A callee's `&list[T]` under this call's `T` need not be interned.
+        return f.trait == trait &&
+               (id ? f.subject == *id : same_view(at, view{f.subject, nullptr})) &&
+               args_agree(args, f.args);
+      });
     };
     // `where &C: into_iterator[E]` is about the reference itself.
     if (has_fact(subject)) {

@@ -1,8 +1,9 @@
-error: `if` branches have mismatched types: `list[_]` vs `int32`
+error: `if` branches have mismatched types: `list[T1]` vs `int32`
   --> 050_array_literals_beside_others.cn:9:32
     9 |     let g = if c: [1, 2] else: 5
       |                                ^ this branch produces `int32`
   help: Every branch of a value-producing conditional must produce the same type.
+  note: `T1` stands for a type that is not known yet
 
 error: array literal has 3 elements, but `array[int32, 2]` holds exactly 2
   --> 050_array_literals_beside_others.cn:13:19
@@ -24,12 +25,13 @@ error: type mismatch: expected `int32`, found `str`
    19 | def compared(a: array[int32, 2]) -> bool: [1, "s"] == a
       |                                               ^^^ expected `int32` for this element
 
-error: cannot compare `array[int32, 2]` with `list[_]`
+error: cannot compare `array[int32, 2]` with `list[T1]`
   --> 050_array_literals_beside_others.cn:23:12
    23 |     return a == g
       |            ^^^^^^ operands have different types
+  note: `T1` stands for a type that is not known yet
 
-error: type mismatch: expected `array[int32, 2]`, found `list[_]`
+error: type mismatch: expected `array[int32, 2]`, found `list[T1]`
   --> 050_array_literals_beside_others.cn:27:30
    27 |     let h: array[int32, 2] = g
       |                              ^ expected `array[int32, 2]` from the annotation
@@ -37,14 +39,17 @@ error: type mismatch: expected `array[int32, 2]`, found `list[_]`
    26 |     let g = id([5, 6])
       |         ^ `g` is bound to an array literal here, with no type
   help: An array literal bound to a name without a type is a `list`, however the name is used later. Write the type where `g` is bound, as in `let g: array[int32, 2] = ...`.
+  note: `T1` stands for a type that is not known yet
 
-error: type mismatch: expected `list[_]`, found `array[int32, 2]`
+error: type mismatch: expected `list[T1]`, found `array[int32, 2]`
   --> 050_array_literals_beside_others.cn:32:15
    32 |     rows.push(a)
-      |               ^ expected `list[_]` for this argument
+      |               ^ expected `list[T1]` for this argument
+  note: `T1` stands for a type that is not known yet
 
-error: type mismatch: expected `str`, found `list[_]`
+error: type mismatch: expected `str`, found `list[T1]`
   --> 050_array_literals_beside_others.cn:34:30
    34 | def wrong_argument() -> str: id([1, 2])
       |                              ^^^^^^^^^^ expected `str` as the function result
+  note: `T1` stands for a type that is not known yet
 

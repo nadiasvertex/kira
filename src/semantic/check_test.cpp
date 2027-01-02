@@ -25,6 +25,7 @@
 #include "src/testing/stdlib_fixtures.h"
 #include "src/testing/test_assert.h"
 #include "src/testing/test_data.h"
+#include "src/testing/unwritable_code.h"
 
 namespace {
 
@@ -162,9 +163,11 @@ auto analyze_sources(
     }
   }
 
+  auto rendered = cinder::diagnostic_renderer(sources, false).render_all(diag);
+  const auto unwritable = cinder::testing::unwritable_code(rendered);
+  expect(unwritable.empty(), unwritable);
   return analyzed_session{
-      .diagnostics =
-          cinder::diagnostic_renderer(sources, false).render_all(diag),
+      .diagnostics = std::move(rendered),
       .error_count = diag.error_count(),
   };
 }
@@ -3192,7 +3195,7 @@ auto test_reports_try_with_no_from_conversion() -> void {
          "expected `?` with no `impl from[...]` to fail");
   expect_diagnostic(analyzed,
                     "cannot propagate `parse_error` with `?` in a function "
-                    "that returns `result[_, app_error]`",
+                    "that returns a `result` whose error type is `app_error`",
                     "expected missing-from-conversion diagnostic");
 }
 
@@ -8627,7 +8630,7 @@ def main() -> int32:
 )"}});
   const auto &checked = session->checked();
   const auto show = [&](cinder::semantic::type_id id) {
-    return checked.types.display(id);
+    return checked.types.spelling(id);
   };
   const auto names = [&](const cinder::semantic::trait_method_signature &sig) {
     auto out = std::string{};
@@ -8732,7 +8735,7 @@ def main() -> int32:
     }
     auto args = std::string{};
     for (const auto arg : record.template_args) {
-      args += (args.empty() ? "" : ", ") + checked.types.display(arg);
+      args += (args.empty() ? "" : ", ") + checked.types.spelling(arg);
     }
     found.emplace_back(record.decl->name, args);
   }
@@ -8766,7 +8769,7 @@ def main() -> int32:
         return record.decl != nullptr && record.decl->name == "reserve" &&
                record.impl_target_type == "list" &&
                record.template_args.size() == 1 &&
-               checked.types.display(record.template_args.front()) == "T";
+               checked.types.spelling(record.template_args.front()) == "T";
       });
   expect(std_reserve, "expected std.list's `self.reserve(grown)` to record "
                       "`[T]`");
@@ -8895,7 +8898,7 @@ def main() -> int32:
       [&](const std::vector<cinder::semantic::type_id> &args) {
         auto out = std::string{};
         for (const auto arg : args) {
-          out += (out.empty() ? "" : ", ") + checked.types.display(arg);
+          out += (out.empty() ? "" : ", ") + checked.types.spelling(arg);
         }
         return out;
       };
@@ -8967,7 +8970,7 @@ def main() -> int32:
     }
     if (record.bound.has_value()) {
       bound += std::format(" {} self={} trait=[{}] own=[{}]", record.decl->name,
-                           checked.types.display(record.bound->self_type),
+                           checked.types.spelling(record.bound->self_type),
                            show_args(record.bound->trait_args),
                            show_args(record.template_args));
     }
@@ -9057,7 +9060,7 @@ auto expect_settled_expression_types(std::string_view filename) -> void {
     const auto text = file->source().substr(
         start, std::min<size_t>(node->span.len(), 40));
     unsettled += std::format("  `{}` at offset {} is `{}`\n", text, start,
-                             checked.types.display(type));
+                             checked.types.spelling(type));
   }
   if (!unsettled.empty()) {
     std::cerr << "check_test: unsettled recorded types in " << filename

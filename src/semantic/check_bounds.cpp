@@ -396,7 +396,10 @@ auto checker::record_declared_facts(
         continue;
       }
       const auto subject = strip_refs(written);
-      if (!in_template || needs_explicit_deref(written) ||
+      // A bound on `self` says something in a trait's own body, which is a
+      // template of every impl.
+      if ((!in_template && !mentions_template_param(written)) ||
+          needs_explicit_deref(written) ||
           subject == k_error_type ||
           (session_.types_.is_unknown(subject) &&
            session_.types_.entry(subject).kind != type_kind::param_app_kind)) {
@@ -2210,7 +2213,7 @@ auto checker::resolve_type(const ast::type_expr &type, const resolve_ctx &ctx)
       return base;
     }
     return session_.types_.refinement_of(
-        nullptr, std::format("{} where ...", session_.types_.display(base)),
+        nullptr, std::format("{} where ...", session_.types_.spelling(base)),
         file_.module_name_, base, {}, predicate);
   }
   case ast::node_kind::quote_type: {
@@ -2247,7 +2250,7 @@ auto checker::resolve_type(const ast::type_expr &type, const resolve_ctx &ctx)
 /// `ctx.quiet`.
 ///
 /// A `generator def`'s `some iterator[T]` is `generator[T]` for its body and
-/// its callers alike (`ctx.is_generator_return`).
+/// its callers alike (`ctx.returns_generator()`).
 auto checker::resolve_existential_type(const ast::existential_type &ety,
                                        const resolve_ctx &ctx) -> type_id {
   if (!ctx.existential_allowed) {
@@ -2263,7 +2266,7 @@ auto checker::resolve_existential_type(const ast::existential_type &ety,
     }
     return k_unknown_type;
   }
-  if (ctx.is_generator_return) {
+  if (ctx.returns_generator()) {
     if (ety.value.terms.size() != 1 || ety.value.terms[0].type == nullptr ||
         ety.value.terms[0].type->kind != ast::node_kind::named_type) {
       return k_unknown_type;
@@ -2842,7 +2845,8 @@ auto checker::lent_loop_gap(type_id subject, type_id wanted) -> borrow_gap {
                : borrow_gap::none;
   }
   // Any other is looped over as `resolve_loop_route` does it.
-  const auto into = try_resolve_into_iterator(referent, nullptr, wanted);
+  const auto into = try_resolve_into_iterator(referent, nullptr, wanted,
+                                              /*from_bound=*/true);
   if (!into.has_value()) {
     return fact_on(referent, trait).has_value() ? borrow_gap::takes
                                                 : borrow_gap::none;
@@ -3274,21 +3278,100 @@ auto checker::bound_holds(type_id subject, const ast::type_expr &bound,
 /// writes on them (`block`'s parameters, as in `extend[K: ord] pair[K]`, and
 /// an impl block's `where` clause). All are checked here like any other
 /// bound. `block_only` checks the block's
-/// bounds alone, for a call whose own solution is still open.
+/// bounds alone, for a call whose own solution is still open. `bound` is the
+/// callee of a call through a bound, which has no block.
 auto checker::where_subject_spelling(
     const ast::type_expr &subject, const ast::func_decl &decl,
     const std::vector<ast::type_param> *block_params,
-    const module_members *home) -> std::string {
+    const module_members *home, const ast::trait_decl *trait) -> std::string {
   if (const auto *named = ast::as<const ast::named_type>(&subject);
       named != nullptr && named->type_args.empty()) {
     return join_strings(named->path, ".");
   }
   const auto params = generic_param_bindings(decl, block_params);
-  return session_.types_.display(
+  // `&self` is spelled as written, whatever type the call is on.
+  const auto self = session_.types_.type_param("self");
+  auto trait_params = std::vector<type_id>{};
+  if (trait != nullptr) {
+    std::ranges::transform(
+        trait->type_params, std::back_inserter(trait_params),
+        [this](const ast::type_param &param) { return param_id(param); });
+  }
+  const auto saved_self = std::exchange(function_.self_type_, self);
+  auto saved_assoc = std::exchange(
+      function_.self_assoc_types_,
+      trait != nullptr ? assoc_types_for(self, *trait, trait_params)
+                       : decltype(function_.self_assoc_types_){});
+  auto spelled = session_.types_.display(
       resolve_type(subject, resolve_ctx{.module = home,
                                         .param_bindings = &params,
                                         .use_type_param_stack = false,
                                         .quiet = true}));
+  function_.self_type_ = saved_self;
+  function_.self_assoc_types_ = std::move(saved_assoc);
+  return spelled;
+}
+
+auto checker::self_of_call(const ast::func_decl &decl, const type_scope *fixed,
+                           const method_entry *block, const call_callee *bound)
+    -> method_self {
+  if (bound != nullptr) {
+    return method_self{.type = bound->self_type,
+                       .trait = bound->trait,
+                       .trait_args = bound->trait_args,
+                       .is_default = true};
+  }
+  const auto found = method_selves_.find(&decl);
+  if (found == method_selves_.end()) {
+    return {};
+  }
+  auto self = found->second;
+  if (block == nullptr || block->block_type_params == nullptr ||
+      fixed == nullptr) {
+    return self;
+  }
+  auto answers = param_subst{};
+  for (const auto &param : *block->block_type_params) {
+    if (const auto it = fixed->find(param.name); it != fixed->end()) {
+      answers.emplace(param_id(param), it->second);
+    }
+  }
+  self.type = substitute_solved(self.type, answers);
+  for (auto &arg : self.trait_args) {
+    arg = substitute_solved(arg, answers);
+  }
+  return self;
+}
+
+auto checker::default_serves_self(const ast::func_decl &decl) -> bool {
+  const auto self = method_selves_.at(&decl); // copy: resolving can add methods
+  if (mentions_template_param(self.type)) {
+    return true;
+  }
+  const auto params = default_trait_params(self);
+  const auto ctx = resolve_ctx{.module = file_.module_,
+                               .param_bindings = &params,
+                               .use_type_param_stack = false,
+                               .quiet = true};
+  const auto saved_self = function_.self_type_;
+  const auto saved_assoc = function_.self_assoc_types_;
+  read_self_of(decl);
+  const auto holds = std::ranges::all_of(
+      decl.where_constraints,
+      [&](const ast::where_constraint &constraint) -> bool {
+        if (constraint.subject == nullptr ||
+            constraint.bound_or_type == nullptr) {
+          return true;
+        }
+        const auto subject = resolve_type(*constraint.subject, ctx);
+        // A bound on the method's own parameters is for each call to meet.
+        return session_.types_.is_unknown(strip_refs(subject)) ||
+               mentions_template_param(subject) ||
+               bound_holds(subject, *constraint.bound_or_type, ctx).empty();
+      });
+  function_.self_type_ = saved_self;
+  function_.self_assoc_types_ = saved_assoc;
+  return holds;
 }
 
 auto checker::check_call_bounds(const ast::call_expr &call,
@@ -3298,12 +3381,15 @@ auto checker::check_call_bounds(const ast::call_expr &call,
                                 const generic_solution &solution,
                                 const type_scope *fixed,
                                 const method_entry *block,
-                                bool block_only) -> bool {
+                                bool block_only, const call_callee *bound)
+    -> bool {
   auto bindings = solution.const_slots;
   bindings.insert(solution.type_slots.begin(), solution.type_slots.end());
   if (fixed != nullptr) {
     bindings.insert(fixed->begin(), fixed->end());
   }
+  const auto self = self_of_call(decl, fixed, block, bound);
+  bindings.merge(default_trait_params(self));
   const auto ctx = resolve_ctx{.module = owner,
                                .param_bindings = &bindings,
                                .use_type_param_stack = false,
@@ -3357,7 +3443,7 @@ auto checker::check_call_bounds(const ast::call_expr &call,
     if (!had && failed.has_value()) {
       failed->param = where_subject_spelling(
           written, decl, block != nullptr ? block->block_type_params : nullptr,
-          home);
+          home, self.trait);
     }
   };
   // The block's bounds first: they are what the receiver's type has to meet
@@ -3399,6 +3485,13 @@ auto checker::check_call_bounds(const ast::call_expr &call,
     if (block_only) {
       return;
     }
+    // `self` is the callee's here, and never the caller's.
+    const auto saved_self = std::exchange(function_.self_type_, self.type);
+    auto saved_assoc = std::exchange(
+        function_.self_assoc_types_,
+        self.trait != nullptr
+            ? assoc_types_for(self.type, *self.trait, self.trait_args)
+            : decltype(function_.self_assoc_types_){});
     for (const auto &param : decl.type_params) {
       if (param.bound_or_type == nullptr ||
           (param.is_value_param &&
@@ -3420,6 +3513,8 @@ auto checker::check_call_bounds(const ast::call_expr &call,
       check(*constraint.subject, owner, subject, *constraint.bound_or_type,
             ctx, /*on_block=*/false);
     }
+    function_.self_type_ = saved_self;
+    function_.self_assoc_types_ = std::move(saved_assoc);
   });
   const auto item = solution.type_slots.find("T");
   if (!failed.has_value() && item != solution.type_slots.end() &&
@@ -3498,10 +3593,14 @@ auto checker::check_call_bounds(const ast::call_expr &call,
     diag.with_help(*help);
   } else if (rigid_subject) {
     diag.with_help(std::format(
-        "`{}` is a type parameter here, so it only has the bounds written "
+        "`{}` is a type parameter here, so {} only has the bounds written "
         "on it. Add the same bound — `where {}: {}` — and pass the "
         "requirement on to this function's own callers.",
-        subject_name, subject_name, failed->missing.front()));
+        session_.types_.display(strip_refs(failed->subject)),
+        strip_refs(failed->subject) == failed->subject
+            ? std::string("it")
+            : std::format("`{}`", subject_name),
+        subject_name, failed->missing.front()));
   } else if (std::ranges::contains(failed->missing, std::string("copy"))) {
     diag.with_help(std::format(
         "Only the builtin scalars, `str`, `&T`, raw pointers, and the "
@@ -3547,10 +3646,17 @@ auto checker::check_call_bounds(const ast::call_expr &call,
                  })) {
     diag.with_help(*short_of);
   } else {
-    diag.with_help(std::format(
-        "Pass a type that implements {}, or implement it for `{}` — `impl "
-        "{} for {}:`.",
-        listed, subject_name, failed->missing.front(), subject_name));
+    // An impl is never for a reference: a borrow has what its type has.
+    const auto implementer = strip_refs(failed->subject);
+    const auto shown = session_.types_.display(implementer);
+    auto help = std::format("Pass a type that implements {}, or implement it "
+                            "for `{}` — `impl {} for {}:`.",
+                            listed, shown, failed->missing.front(), shown);
+    if (implementer != failed->subject &&
+        failed->missing.front().starts_with("into_iterator[")) {
+      help += std::format(" {}", iter_method_help(implementer));
+    }
+    diag.with_help(help);
   }
   emit_diag(diag);
   mark_error();

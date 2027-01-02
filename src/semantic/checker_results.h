@@ -423,6 +423,9 @@ struct synthesized_method {
   /// it is not lowered itself, and each call names an instance of it
   /// (`const_generic_instances`), as for a written method of that impl.
   const std::vector<ast::type_param> *block_type_params = nullptr;
+  /// The type does not meet what the method's `where` asks of `self`, so
+  /// nothing can call this copy and its body was not checked.
+  bool unusable = false;
 };
 
 /// One item-level splice (`~expr` used directly among a file/module's

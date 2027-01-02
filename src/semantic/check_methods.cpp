@@ -704,6 +704,12 @@ auto checker::check_trait_default(const ast::func_decl &decl) -> void {
             file != input_files_.end()) {
           file_.file_no_prelude_ = file->second->no_prelude;
         }
+        if (!default_serves_self(decl)) {
+          std::ranges::find(session_.synthesized_trait_defaults_, &decl,
+                            &synthesized_method::decl)
+              ->unusable = true;
+          return true;
+        }
         read_self_of(decl);
         if (!origin.fixed_type_params.empty()) {
           function_.type_params_.push_back(origin.fixed_type_params);

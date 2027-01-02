@@ -168,7 +168,7 @@ private:
   }
 
   [[nodiscard]] auto name_of(type_id id) const -> std::string {
-    return "`" + types().display(id) + "`";
+    return "`" + types().spelling(id) + "`";
   }
 
   [[nodiscard]] auto is_never(type_id id) const -> bool {

@@ -1751,7 +1751,7 @@ auto checker::maybe_wire_try_conversion(const ast::try_expr &expr,
     error_with_help(
         expr.span,
         std::format("cannot propagate `{}` with `?` in a function that returns "
-                    "`result[_, {}]`",
+                    "a `result` whose error type is `{}`",
                     session_.types_.display(stripped_operand_err),
                     session_.types_.display(stripped_fn_err)),
         "no conversion from this error type exists",
@@ -2712,7 +2712,8 @@ auto checker::try_resolve_iter_borrow(type_id operand, bool is_mut,
       continue;
     }
 
-    auto inner = try_resolve_iterator(ret_type, site);
+    auto inner =
+        try_resolve_iterator(ret_type, site, k_unknown_type, from_bound);
     if (!inner.has_value()) {
       continue;
     }
@@ -2791,7 +2792,7 @@ auto checker::try_resolve_iter_borrow(type_id operand, bool is_mut,
   if (site != nullptr && !from_bound) {
     (void)report_rival_extension(*method, operand, site->span);
   }
-  auto route = iterator_from_method(*method, operand, site);
+  auto route = iterator_from_method(*method, operand, site, from_bound);
   if (route.has_value()) {
     route->adapter_borrows = true;
   }
@@ -2871,16 +2872,23 @@ auto checker::report_private_loop_method(const ast::expr &iterable_expr,
 
 /// The `next` or `into_iter` a `for` loop over `type` calls: the one of its
 /// impl of the standard `trait`, or, without such an impl, any method of the
-/// name that the code may call. Null when several impls give the loop different elements and `wanted`
-/// does not say which.
+/// name that the code may call. Null when several impls give the loop different
+/// elements and `wanted` does not say which.
 auto checker::loop_method(type_id type, std::string_view trait_name,
-                          std::string_view name, type_id wanted)
+                          std::string_view name, type_id wanted,
+                          bool from_bound)
     -> const method_entry * {
   const auto *trait = standard_trait(trait_name);
   if (has_impl(type, trait)) {
     return trait_method(type, trait, {wanted}, name);
   }
   const auto entry = session_.types_.entry(type); // copy: may derive below
+  if (from_bound) {
+    return find_method(entry, name, type,
+                       [&](const method_entry &candidate) -> bool {
+                         return serves_bounds(candidate, type);
+                       });
+  }
   const auto *method = find_method(entry, name, type);
   return method != nullptr && loop_may_call(*method) ? method : nullptr;
 }
@@ -2915,7 +2923,7 @@ auto checker::is_own_iterator(type_id type, type_id wanted) -> bool {
 /// returns is not itself iterable; the caller then falls through to the
 /// structural `next` path exactly as before.
 auto checker::try_resolve_into_iterator(type_id iterable, const ast::node *site,
-                                        type_id wanted)
+                                        type_id wanted, bool from_bound)
     -> std::optional<iterator_loop_dispatch> {
   const auto stripped = strip_refs(iterable);
   const auto &entry = session_.types_.entry(stripped);
@@ -2926,7 +2934,7 @@ auto checker::try_resolve_into_iterator(type_id iterable, const ast::node *site,
     return std::nullopt;
   }
   const auto *method =
-      loop_method(stripped, "into_iterator", "into_iter", wanted);
+      loop_method(stripped, "into_iterator", "into_iter", wanted, from_bound);
   if (method == nullptr || method->decl->params.empty() ||
       param_name_of(method->decl->params.front()) != "self") {
     return std::nullopt;
@@ -2942,11 +2950,11 @@ auto checker::try_resolve_into_iterator(type_id iterable, const ast::node *site,
     (void)report_rival_extension(*method, stripped, site->span);
     note_program_override(*method, stripped, site->span);
   }
-  return iterator_from_method(*method, stripped, site);
+  return iterator_from_method(*method, stripped, site, from_bound);
 }
 
 auto checker::iterator_from_method(const method_entry &found, type_id stripped,
-                                   const ast::node *site)
+                                   const ast::node *site, bool from_bound)
     -> std::optional<iterator_loop_dispatch> {
   const auto *method = &found;
   const auto entry = session_.types_.entry(stripped); // copy: may intern below
@@ -2968,7 +2976,8 @@ auto checker::iterator_from_method(const method_entry &found, type_id stripped,
   // What `into_iter` hands back has to be iterable in its own right, or
   // there is no loop to build. Resolved with the same `site`, so the
   // iterator's `next` instance is compiled here too.
-  auto inner = try_resolve_iterator(iter_type, site);
+  auto inner =
+      try_resolve_iterator(iter_type, site, k_unknown_type, from_bound);
   if (!inner.has_value()) {
     return std::nullopt;
   }
@@ -3006,14 +3015,15 @@ auto checker::iterator_from_method(const method_entry &found, type_id stripped,
 }
 
 auto checker::try_resolve_iterator(type_id iterable, const ast::node *site,
-                                   type_id wanted)
+                                   type_id wanted, bool from_bound)
     -> std::optional<iterator_loop_dispatch> {
   const auto stripped = strip_refs(iterable);
   const auto &entry = session_.types_.entry(stripped);
   if (entry.decl == nullptr) {
     return std::nullopt;
   }
-  const auto *method = loop_method(stripped, "iterator", "next", wanted);
+  const auto *method =
+      loop_method(stripped, "iterator", "next", wanted, from_bound);
   if (method == nullptr || method->decl->params.empty() ||
       param_name_of(method->decl->params.front()) != "self") {
     return std::nullopt;

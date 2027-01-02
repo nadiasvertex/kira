@@ -6,6 +6,7 @@ cc_library(
         "interp_string.cpp",
         "parser.cpp",
         "text_escape.cpp",
+        "type_words.cpp",
     ],
     hdrs = [
         "ast.h",
@@ -19,6 +20,7 @@ cc_library(
         "source_location.h",
         "text_escape.h",
         "token.h",
+        "type_words.h",
     ],
     deps = [
         "//src/utf8",
@@ -48,6 +50,15 @@ cc_test(
     data = [
         "//src:parser_test_files",
     ],
+    deps = [
+        ":parser",
+        "//src/testing",
+    ],
+)
+
+cc_test(
+    name = "type_words_test",
+    srcs = ["type_words_test.cpp"],
     deps = [
         ":parser",
         "//src/testing",

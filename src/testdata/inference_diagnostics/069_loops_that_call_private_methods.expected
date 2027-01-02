@@ -56,7 +56,7 @@ error: `iter` is private to module `inference.loops_that_call_private_methods.li
       |              ^^^ a loop over this calls `iter`, which is not `pub`
   note: a function without `pub` can be called only by the module that declares it, which may rely on what its callers there promise; a `machine` helper's bounds, for example
   help: call a `pub` function of `inference.loops_that_call_private_methods.lib` instead, or mark `iter` `pub` in its declaration
-  note: instantiated from here, as `added$bag`
+  note: instantiated from here, as `added` with `xs: bag`
     --> 069_loops_that_call_private_methods.cn:84:36
      84 | def per_instance(b: bag) -> int32: added(b)
         |                                    ^^^^^^^^ this call needs that copy

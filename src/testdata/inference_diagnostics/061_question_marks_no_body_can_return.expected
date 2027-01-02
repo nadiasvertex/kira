@@ -16,7 +16,7 @@ error: cannot use `?` in a function that returns `int32`
       |              ^^^^^^^^ `?` needs a `result` or `option` return type to propagate into
   help: Change the function to return `result[T, E]` (or `option[T]`), or handle the failure here with `match`.
 
-error: cannot propagate `str` with `?` in a function that returns `result[_, int32]`
+error: cannot propagate `str` with `?` in a function that returns a `result` whose error type is `int32`
   --> 061_question_marks_no_body_can_return.cn:22:13
    22 |     let a = fallible()?
       |             ^^^^^^^^^^^ no conversion from this error type exists

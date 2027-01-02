@@ -1,0 +1,28 @@
+module inference.a_mutable_borrow_below_another
+
+# A call adds the borrows that a `&&T` needs, but never a `&mut` below another
+# borrow: nothing written would say that the value may change.
+
+type a = { n: int32 }
+def bump(c: &&mut a) -> int32: c.n
+def of_any[C](c: &&mut C) -> int32: 1
+
+def by_value() -> int32:
+    var y = a { n: 2 }
+    bump(y)
+def by_reborrow() -> int32:
+    var y = a { n: 2 }
+    let m = &mut y
+    bump(&m)
+def generic() -> int32:
+    var y = a { n: 2 }
+    let m = &mut y
+    of_any(&m)
+
+# This is fine.
+def passed() -> int32:
+    var y = a { n: 2 }
+    let m = &mut y
+    bump(m) + of_any(m)
+
+def main() -> int32: 0

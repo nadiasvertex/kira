@@ -154,6 +154,57 @@ auto checker::clone_for_instance(const ast::func_decl &decl,
   return instance_clone{.decl = instance, .pairs = std::move(pairs)};
 }
 
+/// What an instance of `decl` is made for, one text per parameter in the
+/// order they are written: those of its block, its own, then each parameter
+/// with no type, whose type the call gives.
+auto checker::instance_answers(
+    const ast::func_decl &decl, const generic_solution &solution,
+    const type_scope *fixed_type_params,
+    const std::vector<ast::type_param> *block_type_params,
+    const std::vector<type_id> *param_types) -> std::vector<std::string> {
+  auto answers = std::vector<std::string>{};
+  const auto shown = [&](type_id type) -> std::string {
+    constexpr auto k_longest = std::size_t{100};
+    const auto text = session_.types_.display(type);
+    return text.size() <= k_longest
+               ? text
+               : std::format("{}...", text.substr(0, k_longest));
+  };
+  const auto add = [&](const ast::type_param &param,
+                       std::initializer_list<const type_scope *> scopes) -> void {
+    for (const auto *scope : scopes) {
+      if (scope == nullptr) {
+        continue;
+      }
+      if (const auto found = scope->find(param.name); found != scope->end()) {
+        answers.push_back(
+            std::format("`{}` = `{}`", param.name, shown(found->second)));
+        return;
+      }
+    }
+  };
+  if (block_type_params != nullptr) {
+    for (const auto &param : *block_type_params) {
+      add(param, {fixed_type_params, &solution.const_slots,
+                  &solution.type_slots});
+    }
+  }
+  for (const auto &param : decl.type_params) {
+    add(param, {&solution.const_slots, &solution.type_slots});
+  }
+  if (param_types != nullptr) {
+    for (const auto &[param, type] : std::views::zip(decl.params, *param_types)) {
+      const auto *named = ast::as<const ast::binding_pattern>(param.pattern.get());
+      // `self` has no type to write, and its block says it.
+      if (param.type_annotation == nullptr && named != nullptr &&
+          named->name != "self") {
+        answers.push_back(std::format("`{}: {}`", named->name, shown(type)));
+      }
+    }
+  }
+  return answers;
+}
+
 /// Clones and names a generic instance, and queues its body to be checked.
 ///
 /// The elaboration split cuts this function in half. The
@@ -246,7 +297,10 @@ auto checker::find_or_check_generic_instance(
   // is somewhere else entirely.
   auto frame = instantiation_frame{.call_span = call.span,
                                    .call_file = file_.file_id_,
-                                   .instance_name = name};
+                                   .name = decl.name,
+                                   .answers = instance_answers(
+                                       decl, solution, fixed_type_params,
+                                       block_type_params, param_types)};
   if (const auto solved = session_.expected_solved_params_.find(&call);
       solved != session_.expected_solved_params_.end()) {
     frame.context_solutions = solved->second;
@@ -827,7 +881,8 @@ auto checker::check_generic_lambda_copy(const ast::lambda_expr &tmpl,
   session_.instantiation_sites_.push_back(
       instantiation_frame{.call_span = ident.span,
                           .call_file = file_.file_id_,
-                          .instance_name = std::string(ident.name),
+                          .name = std::string(ident.name),
+                          .answers = {},
                           .context_solutions = {},
                           .lambda_use = true});
   swap_body_context(site.context);
@@ -877,7 +932,8 @@ auto checker::call_generic_lambda(const ast::call_expr &call,
   session_.instantiation_sites_.push_back(
       instantiation_frame{.call_span = ident.span,
                           .call_file = file_.file_id_,
-                          .instance_name = ident.name,
+                          .name = ident.name,
+                          .answers = {},
                           .context_solutions = {},
                           .lambda_use = true});
   swap_body_context(site.context);
@@ -1619,10 +1675,11 @@ auto checker::classify_probe(
                     probe.decl->params[i].pattern.get())
               : nullptr;
       if (signature.params[i] == leaf && binding != nullptr) {
-        return std::format("typeof({})", binding->name);
+        return implicit_param_name(binding->name);
       }
     }
-    return std::format("typeof(_{})", signature.open_params.size());
+    return implicit_param_name(
+        std::format("_{}", signature.open_params.size()));
   };
   auto pending = signature.params;
   pending.push_back(signature.result);

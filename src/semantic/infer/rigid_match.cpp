@@ -66,13 +66,30 @@ auto coerce_at_call_site(const type_table &table, type_id expected,
   const auto expected_ref = table.entry(expected).kind == type_kind::ref_kind;
   const auto found_ref = table.entry(found).kind == type_kind::ref_kind;
   if (expected_ref == found_ref) {
-    return {.expected = expected, .found = found, .adjusted = false};
+    // `&&T` parameter, `&string` argument: the call site borrows the
+    // reference once more, so the outer layers it adds say nothing of `T`.
+    const auto layers = [&](type_id id) -> std::size_t {
+      auto count = std::size_t{0};
+      for (; table.entry(id).kind == type_kind::ref_kind;
+           id = table.entry(id).result) {
+        ++count;
+      }
+      return count;
+    };
+    auto inner = expected;
+    for (auto extra = layers(expected); extra > layers(found); --extra) {
+      inner = table.entry(inner).result;
+    }
+    return {.expected = inner, .found = found, .adjusted = inner != expected};
   }
   if (expected_ref) {
-    // `&T` parameter, value argument: the call site borrows.
-    return {.expected = table.entry(expected).result,
-            .found = found,
-            .adjusted = true};
+    // `&T` parameter, value argument: the call site borrows, and borrows
+    // again for a `&&T`.
+    auto inner = expected;
+    while (table.entry(inner).kind == type_kind::ref_kind) {
+      inner = table.entry(inner).result;
+    }
+    return {.expected = inner, .found = found, .adjusted = true};
   }
   // A *type parameter* is not a by-value parameter — it is willing to be a
   // reference, and binding it to the referent throws that away. `describe_

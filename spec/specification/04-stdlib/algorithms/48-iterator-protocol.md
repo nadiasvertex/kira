@@ -47,8 +47,26 @@ Through a reference (`for x in r` with `r: &list[T]`) there is no collection to 
 
 - A type that only implements `into_iterator` cannot be looped over through a `&` or `&mut`: "cannot loop over a borrowed `bag`". Its `into_iter` would take the collection. A method `iter(self)` in an `extend` block makes the loop possible. A borrow of a `copy` collection is copied instead.
 - An iterator cannot be looped over through a `&`, since `next` changes it. Through a `&mut` the loop takes the values that are left.
-- Generic code follows the same rules: a borrow meets `into_iterator[E]` only when a loop over it can give an `E` ([Call sites](../../02-intermediate/19-generics-and-inference.md)). Only a method `iter`, or the library's function, counts there. A function `iter(b: &bag)` of the program serves the loops written where it can be seen, and a bound has to mean the same in every module. For the same reason the method `iter` counts only when it is declared in the module of its type and is `pub`, or the type itself is not `pub`.
-- A loop may call a method only where the code around it may. An `iter`, `iter_mut`, `into_iter` or `next` in an `extend` block that is private to another module is not used. The loop takes another way if there is one, and otherwise the error names the private method.
+- Generic code follows the same rules: a borrow meets `into_iterator[E]` only when a loop over it can give an `E` ([Call sites](../../02-intermediate/19-generics-and-inference.md)). Only a method `iter`, or the library's function, counts there. A function `iter(b: &bag)` of the program serves the loops written where it can be seen, and a bound has to mean the same in every module. For the same reason the method `iter` counts only when it is declared in the module of its type and is `pub`, or the type itself is not `pub`, and only when the same is true of the `next` of the iterator it gives.
+- A loop may call a method only where the code around it may. When the only way to loop over a type is an `iter`, `iter_mut`, `into_iter` or `next` that is private to another module, the error names that method.
+
+### Loops that mean the same everywhere
+
+A loop over a type means the same in every module. A method or a function is an error where it is declared when some loops would call it and others, in modules that cannot call it, would go another way:
+
+```cinder
+pub type pick: copy = { n: int32 }
+impl into_iterator[int32] for pick:
+    type iter = countdown
+    def into_iter(self: self) -> countdown: countdown { n: self.n }
+extend pick:
+    def iter(self) -> countdown: countdown { n: 1 }   # error: a loop over `&pick` copies the `pick` elsewhere
+```
+
+- The rule is for the names a loop looks for: a method `iter`, `iter_mut`, `into_iter` or `next` in an `extend` block, and a function `iter` or `iter_mut` whose parameter is the borrowed collection.
+- A method is called by every loop when it is declared in the module of its type and is `pub`, or the type itself is not `pub`. Any other one is called by some loops only: a private one, one in an `extend` block of another module, and a function, since these depend on what a module imports. An `iter` whose iterator has a `next` like that counts too.
+- It is allowed when the type cannot be looped over in another way. A loop in a module that cannot call it is then an error, and never gives other values.
+- To fix it, mark the method `pub` beside the type, or give it another name.
 
 ```cinder
 pub trait from_iter[T]:

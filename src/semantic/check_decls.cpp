@@ -549,7 +549,6 @@ auto checker::check_function_impl(const ast::func_decl &decl,
   return_ctx.existential_allowed = true;
   return_ctx.returned_by = &decl;
   return_ctx.returned_block = session_.enclosing_block_type_params_;
-  return_ctx.is_generator_return = decl.modifiers.is_generator;
   function_.return_type_ = function_.return_annotated_
                                ? resolve_type(*decl.return_type, return_ctx)
                                : k_unknown_type;
@@ -600,8 +599,7 @@ auto checker::check_function_impl(const ast::func_decl &decl,
       decl.modifiers.is_async ? session_.types_.builtin("io") : k_unknown_type;
   function_.generator_item_type_ = k_unknown_type;
   if (function_.in_generator_) {
-    // `return_ctx.is_generator_return` (set above) already made
-    // `resolve_type` resolve `some iterator[T]` straight to the concrete
+    // `resolve_type` has resolved `some iterator[T]` straight to the concrete
     // `generator[T]` — see `resolve_existential_type`'s doc comment —
     // so `function_.return_type_` here is never the general opaque wrapper.
     const auto &return_entry = session_.types_.entry(function_.return_type_);
@@ -1558,8 +1556,9 @@ auto checker::check_extend_decl(const ast::extend_decl &decl) -> void {
       continue;
     }
     if (item->kind == ast::node_kind::func_decl) {
-      check_function(ast::cast<const ast::func_decl>(*item),
-                     /*at_module_scope=*/false);
+      const auto &method = ast::cast<const ast::func_decl>(*item);
+      check_loop_name(method, target);
+      check_function(method, /*at_module_scope=*/false);
     }
   }
   session_.enclosing_block_type_params_ = saved_block_type_params;
@@ -3336,6 +3335,9 @@ auto checker::check_item(const ast::node &item, bool at_module_scope) -> void {
   }
   switch (item.kind) {
   case ast::node_kind::func_decl:
+    if (at_module_scope) {
+      check_loop_function(ast::cast<const ast::func_decl>(item));
+    }
     check_function(ast::cast<const ast::func_decl>(item), at_module_scope);
     return;
   case ast::node_kind::type_decl:

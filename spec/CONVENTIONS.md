@@ -49,6 +49,10 @@
   -std=c++2c -Wall -Wextra -Wconversion -Wsign-conversion -Wshadow -Wdeprecated -Wold-style-cast -Werror
   ```
 - Use sanitizers (`-fsanitize=address,undefined`) in CI.
+- A diagnostic never shows, as code, a type or a name that a Cinder program could not write. Describe it in words: "the iterator of a loop over `&C`", not `(&C).iter`.
+  - Render a type with `type_table::display`. It marks what has no spelling, and `diagnostic_bag::emit` puts words there. `type_table::spelling` is for dumps and keys.
+  - Do not write `_` for an unknown part of a type in a message, and do not print the name of an instance (`first$int32`).
+  - A new kind of type that has no spelling needs a mark in `type_table::render` and a case in `shown_types_test`.
 
 ## 10) Performance (after safety & clarity)
 - Prefer clear, idiomatic code; then measure.

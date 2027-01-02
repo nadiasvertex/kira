@@ -1,0 +1,61 @@
+error: type mismatch: expected `int32`, found `list[T1]`
+  --> 074_types_with_no_spelling.cn:10:21
+   10 |     let xs: int32 = []
+      |                     ^^ expected `int32` from the annotation
+  note: `T1` stands for a type that is not known yet
+
+error: type mismatch: expected `int32`, found `(list[T1], list[T2])`
+  --> 074_types_with_no_spelling.cn:13:21
+   13 |     let xs: int32 = ([], [])
+      |                     ^^^^^^^^ expected `int32` from the annotation
+  note: `T1` and `T2` stand for types that are not known yet
+
+error: type mismatch: expected `int32`, found `(T1,)`
+  --> 074_types_with_no_spelling.cn:18:20
+   18 |     let n: int32 = (1,)
+      |                    ^^^^ expected `int32` from the annotation
+  note: `T1` stands for a type that is not known yet
+
+error: type mismatch: expected `int32`, found a crew
+  --> 074_types_with_no_spelling.cn:36:24
+   36 |         let n: int32 = c
+      |                        ^ expected `int32` from the annotation
+
+error: cannot tell what an empty `[]` is a list of
+  --> 074_types_with_no_spelling.cn:10:21
+   10 |     let xs: int32 = []
+      |                     ^^ nothing here ever says what this list holds
+  help: An empty `[]` takes its element type from what is later done with it — a `push`, a return, an argument whose type is already known. Nothing here pinned it down. Annotate the binding — `var xs: list[int32] = []` — or start the list with the elements it should hold.
+
+error: cannot tell what an empty `[]` is a list of
+  --> 074_types_with_no_spelling.cn:13:22
+   13 |     let xs: int32 = ([], [])
+      |                      ^^ nothing here ever says what this list holds
+  help: An empty `[]` takes its element type from what is later done with it — a `push`, a return, an argument whose type is already known. Nothing here pinned it down. Annotate the binding — `var xs: list[int32] = []` — or start the list with the elements it should hold.
+
+error: cannot tell what an empty `[]` is a list of
+  --> 074_types_with_no_spelling.cn:13:26
+   13 |     let xs: int32 = ([], [])
+      |                          ^^ nothing here ever says what this list holds
+  help: An empty `[]` takes its element type from what is later done with it — a `push`, a return, an argument whose type is already known. Nothing here pinned it down. Annotate the binding — `var xs: list[int32] = []` — or start the list with the elements it should hold.
+
+error: no method `nosuch` on type `int32`
+  --> 074_types_with_no_spelling.cn:23:5
+   23 |     ys.nosuch()
+      |     ^^^^^^^^^ method not found
+  help: `int32` has no methods. A free function whose first parameter is `int32` is callable as a method on one.
+  note: instantiated from here, as `second` with `T` = `bag` and `ys: int32`
+    --> 074_types_with_no_spelling.cn:25:28
+     25 | def copies(b: bag) -> bag: second(b, 1)
+        |                            ^^^^^^^^^^^^ this call needs that copy
+
+error: no method `nosuch` on type `int32`
+  --> 074_types_with_no_spelling.cn:28:9
+   28 |         other.nosuch()
+      |         ^^^^^^^^^^^^ method not found
+  help: `int32` has no methods. A free function whose first parameter is `int32` is callable as a method on one.
+  note: instantiated from here, as `paired` with `T` = `int32`, `U` = `bool` and `other: int32`
+    --> 074_types_with_no_spelling.cn:30:48
+     30 | def copies_of_method(xs: list[int32]) -> bool: xs.paired(true, 2)
+        |                                                ^^^^^^^^^^^^^^^^^^ this call needs that copy
+

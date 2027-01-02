@@ -422,7 +422,7 @@ auto checker::run_comptime_expr_on_vm(const ast::expr &expr)
   if (trace) {
     for (const auto &[name, type] : request.captures) {
       std::println(stderr, "comptime vm: expression at {} reads `{}`: {}",
-                   expr.span.start, name, session_.types_.display(type));
+                   expr.span.start, name, session_.types_.spelling(type));
     }
     std::println(stderr, "comptime vm: expression at {}: {}", expr.span.start,
                  result.has_value() ? std::string("ran")
@@ -1334,7 +1334,7 @@ auto checker::refresh_function_index() -> void {
     }
   }
   for (const auto &synthesized : session_.synthesized_trait_defaults_) {
-    if (synthesized.decl != nullptr) {
+    if (synthesized.decl != nullptr && !synthesized.unusable) {
       index[synthesized.owner_module].emplace(
           function_name(*synthesized.decl, synthesized.owner_module,
                         std::format("{}::{}", synthesized.target_type_name,

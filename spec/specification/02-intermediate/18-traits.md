@@ -47,6 +47,25 @@ A method without `self` can be called on the type (`point.default_size()`, `T.de
 
 The value is still evaluated, once and before the arguments. In `make().default_size()`, `make` runs, and what it returns is dropped before the arguments are evaluated. A place, such as `p` or `xs[i]`, is read and not moved, so `p` must still hold its value and may not be mutably borrowed at that point.
 
+### Bounds on `self`
+
+A method of a trait can ask more of the type than the trait does, with a `where` bound on `self`, `&self`, `&mut self` or `self.item`:
+
+```cinder
+trait sums:
+    def id(self) -> int32
+    def sum(self) -> int32 where &self: into_iterator[int32]:
+        var t = 0
+        for x in self:
+            t += x
+        return t
+```
+
+- The default body can use what the bound says.
+- Each call is checked. `x.sum()` is an error when a borrow of the type of `x` cannot be looped over, and in generic code when nothing says so of its type parameter (`where &T: into_iterator[int32]`).
+- A type that does not meet the bound can still implement the trait. It has the trait's other methods, and the default body of this one is not compiled for it.
+- A bound on `self` in a method of an `extend` block is checked at each call in the same way.
+
 ## Associated Types
 
 A trait can declare a type that each `impl` chooses. Inside the trait and its impls it is written `self.item`:

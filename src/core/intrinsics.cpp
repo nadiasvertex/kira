@@ -34,7 +34,7 @@ struct call_shape {
   std::span<const type_id> generics;
 
   [[nodiscard]] auto entry(type_id id) const -> const type_entry & { return types.entry(id); }
-  [[nodiscard]] auto show(type_id id) const -> std::string { return types.display(id); }
+  [[nodiscard]] auto show(type_id id) const -> std::string { return types.spelling(id); }
 
   [[nodiscard]] auto is_builtin(type_id id, std::string_view n) const -> bool {
     const auto &e = entry(id);

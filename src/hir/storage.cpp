@@ -502,7 +502,7 @@ auto dump(const storage_function &function, const semantic::type_table &types)
     out += "  s" + std::to_string(slot.id) + " " +
            storage_class_name(slot.cls) + " " +
            (slot.name.empty() ? std::string{"_"} : slot.name) + ": " +
-           types.display(slot.type) +
+           types.spelling(slot.type) +
            (slot.initially_initialized ? " (initialized)" : "") +
            (slot.owns_nothing ? " (owns nothing)" : "") +
            (slot.cls == storage_class::closure_environment

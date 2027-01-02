@@ -1,0 +1,42 @@
+module inference.bounds_on_self_in_a_trait
+
+# A bound that a trait's method puts on `self` is checked at each call, for the
+# type that the call is on. The impl of a type that does not meet it is fine.
+
+trait size:
+    def size(self) -> int32
+trait sums:
+    type item
+    def id(self) -> int32
+    def bigger(self) -> int32 where self: size: self.size() + 1
+    def sum(self) -> int32 where &self: into_iterator[int32]:
+        var t = 0
+        for x in self:
+            t += x
+        t
+    def measure(self, x: &self.item) -> int32 where self.item: size: x.size()
+
+type plain = { n: int32 }
+impl sums for plain:
+    type item = int32
+    def id(self) -> int32: self.n
+type box[T] = { v: T }
+impl[T] sums for box[T]:
+    type item = T
+    def id(self) -> int32: 1
+extend[T] box[T]:
+    def sized_up(self) -> int32 where self: size: self.size()
+
+def own(p: &plain) -> int32: p.bigger()
+def lent(p: &plain) -> int32: p.sum()
+def item(p: &plain) -> int32: p.measure(&1)
+def of_instance(b: &box[int32]) -> int32: b.sum()
+def of_extend(b: &box[int32]) -> int32: b.sized_up()
+def by_bound[T: sums](x: &T) -> int32: x.bigger()
+def by_lent_bound[T: sums](x: &T) -> int32: x.sum()
+
+# These are fine.
+def stated[T: sums + size](x: &T) -> int32: x.bigger() + x.id()
+def stated_lent[T: sums](x: &T) -> int32 where &T: into_iterator[int32]: x.sum()
+
+def main() -> int32: plain { n: 1 }.id()

@@ -75,6 +75,7 @@ cc_library(
         "check_instances.cpp",
         "check_impls.cpp",
         "check_late_headers.cpp",
+        "check_loop_names.cpp",
         "check_methods.cpp",
         "check_own_collections.cpp",
         "check_operators.cpp",
@@ -214,6 +215,16 @@ cc_test(
         "//src/parser:parser",
         "//src/testing",
         "//src/core:ownership",
+    ],
+)
+
+cc_test(
+    name = "shown_types_test",
+    srcs = ["shown_types_test.cpp"],
+    deps = [
+        ":base",
+        "//src/parser:parser",
+        "//src/testing",
     ],
 )
 

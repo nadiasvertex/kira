@@ -915,7 +915,9 @@ auto checker::solve_member_callee(const ast::call_expr &call,
       block_open ||
       check_call_bounds(call, decl, callee.owner, callee.decl_file, solution,
                         &scoped, callee.method,
-                        /*block_only=*/solution_is_open(solution));
+                        /*block_only=*/solution_is_open(solution),
+                        callee.form == callee_form::bound_member ? &callee
+                                                                 : nullptr);
   return solution;
 }
 
@@ -982,7 +984,7 @@ auto checker::member_instance(const ast::node &site, const call_callee &callee,
   if (decl.type_params.empty()) {
     target_name = std::string(session_.types_.entry(target).name);
   } else if (target != k_unknown_type) {
-    target_name = session_.types_.display(target);
+    target_name = session_.types_.spelling(target);
   }
   return find_or_check_generic_instance(
       site, decl, callee.owner, callee.decl_file, named,
@@ -2286,10 +2288,12 @@ auto checker::check_call(const ast::call_expr &call, const call_callee &found)
   // `list[?a]` a later statement will pin) names it once they settle.
   // What a function that is not generic requires of a type it names holds
   // for every call or for none, but the call is where it is needed.
-  if (!sig.generic && callee.form != callee_form::bound_member &&
-      !decl.where_constraints.empty() &&
+  if (!sig.generic && !decl.where_constraints.empty() &&
       !check_call_bounds(call, decl, owner, callee.decl_file,
-                         generic_solution{}, nullptr, callee.method)) {
+                         generic_solution{}, nullptr, callee.method,
+                         /*block_only=*/false,
+                         callee.form == callee_form::bound_member ? &callee
+                                                                  : nullptr)) {
     return k_error_type;
   }
   const auto solution = solve_call_callee(call, callee, sig, solved);

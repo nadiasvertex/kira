@@ -1,0 +1,77 @@
+error: `iter` would make a loop over `&pick` mean different things in different modules
+  --> 071_loops_that_differ_by_module.cn:20:9
+   20 |         def iter(self) -> countdown: countdown { n: 1 }
+      |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only module `inference.loops_that_differ_by_module.lib` can call this
+  note: a loop calls `iter` by its name. Where a loop cannot call this one, it copies the `pick` and calls `into_iter` on the copy, so the same loop could give other values there
+  help: Mark `iter` `pub`, so that every loop calls it, or give it another name, which a loop does not look for.
+
+error: `iter_mut` would make a loop over `&mut pick` mean different things in different modules
+  --> 071_loops_that_differ_by_module.cn:21:14
+   21 |         file def iter_mut(mut self) -> countdown: countdown { n: 1 }
+      |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only this file can call this
+  note: a loop calls `iter_mut` by its name. Where a loop cannot call this one, it copies the `pick` and calls `into_iter` on the copy, so the same loop could give other values there
+  help: Mark `iter_mut` `pub`, so that every loop calls it, or give it another name, which a loop does not look for.
+
+error: `iter` would make a loop over `&maybe[T]` mean different things in different modules
+  --> 071_loops_that_differ_by_module.cn:29:9
+   29 |         def iter(self) -> countdown: countdown { n: 1 }
+      |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only module `inference.loops_that_differ_by_module.lib` can call this
+  note: a loop calls `iter` by its name. Where a loop cannot call this one, it copies the `maybe[T]` and calls `into_iter` on the copy, so the same loop could give other values there
+  help: Mark `iter` `pub`, so that every loop calls it, or give it another name, which a loop does not look for.
+
+error: `into_iter` would make a loop over `steps` mean different things in different modules
+  --> 071_loops_that_differ_by_module.cn:47:9
+   47 |         def into_iter(self: self) -> countdown: countdown { n: 1 }
+      |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only module `inference.loops_that_differ_by_module.lib` can call this
+  note: a loop calls `into_iter` by its name. Where a loop cannot call this one, it calls `next`, so the same loop could give other values there
+  help: Mark `into_iter` `pub`, so that every loop calls it, or give it another name, which a loop does not look for.
+
+error: `iter` would make a loop over `&coin` mean different things in different modules
+  --> 071_loops_that_differ_by_module.cn:58:13
+   58 |         pub def iter(self) -> ticks: ticks { n: 1 }
+      |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the iterator it gives has a `next` that only some modules can call
+  note: a loop calls `iter` by its name. Where a loop cannot call this one, it copies the `coin` and calls `into_iter` on the copy, so the same loop could give other values there
+  help: Mark that `next` `pub`, or give it another name, which a loop does not look for.
+
+error: `iter` would make a loop over `&toss` mean different things in different modules
+  --> 071_loops_that_differ_by_module.cn:65:5
+   65 |     def iter(t: &toss) -> countdown: countdown { n: 1 }
+      |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only module `inference.loops_that_differ_by_module.lib` can call this
+  note: a loop calls `iter` by its name. Where a loop cannot call this one, it copies the `toss` and calls `into_iter` on the copy, so the same loop could give other values there
+  help: Make it a `pub` method `iter` in an `extend` block in module `inference.loops_that_differ_by_module.lib`, which declares the type, so that every loop calls it. Or give it another name, which a loop does not look for.
+
+error: `iter` would make a loop over `&toss` mean different things in different modules
+  --> 071_loops_that_differ_by_module.cn:79:13
+   79 |         pub def iter(self) -> countdown: countdown { n: 1 }
+      |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only this module and those that `use` it can call this
+  note: a loop calls `iter` by its name. Where a loop cannot call this one, it copies the `toss` and calls `into_iter` on the copy, so the same loop could give other values there
+  help: Make it a `pub` method `iter` in an `extend` block in module `inference.loops_that_differ_by_module.lib`, which declares the type, so that every loop calls it. Or give it another name, which a loop does not look for.
+
+error: `iter` would make a loop over `&option[int32]` mean different things in different modules
+  --> 071_loops_that_differ_by_module.cn:81:13
+   81 |         pub def iter(self) -> countdown: countdown { n: 1 }
+      |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only this module and those that `use` it can call this
+  note: a loop calls `iter` by its name. Where a loop cannot call this one, it calls the `iter` of module `std.option`, so the same loop could give other values there
+  help: Give it another name, which a loop does not look for.
+
+error: `iter` would make a loop over `&slice[int32]` mean different things in different modules
+  --> 071_loops_that_differ_by_module.cn:83:9
+   83 |         def iter(self) -> countdown: countdown { n: 1 }
+      |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only module `inference.loops_that_differ_by_module.other` can call this
+  note: a loop calls `iter` by its name. Where a loop cannot call this one, it goes through the elements directly, so the same loop could give other values there
+  help: Give it another name, which a loop does not look for.
+
+error: `iter` would make a loop over `&list[int32]` mean different things in different modules
+  --> 071_loops_that_differ_by_module.cn:86:5
+   86 |     def iter(t: &list[int32]) -> countdown: countdown { n: 1 }
+      |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only module `inference.loops_that_differ_by_module.third` can call this
+  note: a loop calls `iter` by its name. Where a loop cannot call this one, it calls the `iter` of module `std.iter`, so the same loop could give other values there
+  help: Give it another name, which a loop does not look for.
+
+error: `iter` would make a loop over `&list[C]` mean different things in different modules
+  --> 071_loops_that_differ_by_module.cn:89:5
+   89 |     def iter[C](t: &C) -> countdown: countdown { n: 1 }
+      |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ only module `inference.loops_that_differ_by_module.fourth` can call this
+  note: a loop calls `iter` by its name. Where a loop cannot call this one, it calls the `iter` of module `std.iter`, so the same loop could give other values there
+  help: Give it another name, which a loop does not look for.
+

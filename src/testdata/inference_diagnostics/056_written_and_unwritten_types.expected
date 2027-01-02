@@ -43,7 +43,7 @@ error: cannot index a value of type `int32`
   --> 056_written_and_unwritten_types.cn:16:25
    16 | def first[T](x: T, ys): ys[0]
       |                         ^^^^^ not an indexable value
-  note: instantiated from here, as `first$int32$int32`
+  note: instantiated from here, as `first` with `T` = `int32` and `ys: int32`
     --> 056_written_and_unwritten_types.cn:23:13
      23 |     let e = first(1, 2)
         |             ^^^^^^^^^^^ this call needs that copy

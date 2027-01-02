@@ -1,0 +1,25 @@
+error: type mismatch: expected `&&mut a`, found `a`
+  --> 073_a_mutable_borrow_below_another.cn:12:10
+   12 |     bump(y)
+      |          ^ expected `&&mut a` for this argument
+  help: A call adds each `&` that a parameter needs, but it does not add a `&mut`, because the function could then change a value that nothing here says may change. Pass a value that is a `&mut` already, such as a `let` that holds one.
+
+error: type mismatch: expected `&&mut a`, found `&a`
+  --> 073_a_mutable_borrow_below_another.cn:16:10
+   16 |     bump(&m)
+      |          ^^ expected `&&mut a` for this argument
+  help: A call adds each `&` that a parameter needs, but it does not add a `&mut`, because the function could then change a value that nothing here says may change. Pass a value that is a `&mut` already, such as a `let` that holds one.
+
+error: type mismatch: expected `&&mut T1`, found `&a`
+  --> 073_a_mutable_borrow_below_another.cn:20:12
+   20 |     of_any(&m)
+      |            ^^ expected `&&mut T1` for this argument
+  help: A call adds each `&` that a parameter needs, but it does not add a `&mut`, because the function could then change a value that nothing here says may change. Pass a value that is a `&mut` already, such as a `let` that holds one.
+  note: `T1` stands for a type that is not known yet
+
+error: cannot tell what `C` is in this call to `of_any`
+  --> 073_a_mutable_borrow_below_another.cn:20:5
+   20 |     of_any(&m)
+      |     ^^^^^^^^^^ `C` is a type parameter this call leaves unsolved
+  help: `of_any` is compiled once per concrete type, so every type parameter has to be pinned down. Either give it outright in brackets (`of_any[int32](...)`), or annotate the value that should determine `C` — an annotated `let`, a declared return type, or any other context with a known type is used to solve a parameter the arguments leave open.
+

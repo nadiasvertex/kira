@@ -2417,8 +2417,7 @@ auto checker::signature_return_type(
                   .quiet = true,
                   .existential_allowed = true,
                   .returned_by = &decl,
-                  .returned_block = enclosing_block_params,
-                  .is_generator_return = decl.modifiers.is_generator};
+                  .returned_block = enclosing_block_params};
   const auto declared = in_declaring_context(decl, [&] -> type_id {
     return resolve_type(*decl.return_type, ctx);
   });

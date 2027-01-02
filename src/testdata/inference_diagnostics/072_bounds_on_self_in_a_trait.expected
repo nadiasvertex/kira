@@ -1,0 +1,70 @@
+error: `bigger` needs `self: size`, and `plain` does not satisfy it
+  --> 072_bounds_on_self_in_a_trait.cn:30:30
+   30 | def own(p: &plain) -> int32: p.bigger()
+      |                              ^^^^^^^^^^ `self` is `plain` in this call
+  note: `bigger`'s bound on `self` is declared here
+    --> 072_bounds_on_self_in_a_trait.cn:11:43
+     11 |     def bigger(self) -> int32 where self: size: self.size() + 1
+        |                                           ^^^^ the bound
+  help: Pass a type that implements `size`, or implement it for `plain` — `impl size for plain:`.
+
+error: `sum` needs `&self: into_iterator[int32]`, and `&plain` does not satisfy it
+  --> 072_bounds_on_self_in_a_trait.cn:31:31
+   31 | def lent(p: &plain) -> int32: p.sum()
+      |                               ^^^^^^^ `&self` is `&plain` in this call
+  note: `sum`'s bound on `&self` is declared here
+    --> 072_bounds_on_self_in_a_trait.cn:12:41
+     12 |     def sum(self) -> int32 where &self: into_iterator[int32]:
+        |                                         ^^^^^^^^^^^^^^^^^^^^ the bound
+  help: Pass a type that implements `into_iterator[int32]`, or implement it for `plain` — `impl into_iterator[int32] for plain:`. If a borrowed `plain` can be looped over too, give `plain` a method `iter(self)` that returns an iterator: a loop over a borrow calls it.
+
+error: `measure` needs `self.item: size`, and `int32` does not satisfy it
+  --> 072_bounds_on_self_in_a_trait.cn:32:31
+   32 | def item(p: &plain) -> int32: p.measure(&1)
+      |                               ^^^^^^^^^^^^^ `self.item` is `int32` in this call
+  note: `measure`'s bound on `self.item` is declared here
+    --> 072_bounds_on_self_in_a_trait.cn:17:64
+     17 |     def measure(self, x: &self.item) -> int32 where self.item: size: x.size()
+        |                                                                ^^^^ the bound
+  help: Pass a type that implements `size`, or implement it for `int32` — `impl size for int32:`.
+
+error: `sum` needs `&self: into_iterator[int32]`, and `&box[int32]` does not satisfy it
+  --> 072_bounds_on_self_in_a_trait.cn:33:43
+   33 | def of_instance(b: &box[int32]) -> int32: b.sum()
+      |                                           ^^^^^^^ `&self` is `&box[int32]` in this call
+  note: `sum`'s bound on `&self` is declared here
+    --> 072_bounds_on_self_in_a_trait.cn:12:41
+     12 |     def sum(self) -> int32 where &self: into_iterator[int32]:
+        |                                         ^^^^^^^^^^^^^^^^^^^^ the bound
+  help: Pass a type that implements `into_iterator[int32]`, or implement it for `box[int32]` — `impl into_iterator[int32] for box[int32]:`. If a borrowed `box[int32]` can be looped over too, give `box[int32]` a method `iter(self)` that returns an iterator: a loop over a borrow calls it.
+
+error: `sized_up` needs `self: size`, and `box[int32]` does not satisfy it
+  --> 072_bounds_on_self_in_a_trait.cn:34:41
+   34 | def of_extend(b: &box[int32]) -> int32: b.sized_up()
+      |                                         ^^^^^^^^^^^^ `self` is `box[int32]` in this call
+  note: `sized_up`'s bound on `self` is declared here
+    --> 072_bounds_on_self_in_a_trait.cn:28:45
+     28 |     def sized_up(self) -> int32 where self: size: self.size()
+        |                                             ^^^^ the bound
+  help: Pass a type that implements `size`, or implement it for `box[int32]` — `impl size for box[int32]:`.
+
+error: `bigger` needs `self: size`, and nothing says this function's `T` is one
+  --> 072_bounds_on_self_in_a_trait.cn:35:40
+   35 | def by_bound[T: sums](x: &T) -> int32: x.bigger()
+      |                                        ^^^^^^^^^^ `bigger`'s `self` is this function's `T` here
+  note: `bigger`'s bound on `self` is declared here
+    --> 072_bounds_on_self_in_a_trait.cn:11:43
+     11 |     def bigger(self) -> int32 where self: size: self.size() + 1
+        |                                           ^^^^ the bound
+  help: `T` is a type parameter here, so it only has the bounds written on it. Add the same bound — `where T: size` — and pass the requirement on to this function's own callers.
+
+error: `sum` needs `&self: into_iterator[int32]`, and nothing says this function's `&T` is one
+  --> 072_bounds_on_self_in_a_trait.cn:36:45
+   36 | def by_lent_bound[T: sums](x: &T) -> int32: x.sum()
+      |                                             ^^^^^^^ `sum`'s `&self` is this function's `&T` here
+  note: `sum`'s bound on `&self` is declared here
+    --> 072_bounds_on_self_in_a_trait.cn:12:41
+     12 |     def sum(self) -> int32 where &self: into_iterator[int32]:
+        |                                         ^^^^^^^^^^^^^^^^^^^^ the bound
+  help: `T` is a type parameter here, so `&T` only has the bounds written on it. Add the same bound — `where &T: into_iterator[int32]` — and pass the requirement on to this function's own callers.
+

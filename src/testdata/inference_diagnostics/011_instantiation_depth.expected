@@ -3,20 +3,20 @@ error: `climb` instantiates itself endlessly
    16 |     climb[n + 1]()
       |     ^^^^^^^^^^^^^^ generic instantiation is too deep
   help: The compiler makes a copy of `climb` for each set of types and constants it is called with. Here each copy asks for another one, as when `f[n]` calls `f[n + 1]`, or when a function given `x` calls itself with `(x, 1)`. Call it with the same types and constants again, or end the chain with a `static if`.
-  note: instantiated from here, as `climb$31`
+  note: instantiated from here, as `climb` with `n` = `31`
     --> 011_instantiation_depth.cn:16:5
      16 |     climb[n + 1]()
         |     ^^^^^^^^^^^^^^ this call needs that copy
-  note: instantiated from here, as `climb$30`
+  note: instantiated from here, as `climb` with `n` = `30`
     --> 011_instantiation_depth.cn:16:5
      16 |     climb[n + 1]()
         |     ^^^^^^^^^^^^^^ this call needs that copy
-  note: instantiated from here, as `climb$29`
+  note: instantiated from here, as `climb` with `n` = `29`
     --> 011_instantiation_depth.cn:16:5
      16 |     climb[n + 1]()
         |     ^^^^^^^^^^^^^^ this call needs that copy
   note: 28 more calls like these lead here from the first one
-  note: instantiated from here, as `climb$0`
+  note: instantiated from here, as `climb` with `n` = `0`
     --> 011_instantiation_depth.cn:19:5
      19 |     climb[0]()
         |     ^^^^^^^^^^ this call needs that copy

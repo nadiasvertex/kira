@@ -90,7 +90,7 @@ private:
   auto projection(const hir_expr &object, std::string_view what) -> void {
     if (is_ref(object.type)) {
       report(object.span, std::format("{} through `{}` with no explicit deref",
-                                      what, types_.display(object.type)));
+                                      what, types_.spelling(object.type)));
     }
   }
 
@@ -103,7 +103,7 @@ private:
     if (is_ref(want) != is_ref(value.type)) {
       report(value.span,
              std::format("{}: `{}` flows where `{}` is expected", where,
-                         types_.display(value.type), types_.display(want)));
+                         types_.spelling(value.type), types_.spelling(want)));
     }
   }
 

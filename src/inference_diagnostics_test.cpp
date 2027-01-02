@@ -21,6 +21,7 @@
 // nobody read is how a regression becomes the expected output.
 
 #include "driver/driver.h"
+#include "src/testing/unwritable_code.h"
 
 #include <algorithm>
 #include <chrono>
@@ -201,6 +202,8 @@ auto main(int argc, char *argv[]) -> int {
       const auto actual = diagnose(source, tmp.path);
       expect(!actual.empty(),
              std::format("[{}] expected rendered diagnostics", name));
+      const auto unwritable = cinder::testing::unwritable_code(actual);
+      expect(unwritable.empty(), std::format("[{}] {}", name, unwritable));
 
       if (blessing()) {
         auto out = std::ofstream(golden_path, std::ios::binary);

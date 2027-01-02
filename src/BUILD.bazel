@@ -293,7 +293,10 @@ cc_test(
         ":std_sources",
     ],
     tags = ["no-sandbox"],
-    deps = ["//src/driver:driver"],
+    deps = [
+        "//src/driver:driver",
+        "//src/testing",
+    ],
 )
 
 cc_test(

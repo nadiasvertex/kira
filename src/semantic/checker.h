@@ -1689,6 +1689,10 @@ private:
   [[nodiscard]] auto through_lending(type_id expected, type_id found)
       -> std::pair<type_id, type_id>;
 
+  /// Whether a `have` would have to be lent as a `&mut` below another borrow
+  /// to be a `need`, as an `a` or a `&a` would for `&&mut a`.
+  auto misses_inner_mut(type_id need, type_id have) -> bool;
+
   /// Whether a value of type `have` is accepted where `need` is expected,
   /// at a value boundary: an argument, a returned value, an annotated
   /// binding, a field initializer, an assignment, a branch joined to an
@@ -1965,18 +1969,14 @@ private:
     /// name keeps its historical meaning (an instantiation with unknown
     /// arguments), so ordinary code is untouched.
     std::optional<size_t> expected_ctor_arity{};
-    /// Set alongside `existential_allowed` when resolving a `generator
-    /// def`'s own return type. `some iterator[T]` there is pure syntactic
-    /// sugar `check_function` substitutes for the concrete `generator[T]`
-    /// (see its doc comment) — it never actually needs `iterator` to be a
-    /// real, in-scope trait declaration (unlike the general existential
-    /// mechanism), so `resolve_existential_type` skips trait-existence
-    /// validation here. Without this, every generator fixture across the
-    /// codebase (many written standalone, without `std.iter` in scope —
-    /// generator semantics predate the general existential system and
-    /// were never meant to depend on it) would need to import `std.iter`
-    /// purely to satisfy a validation generator lowering doesn't use.
-    bool is_generator_return = false;
+    /// Whether this is the return type of a `generator def`. `some
+    /// iterator[T]` there is a spelling of the concrete `generator[T]`, for
+    /// the body and for every caller and copy of the function. It needs no
+    /// trait `iterator` in scope.
+    [[nodiscard]] auto returns_generator() const -> bool {
+      return existential_allowed && returned_by != nullptr &&
+             returned_by->modifiers.is_generator;
+    }
   };
 
   // ==========================================================================
@@ -3958,6 +3958,14 @@ private:
   /// The leaves that got their default because nothing said what they are.
   std::unordered_set<type_id> defaulted_leaves_;
 
+  /// What an instance of `decl` is made for, for an `instantiation_frame`.
+  auto instance_answers(const ast::func_decl &decl,
+                        const generic_solution &solution,
+                        const type_scope *fixed_type_params,
+                        const std::vector<ast::type_param> *block_type_params,
+                        const std::vector<type_id> *param_types)
+      -> std::vector<std::string>;
+
   /// How many copies of generic functions, each asked for by the one before,
   /// lead to the code being checked. It bounds a template that asks for a new
   /// copy of itself every time (`f[n]` calling `f[n + 1]`). Read from
@@ -5042,13 +5050,29 @@ private:
   auto where_subject_spelling(const ast::type_expr &subject,
                               const ast::func_decl &decl,
                               const std::vector<ast::type_param> *block_params,
-                              const module_members *home) -> std::string;
+                              const module_members *home,
+                              const ast::trait_decl *trait) -> std::string;
 
   auto check_call_bounds(
       const ast::call_expr &call, const ast::func_decl &decl,
       const module_members *owner, file_id_type decl_file,
       const generic_solution &solution, const type_scope *fixed = nullptr,
-      const method_entry *block = nullptr, bool block_only = false) -> bool;
+      const method_entry *block = nullptr, bool block_only = false,
+      const call_callee *bound = nullptr) -> bool;
+
+  struct method_self;
+  /// What `self` is in the bounds of a called method: the block's target with
+  /// the block's parameters as `fixed` answers them, or, for a call through a
+  /// bound, the type that the bound is on.
+  auto self_of_call(const ast::func_decl &decl, const type_scope *fixed,
+                    const method_entry *block, const call_callee *bound)
+      -> method_self;
+
+  /// Whether the bounds that the trait's method `decl` puts on `self` hold
+  /// for the type of an impl, which this is a copy for. Where one does not,
+  /// no call of the method on the type is allowed and there is no copy. An
+  /// impl for more than one type says yes, and each call is checked.
+  auto default_serves_self(const ast::func_decl &decl) -> bool;
 
   /// Stage 5's generic half for a free function: defers a template's call to
   /// its instances, waits for open leaves, or names the concrete instance.
@@ -7244,8 +7268,8 @@ private:
       -> std::optional<iterator_loop_dispatch>;
 
   auto loop_method(type_id type, std::string_view trait_name,
-                   std::string_view name, type_id wanted)
-      -> const method_entry *;
+                   std::string_view name, type_id wanted,
+                   bool from_bound = false) -> const method_entry *;
 
   /// A loop finds `iter`, `into_iter` and `next` by name, so a method that no
   /// trait gives has to be one that the code may call.
@@ -7265,7 +7289,7 @@ private:
   /// The loop over what `method`, called on a `stripped`, returns: its
   /// iterator type's `next`, and the call that makes it.
   auto iterator_from_method(const method_entry &method, type_id stripped,
-                            const ast::node *site)
+                            const ast::node *site, bool from_bound)
       -> std::optional<iterator_loop_dispatch>;
 
   auto gives_away_elements(type_id iterable) -> bool;
@@ -7277,12 +7301,49 @@ private:
   auto lends_shared(type_id type) -> bool;
 
   auto try_resolve_into_iterator(type_id iterable, const ast::node *site,
-                                 type_id wanted = k_unknown_type)
+                                 type_id wanted = k_unknown_type,
+                                 bool from_bound = false)
       -> std::optional<iterator_loop_dispatch>;
 
   auto try_resolve_iterator(type_id iterable, const ast::node *site = nullptr,
-                            type_id wanted = k_unknown_type)
+                            type_id wanted = k_unknown_type,
+                            bool from_bound = false)
       -> std::optional<iterator_loop_dispatch>;
+
+  // ========================================================================
+  //  check_loop_names.cpp
+  // ========================================================================
+
+  /// What a loop is over: a value, a written `&e` or `&mut e`, or a reference
+  /// that the loop was given.
+  enum class loop_over : uint8_t { value, lent, lent_mut, ref, ref_mut };
+
+  /// What the loop `over` a `type` does first.
+  struct loop_way {
+    /// The function or method it calls. Null for a built-in collection, whose
+    /// elements the loop counts through.
+    const ast::func_decl *first = nullptr;
+    /// The `next` of the iterator that `first` gives, when it gives one.
+    const ast::func_decl *next = nullptr;
+    std::string module_name{}; ///< Of `first`.
+  };
+
+  /// The way that a loop takes, or nothing if there is no such loop. With
+  /// `everywhere` it is the way that it takes in every module. Where the type
+  /// has a parameter, a way that is there for some of its instances counts.
+  auto loop_way_of(type_id type, loop_over over, bool everywhere)
+      -> std::optional<loop_way>;
+
+  /// The types to ask about when `name` is declared for `target`: the target,
+  /// and its instances that another block gives a way to be looped over.
+  auto loop_targets(type_id target) -> std::vector<type_id>;
+
+  /// Reports `decl`, declared for `target`, when it is the way that a loop
+  /// takes in some modules while the loop takes another way in the others.
+  auto check_loop_name(const ast::func_decl &decl, type_id target) -> void;
+
+  /// The same for a function `iter` or `iter_mut` that is not a method.
+  auto check_loop_function(const ast::func_decl &decl) -> void;
 
   auto element_type_of(type_id iterable, source_span span) -> type_id;
 

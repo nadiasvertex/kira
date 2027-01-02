@@ -206,7 +206,7 @@ public:
       line(1, "ownership_per_instance");
     }
     for (const auto &domain : f.domains) {
-      line(1, "domain {}=[{}]", types_.display(domain.param), types_list(domain.members));
+      line(1, "domain {}=[{}]", types_.spelling(domain.param), types_list(domain.members));
     }
     line(1, "return_type={} body_type={} yield_type={}", type(f.return_type),
          type(f.body_type), type(f.yield_type));
@@ -288,7 +288,7 @@ private:
     if (t == k_unknown_type) {
       return "<unknown>";
     }
-    return types_.display(t);
+    return types_.spelling(t);
   }
 
   auto types_list(const std::vector<type_id> &ts) const -> std::string {
@@ -720,7 +720,7 @@ auto module_text(const module &m, const semantic::type_table &types)
          std::format("intrinsic {} signature={} generic={}\n", i.name,
                      i.signature == k_unknown_type
                          ? std::string("<unknown>")
-                         : types.display(i.signature),
+                         : types.spelling(i.signature),
                      flag(i.generic))});
   }
   std::ranges::sort(entries);

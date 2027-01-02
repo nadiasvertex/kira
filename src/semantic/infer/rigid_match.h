@@ -59,6 +59,9 @@ namespace cinder::semantic::infer {
 ///   - **Implicit deref.** A by-value parameter accepts a reference, the
 ///     mirror of the same rule.
 ///
+/// A parameter of more references than the argument (`&&T` given a `&string`)
+/// is the first rule again: the call site adds the outer ones.
+///
 /// Outermost only, which is the difference between a coercion and a blind
 /// spot. `list[&T]` against `list[int32]` is a real disagreement and stays
 /// one; the old matcher's allowance fired at *every* depth and could not tell
@@ -67,8 +70,7 @@ namespace cinder::semantic::infer {
 /// everywhere binds `T := int32` where the rule binds `T := &int32`, and
 /// `std.mem`'s view queries read the difference.
 ///
-/// Returns the adjusted pair. Unchanged when no adjustment applies — the two
-/// are both references, or neither is.
+/// Returns the adjusted pair, unchanged when no adjustment applies.
 struct coerced_pair {
   type_id expected = k_unknown_type;
   type_id found = k_unknown_type;

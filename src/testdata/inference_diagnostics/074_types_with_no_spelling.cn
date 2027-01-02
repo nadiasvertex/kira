@@ -1,0 +1,37 @@
+module inference.types_with_no_spelling
+
+# Some types cannot be written in a program. A message describes them in words,
+# or names them and says what the name stands for.
+
+type bag = { n: int32 }
+
+# A type that nothing says.
+def unknown() -> int32:
+    let xs: int32 = []
+    0
+def two_unknown() -> int32:
+    let xs: int32 = ([], [])
+    0
+
+# A tuple of one part.
+def one() -> int32:
+    let n: int32 = (1,)
+    n
+
+# The copy of a function for the types of a call.
+def second[T](x: T, ys):
+    ys.nosuch()
+    x
+def copies(b: bag) -> bag: second(b, 1)
+extend[T] list[T]:
+    def paired[U](self, u: U, other):
+        other.nosuch()
+        u
+def copies_of_method(xs: list[int32]) -> bool: xs.paired(true, 2)
+
+def main() -> int32:
+    0
+async def crew_value() -> int32:
+    crew c:
+        let n: int32 = c
+    0

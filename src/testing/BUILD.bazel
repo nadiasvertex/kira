@@ -6,6 +6,7 @@ cc_library(
         "shard.h",
         "test_assert.h",
         "test_data.h",
+        "unwritable_code.h",
     ],
     visibility = ["//visibility:public"],
 )

@@ -173,7 +173,15 @@ same_type_when(const type_table &types,
 /// Owns every `type_entry` produced while checking one session, interning
 /// structurally-identical types (same kind, name/decl, and arguments) to the
 /// same `type_id` so type equality is just id equality.
+/// The name of the type parameter that stands for the type of `param`, which
+/// was written without one. No program can write the name, so it meets no
+/// parameter of the program's, and a diagnostic describes it instead.
+[[nodiscard]] auto implicit_param_name(std::string_view param) -> std::string;
+
 class type_table {
+  /// Who reads a rendered type (`display`, `spelling`).
+  enum class audience : std::uint8_t { user, compiler };
+
 public:
   /// Seeds the table with `k_unknown_type` and `k_error_type` at their fixed
   /// ids, plus `bool` (see `bool_type`).
@@ -357,9 +365,14 @@ public:
   /// this taken before an enumeration stays a valid upper bound even if the
   /// walk interns further types (`std::deque` keeps existing entries stable).
   [[nodiscard]] auto count() const -> std::size_t;
-  /// Renders `id` as the user-facing type spelling used in diagnostics
-  /// (e.g. `list[int32]`, `fn(int32) -> str`).
+  /// Renders `id` for a diagnostic (`list[int32]`, `fn(int32) -> str`). A
+  /// part that no program could write, such as a type that is not known yet,
+  /// is a mark that `diagnostic_bag::emit` replaces with words
+  /// (`src/parser/type_words.h`).
   [[nodiscard]] auto display(type_id id) const -> std::string;
+  /// Renders `id` for a dump, a key, or a program's own text (`T.name()`).
+  /// This is not for diagnostics: what is not known shows as `_`.
+  [[nodiscard]] auto spelling(type_id id) const -> std::string;
 
   /// The interned id for the builtin `bool` type. Unlike every other
   /// builtin scalar (interned lazily on first use via `builtin`), `bool`
@@ -514,6 +527,16 @@ public:
       -> bool;
 
 private:
+  [[nodiscard]] auto render(type_id id, audience reader) const -> std::string;
+  [[nodiscard]] auto render_args(const std::vector<type_id> &args,
+                                 audience reader) const -> std::string;
+  [[nodiscard]] auto render_existential(
+      const std::vector<bound_trait_ref> &bound, audience reader) const
+      -> std::string;
+  [[nodiscard]] auto render_length(const type_entry &item,
+                                   audience reader) const -> std::string;
+  [[nodiscard]] auto render_projection(const type_entry &item) const
+      -> std::string;
   [[nodiscard]] auto compatible_impl(type_id expected, type_id found,
                                      const value_slot_rule *values) const
       -> bool;

@@ -63,7 +63,7 @@ error: cannot loop over a borrowed `bag`
    27 |     for x in xs:
       |              ^^ `into_iter` takes the `bag` for itself, and a `&bag` only lends it
   help: Loop over the value itself. If a borrowed `bag` can be looped over too, give `bag` a method `iter(self)` that returns an iterator: a loop over a borrow calls it.
-  note: instantiated from here, as `added$_bag`
+  note: instantiated from here, as `added` with `xs: &bag`
     --> 067_loops_that_take_what_is_lent.cn:52:37
      52 | def per_instance(b: &bag) -> int32: added(b)
         |                                     ^^^^^^^^ this call needs that copy

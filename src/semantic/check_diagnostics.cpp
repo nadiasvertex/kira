@@ -644,6 +644,23 @@ auto checker::record_arm_conversion(const ast::match_arm &arm, type_id need)
   }
 }
 
+/// Only a written `&mut` may say that a value can be changed, and a call
+/// shows no borrow that it adds.
+auto checker::misses_inner_mut(type_id need, type_id have) -> bool {
+  const auto &types = session_.types_;
+  need = types.strip_refinement(need);
+  have = types.strip_refinement(have);
+  const auto lent = static_cast<int>(semantic::reference_depth(types, have));
+  const auto depth = static_cast<int>(semantic::reference_depth(types, need));
+  for (auto at = depth; at > lent && at > 1; --at) {
+    need = types.strip_refinement(types.entry(need).result);
+    if (types.entry(need).is_mut && (at - 1 > lent || !types.entry(have).is_mut)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /// The leaves learn from the pair first: several callers ask this and only
 /// report when the answer is no, and `list[?a]` fits everything, so without
 /// it those paths would never solve `?a`. `return out` in
@@ -662,6 +679,9 @@ auto checker::accept(type_id have, type_id need, const ast::node *site)
   const auto agree = solve_leaves(need, have);
   need = settle(need);
   have = settle(have);
+  if (misses_inner_mut(need, have)) {
+    return false;
+  }
   // What is still open fits everything, so a pair that no solution makes
   // agree is refused here (`list[?a]` where an `option[?b]` is needed).
   if (!fits(need, have) ||
@@ -833,6 +853,12 @@ auto checker::type_mismatch(source_span span, type_id expected, type_id found,
   if (explain_untyped_literal(diag, site != nullptr ? site : value, expected,
                               found)) {
     // The help it gives is the one that applies.
+  } else if (misses_inner_mut(expected, found)) {
+    diag.with_help(
+        "A call adds each `&` that a parameter needs, but it does not add a "
+        "`&mut`, because the function could then change a value that nothing "
+        "here says may change. Pass a value that is a `&mut` already, such as "
+        "a `let` that holds one.");
   } else if (auto conflict = value_slot_conflict(expected, found)) {
     diag.with_help(*conflict);
   } else if (auto nested = nested_indirection_conflict(session_.types_,

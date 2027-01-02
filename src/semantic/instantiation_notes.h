@@ -18,11 +18,13 @@ namespace cinder::semantic {
 struct instantiation_frame {
   source_span call_span{};      ///< The call that demanded this instance.
   file_id_type call_file = 0; ///< File that call was written in.
-  std::string instance_name{};  ///< e.g. `collect$list_iter_int32_$int32`.
+  std::string name{};           ///< The function, as its author named it.
+  /// What the copy is made for, one per parameter: "`T` = `int32`".
+  std::vector<std::string> answers{};
   /// One line per parameter solved from the expected type rather than from
   /// an argument.
   std::vector<std::string> context_solutions{};
-  /// The frame is a use of the generic lambda `instance_name`, which checks
+  /// The frame is a use of the generic lambda `name`, which checks
   /// its own copy of the lambda (`instantiate_generic_lambda`).
   bool lambda_use = false;
   /// The frame is the check of this symbolic instance (`symbolic_instance`),
@@ -49,11 +51,15 @@ with_instantiation_notes(const diagnostic &diag,
   // A long chain repeats itself, so only its ends are shown: the copies
   // nearest the error, and the call the user made first.
   constexpr auto k_nearest = std::size_t{3};
-  const auto shortened = [](std::string_view name) -> std::string {
-    constexpr auto k_longest = std::size_t{100};
-    return name.size() <= k_longest
-               ? std::string(name)
-               : std::format("{}...", name.substr(0, k_longest));
+  const auto copy_of = [](const instantiation_frame &frame) -> std::string {
+    auto text = std::format("`{}`", frame.name);
+    for (auto at = std::size_t{0}; at < frame.answers.size(); ++at) {
+      text += at == 0                          ? " with "
+              : at + 1 == frame.answers.size() ? " and "
+                                               : ", ";
+      text += frame.answers[at];
+    }
+    return text;
   };
   auto annotated = diag;
   for (auto from_error = std::size_t{0}; from_error < sites.size();
@@ -68,23 +74,22 @@ with_instantiation_notes(const diagnostic &diag,
       from_error += skipped;
     }
     const auto &frame = sites[sites.size() - 1 - from_error];
-    const auto instance_name = shortened(frame.instance_name);
     if (frame.lambda_use) {
       annotated.children.push_back(
           diagnostic(diagnostic_level::note,
                      std::format("found in the copy of `{}` checked for "
                                  "this use",
-                                 instance_name),
+                                 frame.name),
                      frame.call_file)
               .with_label(frame.call_span,
                           std::format("this use of `{}` needs that copy",
-                                      instance_name)));
+                                      frame.name)));
       continue;
     }
     annotated.children.push_back(
         diagnostic(
             diagnostic_level::note,
-            std::format("instantiated from here, as `{}`", instance_name),
+            std::format("instantiated from here, as {}", copy_of(frame)),
             frame.call_file)
             .with_label(frame.call_span, "this call needs that copy"));
     for (const auto &solution : frame.context_solutions) {

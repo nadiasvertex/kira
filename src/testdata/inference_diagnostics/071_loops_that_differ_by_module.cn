@@ -1,0 +1,96 @@
+module inference.loops_that_differ_by_module
+
+# A loop means the same in every module. A private way to loop over a type is an
+# error beside another way that loops elsewhere would take.
+type countdown = { n: int32 }
+impl iterator[int32] for countdown:
+    def next(mut self) -> option[int32]:
+        if self.n <= 0:
+            return @none
+        self.n = self.n - 1
+        return @some(self.n + 1)
+
+module lib:
+    use inference.loops_that_differ_by_module.{countdown}
+    pub type pick = @one(int32) | @nil
+    impl into_iterator[int32] for pick:
+        type iter = countdown
+        def into_iter(self: self) -> countdown: countdown { n: 2 }
+    extend pick:
+        def iter(self) -> countdown: countdown { n: 1 }
+        file def iter_mut(mut self) -> countdown: countdown { n: 1 }
+
+    # Copy for some T only
+    pub type maybe[T] = @one(T) | @nil
+    impl[T] into_iterator[int32] for maybe[T]:
+        type iter = countdown
+        def into_iter(self: self) -> countdown: countdown { n: 2 }
+    extend[T] maybe[T]:
+        def iter(self) -> countdown: countdown { n: 1 }
+
+    # Another way for one instance.
+    pub type bag[T] = { pub held: T }
+    impl into_iterator[int32] for bag[int32]:
+        type iter = countdown
+        def into_iter(self: self) -> countdown: countdown { n: 2 }
+    extend[T] bag[T]:
+        # Fine: nothing else loops over a borrow.
+        def iter(self) -> countdown: countdown { n: 1 }
+    extend[T] bag[T]:
+        # Fine: the impl comes first.
+        def into_iter(self: self) -> countdown: countdown { n: 1 }
+
+    # Two ways by value.
+    pub type steps = { pub n: int32 }
+    extend steps:
+        pub def next(mut self) -> option[int32]: @none
+        def into_iter(self: self) -> countdown: countdown { n: 1 }
+
+    # An iterator whose next is private.
+    pub type ticks = { pub n: int32 }
+    extend ticks:
+        def next(mut self) -> option[int32]: @none
+    pub type coin = @one(int32) | @nil
+    impl into_iterator[int32] for coin:
+        type iter = countdown
+        def into_iter(self: self) -> countdown: countdown { n: 2 }
+    extend coin:
+        pub def iter(self) -> ticks: ticks { n: 1 }
+
+    # Functions
+    pub type toss = @one(int32) | @nil
+    impl into_iterator[int32] for toss:
+        type iter = countdown
+        def into_iter(self: self) -> countdown: countdown { n: 2 }
+    def iter(t: &toss) -> countdown: countdown { n: 1 }
+
+    # Hidden type
+    type own = @one(int32) | @nil
+    impl into_iterator[int32] for own:
+        type iter = countdown
+        def into_iter(self: self) -> countdown: countdown { n: 2 }
+    extend own:
+        def iter(self) -> countdown: countdown { n: 1 }
+
+module other:
+    use inference.loops_that_differ_by_module.{countdown}
+    use inference.loops_that_differ_by_module.lib.{toss}
+    extend toss:
+        pub def iter(self) -> countdown: countdown { n: 1 }
+    extend option[int32]:
+        pub def iter(self) -> countdown: countdown { n: 1 }
+    extend slice[int32]:
+        def iter(self) -> countdown: countdown { n: 1 }
+module third:
+    use inference.loops_that_differ_by_module.{countdown}
+    def iter(t: &list[int32]) -> countdown: countdown { n: 1 }
+module fourth:
+    use inference.loops_that_differ_by_module.{countdown}
+    def iter[C](t: &C) -> countdown: countdown { n: 1 }
+module fifth:
+    use inference.loops_that_differ_by_module.{countdown}
+    use inference.loops_that_differ_by_module.lib.{bag}
+    # Fine
+    pub def iter(t: &bag[int32]) -> countdown: countdown { n: 1 }
+
+def main() -> int32: 0

@@ -289,6 +289,10 @@ struct diagnostic {
   }
 };
 
+/// `diag` as a user may read it: no type in it is shown as code that no
+/// program could write (`type_words.h`).
+[[nodiscard]] auto in_writable_words(diagnostic diag) -> diagnostic;
+
 // ==========================================================================
 //  diagnostic_bag — collects diagnostics during a compilation phase.
 //
@@ -340,7 +344,7 @@ public:
     if (diag.is_warning()) {
       ++warning_count_;
     }
-    diagnostics_.push_back(diag);
+    diagnostics_.push_back(in_writable_words(diag));
   }
 
   /// @brief Convenience helper for emitting a single-span error.

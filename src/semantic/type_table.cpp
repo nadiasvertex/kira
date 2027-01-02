@@ -6,6 +6,8 @@
 #include <format>
 #include <utility>
 
+#include "src/parser/type_words.h"
+
 namespace cinder::semantic {
 namespace {
 
@@ -261,7 +263,7 @@ auto type_table::projection(type_id subject, const ast::trait_decl &trait,
                             std::vector<type_id> args, std::string_view assoc)
     -> type_id {
   auto key = projection_key(subject, trait, args, assoc);
-  const auto shown = display(subject);
+  const auto shown = spelling(subject);
   auto name = entry(subject).kind == type_kind::ref_kind
                   ? std::format("({}).{}", shown, assoc)
                   : std::format("{}.{}", shown, assoc);
@@ -418,14 +420,7 @@ auto type_table::existential(const ast::existential_type *written,
   for (const auto arg : args) {
     key += std::format(",{}", arg);
   }
-  auto name = std::string("some ");
-  for (const auto &required : bound) {
-    name += (&required == &bound.front() ? "" : " + ") + required.trait_name;
-    for (const auto arg : required.trait_args) {
-      name += (arg == required.trait_args.front() ? "[" : ", ") + display(arg);
-    }
-    name += required.trait_args.empty() ? "" : "]";
-  }
+  auto name = render_existential(bound, audience::compiler);
   return intern(std::move(key),
                 type_entry{.kind = type_kind::existential_kind,
                            .name = std::move(name),
@@ -481,39 +476,78 @@ auto type_table::char_type() const -> type_id {
   return it != interned_.end() ? it->second : k_unknown_type;
 }
 
-/// Recursively renders `id` into Cinder's own type syntax, matching the
-/// spellings used in error messages (`_` for `unknown`, `list[int32]`,
-/// `fn(int32) -> str`, `&mut T`, ...).
+namespace {
+
+/// The start of the name that `implicit_param_name` gives.
+constexpr auto k_implicit_param = std::string_view{"typeof("};
+
+/// Whether `item` is the type of a parameter written without one, in a
+/// function that is compiled for the types of each call.
+auto is_implicit_param(const type_entry &item) -> bool {
+  return item.kind == type_kind::type_param_kind &&
+         item.name.starts_with(k_implicit_param);
+}
+
+auto words_for_implicit_param(const type_entry &item) -> std::string {
+  const auto of = std::string_view(item.name).substr(
+      k_implicit_param.size(), item.name.size() - k_implicit_param.size() - 1);
+  return of.empty() || of.front() == '_'
+             ? "a type that each call gives"
+             : std::format("the type of parameter `{}`", of);
+}
+
+} // namespace
+
+auto implicit_param_name(std::string_view param) -> std::string {
+  return std::format("{}{})", k_implicit_param, param);
+}
+
 auto type_table::display(type_id id) const -> std::string {
+  return render(id, audience::user);
+}
+
+auto type_table::spelling(type_id id) const -> std::string {
+  return render(id, audience::compiler);
+}
+
+/// Recursively renders `id` into Cinder's own type syntax: `list[int32]`,
+/// `fn(int32) -> str`, `&mut T`.
+auto type_table::render(type_id id, audience reader) const -> std::string {
   const auto &item = entry(id);
+  const auto for_user = reader == audience::user;
   switch (item.kind) {
   case type_kind::unknown_kind:
   case type_kind::type_var_kind:
-    return "_";
+    return for_user ? unknown_mark(unwritable::type, id) : "_";
   case type_kind::error_kind:
-    return "<error>";
-  case type_kind::builtin_kind:
+    return for_user ? unknown_mark(unwritable::type, k_unknown_type)
+                    : "<error>";
   case type_kind::type_param_kind:
+    if (for_user && item.trait != nullptr) {
+      return render_projection(item);
+    }
+    return for_user && is_implicit_param(item)
+               ? described_mark(words_for_implicit_param(item))
+               : item.name;
+  case type_kind::builtin_kind:
   case type_kind::ctor_ref_kind:
-  case type_kind::existential_kind:
     return item.name;
-  case type_kind::param_app_kind:
+  case type_kind::existential_kind:
+    return render_existential(item.existential_bound, reader);
   case type_kind::builtin_generic_kind:
+    // `crew` opens a block, and names no type.
+    if (for_user && item.name == "crew") {
+      return described_mark("a crew");
+    }
+    [[fallthrough]];
+  case type_kind::param_app_kind:
   case type_kind::struct_kind:
   case type_kind::sum_kind:
   case type_kind::opaque_kind: {
     if (item.args.empty()) {
       return item.name;
     }
-    auto out = item.name + "[";
-    for (size_t i = 0; i < item.args.size(); ++i) {
-      if (i != 0) {
-        out += ", ";
-      }
-      out += display(item.args[i]);
-    }
-    out += ']';
-    return out;
+    return item.name + render_args(item.args, reader);
   }
   case type_kind::tuple_kind: {
     auto out = std::string("(");
@@ -521,39 +555,104 @@ auto type_table::display(type_id id) const -> std::string {
       if (i != 0) {
         out += ", ";
       }
-      out += display(item.args[i]);
+      out += render(item.args[i], reader);
     }
-    out += ')';
+    out += item.args.size() == 1 ? ",)" : ")";
     return out;
   }
   case type_kind::array_kind:
-    return std::format("array[{}, {}]", display(item.result),
-                       item.args.empty() ? std::string("_")
-                                         : display(item.args.front()));
+    return std::format("array[{}, {}]", render(item.result, reader),
+                       render_length(item, reader));
   case type_kind::fn_kind: {
     auto out = std::string("fn(");
     for (size_t i = 0; i < item.args.size(); ++i) {
       if (i != 0) {
         out += ", ";
       }
-      out += display(item.args[i]);
+      out += render(item.args[i], reader);
     }
-    out += std::format(") -> {}", display(item.result));
+    out += std::format(") -> {}", render(item.result, reader));
     return out;
   }
   case type_kind::ref_kind:
     return std::format("&{}{}", item.is_mut ? "mut " : "",
-                       display(item.result));
+                       render(item.result, reader));
   case type_kind::ptr_kind:
     return std::format("*{}{}", item.is_mut ? "mut " : "",
-                       display(item.result));
+                       render(item.result, reader));
   case type_kind::const_value_kind:
   case type_kind::symbolic_value_kind:
   case type_kind::const_variant_kind:
-  case type_kind::refinement_kind:
     return item.name;
+  case type_kind::refinement_kind:
+    if (for_user && item.decl == nullptr) {
+      return described_mark(std::format("`{}` with a `where` condition",
+                                        render(item.result, reader)));
+    }
+    return item.args.empty() || item.decl == nullptr
+               ? item.name
+               : item.decl->name + render_args(item.args, reader);
   }
-  return "<?>";
+  std::unreachable();
+}
+
+/// Type arguments in brackets.
+auto type_table::render_args(const std::vector<type_id> &args,
+                             audience reader) const -> std::string {
+  auto out = std::string{};
+  for (const auto arg : args) {
+    out += (out.empty() ? "[" : ", ") + render(arg, reader);
+  }
+  return out + "]";
+}
+
+auto type_table::render_existential(const std::vector<bound_trait_ref> &bound,
+                                    audience reader) const -> std::string {
+  auto out = std::string("some ");
+  for (const auto &required : bound) {
+    out += (&required == &bound.front() ? "" : " + ") + required.trait_name;
+    for (const auto arg : required.trait_args) {
+      out += (arg == required.trait_args.front() ? "[" : ", ") +
+             render(arg, reader);
+    }
+    out += required.trait_args.empty() ? "" : "]";
+  }
+  return out;
+}
+
+/// The length of the array type `item`, which may not be known.
+auto type_table::render_length(const type_entry &item, audience reader) const
+    -> std::string {
+  const auto length = item.args.empty() ? k_unknown_type : item.args.front();
+  const auto known = entry(length).kind != type_kind::unknown_kind &&
+                     entry(length).kind != type_kind::type_var_kind;
+  return reader == audience::user && !known
+             ? unknown_mark(unwritable::number, length)
+             : render(length, reader);
+}
+
+/// An associated type. Only one of a parameter has a spelling (`T.item`,
+/// `T.item.iter`), so one of a `&C` is described.
+auto type_table::render_projection(const type_entry &item) const
+    -> std::string {
+  const auto &subject = entry(item.result);
+  const auto shown = display(item.result);
+  const auto of_param = [this](const type_entry &at) -> bool {
+    const auto *root = &at;
+    while (root->kind == type_kind::type_param_kind && root->trait != nullptr) {
+      root = &entry(root->result);
+    }
+    return root->kind == type_kind::type_param_kind &&
+           !is_implicit_param(*root);
+  };
+  if (of_param(subject)) {
+    return std::format("{}.{}", shown, item.assoc);
+  }
+  if (item.trait->name == "into_iterator" && item.assoc == "iter") {
+    return described_mark(
+        std::format("the iterator of a loop over `{}`", shown));
+  }
+  return described_mark(std::format("the `{}` of `{}`", item.assoc, shown));
 }
 
 /// See the header for semantics.

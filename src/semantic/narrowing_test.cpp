@@ -50,10 +50,12 @@ struct fixture {
       compare(ast::binary_op::gt, "self", "0");
   ast::ptr<ast::expr> small_predicate =
       compare(ast::binary_op::lt, "self", "10");
+  ast::type_decl positive_decl;
+  ast::type_decl small_decl;
   type_id int32 = types.builtin("int32");
-  type_id positive = types.refinement_of(nullptr, "positive", "m", int32, {},
+  type_id positive = types.refinement_of(&positive_decl, "positive", "m", int32, {},
                                          positive_predicate.get());
-  type_id small = types.refinement_of(nullptr, "small", "m", int32, {},
+  type_id small = types.refinement_of(&small_decl, "small", "m", int32, {},
                                       small_predicate.get());
 
   auto engine() -> narrowing_engine {

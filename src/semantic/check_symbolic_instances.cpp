@@ -194,7 +194,7 @@ auto checker::symbolic_instance_for(const pending_open_param_call &item,
   auto sites = item.sites;
   sites.push_back(instantiation_frame{.call_span = item.call->span,
                                       .call_file = item.file,
-                                      .instance_name = name,
+                                      .name = decl.name,
                                       .symbolic = instance});
   auto fixed = std::optional<type_scope>{};
   if (item.method.has_value()) {

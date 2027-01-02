@@ -132,6 +132,11 @@ auto checker::check_narrowing(type_id expected, type_id found,
         "rule the predicate out. Either the value or the `{}` bound is "
         "wrong.",
         refined_name));
+  } else if (session_.types_.entry(settle(expected)).decl == nullptr) {
+    diag.with_help(std::format(
+        "Test it first: inside `if {0}:` the compiler knows that it holds. "
+        "To ask the same of this function's own callers, add `pre {0}` to it.",
+        failure->goal_text));
   } else {
     diag.with_help(std::format(
         "Either constrain the value upstream — take it as a `{}` in the "
@@ -432,7 +437,7 @@ auto checker::make_refinement_type(const ast::type_decl &decl,
       if (i != 0) {
         display_name += ", ";
       }
-      display_name += session_.types_.display(args[i]);
+      display_name += session_.types_.spelling(args[i]);
     }
     display_name += ']';
   }

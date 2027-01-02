@@ -275,7 +275,8 @@ public:
       return;
     }
     for (const auto &method : src_.synthesized_trait_defaults) {
-      if (method.owner_module == module_name && method.decl != nullptr) {
+      if (method.owner_module == module_name && method.decl != nullptr &&
+          !method.unusable) {
         // A template or not by the rule for the impl's written methods.
         out.push_back(planned(*method.decl,
                               std::format("{}::{}", method.target_type_name,

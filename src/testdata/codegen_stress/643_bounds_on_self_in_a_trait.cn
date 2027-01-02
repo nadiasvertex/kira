@@ -1,0 +1,122 @@
+# expect: 15
+# max-live-blocks: 0
+module codegen_stress.bounds_on_self_in_a_trait
+
+# A trait's method can ask more of `self` than the trait does. The default body
+# has the bound, each call is checked, and a type that does not meet it still
+# implements the trait.
+
+trait size:
+    def size(self) -> int32
+
+trait sums:
+    def id(self) -> int32
+    def bigger(self) -> int32 where self: size: self.size() + self.id()
+    def sum(self) -> int32 where &self: into_iterator[int32]:
+        var t = 0
+        for x in self:
+            t = t * 10 + x
+        t
+    def both(self) -> int32 where &self: into_iterator[int32], self: size:
+        self.sum() + self.size()
+    def grow(mut self) -> int32 where &mut self: into_iterator[int32]:
+        var t = 0
+        for x in self:
+            t = t * 10 + x
+        t
+
+type countdown = { n: int32 }
+impl iterator[int32] for countdown:
+    def next(mut self) -> option[int32]:
+        if self.n <= 0:
+            return @none
+        self.n -= 1
+        @some(self.n + 1)
+
+# Meets none of the bounds, one of them, and all.
+type plain = { n: int32 }
+impl sums for plain:
+    def id(self) -> int32: self.n
+type sized = { n: int32 }
+impl size for sized:
+    def size(self) -> int32: self.n * 10
+impl sums for sized:
+    def id(self) -> int32: self.n
+type shelf = { name: string, n: int32 }
+impl into_iterator[int32] for shelf:
+    type iter = countdown
+    def into_iter(self: self) -> countdown: countdown { n: self.n }
+extend shelf:
+    def iter(self) -> countdown: countdown { n: self.n }
+impl size for shelf:
+    def size(self) -> int32: 100
+impl sums for shelf:
+    def id(self) -> int32: self.n
+
+# An impl for more than one type: the bound decides for each.
+impl[T] sums for list[T]:
+    def id(self) -> int32: self.len() as int32
+type box[T] = { v: T }
+impl[T] sums for box[T]:
+    def id(self) -> int32: 1
+impl size for box[int32]:
+    def size(self) -> int32: self.v
+
+def through[T: sums](x: &T) -> int32 where &T: into_iterator[int32]: x.sum()
+def through_size[T: sums + size](x: &T) -> int32: x.bigger()
+
+# The bound can be on an associated type, or on the trait's own parameter.
+trait holds[E]:
+    type item
+    def held(self) -> self.item
+    def given(self) -> E
+    def measure(self) -> int32 where self.item: size: self.held().size()
+    def twice(self) -> E where E: add + copy: self.given() + self.given()
+impl holds[int32] for plain:
+    type item = sized
+    def held(self) -> sized: sized { n: self.n }
+    def given(self) -> int32: self.n
+impl holds[string] for sized:
+    type item = string
+    def held(self) -> string: "x".to_string()
+    def given(self) -> string: "y".to_string()
+
+# The same bound on a method of an `extend` block.
+extend[T] box[T]:
+    def sized_up(self) -> int32 where self: size: self.size() + 1
+
+def main() -> int32:
+    var right = 0
+    let s = shelf { name: "a shelf with a long name".to_string(), n: 3 }
+    if plain { n: 4 }.id() == 4:
+        right += 1
+    if sized { n: 4 }.bigger() == 44:
+        right += 1
+    if s.sum() == 321:
+        right += 1
+    if s.both() == 421:
+        right += 1
+    var m = [1, 2]
+    if m.grow() == 12:
+        right += 1
+    if [1, 2, 3].sum() == 123:
+        right += 1
+    if ["a".to_string()].id() == 1:
+        right += 1
+    if through(&s) == 321 and through(&[4, 5]) == 45:
+        right += 1
+    if through_size(&sized { n: 2 }) == 22:
+        right += 1
+    if box { v: 7 }.bigger() == 8:
+        right += 1
+    if box { v: "s".to_string() }.id() == 1:
+        right += 1
+    if box { v: 7 }.sized_up() == 8:
+        right += 1
+    if plain { n: 2 }.measure() == 20:
+        right += 1
+    if plain { n: 2 }.twice() == 4:
+        right += 1
+    if sized { n: 2 }.given() == "y":
+        right += 1
+    right

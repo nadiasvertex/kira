@@ -1245,9 +1245,18 @@ auto body_builder::apply_conversion(ptr<expr> value, type_id need,
     break;
   }
   case conversion_kind::borrow:
-    if (need_entry.kind == type_kind::ref_kind && need_entry.result == have) {
-      out = lend(std::move(value));
+    if (need_entry.kind != type_kind::ref_kind) {
+      break;
     }
+    // A `&&T` is a borrow of the `&T` that the value is first made into.
+    if (!same_here(have, need_entry.result)) {
+      CORE_TRY(inner,
+               apply_conversion(std::move(value), need_entry.result,
+                                semantic::classify_conversion(
+                                    src_.types, need_entry.result, have)));
+      value = std::move(inner);
+    }
+    out = lend(std::move(value));
     break;
   case conversion_kind::weaken_ref: {
     const auto &have_entry = src_.types.entry(have);
@@ -2969,12 +2978,13 @@ auto body_builder::argument_of(const ast::expr &arg, type_id param,
   const auto have_depth = semantic::reference_depth(src_.types, record->have);
   const auto need_depth = semantic::reference_depth(src_.types, param);
   if (have_depth + 1 < need_depth) {
-    return fail("implicit conversion",
-                std::format("`{}` passed as `{}` by {}",
-                            src_.types.display(p.type()),
-                            src_.types.display(param),
-                            semantic::conversion_name(kind)),
-                arg.span);
+    // The place is lent once, and each further layer borrows the one below.
+    auto first = param;
+    for (auto depth = need_depth; depth > have_depth + 1; --depth) {
+      first = src_.types.entry(src_.types.strip_refinement(first)).result;
+    }
+    CORE_TRY(lent, lend(std::move(p), 0, first, arg.span));
+    return apply_conversion(std::move(lent), param, conversion_kind::borrow);
   }
   return lend(std::move(p),
               static_cast<std::size_t>(have_depth + 1 - need_depth), param,

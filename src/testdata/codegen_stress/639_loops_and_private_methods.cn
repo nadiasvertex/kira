@@ -1,10 +1,10 @@
-# expect: 9
+# expect: 12
 # max-live-blocks: 0
 module codegen_stress.loops_and_private_methods
 
-# A loop calls `iter`, `into_iter` and `next` by name. A method that is private
-# to another module is not there for it, and the loop takes another way if there
-# is one.
+# A loop calls `iter`, `into_iter` and `next` by name. A private method serves
+# the loops of its module where a loop elsewhere has no other way, and a loop
+# that there is everywhere gives the same values everywhere.
 
 type countdown = { n: int32 }
 impl iterator[int32] for countdown:
@@ -62,7 +62,8 @@ module lib:
                 t = t * 10 + x
             t
 
-    # A `copy` collection: a loop over a borrow elsewhere takes a copy of it.
+    # A `copy` collection: a loop over a borrow takes a copy of it. An `iter`
+    # has to be `pub`, and may be private where the type is.
     pub type pick = @one(int32) | @nil
     impl into_iterator[int32] for pick:
         type iter = countdown
@@ -70,11 +71,40 @@ module lib:
             match self:
                 @one(n) => countdown { n: n }
                 @nil => countdown { n: 0 }
-    extend pick:
-        def iter(self) -> countdown: countdown { n: 1 }
     pub def nearest(p: &pick) -> int32:
         var t = 0
         for x in p:
+            t = t * 10 + x
+        t
+    pub type coin = @one(int32) | @nil
+    impl into_iterator[int32] for coin:
+        type iter = countdown
+        def into_iter(self: self) -> countdown: countdown { n: 3 }
+    extend coin:
+        pub def iter(self) -> countdown: countdown { n: 1 }
+    type own = @one(int32) | @nil
+    impl into_iterator[int32] for own:
+        type iter = countdown
+        def into_iter(self: self) -> countdown: countdown { n: 3 }
+    extend own:
+        def iter(self) -> countdown: countdown { n: 1 }
+    pub def kept() -> int32:
+        let o: own = @one(5)
+        var t = 0
+        for x in &o:
+            t = t * 10 + x
+        t
+
+    # A way to loop over a borrow that nothing else gives.
+    pub type crate[T] = { pub held: T }
+    impl into_iterator[int32] for crate[int32]:
+        type iter = countdown
+        def into_iter(self: self) -> countdown: countdown { n: self.held }
+    extend[T] crate[T]:
+        def iter(self) -> countdown: countdown { n: 1 }
+    pub def peeked(c: &crate[int32]) -> int32:
+        var t = 0
+        for x in c:
             t = t * 10 + x
         t
 
@@ -85,7 +115,7 @@ module lib:
     extend shelf:
         pub def iter(self) -> countdown: countdown { n: self.n }
 
-use codegen_stress.loops_and_private_methods.lib.{bag, steps, pick, shelf}
+use codegen_stress.loops_and_private_methods.lib.{bag, steps, pick, coin, crate, shelf}
 
 def total[C](xs: C) -> int32 where C: into_iterator[int32]:
     var t = 0
@@ -108,12 +138,22 @@ def main() -> int32:
     if lib.inner.lent(&full()) == 21:
         right += 1
     let p: pick = @one(3)
-    if lib.nearest(&p) == 1:
+    if lib.nearest(&p) == 321:
         right += 1
     var t = 0
     for x in &p:
         t = t * 10 + x
     if t == 321 and total(&p) == 321:
+        right += 1
+    let c: coin = @nil
+    t = 0
+    for x in &c:
+        t = t * 10 + x
+    if t == 1 and total(&c) == 1 and total(c) == 321:
+        right += 1
+    if lib.kept() == 1:
+        right += 1
+    if lib.peeked(&crate { held: 2 }) == 1 and total(crate { held: 2 }) == 21:
         right += 1
     let s = shelf { s: "s".to_string(), n: 2 }
     t = 0
