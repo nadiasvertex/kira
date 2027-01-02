@@ -3056,13 +3056,20 @@ private:
   /// The same for what a dotted path names.
   auto check_path_visible(const std::vector<std::string> &path,
                           source_span span) -> bool;
-  /// Reports a call of `decl`, declared in `module_name` and the file
-  /// `decl_file`, that the code being checked may not name, and returns
-  /// whether it may. The rule is the field rule: `pub` anywhere, `file` in
-  /// its file, otherwise the declaring module and its descendants.
+  /// Whether the code being checked may name `decl`, declared in
+  /// `module_name` and the file `decl_file`. The rule is the field rule:
+  /// `pub` anywhere, `file` in its file, otherwise the declaring module and
+  /// its descendants.
+  [[nodiscard]] auto sees_function(const ast::func_decl &decl,
+                                   std::string_view module_name,
+                                   file_id_type decl_file) const -> bool;
+  /// Reports a call of a function that `sees_function` refuses, and returns
+  /// whether the code may make it. `why` says what calls it, where the code
+  /// does not name it.
   auto check_function_visible(const ast::func_decl &decl,
                               const std::string &module_name,
-                              file_id_type decl_file, source_span span) -> bool;
+                              file_id_type decl_file, source_span span,
+                              std::string_view why = {}) -> bool;
 
   auto sum_variants_of(const type_entry &instance)
       -> const std::vector<ast::sum_variant> *;
@@ -7224,8 +7231,9 @@ private:
 
   auto infer_yield(const ast::yield_expr &expr) -> type_id;
 
-  /// With `from_bound`, a function `iter` of the program is not used: a bound
-  /// has to mean the same in every module, and a module sees only some of them.
+  /// With `from_bound`, only an `iter` that every module sees alike is used
+  /// (`serves_bounds`), since a bound has to mean the same in all of them. A
+  /// function of the program is not one.
   auto try_resolve_iter_borrow(type_id operand, bool is_mut,
                                const ast::node *site, bool from_bound = false)
       -> std::optional<iterator_loop_dispatch>;
@@ -7238,6 +7246,21 @@ private:
   auto loop_method(type_id type, std::string_view trait_name,
                    std::string_view name, type_id wanted)
       -> const method_entry *;
+
+  /// A loop finds `iter`, `into_iter` and `next` by name, so a method that no
+  /// trait gives has to be one that the code may call.
+  [[nodiscard]] auto loop_may_call(const method_entry &method) const -> bool;
+
+  /// Whether `method` of `type` counts when a bound asks for it: a trait gives
+  /// it, or it is declared beside the type and can be called wherever the type
+  /// can be named. The answer is the same in every module.
+  [[nodiscard]] auto serves_bounds(const method_entry &method,
+                                   type_id type) const -> bool;
+
+  /// Reports that what a loop over `iterable` would call is private, and
+  /// returns whether it is. Asked once nothing else makes the loop possible.
+  auto report_private_loop_method(const ast::expr &iterable_expr,
+                                  type_id iterable) -> bool;
 
   /// The loop over what `method`, called on a `stripped`, returns: its
   /// iterator type's `next`, and the call that makes it.

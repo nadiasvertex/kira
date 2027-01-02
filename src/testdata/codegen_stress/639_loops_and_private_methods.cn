@@ -1,0 +1,126 @@
+# expect: 9
+# max-live-blocks: 0
+module codegen_stress.loops_and_private_methods
+
+# A loop calls `iter`, `into_iter` and `next` by name. A method that is private
+# to another module is not there for it, and the loop takes another way if there
+# is one.
+
+type countdown = { n: int32 }
+impl iterator[int32] for countdown:
+    def next(mut self) -> option[int32]:
+        if self.n <= 0:
+            return @none
+        self.n = self.n - 1
+        return @some(self.n + 1)
+
+module lib:
+    use codegen_stress.loops_and_private_methods.{countdown}
+
+    # Every method is private, and so used only in here.
+    pub type bag[T] = { pub held: T, pub n: int32 }
+    extend[T] bag[T]:
+        def iter(self) -> countdown: countdown { n: self.n }
+        def iter_mut(mut self) -> countdown:
+            self.n += 1
+            countdown { n: self.n }
+        def into_iter(self: self) -> countdown: countdown { n: self.n }
+    pub type steps = { pub n: int32 }
+    extend steps:
+        def next(mut self) -> option[int32]:
+            self.n -= 1
+            if self.n < 0:
+                return @none
+            @some(self.n)
+
+    pub def lent[T](b: &bag[T]) -> int32:
+        var t = 0
+        for x in b:
+            t = t * 10 + x
+        t
+    pub def changed[T](b: bag[T]) -> int32:
+        var c = b
+        var t = 0
+        for x in &mut c:
+            t = t * 10 + x
+        t
+    pub def taken[T](b: bag[T]) -> int32:
+        var t = 0
+        for x in b:
+            t = t * 10 + x
+        t
+    pub def stepped(s: steps) -> int32:
+        var t = 0
+        for x in s:
+            t = t * 10 + x
+        t
+
+    module inner:
+        pub def lent(b: &codegen_stress.loops_and_private_methods.lib.bag[string]) -> int32:
+            var t = 0
+            for x in b:
+                t = t * 10 + x
+            t
+
+    # A `copy` collection: a loop over a borrow elsewhere takes a copy of it.
+    pub type pick = @one(int32) | @nil
+    impl into_iterator[int32] for pick:
+        type iter = countdown
+        def into_iter(self: self) -> countdown:
+            match self:
+                @one(n) => countdown { n: n }
+                @nil => countdown { n: 0 }
+    extend pick:
+        def iter(self) -> countdown: countdown { n: 1 }
+    pub def nearest(p: &pick) -> int32:
+        var t = 0
+        for x in p:
+            t = t * 10 + x
+        t
+
+    pub type shelf = { pub s: string, pub n: int32 }
+    impl into_iterator[int32] for shelf:
+        type iter = countdown
+        def into_iter(self: self) -> countdown: countdown { n: self.n }
+    extend shelf:
+        pub def iter(self) -> countdown: countdown { n: self.n }
+
+use codegen_stress.loops_and_private_methods.lib.{bag, steps, pick, shelf}
+
+def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+    var t = 0
+    for x in xs:
+        t = t * 10 + x
+    t
+
+def full() -> bag[string]: bag { held: "b".to_string(), n: 2 }
+
+def main() -> int32:
+    var right = 0
+    if lib.lent(&full()) == 21:
+        right += 1
+    if lib.changed(full()) == 321:
+        right += 1
+    if lib.taken(full()) == 21:
+        right += 1
+    if lib.stepped(steps { n: 3 }) == 210:
+        right += 1
+    if lib.inner.lent(&full()) == 21:
+        right += 1
+    let p: pick = @one(3)
+    if lib.nearest(&p) == 1:
+        right += 1
+    var t = 0
+    for x in &p:
+        t = t * 10 + x
+    if t == 321 and total(&p) == 321:
+        right += 1
+    let s = shelf { s: "s".to_string(), n: 2 }
+    t = 0
+    for x in &s:
+        t = t * 10 + x
+    if t == 21:
+        right += 1
+    if total(&s) == 21:
+        right += 1
+    right

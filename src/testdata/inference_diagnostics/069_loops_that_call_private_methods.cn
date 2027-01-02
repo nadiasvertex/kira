@@ -1,0 +1,86 @@
+module inference.loops_that_call_private_methods
+
+# A loop may not call a method that the code around it may not, though the loop
+# does not name it. A bound counts an `iter` only when every module could call it.
+
+type countdown = { n: int32 }
+impl iterator[int32] for countdown:
+    def next(mut self) -> option[int32]:
+        if self.n <= 0:
+            return @none
+        self.n = self.n - 1
+        return @some(self.n + 1)
+
+module lib:
+    use inference.loops_that_call_private_methods.{countdown}
+    pub type bag = { pub n: int32 }
+    impl into_iterator[int32] for bag:
+        type iter = countdown
+        def into_iter(self: self) -> countdown: countdown { n: self.n }
+    extend bag:
+        def iter(self) -> countdown: countdown { n: self.n }
+        def iter_mut(mut self) -> countdown: countdown { n: self.n }
+    pub type plain = { pub n: int32 }
+    extend plain:
+        def into_iter(self: self) -> countdown: countdown { n: self.n }
+    pub type steps = { pub n: int32 }
+    extend steps:
+        def next(mut self) -> option[int32]: @none
+
+    # This is fine.
+    def own(b: &bag) -> int32:
+        var t = 0
+        for x in b:
+            t += x
+        t
+
+use inference.loops_that_call_private_methods.lib.{bag, plain, steps}
+
+def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+    var t = 0
+    for x in xs:
+        t += x
+    t
+def added(xs):
+    var t = 0
+    for x in &xs:
+        t += x
+    t
+
+def written(b: bag) -> int32:
+    var t = 0
+    for x in &b:
+        t += x
+    t
+
+def changed(b: bag) -> int32:
+    var c = b
+    var t = 0
+    for x in &mut c:
+        t += x
+    t
+
+def of_parameter(b: &bag) -> int32:
+    var t = 0
+    for x in b:
+        t += x
+    t
+
+def listed(b: &bag) -> list[int32]: for x in b => x
+
+def collection(p: plain) -> int32:
+    var t = 0
+    for x in p:
+        t += x
+    t
+
+def iterator_of_its_own(s: steps) -> int32:
+    var t = 0
+    for x in s:
+        t += x
+    t
+
+def by_bound(b: &bag) -> int32: total(b)
+def per_instance(b: bag) -> int32: added(b)
+
+def main() -> int32: 0

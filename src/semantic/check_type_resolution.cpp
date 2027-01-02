@@ -1077,27 +1077,43 @@ auto checker::check_path_visible(const std::vector<std::string> &path,
   return true;
 }
 
+namespace {
+
+/// The module whose code, with that of its descendants, may call `decl` when
+/// it is not `pub`. An `intrinsic def` is the runtime substrate its whole
+/// library is built on (`std.mem` over `rt_alloc`, `std.fmt` over
+/// `rt_str_concat`), so one is shared by the root module and every descendant:
+/// all of `std`, and nothing outside it.
+auto private_scope_of(const ast::func_decl &decl, std::string_view module_name)
+    -> std::string_view {
+  return decl.modifiers.is_intrinsic
+             ? module_name.substr(0, module_name.find('.'))
+             : module_name;
+}
+
+} // namespace
+
+auto checker::sees_function(const ast::func_decl &decl,
+                            std::string_view module_name,
+                            file_id_type decl_file) const -> bool {
+  switch (decl.visibility) {
+  case ast::visibility::pub:
+    return true;
+  case ast::visibility::file:
+    return file_.file_id_ == decl_file;
+  default:
+    return sees_privates_of(private_scope_of(decl, module_name));
+  }
+}
+
 auto checker::check_function_visible(const ast::func_decl &decl,
                                      const std::string &module_name,
-                                     file_id_type decl_file, source_span span)
-    -> bool {
-  if (decl.visibility == ast::visibility::pub) {
+                                     file_id_type decl_file, source_span span,
+                                     std::string_view why) -> bool {
+  if (sees_function(decl, module_name, decl_file)) {
     return true;
   }
-  // An `intrinsic def` is the runtime substrate its whole library is built
-  // on (`std.mem` over `rt_alloc`, `std.fmt` over `rt_str_concat`), so one
-  // without `pub` is shared by the root module and every descendant: all of
-  // `std`, and nothing outside it.
-  const auto scope =
-      decl.modifiers.is_intrinsic ? module_name.substr(0, module_name.find('.'))
-                        : module_name;
-  const auto visible =
-      decl.visibility == ast::visibility::file
-          ? file_.file_id_ == decl_file
-          : sees_privates_of(scope);
-  if (visible) {
-    return true;
-  }
+  const auto scope = private_scope_of(decl, module_name);
   auto diag = diagnostic(
       diagnostic_level::error,
       std::format("`{}` is private to {}", decl.name,
@@ -1105,7 +1121,8 @@ auto checker::check_function_visible(const ast::func_decl &decl,
                       ? std::string("the file that declares it")
                       : std::format("module `{}`", scope)),
       file_.file_id_);
-  diag.with_label(span, "this function is not `pub`");
+  diag.with_label(span, why.empty() ? std::string("this function is not `pub`")
+                                    : std::string(why));
   diag.with_note(
       "a function without `pub` can be called only by the module that "
       "declares it, which may rely on what its callers there promise; a "

@@ -2915,6 +2915,19 @@ auto checker::borrow_gap_help(type_id subject, const ast::trait_decl &trait,
 }
 
 auto checker::iter_method_help(type_id collection) -> std::string {
+  const auto *method = resolve_method(collection, "iter").method;
+  if (method != nullptr &&
+      declared_receiver(*method->decl) == receiver_mode::shared &&
+      !serves_bounds(*method, collection)) {
+    return std::format(
+        "`{0}` has a method `iter`, which a loop over a borrow calls, but {1}, "
+        "so generic code cannot rely on it.",
+        session_.types_.display(collection),
+        method->decl->visibility != ast::visibility::pub
+            ? std::string("it is not `pub`")
+            : std::format("`{}` declares it and not the module of the type",
+                          method->owner->module_name));
+  }
   return std::format("If a borrowed `{0}` can be looped over too, give `{0}` a "
                      "method `iter(self)` that returns an iterator: a loop over "
                      "a borrow calls it.",

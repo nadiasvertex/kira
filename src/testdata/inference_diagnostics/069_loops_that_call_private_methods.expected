@@ -1,0 +1,63 @@
+error: `iter` is private to module `inference.loops_that_call_private_methods.lib`
+  --> 069_loops_that_call_private_methods.cn:52:14
+   52 |     for x in &b:
+      |              ^^ a loop over this calls `iter`, which is not `pub`
+  note: a function without `pub` can be called only by the module that declares it, which may rely on what its callers there promise; a `machine` helper's bounds, for example
+  help: call a `pub` function of `inference.loops_that_call_private_methods.lib` instead, or mark `iter` `pub` in its declaration
+
+error: `iter_mut` is private to module `inference.loops_that_call_private_methods.lib`
+  --> 069_loops_that_call_private_methods.cn:59:14
+   59 |     for x in &mut c:
+      |              ^^^^^^ a loop over this calls `iter_mut`, which is not `pub`
+  note: a function without `pub` can be called only by the module that declares it, which may rely on what its callers there promise; a `machine` helper's bounds, for example
+  help: call a `pub` function of `inference.loops_that_call_private_methods.lib` instead, or mark `iter_mut` `pub` in its declaration
+
+error: `iter` is private to module `inference.loops_that_call_private_methods.lib`
+  --> 069_loops_that_call_private_methods.cn:65:14
+   65 |     for x in b:
+      |              ^ a loop over this calls `iter`, which is not `pub`
+  note: a function without `pub` can be called only by the module that declares it, which may rely on what its callers there promise; a `machine` helper's bounds, for example
+  help: call a `pub` function of `inference.loops_that_call_private_methods.lib` instead, or mark `iter` `pub` in its declaration
+
+error: `iter` is private to module `inference.loops_that_call_private_methods.lib`
+  --> 069_loops_that_call_private_methods.cn:69:46
+   69 | def listed(b: &bag) -> list[int32]: for x in b => x
+      |                                              ^ a loop over this calls `iter`, which is not `pub`
+  note: a function without `pub` can be called only by the module that declares it, which may rely on what its callers there promise; a `machine` helper's bounds, for example
+  help: call a `pub` function of `inference.loops_that_call_private_methods.lib` instead, or mark `iter` `pub` in its declaration
+
+error: `into_iter` is private to module `inference.loops_that_call_private_methods.lib`
+  --> 069_loops_that_call_private_methods.cn:73:14
+   73 |     for x in p:
+      |              ^ a loop over this calls `into_iter`, which is not `pub`
+  note: a function without `pub` can be called only by the module that declares it, which may rely on what its callers there promise; a `machine` helper's bounds, for example
+  help: call a `pub` function of `inference.loops_that_call_private_methods.lib` instead, or mark `into_iter` `pub` in its declaration
+
+error: `next` is private to module `inference.loops_that_call_private_methods.lib`
+  --> 069_loops_that_call_private_methods.cn:79:14
+   79 |     for x in s:
+      |              ^ a loop over this calls `next`, which is not `pub`
+  note: a function without `pub` can be called only by the module that declares it, which may rely on what its callers there promise; a `machine` helper's bounds, for example
+  help: call a `pub` function of `inference.loops_that_call_private_methods.lib` instead, or mark `next` `pub` in its declaration
+
+error: `total` needs `C: into_iterator[int32]`, and `&bag` does not satisfy it
+  --> 069_loops_that_call_private_methods.cn:83:33
+   83 | def by_bound(b: &bag) -> int32: total(b)
+      |                                 ^^^^^^^^ `C` is `&bag` in this call
+  note: `total`'s bound on `C` is declared here
+    --> 069_loops_that_call_private_methods.cn:39:39
+     39 | def total[C](xs: C) -> int32 where C: into_iterator[int32]:
+        |                                       ^^^^^^^^^^^^^^^^^^^^ the bound
+  help: `&bag` only lends the value, and `into_iterator[int32]` can take it for itself. Pass the value instead of a borrow of it, or a copy made for the call. `bag` has a method `iter`, which a loop over a borrow calls, but it is not `pub`, so generic code cannot rely on it.
+
+error: `iter` is private to module `inference.loops_that_call_private_methods.lib`
+  --> 069_loops_that_call_private_methods.cn:46:14
+   46 |     for x in &xs:
+      |              ^^^ a loop over this calls `iter`, which is not `pub`
+  note: a function without `pub` can be called only by the module that declares it, which may rely on what its callers there promise; a `machine` helper's bounds, for example
+  help: call a `pub` function of `inference.loops_that_call_private_methods.lib` instead, or mark `iter` `pub` in its declaration
+  note: instantiated from here, as `added$bag`
+    --> 069_loops_that_call_private_methods.cn:84:36
+     84 | def per_instance(b: bag) -> int32: added(b)
+        |                                    ^^^^^^^^ this call needs that copy
+

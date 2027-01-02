@@ -1377,6 +1377,9 @@ auto checker::require_iterable(const ast::expr &iterable_expr, type_id iterable,
         help);
     return k_error_type;
   }
+  if (report_private_loop_method(iterable_expr, iterable)) {
+    return k_error_type;
+  }
   for (const auto *name : {"into_iterator", "iterator"}) {
     const auto found = impls_for(iterable, standard_trait(name));
     if (found.size() < 2) {
@@ -1427,6 +1430,9 @@ auto checker::check_lent_loop(const ast::expr &iterable_expr, type_id iterable,
     if (mode == receiver_mode::exclusive && lends_shared(iterable)) {
       report_run_through_borrow(iterable_expr, iterable, "iterator");
     } else if (mode == receiver_mode::consuming && !type_is_copy(referent)) {
+      if (report_private_loop_method(iterable_expr, iterable)) {
+        return;
+      }
       const auto shown = session_.types_.display(referent);
       error_with_help(
           iterable_expr.span,
@@ -2753,13 +2759,19 @@ auto checker::try_resolve_iter_borrow(type_id operand, bool is_mut,
   }
   // A method of the type's own, `iter(self)` or `iter_mut(mut self)`: what a
   // range and an `option` have.
-  const auto *method = resolve_method(operand, name, {}).method;
-  if (method == nullptr ||
+  const auto accepts = [&](const method_entry &candidate) -> bool {
+    return serves_bounds(candidate, operand);
+  };
+  const auto *method =
+      resolve_method(operand, name,
+                     from_bound ? method_filter{accepts} : method_filter{})
+          .method;
+  if (method == nullptr || (!from_bound && !loop_may_call(*method)) ||
       declared_receiver(*method->decl) !=
           (is_mut ? receiver_mode::exclusive : receiver_mode::shared)) {
     return std::nullopt;
   }
-  if (site != nullptr) {
+  if (site != nullptr && !from_bound) {
     (void)report_rival_extension(*method, operand, site->span);
   }
   auto route = iterator_from_method(*method, operand, site);
@@ -2785,9 +2797,64 @@ auto checker::lent_loop(type_id referent, const ast::node *site,
   return lent;
 }
 
+auto checker::loop_may_call(const method_entry &method) const -> bool {
+  return method.trait_decl != nullptr || method.from_trait != nullptr ||
+         sees_function(*method.decl, method.owner->module_name,
+                       method.file_id);
+}
+
+auto checker::serves_bounds(const method_entry &method, type_id type) const
+    -> bool {
+  if (method.trait_decl != nullptr || method.from_trait != nullptr) {
+    return true;
+  }
+  const auto is_pub = method.decl->visibility == ast::visibility::pub;
+  if (in_standard_library(method.owner->module_name)) {
+    return is_pub;
+  }
+  const auto &entry = session_.types_.entry(type);
+  if (entry.decl == nullptr ||
+      entry.module_name != method.owner->module_name) {
+    return false;
+  }
+  // A method of a type that its module keeps to itself is as visible as the
+  // type.
+  return is_pub || (entry.decl->visibility != ast::visibility::pub &&
+                    (method.decl->visibility != ast::visibility::file ||
+                     entry.decl->visibility == ast::visibility::file));
+}
+
+auto checker::report_private_loop_method(const ast::expr &iterable_expr,
+                                         type_id iterable) -> bool {
+  const auto type = strip_refs(iterable);
+  const auto *borrow =
+      ast::as<const ast::unary_expr>(ast::without_groups(&iterable_expr));
+  auto names = std::vector<std::string_view>{"into_iter", "next"};
+  if (session_.types_.entry(iterable).kind == type_kind::ref_kind) {
+    names.insert(names.begin(),
+                 borrow != nullptr && borrow->op == ast::unary_op::addr_of_mut
+                     ? "iter_mut"
+                     : "iter");
+  }
+  for (const auto name : names) {
+    const auto *method = resolve_method(type, name).method;
+    if (method == nullptr || method->decl->params.empty() ||
+        param_name_of(method->decl->params.front()) != "self" ||
+        loop_may_call(*method)) {
+      continue;
+    }
+    (void)check_function_visible(
+        *method->decl, method->owner->module_name, method->file_id,
+        iterable_expr.span,
+        std::format("a loop over this calls `{}`, which is not `pub`", name));
+    return true;
+  }
+  return false;
+}
+
 /// The `next` or `into_iter` a `for` loop over `type` calls: the one of its
 /// impl of the standard `trait`, or, without such an impl, any method of the
-/// name. Null when several impls give the loop different elements and `wanted`
+/// name that the code may call. Null when several impls give the loop different elements and `wanted`
 /// does not say which.
 auto checker::loop_method(type_id type, std::string_view trait_name,
                           std::string_view name, type_id wanted)
@@ -2797,7 +2864,8 @@ auto checker::loop_method(type_id type, std::string_view trait_name,
     return trait_method(type, trait, {wanted}, name);
   }
   const auto entry = session_.types_.entry(type); // copy: may derive below
-  return find_method(entry, name, type);
+  const auto *method = find_method(entry, name, type);
+  return method != nullptr && loop_may_call(*method) ? method : nullptr;
 }
 
 /// Whether a loop over `iterable` takes the elements out of an array that it

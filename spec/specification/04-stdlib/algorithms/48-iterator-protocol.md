@@ -47,7 +47,8 @@ Through a reference (`for x in r` with `r: &list[T]`) there is no collection to 
 
 - A type that only implements `into_iterator` cannot be looped over through a `&` or `&mut`: "cannot loop over a borrowed `bag`". Its `into_iter` would take the collection. A method `iter(self)` in an `extend` block makes the loop possible. A borrow of a `copy` collection is copied instead.
 - An iterator cannot be looped over through a `&`, since `next` changes it. Through a `&mut` the loop takes the values that are left.
-- Generic code follows the same rules: a borrow meets `into_iterator[E]` only when a loop over it can give an `E` ([Call sites](../../02-intermediate/19-generics-and-inference.md)). Only a method `iter`, or the library's function, counts there. A function `iter(b: &bag)` of the program serves the loops written where it can be seen, and a bound has to mean the same in every module.
+- Generic code follows the same rules: a borrow meets `into_iterator[E]` only when a loop over it can give an `E` ([Call sites](../../02-intermediate/19-generics-and-inference.md)). Only a method `iter`, or the library's function, counts there. A function `iter(b: &bag)` of the program serves the loops written where it can be seen, and a bound has to mean the same in every module. For the same reason the method `iter` counts only when it is declared in the module of its type and is `pub`, or the type itself is not `pub`.
+- A loop may call a method only where the code around it may. An `iter`, `iter_mut`, `into_iter` or `next` in an `extend` block that is private to another module is not used. The loop takes another way if there is one, and otherwise the error names the private method.
 
 ```cinder
 pub trait from_iter[T]:
